@@ -1,0 +1,233 @@
+"""Voice engines. One engine per channel, chosen by language.
+
+Japanese  -> AivisSpeech / VOICEVOX (same HTTP API)
+Vietnamese-> VieNeu-TTS or F5-TTS Vietnamese (each in its own venv under tools/engines)
+Any       -> a generic OpenAI-compatible /v1/audio/speech server, or `dummy` for dry runs
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+import subprocess
+import wave
+from pathlib import Path
+from typing import Callable
+
+from ... import config, http
+from ...proc import run
+
+Item = tuple[str, Path]  # (text, output wav)
+
+ENGINES = {
+    "aivis": {"label": "AivisSpeech (tiếng Nhật, tự nhiên nhất)", "langs": ["ja"]},
+    "voicevox": {"label": "VOICEVOX (tiếng Nhật, giọng nhân vật)", "langs": ["ja"]},
+    "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)", "langs": ["vi"]},
+    "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)", "langs": ["vi"]},
+    "openai": {"label": "Server OpenAI-compatible tuỳ chọn", "langs": ["vi", "ja"]},
+    "dummy": {"label": "Giả lập (bíp, để chạy thử)", "langs": ["vi", "ja"]},
+}
+DEFAULT_ENGINE = {"ja": "aivis", "vi": "vieneu"}
+
+
+class TTSError(RuntimeError):
+    pass
+
+
+def engine_for(cfg: dict) -> str:
+    return cfg.get("tts_engine") or DEFAULT_ENGINE[cfg["language"]]
+
+
+# --- VOICEVOX-compatible (AivisSpeech, VOICEVOX) ------------------------------
+def _vv_url(engine: str) -> str:
+    return config.get("aivis_url" if engine == "aivis" else "voicevox_url").rstrip("/")
+
+
+def _vv_voices(engine: str) -> list[dict]:
+    speakers = http.get_json(_vv_url(engine) + "/speakers", timeout=10)
+    return [{"id": str(st["id"]), "name": f"{sp['name']} - {st['name']}"} for sp in speakers for st in sp.get("styles", [])]
+
+
+def _vv_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    base = _vv_url(engine)
+    voice = cfg.get("tts_voice")
+    if not voice:
+        voices = _vv_voices(engine)
+        if not voices:
+            raise TTSError("Engine chưa có giọng nào. Hãy cài một giọng trong AivisSpeech/VOICEVOX.")
+        voice = voices[0]["id"]
+    for i, (text, out) in enumerate(items):
+        query = http.post_json(base + "/audio_query", params={"text": text, "speaker": voice}, timeout=120)
+        query["speedScale"] = float(cfg.get("tts_speed") or 1.0)
+        query["outputSamplingRate"] = 48000
+        out.write_bytes(http.request(base + "/synthesis", method="POST", params={"speaker": voice}, body=query, timeout=600))
+        tick(i + 1)
+
+
+# --- OpenAI-compatible (VieNeu server, others) --------------------------------
+def _oa_base(engine: str) -> tuple[str, dict]:
+    url = config.get("openai_tts_url").rstrip("/")
+    if not url:
+        raise TTSError("Chưa nhập địa chỉ server TTS OpenAI-compatible ở trang Cài đặt.")
+    key = config.get("openai_tts_key")
+    return url, ({"Authorization": f"Bearer {key}"} if key else {})
+
+
+def _oa_voices(engine: str) -> list[dict]:
+    base, headers = _oa_base(engine)
+    for path in ("/voices", "/audio/voices"):
+        try:
+            data = http.get_json(base + path, headers=headers, timeout=10)
+        except http.HttpError:
+            continue
+        rows = data.get("voices") or data.get("data") or [] if isinstance(data, dict) else data
+        out = []
+        for r in rows:
+            if isinstance(r, str):
+                out.append({"id": r, "name": r})
+            elif isinstance(r, dict):
+                vid = str(r.get("id") or r.get("voice_id") or r.get("name") or "")
+                if vid:
+                    out.append({"id": vid, "name": str(r.get("name") or r.get("description") or vid)})
+        if out:
+            return out
+    return []
+
+
+def _oa_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    base, headers = _oa_base(engine)
+    for i, (text, out) in enumerate(items):
+        body = {"model": "tts-1", "input": text, "response_format": "wav", "speed": float(cfg.get("tts_speed") or 1.0)}
+        if cfg.get("tts_voice"):
+            body["voice"] = cfg["tts_voice"]
+        out.write_bytes(http.request(base + "/audio/speech", method="POST", body=body, headers=headers, timeout=900))
+        tick(i + 1)
+
+
+# --- engines that run in their own venv (torch never touches the app) ----------
+def engine_python(name: str) -> Path:
+    venv = config.TOOLS / "engines" / name / ".venv"
+    return venv / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python")
+
+
+def _run_worker(name: str, script: str, job: dict, job_file: Path, tick: Callable[[int], None]) -> None:
+    py = engine_python(name)
+    if not py.exists():
+        raise TTSError(f"Engine '{name}' chưa được cài. Vào trang Hệ thống để cài.")
+    job_file.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    tail: list[str] = []
+    try:
+        for line in proc.stdout:  # the worker prints "DONE <n>" after each item
+            line = line.strip()
+            if line.startswith("DONE "):
+                tick(int(line.split()[1]))  # raises when the video is cancelled
+            elif line:
+                tail = (tail + [line])[-15:]
+    except BaseException:
+        proc.kill()
+        raise
+    if proc.wait() != 0:
+        raise TTSError(f"Engine '{name}' lỗi:\n" + "\n".join(tail))
+
+
+def _ref_audio(cfg: dict) -> str:
+    ref = cfg.get("tts_ref_audio")
+    return str(config.VOICES / ref) if ref and (config.VOICES / ref).exists() else ""
+
+
+def _f5_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    ref = _ref_audio(cfg)
+    if not ref or not cfg.get("tts_ref_text"):
+        raise TTSError("F5-TTS cần một đoạn giọng mẫu (5-10 giây) và đúng lời thoại của nó. Thêm ở phần cấu hình kênh.")
+    job = {
+        "items": [{"text": t, "out": str(o)} for t, o in items],
+        "ref_audio": ref,
+        "ref_text": cfg["tts_ref_text"],
+        "speed": float(cfg.get("tts_speed") or 1.0),
+        "model_dir": str(config.TOOLS / "engines" / "f5vi" / "model"),
+    }
+    _run_worker("f5vi", "f5_worker.py", job, items[0][1].parent / "tts_job.json", tick)
+
+
+def _vieneu_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    job = {"mode": "synth", "items": [{"text": t, "out": str(o)} for t, o in items], "voice": cfg.get("tts_voice", ""), "ref_audio": _ref_audio(cfg)}
+    _run_worker("vieneu", "vieneu_worker.py", job, items[0][1].parent / "tts_job.json", tick)
+
+
+def vieneu_voices(refresh: bool = False) -> list[dict]:
+    cache = config.DATA / "vieneu_voices.json"
+    if refresh or not cache.exists():
+        _run_worker("vieneu", "vieneu_worker.py", {"mode": "voices", "out": str(cache)}, config.DATA / "vieneu_job.json", lambda n: None)
+    return json.loads(cache.read_text(encoding="utf-8"))
+
+
+# --- dummy --------------------------------------------------------------------
+def _dummy_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    rate = 24000
+    per_char = 0.16 if cfg["language"] == "ja" else 0.065
+    for i, (text, out) in enumerate(items):
+        n = int(rate * max(1.2, len(text) * per_char))
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            frames = bytearray()
+            for k in range(n):
+                env = 0.5 * (1 - math.cos(2 * math.pi * (k % (rate // 3)) / (rate // 3)))
+                frames += struct.pack("<h", int(2500 * env * math.sin(2 * math.pi * 220 * k / rate)))
+            w.writeframes(bytes(frames))
+        tick(i + 1)
+
+
+# --- public -------------------------------------------------------------------
+def list_voices(engine: str) -> list[dict]:
+    if engine in ("aivis", "voicevox"):
+        return _vv_voices(engine)
+    if engine == "openai":
+        return _oa_voices(engine)
+    if engine == "vieneu":
+        return vieneu_voices()
+    return []
+
+
+def health(engine: str) -> tuple[bool, str]:
+    try:
+        if engine in ("aivis", "voicevox"):
+            v = http.request(_vv_url(engine) + "/version", timeout=3).decode().strip('"\n ')
+            return True, f"đang chạy (v{v})"
+        if engine == "openai":
+            base, _ = _oa_base(engine)
+            return (True, "đang chạy") if http.alive(base + "/models") else (False, "không phản hồi")
+        if engine in ("f5vi", "vieneu"):
+            return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài")
+        return True, "sẵn sàng"
+    except (http.HttpError, TTSError) as e:
+        return False, "chưa chạy" if isinstance(e, http.HttpError) else str(e)[:80]
+
+
+def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambda n: None) -> None:
+    """Write one wav per item, then normalise each to 48 kHz mono with silence trimmed."""
+    engine = engine_for(cfg)
+    raw = [(t, o.with_suffix(".raw.wav")) for t, o in items]
+    try:
+        if engine in ("aivis", "voicevox"):
+            _vv_synth(engine, raw, cfg, tick)
+        elif engine == "openai":
+            _oa_synth(engine, raw, cfg, tick)
+        elif engine == "vieneu":
+            _vieneu_synth(raw, cfg, tick)
+        elif engine == "f5vi":
+            _f5_synth(raw, cfg, tick)
+        elif engine == "dummy":
+            _dummy_synth(raw, cfg, tick)
+        else:
+            raise TTSError(f"Không biết engine giọng đọc: {engine}")
+    except http.HttpError as e:
+        raise TTSError(f"Engine giọng đọc '{engine}' lỗi: {e}. Engine đã được bật chưa?") from e
+    trim = "silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse"
+    for (_, src), (_, dst) in zip(raw, items):
+        if not src.exists() or src.stat().st_size < 100:
+            raise TTSError(f"Engine '{engine}' không tạo ra âm thanh cho một câu.")
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-af", trim, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(dst)])
+        src.unlink(missing_ok=True)

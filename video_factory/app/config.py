@@ -1,0 +1,95 @@
+"""Paths and user settings (stored in data/settings.json)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("VF_DATA_DIR", ROOT / "data"))
+TOOLS = ROOT / "tools"
+WORKFLOWS = ROOT / "workflows"
+ENGINE_WORKERS = ROOT / "engine_workers"
+PROJECTS = DATA / "projects"
+FONTS = DATA / "fonts"
+MUSIC = DATA / "music"
+VOICES = DATA / "voices"  # reference clips for voice cloning
+SETTINGS_FILE = DATA / "settings.json"
+IS_WINDOWS = sys.platform.startswith("win")
+
+for _d in (DATA, TOOLS, PROJECTS, FONTS, MUSIC, VOICES):
+    _d.mkdir(parents=True, exist_ok=True)
+
+DEFAULTS: dict = {
+    # Claude
+    "anthropic_api_key": "",
+    "claude_model": "claude-opus-5-5",
+    "claude_effort": "medium",
+    # Images
+    "image_backend": "comfyui",  # comfyui | placeholder
+    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_dir": "",  # empty = tools/ComfyUI
+    "comfy_autostart": True,
+    "comfy_extra_args": "",
+    "image_workflow": "z_image_turbo.json",
+    "image_steps": 8,
+    "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
+    "image_qa_retries": 1,
+    "torch_index": "cu128",
+    "hf_token": "",
+    # Voice engines (HTTP)
+    "aivis_url": "http://127.0.0.1:10101",
+    "voicevox_url": "http://127.0.0.1:50021",
+    "openai_tts_url": "",
+    "openai_tts_key": "",
+    # Render
+    "video_encoder": "auto",  # auto | h264_nvenc | libx264
+    "fps": 30,
+    "crossfade": 0.4,
+    "music_volume": 0.12,
+    # YouTube
+    "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "port": 8765,
+}
+
+_lock = threading.Lock()
+
+
+def load_settings() -> dict:
+    with _lock:
+        data = dict(DEFAULTS)
+        if SETTINGS_FILE.exists():
+            try:
+                data.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                pass
+        return data
+
+
+def save_settings(patch: dict) -> dict:
+    current = load_settings()
+    current.update({k: v for k, v in patch.items() if k in DEFAULTS})
+    with _lock:
+        SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+    return current
+
+
+def get(key: str):
+    return load_settings().get(key, DEFAULTS.get(key))
+
+
+def comfy_dir() -> Path:
+    custom = get("comfy_dir")
+    return Path(custom) if custom else TOOLS / "ComfyUI"
+
+
+def find_tool(name: str) -> str | None:
+    """Locate ffmpeg/ffprobe: bundled copy in tools/ first, then PATH."""
+    exe = name + (".exe" if IS_WINDOWS else "")
+    for cand in (TOOLS / "ffmpeg" / "bin" / exe, TOOLS / "ffmpeg" / exe):
+        if cand.exists():
+            return str(cand)
+    return shutil.which(name)

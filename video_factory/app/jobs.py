@@ -1,0 +1,243 @@
+"""Background worker: runs one video at a time through the pipeline.
+
+Every stage writes its result into data/projects/<id>/ and is skipped when the
+file already exists, so a failed or edited video resumes where it stopped.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import shutil
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from . import config, db
+from .pipeline import images, render, script, subtitles, thumbnail, tts, youtube
+from .proc import media_duration
+
+VOICE_LEAD = 0.15
+SCENE_GAP = 0.35
+_wake = threading.Event()
+_cancel: set[int] = set()
+
+
+class Cancelled(Exception):
+    pass
+
+
+def project_dir(vid: int) -> Path:
+    p = config.PROJECTS / str(vid)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def load_storyboard(vid: int) -> dict | None:
+    f = project_dir(vid) / "storyboard.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+def save_storyboard(vid: int, sb: dict) -> None:
+    (project_dir(vid) / "storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def scene_files(vid: int, i: int) -> tuple[Path, Path]:
+    p = project_dir(vid)
+    (p / "audio").mkdir(exist_ok=True)
+    (p / "images").mkdir(exist_ok=True)
+    return p / "audio" / f"{i:03d}.wav", p / "images" / f"{i:03d}.png"
+
+
+def enqueue(vid: int) -> None:
+    _cancel.discard(vid)
+    db.update_video(vid, status="queued", error="", stage="", progress=0)
+    _wake.set()
+
+
+def cancel(vid: int) -> None:
+    _cancel.add(vid)
+    v = db.get_video(vid)
+    if v and v["status"] == "queued":
+        db.update_video(vid, status="cancelled")
+
+
+def _check(vid: int) -> None:
+    if vid in _cancel:
+        raise Cancelled()
+
+
+def _full_prompt(cfg: dict, prompt: str) -> str:
+    return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
+
+
+def run_pipeline(vid: int) -> None:
+    v = db.get_video(vid)
+    ch = db.get_channel(v["channel_id"])
+    if not ch:
+        raise RuntimeError("Kênh của video này đã bị xoá.")
+    cfg = ch["config"]
+    proj = project_dir(vid)
+    log = lambda m: db.log(vid, m)  # noqa: E731
+
+    def stage(name: str, base: float):
+        _check(vid)
+        db.update_video(vid, stage=name, progress=base)
+
+    # 1. script -----------------------------------------------------------------
+    stage("script", 0.02)
+    sb = load_storyboard(vid)
+    if not sb:
+        sb = script.generate(ch, v["topic"], v["notes"], log)
+        save_storyboard(vid, sb)
+        log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
+    if not v["title"]:
+        db.update_video(vid, title=sb["title"])
+    scenes = sb["scenes"]
+    n = len(scenes)
+
+    # 2. voice ------------------------------------------------------------------
+    stage("voice", 0.10)
+    todo = [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
+    if todo:
+        log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
+
+        def tick(k: int):
+            _check(vid)
+            db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
+
+        tts.synthesize(todo, cfg, tick)
+
+    # 3. images -----------------------------------------------------------------
+    stage("images", 0.30)
+    w, h = images.size_for(cfg["format"])
+    if config.get("image_backend") == "comfyui":
+        from .setup import comfy
+
+        comfy.ensure_running(log)
+    qa = bool(config.get("image_qa")) and script.has_key() and config.get("image_backend") == "comfyui"
+    for i, sc in enumerate(scenes):
+        _check(vid)
+        img = scene_files(vid, i)[1]
+        if not img.exists():
+            tmp = img.with_suffix(".tmp.png")
+            for attempt in range(1 + (int(config.get("image_qa_retries") or 0) if qa else 0)):
+                images.generate(_full_prompt(cfg, sc["image_prompt"]), cfg.get("negative_prompt", ""), w, h, tmp)
+                if not qa:
+                    break
+                try:
+                    ok, problem = script.check_image(tmp, sc)
+                except script.ScriptError as e:
+                    log(f"Bỏ qua kiểm ảnh: {e}")
+                    qa = False
+                    break
+                if ok:
+                    break
+                log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), sinh lại.")
+            tmp.replace(img)
+        db.update_video(vid, progress=0.30 + 0.40 * (i + 1) / n)
+
+    # 4. thumbnail --------------------------------------------------------------
+    stage("thumbnail", 0.70)
+    thumb = proj / "thumbnail.jpg"
+    if not thumb.exists():
+        bg = proj / "thumb_bg.png"
+        if not bg.exists():
+            tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
+            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"]), cfg.get("negative_prompt", ""), tw, th, bg)
+        thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
+
+    # 5. render -----------------------------------------------------------------
+    stage("render", 0.74)
+    fps = int(config.get("fps") or 30)
+    timeline, t = [], 0.0
+    for i, sc in enumerate(scenes):
+        audio, img = scene_files(vid, i)
+        a = media_duration(audio)
+        dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + (0.8 if i == n - 1 else 0)) * fps) / fps
+        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
+        t += dur
+    events = subtitles.build_events(timeline, cfg["language"], cfg["format"])
+    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h)
+    subtitles.write_srt(events, proj / "subs.srt")
+    music = render.pick_music(cfg.get("music_mood") or sb.get("music_mood", ""), vid)
+    if not music:
+        log("Không có nhạc nền (thư mục data/music trống): video chỉ có giọng đọc.")
+    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), music, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f))
+    shutil.rmtree(proj / "clips", ignore_errors=True)
+
+    meta = dict(v["meta"])
+    meta.update(duration=round(t, 1), scenes=n, description=meta.get("description") or sb.get("description", ""), tags=meta.get("tags") or sb.get("tags", []))
+    db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
+    log("Xong. Video đang chờ bạn duyệt.")
+    if cfg.get("auto_publish") and ch["yt_connected"]:
+        publish(vid)
+
+
+def next_slot(channel_id: int, hhmm: str) -> str | None:
+    """Next free daily slot at HH:MM local time, as an RFC3339 UTC string."""
+    try:
+        hour, minute = (int(x) for x in hhmm.split(":"))
+    except ValueError:
+        return None
+    taken = {v["publish_at"] for v in db.list_videos(channel_id) if v["publish_at"]}
+    slot = dt.datetime.now().astimezone().replace(hour=hour, minute=minute, second=0, microsecond=0)
+    while True:
+        iso = slot.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if slot > dt.datetime.now().astimezone() + dt.timedelta(minutes=20) and iso not in taken:
+            return iso
+        slot += dt.timedelta(days=1)
+
+
+def publish(vid: int) -> None:
+    """Upload in its own thread: it needs no GPU, so it does not block the render queue."""
+
+    def work():
+        v = db.get_video(vid)
+        ch = db.get_channel(v["channel_id"])
+        cfg = ch["config"]
+        proj = project_dir(vid)
+        try:
+            publish_at = v["publish_at"] or (next_slot(ch["id"], cfg["publish_time"]) if cfg.get("publish_time") else None)
+            db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)
+            yid = youtube.upload(
+                ch["id"], proj / "final.mp4", v["title"], v["meta"].get("description", ""), v["meta"].get("tags", []), cfg, publish_at,
+                proj / "thumbnail.jpg", proj / "subs.srt", lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
+            )
+            db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)
+        except Exception as e:
+            db.log(vid, f"Upload lỗi: {e}")
+            db.update_video(vid, status="review", error=f"Upload lỗi: {e}")
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _loop() -> None:
+    while True:
+        v = db.next_queued()
+        if not v:
+            _wake.wait(timeout=3)
+            _wake.clear()
+            continue
+        vid = v["id"]
+        db.update_video(vid, status="running", error="")
+        try:
+            run_pipeline(vid)
+        except Cancelled:
+            db.update_video(vid, status="cancelled")
+            db.log(vid, "Đã huỷ.")
+        except Exception as e:
+            db.log(vid, f"LỖI: {e}")
+            db.log(vid, traceback.format_exc()[-1500:])
+            db.update_video(vid, status="error", error=str(e)[:1000])
+        finally:
+            _cancel.discard(vid)
+
+
+def start() -> None:
+    for v in db.list_videos():
+        if v["status"] in ("running", "uploading"):  # interrupted by a restart
+            db.update_video(v["id"], status="queued" if v["status"] == "running" else "review")
+    threading.Thread(target=_loop, daemon=True).start()
+    time.sleep(0)

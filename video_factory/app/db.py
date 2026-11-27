@@ -1,0 +1,207 @@
+"""SQLite storage: channels, videos, logs."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from contextlib import contextmanager
+
+from . import config
+
+DB_FILE = config.DATA / "factory.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS channels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    config TEXT NOT NULL DEFAULT '{}',
+    yt_token TEXT,
+    yt_channel_id TEXT,
+    yt_title TEXT,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER NOT NULL,
+    topic TEXT NOT NULL,
+    notes TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    stage TEXT DEFAULT '',
+    progress REAL DEFAULT 0,
+    title TEXT DEFAULT '',
+    error TEXT DEFAULT '',
+    meta TEXT NOT NULL DEFAULT '{}',
+    youtube_id TEXT,
+    publish_at TEXT,
+    created_at REAL,
+    updated_at REAL
+);
+CREATE TABLE IF NOT EXISTS logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER,
+    ts REAL,
+    msg TEXT
+);
+"""
+
+# Per-channel defaults. `language` drives voice, subtitles, fonts and prompts.
+CHANNEL_DEFAULTS = {
+    "language": "vi",  # vi | ja
+    "format": "long",  # long (16:9) | short (9:16)
+    "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
+    "duration_sec": 50,
+    "niche": "",
+    "audience": "",
+    "tone": "",
+    "script_rules": "",
+    "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
+    "negative_prompt": "text, watermark, logo, blurry, deformed hands",
+    "characters": "",
+    "tts_engine": "",  # empty = default for language
+    "tts_voice": "",
+    "tts_speed": 1.0,
+    "tts_ref_audio": "",
+    "tts_ref_text": "",
+    "pronunciations": "",  # one "word=reading" per line
+    "subtitle_enabled": True,
+    "subtitle_font": "",
+    "subtitle_size": 0,  # 0 = auto
+    "subtitle_color": "#FFFFFF",
+    "subtitle_highlight": "#FFE600",
+    "music_mood": "",
+    "thumb_color": "#FFE600",
+    "privacy": "private",  # private | unlisted | public
+    "category_id": "27",
+    "auto_publish": False,
+    "publish_time": "",  # HH:MM local; empty = publish immediately on approval
+    "made_for_kids": False,
+}
+
+
+@contextmanager
+def conn():
+    c = sqlite3.connect(DB_FILE, timeout=30)
+    c.row_factory = sqlite3.Row
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+
+def init() -> None:
+    with conn() as c:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.executescript(SCHEMA)
+
+
+def _channel(row) -> dict:
+    d = dict(row)
+    cfg = dict(CHANNEL_DEFAULTS)
+    cfg.update(json.loads(d.pop("config") or "{}"))
+    d["config"] = cfg
+    d["yt_connected"] = bool(d.pop("yt_token"))
+    return d
+
+
+def _video(row) -> dict:
+    d = dict(row)
+    d["meta"] = json.loads(d.get("meta") or "{}")
+    return d
+
+
+# --- channels ---------------------------------------------------------------
+def list_channels() -> list[dict]:
+    with conn() as c:
+        return [_channel(r) for r in c.execute("SELECT * FROM channels ORDER BY id")]
+
+
+def get_channel(cid: int) -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT * FROM channels WHERE id=?", (cid,)).fetchone()
+        return _channel(r) if r else None
+
+
+def save_channel(cid: int | None, name: str, cfg: dict) -> int:
+    clean = {k: cfg[k] for k in CHANNEL_DEFAULTS if k in cfg}
+    with conn() as c:
+        if cid:
+            c.execute("UPDATE channels SET name=?, config=? WHERE id=?", (name, json.dumps(clean, ensure_ascii=False), cid))
+            return cid
+        cur = c.execute(
+            "INSERT INTO channels(name, config, created_at) VALUES(?,?,?)",
+            (name, json.dumps(clean, ensure_ascii=False), time.time()),
+        )
+        return cur.lastrowid
+
+
+def delete_channel(cid: int) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM channels WHERE id=?", (cid,))
+
+
+def get_channel_token(cid: int) -> str | None:
+    with conn() as c:
+        r = c.execute("SELECT yt_token FROM channels WHERE id=?", (cid,)).fetchone()
+        return r["yt_token"] if r else None
+
+
+def set_channel_token(cid: int, token: str | None, yt_id: str | None = None, yt_title: str | None = None) -> None:
+    with conn() as c:
+        c.execute("UPDATE channels SET yt_token=?, yt_channel_id=?, yt_title=? WHERE id=?", (token, yt_id, yt_title, cid))
+
+
+# --- videos -----------------------------------------------------------------
+def create_video(channel_id: int, topic: str, notes: str = "") -> int:
+    now = time.time()
+    with conn() as c:
+        cur = c.execute(
+            "INSERT INTO videos(channel_id, topic, notes, created_at, updated_at) VALUES(?,?,?,?,?)",
+            (channel_id, topic, notes, now, now),
+        )
+        return cur.lastrowid
+
+
+def list_videos(channel_id: int | None = None) -> list[dict]:
+    q, args = "SELECT * FROM videos", ()
+    if channel_id:
+        q, args = q + " WHERE channel_id=?", (channel_id,)
+    with conn() as c:
+        return [_video(r) for r in c.execute(q + " ORDER BY id DESC", args)]
+
+
+def get_video(vid: int) -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT * FROM videos WHERE id=?", (vid,)).fetchone()
+        return _video(r) if r else None
+
+
+def update_video(vid: int, **fields) -> None:
+    if "meta" in fields:
+        fields["meta"] = json.dumps(fields["meta"], ensure_ascii=False)
+    fields["updated_at"] = time.time()
+    cols = ", ".join(f"{k}=?" for k in fields)
+    with conn() as c:
+        c.execute(f"UPDATE videos SET {cols} WHERE id=?", (*fields.values(), vid))
+
+
+def delete_video(vid: int) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM videos WHERE id=?", (vid,))
+        c.execute("DELETE FROM logs WHERE video_id=?", (vid,))
+
+
+def next_queued() -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT * FROM videos WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+        return _video(r) if r else None
+
+
+def log(video_id: int | None, msg: str) -> None:
+    with conn() as c:
+        c.execute("INSERT INTO logs(video_id, ts, msg) VALUES(?,?,?)", (video_id, time.time(), msg))
+
+
+def get_logs(video_id: int, after: int = 0) -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM logs WHERE video_id=? AND id>? ORDER BY id", (video_id, after))]

@@ -1,0 +1,354 @@
+"""Web API + static UI. Bound to 127.0.0.1 only."""
+from __future__ import annotations
+
+import re
+import shutil
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import config, db, jobs
+from .pipeline import images, script, thumbnail, tts, youtube
+from .setup import comfy, system, tasks
+
+app = FastAPI(title="Video Factory")
+STATIC = Path(__file__).parent / "static"
+SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret")
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    db.init()
+    jobs.start()
+
+
+def _fail(e: Exception, code: int = 400):
+    raise HTTPException(code, str(e))
+
+
+# --- settings ---------------------------------------------------------------
+def _public_settings() -> dict:
+    s = config.load_settings()
+    for k in SECRETS:
+        s[k + "_set"] = bool(s[k])
+        s[k] = ""
+    return s
+
+
+@app.get("/api/state")
+def state():
+    return {
+        "settings": _public_settings(),
+        "channels": db.list_channels(),
+        "channel_defaults": db.CHANNEL_DEFAULTS,
+        "engines": tts.ENGINES,
+        "default_engine": tts.DEFAULT_ENGINE,
+        "workflows": images.list_workflows(),
+        "has_claude": script.has_key(),
+    }
+
+
+@app.post("/api/settings")
+def save_settings(patch: dict):
+    clear = set(patch.pop("_clear", []))
+    for k in SECRETS:  # an empty secret field means "keep what is stored"
+        if k in patch and not patch[k] and k not in clear:
+            del patch[k]
+    config.save_settings(patch)
+    return _public_settings()
+
+
+# --- channels ---------------------------------------------------------------
+class ChannelIn(BaseModel):
+    id: int | None = None
+    name: str
+    config: dict
+
+
+@app.post("/api/channels")
+def save_channel(body: ChannelIn):
+    if not body.name.strip():
+        _fail(ValueError("Tên kênh không được trống."))
+    cid = db.save_channel(body.id, body.name.strip(), body.config)
+    return db.get_channel(cid)
+
+
+@app.delete("/api/channels/{cid}")
+def delete_channel(cid: int):
+    db.delete_channel(cid)
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/topics")
+def suggest_topics(cid: int, body: dict):
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    try:
+        return {"topics": script.suggest_topics(ch, int(body.get("count", 8)), [v["topic"] for v in db.list_videos(cid)])}
+    except script.ScriptError as e:
+        _fail(e)
+
+
+@app.get("/api/voices")
+def voices(engine: str):
+    try:
+        return {"voices": tts.list_voices(engine)}
+    except Exception as e:
+        return {"voices": [], "error": str(e)}
+
+
+@app.post("/api/voices/upload")
+async def upload_voice(file: UploadFile):
+    name = re.sub(r"[^\w.\-]", "_", Path(file.filename or "voice.wav").name)
+    (config.VOICES / name).write_bytes(await file.read())
+    return {"name": name}
+
+
+@app.post("/api/voices/preview")
+def preview_voice(body: dict):
+    cfg = {**db.CHANNEL_DEFAULTS, **body.get("config", {})}
+    text = body.get("text") or ("こんにちは。これは音声のテストです。" if cfg["language"] == "ja" else "Xin chào, đây là giọng đọc thử của kênh.")
+    out = config.DATA / "preview.wav"
+    try:
+        tts.synthesize([(text, out)], cfg)
+    except Exception as e:
+        _fail(e)
+    return Response(out.read_bytes(), media_type="audio/wav")
+
+
+# --- videos -----------------------------------------------------------------
+def _video_out(v: dict, detail: bool = False) -> dict:
+    proj = jobs.project_dir(v["id"])
+    v["has_video"] = (proj / "final.mp4").exists()
+    v["has_thumb"] = (proj / "thumbnail.jpg").exists()
+    v["stamp"] = int(v["updated_at"] or 0)
+    if detail:
+        sb = jobs.load_storyboard(v["id"])
+        if sb:
+            for i, sc in enumerate(sb["scenes"]):
+                audio, img = jobs.scene_files(v["id"], i)
+                sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
+        v["storyboard"] = sb
+    return v
+
+
+@app.get("/api/videos")
+def list_videos():
+    return {"videos": [_video_out(v) for v in db.list_videos()]}
+
+
+class VideosIn(BaseModel):
+    channel_id: int
+    topics: list[str]
+    notes: str = ""
+
+
+@app.post("/api/videos")
+def create_videos(body: VideosIn):
+    if not db.get_channel(body.channel_id):
+        _fail(KeyError("Không có kênh này"), 404)
+    ids = []
+    for topic in (t.strip() for t in body.topics):
+        if topic:
+            vid = db.create_video(body.channel_id, topic, body.notes)
+            jobs.enqueue(vid)
+            ids.append(vid)
+    return {"ids": ids}
+
+
+def _video(vid: int) -> dict:
+    return db.get_video(vid) or _fail(KeyError("Không có video này"), 404)
+
+
+@app.get("/api/videos/{vid}")
+def get_video(vid: int, after: int = 0):
+    v = _video_out(_video(vid), detail=True)
+    v["logs"] = db.get_logs(vid, after)
+    return v
+
+
+@app.put("/api/videos/{vid}")
+def update_video(vid: int, body: dict):
+    v = _video(vid)
+    meta = dict(v["meta"])
+    if "description" in body:
+        meta["description"] = body["description"]
+    if "tags" in body:
+        meta["tags"] = [t.strip() for t in body["tags"] if t.strip()]
+    db.update_video(vid, title=body.get("title", v["title"]), meta=meta, publish_at=body.get("publish_at", v["publish_at"]) or None)
+    return {"ok": True}
+
+
+@app.put("/api/videos/{vid}/scenes/{idx}")
+def update_scene(vid: int, idx: int, body: dict):
+    """Edit a scene. Changed text drops its audio; a changed prompt (or regen) drops its image."""
+    _video(vid)
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    if not 0 <= idx < len(sb["scenes"]):
+        _fail(IndexError("Không có cảnh này"), 404)
+    sc = sb["scenes"][idx]
+    audio, img = jobs.scene_files(vid, idx)
+    if "narration" in body and body["narration"] != sc["narration"]:
+        # keep `spoken` in step unless the caller supplies its own reading
+        sc["spoken"] = body.get("spoken") if body.get("spoken") not in (None, sc.get("spoken")) else body["narration"]
+        sc["narration"] = body["narration"]
+        audio.unlink(missing_ok=True)
+    elif "spoken" in body and body["spoken"] != sc.get("spoken"):
+        sc["spoken"] = body["spoken"]
+        audio.unlink(missing_ok=True)
+    if body.get("regen_image") or ("image_prompt" in body and body["image_prompt"] != sc["image_prompt"]):
+        sc["image_prompt"] = body.get("image_prompt", sc["image_prompt"])
+        img.unlink(missing_ok=True)
+    if body.get("motion"):
+        sc["motion"] = body["motion"]
+    jobs.save_storyboard(vid, sb)
+    return {"ok": True}
+
+
+@app.post("/api/videos/{vid}/thumbnail")
+def redo_thumbnail(vid: int, body: dict):
+    v = _video(vid)
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    ch = db.get_channel(v["channel_id"])
+    cfg = ch["config"]
+    proj = jobs.project_dir(vid)
+    if "lines" in body:
+        sb["thumbnail_lines"] = [ln for ln in body["lines"] if ln.strip()]
+        sb["thumbnail_highlight"] = body.get("highlight", "")
+    if body.get("prompt"):
+        sb["thumbnail_prompt"] = body["prompt"]
+    jobs.save_storyboard(vid, sb)
+    bg = proj / "thumb_bg.png"
+    try:
+        if body.get("regen_bg") or not bg.exists():
+            if config.get("image_backend") == "comfyui":
+                comfy.ensure_running()
+            size = (768, 1344) if cfg["format"] == "short" else (1280, 720)
+            images.generate(jobs._full_prompt(cfg, sb["thumbnail_prompt"]), cfg.get("negative_prompt", ""), *size, bg)
+        thumbnail.compose(bg, proj / "thumbnail.jpg", sb["thumbnail_lines"], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
+    except Exception as e:
+        _fail(e)
+    db.update_video(vid)
+    return {"ok": True}
+
+
+@app.post("/api/videos/{vid}/{action}")
+def video_action(vid: int, action: str):
+    v = _video(vid)
+    if action == "retry":  # resumes: finished stages are kept
+        jobs.enqueue(vid)
+    elif action == "rewrite":  # start over with a new script
+        shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
+        db.update_video(vid, title="", meta={})
+        jobs.enqueue(vid)
+    elif action == "cancel":
+        jobs.cancel(vid)
+    elif action == "publish":
+        ch = db.get_channel(v["channel_id"])
+        if not ch or not ch["yt_connected"]:
+            _fail(ValueError("Kênh chưa kết nối YouTube."))
+        if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
+            _fail(ValueError("Video chưa sẵn sàng để đăng."))
+        jobs.publish(vid)
+    else:
+        _fail(KeyError(action), 404)
+    return {"ok": True}
+
+
+@app.delete("/api/videos/{vid}")
+def delete_video(vid: int):
+    jobs.cancel(vid)
+    shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
+    db.delete_video(vid)
+    return {"ok": True}
+
+
+@app.get("/files/{vid}/{path:path}")
+def project_file(vid: int, path: str):
+    root = jobs.project_dir(vid).resolve()
+    f = (root / path).resolve()
+    if root not in f.parents or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+# --- YouTube ----------------------------------------------------------------
+@app.get("/api/youtube/connect/{cid}")
+def yt_connect(cid: int):
+    try:
+        return {"url": youtube.auth_url(cid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.get("/api/youtube/callback", response_class=HTMLResponse)
+def yt_callback(state: str = "", code: str = "", error: str = ""):
+    try:
+        if error:
+            raise youtube.YouTubeError(f"Google trả về lỗi: {error}")
+        title = youtube.finish_auth(state, code)
+        msg = f"Đã kết nối kênh YouTube: {title}. Bạn có thể đóng tab này."
+    except Exception as e:
+        msg = f"Kết nối thất bại: {e}"
+    return f"<meta charset='utf-8'><body style='font-family:sans-serif;padding:40px'><h3>{msg}</h3><script>setTimeout(()=>window.close(),2500)</script>"
+
+
+@app.post("/api/channels/{cid}/youtube/disconnect")
+def yt_disconnect(cid: int):
+    db.set_channel_token(cid, None)
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/youtube/stats")
+def yt_stats(cid: int):
+    vids = [v for v in db.list_videos(cid) if v["youtube_id"]]
+    try:
+        data = youtube.stats(cid, [v["youtube_id"] for v in vids])
+    except Exception as e:
+        _fail(e)
+    for v in vids:
+        if v["youtube_id"] in data:
+            meta = dict(v["meta"])
+            meta["stats"] = {**data[v["youtube_id"]], "at": time.time()}
+            status = "published" if v["status"] == "scheduled" and data[v["youtube_id"]].get("privacy") == "public" else v["status"]
+            db.update_video(v["id"], meta=meta, status=status)
+    return {"ok": True}
+
+
+# --- system -----------------------------------------------------------------
+@app.get("/api/system")
+def system_status():
+    return {"rows": system.status(), "tasks": tasks.all_tasks()}
+
+
+@app.get("/api/system/tasks")
+def system_tasks():
+    return {"tasks": tasks.all_tasks()}
+
+
+@app.post("/api/system/install/{key}")
+def system_install(key: str):
+    try:
+        return system.run_installer(key)
+    except KeyError:
+        raise HTTPException(404)
+
+
+@app.post("/api/system/comfy/{action}")
+def comfy_action(action: str):
+    try:
+        comfy.start() if action == "start" else comfy.stop()
+    except Exception as e:
+        _fail(e)
+    return {"ok": True}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

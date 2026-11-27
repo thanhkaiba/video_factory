@@ -1,0 +1,150 @@
+"""Image generation through a local ComfyUI server.
+
+A workflow is a ComfyUI "API format" JSON file in workflows/. Values written as
+"%PROMPT%", "%NEGATIVE%", "%SEED%", "%WIDTH%", "%HEIGHT%", "%STEPS%" are filled
+in per image. A workflow exported straight from ComfyUI with no placeholders
+also works: the sampler's positive prompt, seed and latent size are found by
+following the node links.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import time
+import uuid
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from .. import config, http
+
+
+class ImageError(RuntimeError):
+    pass
+
+
+def size_for(fmt: str) -> tuple[int, int]:
+    return (768, 1344) if fmt == "short" else (1344, 768)
+
+
+def list_workflows() -> list[str]:
+    return sorted(p.name for p in config.WORKFLOWS.glob("*.json"))
+
+
+def _fill(node, values: dict):
+    if isinstance(node, dict):
+        return {k: _fill(v, values) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill(v, values) for v in node]
+    if isinstance(node, str):
+        if node in values:  # whole-value placeholder keeps the native type (int for seed/size)
+            return values[node]
+        for k, v in values.items():
+            node = node.replace(k, str(v))
+    return node
+
+
+def _patch_by_links(wf: dict, values: dict) -> None:
+    """For workflows without placeholders: locate prompt/seed/size nodes via the sampler."""
+
+    def text_node(ref):
+        seen = set()
+        while isinstance(ref, list) and ref and ref[0] in wf and ref[0] not in seen:
+            seen.add(ref[0])
+            inputs = wf[ref[0]].get("inputs", {})
+            for key in ("text", "prompt", "text_g"):
+                if isinstance(inputs.get(key), str):
+                    return inputs, key
+            ref = inputs.get("conditioning") or inputs.get("positive")
+        return None
+
+    for node in wf.values():
+        inputs = node.get("inputs", {})
+        ctype = node.get("class_type", "")
+        for key in ("seed", "noise_seed"):
+            if isinstance(inputs.get(key), int):
+                inputs[key] = values["%SEED%"]
+        if "positive" in inputs and "Sampler" in ctype or ctype in ("CFGGuider", "BasicGuider"):
+            for slot, val in (("positive", "%PROMPT%"), ("conditioning", "%PROMPT%"), ("negative", "%NEGATIVE%")):
+                found = text_node(inputs.get(slot))
+                if found:
+                    found[0][found[1]] = values[val]
+        if ctype.startswith("Empty") and isinstance(inputs.get("width"), int) and isinstance(inputs.get("height"), int):
+            inputs["width"], inputs["height"] = values["%WIDTH%"], values["%HEIGHT%"]
+
+
+def build_workflow(name: str, prompt: str, negative: str, width: int, height: int, seed: int) -> dict:
+    path = config.WORKFLOWS / name
+    if not path.exists():
+        raise ImageError(f"Không tìm thấy workflow {name} trong thư mục workflows/.")
+    raw = path.read_text(encoding="utf-8")
+    wf = json.loads(raw)
+    if "nodes" in wf and "links" in wf:
+        raise ImageError(f"{name} là workflow dạng giao diện. Trong ComfyUI hãy chọn Export (API) rồi lưu lại.")
+    values = {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height, "%STEPS%": int(config.get("image_steps") or 8)}
+    if "%PROMPT%" in raw:
+        return _fill(wf, values)
+    _patch_by_links(wf, values)
+    return wf
+
+
+def comfy_alive() -> bool:
+    return http.alive(config.get("comfy_url").rstrip("/") + "/system_stats")
+
+
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+    base = config.get("comfy_url").rstrip("/")
+    wf = build_workflow(config.get("image_workflow"), prompt, negative, width, height, seed)
+    try:
+        pid = http.post_json(base + "/prompt", body={"prompt": wf, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
+    except http.HttpError as e:
+        raise ImageError(f"ComfyUI từ chối workflow: {e}") from e
+    deadline = time.time() + 1800
+    while time.time() < deadline:
+        time.sleep(1.0)
+        hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
+        if not hist:
+            continue
+        status = hist.get("status", {})
+        if status.get("status_str") == "error":
+            msgs = [m[1].get("exception_message", "") for m in status.get("messages", []) if m and m[0] == "execution_error"]
+            raise ImageError("ComfyUI báo lỗi khi sinh ảnh: " + (msgs[0] if msgs else "xem cửa sổ ComfyUI"))
+        for node_out in hist.get("outputs", {}).values():
+            for img in node_out.get("images", []):
+                data = http.request(base + "/view", params={"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")}, timeout=120)
+                out.write_bytes(data)
+                Image.open(out).convert("RGB").save(out, "PNG")
+                return
+        if status.get("completed"):
+            raise ImageError("Workflow chạy xong nhưng không có ảnh đầu ra (thiếu node SaveImage?).")
+    raise ImageError("ComfyUI quá 30 phút chưa trả ảnh.")
+
+
+def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> None:
+    """Gradient card with the prompt on it. Lets the pipeline run with no GPU."""
+    rnd = random.Random(int(hashlib.md5(prompt.encode()).hexdigest(), 16) + seed)
+    a = tuple(rnd.randint(20, 110) for _ in range(3))
+    b = tuple(rnd.randint(110, 230) for _ in range(3))
+    col = Image.new("RGB", (1, height))
+    for y in range(height):
+        col.putpixel((0, y), tuple(int(a[i] + (b[i] - a[i]) * y / height) for i in range(3)))
+    img = col.resize((width, height))
+    d = ImageDraw.Draw(img)
+    for _ in range(14):
+        r = rnd.randint(width // 20, width // 6)
+        x, y = rnd.randint(0, width), rnd.randint(0, height)
+        d.ellipse([x - r, y - r, x + r, y + r], outline=tuple(min(255, c + 40) for c in b), width=4)
+    d.text((40, 40), prompt[:90], fill=(255, 255, 255))
+    img.save(out, "PNG")
+
+
+def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None) -> None:
+    seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    if config.get("image_backend") == "placeholder":
+        _placeholder(prompt, width, height, out, seed)
+        return
+    try:
+        _comfy_generate(prompt, negative, width, height, out, seed)
+    except http.HttpError as e:
+        raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e

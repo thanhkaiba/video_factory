@@ -1,0 +1,68 @@
+"""Start/stop a local ComfyUI as a child process."""
+from __future__ import annotations
+
+import shlex
+import subprocess
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .. import config
+from ..pipeline import images
+
+_proc: subprocess.Popen | None = None
+LOG_FILE = config.DATA / "comfyui.log"
+
+
+def python_exe() -> Path | None:
+    d = config.comfy_dir()
+    cands = [
+        d / ".venv" / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python"),
+        d / "venv" / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python"),
+        d.parent / "python_embeded" / "python.exe",  # official Windows portable build
+    ]
+    return next((c for c in cands if c.exists()), None)
+
+
+def installed() -> bool:
+    return (config.comfy_dir() / "main.py").exists() and python_exe() is not None
+
+
+def models_dir() -> Path:
+    return config.comfy_dir() / "models"
+
+
+def start() -> None:
+    global _proc
+    if images.comfy_alive() or (_proc and _proc.poll() is None):
+        return
+    if not installed():
+        raise images.ImageError("ComfyUI chưa được cài. Vào trang Hệ thống để cài, hoặc nhập địa chỉ ComfyUI có sẵn ở trang Cài đặt.")
+    port = urlparse(config.get("comfy_url")).port or 8188
+    cmd = [str(python_exe()), "main.py", "--port", str(port), *shlex.split(config.get("comfy_extra_args") or "")]
+    log = open(LOG_FILE, "w", encoding="utf-8", errors="replace")
+    _proc = subprocess.Popen(cmd, cwd=config.comfy_dir(), stdout=log, stderr=subprocess.STDOUT)
+
+
+def stop() -> None:
+    global _proc
+    if _proc and _proc.poll() is None:
+        _proc.terminate()
+    _proc = None
+
+
+def ensure_running(log=print) -> None:
+    if images.comfy_alive():
+        return
+    if not config.get("comfy_autostart"):
+        raise images.ImageError(f"ComfyUI không chạy tại {config.get('comfy_url')}. Hãy bật ComfyUI rồi bấm Thử lại.")
+    log("Khởi động ComfyUI...")
+    start()
+    for _ in range(180):
+        time.sleep(2)
+        if images.comfy_alive():
+            return
+        if _proc and _proc.poll() is not None:
+            tail = LOG_FILE.read_text(encoding="utf-8", errors="replace")[-600:] if LOG_FILE.exists() else ""
+            raise images.ImageError("ComfyUI tắt ngay sau khi khởi động:\n" + tail)
+    raise images.ImageError("ComfyUI khởi động quá 6 phút chưa xong. Xem data/comfyui.log.")

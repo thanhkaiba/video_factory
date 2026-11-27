@@ -1,0 +1,9 @@
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7
+anthropic>=1.0
+pillow>=10.3
+budoux>=0.6
+google-api-python-client>=2.130
+google-auth-oauthlib>=1.2
