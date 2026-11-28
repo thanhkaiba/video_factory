@@ -1,0 +1,47 @@
+name: Tao ma ban quyen
+
+# Gen ma ban quyen ngay tren GitHub, khong can tai code / khong can Python o may.
+# GitHub -> Actions -> "Tao ma ban quyen" -> Run workflow -> dien ngay + ma may -> Run.
+# Mo lan chay do, ma hien o muc Summary (::notice::) va trong log. Copy gui cho khach.
+# Dung cung repo secret VF_LICENSE_SECRET da dung de build exe.
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Han dung (YYYY-MM-DD), vd 2026-12-31"
+        required: true
+      machine:
+        description: "Ma may cua khach (12 ky tu, hien tren banner app). De trong = chay moi may"
+        required: false
+        default: ""
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate licence key
+        env:
+          VF_LICENSE_SECRET: ${{ secrets.VF_LICENSE_SECRET }}
+          VF_DATE: ${{ inputs.date }}
+          VF_MACHINE: ${{ inputs.machine }}
+        run: |
+          python3 <<'PY'
+          import os, hmac, hashlib, datetime
+          secret = os.environ.get("VF_LICENSE_SECRET", "")
+          if not secret:
+              raise SystemExit("Chua dat repo secret VF_LICENSE_SECRET (Settings -> Secrets and variables -> Actions).")
+          date = os.environ["VF_DATE"].strip()
+          machine = os.environ.get("VF_MACHINE", "").strip().upper()
+          datetime.date.fromisoformat(date)  # validate YYYY-MM-DD
+          sig = hmac.new(secret.encode(), f"{date};{machine}".encode(), hashlib.sha256).hexdigest()
+          key = f"{date};{machine};{sig}"
+          print("====== MA BAN QUYEN (copy dong duoi, gui cho khach dan vao app) ======")
+          print(key)
+          print("=====================================================================")
+          print(f"Han dung: {date} | May: {machine or 'bat ky may nao'}")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write(f"### Ma ban quyen\n\n`{key}`\n\n- Han dung: **{date}**\n- May: **{machine or 'bat ky may nao'}**\n")
+          print(f"::notice title=Ma ban quyen::{key}")
+          PY
