@@ -25,12 +25,16 @@ jobs:
         env:
           VF_LICENSE_SECRET: ${{ secrets.VF_LICENSE_SECRET }}
         run: |
-          if (-not $env:VF_LICENSE_SECRET) { throw "Set the repo secret VF_LICENSE_SECRET first (Settings -> Secrets and variables -> Actions)." }
-          $f = "app/license.py"
-          $c = Get-Content -Raw $f
-          if ($c -notmatch 'video-factory-change-this-secret-2026') { throw "Secret placeholder not found in $f" }
-          (($c -replace 'video-factory-change-this-secret-2026', $env:VF_LICENSE_SECRET)) | Set-Content -NoNewline $f
-          Write-Host "Secret baked in."
+          if (-not $env:VF_LICENSE_SECRET) {
+            Write-Warning "VF_LICENSE_SECRET is NOT set: building a TEST build with the public default secret."
+            Write-Warning "Do NOT distribute this artifact. Set the repo secret (Settings -> Secrets and variables -> Actions) and re-run for a real build."
+          } else {
+            $f = "app/license.py"
+            $c = Get-Content -Raw $f
+            if ($c -notmatch 'video-factory-change-this-secret-2026') { throw "Secret placeholder not found in $f" }
+            (($c -replace 'video-factory-change-this-secret-2026', $env:VF_LICENSE_SECRET)) | Set-Content -NoNewline $f
+            Write-Host "Secret baked in."
+          }
 
       - name: Build the exe (build.bat)
         shell: pwsh
