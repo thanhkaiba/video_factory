@@ -495,7 +495,8 @@ function drawVideoList() {
   el.innerHTML = list.map((v) => {
     const [label, cls] = STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
-    const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : "";
+    const pct = Math.round((v.progress || 0) * 100);
+    const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
     const thumb = v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
@@ -653,6 +654,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="r-go">${(v.refs || []).length ? "Dùng các ảnh này và sinh ảnh" : "Không cần, sinh ảnh luôn"}</button><span class="muted">Muốn bỏ qua bước hỏi này cho mọi video: tắt trong Thiết lập kênh.</span></div></div>` : ""}
     <div class="two">
       <div class="card">${v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : '<div class="muted">Video chưa dựng xong.</div>'}
+        ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${v.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${Math.round((v.progress || 0) * 100)}%</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
           <button class="btn fit" id="d-rerender" ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
@@ -675,7 +677,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     ${v.research ? `<div class="card"><h2>${v.research.startsWith("DÀN Ý") ? "Dàn ý AI nghĩ cho tập này" : "Tài liệu AI đã tìm hiểu"}</h2>
       <div class="muted">AI viết kịch bản dựa trên nội dung dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
       <label for="d-research" class="sr-only">Tài liệu nghiên cứu</label><textarea id="d-research" rows="9" style="margin-top:8px">${esc(v.research)}</textarea></div>` : ""}
-    <div class="card"><h2>Thumbnail</h2><div class="two">
+    <div class="card"><h2>Ảnh bìa / banner (thumbnail YouTube)</h2>
+      <div class="muted" style="margin-bottom:8px">Ảnh này được tạo tự động (nền AI + chữ giật tít) và dùng làm ảnh bìa khi đăng lên YouTube. Sửa chữ hoặc sinh lại nền tuỳ ý. Lưu ý: YouTube cần kênh đã xác minh số điện thoại mới nhận ảnh bìa tuỳ chỉnh.</div>
+      <div class="two">
       <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}">` : '<div class="muted">Chưa có.</div>'}</div>
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
         <label style="margin-top:8px">Cụm từ tô màu nổi bật</label><input id="t-hl" value="${esc(sb?.thumbnail_highlight || "")}">
@@ -774,6 +778,12 @@ async function refreshDetail() {
   if (["running", "uploading", "queued"].includes(v.status)) {
     const r = await api(`/api/videos/${openVideo}?after=${lastLog}`);
     if (r.logs.length && $("#d-log")) { lastLog = r.logs[r.logs.length - 1].id; const el = $("#d-log"); el.textContent += "\n" + r.logs.map((l) => l.msg).join("\n"); el.scrollTop = el.scrollHeight; }
+    const bar = $("#d-prog-bar"), plabel = $("#d-prog-label");
+    if (bar && r.status === v.status) {
+      const p = Math.round((r.progress || 0) * 100);
+      bar.style.width = p + "%";
+      if (plabel) plabel.textContent = `${r.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${p}%`;
+    }
   }
 }
 

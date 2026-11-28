@@ -122,8 +122,9 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
     if thumbnail and thumbnail.exists():
         try:
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail))).execute()
+            log("Đã đặt ảnh bìa (banner) cho video.")
         except HttpError as e:
-            log(f"Không đặt được thumbnail (kênh cần xác minh số điện thoại): {_reason(e)}")
+            log(f"Không đặt được ảnh bìa — kênh YouTube cần xác minh số điện thoại mới dùng được thumbnail tuỳ chỉnh: {_reason(e)}")
         except Exception as e:  # the video itself is already up: never report the upload as failed from here on
             log(f"Không đặt được thumbnail: {e}")
     if srt and srt.exists():
