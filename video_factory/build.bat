@@ -4,17 +4,17 @@ REM Chi lam tren may Windows da co Python. Sau khi xong, ban se co thu muc dist\
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-echo === Cai PyInstaller (neu chua co) ===
-py -3.12 -m pip install --upgrade pyinstaller 2>nul || python -m pip install --upgrade pyinstaller
+echo === Cai thu vien cua app + PyInstaller ===
+py -3.12 -m pip install -r requirements.txt pyinstaller 2>nul || python -m pip install -r requirements.txt pyinstaller
 echo === Dong goi ===
 py -3.12 -m PyInstaller --noconfirm --clean --name VideoFactory --onedir ^
   --add-data "app/static;app/static" ^
   --add-data "workflows;workflows" ^
   --add-data "engine_workers;engine_workers" ^
   --add-data "languages.json;." ^
-  --collect-all fastapi --collect-all uvicorn --collect-all anthropic ^
+  --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic ^
   --hidden-import app.main ^
-  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --hidden-import app.main launch.py
+  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main launch.py
 echo.
 echo === Dong goi xong ===
 copy /Y installer\install.bat dist\VideoFactory\install.bat >nul
