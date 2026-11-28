@@ -489,6 +489,7 @@ async function loadState() {
   const st = await api("/api/state");
   Object.assign(S, st);
   const notes = [];
+  if (S.ai_fallback?.active && !S.ai_pause?.until) notes.push(`<b>Đang dùng AI dự phòng:</b> ${esc(S.ai_fallback.note)} Tự quay lại AI chính lúc ${new Date(S.ai_fallback.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`);
   if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} Tự chạy tiếp lúc <b>${new Date(S.ai_pause.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: đổi sang AI khác ở <a href="#/settings">Cài đặt</a> rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
   if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
@@ -1172,6 +1173,7 @@ function renderSettings() {
     <div class="grid">
       <div><label for="s-writer_ai">AI viết kịch bản (chọn kèm model)</label>${aiSelect("s-writer_ai", s.writer_ai || "anthropic/claude-opus-5-5")}</div>
       <div><label for="s-reviewer_ai">AI duyệt kịch bản (agent thứ hai)</label>${aiSelect("s-reviewer_ai", s.reviewer_ai, [["", "Giống AI viết kịch bản"]])}</div>
+      <div><label for="s-fallback_ai">AI dự phòng khi AI chính hết hạn mức</label>${aiSelect("s-fallback_ai", s.fallback_ai, [["", "Không dùng (hàng đợi chờ tới khi có lại)"]])}</div>
       <div><label>Số lượt duyệt & sửa tối đa</label><input id="s-review_rounds" type="number" value="${esc(s.review_rounds)}"></div>
     </div>
     <div class="grid" style="margin-top:8px">

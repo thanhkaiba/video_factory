@@ -157,6 +157,7 @@ def state():
         "codex_models": llm.codex_models(),
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
+        "ai_fallback": llm.fallback_state(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }

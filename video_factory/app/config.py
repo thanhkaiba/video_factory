@@ -56,6 +56,7 @@ DEFAULTS: dict = {
     "claude_effort": "medium",
     "writer_ai": "",  # "provider/model" — picks AI and model together ("" = derive from legacy below)
     "reviewer_ai": "",  # "" = same as writer; else "provider/model"
+    "fallback_ai": "claude_code/claude-opus-5-5",  # used when the chosen AI runs out of quota ("" = wait instead)
     "llm_provider": "anthropic",  # legacy (read as fallback)
     "codex_model": "",  # Codex model (empty = Codex CLI default); applies whenever Codex is used
     "reviewer_provider": "same",  # legacy

@@ -440,6 +440,7 @@ def pause_state() -> dict:
 
 
 def resume_now() -> None:
+    llm._out.clear()  # try the chosen AI again
     _pause.update(until=0.0, reason="")
     _wake.set()
 

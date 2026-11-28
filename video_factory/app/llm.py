@@ -468,26 +468,79 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
 
 
 # --- public -------------------------------------------------------------------
+# --- fallback when the chosen AI runs out of quota ------------------------------
+_out: dict[str, float] = {}  # provider -> epoch until which it is known to be out of quota
+fallback_note = ""  # last switch, shown in the app ("Codex hết hạn mức -> đang dùng Claude Code · claude-opus-5-5")
+
+
+def fallback_target() -> tuple[str, str] | None:
+    """(provider, model) from the "fallback_ai" setting, if that AI can be used right now."""
+    v = config.get("fallback_ai") or ""
+    if "/" not in v and v not in PROVIDERS:
+        return None
+    provider, _, model = v.partition("/")
+    if provider == "claude_code" and not available("claude_code")[0] and available("anthropic")[0]:
+        provider = "anthropic"  # same model through the API key when Claude Code is not installed
+    if provider not in PROVIDERS or not available(provider)[0] or _out.get(provider, 0) > time.time():
+        return None
+    return provider, model
+
+
+def _with_fallback(provider: str, model: str, call):
+    """Run call(provider, model); when that AI is out of quota, run it on the fallback AI instead and
+    keep using the fallback until the quota is back. Raises QuotaError only when no fallback can take over."""
+    global fallback_note
+    if _out.get(provider, 0) > time.time():
+        fb = fallback_target()
+        if fb and fb[0] != provider:
+            return call(*fb)
+    try:
+        return call(provider, model)
+    except QuotaError as e:
+        _out[provider] = e.retry_at or time.time() + 30 * 60
+        fb = fallback_target()
+        if not fb or fb[0] == provider:
+            raise
+        fallback_note = f"{e} Đang dùng tạm {PROVIDERS[fb[0]].split(' (')[0]}" + (f" · {fb[1]}" if fb[1] else "") + "."
+        return call(*fb)
+
+
+def fallback_state() -> dict:
+    active = {p: t for p, t in _out.items() if t > time.time()}
+    return {"active": bool(active) and bool(fallback_note), "note": fallback_note if active else "", "until": max(active.values(), default=0)}
+
+
 def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None) -> dict:
     """One structured answer from the provider configured for `role` (or from `provider` when given)."""
     provider = provider if provider in PROVIDERS else provider_for(role)
     model = model_for(role, provider)
     imgs = list(images or [])
-    if provider == "claude_code":
-        return _ask_claude_code(system, prompt, schema, model, imgs)
-    if provider == "codex":
-        return _ask_codex(system, prompt, schema, model, imgs)
-    return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)
+
+    def call(provider: str, model: str) -> dict:
+        if provider == "claude_code":
+            return _ask_claude_code(system, prompt, schema, model, imgs)
+        if provider == "codex":
+            return _ask_codex(system, prompt, schema, _codex_model(model), imgs)
+        return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)
+
+    return _with_fallback(provider, model, call)
+
+
+def _codex_model(model: str) -> str:
+    return "" if model.startswith("claude") else model  # a Claude model name means nothing to Codex
 
 
 def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]:
+    provider = provider_for(role)
+    return _with_fallback(provider, model_for(role, provider), lambda p, m: _research(system, prompt, p, m))
+
+
+def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str, bool]:
     """A free-text answer written after searching the web. Returns (text, used_web_search).
 
     Claude API uses the hosted web search tool, Claude Code its WebSearch/WebFetch tools.
     Codex is asked plainly and answers from what its own setup allows.
     """
-    provider = provider_for(role)
-    model = model_for(role, provider)
     if provider == "claude_code":
         exe = _exe("claude")
         if not exe:
