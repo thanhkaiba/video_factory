@@ -96,7 +96,12 @@ const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăn
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
 const count = (list, ...st) => list.filter((v) => st.includes(v.status)).length;
-const views = (list) => list.reduce((n, v) => n + (+v.meta?.stats?.viewCount || 0), 0);
+const statSum = (list, key) => list.reduce((n, v) => n + (+v.meta?.stats?.[key] || 0), 0);
+const views = (list) => statSum(list, "viewCount");
+const likes = (list) => statSum(list, "likeCount");
+const comments = (list) => statSum(list, "commentCount");
+const nf = (n) => (+n || 0).toLocaleString();
+const statsAuto = new Set();  // channels whose stats we auto-refreshed this session (avoid repeat calls)
 const ago = (t) => { if (!t) return "-"; const m = (Date.now() / 1000 - t) / 60; return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
 
 const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : `#/${page}`);
@@ -294,11 +299,11 @@ function renderHome(el) {
   el.innerHTML = `${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
-    ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
+    ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
     ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs"); return `<tr class="click" data-cid="${c.id}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
       <td>${c.yt_connected ? `<span class="badge ok">${esc(c.yt_title || "Đã kết nối")}</span>` : '<span class="badge">Chưa kết nối</span>'}</td>
-      <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${views(m).toLocaleString()}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
+      <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${nf(views(m))}</td><td class="num">${nf(likes(m))}</td><td class="num">${nf(comments(m))}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
@@ -364,9 +369,9 @@ function renderChannel(el) {
     const rows = mine.filter((v) => v.publish_at || ["scheduled", "published", "uploading"].includes(v.status)).sort((a, b) => (b.publish_at || "").localeCompare(a.publish_at || ""));
     el.innerHTML = `<div class="card"><h2>Lịch đăng</h2>
       <div class="muted" style="margin-bottom:8px">${ch.config.publish_time ? `Kênh này tự xếp mỗi ngày một video vào lúc <b>${esc(ch.config.publish_time)}</b> (giờ máy), lấy ngày trống gần nhất.` : "Kênh này đăng ngay khi bạn duyệt. Đặt giờ công khai mỗi ngày ở Thiết lập kênh, mục YouTube."} ${ch.config.auto_publish ? "Video tự đăng không cần duyệt." : "Video chỉ được đăng sau khi bạn duyệt."}</div>
-      <table class="list"><tr><th>Thời điểm công khai</th><th>Video</th><th>Trạng thái</th><th>Lượt xem</th><th></th></tr>
-      ${rows.map((v) => `<tr><td>${v.publish_at ? new Date(v.publish_at).toLocaleString() : "Ngay khi đăng"}</td><td>${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</td><td><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span></td><td>${v.meta.stats?.viewCount ?? "-"}</td>
-        <td class="act">${v.youtube_id ? `<a class="btn small" href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a> ` : ""}<button class="btn small" data-open="${v.id}">Chi tiết</button></td></tr>`).join("") || '<tr><td colspan="5" class="muted">Chưa có video nào được đăng hay hẹn giờ.</td></tr>'}</table></div>`;
+      <table class="list"><tr><th>Thời điểm công khai</th><th>Video</th><th>Trạng thái</th><th class="num">Xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th></th></tr>
+      ${rows.map((v) => `<tr><td>${v.publish_at ? new Date(v.publish_at).toLocaleString() : "Ngay khi đăng"}</td><td>${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</td><td><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span></td><td class="num">${v.meta.stats ? nf(v.meta.stats.viewCount) : "-"}</td><td class="num">${v.meta.stats ? nf(v.meta.stats.likeCount) : "-"}</td><td class="num">${v.meta.stats ? nf(v.meta.stats.commentCount) : "-"}</td>
+        <td class="act">${v.youtube_id ? `<a class="btn small" href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a> ` : ""}<button class="btn small" data-open="${v.id}">Chi tiết</button></td></tr>`).join("") || '<tr><td colspan="7" class="muted">Chưa có video nào được đăng hay hẹn giờ.</td></tr>'}</table></div>`;
     el.onclick = (e) => { if (e.target.dataset.open) openDetail(+e.target.dataset.open); };
     return;
   }
@@ -374,13 +379,14 @@ function renderChannel(el) {
   const todo = mine.filter((v) => ["script_review", "refs", "review", "error"].includes(v.status));
   const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || "";
   el.innerHTML = `
-    <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "queued", "running"), "Đang sản xuất")}${kpi(count(mine, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(mine, "scheduled"), "Đã hẹn giờ")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(views(mine).toLocaleString(), "Lượt xem")}</div>
+    <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(nf(views(mine)), "Lượt xem")}${kpi(nf(likes(mine)), "Lượt thích")}${kpi(nf(comments(mine)), "Bình luận")}</div>
     <div class="two">
       <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
         <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
       <div class="card"><h2>YouTube</h2>
         ${ch.yt_connected ? `<div>Đã kết nối: <b>${esc(ch.yt_title || "")}</b></div><div class="muted">Đăng nhập được lưu trên máy này và tự gia hạn. Chế độ khi đăng: ${esc(ch.config.privacy)}. ${ch.config.auto_publish ? "Tự đăng ngay khi dựng xong." : "Đăng sau khi bạn duyệt."}</div>
-          <div class="row" style="margin-top:10px"><button class="btn fit" id="yt-stats">Cập nhật lượt xem</button><button class="btn fit" id="yt-disc">Ngắt kết nối</button><span></span></div>`
+          ${(() => { const at = Math.max(0, ...mine.map((v) => v.meta?.stats?.at || 0)); return at ? `<div class="muted" style="margin-top:8px">Thống kê cập nhật ${ago(at)}. YouTube đếm lượt xem/thích/bình luận có độ trễ vài giờ.</div>` : '<div class="muted" style="margin-top:8px">Bấm nút dưới để lấy lượt xem, thích, bình luận từ YouTube.</div>'; })()}
+          <div class="row" style="margin-top:10px"><button class="btn fit" id="yt-stats">Cập nhật thống kê (xem, thích, bình luận)</button><button class="btn fit" id="yt-disc">Ngắt kết nối</button><span></span></div>`
         : `<div class="muted">Kết nối một lần: đăng nhập Google, chọn kênh YouTube. Sau đó mọi video của kênh này được đăng thẳng lên kênh đó.${S.settings.youtube_client_secret_set ? "" : " Trước hết cần nhập client_secret.json ở trang Cài đặt."}</div>
           <div class="row" style="margin-top:10px"><button class="btn primary fit" id="yt-conn">Kết nối YouTube</button><span></span></div>`}
         <h3>Cấu hình hiện tại</h3><div class="muted">${esc(langLabel(ch.config.language))} · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}<br>Giọng: ${esc(engine)}${ch.config.tts_voice ? " · " + esc(ch.config.tts_voice) : ""}<br>Duyệt: ${[ch.config.ai_review !== false && "AI duyệt kịch bản", ch.config.script_review && "bạn duyệt kịch bản", ch.config.ask_refs && "hỏi ảnh tham khảo", !ch.config.auto_publish && "bạn duyệt video"].filter(Boolean).join(", ") || "tự động hoàn toàn"} · Clip AI: ${ch.config.ai_clips || 0} cảnh</div>
@@ -389,7 +395,16 @@ function renderChannel(el) {
   el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
   if ($("#yt-disc")) $("#yt-disc").onclick = () => { if (confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
-  if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật lượt xem.");
+  if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật thống kê.");
+  // First time you open a connected channel whose numbers are missing or over an hour old, fetch them in the background.
+  if (ch.yt_connected && !statsAuto.has(ch.id)) {
+    const published = mine.filter((v) => v.youtube_id);
+    const newest = Math.max(0, ...published.map((v) => v.meta?.stats?.at || 0));
+    if (published.length && Date.now() / 1000 - newest > 3600) {
+      statsAuto.add(ch.id);
+      api(`/api/channels/${ch.id}/youtube/stats`, "POST").then(pollVideos).then(() => { if (route.page === "channel" && route.sub === "overview" && curChannel()?.id === ch.id) refreshLive(); }).catch(() => {});
+    }
+  }
 }
 
 async function loadState() {
@@ -467,7 +482,7 @@ function drawVideoList() {
     const busy = v.status === "running" || v.status === "uploading";
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : "";
     const thumb = v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
-    const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${v.meta.stats.viewCount || 0} lượt xem` : ""}` : "";
+    const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
