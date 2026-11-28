@@ -484,10 +484,12 @@ function renderChannel(el) {
   }
 }
 
+window.resumeQueue = () => act(async () => { await api("/api/queue/resume", "POST"); await loadState(); }, "Hàng đợi chạy tiếp.");
 async function loadState() {
   const st = await api("/api/state");
   Object.assign(S, st);
   const notes = [];
+  if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} Tự chạy tiếp lúc <b>${new Date(S.ai_pause.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: đổi sang AI khác ở <a href="#/settings">Cài đặt</a> rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
   if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
   if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');

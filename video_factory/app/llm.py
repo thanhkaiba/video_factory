@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -113,6 +114,45 @@ CLI_TIMEOUT = 1800
 
 class LLMError(RuntimeError):
     pass
+
+
+class QuotaError(LLMError):
+    """The AI account has run out of quota for now (usage limit, rate limit, no credit). `retry_at` is
+    when it should work again (epoch seconds) when the tool said so, else None."""
+
+    def __init__(self, msg: str, retry_at: float | None = None):
+        super().__init__(msg)
+        self.retry_at = retry_at
+
+
+_QUOTA = re.compile(r"usage limit|rate limit|limit reached|hit your limit|quota|credit balance is too low|insufficient credit|too many requests|\b429\b", re.I)
+_RESET = re.compile(r"(?:try again at|resets?(?: at)?|reset at)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.I)
+
+
+def _reset_time(text: str) -> float | None:
+    """'try again at 10:27 PM' / 'resets 3pm' -> the next time the clock shows that, as epoch seconds."""
+    m = _RESET.search(text or "")
+    if not m:
+        return None
+    hour, minute, ampm = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if ampm == "pm" and hour < 12:
+        hour += 12
+    if ampm == "am" and hour == 12:
+        hour = 0
+    if hour > 23 or minute > 59:
+        return None
+    now = time.localtime()
+    at = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, minute, 0, 0, 0, -1))
+    return at + 60 if at > time.time() else at + 86400 + 60  # already past today: it means tomorrow
+
+
+def _cli_error(who: str, text: str, hint: str = "") -> LLMError:
+    """Turn a CLI's raw failure text into a clear error; an exhausted quota becomes a QuotaError."""
+    if _QUOTA.search(text or ""):
+        at = _reset_time(text)
+        when = time.strftime("%H:%M", time.localtime(at)) if at else ""
+        return QuotaError(f"{who} đã hết hạn mức sử dụng" + (f", dùng lại được lúc {when}." if when else "."), at)
+    return LLMError(f"{who} lỗi: " + ((text or "").strip()[-400:] or "không rõ") + hint)
 
 
 # The channel currently being worked on (per thread). provider_for/model_for honour this channel's
@@ -252,9 +292,9 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
     except anthropic.AuthenticationError as e:
         raise LLMError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
     except anthropic.RateLimitError as e:
-        raise LLMError("Claude API đang bị giới hạn tốc độ, thử lại sau ít phút.") from e
+        raise QuotaError("Claude API đang bị giới hạn tốc độ.", time.time() + 300) from e
     except anthropic.APIStatusError as e:
-        raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
+        raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _QUOTA.search(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
     except anthropic.APIConnectionError as e:
         raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
     _count_msg(msg)
@@ -350,10 +390,10 @@ def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images:
         try:
             out = json.loads(p.stdout)
         except json.JSONDecodeError:
-            raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+            raise _cli_error("Claude Code", (p.stderr or p.stdout) or f"mã thoát {p.returncode}") from None
         _count_cli(out)
         if out.get("is_error"):
-            raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400] + " (đã đăng nhập bằng lệnh `claude` chưa?)")
+            raise _cli_error("Claude Code", str(out.get("result") or out.get("subtype")), " (đã đăng nhập bằng lệnh `claude` chưa?)")
         if isinstance(out.get("structured_output"), dict):
             return out["structured_output"]
         return _parse(str(out.get("result", "")), schema, "Claude Code")
@@ -420,7 +460,7 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
         p = _run_cli(cmd, f"{system}\n\n---\n\n{prompt}{_schema_note(schema)}", work, "Codex")
         answer = work / "answer.txt"
         if p.returncode != 0 or not answer.exists():
-            raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}") + " (đã đăng nhập bằng lệnh `codex` chưa?)")
+            raise _cli_error("Codex", (p.stderr or p.stdout) or f"mã thoát {p.returncode}", " (đã đăng nhập bằng lệnh `codex` chưa?)")
         _count(provider="codex")  # Codex CLI does not report token counts; the call is still counted
         return _parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex")
     finally:
@@ -462,10 +502,10 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             try:
                 out = json.loads(p.stdout)
             except json.JSONDecodeError:
-                raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+                raise _cli_error("Claude Code", (p.stderr or p.stdout) or f"mã thoát {p.returncode}") from None
             _count_cli(out)
             if out.get("is_error") or not str(out.get("result") or "").strip():
-                raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400])
+                raise _cli_error("Claude Code", str(out.get("result") or out.get("subtype")))
             return str(out["result"]).strip(), True
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -479,7 +519,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             p = _run_cli(cmd, f"{system}\n\n---\n\n{prompt}", work, "Codex")
             answer = work / "answer.txt"
             if p.returncode != 0 or not answer.exists():
-                raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}"))
+                raise _cli_error("Codex", (p.stderr or p.stdout) or f"mã thoát {p.returncode}")
             _count(provider="codex")
             return answer.read_text(encoding="utf-8", errors="replace").strip(), False
         finally:
@@ -511,9 +551,9 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
         except anthropic.AuthenticationError as e:
             raise LLMError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Claude API đang bị giới hạn tốc độ, thử lại sau ít phút.") from e
+            raise QuotaError("Claude API đang bị giới hạn tốc độ.", time.time() + 300) from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
+            raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _QUOTA.search(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
         except anthropic.APIConnectionError as e:
             raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
         _count_msg(msg)

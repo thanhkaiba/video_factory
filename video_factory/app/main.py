@@ -114,6 +114,12 @@ def _spend_view() -> dict:
     return {"providers": rows, "accounts": accounts}
 
 
+@app.post("/api/queue/resume")
+def queue_resume():
+    jobs.resume_now()
+    return {"ok": True}
+
+
 @app.post("/api/spend/reset")
 def spend_reset(body: dict):
     account = str(body.get("account") or "")
@@ -150,6 +156,7 @@ def state():
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
         "spend": _spend_view(),
+        "ai_pause": jobs.pause_state(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }

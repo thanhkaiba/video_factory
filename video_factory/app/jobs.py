@@ -431,7 +431,24 @@ def _loop() -> None:
             time.sleep(5)
 
 
+# When the AI account runs out of quota the queue waits instead of failing video after video.
+_pause = {"until": 0.0, "reason": ""}
+
+
+def pause_state() -> dict:
+    return dict(_pause) if _pause["until"] > time.time() else {"until": 0.0, "reason": ""}
+
+
+def resume_now() -> None:
+    _pause.update(until=0.0, reason="")
+    _wake.set()
+
+
 def _work_once() -> None:
+    if _pause["until"] > time.time():
+        _wake.wait(timeout=5)
+        _wake.clear()
+        return
     v = db.next_queued()
     if not v:
         _wake.wait(timeout=3)
@@ -452,6 +469,13 @@ def _work_once() -> None:
     except Cancelled:
         db.update_video(vid, status="cancelled")
         db.log(vid, "Đã huỷ.")
+    except llm.QuotaError as e:
+        # Not this video's fault: put it back (finished steps are kept) and wait for the quota to return.
+        until = e.retry_at or time.time() + 30 * 60
+        _pause.update(until=until, reason=str(e))
+        db.update_video(vid, status="queued", error="")
+        db.log(vid, f"{e} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
+        db.notify(vid, "error", f"{e} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
     except Exception as e:
         db.log(vid, f"LỖI: {e}")
         db.log(vid, traceback.format_exc()[-1500:])
