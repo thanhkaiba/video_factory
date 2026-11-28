@@ -47,12 +47,15 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path "dist/VideoFactory/VideoFactory.exe").Path
-          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -WindowStyle Hidden
+          $out = "$env:RUNNER_TEMP\exe.out.log"; $err = "$env:RUNNER_TEMP\exe.err.log"
+          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
           $ok = $false
-          for ($i = 0; $i -lt 60; $i++) {
+          for ($i = 0; $i -lt 40; $i++) {
             try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/state -TimeoutSec 5 | Out-Null; $ok = $true; break } catch { Start-Sleep 3 }
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "----- exe stdout -----"; Get-Content $out -ErrorAction SilentlyContinue | Select-Object -Last 60
+          Write-Host "----- exe stderr -----"; Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 60
           if (-not $ok) { throw "exe did not serve http://127.0.0.1:8765/api/state" }
           Write-Host "exe boots and serves the app."
 

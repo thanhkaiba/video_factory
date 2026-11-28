@@ -30,7 +30,11 @@ def main() -> None:
         webbrowser.open(url)
 
     threading.Thread(target=open_when_ready, daemon=True).start()
-    uvicorn.run("app.main:app", host="127.0.0.1", port=port, log_level="warning")
+    # Pass the app object, not the "app.main:app" import string: the string form fails to import
+    # inside a PyInstaller .exe. (No reload/workers here, so the object form is fine.)
+    from .main import app as asgi_app
+
+    uvicorn.run(asgi_app, host="127.0.0.1", port=port, log_level="warning")
 
 
 if __name__ == "__main__":

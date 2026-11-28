@@ -63,7 +63,7 @@ Chép thư mục `video_factory` (không cần `data` và `tools`) sang máy kia
 ### Cập nhật và sao lưu
 
 - Cập nhật: đóng cửa sổ `run.bat`, bấm đúp **`update.bat`**. Nó tải bản mới nhất, thay các file chương trình và giữ nguyên `data` (kênh, video, cài đặt, đăng nhập YouTube) và `tools` (ComfyUI, model, giọng đọc). Xong thì chạy lại `run.bat`. Nếu bạn đã sửa `languages.json`, bản cũ được lưu ở `data\languages.truoc-cap-nhat.json`; workflow bạn tự thêm vào `workflows/` vẫn còn, nhưng workflow có sẵn mà bạn sửa trực tiếp sẽ bị thay, nên hãy lưu bản sửa dưới tên file khác.
-- Nâng cấp sạch: **`upgrade.bat`** giống `update.bat` nhưng **xoá luôn các file code cũ không còn trong bản mới** (dùng `robocopy /MIR`), nên không để lại file thừa. Vẫn giữ nguyên 100% `data` (kênh, video, cài đặt, hạn dùng thử/`license.key`) và `tools` (model, giọng đọc). Dùng `upgrade.bat` khi muốn thay toàn bộ code cho gọn; dùng `update.bat` khi chỉ muốn chồng bản mới lên. Cả hai đều **không** tạo bản mới và **không** reset đồng hồ 30 ngày.
+- Nâng cấp sạch: **`upgrade.bat`** giống `update.bat` nhưng **xoá luôn các file code cũ không còn trong bản mới** (dùng `robocopy /MIR`), nên không để lại file thừa. Vẫn giữ nguyên 100% `data` (kênh, video, cài đặt, hạn dùng thử/`license.key`) và `tools` (model, giọng đọc). Dùng `upgrade.bat` khi muốn thay toàn bộ code cho gọn; dùng `update.bat` khi chỉ muốn chồng bản mới lên. Cả hai đều **không** tạo bản mới và **không** reset đồng hồ dùng thử.
 - Sao lưu: thư mục `data` chứa kênh, video, cài đặt và đăng nhập YouTube. Không chia sẻ thư mục này cho người khác.
 
 ### Khi gặp trục trặc
@@ -115,8 +115,9 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 
 ## Giới hạn sử dụng và đóng gói (nếu muốn chia sẻ app)
 
-**Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **30 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết 30 ngày thì app chặn tạo video mới cho tới khi có mã bản quyền. Nếu đặt tệp `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
-- Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 30 ngày.
+**Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **7 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết hạn thì app chặn tạo video mới cho tới khi có mã bản quyền. Có `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
+- Mốc bắt đầu dùng thử được ghi vào **nhiều nơi**: thư mục `data`, `%APPDATA%\VideoFactory` và **Registry** (`HKCU\Software\VideoFactory`), lấy mốc **sớm nhất**. Nên **xoá `data` hay cài lại vào thư mục khác KHÔNG reset lại 7 ngày** — muốn reset phải xoá cả ba nơi trên cùng một máy. (Cài sang một máy vật lý khác thì được 7 ngày mới, điều này không chặn được với app chạy offline.)
+- Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 7 ngày.
 - **Mỗi máy có một "mã máy"** (hiện trên banner trong app, dạng 12 ký tự, có nút *Chép mã máy*). Người dùng gửi mã máy cho bạn.
 - Cấp mã khoá đúng máy đó: `python make_license.py 2026-12-31 ABC123DEF456` → in ra một **dòng mã bản quyền**. **Gửi dòng mã đó** cho người dùng (không cần gửi file); họ **dán vào ô "Dán mã bản quyền" trên banner** rồi bấm *Kích hoạt*. Gia hạn = gửi mã mới ngày xa hơn.
 - Cấp mã chạy **mọi máy** (ví dụ cho chính bạn): `python make_license.py 2026-12-31` (không kèm mã máy). Lưu ý mã này chép đi đâu cũng chạy nên ít an toàn.

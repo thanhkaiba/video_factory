@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import os
 import platform
+from pathlib import Path
 
 from . import config
 
@@ -44,10 +45,69 @@ _SECRET = (os.environ.get("VF_LICENSE_SECRET") or _DEFAULT_SECRET).encode()
 def using_default_secret() -> bool:
     return _SECRET == _DEFAULT_SECRET.encode()
 
-TRIAL_DAYS = 30
+TRIAL_DAYS = 7
 
 _FILE = config.DATA / "license.key"
 _TRIAL = config.DATA / ".trial"
+_REG_KEY = r"Software\VideoFactory"
+
+
+def _appdata_trial() -> Path:
+    """A copy of the trial marker OUTSIDE the app folder, so deleting data/ does not reset the clock."""
+    if config.IS_WINDOWS:
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "VideoFactory" / "trial.dat"
+
+
+def _reg_get() -> str | None:
+    if not config.IS_WINDOWS:
+        return None
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _REG_KEY) as k:
+            return winreg.QueryValueEx(k, "t")[0]
+    except OSError:
+        return None
+
+
+def _reg_set(text: str) -> None:
+    if not config.IS_WINDOWS:
+        return
+    try:
+        import winreg
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _REG_KEY) as k:
+            winreg.SetValueEx(k, "t", 0, winreg.REG_SZ, text)
+    except OSError:
+        pass
+
+
+def _read_text(p: Path) -> str | None:
+    try:
+        return p.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _trial_sources():
+    """Every place the trial start is remembered: the data folder, %APPDATA% and the registry."""
+    yield _read_text(_TRIAL)
+    yield _read_text(_appdata_trial())
+    yield _reg_get()
+
+
+def _trial_remember(text: str) -> None:
+    """Write the trial marker to every store, re-creating any the user deleted."""
+    for p in (_TRIAL, _appdata_trial()):
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+    _reg_set(text)
 
 
 def machine_id() -> str:
@@ -135,28 +195,21 @@ def status() -> dict:
             return {**base, "valid": False, "until": until.isoformat(), "days_left": days, "trial": False, "reason": f"Bản quyền đã hết hạn ngày {until.isoformat()}."}
         return {**base, "valid": True, "until": until.isoformat(), "days_left": days, "trial": False, "reason": ""}
 
-    # 2. otherwise the 30-day trial, tied to this computer
-    if _TRIAL.exists():
-        parsed = _parse(_TRIAL.read_text(encoding="utf-8"))
+    # 2. otherwise the trial, tied to this computer and remembered in several places (data folder,
+    #    %APPDATA%, registry). The EARLIEST start found wins, so deleting the data folder — or any one
+    #    store — does not restart the clock; only wiping every store on this same machine would.
+    starts = []
+    for raw in _trial_sources():
+        if not raw:
+            continue
+        parsed = _parse(raw)
         if not parsed:
-            return {**base, "valid": False, "until": "", "days_left": None, "trial": True, "reason": "Tệp dùng thử (.trial) đã bị sửa. Cần mã bản quyền để chạy tiếp."}
-        start, machine, legacy = parsed
-        if legacy:
-            # Upgraded from an older build: keep the same start date, bind the trial to this machine now.
-            machine = me
-            try:
-                _TRIAL.write_text(make_key(start.isoformat(), me), encoding="utf-8")
-            except OSError:
-                pass
-        if machine != me:
-            # The folder was copied from another computer: that trial does not apply here.
-            return {**base, "valid": False, "until": "", "days_left": None, "trial": True, "reason": f"Bản dùng thử này thuộc máy khác. Máy này (mã {me}) cần mã bản quyền riêng để chạy."}
-    else:
-        start = today
-        try:
-            _TRIAL.write_text(make_key(today.isoformat(), me), encoding="utf-8")
-        except OSError:
-            pass  # read-only disk: treat this run as the start, do not lock the user out
+            continue
+        d, machine, legacy = parsed
+        if legacy or machine == me:  # legacy markers had no machine lock; count them for this machine
+            starts.append(d)
+    start = min(starts) if starts else today
+    _trial_remember(make_key(start.isoformat(), me))  # heal any deleted store, migrate legacy format
     end = start + dt.timedelta(days=TRIAL_DAYS)
     days = (end - today).days
     if days < 0:
