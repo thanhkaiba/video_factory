@@ -20,11 +20,12 @@ function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.h
 async function act(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast("Lỗi: " + e.message, 7000); } }
 
 const STATUS = {
-  queued: ["Đang chờ", ""], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
+  queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
 const STAGE = { script: "viết kịch bản", voice: "đọc giọng", images: "sinh ảnh", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
+const langLabel = (code) => S.languages[code]?.label || code;
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
 // ---------------------------------------------------------------- navigation
@@ -47,7 +48,7 @@ async function loadState() {
 
 // -------------------------------------------------------------------- videos
 function renderVideos() {
-  const opts = S.channels.map((c) => `<option value="${c.id}">${esc(c.name)} (${c.config.language === "ja" ? "Nhật" : "Việt"}, ${c.config.format === "short" ? "Short" : c.config.duration_min + " phút"})</option>`).join("");
+  const opts = S.channels.map((c) => `<option value="${c.id}">${esc(c.name)} (${esc(langLabel(c.config.language))}, ${c.config.format === "short" ? "Short" : c.config.duration_min + " phút"})</option>`).join("");
   $("#tab-videos").innerHTML = `
     <div class="card">
       <h2>Tạo video mới</h2>
@@ -97,7 +98,7 @@ function drawVideoList() {
         ${busy ? `<div class="bar"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
-        <button class="btn small" data-open="${v.id}">${v.status === "review" ? "Xem & duyệt" : "Chi tiết"}</button>
+        <button class="btn small ${v.status === "script_review" ? "primary" : ""}" data-open="${v.id}">${v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : "Chi tiết"}</button>
         ${["error", "cancelled"].includes(v.status) ? `<button class="btn small" data-do="retry" data-id="${v.id}">Thử lại</button>` : ""}
         ${["queued", "running"].includes(v.status) ? `<button class="btn small" data-do="cancel" data-id="${v.id}">Huỷ</button>` : ""}
         <button class="btn small danger" data-del="${v.id}">Xoá</button>
@@ -135,7 +136,8 @@ async function drawDetail() {
   const ch = S.channels.find((c) => c.id === v.channel_id);
   const sb = v.storyboard;
   const [label, cls] = STATUS[v.status] || [v.status, ""];
-  const editable = ["review", "error", "cancelled"].includes(v.status);
+  const editable = ["review", "error", "cancelled", "script_review"].includes(v.status);
+  const scriptStage = v.status === "script_review";
   lastLog = v.logs.length ? v.logs[v.logs.length - 1].id : 0;
   const scenes = sb ? sb.scenes.map((s, i) => `
     <div class="scene" data-i="${i}">
@@ -146,17 +148,20 @@ async function drawDetail() {
         <label>Mô tả ảnh (tiếng Anh)</label><textarea class="s-prompt" rows="2">${esc(s.image_prompt)}</textarea>
         <div class="row" style="margin-top:6px"><select class="s-motion fit">${MOTIONS.map((m) => `<option ${m === s.motion ? "selected" : ""}>${m}</option>`).join("")}</select>
           <button class="btn small fit" data-save="${i}" ${editable ? "" : "disabled"}>Lưu cảnh</button>
-          <button class="btn small fit" data-regen="${i}" ${editable ? "" : "disabled"}>Sinh lại ảnh</button><span></span></div></div>
+          ${scriptStage ? `<button class="btn small fit danger" data-drop="${i}">Xoá cảnh</button>` : `<button class="btn small fit" data-regen="${i}" ${editable ? "" : "disabled"}>Sinh lại ảnh</button>`}<span></span></div></div>
     </div>`).join("") : '<div class="muted">Chưa có kịch bản.</div>';
   $("#modal-box").innerHTML = `
     <div class="row" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic)}</h2>
       <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span><button class="btn fit" id="d-close">Đóng</button></div>
     ${v.error ? `<div class="note warn err">${esc(v.error)}</div>` : ""}
+    ${scriptStage ? `<div class="note"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
+      <div class="row" style="margin-top:8px"><button class="btn primary fit" id="d-approve">Duyệt kịch bản & chạy tiếp</button><button class="btn fit danger" id="d-rewrite2">Viết lại kịch bản khác</button><span></span></div></div>` : ""}
     <div class="two">
       <div class="card">${v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : '<div class="muted">Video chưa dựng xong.</div>'}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
-          <button class="btn fit" id="d-rerender" ${editable ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
+          <button class="btn fit" id="d-rerender" ${editable && !scriptStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
+          <button class="btn fit" id="d-music" ${editable && !scriptStage ? "" : "disabled"}>Đổi nhạc nền</button>
           <button class="btn fit danger" id="d-rewrite" ${editable ? "" : "disabled"}>Viết lại từ đầu</button><span></span></div>
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ ${esc(ch.config.privacy)}` : "Kênh chưa kết nối YouTube (tab Kênh). Bạn vẫn có thể tải file final.mp4 về."}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}</div>
@@ -187,7 +192,13 @@ async function drawDetail() {
     await saveMeta(); await api(`/api/videos/${id}/publish`, "POST"); await pollVideos(); await drawDetail();
   });
   $("#d-rerender").onclick = () => act(async () => { await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
-  $("#d-rewrite").onclick = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
+  $("#d-music").onclick = () => act(async () => { await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
+  const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
+  $("#d-rewrite").onclick = rewrite;
+  if (scriptStage) {
+    $("#d-rewrite2").onclick = rewrite;
+    $("#d-approve").onclick = () => act(async () => { await saveMeta(); await api(`/api/videos/${id}/approve_script`, "POST"); await pollVideos(); await drawDetail(); }, "Đã duyệt, đang chạy tiếp.");
+  }
   const thumb = (extra) => act(async () => {
     toast("Đang làm thumbnail...");
     await api(`/api/videos/${id}/thumbnail`, "POST", { lines: $("#t-lines").value.split("\n"), highlight: $("#t-hl").value, prompt: $("#t-prompt").value, ...extra });
@@ -197,12 +208,13 @@ async function drawDetail() {
   $("#t-bg").onclick = () => thumb({ regen_bg: true });
   $("#d-scenes").onclick = (e) => {
     const d = e.target.dataset;
+    if (d.drop !== undefined) { if (confirm(`Xoá cảnh ${+d.drop + 1}?`)) act(async () => { await api(`/api/videos/${id}/scenes/${d.drop}`, "DELETE"); await drawDetail(); }); return; }
     const i = d.save ?? d.regen;
     if (i === undefined) return;
     const box = e.target.closest(".scene");
     act(async () => {
       await api(`/api/videos/${id}/scenes/${i}`, "PUT", { narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, motion: $(".s-motion", box).value, regen_image: d.regen !== undefined });
-    }, d.regen !== undefined ? 'Ảnh sẽ được sinh lại khi bấm "Dựng lại".' : 'Đã lưu. Bấm "Dựng lại" để áp dụng.');
+    }, scriptStage ? "Đã lưu cảnh." : d.regen !== undefined ? 'Ảnh sẽ được sinh lại khi bấm "Dựng lại".' : 'Đã lưu. Bấm "Dựng lại" để áp dụng.');
   };
 }
 async function refreshDetail() {
@@ -220,7 +232,7 @@ async function refreshDetail() {
 // ------------------------------------------------------------------ channels
 const F = (key, label, type = "text", extra = "") => ({ key, label, type, extra });
 const CH_FIELDS = [
-  ["Nội dung", [F("niche", "Ngách / chủ đề kênh"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
+  ["Nội dung", [F("script_review", "Dừng lại cho tôi duyệt kịch bản trước khi đọc giọng và sinh ảnh (bỏ chọn = tự chạy tiếp)", "check"), F("niche", "Ngách / chủ đề kênh"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
     F("script_rules", "Quy tắc riêng cho kịch bản", "area"), F("characters", "Nhân vật lặp lại (mô tả ngoại hình bằng tiếng Anh để ảnh nhất quán)", "area")]],
   ["Hình ảnh", [F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
@@ -240,7 +252,7 @@ function renderChannels() {
   if (editChannel) return renderChannelForm(el);
   el.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Kênh</h2><button class="btn primary fit" id="ch-new">+ Thêm kênh</button></div>
     <div class="muted">Mỗi kênh có ngôn ngữ, giọng đọc, phong cách ảnh và tài khoản YouTube riêng. Nên cho mỗi kênh một định dạng khác nhau thay vì nhân bản cùng một khuôn.</div>
-    <table style="margin-top:10px">${S.channels.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="muted">${c.config.language === "ja" ? "Tiếng Nhật" : "Tiếng Việt"} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"} · giọng: ${esc(S.engines[c.config.tts_engine || S.default_engine[c.config.language]]?.label || "")}</div></td>
+    <table style="margin-top:10px">${S.channels.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"} · ${c.config.script_review ? "duyệt kịch bản" : "kịch bản tự chạy"} · giọng: ${esc(S.engines[c.config.tts_engine || S.languages[c.config.language]?.default_engine]?.label || "")}</div></td>
       <td>${c.yt_connected ? `<span class="badge ok">YouTube: ${esc(c.yt_title || "")}</span>` : '<span class="badge">Chưa kết nối YouTube</span>'}</td>
       <td class="act"><button class="btn small" data-edit="${c.id}">Sửa</button> ${c.yt_connected ? `<button class="btn small" data-stats="${c.id}">Cập nhật lượt xem</button> <button class="btn small" data-disc="${c.id}">Ngắt YouTube</button>` : `<button class="btn small" data-conn="${c.id}">Kết nối YouTube</button>`} <button class="btn small danger" data-del="${c.id}">Xoá</button></td></tr>`).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</table></div>`;
   $("#ch-new").onclick = () => { editChannel = { id: null, name: "", config: { ...S.channel_defaults } }; renderChannels(); };
@@ -258,7 +270,7 @@ function renderChannelForm(el) {
   el.innerHTML = `<div class="card"><h2>${c.id ? "Sửa kênh" : "Kênh mới"}</h2>
     <div class="grid">
       <div><label>Tên kênh</label><input id="c-name" value="${esc(c.name)}"></div>
-      <div><label>Ngôn ngữ</label><select id="c-language"><option value="vi" ${cfg.language === "vi" ? "selected" : ""}>Tiếng Việt</option><option value="ja" ${cfg.language === "ja" ? "selected" : ""}>Tiếng Nhật</option></select></div>
+      <div><label>Ngôn ngữ</label><select id="c-language">${Object.entries(S.languages).map(([k, l]) => `<option value="${k}" ${cfg.language === k ? "selected" : ""}>${esc(l.label)}</option>`).join("")}</select></div>
       <div><label>Định dạng</label><select id="c-format"><option value="long" ${cfg.format === "long" ? "selected" : ""}>Video dài 16:9</option><option value="short" ${cfg.format === "short" ? "selected" : ""}>Short dọc 9:16</option></select></div>
       <div><label>Thời lượng video dài (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${cfg.duration_min}"></div>
       <div><label>Thời lượng Short (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${cfg.duration_sec}"></div>
@@ -288,8 +300,8 @@ function renderChannelForm(el) {
   };
   const fillEngines = () => {
     const lang = $("#c-language").value;
-    const cur = cfg.tts_engine || S.default_engine[lang];
-    $("#c-tts_engine").innerHTML = Object.entries(S.engines).filter(([, e]) => e.langs.includes(lang)).map(([k, e]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(e.label)}</option>`).join("");
+    const cur = cfg.tts_engine || S.languages[lang].default_engine;
+    $("#c-tts_engine").innerHTML = S.languages[lang].engines.filter((k) => S.engines[k]).map((k) => [k, S.engines[k]]).map(([k, e]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(e.label)}</option>`).join("");
     fillVoices();
   };
   const fillVoices = async () => {
@@ -324,7 +336,7 @@ async function renderSystem() {
   const running = new Set(r.tasks.filter((t) => t.status === "running").map((t) => t.key));
   el.innerHTML = `<div class="note">Trang này kiểm tra những gì máy còn thiếu và cài giúp bạn. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình. Model ảnh nặng khoảng 21 GB, hãy chắc ổ đĩa còn trống.</div>` +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
-      <td class="st">${x.ok === true ? "✅" : x.ok === false ? "❌" : "➖"}</td>
+      <td class="st">${x.ok === true ? "✅" : x.ok === false && !x.optional ? "❌" : "➖"}</td>
       <td><b>${esc(x.title)}</b><div class="muted">${esc(x.detail)}${x.hint ? " · " + esc(x.hint) : ""}</div></td>
       <td class="act">${x.install && x.ok !== true ? `<button class="btn small primary" data-inst="${x.key}" ${running.has(x.key) ? "disabled" : ""}>${running.has(x.key) ? "Đang cài..." : "Cài / tải"}</button>` : ""}
         ${x.link ? `<a class="btn small" href="${x.link}" target="_blank">Trang tải</a>` : ""}${x.settings ? '<button class="btn small" data-goto="settings">Mở Cài đặt</button>' : ""}
@@ -368,13 +380,18 @@ function renderSettings() {
     <h3>Hình ảnh</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option></select></div>
       <div><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
-      ${txt("image_steps", "Số bước lấy mẫu (%STEPS%)", "number")}${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
+      <div><label>Độ phân giải ảnh</label><select id="s-image_long_edge">${[[1344, "1344 x 768 (nhanh)"], [1920, "1920 x 1088 (nét hơn, chậm hơn khoảng 2 lần)"]].map(([v, t]) => `<option value="${v}" ${v === +s.image_long_edge ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
       ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div>
-    <div class="muted" style="margin-top:6px">Muốn dùng model khác (Qwen-Image, FLUX...): dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
+    <div class="muted" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (đẹp nhất, 25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác (FLUX 3 Klein...): dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
     <h3>Dựng video</h3><div class="grid">
       <div><label>Bộ mã hoá</label><select id="s-video_encoder">${[["auto", "Tự chọn (ưu tiên GPU)"], ["h264_nvenc", "GPU NVIDIA (NVENC)"], ["libx264", "CPU (x264)"]].map(([v, t]) => `<option value="${v}" ${v === s.video_encoder ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      ${txt("fps", "Khung hình/giây", "number")}${txt("crossfade", "Chuyển cảnh mờ (giây, 0 = cắt thẳng)", "number")}${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
+      ${txt("fps", "Khung hình/giây", "number")}${txt("crossfade", "Chuyển cảnh mờ (giây, 0 = cắt thẳng)", "number")}</div>
+    <h3>Nhạc nền</h3><div class="grid">
+      <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
+      ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
     <h3>YouTube</h3>
     <div><label>Nội dung file client_secret.json (OAuth client loại "Desktop app" trong Google Cloud, bật YouTube Data API v3) ${s.youtube_client_secret_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
@@ -382,7 +399,7 @@ function renderSettings() {
     <div class="row" style="margin-top:16px"><button class="btn primary fit" id="s-save">Lưu cài đặt</button><span></span></div></div>`;
   $("#s-save").onclick = () => act(async () => {
     const patch = {};
-    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => { const k = e.id.slice(2); if (k === "save") return; patch[k] = e.type === "checkbox" ? e.checked : e.type === "number" ? +e.value : e.value.trim(); });
+    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => { const k = e.id.slice(2); if (k === "save") return; patch[k] = e.type === "checkbox" ? e.checked : e.type === "number" || k === "image_long_edge" ? +e.value : e.value.trim(); });
     await api("/api/settings", "POST", patch);
     await loadState(); renderSettings();
   }, "Đã lưu.");

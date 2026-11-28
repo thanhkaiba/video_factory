@@ -14,32 +14,7 @@ from pathlib import Path
 
 import anthropic
 
-from .. import config
-
-LANG = {
-    "vi": {
-        "name": "Vietnamese",
-        "unit": "words",
-        "per_sec": 2.9,
-        "spoken_rule": (
-            "`spoken` is the same sentence rewritten for a Vietnamese text-to-speech engine: write every number, "
-            "date, unit, currency and symbol out in Vietnamese words, expand abbreviations, and respell foreign "
-            "names and English words the way a Vietnamese narrator would pronounce them (e.g. 'iPhone' -> 'ai phôn'). "
-            "Keep punctuation, since it drives pauses."
-        ),
-    },
-    "ja": {
-        "name": "Japanese",
-        "unit": "characters",
-        "per_sec": 6.0,
-        "spoken_rule": (
-            "`spoken` is the same sentence rewritten for a Japanese text-to-speech engine: write numbers, counters, "
-            "dates and Latin-alphabet words in kana as they are read aloud, and write in hiragana any kanji word "
-            "whose reading is ambiguous or commonly misread by TTS (proper names, 今日/明日, 方, 行った, 一日 ...). "
-            "Keep ordinary unambiguous kanji and keep punctuation (、。) since it drives pauses."
-        ),
-    },
-}
+from .. import config, languages
 
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
 
@@ -63,6 +38,7 @@ META_PROPS = {
     "thumbnail_highlight": {"type": "string"},
     "thumbnail_prompt": {"type": "string"},
     "music_mood": {"type": "string"},
+    "music_prompt": {"type": "string"},
 }
 
 OUTLINE_SCHEMA = {
@@ -181,7 +157,7 @@ def _ask(system: str, content, schema: dict, max_tokens: int = 32000) -> dict:
 
 def _system(ch: dict) -> str:
     cfg = ch["config"]
-    lang = LANG[cfg["language"]]
+    lang = languages.get(cfg["language"])
     parts = [
         f"You write scripts and storyboards for the YouTube channel \"{ch['name']}\". "
         f"All viewer-facing text (title, description, tags, narration, thumbnail text) is in natural, native {lang['name']}. "
@@ -200,7 +176,9 @@ def _system(ch: dict) -> str:
         "and it must be honest about the video's content), `thumbnail_highlight` is the one word or phrase from those "
         "lines to colour, and `thumbnail_prompt` is an English prompt for a striking, simple, high-contrast "
         "background image with one clear subject and empty space on the left for the text. "
-        "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic.",
+        "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic. `music_prompt` is an English "
+        "description for an AI music generator of instrumental background music that fits under narration: genre, "
+        "instruments, mood, tempo. No vocals, nothing busy.",
     ]
     for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel rules", "script_rules")):
         if cfg.get(key):
@@ -211,9 +189,9 @@ def _system(ch: dict) -> str:
 
 
 def _budget(cfg: dict) -> tuple[int, float]:
-    lang = LANG[cfg["language"]]
+    lang = languages.get(cfg["language"])
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
-    return int(seconds * lang["per_sec"]), float(seconds)
+    return int(seconds * lang["units_per_sec"]), float(seconds)
 
 
 def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
@@ -222,7 +200,7 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
         log("Chưa có Claude API key: dùng kịch bản mẫu (chế độ chạy thử).")
         return demo_storyboard(ch, topic)
     cfg = ch["config"]
-    lang = LANG[cfg["language"]]
+    lang = languages.get(cfg["language"])
     units, seconds = _budget(cfg)
     system = _system(ch)
     brief = f"Topic: {topic}\n" + (f"Notes from the channel owner: {notes}\n" if notes else "")
@@ -296,28 +274,18 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
 
 def demo_storyboard(ch: dict, topic: str) -> dict:
     """Offline sample so the whole pipeline can be tried without an API key."""
-    ja = ch["config"]["language"] == "ja"
-    lines = (
-        [
-            ("今日は、このシステムの動作を確認するためのサンプル動画です。", "きょうは、このシステムのどうさをかくにんするためのサンプルどうがです。"),
-            ("台本、画像、音声、字幕が順番に自動で作られます。", "だいほん、がぞう、おんせい、じまくがじゅんばんにじどうでつくられます。"),
-            ("APIキーを設定すると、本物の台本が生成されます。", "エーピーアイキーをせっていすると、ほんもののだいほんがせいせいされます。"),
-        ]
-        if ja
-        else [
-            ("Đây là video mẫu để kiểm tra toàn bộ dây chuyền hoạt động.", "Đây là vi đi ô mẫu để kiểm tra toàn bộ dây chuyền hoạt động."),
-            ("Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động.", "Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động."),
-            ("Hãy thêm Claude API key ở trang Cài đặt để có kịch bản thật.", "Hãy thêm Cờ lốt ây pi ai ki ở trang Cài đặt để có kịch bản thật."),
-        ]
-    )
+    lang = languages.get(ch["config"]["language"])
+    lines = lang["demo"] or [[topic, topic]]
+    thumb = lang["demo_thumbnail"]
     prompts = ["a lighthouse on a cliff at sunrise", "a workshop full of small robots building a film set", "a glowing key floating above an open book"]
     return {
         "title": topic,
         "description": topic,
         "tags": ["demo"],
-        "thumbnail_lines": ["テスト動画", "自動生成"] if ja else ["VIDEO MẪU", "TỰ ĐỘNG 100%"],
-        "thumbnail_highlight": "自動生成" if ja else "TỰ ĐỘNG",
+        "thumbnail_lines": thumb[:2] or [topic[:20]],
+        "thumbnail_highlight": thumb[2] if len(thumb) > 2 else "",
         "thumbnail_prompt": "a dramatic lighthouse in a storm, one clear subject on the right",
         "music_mood": "calm",
-        "scenes": [{"narration": n, "spoken": s, "image_prompt": p, "motion": MOTIONS[i % len(MOTIONS)]} for i, ((n, s), p) in enumerate(zip(lines, prompts))],
+        "music_prompt": "calm ambient background music, soft piano and warm pads, slow tempo, instrumental",
+        "scenes": [{"narration": n, "spoken": sp, "image_prompt": prompts[i % len(prompts)], "motion": MOTIONS[i % len(MOTIONS)]} for i, (n, sp) in enumerate(lines)],
     }

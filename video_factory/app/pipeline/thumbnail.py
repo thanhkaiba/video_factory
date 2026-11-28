@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from .. import languages
 from . import fonts
 
 
@@ -38,7 +39,7 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     if not lines:
         img.save(out, "JPEG", quality=92)
         return
-    if lang == "vi":
+    if languages.get(lang)["thumbnail_uppercase"]:
         lines = [ln.upper() for ln in lines]
         highlight = (highlight or "").upper()
 

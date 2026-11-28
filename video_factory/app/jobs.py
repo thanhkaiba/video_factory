@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 from . import config, db
-from .pipeline import images, render, script, subtitles, thumbnail, tts, youtube
+from .pipeline import images, music, render, script, subtitles, thumbnail, tts, youtube
 from .proc import media_duration
 
 VOICE_LEAD = 0.15
@@ -92,10 +92,17 @@ def run_pipeline(vid: int) -> None:
         sb = script.generate(ch, v["topic"], v["notes"], log)
         save_storyboard(vid, sb)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
-    if not v["title"]:
-        db.update_video(vid, title=sb["title"])
+    if not v["title"] or not v["meta"].get("description"):
+        v["meta"] = {**v["meta"], "description": v["meta"].get("description") or sb.get("description", ""), "tags": v["meta"].get("tags") or sb.get("tags", [])}
+        db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])
     scenes = sb["scenes"]
     n = len(scenes)
+    if not scenes:
+        raise RuntimeError("Kịch bản không còn cảnh nào.")
+    if cfg.get("script_review") and not v["meta"].get("script_approved"):
+        db.update_video(vid, status="script_review", stage="", progress=0.1)
+        log("Kịch bản đang chờ bạn duyệt.")
+        return
 
     # 2. voice ------------------------------------------------------------------
     stage("voice", 0.10)
@@ -161,10 +168,8 @@ def run_pipeline(vid: int) -> None:
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"])
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h)
     subtitles.write_srt(events, proj / "subs.srt")
-    music = render.pick_music(cfg.get("music_mood") or sb.get("music_mood", ""), vid)
-    if not music:
-        log("Không có nhạc nền (thư mục data/music trống): video chỉ có giọng đọc.")
-    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), music, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f))
+    track = _music(vid, proj, cfg, sb, t, log)
+    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f))
     shutil.rmtree(proj / "clips", ignore_errors=True)
 
     meta = dict(v["meta"])
@@ -173,6 +178,32 @@ def run_pipeline(vid: int) -> None:
     log("Xong. Video đang chờ bạn duyệt.")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
+
+
+def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Path | None:
+    """Background track for this video: AI-generated, from the library, or none."""
+    backend = config.get("music_backend")
+    mood = cfg.get("music_mood") or sb.get("music_mood", "")
+    if backend == "none":
+        return None
+    if backend == "comfyui" and config.get("image_backend") == "comfyui":
+        out = proj / "music.mp3"
+        if out.exists():
+            return out
+        try:
+            from .setup import comfy
+
+            comfy.ensure_running(log)
+            log("Sinh nhạc nền bằng ACE-Step...")
+            music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out)
+            return out
+        except images.ImageError as e:
+            out.unlink(missing_ok=True)
+            log(f"Không sinh được nhạc ({e}). Dùng nhạc trong data/music nếu có.")
+    track = music.from_library(mood, vid)
+    if not track:
+        log("Không có nhạc nền: video chỉ có giọng đọc.")
+    return track
 
 
 def next_slot(channel_id: int, hhmm: str) -> str | None:

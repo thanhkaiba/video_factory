@@ -9,6 +9,7 @@ import math
 import re
 from pathlib import Path
 
+from .. import languages
 from . import fonts
 
 _PUNCT_VI = re.compile(r"(?<=[,.;:!?…])\s+")
@@ -28,15 +29,19 @@ def chunk(text: str, lang: str, max_chars: int) -> list[str]:
     text = " ".join(text.split())
     if not text:
         return []
-    if lang == "ja":
+    mode = languages.get(lang)["word_mode"]
+    if mode != "space":
         out = []
-        for sentence in re.findall(r"[^。！？]+[。！？]?", text):
+        for sentence in re.findall(r"[^。！？!?]+[。！？!?]?", text):
             target = len(sentence) / math.ceil(len(sentence) / max_chars)
             cur = ""
-            for ph in _ja_phrases(sentence):
+            for ph in _ja_phrases(sentence) if mode == "japanese" else re.findall(r"[^、，,]+[、，,]?", sentence):
                 if cur and (len(cur) + len(ph) > max_chars or len(cur) >= target):
                     out.append(cur)
                     cur = ""
+                while len(ph) > max_chars:  # one unbreakable run longer than a page
+                    out.append(ph[:max_chars])
+                    ph = ph[max_chars:]
                 cur += ph
             if cur:
                 out.append(cur)
@@ -65,9 +70,7 @@ def chunk(text: str, lang: str, max_chars: int) -> list[str]:
 
 
 def max_chars(lang: str, fmt: str) -> int:
-    if lang == "ja":
-        return 13 if fmt == "short" else 24
-    return 20 if fmt == "short" else 44
+    return int(languages.get(lang)["subtitle_chars"]["short" if fmt == "short" else "long"])
 
 
 def build_events(scenes: list[dict], lang: str, fmt: str) -> list[tuple[float, float, str]]:

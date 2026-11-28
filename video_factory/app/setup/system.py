@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from .. import config
-from ..pipeline import fonts, images, render, script, tts
+from .. import languages
+from ..pipeline import fonts, images, music, render, script, tts
 from . import comfy, tasks
 
 FFMPEG_ZIP = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -16,13 +17,50 @@ HF = "https://huggingface.co/{repo}/resolve/main/{path}"
 
 # ComfyUI model sets: (repo, path in repo, folder under ComfyUI/models)
 MODEL_SETS = {
+    "qwen21": {
+        "title": "Qwen-Image-2.1 (ảnh đẹp nhất, ~17 GB, nên có 20-24 GB VRAM)",
+        "min_vram": 20,
+        "files": [
+            ("Comfy-Org/Qwen-Image-2.1", "diffusion_models/qwen_image_2.1_int8_convrot.safetensors", "diffusion_models"),
+            ("Comfy-Org/Qwen-Image-2.1", "text_encoders/qwen3vl_8b_int8_convrot.safetensors", "text_encoders"),
+            ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors", "vae"),
+        ],
+    },
+    "qwen21_turbo": {
+        "title": "Qwen-Image-2.1 Turbo (8 bước, nhanh hơn khoảng 3 lần, thêm ~7 GB)",
+        "min_vram": 20,
+        "files": [
+            ("Comfy-Org/Qwen-Image-2.1", "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors", "diffusion_models"),
+            ("Comfy-Org/Qwen-Image-2.1", "text_encoders/qwen3vl_8b_int8_convrot.safetensors", "text_encoders"),
+            ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors", "vae"),
+        ],
+    },
+    "qwen21_bf16": {
+        "title": "Qwen-Image-2.1 bản đầy đủ bf16 (~32 GB, 24 GB VRAM + nhiều RAM, chậm hơn)",
+        "min_vram": 24,
+        "files": [
+            ("Comfy-Org/Qwen-Image-2.1", "diffusion_models/qwen_image_2.1_bf16.safetensors", "diffusion_models"),
+            ("Comfy-Org/Qwen-Image-2.1", "text_encoders/qwen3vl_8b_bf16.safetensors", "text_encoders"),
+            ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors", "vae"),
+        ],
+    },
     "z_image_turbo": {
-        "title": "Z-Image Turbo (ảnh, ~21 GB, chạy được từ 12 GB VRAM)",
-        "workflow": "z_image_turbo.json",
+        "title": "Z-Image Turbo (ảnh, ~21 GB, cho card 12-16 GB VRAM)",
+        "min_vram": 0,
         "files": [
             ("Comfy-Org/z_image_turbo", "split_files/diffusion_models/z_image_turbo_bf16.safetensors", "diffusion_models"),
             ("Comfy-Org/z_image_turbo", "split_files/text_encoders/qwen_3_4b.safetensors", "text_encoders"),
             ("Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", "vae"),
+        ],
+    },
+    "ace_step": {
+        "title": "ACE-Step 1.5 XL Turbo (sinh nhạc nền, ~20 GB)",
+        "min_vram": 12,
+        "files": [
+            ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/diffusion_models/acestep_v1.5_xl_turbo_bf16.safetensors", "diffusion_models"),
+            ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/text_encoders/qwen_0.6b_ace15.safetensors", "text_encoders"),
+            ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/text_encoders/qwen_4b_ace15.safetensors", "text_encoders"),
+            ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/vae/ace_1.5_vae.safetensors", "vae"),
         ],
     },
 }
@@ -135,19 +173,21 @@ def install_f5(log) -> None:
 
 INSTALLERS = {
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
-    "fonts_vi": ("Tải font tiếng Việt", install_fonts("vi")),
-    "fonts_ja": ("Tải font tiếng Nhật", install_fonts("ja")),
     "comfyui": ("Cài ComfyUI", install_comfy),
-    "model_z_image_turbo": ("Tải model Z-Image Turbo", install_models("z_image_turbo")),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
 }
 
 
 def run_installer(key: str) -> dict:
-    if key not in INSTALLERS:
+    if key.startswith("model_") and key[6:] in MODEL_SETS:
+        title, fn = "Tải " + MODEL_SETS[key[6:]]["title"].split(" (")[0], install_models(key[6:])
+    elif key.startswith("fonts_") and key[6:] in languages.all():
+        title, fn = "Tải font " + languages.get(key[6:])["label"], install_fonts(key[6:])
+    elif key in INSTALLERS:
+        title, fn = INSTALLERS[key]
+    else:
         raise KeyError(key)
-    title, fn = INSTALLERS[key]
     return tasks.start(key, title, fn)
 
 
@@ -166,7 +206,8 @@ def status() -> list[dict]:
     g = gpu()
     comfy_ok = comfy.installed()
     comfy_up = images.comfy_alive()
-    music = sum(1 for p in config.MUSIC.rglob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg", ".flac"})
+    tracks = music.library_count()
+    vram = g.get("vram_gb", 0)
 
     def engine(key):
         ok, detail = tts.health(key)
@@ -186,14 +227,16 @@ def status() -> list[dict]:
         {"group": "Cơ bản", "key": "encoder", "title": "Bộ mã hoá video", "ok": True, "detail": render.encoder() if ff else "-"},
         {"group": "Cơ bản", "key": "claude", "title": "Claude API key (kịch bản)", "ok": script.has_key(), "detail": "Đã nhập" if script.has_key() else "Chưa nhập: đang dùng kịch bản mẫu", "settings": True},
         {"group": "Hình ảnh", "key": "comfyui", "title": "ComfyUI", "ok": comfy_ok or comfy_up, "detail": ("Đang chạy" if comfy_up else "Đã cài, chưa chạy (tự bật khi cần)") if (comfy_ok or comfy_up) else "Chưa cài", "install": True},
-        {"group": "Hình ảnh", "key": "model_z_image_turbo", "title": MODEL_SETS["z_image_turbo"]["title"], **_models_status("z_image_turbo"), "install": True},
+        *[
+            {"group": "Nhạc nền" if k == "ace_step" else "Hình ảnh", "key": "model_" + k, "title": m["title"] + (" · hợp với máy này" if vram and vram >= m["min_vram"] and (k != "z_image_turbo" or vram < 20) else ""), **_models_status(k), "install": True, "optional": True}
+            for k, m in MODEL_SETS.items()
+        ],
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "link": "https://aivis-project.com/", "hint": "Tải và mở AivisSpeech; engine tự chạy ở cổng 10101."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "link": "https://voicevox.hiroshiba.jp/", "hint": "Tải và mở VOICEVOX; engine tự chạy ở cổng 50021."},
-        {"group": "Phụ đề & thumbnail", "key": "fonts_vi", "title": "Font tiếng Việt (Be Vietnam Pro)", **font("vi"), "install": True},
-        {"group": "Phụ đề & thumbnail", "key": "fonts_ja", "title": "Font tiếng Nhật (Noto Sans CJK JP)", **font("ja"), "install": True},
-        {"group": "Phụ đề & thumbnail", "key": "music", "title": "Nhạc nền", "ok": None if not music else True, "detail": f"{music} file trong data/music" if music else "Trống: chép file nhạc vào data/music/<mood>/ (không bắt buộc)"},
+        *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],
+        {"group": "Nhạc nền", "key": "music", "title": "Thư viện nhạc có sẵn (dự phòng)", "ok": None if not tracks else True, "detail": f"{tracks} file trong data/music" if tracks else "Trống: chép file nhạc vào data/music/<mood>/ (không bắt buộc)"},
         {"group": "YouTube", "key": "youtube", "title": "OAuth client của Google", "ok": bool(config.get("youtube_client_secret")), "detail": "Đã nhập" if config.get("youtube_client_secret") else "Chưa nhập client_secret.json", "settings": True},
     ]
     return rows

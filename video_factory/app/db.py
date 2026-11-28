@@ -54,6 +54,7 @@ CHANNEL_DEFAULTS = {
     "audience": "",
     "tone": "",
     "script_rules": "",
+    "script_review": False,  # pause after the script is written until the owner approves it
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
     "negative_prompt": "text, watermark, logo, blurry, deformed hands",
     "characters": "",

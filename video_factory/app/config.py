@@ -34,8 +34,8 @@ DEFAULTS: dict = {
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,
     "comfy_extra_args": "",
-    "image_workflow": "z_image_turbo.json",
-    "image_steps": 8,
+    "image_workflow": "qwen_image_2_1.json",
+    "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
     "image_qa_retries": 1,
     "torch_index": "cu128",
@@ -50,6 +50,8 @@ DEFAULTS: dict = {
     "fps": 30,
     "crossfade": 0.4,
     "music_volume": 0.12,
+    "music_backend": "comfyui",  # comfyui (ACE-Step) | library (data/music) | none
+    "music_workflow": "music_ace_step_1_5_xl_turbo.json",
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
     "port": 8765,

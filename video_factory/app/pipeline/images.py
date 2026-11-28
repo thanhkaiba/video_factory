@@ -1,7 +1,7 @@
 """Image generation through a local ComfyUI server.
 
 A workflow is a ComfyUI "API format" JSON file in workflows/. Values written as
-"%PROMPT%", "%NEGATIVE%", "%SEED%", "%WIDTH%", "%HEIGHT%", "%STEPS%" are filled
+"%PROMPT%", "%NEGATIVE%", "%SEED%", "%WIDTH%", "%HEIGHT%" are filled
 in per image. A workflow exported straight from ComfyUI with no placeholders
 also works: the sampler's positive prompt, seed and latent size are found by
 following the node links.
@@ -25,11 +25,14 @@ class ImageError(RuntimeError):
 
 
 def size_for(fmt: str) -> tuple[int, int]:
-    return (768, 1344) if fmt == "short" else (1344, 768)
+    long_edge = int(config.get("image_long_edge") or 1344)
+    short_edge = round(long_edge * 9 / 16 / 16) * 16  # 1344 -> 768, 1920 -> 1088
+    return (short_edge, long_edge) if fmt == "short" else (long_edge, short_edge)
 
 
-def list_workflows() -> list[str]:
-    return sorted(p.name for p in config.WORKFLOWS.glob("*.json"))
+def list_workflows(music: bool = False) -> list[str]:
+    """Image workflows, or music workflows (file names starting with music_)."""
+    return sorted(p.name for p in config.WORKFLOWS.glob("*.json") if p.name.startswith("music_") == music)
 
 
 def _fill(node, values: dict):
@@ -74,7 +77,8 @@ def _patch_by_links(wf: dict, values: dict) -> None:
             inputs["width"], inputs["height"] = values["%WIDTH%"], values["%HEIGHT%"]
 
 
-def build_workflow(name: str, prompt: str, negative: str, width: int, height: int, seed: int) -> dict:
+def build_workflow(name: str, values: dict) -> dict:
+    """Load workflows/<name> and fill it. `values` maps placeholders such as %PROMPT% to their value."""
     path = config.WORKFLOWS / name
     if not path.exists():
         raise ImageError(f"Không tìm thấy workflow {name} trong thư mục workflows/.")
@@ -82,10 +86,9 @@ def build_workflow(name: str, prompt: str, negative: str, width: int, height: in
     wf = json.loads(raw)
     if "nodes" in wf and "links" in wf:
         raise ImageError(f"{name} là workflow dạng giao diện. Trong ComfyUI hãy chọn Export (API) rồi lưu lại.")
-    values = {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height, "%STEPS%": int(config.get("image_steps") or 8)}
     if "%PROMPT%" in raw:
         return _fill(wf, values)
-    _patch_by_links(wf, values)
+    _patch_by_links(wf, {"%NEGATIVE%": "", "%WIDTH%": 1024, "%HEIGHT%": 1024, **values})
     return wf
 
 
@@ -93,14 +96,15 @@ def comfy_alive() -> bool:
     return http.alive(config.get("comfy_url").rstrip("/") + "/system_stats")
 
 
-def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
+    """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
     base = config.get("comfy_url").rstrip("/")
-    wf = build_workflow(config.get("image_workflow"), prompt, negative, width, height, seed)
     try:
-        pid = http.post_json(base + "/prompt", body={"prompt": wf, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
+        pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
     except http.HttpError as e:
-        raise ImageError(f"ComfyUI từ chối workflow: {e}") from e
-    deadline = time.time() + 1800
+        hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
+        raise ImageError(f"ComfyUI từ chối workflow{hint}: {e}") from e
+    deadline = time.time() + timeout
     while time.time() < deadline:
         time.sleep(1.0)
         hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
@@ -109,16 +113,19 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
         status = hist.get("status", {})
         if status.get("status_str") == "error":
             msgs = [m[1].get("exception_message", "") for m in status.get("messages", []) if m and m[0] == "execution_error"]
-            raise ImageError("ComfyUI báo lỗi khi sinh ảnh: " + (msgs[0] if msgs else "xem cửa sổ ComfyUI"))
+            raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log"))
         for node_out in hist.get("outputs", {}).values():
-            for img in node_out.get("images", []):
-                data = http.request(base + "/view", params={"filename": img["filename"], "subfolder": img.get("subfolder", ""), "type": img.get("type", "output")}, timeout=120)
-                out.write_bytes(data)
-                Image.open(out).convert("RGB").save(out, "PNG")
-                return
+            for item in node_out.get(kind, []):
+                return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
         if status.get("completed"):
-            raise ImageError("Workflow chạy xong nhưng không có ảnh đầu ra (thiếu node SaveImage?).")
-    raise ImageError("ComfyUI quá 30 phút chưa trả ảnh.")
+            raise ImageError("Workflow chạy xong nhưng không có file đầu ra (thiếu node Save?).")
+    raise ImageError("ComfyUI chạy quá lâu chưa trả kết quả.")
+
+
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+    wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
+    out.write_bytes(comfy_run(wf, "images"))
+    Image.open(out).convert("RGB").save(out, "PNG")
 
 
 def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> None:

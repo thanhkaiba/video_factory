@@ -96,14 +96,6 @@ def _xfade(inputs: list[tuple[str, float]], out: str, fade: float, cwd: Path, fi
     run(cmd + [out], cwd=cwd)
 
 
-def pick_music(mood: str, seed: int) -> Path | None:
-    exts = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
-    pool = [p for p in (config.MUSIC / mood).glob("*") if p.suffix.lower() in exts] if mood and (config.MUSIC / mood).is_dir() else []
-    if not pool:
-        pool = [p for p in config.MUSIC.rglob("*") if p.suffix.lower() in exts]
-    return random.Random(seed).choice(sorted(pool)) if pool else None
-
-
 def mix_audio(project: Path, music: Path | None, total: float) -> None:
     """voice.wav (+ ducked music) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
     ff = config.find_tool("ffmpeg")

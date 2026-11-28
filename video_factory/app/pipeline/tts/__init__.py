@@ -14,20 +14,20 @@ import wave
 from pathlib import Path
 from typing import Callable
 
-from ... import config, http
+from ... import config, http, languages
 from ...proc import run
 
 Item = tuple[str, Path]  # (text, output wav)
 
 ENGINES = {
-    "aivis": {"label": "AivisSpeech (tiếng Nhật, tự nhiên nhất)", "langs": ["ja"]},
-    "voicevox": {"label": "VOICEVOX (tiếng Nhật, giọng nhân vật)", "langs": ["ja"]},
-    "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)", "langs": ["vi"]},
-    "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)", "langs": ["vi"]},
-    "openai": {"label": "Server OpenAI-compatible tuỳ chọn", "langs": ["vi", "ja"]},
-    "dummy": {"label": "Giả lập (bíp, để chạy thử)", "langs": ["vi", "ja"]},
+    "aivis": {"label": "AivisSpeech (tiếng Nhật, tự nhiên nhất)"},
+    "voicevox": {"label": "VOICEVOX (tiếng Nhật, giọng nhân vật)"},
+    "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)"},
+    "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)"},
+    "openai": {"label": "Server OpenAI-compatible tuỳ chọn (mọi ngôn ngữ)"},
+    "dummy": {"label": "Giả lập (bíp, để chạy thử)"},
 }
-DEFAULT_ENGINE = {"ja": "aivis", "vi": "vieneu"}
+ANY_LANGUAGE = ["openai", "dummy"]  # offered for every language; the rest are listed per language in languages.json
 
 
 class TTSError(RuntimeError):
@@ -35,7 +35,7 @@ class TTSError(RuntimeError):
 
 
 def engine_for(cfg: dict) -> str:
-    return cfg.get("tts_engine") or DEFAULT_ENGINE[cfg["language"]]
+    return cfg.get("tts_engine") or languages.get(cfg["language"])["default_engine"]
 
 
 # --- VOICEVOX-compatible (AivisSpeech, VOICEVOX) ------------------------------
@@ -165,7 +165,7 @@ def vieneu_voices(refresh: bool = False) -> list[dict]:
 # --- dummy --------------------------------------------------------------------
 def _dummy_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
     rate = 24000
-    per_char = 0.16 if cfg["language"] == "ja" else 0.065
+    per_char = float(languages.get(cfg["language"])["dummy_sec_per_char"])
     for i, (text, out) in enumerate(items):
         n = int(rate * max(1.2, len(text) * per_char))
         with wave.open(str(out), "wb") as w:

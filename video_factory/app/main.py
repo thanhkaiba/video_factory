@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs
+from . import config, db, jobs, languages
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -46,8 +46,12 @@ def state():
         "channels": db.list_channels(),
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
-        "default_engine": tts.DEFAULT_ENGINE,
+        "languages": {
+            code: {"label": lang["label"], "engines": [*lang["engines"], *tts.ANY_LANGUAGE], "default_engine": lang["default_engine"]}
+            for code, lang in languages.all().items()
+        },
         "workflows": images.list_workflows(),
+        "music_workflows": images.list_workflows(music=True),
         "has_claude": script.has_key(),
     }
 
@@ -110,7 +114,7 @@ async def upload_voice(file: UploadFile):
 @app.post("/api/voices/preview")
 def preview_voice(body: dict):
     cfg = {**db.CHANNEL_DEFAULTS, **body.get("config", {})}
-    text = body.get("text") or ("こんにちは。これは音声のテストです。" if cfg["language"] == "ja" else "Xin chào, đây là giọng đọc thử của kênh.")
+    text = body.get("text") or languages.get(cfg["language"])["preview_text"] or "1, 2, 3."
     out = config.DATA / "preview.wav"
     try:
         tts.synthesize([(text, out)], cfg)
@@ -208,6 +212,20 @@ def update_scene(vid: int, idx: int, body: dict):
     return {"ok": True}
 
 
+@app.delete("/api/videos/{vid}/scenes/{idx}")
+def delete_scene(vid: int, idx: int):
+    """Only while the script is under review: later, scene numbers are tied to audio and image files."""
+    v = _video(vid)
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    if v["status"] != "script_review":
+        _fail(ValueError("Chỉ xoá được cảnh khi đang duyệt kịch bản."))
+    if not 0 <= idx < len(sb["scenes"]) or len(sb["scenes"]) < 2:
+        _fail(IndexError("Không xoá được cảnh này."))
+    del sb["scenes"][idx]
+    jobs.save_storyboard(vid, sb)
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/thumbnail")
 def redo_thumbnail(vid: int, body: dict):
     v = _video(vid)
@@ -239,6 +257,12 @@ def redo_thumbnail(vid: int, body: dict):
 def video_action(vid: int, action: str):
     v = _video(vid)
     if action == "retry":  # resumes: finished stages are kept
+        jobs.enqueue(vid)
+    elif action == "new_music":  # drop the generated track; a new one is made on the next render
+        (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
+        jobs.enqueue(vid)
+    elif action == "approve_script":
+        db.update_video(vid, meta={**v["meta"], "script_approved": True})
         jobs.enqueue(vid)
     elif action == "rewrite":  # start over with a new script
         shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
