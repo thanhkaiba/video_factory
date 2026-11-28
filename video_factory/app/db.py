@@ -58,6 +58,10 @@ CHANNEL_DEFAULTS = {
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
     "negative_prompt": "text, watermark, logo, blurry, deformed hands",
     "characters": "",
+    "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
+    "transition": "mix",  # mix | fade | slide | zoom | cut
+    "look": "none",  # none | cinematic | warm | cool | vintage | bw
+    "motion_strength": "normal",  # subtle | normal | strong
     "tts_engine": "",  # empty = default for language
     "tts_voice": "",
     "tts_speed": 1.0,
@@ -65,6 +69,7 @@ CHANNEL_DEFAULTS = {
     "tts_ref_text": "",
     "pronunciations": "",  # one "word=reading" per line
     "subtitle_enabled": True,
+    "subtitle_style": "page",  # page | karaoke | word
     "subtitle_font": "",
     "subtitle_size": 0,  # 0 = auto
     "subtitle_color": "#FFFFFF",

@@ -50,3 +50,16 @@ def alive(url: str, timeout: float = 2) -> bool:
     except HttpError as e:
         # Any HTTP status means the server is up.
         return "HTTP " in str(e)
+
+
+def upload_file(url: str, field: str, filename: str, data: bytes, extra: dict | None = None, timeout: float = 120) -> dict:
+    """multipart/form-data POST of one file, returning the JSON reply."""
+    import uuid
+
+    boundary = uuid.uuid4().hex
+    parts = []
+    for k, v in (extra or {}).items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    return json.loads(request(url, method="POST", body=b"".join(parts), headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}, timeout=timeout))

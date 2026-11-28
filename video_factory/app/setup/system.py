@@ -44,6 +44,26 @@ MODEL_SETS = {
             ("Comfy-Org/Qwen-Image-2.1", "vae/qwen_image_2.1_vae_bf16.safetensors", "vae"),
         ],
     },
+    "flux3": {
+        "title": "FLUX 3 Klein (ảnh, 16 bước, ~20 GB, cần token Hugging Face)",
+        "min_vram": 20,
+        "gated": "black-forest-labs/flux-3-image-klein-comfy",
+        "files": [
+            ("black-forest-labs/flux-3-image-klein-comfy", "diffusion_models/flux3-image-klein-bf16.safetensors", "diffusion_models"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "text_encoders/qwen3vl_4b_bf16.safetensors", "text_encoders"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "vae/flux2-vae.safetensors", "vae"),
+        ],
+    },
+    "flux3_base": {
+        "title": "FLUX 3 Klein Base (50 bước, chậm hơn, thêm ~11 GB, cần token Hugging Face)",
+        "min_vram": 20,
+        "gated": "black-forest-labs/flux-3-image-klein-comfy",
+        "files": [
+            ("black-forest-labs/flux-3-image-klein-comfy", "diffusion_models/flux3-image-klein-base-bf16.safetensors", "diffusion_models"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "text_encoders/qwen3vl_4b_bf16.safetensors", "text_encoders"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "vae/flux2-vae.safetensors", "vae"),
+        ],
+    },
     "z_image_turbo": {
         "title": "Z-Image Turbo (ảnh, ~21 GB, cho card 12-16 GB VRAM)",
         "min_vram": 0,
@@ -53,9 +73,23 @@ MODEL_SETS = {
             ("Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", "vae"),
         ],
     },
+    "wan22_i2v": {
+        "title": "Wan 2.2 14B image-to-video + LoRA 4 bước (clip AI cho cảnh nhấn, ~38 GB)",
+        "min_vram": 16,
+        "group": "Hiệu ứng video AI",
+        "files": [
+            ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+            ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", "diffusion_models"),
+            ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras"),
+            ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras"),
+            ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "split_files/vae/wan_2.1_vae.safetensors", "vae"),
+            ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "text_encoders"),
+        ],
+    },
     "ace_step": {
         "title": "ACE-Step 1.5 XL Turbo (sinh nhạc nền, ~20 GB)",
         "min_vram": 12,
+        "group": "Nhạc nền",
         "files": [
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/diffusion_models/acestep_v1.5_xl_turbo_bf16.safetensors", "diffusion_models"),
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/text_encoders/qwen_0.6b_ace15.safetensors", "text_encoders"),
@@ -65,6 +99,15 @@ MODEL_SETS = {
     },
 }
 F5_REPO = "hynt/F5-TTS-Vietnamese-ViVoice"
+
+
+HF_GUIDE = (
+    "Model này cần đăng nhập Hugging Face (miễn phí): "
+    "1) Tạo tài khoản tại huggingface.co. "
+    "2) Mở trang model (nút bên phải), bấm \"Agree and access repository\". "
+    "3) Vào huggingface.co/settings/tokens, bấm \"Create new token\", chọn loại Read, chép token (bắt đầu bằng hf_). "
+    "4) Dán token vào tab Cài đặt, mục Hugging Face token, bấm Lưu, rồi quay lại đây bấm Cài / tải."
+)
 
 
 def _venv_python(venv: Path) -> Path:
@@ -135,6 +178,8 @@ def install_comfy(log) -> None:
 
 def install_models(key: str):
     def fn(log):
+        if MODEL_SETS[key].get("gated") and not config.get("hf_token"):
+            raise RuntimeError("Chưa có Hugging Face token. " + HF_GUIDE)
         if not (config.comfy_dir() / "main.py").exists():
             raise RuntimeError("Hãy cài ComfyUI trước (hoặc đặt đường dẫn ComfyUI có sẵn ở trang Cài đặt).")
         for repo, path, folder in MODEL_SETS[key]["files"]:
@@ -228,7 +273,15 @@ def status() -> list[dict]:
         {"group": "Cơ bản", "key": "claude", "title": "Claude API key (kịch bản)", "ok": script.has_key(), "detail": "Đã nhập" if script.has_key() else "Chưa nhập: đang dùng kịch bản mẫu", "settings": True},
         {"group": "Hình ảnh", "key": "comfyui", "title": "ComfyUI", "ok": comfy_ok or comfy_up, "detail": ("Đang chạy" if comfy_up else "Đã cài, chưa chạy (tự bật khi cần)") if (comfy_ok or comfy_up) else "Chưa cài", "install": True},
         *[
-            {"group": "Nhạc nền" if k == "ace_step" else "Hình ảnh", "key": "model_" + k, "title": m["title"] + (" · hợp với máy này" if vram and vram >= m["min_vram"] and (k != "z_image_turbo" or vram < 20) else ""), **_models_status(k), "install": True, "optional": True}
+            {
+                "group": m.get("group", "Hình ảnh"),
+                "key": "model_" + k,
+                "title": m["title"] + (" · hợp với máy này" if vram and vram >= m["min_vram"] and (k != "z_image_turbo" or vram < 20) else ""),
+                **_models_status(k),
+                "install": True,
+                "optional": True,
+                **({"guide": HF_GUIDE, "link": f"https://huggingface.co/{m['gated']}", "link_text": "Trang model"} if m.get("gated") and not config.get("hf_token") else {}),
+            }
             for k, m in MODEL_SETS.items()
         ],
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},

@@ -11,7 +11,22 @@ from pathlib import Path
 from .. import config
 from ..proc import ProcError, run
 
-ZOOM = 0.14
+ZOOM = {"subtle": 0.08, "normal": 0.14, "strong": 0.22}
+# transition style -> xfade transitions, cycled along the video ("mix" keeps plain fades in the majority)
+TRANSITIONS = {
+    "fade": ["fade"],
+    "slide": ["smoothleft", "smoothright"],
+    "zoom": ["zoomin", "fade"],
+    "mix": ["fade", "fade", "smoothleft", "fade", "dissolve", "zoomin", "fade", "circleopen", "fade", "smoothright", "fade", "fadeblack"],
+}
+# colour look applied to the whole video, before subtitles are drawn
+LOOKS = {
+    "cinematic": "eq=contrast=1.06:saturation=1.08,vignette=angle=PI/5,noise=alls=5:allf=t+u",
+    "warm": "colorbalance=rs=.06:gs=.02:bs=-.06,eq=saturation=1.08",
+    "cool": "colorbalance=rs=-.05:bs=.07,eq=contrast=1.04",
+    "vintage": "curves=preset=vintage,vignette=angle=PI/4.5,noise=alls=8:allf=t+u",
+    "bw": "hue=s=0,eq=contrast=1.12,vignette=angle=PI/5",
+}
 GROUP = 20  # clips crossfaded per FFmpeg call
 _encoder_cache: str | None = None
 
@@ -37,13 +52,13 @@ def _venc(quality: int) -> list[str]:
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality), "-pix_fmt", "yuv420p"]
 
 
-def _motion(kind: str, n: int) -> tuple[str, str, str]:
+def _motion(kind: str, n: int, zoom: float) -> tuple[str, str, str]:
     p = f"(on/{max(1, n - 1)})"
     cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
-    z_fixed = str(1 + ZOOM)
+    z_fixed = str(1 + zoom)
     table = {
-        "zoom_in": (f"1+{ZOOM}*{p}", cx, cy),
-        "zoom_out": (f"{1 + ZOOM}-{ZOOM}*{p}", cx, cy),
+        "zoom_in": (f"1+{zoom}*{p}", cx, cy),
+        "zoom_out": (f"{1 + zoom}-{zoom}*{p}", cx, cy),
         "pan_left": (z_fixed, f"(iw-iw/zoom)*(1-{p})", cy),
         "pan_right": (z_fixed, f"(iw-iw/zoom)*{p}", cy),
         "pan_up": (z_fixed, cx, f"(ih-ih/zoom)*(1-{p})"),
@@ -52,8 +67,18 @@ def _motion(kind: str, n: int) -> tuple[str, str, str]:
     return table.get(kind, table["zoom_in"])
 
 
-def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int) -> None:
-    z, x, y = _motion(motion, frames)
+def ai_clip(clip: Path, out: Path, frames: int, width: int, height: int, fps: int) -> None:
+    """Fit an AI-generated clip to a scene: play forward then backward, repeated, so it never freezes or jumps."""
+    ff = config.find_tool("ffmpeg")
+    loop = out.with_suffix(".loop.mp4")
+    fit = f"framerate=fps={fps},scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,crop={width}:{height},setsar=1"
+    run([ff, "-y", "-v", "error", "-i", str(clip), "-filter_complex", f"[0:v]{fit},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[v]", "-map", "[v]", *_venc(14), "-an", str(loop)])
+    run([ff, "-y", "-v", "error", "-stream_loop", "-1", "-i", str(loop), "-frames:v", str(frames), *_venc(15), "-an", str(out)])
+    loop.unlink(missing_ok=True)
+
+
+def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14) -> None:
+    z, x, y = _motion(motion, frames, zoom)
     # Rendering the zoom on a 2x canvas removes the visible stepping of zoompan.
     vf = (
         f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,crop={width * 2}:{height * 2},"
@@ -77,16 +102,16 @@ def build_voice_track(scenes: list[dict], out: Path, rate: int = 48000) -> None:
             w.writeframes(b"\x00\x00" * lead + data[: n * 2] + b"\x00\x00" * (total - lead - n))
 
 
-def _xfade(inputs: list[tuple[str, float]], out: str, fade: float, cwd: Path, final_args: list[str] | None = None, extra_inputs: list[str] | None = None, post_filter: str = "", audio_filter: str = "") -> None:
+def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: list[str] | None = None, extra_inputs: list[str] | None = None, post_filter: str = "", audio_filter: str = "") -> None:
     """Crossfade clips. Every input is `dur + fade` long; the result is sum(dur) + fade long."""
     cmd = [config.find_tool("ffmpeg"), "-y", "-v", "error"]
-    for path, _ in inputs:
-        cmd += ["-i", path]
+    for item in inputs:
+        cmd += ["-i", item[0]]
     cmd += extra_inputs or []
     parts, last, offset = [], "[0:v]", 0.0
     for i in range(1, len(inputs)):
         offset += inputs[i - 1][1]
-        parts.append(f"{last}[{i}:v]xfade=transition=fade:duration={fade}:offset={offset:.4f}[x{i}]")
+        parts.append(f"{last}[{i}:v]xfade=transition={inputs[i - 1][2]}:duration={fade}:offset={offset:.4f}[x{i}]")
         last = f"[x{i}]"
     parts.append(f"{last}{post_filter or 'null'}[vout]")
     if audio_filter:
@@ -123,23 +148,32 @@ def mix_audio(project: Path, music: Path | None, total: float) -> None:
     run([ff, "-y", "-v", "error", *inputs, "-filter_complex", f"{graph};[pre]{norm},aresample=48000[o]", "-map", "[o]", "-t", f"{total:.3f}", "-c:a", "pcm_s16le", "mix.wav"], cwd=project)
 
 
-def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None) -> Path:
-    """scenes: [{image, audio, dur, voice_start, motion}] -> project/final.mp4"""
+def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None, fx: dict | None = None) -> Path:
+    """scenes: [{image, audio, dur, voice_start, motion, clip?}] -> project/final.mp4
+
+    fx: {"transition": mix|fade|slide|zoom|cut, "look": name in LOOKS, "motion_strength": subtle|normal|strong}
+    """
+    fx = fx or {}
     fps = int(config.get("fps") or 30)
     fade = float(config.get("crossfade") or 0)
-    if len(scenes) < 2:
+    style = TRANSITIONS.get(fx.get("transition") or "mix")
+    if len(scenes) < 2 or not style:  # "cut" (or an unknown style) means hard cuts
         fade = 0.0
+    zoom = ZOOM.get(fx.get("motion_strength") or "normal", 0.14)
     clips_dir = project / "clips"
     clips_dir.mkdir(exist_ok=True)
     total = sum(sc["dur"] for sc in scenes)
     log(f"Dựng {len(scenes)} cảnh ({total:.0f} giây), bộ mã hoá {encoder()}...")
 
-    clips: list[tuple[str, float]] = []
+    clips: list[tuple] = []  # (path, duration, transition into the next clip)
     for i, sc in enumerate(scenes):
         out = clips_dir / f"{i:03d}.mp4"
         frames = int(round((sc["dur"] + fade) * fps))
-        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps)
-        clips.append((f"clips/{out.name}", sc["dur"]))
+        if sc.get("clip"):
+            ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
+        else:
+            scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom)
+        clips.append((f"clips/{out.name}", sc["dur"], style[i % len(style)] if style else "fade"))
         tick(0.6 * (i + 1) / len(scenes))
 
     build_voice_track(scenes, project / "voice.wav")
@@ -152,14 +186,14 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             part = clips[g * GROUP : (g + 1) * GROUP]
             name = f"clips/seg{level}_{g:03d}.mp4"
             _xfade(part, name, fade, project)
-            merged.append((name, sum(d for _, d in part)))
+            merged.append((name, sum(c[1] for c in part), part[-1][2]))
         clips = merged
     tick(0.7)
 
     mix_audio(project, music, total)
     tick(0.75)
 
-    vf = "ass=subs.ass:fontsdir=../../fonts" if subs else "null"
+    vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"
     n = len(clips) if fade else 1
     extra = ["-i", "mix.wav"]
     final_args = ["-map", f"{n}:a", *_venc(18), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart"]
@@ -167,7 +201,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     if fade:
         _xfade(clips, "final.mp4", fade, project, final_args=final_args, extra_inputs=extra, post_filter=vf)
     else:
-        (project / "concat.txt").write_text("".join(f"file '{p}'\n" for p, _ in clips), encoding="utf-8")
+        (project / "concat.txt").write_text("".join(f"file '{c[0]}'\n" for c in clips), encoding="utf-8")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "concat.txt", *extra, "-filter_complex", f"[0:v]{vf}[vout]", "-map", "[vout]", *final_args, "final.mp4"], cwd=project)
     tick(1.0)
     out = project / "final.mp4"

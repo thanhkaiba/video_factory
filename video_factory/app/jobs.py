@@ -43,6 +43,12 @@ def save_storyboard(vid: int, sb: dict) -> None:
     (project_dir(vid) / "storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def clip_file(vid: int, i: int) -> Path:
+    d = project_dir(vid) / "motion"
+    d.mkdir(exist_ok=True)
+    return d / f"{i:03d}.mp4"
+
+
 def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     p = project_dir(vid)
     (p / "audio").mkdir(exist_ok=True)
@@ -93,7 +99,9 @@ def run_pipeline(vid: int) -> None:
         save_storyboard(vid, sb)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
     if not v["title"] or not v["meta"].get("description"):
-        v["meta"] = {**v["meta"], "description": v["meta"].get("description") or sb.get("description", ""), "tags": v["meta"].get("tags") or sb.get("tags", [])}
+        tags_line = " ".join("#" + h.lstrip("#").replace(" ", "") for h in sb.get("hashtags", []) if h.strip())
+        desc = sb.get("description", "") + (f"\n\n{tags_line}" if tags_line else "")
+        v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", [])}
         db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])
     scenes = sb["scenes"]
     n = len(scenes)
@@ -143,7 +151,25 @@ def run_pipeline(vid: int) -> None:
                     break
                 log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), sinh lại.")
             tmp.replace(img)
-        db.update_video(vid, progress=0.30 + 0.40 * (i + 1) / n)
+        db.update_video(vid, progress=0.30 + 0.35 * (i + 1) / n)
+
+    # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
+    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt")][: int(cfg.get("ai_clips") or 0)]
+    todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
+    if todo_clips and config.get("image_backend") == "comfyui":
+        stage("clips", 0.65)
+        log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
+        for k, i in enumerate(todo_clips):
+            _check(vid)
+            tmp = clip_file(vid, i).with_suffix(".tmp.mp4")
+            try:
+                images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], tmp)
+                tmp.replace(clip_file(vid, i))
+            except images.ImageError as e:
+                tmp.unlink(missing_ok=True)
+                log(f"Không tạo được clip AI ({e}). Các cảnh này dùng zoom/pan trên ảnh tĩnh.")
+                break
+            db.update_video(vid, progress=0.65 + 0.05 * (k + 1) / len(todo_clips))
 
     # 4. thumbnail --------------------------------------------------------------
     stage("thumbnail", 0.70)
@@ -163,21 +189,41 @@ def run_pipeline(vid: int) -> None:
         audio, img = scene_files(vid, i)
         a = media_duration(audio)
         dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + (0.8 if i == n - 1 else 0)) * fps) / fps
-        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
+        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
         t += dur
-    events = subtitles.build_events(timeline, cfg["language"], cfg["format"])
+    events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h)
     subtitles.write_srt(events, proj / "subs.srt")
     track = _music(vid, proj, cfg, sb, t, log)
-    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f))
+    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f), fx=cfg)
     shutil.rmtree(proj / "clips", ignore_errors=True)
 
-    meta = dict(v["meta"])
-    meta.update(duration=round(t, 1), scenes=n, description=meta.get("description") or sb.get("description", ""), tags=meta.get("tags") or sb.get("tags", []))
+    meta = dict(db.get_video(vid)["meta"])
+    meta.update(duration=round(t, 1), scenes=n, chapters=_chapters(scenes, timeline))
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
     log("Xong. Video đang chờ bạn duyệt.")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
+
+
+def _chapters(scenes: list[dict], timeline: list[dict]) -> str:
+    """YouTube chapter lines ("0:00 Title"). YouTube needs at least 3, starting at 0:00, each 10 s or longer."""
+    marks: list[tuple[float, str]] = []
+    for sc, tl in zip(scenes, timeline):
+        name = sc.get("chapter")
+        if name and (not marks or marks[-1][1] != name):
+            marks.append((tl["start"], name))
+    end = timeline[-1]["start"] + timeline[-1]["dur"]
+    gaps = [b[0] - a[0] for a, b in zip(marks, marks[1:] + [(end, "")])]
+    if len(marks) < 3 or min(gaps) < 10:
+        return ""
+    marks[0] = (0.0, marks[0][1])
+    return "\n".join(f"{int(t) // 60}:{int(t) % 60:02d} {name}" for t, name in marks)
+
+
+def full_description(meta: dict) -> str:
+    """What is sent to YouTube: the editable description plus the automatic chapter list."""
+    return "\n\n".join(p for p in (meta.get("description", "").strip(), meta.get("chapters", "")) if p)
 
 
 def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Path | None:
@@ -233,7 +279,7 @@ def publish(vid: int) -> None:
             publish_at = v["publish_at"] or (next_slot(ch["id"], cfg["publish_time"]) if cfg.get("publish_time") else None)
             db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)
             yid = youtube.upload(
-                ch["id"], proj / "final.mp4", v["title"], v["meta"].get("description", ""), v["meta"].get("tags", []), cfg, publish_at,
+                ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
                 proj / "thumbnail.jpg", proj / "subs.srt", lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)

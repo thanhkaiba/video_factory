@@ -101,7 +101,7 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
         "snippet": {
             "title": title[:100],
             "description": description[:4900],
-            "tags": tags[:30],
+            "tags": _fit_tags(tags),
             "categoryId": str(cfg.get("category_id") or "27"),
             "defaultLanguage": lang,
             "defaultAudioLanguage": lang,
@@ -130,6 +130,17 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
         except HttpError as e:
             log(f"Không tải được phụ đề rời: {_reason(e)}")
     return vid
+
+
+def _fit_tags(tags: list[str]) -> list[str]:
+    """YouTube allows about 500 characters of tags in total."""
+    out, used = [], 0
+    for t in (t.strip() for t in tags):
+        cost = len(t) + (2 if " " in t else 0) + 1
+        if t and used + cost <= 480:
+            out.append(t)
+            used += cost
+    return out
 
 
 def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:

@@ -69,14 +69,26 @@ def chunk(text: str, lang: str, max_chars: int) -> list[str]:
     return merged
 
 
-def max_chars(lang: str, fmt: str) -> int:
-    return int(languages.get(lang)["subtitle_chars"]["short" if fmt == "short" else "long"])
+def max_chars(lang: str, fmt: str, style: str = "page") -> int:
+    spec = languages.get(lang)
+    n = int(spec["subtitle_chars"]["short" if fmt == "short" else "long"])
+    if style == "word":  # a couple of words at a time, large
+        return 12 if spec["word_mode"] == "space" else 6
+    return n
 
 
-def build_events(scenes: list[dict], lang: str, fmt: str) -> list[tuple[float, float, str]]:
+def tokens(page: str, lang: str) -> list[str]:
+    """Units highlighted one by one in karaoke style."""
+    mode = languages.get(lang)["word_mode"]
+    if mode == "space":
+        return [w + " " for w in page.split(" ") if w]
+    return _ja_phrases(page) if mode == "japanese" else list(page)
+
+
+def build_events(scenes: list[dict], lang: str, fmt: str, style: str = "page") -> list[tuple[float, float, str]]:
     """scenes carry narration, start (s), voice_start (s) and audio_dur (s)."""
     events = []
-    limit = max_chars(lang, fmt)
+    limit = max_chars(lang, fmt, style)
     for sc in scenes:
         pages = chunk(sc["narration"], lang, limit)
         weights = [max(1, len(p.replace(" ", ""))) for p in pages]
@@ -104,10 +116,23 @@ def _ts(t: float) -> str:
 def write_ass(events, out: Path, cfg: dict, width: int, height: int) -> None:
     lang, fmt = cfg["language"], cfg["format"]
     family = cfg.get("subtitle_font") or fonts.pick(lang)[1]
-    size = int(cfg.get("subtitle_size") or (width * 0.085 if fmt == "short" else height * 0.068))
+    style = cfg.get("subtitle_style") or "page"
+    size = int(cfg.get("subtitle_size") or (width * 0.085 if fmt == "short" else height * 0.068) * (1.35 if style == "word" else 1))
+    base, accent = _ass_color(cfg.get("subtitle_color")), _ass_color(cfg.get("subtitle_highlight") or "#FFE600")
+    # karaoke: text starts in the secondary colour and fills with the primary one as it is spoken
+    primary, secondary = (accent, base) if style == "karaoke" else (base, "&H000000FF")
     margin_v = int(height * (0.24 if fmt == "short" else 0.07))
     outline = max(2, size // 12)
-    pop = r"{\fscx88\fscy88\t(0,90,\fscx100\fscy100)}" if fmt == "short" else r"{\fad(60,40)}"
+    pop = r"{\fscx85\fscy85\t(0,90,\fscx100\fscy100)}" if fmt == "short" or style == "word" else r"{\fad(60,40)}"
+
+    def body(a: float, b: float, text: str) -> str:
+        text = text.replace("{", "(").replace("}", ")")
+        if style != "karaoke":
+            return pop + text
+        parts = tokens(text, lang)
+        total = sum(max(1, len(p.strip())) for p in parts) or 1
+        return "".join(f"{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for p in parts).rstrip()
+
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -117,12 +142,12 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{family},{size},{_ass_color(cfg.get('subtitle_color'))},&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{max(1, outline // 2)},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
+Style: Sub,{family},{size},{primary},{secondary},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{max(1, outline // 2)},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    lines = [f"Dialogue: 0,{_ts(a)},{_ts(b)},Sub,,0,0,0,,{pop}{text.replace('{', '(').replace('}', ')')}" for a, b, text in events]
+    lines = [f"Dialogue: 0,{_ts(a)},{_ts(b)},Sub,,0,0,0,,{body(a, b, text)}" for a, b, text in events]
     out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 

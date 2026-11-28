@@ -51,7 +51,8 @@ def state():
             for code, lang in languages.all().items()
         },
         "workflows": images.list_workflows(),
-        "music_workflows": images.list_workflows(music=True),
+        "music_workflows": images.list_workflows("music"),
+        "video_workflows": images.list_workflows("video"),
         "has_claude": script.has_key(),
     }
 
@@ -135,6 +136,7 @@ def _video_out(v: dict, detail: bool = False) -> dict:
             for i, sc in enumerate(sb["scenes"]):
                 audio, img = jobs.scene_files(v["id"], i)
                 sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
+                sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
         v["storyboard"] = sb
     return v
 
@@ -206,6 +208,10 @@ def update_scene(vid: int, idx: int, body: dict):
     if body.get("regen_image") or ("image_prompt" in body and body["image_prompt"] != sc["image_prompt"]):
         sc["image_prompt"] = body.get("image_prompt", sc["image_prompt"])
         img.unlink(missing_ok=True)
+        jobs.clip_file(vid, idx).unlink(missing_ok=True)
+    if "video_prompt" in body and body["video_prompt"] != sc.get("video_prompt", ""):
+        sc["video_prompt"] = body["video_prompt"]
+        jobs.clip_file(vid, idx).unlink(missing_ok=True)
     if body.get("motion"):
         sc["motion"] = body["motion"]
     jobs.save_storyboard(vid, sb)

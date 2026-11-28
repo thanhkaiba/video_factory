@@ -25,15 +25,18 @@ SCENE_SCHEMA = {
         "spoken": {"type": "string"},
         "image_prompt": {"type": "string"},
         "motion": {"type": "string", "enum": MOTIONS},
+        "video_prompt": {"type": "string"},
     },
-    "required": ["narration", "spoken", "image_prompt", "motion"],
+    "required": ["narration", "spoken", "image_prompt", "motion", "video_prompt"],
     "additionalProperties": False,
 }
 
 META_PROPS = {
     "title": {"type": "string"},
+    "title_options": {"type": "array", "items": {"type": "string"}},
     "description": {"type": "string"},
     "tags": {"type": "array", "items": {"type": "string"}},
+    "hashtags": {"type": "array", "items": {"type": "string"}},
     "thumbnail_lines": {"type": "array", "items": {"type": "string"}},
     "thumbnail_highlight": {"type": "string"},
     "thumbnail_prompt": {"type": "string"},
@@ -172,6 +175,15 @@ def _system(ch: dict) -> str:
         "composition, lighting. Do not mention art style (it is appended automatically) and never ask for text, "
         "captions or logos inside the image. When a recurring character appears, repeat their full visual "
         "description every time so they look the same across scenes. Vary `motion` between scenes.",
+        "YouTube metadata, written for search and click-through but always honest about the content: "
+        "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
+        "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
+        "`description` opens with two sentences that contain the main search keywords (these show in search "
+        "results), then a short paragraph on what the viewer will learn, then one line inviting comments. Do not put "
+        "timestamps, links or hashtags in the description: chapters and hashtags are appended automatically. "
+        "`tags` are 12-18 search phrases a viewer would type, mixing broad and specific ones; `hashtags` are 3 "
+        "single-word hashtags without the # sign.",
+        _clip_rule(cfg),
         "Thumbnail: `thumbnail_lines` is 1-3 very short punchy lines of on-image text (it must not repeat the title, "
         "and it must be honest about the video's content), `thumbnail_highlight` is the one word or phrase from those "
         "lines to colour, and `thumbnail_prompt` is an English prompt for a striking, simple, high-contrast "
@@ -186,6 +198,18 @@ def _system(ch: dict) -> str:
     if cfg.get("pronunciations"):
         parts.append("In `spoken`, always use these readings (word=reading):\n" + cfg["pronunciations"])
     return "\n\n".join(parts)
+
+
+def _clip_rule(cfg: dict) -> str:
+    n = int(cfg.get("ai_clips") or 0)
+    if n <= 0:
+        return "`video_prompt` is always an empty string."
+    return (
+        f"`video_prompt`: up to {n} scenes in the whole video (the opening scene first, then the moments with the "
+        "strongest visual payoff) are animated by an image-to-video model. For those scenes write one English "
+        "sentence describing gentle motion inside the picture and the camera move (e.g. 'snow drifts down, the fox "
+        "turns its head, slow push in'). For every other scene it is an empty string."
+    )
 
 
 def _budget(cfg: dict) -> tuple[int, float]:
@@ -238,6 +262,12 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
             sb["scenes"].extend(part["scenes"])
     if not sb.get("scenes"):
         raise ScriptError("Kịch bản không có cảnh nào.")
+    budget = int(cfg.get("ai_clips") or 0)  # chapters are written separately, so enforce the total here
+    for sc in sb["scenes"]:
+        if sc.get("video_prompt") and budget > 0:
+            budget -= 1
+        else:
+            sc["video_prompt"] = ""
     return sb
 
 
@@ -281,11 +311,13 @@ def demo_storyboard(ch: dict, topic: str) -> dict:
     return {
         "title": topic,
         "description": topic,
+        "title_options": [],
         "tags": ["demo"],
+        "hashtags": ["demo"],
         "thumbnail_lines": thumb[:2] or [topic[:20]],
         "thumbnail_highlight": thumb[2] if len(thumb) > 2 else "",
         "thumbnail_prompt": "a dramatic lighthouse in a storm, one clear subject on the right",
         "music_mood": "calm",
         "music_prompt": "calm ambient background music, soft piano and warm pads, slow tempo, instrumental",
-        "scenes": [{"narration": n, "spoken": sp, "image_prompt": prompts[i % len(prompts)], "motion": MOTIONS[i % len(MOTIONS)]} for i, (n, sp) in enumerate(lines)],
+        "scenes": [{"narration": n, "spoken": sp, "image_prompt": prompts[i % len(prompts)], "motion": MOTIONS[i % len(MOTIONS)], "video_prompt": "slow push in, light flickers" if i == 0 and int(ch["config"].get("ai_clips") or 0) else ""} for i, (n, sp) in enumerate(lines)],
     }

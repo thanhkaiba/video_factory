@@ -26,13 +26,16 @@ class ImageError(RuntimeError):
 
 def size_for(fmt: str) -> tuple[int, int]:
     long_edge = int(config.get("image_long_edge") or 1344)
-    short_edge = round(long_edge * 9 / 16 / 16) * 16  # 1344 -> 768, 1920 -> 1088
+    short_edge = -(-long_edge * 9 // 16 // 16) * 16  # rounded up to a multiple of 16: 1344 -> 768, 1920 -> 1088
     return (short_edge, long_edge) if fmt == "short" else (long_edge, short_edge)
 
 
-def list_workflows(music: bool = False) -> list[str]:
-    """Image workflows, or music workflows (file names starting with music_)."""
-    return sorted(p.name for p in config.WORKFLOWS.glob("*.json") if p.name.startswith("music_") == music)
+def list_workflows(kind: str = "image") -> list[str]:
+    """Workflows by kind: file names starting with music_ or video_ are music / image-to-video, the rest are images."""
+    def kind_of(name: str) -> str:
+        return "music" if name.startswith("music_") else "video" if name.startswith("video_") else "image"
+
+    return sorted(p.name for p in config.WORKFLOWS.glob("*.json") if kind_of(p.name) == kind)
 
 
 def _fill(node, values: dict):
@@ -126,6 +129,25 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
     out.write_bytes(comfy_run(wf, "images"))
     Image.open(out).convert("RGB").save(out, "PNG")
+
+
+def clip_size(fmt: str) -> tuple[int, int]:
+    h = 720 if int(config.get("clip_height") or 480) >= 720 else 480
+    w = 1280 if h == 720 else 832
+    return (h, w) if fmt == "short" else (w, h)
+
+
+def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None) -> None:
+    """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default)."""
+    base = config.get("comfy_url").rstrip("/")
+    name = f"vf_{image.parent.parent.name}_{image.stem}.png"
+    try:
+        uploaded = http.upload_file(base + "/upload/image", "image", name, image.read_bytes(), {"overwrite": "true"})
+    except http.HttpError as e:
+        raise ImageError(f"Không gửi được ảnh sang ComfyUI: {e}") from e
+    w, h = clip_size(fmt)
+    wf = build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": uploaded.get("name", name), "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
+    out.write_bytes(comfy_run(wf, "images", timeout=3600))
 
 
 def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> None:
