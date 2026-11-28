@@ -100,6 +100,7 @@ CHANNEL_DEFAULTS = {
     "subtitle_highlight": "#FFE600",
     "music_mood": "",
     "thumb_color": "#FFE600",
+    "thumb_layout": "",  # where thumbnail text sits on every video of the channel: "" (designer decides) | left | right | bottom
     "privacy": "private",  # private | unlisted | public
     "category_id": "27",
     "auto_publish": False,

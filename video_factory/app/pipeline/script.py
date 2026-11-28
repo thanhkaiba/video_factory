@@ -778,21 +778,32 @@ def market(ch: dict, sb: dict, log=print) -> None:
         "viewer wants closed, and nothing the video does not deliver. No all-caps words, no emoji, no hashtags, "
         "no 'bạn sẽ không tin' filler. Score each 1-10 for how likely this channel's audience is to click AND feel "
         "the video kept the promise, then put the best one in `title`.\n\n"
-        "THUMBNAIL TEXT (`thumbnail_lines`): 2-5 words in total over 1-2 lines, big enough to read on a phone. It "
-        "must NOT repeat the title - the title says what happens, the thumbnail says the feeling or the stake "
-        "(a shocked line of dialogue, an accusation, a number, a single loaded word). `thumbnail_highlight` is the "
-        "one word or short phrase inside those lines that carries the punch (copied exactly).\n\n"
-        "THUMBNAIL PICTURE (`thumbnail_prompt`, English, 50-90 words): ONE focal subject, almost always a face in "
-        "close-up with a strong, instantly readable emotion (shock, fury, tears, a smug smile) or two faces in "
-        "confrontation; describe every person in full (age, gender, nationality, hair, clothing) because the image "
-        "model knows nothing else. Put the subject on the side opposite the text and leave the text side dark, "
-        "soft or empty. One clear prop that tells the story if it helps. Simple uncluttered background, strong "
-        "contrast between subject and background, dramatic directional or rim lighting, rich saturated colour. "
-        "No text, letters, captions, logos or watermarks in the picture, no collage, no split screen. Do not "
-        "mention art style. `thumbnail_cast`: names of the channel's cast members shown, empty if none.\n\n"
+        "THUMBNAIL TEXT (`thumbnail_lines`): a hook phrase, not a sentence - 3 words is best, 5 is fine, never "
+        "more than 6 in total, over 1-2 lines, so it stays huge on a phone. It must NOT repeat or paraphrase the "
+        "title, and must not reuse its key words: the title says what happens, the thumbnail says the feeling or "
+        "the stake (a shocked line of dialogue, an accusation, a number, a single loaded word). "
+        "`thumbnail_highlight` is the one word or short phrase inside those lines that carries the punch (copied "
+        "exactly).\n\n"
+        "THUMBNAIL PICTURE (`thumbnail_prompt`, English, 50-90 words). A face is always the focal point: one "
+        "person in close-up whose head and shoulders fill 30-50 percent of the frame (or two faces in "
+        "confrontation), sharp, with ONE instantly readable emotion chosen for this story - shock (wide eyes, open "
+        "mouth), suspicion or curiosity (raised eyebrow, narrowed eyes), confident and direct (calm, straight at "
+        "the camera), or anger and a strong stand (intense glare, a pointing hand). The eyes look either straight "
+        "at the camera or across the frame towards the text side. Describe every person in full (age, gender, "
+        "nationality, hair, clothing) and never by name, because the image model knows nothing else. Add exactly ONE supporting "
+        "element that tells the story at a glance - the prop the conflict turns on, held up or in the foreground "
+        "(a broken vase, a wad of cash, a phone screen, an envelope). Put the subject on the side opposite the "
+        "text and leave the text side dark, soft and empty, and keep the bottom-right corner free of anything "
+        "important (YouTube covers it with the video length). Two colours dominate the whole picture: one deep "
+        "background colour and one warm subject or light colour that contrasts with it; a simple uncluttered "
+        "background, dramatic directional or rim lighting, rich saturated colour - it must still read when you "
+        "squint. No text, letters, captions, logos, arrows or watermarks in the picture, no collage, no split "
+        "screen. Do not mention art style. `thumbnail_cast`: names of the channel's cast members shown, empty if "
+        "none.\n\n"
         + ("`layout`: use bottom (vertical video: text sits in the lower third, the face fills the upper part)." if short else
            "`layout`: left or right = the side the TEXT sits on (the subject goes on the other side); bottom only when a wide two-person shot needs the full width.")
         + " `accent`: the colour of the highlighted word - the one that contrasts hardest with the picture you described."
+        + (f" The channel keeps one recognisable thumbnail style: the text normally sits on the {cfg['thumb_layout']}; build the picture for that." if cfg.get("thumb_layout") in ("left", "right", "bottom") else "")
     )
     cast_names = ", ".join(c["name"] for c in sb.get("cast") or [])
     prompt = (
@@ -816,8 +827,13 @@ def market(ch: dict, sb: dict, log=print) -> None:
     if len(str(out.get("thumbnail_prompt") or "")) > 30:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
     sb["thumbnail_cast"] = [str(n) for n in out.get("thumbnail_cast") or [] if n][:2]
-    sb["thumb_layout"] = "bottom" if short else (out.get("layout") if out.get("layout") in ("left", "right", "bottom") else "left")
-    sb["thumb_accent"] = ACCENTS.get(out.get("accent"), "")
+    fixed = cfg.get("thumb_layout") if cfg.get("thumb_layout") in ("left", "right", "bottom") else ""
+    sb["thumb_layout"] = "bottom" if short else fixed or (out.get("layout") if out.get("layout") in ("left", "right", "bottom") else "left")
+    # One accent colour per channel keeps its thumbnails recognisable; the designer's pick is used only when the channel has none.
+    sb["thumb_accent"] = "" if cfg.get("thumb_color") else ACCENTS.get(out.get("accent"), "")
+    words = sum(len(ln.split()) for ln in sb.get("thumbnail_lines") or [])
+    if words > 6:
+        log(f"Chữ thumbnail hơi dài ({words} từ) - nên sửa còn 3-5 từ ở trang video.")
     log(f"Marketing: chọn tiêu đề \"{sb['title']}\" trong {len(titles)} phương án; chữ thumbnail \"{' / '.join(sb.get('thumbnail_lines') or [])}\".")
 
 
@@ -833,10 +849,12 @@ def judge_thumbnail(image_path: Path, title: str, layout: str) -> tuple[bool, st
     """A designer's last look at the finished thumbnail. Returns (ok, fix, problem)."""
     out = _ask(
         "You are a senior YouTube thumbnail designer giving a finished thumbnail its last look. Imagine it at the "
-        "size it has in a phone feed (about 3 cm wide). Approve it unless something clearly hurts it: the text "
-        "covers a face or the key object; the text is hard to read against what is behind it; there is no clear "
-        "focal subject or the picture is cluttered; a face or hand is deformed; the picture itself contains "
-        "garbled letters or a watermark. Choose ONE fix: text_left / text_right / text_bottom to move the text to "
+        "size it has in a phone feed (about 320 pixels wide) and squint. Approve it unless something clearly "
+        "hurts it: there is no face as the focal point, or the face is tiny (well under a third of the frame) or "
+        "not sharp; the text covers a face or the key object; the text is hard to read against what is behind it; "
+        "the picture is cluttered or has no clear contrast between subject and background; important text or a "
+        "face sits in the bottom-right corner where YouTube shows the video length; a face or hand is deformed; "
+        "the picture itself contains garbled letters or a watermark. Choose ONE fix: text_left / text_right / text_bottom to move the text to "
         "where the picture is emptier (do not choose the side it is already on), new_picture when the picture "
         "itself is the problem, keep when it is good. Be decisive; small imperfections are fine.",
         f"Video title: {title}\nThe text currently sits on: {layout}\nIs this thumbnail ready to publish?",

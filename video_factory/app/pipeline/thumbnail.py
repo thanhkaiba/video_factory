@@ -86,9 +86,10 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     else:
         shade = _scrim(size, layout)
         if layout == "bottom":
-            box = (int(w * 0.06), int(h * (0.62 if fmt == "short" else 0.56)), int(w * 0.88), int(h * (0.30 if fmt == "short" else 0.38)))
+            # bottom: stop short of the lower edge so the text never sits under YouTube's video-length badge
+            box = (int(w * 0.06), int(h * (0.60 if fmt == "short" else 0.50)), int(w * 0.88), int(h * (0.28 if fmt == "short" else 0.36)))
         elif layout == "right":
-            box = (int(w * 0.44), int(h * 0.10), int(w * 0.515), int(h * 0.80))
+            box = (int(w * 0.44), int(h * 0.08), int(w * 0.515), int(h * 0.72))
         else:
             box = (int(w * 0.045), int(h * 0.10), int(w * 0.56), int(h * 0.80))
     img = Image.composite(Image.new("RGB", size, (0, 0, 0)), img, shade)

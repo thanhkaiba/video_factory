@@ -922,6 +922,7 @@ const CH_FIELDS = [
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
+    F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
     F("marketing", "Đội marketing: viết lại tiêu đề giật tít (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),
     F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
