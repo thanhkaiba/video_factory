@@ -161,8 +161,46 @@ def _hf_headers() -> dict:
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 
+ENGINE_PYTHON = "3.12"  # the version every AI package publishes Windows builds for
+
+
+def _uv() -> list[str] | None:
+    """uv (installed with the app) creates environments on a Python it downloads itself."""
+    try:
+        import uv  # noqa: F401
+
+        return [sys.executable, "-m", "uv"]
+    except ImportError:
+        return None
+
+
+def _make_venv(venv: Path, log) -> None:
+    """An environment for a heavy engine, always on ENGINE_PYTHON whatever Python runs the app.
+
+    A machine with a very new (or old) Python has no prebuilt packages for torch, onnxruntime and friends;
+    uv fetches a standalone Python 3.12 for these environments, so the user's own Python does not matter.
+    """
+    if _venv_python(venv).exists():
+        return
+    uv = _uv()
+    if uv:
+        try:
+            log(f"Tạo môi trường Python {ENGINE_PYTHON} riêng cho thành phần này...")
+            tasks.shell([*uv, "venv", "--python", ENGINE_PYTHON, venv], log)
+            return
+        except RuntimeError:
+            shutil.rmtree(venv, ignore_errors=True)
+            log(f"Không tải được Python {ENGINE_PYTHON} riêng; dùng Python đang chạy chương trình ({sys.version.split()[0]}).")
+    tasks.shell([sys.executable, "-m", "venv", venv], log)
+
+
 def _pip(py: Path, args: list[str], log) -> None:
-    tasks.shell([py, "-m", "pip", "install", "--disable-pip-version-check", *args], log)
+    uv = _uv()
+    has_pip = subprocess.run([str(py), "-m", "pip", "--version"], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+    if uv and not has_pip:  # environments made by uv carry no pip of their own
+        tasks.shell([*uv, "pip", "install", "--python", py, *args], log)
+    else:
+        tasks.shell([py, "-m", "pip", "install", "--disable-pip-version-check", *args], log)
 
 
 def _torch_index() -> str:
@@ -198,8 +236,7 @@ def install_comfy(log) -> None:
         tasks.unzip(zip_path, d)
         zip_path.unlink(missing_ok=True)
     venv = d / ".venv"
-    if not _venv_python(venv).exists():
-        tasks.shell([sys.executable, "-m", "venv", venv], log)
+    _make_venv(venv, log)
     py = _venv_python(venv)
     log("Cài PyTorch (vài GB, có thể mất 10-20 phút)...")
     _pip(py, ["torch", "torchvision", "torchaudio", "--index-url", _torch_index()], log)
@@ -224,8 +261,7 @@ def install_models(key: str):
 
 def install_vieneu(log) -> None:
     venv = config.TOOLS / "engines" / "vieneu" / ".venv"
-    if not _venv_python(venv).exists():
-        tasks.shell([sys.executable, "-m", "venv", venv], log)
+    _make_venv(venv, log)
     _pip(_venv_python(venv), ["vieneu"], log)
     log("Tải model giọng đọc lần đầu (chạy thử một câu)...")
     tts.vieneu_voices(refresh=True)
@@ -234,11 +270,11 @@ def install_vieneu(log) -> None:
 def install_f5(log) -> None:
     base = config.TOOLS / "engines" / "f5vi"
     venv = base / ".venv"
-    if not _venv_python(venv).exists():
-        tasks.shell([sys.executable, "-m", "venv", venv], log)
+    _make_venv(venv, log)
     py = _venv_python(venv)
     log("Cài PyTorch cho F5-TTS...")
-    _pip(py, ["torch", "torchaudio", "--index-url", _torch_index()], log)
+    # Pinned: from torchaudio 2.9 on, loading audio needs the separate torchcodec package, which F5-TTS does not install.
+    _pip(py, ["torch==2.8.0", "torchaudio==2.8.0", "--index-url", _torch_index()], log)
     _pip(py, ["f5-tts"], log)
     model = base / "model"
     tasks.download(HF.format(repo=F5_REPO, path="model_last.pt"), model / "model_last.pt", log, _hf_headers())

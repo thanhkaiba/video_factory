@@ -12,6 +12,13 @@ from . import config
 def main() -> None:
     port = int(config.get("port") or 8765)
     url = f"http://127.0.0.1:{port}"
+    try:  # started twice (run.bat double-clicked again): open the running copy instead of failing on the busy port
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        print(f"\n  Video Factory da chay san tai {url} - mo trinh duyet.\n  (Neu day la chuong trinh khac dang dung cong {port}, hay doi \"port\" trong data\\settings.json)\n")
+        webbrowser.open(url)
+        return
+    except OSError:
+        pass
     print(f"\n  Video Factory dang chay tai {url}\n  (dong cua so nay de tat)\n")
     def open_when_ready() -> None:  # a cold first start can take a while; a fixed delay shows "connection refused"
         for _ in range(120):

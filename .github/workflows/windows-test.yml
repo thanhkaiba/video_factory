@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core:
     name: core (Python ${{ matrix.python }}, ${{ matrix.label }})

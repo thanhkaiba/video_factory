@@ -399,7 +399,8 @@ if __name__ == "__main__":
             if api("/api/state", timeout=5)[0] == 200:
                 break
         except OSError:
-            time.sleep(3)
+            pass
+        time.sleep(3)
     else:
         say("server did not start")
         sys.exit(2)

@@ -4,7 +4,9 @@ cd /d "%~dp0"
 title Video Factory
 
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
+rem Prefer a Python version with wide package support; a brand-new release often has no prebuilt packages yet.
+for %%V in (3.12 3.13 3.11 3.10) do if not defined PY ( py -%%V -c "" >nul 2>nul && set "PY=py -%%V" )
+if not defined PY ( where py >nul 2>nul && set "PY=py -3" )
 if not defined PY ( where python >nul 2>nul && set "PY=python" )
 if not defined PY (
   echo [!] May chua co Python. Dang thu cai Python 3.12 bang winget...
