@@ -629,6 +629,9 @@ def update_check():
 
 @app.post("/api/update/apply")
 def update_apply(body: dict):
+    busy = [v for v in db.list_videos() if v["status"] in ("running", "uploading")]
+    if busy and not body.get("force"):
+        _fail(ValueError(f"Đang làm dở {len(busy)} video. Cập nhật sẽ tắt app giữa chừng, hãy chờ video xong rồi bấm lại."))
     return updater.apply_async(str(body.get("url", "")))
 
 

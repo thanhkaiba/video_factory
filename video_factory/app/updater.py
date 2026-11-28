@@ -103,6 +103,12 @@ def _apply(url: str) -> None:
         _status["step"] = "Đang cài và khởi động lại..."
         _spawn_swapper(root)
         _status.update(running=False, done=True, step="Đang khởi động lại — chờ vài giây rồi mở lại app.")
+        try:  # ComfyUI was started by this app: stop it too so nothing is left running
+            from .setup import comfy
+
+            comfy.stop()
+        except Exception:  # noqa: BLE001
+            pass
         time.sleep(1.5)  # let this HTTP response flush before the process exits
         os._exit(0)  # release file locks so the swapper can overwrite the exe
     except Exception as e:  # noqa: BLE001
