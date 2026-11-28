@@ -15,7 +15,9 @@ def request(url: str, method: str = "GET", params: dict | None = None, body=None
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     data = None
-    hdrs = dict(headers or {})
+    # Cloudflare in front of some APIs (Replicate) rejects Python's default "Python-urllib/x" agent on
+    # authenticated GETs with 403 "error code: 1010" (model lookups, prediction polling).
+    hdrs = {"User-Agent": "VideoFactory", **(headers or {})}
     if body is not None:
         if isinstance(body, (bytes, bytearray)):
             data = bytes(body)
