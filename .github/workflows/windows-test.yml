@@ -1,0 +1,126 @@
+# Runs the app on a real Windows machine the way a user would: copy the folder, double-click run.bat,
+# then use the in-app installers and produce videos. See video_factory/tests/smoke.py.
+name: Windows test
+
+on:
+  push:
+    branches: ["claude/ai-video-generation-system-mai7kt"]
+    paths: ["video_factory/**", ".github/workflows/windows-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: core (Python ${{ matrix.python }}, ${{ matrix.label }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.10", label: "plain path", dir: 'C:\vf' }
+          - { python: "3.12", label: "plain path", dir: 'C:\vf' }
+          - { python: "3.13", label: "plain path", dir: 'C:\vf' }
+          - { python: "3.12", label: "path with spaces and accents", dir: 'C:\Thư mục thử nghiệm\video factory' }
+    env:
+      VF_ROOT: ${{ matrix.dir }}
+      PY_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Copy the folder like a user would
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path (Split-Path $env:VF_ROOT) | Out-Null
+          Copy-Item -Recurse video_factory $env:VF_ROOT
+      - name: Start with run.bat and run the core test
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" core
+      - name: Launcher output
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP\run.out.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+          Get-Content "$env:RUNNER_TEMP\run.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
+
+  installers:
+    name: installers (VieNeu, ComfyUI, Claude Code)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      VF_ROOT: 'C:\vf'
+      PY_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Copy the folder like a user would
+        shell: pwsh
+        run: Copy-Item -Recurse video_factory $env:VF_ROOT
+      - name: Start with run.bat
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" core
+      - name: VieNeu-TTS (install through the app, real Vietnamese voice)
+        if: always()
+        run: python C:\vf\tests\smoke.py vieneu
+      - name: Claude Code (install through the app, call the command)
+        if: always()
+        run: python C:\vf\tests\smoke.py claude
+      - name: ComfyUI (install through the app, validate workflows, run the pipeline through it)
+        if: always()
+        run: python C:\vf\tests\smoke.py comfy
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP\run.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 120
+          Get-Content C:\vf\data\comfyui.log -ErrorAction SilentlyContinue | Select-Object -Last 60
+
+  optional-voices:
+    name: optional voice engines (VOICEVOX, F5-TTS)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    env:
+      VF_ROOT: 'C:\vf'
+      PY_PYTHON: "3.12"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Copy the folder and start with run.bat
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse video_factory $env:VF_ROOT
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" core
+      - name: Download and start the VOICEVOX engine (same HTTP API as AivisSpeech)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\vv | Out-Null
+          gh release download -R VOICEVOX/voicevox_engine -p "voicevox_engine-windows-cpu-*.7z.*" -D C:\vv
+          $first = Get-ChildItem C:\vv -Filter *.7z.001 | Select-Object -First 1
+          7z x $first.FullName -oC:\vv -y | Select-Object -Last 3
+          $exe = Get-ChildItem C:\vv -Recurse -Filter run.exe | Select-Object -First 1
+          Start-Process -FilePath $exe.FullName -ArgumentList '--host', '127.0.0.1', '--port', '50021' -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden
+          Start-Sleep -Seconds 40
+      - name: VOICEVOX (real Japanese voice through the pipeline)
+        run: python C:\vf\tests\smoke.py voicevox
+      - name: F5-TTS Vietnamese (install through the app, one sentence on CPU)
+        if: always()
+        run: python C:\vf\tests\smoke.py f5
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\run.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 120
