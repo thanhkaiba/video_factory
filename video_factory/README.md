@@ -63,6 +63,7 @@ Chép thư mục `video_factory` (không cần `data` và `tools`) sang máy kia
 ### Cập nhật và sao lưu
 
 - Cập nhật: đóng cửa sổ `run.bat`, bấm đúp **`update.bat`**. Nó tải bản mới nhất, thay các file chương trình và giữ nguyên `data` (kênh, video, cài đặt, đăng nhập YouTube) và `tools` (ComfyUI, model, giọng đọc). Xong thì chạy lại `run.bat`. Nếu bạn đã sửa `languages.json`, bản cũ được lưu ở `data\languages.truoc-cap-nhat.json`; workflow bạn tự thêm vào `workflows/` vẫn còn, nhưng workflow có sẵn mà bạn sửa trực tiếp sẽ bị thay, nên hãy lưu bản sửa dưới tên file khác.
+- Nâng cấp sạch: **`upgrade.bat`** giống `update.bat` nhưng **xoá luôn các file code cũ không còn trong bản mới** (dùng `robocopy /MIR`), nên không để lại file thừa. Vẫn giữ nguyên 100% `data` (kênh, video, cài đặt, hạn dùng thử/`license.key`) và `tools` (model, giọng đọc). Dùng `upgrade.bat` khi muốn thay toàn bộ code cho gọn; dùng `update.bat` khi chỉ muốn chồng bản mới lên. Cả hai đều **không** tạo bản mới và **không** reset đồng hồ 30 ngày.
 - Sao lưu: thư mục `data` chứa kênh, video, cài đặt và đăng nhập YouTube. Không chia sẻ thư mục này cho người khác.
 
 ### Khi gặp trục trặc

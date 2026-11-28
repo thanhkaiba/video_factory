@@ -62,6 +62,25 @@ jobs:
           if (-not (Test-Path -LiteralPath "$env:VF_ROOT\tools\ffmpeg")) { throw "tools folder was not kept" }
           Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run2.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run2.err.log" -WindowStyle Hidden
           python -c "import urllib.request, json, time, sys`nfor i in range(100):`n    try:`n        d = json.load(urllib.request.urlopen('http://127.0.0.1:8765/api/state', timeout=5)); print('app is up after update,', len(d['channels']), 'channels kept'); sys.exit(0 if d['channels'] else 1)`n    except OSError:`n        time.sleep(3)`nsys.exit(2)"
+      - name: upgrade.bat deletes stale old code but keeps data, tools and the trial
+        shell: pwsh
+        run: |
+          $env:VF_NO_PAUSE = "1"
+          # A stale code file that is NOT in the repo: a plain update.bat (/E) would leave it, upgrade.bat (/MIR) must delete it.
+          Set-Content -LiteralPath "$env:VF_ROOT\app\stale_module.py" "x = 1"
+          # Things that MUST survive: the DB, a downloaded model/tool, and the licence trial clock.
+          New-Item -ItemType Directory -Force "$env:VF_ROOT\tools\fakemodel" | Out-Null
+          Set-Content -LiteralPath "$env:VF_ROOT\tools\fakemodel\weights.bin" "model"
+          Set-Content -LiteralPath "$env:VF_ROOT\data\.trial" "2026-01-01.deadbeef"
+          cmd /c "`"$env:VF_ROOT\upgrade.bat`""
+          if ($LASTEXITCODE -ne 0) { throw "upgrade.bat failed with $LASTEXITCODE" }
+          if (Test-Path -LiteralPath "$env:VF_ROOT\app\stale_module.py") { throw "stale old code was not deleted" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\app\main.py")) { throw "program files were not installed" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\data\factory.db")) { throw "data folder was not kept" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\tools\fakemodel\weights.bin")) { throw "downloaded models were not kept" }
+          if ((Get-Content -LiteralPath "$env:VF_ROOT\data\.trial") -ne "2026-01-01.deadbeef") { throw "trial clock was not kept" }
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run3.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run3.err.log" -WindowStyle Hidden
+          python -c "import urllib.request, json, time, sys`nfor i in range(100):`n    try:`n        d = json.load(urllib.request.urlopen('http://127.0.0.1:8765/api/state', timeout=5)); print('app is up after upgrade,', len(d['channels']), 'channels kept'); sys.exit(0 if d['channels'] else 1)`n    except OSError:`n        time.sleep(3)`nsys.exit(2)"
       - name: Launcher output
         if: always()
         shell: pwsh
