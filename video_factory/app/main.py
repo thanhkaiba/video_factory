@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, updater
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
 from .pipeline import fonts, images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -44,6 +44,7 @@ async def same_origin_only(request: Request, call_next):
 def _startup() -> None:
     db.init()
     jobs.start()
+    selfheal.start()
 
 
 def _fail(e: Exception, code: int = 400):
@@ -117,6 +118,29 @@ def _spend_view() -> dict:
 @app.post("/api/queue/resume")
 def queue_resume():
     jobs.resume_now()
+    return {"ok": True}
+
+
+@app.get("/api/selfheal")
+def selfheal_state():
+    return selfheal.overview()
+
+
+@app.post("/api/selfheal/{iid}/{action}")
+def selfheal_action(iid: int, action: str):
+    try:
+        if action == "ignore":
+            selfheal.set_status(iid, "ignored")
+        elif action == "reopen":
+            selfheal.set_status(iid, "new")
+        elif action == "fix":  # developer machine: run the code fixer on this incident now
+            selfheal.fix_now(iid)
+        elif action == "revert":  # undo the setting changes this incident made
+            return {"ok": True, "reverted": selfheal.revert(iid)}
+        else:
+            raise ValueError("Không có thao tác này.")
+    except (KeyError, ValueError, RuntimeError) as e:
+        _fail(e)
     return {"ok": True}
 
 

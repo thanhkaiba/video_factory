@@ -97,6 +97,13 @@ DEFAULTS: dict = {
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
     "onboard_done": False,  # the first-run "import from an old install" card was used or dismissed
+    # Self-healing (app/selfheal.py): watch video generation, apply safe workarounds, report or fix bugs
+    "selfheal_enabled": True,  # watch failures and apply safe workarounds (retry, reinstall a tool, switch image source)
+    "selfheal_ai": "claude_code/claude-sonnet-5-5",  # the AI that diagnoses failures ("provider/model")
+    "selfheal_report": False,  # email an error report (keys and personal paths removed) to the developer
+    "selfheal_dev": False,  # developer machine: Claude fixes the code in selfheal_repo and opens a pull request
+    "selfheal_repo": "",  # path to a git clone of the app's repository (developer machine only)
+    "selfheal_max_fixes": 3,  # code fixes per day at most
     "port": 8765,
 }
 

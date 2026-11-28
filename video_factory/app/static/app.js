@@ -22,6 +22,7 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  heal: '<path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/><path d="M12 10v5M9.5 12.5h5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   chart: '<path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/>',
@@ -130,7 +131,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt" };
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
@@ -154,7 +155,7 @@ function parseHash() {
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
-const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear" };
+const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal" };
 const SUB_ICONS = { overview: "chart", videos: "film", schedule: "calendar", settings: "sliders" };
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs"), busy = count(S.videos, "queued", "running");
@@ -171,7 +172,7 @@ function drawSide() {
   } else {
     html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
   $("#side").innerHTML = html;
@@ -217,6 +218,7 @@ function render() {
   else if (route.page === "system") { el.innerHTML = '<section id="tab-system"><div class="skeleton" style="height:220px"></div><div class="skeleton"></div><div class="skeleton"></div></section>'; renderSystem(); }
   else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
   else if (route.page === "connect") { el.innerHTML = '<section id="tab-connect"></section>'; renderConnections(); }
+  else if (route.page === "selfheal") { el.innerHTML = '<section id="tab-selfheal"><div class="skeleton" style="height:180px"></div></section>'; renderSelfheal(); }
   else renderChannel(el);
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
@@ -1215,6 +1217,90 @@ function renderConnections() {
     await loadState(); renderConnections();
   }, "Đã lưu kết nối.");
   document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = () => { if (confirm(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
+}
+// --------------------------------------------------------------- self-heal
+const HEAL_STATUS = {
+  new: ["Mới", ""], working: ["Đang sửa", "run"], open: ["Chưa sửa được", "warn"], reported: ["Đã gửi báo lỗi", ""], account: ["Cần nạp tiền / kiểm tra key", "warn"],
+  transient: ["Lỗi tạm thời", ""], worked_around: ["Đã khắc phục", "ok"], not_code: ["Không phải lỗi code", ""], pr_open: ["Chờ bạn duyệt PR", "warn"],
+  building: ["Đang build bản sửa", "run"], updating: ["Đang cập nhật", "run"], fixed: ["Đã sửa", "ok"], rejected: ["PR bị đóng", ""], ignored: ["Đã bỏ qua", ""],
+};
+const HEAL_ACT = {
+  seen: (a) => `Gặp ở video #${a.video ?? "?"}`,
+  retry: (a) => `Chạy lại video #${a.video} (${esc(a.why || "")})`,
+  install: (a) => `Cài lại ${esc(a.tool)}: ${a.ok ? "xong" : "lỗi " + esc(a.error || "")}`,
+  ai_decision: (a) => `AI chọn <b>${esc(a.action)}</b>${a.target ? " → " + esc(a.target) : ""}: ${esc(a.reason || "")}${a.code_bug ? " <i>(lỗi trong code)</i>" : ""}`,
+  ai_unavailable: () => "Chưa có AI dùng được để chẩn đoán",
+  ai_error: (a) => `AI lỗi: ${esc(a.error)}`,
+  switch_image_provider: (a) => `Đổi nguồn ảnh của kênh sang ${esc(a.target)}`,
+  setting_changed: (a) => `Đổi cài đặt${a.scope === "channel" ? " của kênh" : " chung"}: <b>${esc(a.label)}</b> <span class="muted">(${esc(a.key)}: ${esc(JSON.stringify(a.old))} → ${esc(JSON.stringify(a.new))})</span>${a.reverted ? " · <i>đã hoàn tác</i>" : ""}`,
+  rule_decision: (a) => `Không có AI chẩn đoán: chọn theo loại lỗi → ${esc(a.target)}`,
+  reverted: (a) => `Đã hoàn tác ${a.count} thay đổi cài đặt`,
+  account: (a) => esc(a.why),
+  reported: () => "Đã gửi email báo lỗi cho nhà phát triển",
+  report_error: (a) => `Gửi email lỗi: ${esc(a.error)}`,
+  fix_started: (a) => `Claude (${esc(a.model)}) đang sửa code trên nhánh ${esc(a.branch)}`,
+  fix_skipped: (a) => `Không sửa code: ${esc(a.why)}`,
+  fix_error: (a) => `Sửa code lỗi: ${esc(a.error)}`,
+  fix_rejected: (a) => `Bỏ bản sửa: ${esc(a.why)}`,
+  no_code_change: (a) => `Claude không sửa gì: ${esc(a.summary || "")}`,
+  pr_opened: (a) => `Đã mở <a href="${esc(a.url)}" target="_blank" rel="noopener">Pull Request</a>`,
+  pr_closed: () => "PR bị đóng không merge",
+  build_started: () => "PR đã merge: đang build bản mới",
+  updating: (a) => `Cập nhật lên ${esc(a.to || "")}`,
+  fixed: (a) => `Đã chạy bản ${esc(a.version || "")}`,
+};
+async function renderSelfheal() {
+  let d;
+  try { d = await api("/api/selfheal"); } catch (e) { $("#tab-selfheal").innerHTML = `<div class="card">Không tải được: ${esc(e.message)}</div>`; return; }
+  const chk = (id, on, label) => `<label class="check"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+  const rows = d.incidents.map((i) => {
+    const [label, cls] = HEAL_STATUS[i.status] || [i.status, ""];
+    const seen = i.actions.filter((a) => a.what === "seen");
+    const steps = i.actions.filter((a) => a.what !== "seen").map((a) => `<li>${(HEAL_ACT[a.what] || ((x) => esc(x.what)))(a)}</li>`).join("");
+    const vids = [...new Set(seen.map((a) => a.video).filter(Boolean))];
+    const canRevert = i.actions.some((a) => a.what === "setting_changed" && !a.reverted);
+    const btns = [
+      canRevert ? `<button class="btn small" data-heal="${i.id}/revert">Hoàn tác cài đặt</button>` : "",
+      i.status !== "ignored" ? `<button class="btn small" data-heal="${i.id}/ignore">Bỏ qua</button>` : `<button class="btn small" data-heal="${i.id}/reopen">Mở lại</button>`,
+      d.dev.ready && !["pr_open", "building", "updating", "working", "fixed", "ignored"].includes(i.status) ? `<button class="btn small" data-heal="${i.id}/fix">Sửa code ngay</button>` : "",
+    ].join(" ");
+    return `<tr><td>#${i.id}<div class="muted">${ago(i.ts)}</div></td>
+      <td><span class="badge ${cls}">${label}</span><div class="muted">${i.kind === "error" ? "Video lỗi" : "Cảnh báo"}${vids.length ? ` · video ${vids.map((v) => "#" + v).join(", ")}` : ""}</div></td>
+      <td><div style="max-width:520px;word-break:break-word">${esc(i.message.slice(0, 300))}</div><ul class="muted" style="margin:6px 0 0 16px;padding:0">${steps}</ul></td><td>${btns}</td></tr>`;
+  }).join("");
+  const devOn = d.dev.detail !== "Chế độ nhà phát triển đang tắt.";
+  $("#tab-selfheal").innerHTML = `<div class="card">
+    <h3 style="margin-top:0">Tự sửa lỗi</h3>
+    <div class="muted" style="margin-bottom:8px">Chương trình theo dõi các video đang làm. Khi một bước lỗi, nó tự khắc phục an toàn: chạy lại khi lỗi mạng, cài lại FFmpeg/font, hoặc chuyển sang phương án dự phòng trong cài đặt: nhà cung cấp ảnh/nhạc/giọng khác đã có API key, AI khác đã đăng nhập, hoặc tắt bước không bắt buộc. AI chỉ được chọn trong các phương án máy này dùng được; mọi thay đổi cài đặt đều hoàn tác được. AI không chạy lệnh tuỳ ý và không đụng tới tiền hay API key. Mỗi video chỉ được chạy lại một lần cho mỗi lỗi.</div>
+    <div class="grid">
+      <div>${chk("h-enabled", d.enabled, "Bật tự sửa lỗi")}</div>
+      <div><label for="h-ai">AI chẩn đoán lỗi</label>${aiSelect("h-ai", d.ai)}${d.ai_ready ? "" : '<div class="muted">AI này chưa dùng được trên máy (chưa cài/đăng nhập hoặc chưa có API key).</div>'}</div>
+      <div>${d.report_available ? chk("h-report", d.report, "Gửi email báo lỗi cho nhà phát triển (đã xoá API key, email và tên người dùng)") : '<span class="muted">Bản này chưa có kênh gửi báo lỗi.</span>'}</div>
+    </div>
+    <details style="margin-top:12px" ${devOn ? "open" : ""}><summary><b>Chế độ nhà phát triển</b>: Claude tự sửa code và mở Pull Request</summary>
+      <div class="muted" style="margin:8px 0">Chỉ dành cho máy của người phát triển: cần bản clone git của mã nguồn, lệnh <code>git</code>, <code>gh</code> (đã đăng nhập GitHub) và <code>claude</code>. Claude chỉ được sửa file trong <code>video_factory/</code> trên một nhánh <code>autofix/…</code>; chương trình kiểm tra code còn biên dịch được rồi mở Pull Request. <b>Không có gì lên main hay tới khách hàng trước khi bạn merge.</b> Merge xong, chương trình tự build, tự cập nhật khi rảnh rồi chạy lại video bị lỗi.</div>
+      <div class="grid">
+        <div>${chk("h-dev", devOn, "Máy này là máy nhà phát triển")}</div>
+        <div><label for="h-repo">Thư mục bản clone git</label><input id="h-repo" value="${esc(d.repo || "")}" placeholder="vd D:\\code\\video_factory"></div>
+        <div><label for="h-max">Số lần sửa code tối đa mỗi ngày</label><input id="h-max" type="number" min="0" value="${esc(d.max_fixes)}"><div class="muted">Hôm nay đã sửa: ${d.fixes_today}</div></div>
+      </div>
+      <div class="muted">Trạng thái: <b>${d.dev.ready ? "sẵn sàng" : esc(d.dev.detail)}</b></div>
+    </details>
+    <div class="row" style="margin-top:12px"><button class="btn" id="h-save">Lưu</button><span></span></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Sự cố gần đây</h3>
+    ${rows ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Trạng thái</th><th>Lỗi và các bước đã làm</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">Chưa có sự cố nào.</div>'}
+  </div>`;
+  $("#h-save").onclick = () => act(async () => {
+    const patch = { selfheal_enabled: $("#h-enabled").checked, selfheal_ai: $("#h-ai").value, selfheal_dev: $("#h-dev").checked, selfheal_repo: $("#h-repo").value.trim(), selfheal_max_fixes: +$("#h-max").value || 0 };
+    if ($("#h-report")) patch.selfheal_report = $("#h-report").checked;
+    await api("/api/settings", "POST", patch);
+    renderSelfheal();
+  }, "Đã lưu");
+  $("#tab-selfheal").onclick = (e) => {
+    const b = e.target.closest("[data-heal]");
+    if (b) act(async () => { await api(`/api/selfheal/${b.dataset.heal}`, "POST"); renderSelfheal(); }, b.dataset.heal.endsWith("/fix") ? "Đã bắt đầu sửa code (vài phút)" : b.dataset.heal.endsWith("/revert") ? "Đã hoàn tác" : "");
+  };
 }
 function renderSettings() {
   const s = S.settings;
