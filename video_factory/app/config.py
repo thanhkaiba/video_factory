@@ -8,6 +8,11 @@ import sys
 import threading
 from pathlib import Path
 
+# Every child process (voice workers, pip, ComfyUI) must read and print UTF-8. On Windows a piped
+# Python otherwise uses the legacy code page and crashes on the first Vietnamese or Japanese character it prints.
+os.environ.setdefault("PYTHONUTF8", "1")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("VF_DATA_DIR", ROOT / "data"))
 TOOLS = ROOT / "tools"

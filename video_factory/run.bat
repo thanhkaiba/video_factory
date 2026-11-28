@@ -2,6 +2,8 @@
 setlocal
 cd /d "%~dp0"
 title Video Factory
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
 
 set "PY="
 rem Prefer a Python version with wide package support; a brand-new release often has no prebuilt packages yet.
