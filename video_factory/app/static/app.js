@@ -817,7 +817,7 @@ const PH = {
   niche: "Vd: chuyện mẹ chồng nàng dâu  /  khám phá văn hoá Nhật Bản",
   audience: "Vd: phụ nữ 30-55 tuổi, thích chuyện gia đình",
   tone: "Vd: gần gũi, hài hước nhẹ, không lên lớp",
-  topics: "Mỗi dòng một tuyến. Vd:\nchuyện ăn uống trong nhà\nchuyện tiền bạc, mua sắm\nchuyện chăm con cháu",
+  topics: "Mỗi dòng một mảng. Vd:\nchuyện ăn uống trong nhà\nchuyện tiền bạc, mua sắm\nchuyện chăm con cháu",
   script_rules: "Vd: Mỗi tập là một câu chuyện trọn vẹn. Mẹ chồng hay bắt bẻ, nàng dâu khéo léo đáp lại, chồng đứng giữa khó xử. Kết có hậu. Không nói tục, không bôi xấu ai.",
   characters: "Vd: Bà Tư (mẹ chồng): 65 tuổi, khó tính, lưng hơi còng, tóc búi, áo bà ba nâu. Lan (con dâu): 28 tuổi, khéo léo, tóc dài buộc thấp, áo vàng nhạt. Hùng (chồng): 32 tuổi, hiền, đeo kính, sơ mi trắng.",
   style_prompt: "Vd: warm watercolor illustration, soft light, cozy Vietnamese home  (hoặc: cinematic photo, realistic)",
@@ -832,10 +832,10 @@ const CH_FIELDS = [
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
-  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)"), F("niche", "Kênh nói về gì (ngách)"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
-    F("topics", "Các tuyến chủ đề của kênh, mỗi dòng một tuyến. Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.", "area"),
-    F("script_rules", "Prompt riêng của kênh: yêu cầu, phong cách, điều luôn làm hoặc cần tránh trong mọi video", "area"),
-    F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "Nhân vật lặp lại: tên, tính cách và ngoại hình của từng người (viết tiếng Việt hay tiếng Anh đều được; AI nhắc lại ngoại hình trong mọi ảnh)", "area")]],
+  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),
+    F("topics", "② Các mảng nội dung con của chủ đề chính (không bắt buộc, mỗi dòng một mảng)", "area"),
+    F("script_rules", "③ Yêu cầu riêng cho AI khi viết (không bắt buộc)", "area"),
+    F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "④ Nhân vật xuất hiện lặp lại (không bắt buộc)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
     F("look", "Tông màu toàn video", "select", "none:Giữ nguyên|cinematic:Điện ảnh (tương phản, tối góc, hạt phim)|warm:Ấm|cool:Lạnh|vintage:Hoài cổ|bw:Đen trắng"),
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
@@ -848,17 +848,31 @@ const CH_FIELDS = [
   ["YouTube", [F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"),
     F("category_id", "Mã danh mục (27 = Giáo dục, 24 = Giải trí, 22 = Con người & Blog)"), F("made_for_kids", "Nội dung dành cho trẻ em", "check")]],
 ];
+const HINT = {
+  niche: "Kênh làm về cái gì. AI đọc dòng này để hiểu kênh. Vd: chuyện mẹ chồng nàng dâu.",
+  topics: "Chia chủ đề chính thành vài mảng nhỏ để video không trùng lặp. Khi bạn bấm Tạo video mà không gõ chủ đề, AI chọn một mảng ở đây rồi tự nghĩ nội dung. Để trống = AI tự nghĩ theo chủ đề chính.",
+  audience: "Ai xem kênh này. Giúp AI chọn cách nói phù hợp.",
+  tone: "Cách kể chuyện. Vd: gần gũi, hài hước.",
+  script_rules: "Điều AI luôn phải làm hoặc tránh trong mọi video. Vd: kết có hậu, không nói tục.",
+  characters: "Tên + tính cách + ngoại hình từng người, để các video dùng chung nhân vật và ảnh vẽ giống nhau.",
+  content_type: "Kiến thức = AI tra cứu trên web rồi viết. Truyện kể = AI tự sáng tác câu chuyện.",
+  style_prompt: "Phong cách vẽ áp cho mọi ảnh (viết tiếng Anh). Không rành thì để nguyên.",
+  ai_clips: "Số cảnh được làm thành clip chuyển động bằng AI. Cần GPU mạnh; máy yếu để 0.",
+  publish_time: "Vd 19:30 = mỗi ngày tự công khai một video lúc 19:30.",
+};
 function field(f, val) {
   const id = "c-" + f.key;
   if (f.type === "check") return `<label class="check"><input type="checkbox" id="${id}" ${val ? "checked" : ""}> ${f.label}</label>`;
   const ph = PH[f.key] ? ` placeholder="${esc(PH[f.key])}"` : "";
-  if (f.type === "area") return `<div class="wide"><label for="${id}">${f.label}</label><textarea id="${id}" rows="3"${ph}>${esc(val)}</textarea></div>`;
-  if (f.type === "select") return `<div><label>${f.label}</label><select id="${id}">${f.extra.split("|").map((o) => { const [v, t] = o.split(":"); return `<option value="${v}" ${v === String(val) ? "selected" : ""}>${t}</option>`; }).join("")}</select></div>`;
-  return `<div><label for="${id}">${f.label}</label><input id="${id}" type="${f.type}" value="${esc(val)}"${ph}></div>`;
+  const hint = HINT[f.key] ? `<div class="muted" style="margin-top:3px">${HINT[f.key]}</div>` : "";
+  if (f.type === "area") return `<div class="wide"><label for="${id}">${f.label}</label><textarea id="${id}" rows="3"${ph}>${esc(val)}</textarea>${hint}</div>`;
+  if (f.type === "select") return `<div><label>${f.label}</label><select id="${id}">${f.extra.split("|").map((o) => { const [v, t] = o.split(":"); return `<option value="${v}" ${v === String(val) ? "selected" : ""}>${t}</option>`; }).join("")}</select>${hint}</div>`;
+  return `<div><label for="${id}">${f.label}</label><input id="${id}" type="${f.type}" value="${esc(val)}"${ph}>${hint}</div>`;
 }
 function renderChannelForm(el) {
   const c = editChannel, cfg = c.config;
   el.innerHTML = `<div class="card"><h2>${c.id ? "Sửa kênh" : "Kênh mới"}</h2>
+    ${note("Chỉ cần điền 3 thứ: <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>① Chủ đề chính</b>. Mọi mục khác đã có mặc định dùng được ngay — chỉnh sau cũng được.")}
     <div class="grid">
       <div><label for="c-name">Tên kênh</label><input id="c-name" value="${esc(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
       <div><label>Ngôn ngữ</label><select id="c-language">${Object.entries(S.languages).map(([k, l]) => `<option value="${k}" ${cfg.language === k ? "selected" : ""}>${esc(l.label)}</option>`).join("")}</select></div>
@@ -866,6 +880,7 @@ function renderChannelForm(el) {
       <div><label>Thời lượng video dài (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${cfg.duration_min}"></div>
       <div><label>Thời lượng Short (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${cfg.duration_sec}"></div>
     </div>
+    ${(([title, fs]) => `<h3>Nội dung kênh — AI dựa vào đây để nghĩ chủ đề và viết</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`)(CH_FIELDS.find(([t]) => t.startsWith("Nội dung kênh")))}
     <h3>AI & nguồn gen cho kênh này <span class="muted" style="font-weight:400">(để trống = theo mặc định ở Cài đặt)</span></h3>
     <div class="grid">
       ${(() => {
@@ -895,7 +910,7 @@ function renderChannelForm(el) {
       <div class="wide"><label>Cách đọc riêng (mỗi dòng: từ=cách đọc). Claude sẽ dùng khi viết lời cho giọng đọc.</label><textarea id="c-pronunciations" rows="2" placeholder="YouTube=diu túp">${esc(cfg.pronunciations)}</textarea></div>
       <div class="wide row"><input id="c-preview-text" placeholder="Câu đọc thử (để trống = câu mặc định)"><button class="btn fit" id="c-preview">Nghe thử giọng</button><audio id="c-audio" controls class="fit" style="height:34px"></audio></div>
     </div>
-    ${CH_FIELDS.map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
+    ${CH_FIELDS.filter(([t]) => !t.startsWith("Nội dung kênh")).map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
   const read = () => {
     const out = { ...cfg };
