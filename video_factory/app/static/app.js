@@ -1118,28 +1118,38 @@ function renderSettings() {
     <div class="muted" style="margin:8px 0">Nguồn ảnh/giọng/nhạc dưới đây cũng là <b>mặc định</b>, kênh chọn riêng được. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
     <h3>Hình ảnh (mặc định)</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
-      <div><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
-      <div><label>Độ phân giải ảnh</label><select id="s-image_long_edge">${[[1344, "1344 x 768 (nhanh)"], [1920, "1920 x 1088 (nét hơn, chậm hơn khoảng 2 lần)"]].map(([v, t]) => `<option value="${v}" ${v === +s.image_long_edge ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div data-only="img"><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
+      <div><label>Độ phân giải ảnh</label><select id="s-image_long_edge">${[[1344, "1344 x 768 (nhanh)"], [1920, "1920 x 1088 (nét hơn, chậm hơn khoảng 2 lần)"]].map(([v, t]) => `<option value="${v}" ${v === +s.image_long_edge ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
+    <div class="muted" data-only="api" style="margin-top:6px">Ảnh đang lấy qua API nên không cần ComfyUI, workflow hay model trên máy này.</div>
+    <div data-only="comfy"><h3>ComfyUI (chỉ dùng khi ảnh hoặc nhạc chạy trên máy)</h3><div class="grid">
       ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
-      ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div>
-    <div class="muted" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
+      ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div></div>
+    <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
     <h3>Dựng video</h3><div class="grid">
       <div><label>Bộ mã hoá</label><select id="s-video_encoder">${[["auto", "Tự chọn (ưu tiên GPU)"], ["h264_nvenc", "GPU NVIDIA (NVENC)"], ["libx264", "CPU (x264)"]].map(([v, t]) => `<option value="${v}" ${v === s.video_encoder ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       ${txt("fps", "Khung hình/giây", "number")}${txt("crossfade", "Chuyển cảnh mờ (giây, 0 = cắt thẳng)", "number")}</div>
-    <h3>Clip video AI cho cảnh nhấn</h3><div class="grid">
+    <div data-only="clip"><h3>Clip video AI cho cảnh nhấn</h3><div class="grid">
       <div><label>Workflow ảnh thành video</label><select id="s-video_workflow">${S.video_workflows.map((w) => `<option ${w === s.video_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       <div><label>Độ phân giải clip</label><select id="s-clip_height">${[[480, "480p (nhanh)"], [720, "720p (nét hơn, chậm hơn nhiều)"]].map(([v, t]) => `<option value="${v}" ${v === +s.clip_height ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
-    <div class="muted" style="margin-top:6px">Bật cho từng kênh ở mục Hiệu ứng (số cảnh nhấn mỗi video). Claude chọn cảnh và viết mô tả chuyển động.</div>
+    <div class="muted" style="margin-top:6px">Bật cho từng kênh ở mục Hiệu ứng (số cảnh nhấn mỗi video). AI chọn cảnh và viết mô tả chuyển động.</div></div>
     <h3>Nhạc nền</h3><div class="grid">
       <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}${(S.api_providers?.music || []).map((p) => `<option value="${p.id}" ${s.music_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
-      <div><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
+      <div data-only="mus"><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
     <h3>YouTube</h3>
     <div><label>Nội dung file client_secret.json (OAuth client loại "Desktop app" trong Google Cloud, bật YouTube Data API v3) ${s.youtube_client_secret_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
       <div class="muted">Dùng một project Google Cloud duy nhất cho mọi kênh; mỗi kênh đăng nhập riêng ở tab Kênh. Hạn mức mặc định khoảng 100 lượt upload mỗi ngày cho cả project.</div></div>
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
+  // Show ComfyUI-only fields only when something actually runs through ComfyUI.
+  const syncSources = () => {
+    const img = $("#s-image_backend").value, mus = $("#s-music_backend").value;
+    const show = { img: img === "comfyui", mus: mus === "comfyui", comfy: img === "comfyui" || mus === "comfyui", clip: img === "comfyui" || mus === "comfyui" || S.comfy_installed, api: !["comfyui", "placeholder"].includes(img) };
+    document.querySelectorAll("[data-only]").forEach((e) => { e.style.display = show[e.dataset.only] ? "" : "none"; });
+  };
+  $("#s-image_backend").onchange = $("#s-music_backend").onchange = syncSources;
+  syncSources();
   $("#s-save").onclick = () => act(async () => {
     const patch = { provider_keys: {} };
     document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => {
