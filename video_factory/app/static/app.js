@@ -1232,6 +1232,9 @@ const HEAL_ACT = {
   ai_unavailable: () => "Chưa có AI dùng được để chẩn đoán",
   ai_error: (a) => `AI lỗi: ${esc(a.error)}`,
   switch_image_provider: (a) => `Đổi nguồn ảnh của kênh sang ${esc(a.target)}`,
+  setting_changed: (a) => `Đổi cài đặt${a.scope === "channel" ? " của kênh" : " chung"}: <b>${esc(a.label)}</b> <span class="muted">(${esc(a.key)}: ${esc(JSON.stringify(a.old))} → ${esc(JSON.stringify(a.new))})</span>${a.reverted ? " · <i>đã hoàn tác</i>" : ""}`,
+  rule_decision: (a) => `Không có AI chẩn đoán: chọn theo loại lỗi → ${esc(a.target)}`,
+  reverted: (a) => `Đã hoàn tác ${a.count} thay đổi cài đặt`,
   account: (a) => esc(a.why),
   reported: () => "Đã gửi email báo lỗi cho nhà phát triển",
   report_error: (a) => `Gửi email lỗi: ${esc(a.error)}`,
@@ -1255,7 +1258,9 @@ async function renderSelfheal() {
     const seen = i.actions.filter((a) => a.what === "seen");
     const steps = i.actions.filter((a) => a.what !== "seen").map((a) => `<li>${(HEAL_ACT[a.what] || ((x) => esc(x.what)))(a)}</li>`).join("");
     const vids = [...new Set(seen.map((a) => a.video).filter(Boolean))];
+    const canRevert = i.actions.some((a) => a.what === "setting_changed" && !a.reverted);
     const btns = [
+      canRevert ? `<button class="btn small" data-heal="${i.id}/revert">Hoàn tác cài đặt</button>` : "",
       i.status !== "ignored" ? `<button class="btn small" data-heal="${i.id}/ignore">Bỏ qua</button>` : `<button class="btn small" data-heal="${i.id}/reopen">Mở lại</button>`,
       d.dev.ready && !["pr_open", "building", "updating", "working", "fixed", "ignored"].includes(i.status) ? `<button class="btn small" data-heal="${i.id}/fix">Sửa code ngay</button>` : "",
     ].join(" ");
@@ -1266,7 +1271,7 @@ async function renderSelfheal() {
   const devOn = d.dev.detail !== "Chế độ nhà phát triển đang tắt.";
   $("#tab-selfheal").innerHTML = `<div class="card">
     <h3 style="margin-top:0">Tự sửa lỗi</h3>
-    <div class="muted" style="margin-bottom:8px">Chương trình theo dõi các video đang làm. Khi một bước lỗi, nó tự khắc phục an toàn: chạy lại khi lỗi mạng, cài lại FFmpeg/font, hoặc để AI chọn một cách xử lý trong danh sách cho phép (chạy lại, đổi nguồn ảnh). AI không chạy lệnh tuỳ ý và không đụng tới tiền hay API key. Mỗi video chỉ được chạy lại một lần cho mỗi lỗi.</div>
+    <div class="muted" style="margin-bottom:8px">Chương trình theo dõi các video đang làm. Khi một bước lỗi, nó tự khắc phục an toàn: chạy lại khi lỗi mạng, cài lại FFmpeg/font, hoặc chuyển sang phương án dự phòng trong cài đặt: nhà cung cấp ảnh/nhạc/giọng khác đã có API key, AI khác đã đăng nhập, hoặc tắt bước không bắt buộc. AI chỉ được chọn trong các phương án máy này dùng được; mọi thay đổi cài đặt đều hoàn tác được. AI không chạy lệnh tuỳ ý và không đụng tới tiền hay API key. Mỗi video chỉ được chạy lại một lần cho mỗi lỗi.</div>
     <div class="grid">
       <div>${chk("h-enabled", d.enabled, "Bật tự sửa lỗi")}</div>
       <div><label for="h-ai">AI chẩn đoán lỗi</label>${aiSelect("h-ai", d.ai)}${d.ai_ready ? "" : '<div class="muted">AI này chưa dùng được trên máy (chưa cài/đăng nhập hoặc chưa có API key).</div>'}</div>
@@ -1294,7 +1299,7 @@ async function renderSelfheal() {
   }, "Đã lưu");
   $("#tab-selfheal").onclick = (e) => {
     const b = e.target.closest("[data-heal]");
-    if (b) act(async () => { await api(`/api/selfheal/${b.dataset.heal}`, "POST"); renderSelfheal(); }, b.dataset.heal.endsWith("/fix") ? "Đã bắt đầu sửa code (vài phút)" : "");
+    if (b) act(async () => { await api(`/api/selfheal/${b.dataset.heal}`, "POST"); renderSelfheal(); }, b.dataset.heal.endsWith("/fix") ? "Đã bắt đầu sửa code (vài phút)" : b.dataset.heal.endsWith("/revert") ? "Đã hoàn tác" : "");
   };
 }
 function renderSettings() {

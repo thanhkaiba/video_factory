@@ -135,6 +135,8 @@ def selfheal_action(iid: int, action: str):
             selfheal.set_status(iid, "new")
         elif action == "fix":  # developer machine: run the code fixer on this incident now
             selfheal.fix_now(iid)
+        elif action == "revert":  # undo the setting changes this incident made
+            return {"ok": True, "reverted": selfheal.revert(iid)}
         else:
             raise ValueError("Không có thao tác này.")
     except (KeyError, ValueError, RuntimeError) as e:

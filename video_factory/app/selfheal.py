@@ -45,7 +45,7 @@ ACCOUNT = re.compile(r"HTTP 402|requires credit|insufficient credit|credit balan
                      r"quota|hạn mức|billing|payment required|API key không hợp lệ|Unauthenticated|HTTP 401", re.I)
 TRANSIENT = re.compile(r"timed? ?out|quá \d+ ?(s|giây|phút)|Không kết nối được|Connection (reset|aborted|refused)|"
                        r"HTTP 5\d\d|HTTP 429|Temporary failure|Remote end closed", re.I)
-WARNING = re.compile(r"^(Không sinh được|Chưa tải được|Không tải được|Không đặt được)", re.I)
+WARNING = re.compile(r"^(Không sinh được|Chưa tải được|Không tải được|Không đặt được|Bỏ qua bước AI duyệt|Bỏ qua kiểm ảnh)", re.I)
 TOOLISH = re.compile(r"ffmpeg|ffprobe|filter", re.I)
 FONTISH = re.compile(r"font|\.ttf", re.I)
 # Incident statuses
@@ -224,16 +224,125 @@ def _install(tool: str, inc: dict) -> bool:
         return False
 
 
-def _image_alternatives(current: str) -> list[str]:
-    """Image providers this machine can use instead of `current` (an API key is saved for them)."""
+AI_CHOICES = ("claude_code/claude-opus-5-5", "anthropic/claude-opus-5-5", "codex/")
+
+
+def _context(vid: int | None) -> tuple[dict | None, dict]:
+    v = db.get_video(vid) if vid else None
+    ch = db.get_channel(v["channel_id"]) if v else None
+    return ch, (ch or {}).get("config", {}) if ch else {}
+
+
+def accounts_in(text: str) -> set[str]:
+    """The API accounts (provider "key" names) a failure message is about, e.g. 'replicate' for
+    "Nhà cung cấp ảnh 'replicate_flux_schnell' lỗi: ... HTTP 402"."""
     from . import providers
 
+    found = {p.get("key") for p in providers.all_providers() if p.get("id") and p["id"] in text}
+    found |= {k for k in (config.get("provider_keys") or {}) if re.search(rf"\b{re.escape(k)}\b", text, re.I)}
+    return {k for k in found if k}
+
+
+def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> list[dict]:
+    """Setting changes that could get a video past a failure, built ONLY from what this machine can use
+    right now (providers with a saved API key, installed voice engines, signed-in AIs). Each option is
+    {id, label, scope: channel|global, key, value}; the AI may pick one, it can never invent one.
+    Providers on a `dead_accounts` account (no credit there) are left out: another model on it cannot help."""
+    from . import languages, providers
+    from .pipeline import tts
+
+    ch, cfg = _context(vid)
     keys = config.get("provider_keys") or {}
-    out = []
+    dead = dead_accounts or set()
+    has_key = lambda p: bool(keys.get(p.get("key", ""))) and p.get("key") not in dead  # noqa: E731
+    opts: list[dict] = []
+
+    def add(oid: str, label: str, scope: str, key: str, value) -> None:
+        if scope == "channel" and not ch:
+            return
+        cur = cfg.get(key, db.CHANNEL_DEFAULTS.get(key)) if scope == "channel" else config.get(key)
+        if cur != value:
+            opts.append({"id": oid, "label": label, "scope": scope, "key": key, "value": value})
+
+    # images: another API provider that has a key
+    cur_img = cfg.get("image_provider") or config.get("image_backend")
     for p in providers.catalog("image"):
-        if p["id"] != current and keys.get(p.get("key", "")):
-            out.append(p["id"])
-    return out
+        if p["id"] != cur_img and has_key(p):
+            add(f"image:{p['id']}", f"Nguồn ảnh của kênh → {p['label']}", "channel", "image_provider", p["id"])
+    if cfg.get("face_provider"):
+        add("face:off", "Tắt giữ khuôn mặt nhân vật (ảnh tham chiếu)", "channel", "face_provider", "")
+    # music: another provider with a key, the local library, or no music
+    cur_music = cfg.get("music_provider") or config.get("music_backend")
+    for p in providers.catalog("music"):
+        if p["id"] != cur_music and has_key(p):
+            add(f"music:{p['id']}", f"Nhạc nền của kênh → {p['label']}", "channel", "music_provider", p["id"])
+    if any(config.MUSIC.glob("*.mp3")) or any(config.MUSIC.glob("*.wav")):
+        add("music:library", "Nhạc nền lấy từ thư viện data/music", "channel", "music_provider", "library")
+    add("music:none", "Không dùng nhạc nền cho kênh", "channel", "music_provider", "none")
+    if ch and cfg.get("sfx", True):
+        add("sfx:off", "Tắt tiếng động (SFX) cho kênh", "channel", "sfx", False)
+    # voice: another installed / reachable engine for the channel's language, or a voice API with a key
+    if ch:
+        lang = cfg.get("language") or "vi"
+        spec = languages.get(lang)
+        cur_tts = cfg.get("tts_engine") or spec.get("default_engine")
+        for e in [*spec.get("engines", []), "openai"]:
+            if e not in (cur_tts, "dummy"):
+                try:
+                    usable = tts.health(e)[0]
+                except Exception:  # noqa: BLE001
+                    usable = False
+                if usable:
+                    add(f"voice:{e}", f"Giọng đọc của kênh → {e}", "channel", "tts_engine", e)
+        for p in providers.catalog("voice"):
+            if p["id"] != cur_tts and has_key(p):
+                add(f"voice:{p['id']}", f"Giọng đọc của kênh → {p['label']}", "channel", "tts_engine", p["id"])
+    # script AIs: another signed-in AI for writing; the reviewer falls back to the writer, or is turned off
+    with llm.channel(cfg):
+        writer_v = cfg.get("writer_ai") or config.get("writer_ai")
+        rev_ok = llm.available(llm.provider_for("reviewer"))[0]
+    for v in AI_CHOICES:
+        if v != writer_v and llm.available(v.split("/", 1)[0])[0]:
+            add(f"writer:{v}", f"AI viết kịch bản của kênh → {v}", "channel", "writer_ai", v)
+    if not rev_ok:
+        add("reviewer:same", "AI duyệt kịch bản (mặc định) dùng giống AI viết", "global", "reviewer_ai", "")
+        if cfg.get("reviewer_ai"):
+            add("reviewer:channel_same", "AI duyệt kịch bản của kênh dùng giống AI viết", "channel", "reviewer_ai", "")
+    if ch and cfg.get("ai_review", True):
+        add("review:off", "Tắt bước AI duyệt kịch bản cho kênh", "channel", "ai_review", False)
+    if config.get("image_qa"):
+        add("image_qa:off", "Tắt bước AI kiểm tra ảnh", "global", "image_qa", False)
+    if cfg.get("ai_clips"):
+        add("clips:off", "Tắt clip video AI cho kênh", "channel", "ai_clips", 0)
+    if ch and cfg.get("marketing", True):
+        add("marketing:off", "Tắt bước làm tiêu đề/ảnh bìa nâng cao cho kênh", "channel", "marketing", False)
+    if ch and cfg.get("voice_direction", True):
+        add("voice_direction:off", "Tắt bước chỉnh nhịp đọc theo cảnh cho kênh", "channel", "voice_direction", False)
+    return opts
+
+
+# Which option groups fit a failure, by words in the message: used when no AI can choose.
+_GUESS = [
+    (re.compile(r"duyệt kịch bản|reviewer", re.I), ["reviewer:same", "reviewer:channel_same", "review:off"]),
+    (re.compile(r"kiểm ảnh|image ?qa", re.I), ["image_qa:off"]),
+    (re.compile(r"khuôn mặt|face|tham chiếu", re.I), ["face:off"]),
+    (re.compile(r"tiếng động|sfx|sound effect", re.I), ["sfx:off"]),
+    (re.compile(r"nhạc|music", re.I), ["music:"]),
+    (re.compile(r"giọng|voice|tts|vieneu|f5", re.I), ["voice:"]),
+    (re.compile(r"clip|wan|i2v", re.I), ["clips:off"]),
+    (re.compile(r"ảnh|image|flux|replicate|fal", re.I), ["image:"]),
+    (re.compile(r"kịch bản|script|dàn ý|outline", re.I), ["writer:"]),
+]
+
+
+def guess_option(text: str, opts: list[dict]) -> dict | None:
+    for rx, prefixes in _GUESS:
+        if rx.search(text):
+            for pre in prefixes:
+                hit = next((o for o in opts if o["id"] == pre or (pre.endswith(":") and o["id"].startswith(pre))), None)
+                if hit:
+                    return hit
+    return None
 
 
 WORKAROUND_SCHEMA = {
@@ -241,8 +350,8 @@ WORKAROUND_SCHEMA = {
     "additionalProperties": False,
     "required": ["action", "reason", "code_bug"],
     "properties": {
-        "action": {"type": "string", "enum": ["retry", "install_ffmpeg", "install_fonts", "switch_image_provider", "none"]},
-        "target": {"type": "string", "description": "for switch_image_provider: one id from the allowed list"},
+        "action": {"type": "string", "enum": ["retry", "install_ffmpeg", "install_fonts", "change_setting", "none"]},
+        "option_id": {"type": "string", "description": "for change_setting: the id of ONE option from the list"},
         "reason": {"type": "string", "description": "one or two sentences in Vietnamese for the app owner"},
         "code_bug": {"type": "boolean", "description": "true when the failure comes from a bug in the app's own code"},
     },
@@ -259,51 +368,97 @@ def _ai_target() -> tuple[str | None, str | None]:
     return None, None
 
 
-def _ai_workaround(inc: dict, vid: int | None) -> dict | None:
+def _ai_workaround(inc: dict, vid: int | None, opts: list[dict], account: bool) -> dict | None:
     prov, model = _ai_target()
     if not prov:
         _act(inc, "ai_unavailable")
         return None
     v = db.get_video(vid) if vid else None
-    ch = db.get_channel(v["channel_id"]) if v else None
-    cur_img = ((ch or {}).get("config", {}).get("image_provider")) or config.get("image_backend")
-    alts = _image_alternatives(cur_img)
-    system = ("You keep a video-generation desktop app running. A step failed. Choose exactly ONE safe action from the "
-              "allowed list that is most likely to get this video finished, or 'none' if nothing on the list would help. "
-              "Never invent actions. Say whether the failure is a bug in the app's own code.")
-    prompt = (f"App version: {updater.version()}\nFailed stage: {(v or {}).get('stage', '')}\n"
-              f"Error:\n{inc['message'][:1500]}\n\nRecent log and traceback:\n{inc.get('detail', '')[-3000:]}\n\n"
-              f"Machine: ffmpeg usable={config.ffmpeg_ready()}; current image source={cur_img}; "
-              f"other image sources with an API key={alts or 'none'}.\n"
+    system = ("You keep a video-generation desktop app running for its owner. Something failed. Pick exactly ONE action "
+              "from the allowed list that is most likely to get videos working again with the least loss of quality, "
+              "or 'none' if nothing on the list would help. For change_setting, choose an option id from the list; never "
+              "invent one. Prefer switching to an equivalent provider over turning a feature off. Say whether the failure "
+              "is a bug in the app's own code (then a setting change is only a stopgap).")
+    lines = "\n".join(f"- {o['id']}: {o['label']}" for o in opts) or "- (none)"
+    prompt = (f"App version: {updater.version()}\nKind: {'video failed' if inc['kind'] == 'error' else 'a step was skipped, the video still finished'}\n"
+              f"Stage: {(v or {}).get('stage', '')}\n" + ("The provider account has NO CREDIT or quota: retrying will not help; only switching to another provider can.\n" if account else "")
+              + f"Error:\n{inc['message'][:1500]}\n\nRecent log and traceback:\n{inc.get('detail', '')[-3000:]}\n\n"
+              f"Machine: ffmpeg usable={config.ffmpeg_ready()}.\n"
               "Allowed actions: retry (run the video again from where it stopped), install_ffmpeg, install_fonts, "
-              "switch_image_provider (target = one of the other image sources listed), none.")
+              f"change_setting (option_id = one of these):\n{lines}\nnone.")
     try:
         ans = llm.ask(system, prompt, WORKAROUND_SCHEMA, provider=prov, model=model, max_tokens=4000)
     except Exception as e:  # noqa: BLE001
         _act(inc, "ai_error", error=str(e)[:300])
         return None
-    if ans.get("action") == "switch_image_provider" and ans.get("target") not in alts:
+    if ans.get("action") == "change_setting" and not any(o["id"] == ans.get("option_id") for o in opts):
         ans["action"] = "none"
-    _act(inc, "ai_decision", action=ans.get("action"), target=ans.get("target", ""), reason=ans.get("reason", ""), code_bug=bool(ans.get("code_bug")))
+    _act(inc, "ai_decision", action=ans.get("action"), target=ans.get("option_id", ""), reason=ans.get("reason", ""), code_bug=bool(ans.get("code_bug")))
     return ans
 
 
-def _apply(inc: dict, vid: int | None, ans: dict) -> None:
+def apply_setting(inc: dict, vid: int | None, opt: dict, why: str) -> bool:
+    """Change one setting (channel or global), remembering the old value so it can be undone."""
+    ch, cfg = _context(vid)
+    if opt["scope"] == "channel":
+        if not ch:
+            return False
+        old = cfg.get(opt["key"], db.CHANNEL_DEFAULTS.get(opt["key"]))
+        db.save_channel(ch["id"], ch["name"], {**cfg, opt["key"]: opt["value"]})
+    else:
+        old = config.get(opt["key"])
+        config.save_settings({opt["key"]: opt["value"]})
+    _act(inc, "setting_changed", scope=opt["scope"], channel=ch["id"] if ch and opt["scope"] == "channel" else None,
+         key=opt["key"], old=old, new=opt["value"], label=opt["label"], why=why)
+    where = f"kênh {ch['name']}: " if ch and opt["scope"] == "channel" else ""
+    db.notify(vid, "error", f"Tự sửa lỗi đã đổi cài đặt ({where}{opt['label']}). Hoàn tác được ở trang Tự sửa lỗi.")
+    return True
+
+
+def revert(iid: int) -> int:
+    """Undo every setting this incident changed (newest first). Returns how many were restored."""
+    inc = _get(iid)
+    if not inc:
+        raise KeyError(iid)
+    n = 0
+    for a in reversed(inc["actions"]):
+        if a.get("what") != "setting_changed" or a.get("reverted"):
+            continue
+        if a["scope"] == "channel":
+            ch = db.get_channel(a["channel"]) if a.get("channel") else None
+            if ch:
+                db.save_channel(ch["id"], ch["name"], {**ch["config"], a["key"]: a["old"]})
+        else:
+            config.save_settings({a["key"]: a["old"]})
+        a["reverted"] = True
+        n += 1
+    if n:
+        _act(inc, "reverted", count=n)
+    return n
+
+
+def _apply(inc: dict, vid: int | None, ans: dict, opts: list[dict]) -> bool:
+    """Carry out the chosen action. True when something changed on the machine (a tool reinstalled or a
+    setting changed); a plain retry is not a workaround, so it returns False."""
     a = ans.get("action")
+    failed = inc["kind"] == "error"
     if a == "retry":
         _retry(inc, vid, "AI đề xuất chạy lại")
-    elif a in ("install_ffmpeg", "install_fonts"):
-        if _install(a.split("_", 1)[1], inc):
-            _retry(inc, vid, f"đã cài lại {a.split('_', 1)[1]}")
-    elif a == "switch_image_provider" and vid:
-        v = db.get_video(vid)
-        ch = db.get_channel(v["channel_id"]) if v else None
-        if ch:
-            cfg = {**ch["config"], "image_provider": ans["target"]}
-            db.save_channel(ch["id"], ch["name"], cfg)
-            _act(inc, "switch_image_provider", channel=ch["id"], target=ans["target"])
-            db.notify(vid, "error", f"Tự sửa lỗi: kênh {ch['name']} chuyển nguồn ảnh sang {ans['target']} ({ans.get('reason', '')}).")
-            _retry(inc, vid, f"đổi nguồn ảnh sang {ans['target']}")
+        return False
+    if a in ("install_ffmpeg", "install_fonts"):
+        tool = a.split("_", 1)[1]
+        if _install(tool, inc):
+            if failed:
+                _retry(inc, vid, f"đã cài lại {tool}")
+            return True
+        return False
+    if a == "change_setting":
+        opt = next((o for o in opts if o["id"] == ans.get("option_id")), None)
+        if opt and apply_setting(inc, vid, opt, ans.get("reason", "")):
+            if failed:  # a skipped step only needs the setting for the next videos
+                _retry(inc, vid, opt["label"])
+            return True
+    return False
 
 
 # --- error report email (with the owner's consent) ----------------------------------
@@ -533,43 +688,63 @@ def _after_update() -> None:
 
 # --- the loop -------------------------------------------------------------------
 def handle(inc: dict, vid: int | None) -> None:
+    """Work around one incident: tools first, then a setting fallback chosen by the AI (or by rule when no
+    AI can be used); a bug in the code goes to the developer (pull request or e-mail report)."""
     text = inc["message"]
+    failed = inc["kind"] == "error"
     if inc.get("_repeat"):
-        # A bug already being handled: a transient one may still be retried for this video.
-        if inc["status"] in ("fixed", "updating", "building", "pr_open") or not TRANSIENT.search(text):
+        # The same bug again on another video: if a fallback is already in place (or it was a network hiccup),
+        # run this video again too; otherwise the incident is already being handled.
+        if inc["status"] in ("fixed", "updating", "building", "pr_open", "ignored"):
             return
-    if ACCOUNT.search(text):
-        _update(inc["id"], status="account")
-        _act(inc, "account", why="tài khoản/khoá API cần nạp tiền hoặc kiểm tra; không tự sửa")
+        changed = any(a.get("what") == "setting_changed" and not a.get("reverted") for a in inc["actions"])
+        if failed and (changed or TRANSIENT.search(text)):
+            _retry(inc, vid, "đã có cách khắc phục cho lỗi này")
         return
-    if inc["kind"] == "error" and TRANSIENT.search(text):
+    account = bool(ACCOUNT.search(text))
+    if failed and not account and TRANSIENT.search(text):
         _update(inc["id"], status="transient")
         time.sleep(60)
         _retry(inc, vid, "lỗi mạng/nhà cung cấp tạm thời")
         return
-    if TOOLISH.search(text) and not config.ffmpeg_ready():
-        if _install("ffmpeg", inc):
+    if not account and TOOLISH.search(text) and not config.ffmpeg_ready() and _install("ffmpeg", inc):
+        if failed:
             _retry(inc, vid, "đã cài lại FFmpeg")
-            _update(inc["id"], status="worked_around")
-            return
-    if inc["kind"] == "warning" and FONTISH.search(text):
-        if _install("fonts", inc):
-            _update(inc["id"], status="worked_around")
-            return
-    code_bug = True
-    if inc["kind"] == "error":
-        ans = _ai_workaround(inc, vid)
-        if ans:
-            code_bug = bool(ans.get("code_bug"))
-            _apply(inc, vid, ans)
-    if not code_bug:
         _update(inc["id"], status="worked_around")
         return
+    if not account and not failed and FONTISH.search(text) and _install("fonts", inc):
+        _update(inc["id"], status="worked_around")
+        return
+    if account:  # no credit/quota: only moving to a provider on ANOTHER account (or local files) can help
+        opts = [o for o in setting_options(vid, accounts_in(text))
+                if o["id"].split(":")[0] in ("image", "music", "voice", "writer", "reviewer") and not o["id"].endswith((":none", ":off"))]
+    else:
+        opts = setting_options(vid)
+    ans = _ai_workaround(inc, vid, opts, account)
+    if ans is None:  # no AI available: choose the fallback from the kind of failure
+        g = guess_option(text, opts)
+        if g:
+            ans = {"action": "change_setting", "option_id": g["id"], "reason": "chọn theo loại lỗi (không có AI để chẩn đoán)", "code_bug": False}
+            _act(inc, "rule_decision", target=g["id"])
+    done = bool(ans) and _apply(inc, vid, ans, opts)
+    code_bug = bool(ans.get("code_bug")) if ans else not account
+    if account and not done:
+        _update(inc["id"], status="account")
+        _act(inc, "account", why="tài khoản/khoá API cần nạp tiền hoặc kiểm tra, và không có nhà cung cấp nào khác để chuyển sang")
+        return
+    if not code_bug:
+        _update(inc["id"], status="worked_around" if done else "open")
+        if not done:
+            db.notify(vid, "error", f"Tự sửa lỗi chưa xử lý được: {text[:120]}. Xem trang Tự sửa lỗi.")
+        return
+    # A bug in the code: any setting change above is only a stopgap until the code is fixed.
     if dev_status()["ready"]:
         _fix(inc)
     else:
         _report(inc)
-        _update(inc["id"], status="reported" if any(a.get("what") == "reported" for a in inc["actions"]) else "open")
+        if _get(inc["id"])["status"] in OPEN:
+            reported = any(a.get("what") == "reported" for a in _get(inc["id"])["actions"])
+            _update(inc["id"], status="reported" if reported else ("worked_around" if done else "open"))
 
 
 def _loop() -> None:
