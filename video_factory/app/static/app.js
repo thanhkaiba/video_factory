@@ -959,7 +959,10 @@ async function renderSystem() {
     <div class="row" style="margin-top:10px"><button class="btn primary fit" id="rec-apply">Áp dụng cấu hình đề xuất</button>${rec.missing.length ? `<button class="btn fit" id="rec-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button>` : ""}
       <button class="btn fit" id="rec-ai" ${S.claude_cli || S.ai.writer.ready ? "" : "disabled"}>${rec.by ? "Nhờ AI phân tích lại" : "Nhờ Claude Code phân tích máy"}</button>
       <span class="muted">${rec.by ? "Đề xuất do AI đưa ra từ thông số máy và danh mục model của chương trình; tốc độ thực tế chưa đo." : "Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn."} Mỗi máy chạy bản sao riêng nên có cấu hình riêng.</span></div></div>`;
-  el.innerHTML = recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
+  const updateCard = `<div class="card"><div class="head"><h2>Cập nhật app</h2></div>
+    <div class="muted">Tải và cài bản mới nhất bằng một nút — giữ nguyên kênh, cài đặt và model. Chỉ áp dụng cho bản .exe.</div>
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="upd-check">Kiểm tra bản mới</button><span class="muted" id="upd-status"></span></div></div>`;
+  el.innerHTML = updateCard + recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
       <td class="st">${x.ok === true ? icon("ok", "ok") + '<span class="sr-only">Đã có</span>' : x.ok === false && !x.optional ? icon("bad", "bad") + '<span class="sr-only">Còn thiếu</span>' : icon("off", "off") + '<span class="sr-only">Tuỳ chọn</span>'}</td>
       <td><b>${esc(x.title)}</b><div class="muted">${esc(x.detail)}${x.hint ? " · " + esc(x.hint) : ""}</div>${x.guide && x.ok !== true ? `<div style="margin-top:6px">${note(esc(x.guide))}</div>` : ""}</td>
@@ -969,6 +972,20 @@ async function renderSystem() {
     `<div class="card"><div class="row"><h2 style="margin:0">Tiến trình cài đặt</h2><button class="btn small fit" id="sys-refresh">Kiểm tra lại</button></div><div id="sys-tasks"></div></div>`;
   drawTasks(r.tasks);
   $("#sys-refresh").onclick = renderSystem;
+  $("#upd-check").onclick = () => act(async () => {
+    const st = $("#upd-status"); st.textContent = "Đang kiểm tra...";
+    const r = await api("/api/update/check");
+    if (!r.available) { st.textContent = r.note || `Đã là bản mới nhất (${r.current}).`; return; }
+    st.innerHTML = `Có bản mới <b>${esc(r.latest)}</b> (đang dùng ${esc(r.current)}). <button class="btn small primary" id="upd-go">Cập nhật ngay</button>`;
+    $("#upd-go").onclick = () => { if (!confirm("Tải và cài bản mới? App sẽ tự khởi động lại; kênh và model giữ nguyên.")) return; act(async () => {
+      await api("/api/update/apply", "POST", { url: r.url });
+      const poll = setInterval(async () => {
+        let s; try { s = await api("/api/update/status"); } catch { clearInterval(poll); st.innerHTML = "<b>Đang khởi động lại…</b> chờ vài giây rồi mở lại app (Ctrl+F5)."; return; }
+        st.textContent = s.error ? "Lỗi: " + s.error : s.step;
+        if (s.error) clearInterval(poll);
+      }, 1500);
+    }); };
+  });
   $("#rec-apply").onclick = () => applyRec(false, renderSystem);
   if ($("#rec-dl")) $("#rec-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, renderSystem); };
   $("#rec-ai").onclick = () => analyseMachine(renderSystem);

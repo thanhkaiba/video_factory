@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs, languages, license, llm, providers
+from . import config, db, jobs, languages, license, llm, providers, updater
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -612,6 +612,21 @@ def purge_video(vid: int):
     if v["status"] in ("running", "uploading", "queued"):
         _fail(ValueError("Video đang trong hàng đợi/đang chạy. Dọn file sẽ làm hỏng, hãy chờ xong."))
     return {"freed_mb": round(_purge_output(vid) / (1024 * 1024), 1)}
+
+
+@app.get("/api/update/check")
+def update_check():
+    return updater.check()
+
+
+@app.post("/api/update/apply")
+def update_apply(body: dict):
+    return updater.apply_async(str(body.get("url", "")))
+
+
+@app.get("/api/update/status")
+def update_status():
+    return updater.status()
 
 
 @app.post("/api/cleanup/published")

@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write   # to publish a Release for in-app auto-update
     defaults:
       run:
         working-directory: video_factory
@@ -19,6 +21,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Bake the version (short SHA) into the build
+        id: ver
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse --short HEAD).Trim()
+          $f = "app/_version.py"
+          (Get-Content -Raw $f) -replace '__VF_VERSION__', $sha | Set-Content -NoNewline $f
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version baked: $sha"
 
       - name: Bake the licence secret into the build
         shell: pwsh
@@ -69,3 +81,13 @@ jobs:
           name: VideoFactory-windows
           path: video_factory/VideoFactory.zip
           retention-days: 14
+
+      - name: Publish a Release (so the app's "Cập nhật" button can fetch it)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = "${{ steps.ver.outputs.sha }}"
+          gh release delete $sha --cleanup-tag --yes 2>$null
+          gh release create $sha VideoFactory.zip --title "Build $sha" --notes "Bản cập nhật tự động. Bấm 'Cập nhật' trong app để cài." --latest
+        # Note: the Release asset is only publicly downloadable (for one-click update) if the repo is public.
