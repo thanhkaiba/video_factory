@@ -510,10 +510,10 @@ def fallback_state() -> dict:
     return {"active": bool(active) and bool(fallback_note), "note": fallback_note if active else "", "until": max(active.values(), default=0)}
 
 
-def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None) -> dict:
-    """One structured answer from the provider configured for `role` (or from `provider` when given)."""
+def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None, model: str | None = None) -> dict:
+    """One structured answer from the provider configured for `role` (or from `provider`/`model` when given)."""
     provider = provider if provider in PROVIDERS else provider_for(role)
-    model = model_for(role, provider)
+    model = model or model_for(role, provider)
     imgs = list(images or [])
 
     def call(provider: str, model: str) -> dict:
