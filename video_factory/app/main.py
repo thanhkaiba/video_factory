@@ -726,6 +726,15 @@ def setup_state():
     return system.setup_steps()
 
 
+@app.post("/api/setup/apikey")
+def setup_apikey(body: dict):
+    name, key = str(body.get("name") or "").strip(), str(body.get("key") or "").strip()
+    if not name or not key:
+        raise HTTPException(400, "Thiếu API key")
+    config.save_settings({"provider_keys": {**(config.get("provider_keys") or {}), name: key}})
+    return system.use_api_sources()
+
+
 @app.post("/api/setup/claude/{action}")
 def setup_claude(action: str):
     try:

@@ -224,8 +224,8 @@ function recBody(rec) {
   return `${rec.summary ? `<p style="margin:0 0 8px">${esc(rec.summary)}</p>` : ""}
     <div class="kpis"><div class="kpi"><div class="n text">${esc(rec.machine.gpu)}</div><div class="l">GPU</div></div><div class="kpi"><div class="n">${rec.machine.ram_gb} GB</div><div class="l">RAM</div></div><div class="kpi"><div class="n">${rec.machine.disk_free_gb} GB</div><div class="l">Ổ đĩa còn trống</div></div><div class="kpi"><div class="n text">${rec.by ? esc(rec.by) + " phân tích" : esc(rec.tier)}</div><div class="l">${rec.by ? "Nguồn đề xuất" : "Mức cấu hình (theo quy tắc)"}</div></div></div>
     <div class="table-wrap"><table><tbody>
-      <tr><td>Ảnh</td><td><b>${want.image_workflow ? esc(want.image_workflow) : 'Dùng nhà cung cấp API</b> — nhập API key ở trang <a href="#/connect">Kết nối</a>, rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a> (vd Replicate · FLUX schnell)<b>'}</b>${want.image_workflow ? ` · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}` : ""}</td></tr>
-      <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : want.image_workflow ? "Lấy từ thư mục data/music" : "Qua API (Replicate MusicGen), hoặc thư mục data/music, hoặc tắt"}</b></td></tr>
+      <tr><td>Ảnh</td><td><b>${want.image_workflow ? esc(want.image_workflow) : 'Dùng nhà cung cấp API</b> — chỉ cần nhập API key ở bước "Nhập API key" bên dưới (vd Replicate · FLUX schnell), chương trình tự chọn nguồn ảnh<b>'}</b>${want.image_workflow ? ` · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}` : ""}</td></tr>
+      <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : want.image_workflow ? "Lấy từ thư mục data/music" : "Qua API (Replicate MusicGen, chung API key với ảnh)"}</b></td></tr>
       <tr><td>Clip video AI</td><td><b>${rec.ai_clips ? `Nên đặt ${rec.ai_clips} cảnh mỗi video (trong Thiết lập kênh, mục Hiệu ứng), clip ${want.clip_height}p` : "Tắt"}</b></td></tr>
       <tr><td>Model cần có</td><td>${rec.models.map((m) => `<div style="display:flex;gap:8px;align-items:center">${icon(m.installed ? "ok" : "down", m.installed ? "ok" : "off")}<span>${esc(m.title.split(" (")[0])} (~${m.size_gb} GB) · ${m.installed ? "đã có" : "chưa tải"}</span></div>`).join("") || "Không"}</td></tr></tbody></table></div>
     <div style="margin-top:8px">${rec.notes.map((n) => note(esc(n))).join("")}</div>`;
@@ -246,6 +246,7 @@ async function renderSetup(force = false) {
   if (tab !== "setup" || !$("#tab-setup")) return;
   const sig = JSON.stringify([st.steps, st.tasks.map((t) => [t.id, t.status, t.log.length]), st.rec.by, st.rec.need_gb, S.claude_cli]);
   if (!force && sig === setupSig) return;  // nothing changed: leave the page alone
+  if (!force && $("#st-key")?.value) return;  // do not wipe an API key being typed
   setupSig = sig;
   const step = Object.fromEntries(st.steps.map((x) => [x.key, x]));
   const current = st.steps.find((x) => !x.done && !x.optional)?.key;
@@ -255,25 +256,33 @@ async function renderSetup(force = false) {
   const body = {
     claude: () => {
       const c = step.claude;
+      const useCodex = c.codex ? btn("st-codex", "Dùng Codex (đã có trên máy)") : "";
+      const others = `<div class="muted" style="margin-top:8px">Không bắt buộc là Claude: máy đã có <b>Codex</b> thì dùng Codex, hoặc nhập Claude API key ở Cài đặt. Đổi AI và model bất cứ lúc nào ở <a href="#/settings">Cài đặt</a>.</div>`;
+      if (c.state === "codex") return '<div class="muted">Đang dùng <b>Codex</b> để phân tích máy, viết và duyệt kịch bản. Muốn đổi sang AI khác thì vào <a href="#/settings">Cài đặt</a>.</div>';
       if (c.state === "ok") return '<div class="muted">Đã cài và đã đăng nhập. Chương trình dùng Claude Code để phân tích máy, viết và duyệt kịch bản mà không cần API key.</div>';
       if (c.state === "key") return '<div class="muted">Bạn đang dùng Claude API bằng API key. Vẫn có thể cài thêm Claude Code để không tốn phí API.</div><div class="row" style="margin-top:8px">' + btn("st-cc-install", "Cài Claude Code", false, "claude_code") + "<span></span></div>" + taskLog("claude_code");
       if (c.state === "login") return `<div class="muted">Đã cài. Giờ cần đăng nhập một lần: bấm <b>Mở cửa sổ đăng nhập</b>, trong cửa sổ đen vừa mở hãy làm theo hướng dẫn (trình duyệt sẽ mở để bạn đăng nhập tài khoản Claude), xong thì đóng cửa sổ đen đó và bấm <b>Kiểm tra đăng nhập</b>.</div>
-        <div class="row" style="margin-top:8px">${btn("st-cc-login", "Mở cửa sổ đăng nhập", true)}${btn("st-cc-check", "Kiểm tra đăng nhập")}<span></span></div>`;
-      return `<div class="muted">Chưa có Claude Code trên máy. Bấm nút dưới đây: chương trình tự cài Node.js (nếu thiếu) rồi cài Claude Code, mất vài phút. Windows có thể hỏi xin quyền cài đặt.</div>
-        <div class="row" style="margin-top:8px">${btn("st-cc-install", "Cài Claude Code", true, "claude_code")}<a class="btn fit" href="#/settings">Tôi dùng API key thay thế</a><span></span></div>${taskLog("claude_code")}`;
+        <div class="row" style="margin-top:8px">${btn("st-cc-login", "Mở cửa sổ đăng nhập", true)}${btn("st-cc-check", "Kiểm tra đăng nhập")}${useCodex}<span></span></div>${others}`;
+      return `<div class="muted">Cần một AI để viết kịch bản. Cách dễ nhất là Claude Code: bấm nút dưới đây, chương trình tự cài Node.js (nếu thiếu) rồi cài Claude Code, mất vài phút. Windows có thể hỏi xin quyền cài đặt.</div>
+        <div class="row" style="margin-top:8px">${btn("st-cc-install", "Cài Claude Code", true, "claude_code")}${useCodex}<a class="btn fit" href="#/settings">Tôi dùng API key thay thế</a><span></span></div>${others}${taskLog("claude_code")}`;
     },
     analyse: () => step.analyse.done
       ? `${recBody(st.rec)}<div class="row" style="margin-top:8px">${btn("st-analyse", "Phân tích lại")}<span></span></div>`
-      : `<div class="muted">${step.claude.state === "ok" ? "Claude Code sẽ đọc GPU, VRAM, RAM, CPU và ổ đĩa trống của máy này, rồi chọn model ảnh, nhạc và clip AI phù hợp, kèm lý do. Mất khoảng nửa phút." : "Nên xong bước 1 trước để Claude Code phân tích. Nếu không, chương trình dùng quy tắc có sẵn theo VRAM và RAM."}</div>
-        <div class="row" style="margin-top:8px">${btn("st-analyse", step.claude.state === "ok" ? "Nhờ Claude Code phân tích máy" : "Đề xuất theo quy tắc có sẵn", true)}<span></span></div>`,
+      : `<div class="muted">${step.claude.done ? "AI sẽ đọc GPU, VRAM, RAM, CPU và ổ đĩa trống của máy này, rồi chọn model ảnh, nhạc và clip AI phù hợp, kèm lý do. Mất khoảng nửa phút." : "Nên xong bước 1 trước để AI phân tích. Nếu không, chương trình dùng quy tắc có sẵn theo VRAM và RAM."}</div>
+        <div class="row" style="margin-top:8px">${btn("st-analyse", step.claude.done ? "Nhờ AI phân tích máy" : "Đề xuất theo quy tắc có sẵn", true)}<span></span></div>`,
     install: () => {
       const i = step.install;
       if (!step.analyse.done) return '<div class="muted">Làm bước 2 trước để biết cần tải gì.</div>';
-      if (i.done) return '<div class="muted">Đã đủ: FFmpeg, ComfyUI và các model được chọn.</div>';
+      if (i.done) return `<div class="muted">${step.apikey ? "Đã có FFmpeg. Máy này không cần ComfyUI hay model." : "Đã đủ: FFmpeg, ComfyUI và các model được chọn."}</div>`;
       if (!i.need_gb) return `<div class="muted">Còn thiếu: <b>${esc(i.missing.join(", "))}</b>. Chỉ là công cụ nhỏ, cài trong một hai phút.</div>
         <div class="row" style="margin-top:8px">${btn("st-install", `Cài ${esc(i.missing.join(", "))}`, true, "recommended")}<span></span></div>${taskLog("recommended")}`;
       return `<div class="muted">Còn thiếu: <b>${esc(i.missing.join(", "))}</b>. Một lần bấm sẽ cài và tải tất cả, khoảng ${i.need_gb} GB, có thể mất vài giờ tuỳ mạng. Bị ngắt giữa chừng thì bấm lại, nó tải tiếp.</div>
         <div class="row" style="margin-top:8px">${btn("st-install", `Cài và tải tất cả (~${i.need_gb} GB)`, true, "recommended")}<span></span></div>${taskLog("recommended")}`;
+    },
+    apikey: () => {
+      const a = step.apikey;
+      const done = a.done ? `<div class="muted">Đã xong. Ảnh: <b>${esc(a.image || "ComfyUI")}</b>${a.music ? ` · Nhạc nền: <b>${esc(a.music)}</b>` : ""}. Đổi nhà cung cấp ở <a href="#/settings">Cài đặt</a>.</div>` : `<div class="muted">Máy này tạo ảnh và nhạc qua API nên cần một API key. Gợi ý <b>replicate</b>: một key dùng cho cả ảnh (FLUX schnell, khoảng $0.003/ảnh) lẫn nhạc nền (MusicGen). Lấy key tại <a href="https://replicate.com/account/api-tokens" target="_blank" rel="noopener">replicate.com/account/api-tokens</a>, dán vào đây rồi bấm Lưu; chương trình tự chọn nguồn ảnh và nhạc.</div>`;
+      return `${done}<div class="row" style="margin-top:8px;align-items:end"><div style="max-width:170px"><label>Nhà cung cấp</label><select id="st-key-name">${a.names.map((n) => `<option value="${esc(n)}">${esc(n)}${a.saved.includes(n) ? " (đã lưu)" : ""}</option>`).join("")}</select></div><div><label>API key</label><input id="st-key" type="password" autocomplete="off" placeholder="dán API key vào đây"></div>${btn("st-key-save", "Lưu", !a.done)}</div>`;
     },
     voice: () => {
       const v = step.voice.voices;
@@ -301,7 +310,9 @@ async function renderSetup(force = false) {
   on("st-cc-install", () => install("claude_code"));
   on("st-cc-login", () => act(async () => { await api("/api/setup/claude/login", "POST"); }, "Đã mở cửa sổ đăng nhập. Đăng nhập xong thì bấm Kiểm tra đăng nhập."));
   on("st-cc-check", () => act(async () => { toast("Đang gọi thử Claude Code...", 5000); await api("/api/setup/claude/check", "POST"); await loadState(); await again(); }, "Claude Code đã sẵn sàng."));
-  const useAI = step.claude.state === "ok" || S.ai.writer.ready;
+  on("st-codex", () => act(async () => { await api("/api/settings", "POST", { writer_ai: "codex" }); await loadState(); await again(); }, "Đã chọn Codex."));
+  on("st-key-save", () => act(async () => { const key = $("#st-key").value.trim(); if (!key) throw new Error("Chưa dán API key"); await api("/api/setup/apikey", "POST", { name: $("#st-key-name").value, key }); await loadState(); await again(); }, "Đã lưu API key và chọn nguồn ảnh, nhạc."));
+  const useAI = step.claude.done || S.ai.writer.ready;
   on("st-analyse", () => act(async () => { toast(useAI ? "AI đang xem cấu hình máy, khoảng nửa phút..." : "Đang đọc cấu hình máy...", 8000); await api(useAI ? "/api/system/recommend/ai" : "/api/system/recommend/rule", "POST"); await loadState(); await again(); }, "Đã có đề xuất cho máy này."));
   on("st-install", () => { if (!step.install.need_gb || confirm(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
   on("st-vieneu", () => install("tts_vieneu"));
@@ -449,7 +460,7 @@ async function loadState() {
   Object.assign(S, st);
   const notes = [];
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
-  if ((ch.config.image_provider || S.settings.image_backend) === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
+  if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
   if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');
   $("#banner").innerHTML = notes.map((n) => note(n, "warn")).join("");
 }

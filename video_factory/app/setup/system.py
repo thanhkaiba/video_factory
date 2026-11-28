@@ -340,8 +340,10 @@ def check_claude_login() -> None:
 
 def setup_steps() -> dict:
     """State of the guided first-time setup, one entry per step."""
-    has_cli, has_key = llm.available("claude_code")[0], llm.available("anthropic")[0]
+    has_cli, has_key, has_codex = llm.available("claude_code")[0], llm.available("anthropic")[0], llm.available("codex")[0]
     signed_in = bool(config.get("claude_ok")) and has_cli
+    writer = llm.provider_for("writer")
+    ai_state = "codex" if writer == "codex" and has_codex else "ok" if signed_in else "key" if has_key else "login" if has_cli else "missing"
     rec = current_recommendation()
     analysed = REC_FILE.exists()
     ff = bool(config.find_tool("ffmpeg"))
@@ -351,12 +353,24 @@ def setup_steps() -> dict:
     local_models = rec["models"] if local else []
     core_missing = ([] if ff else ["FFmpeg"]) + ([] if not local or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in local_models if not m["installed"]]
     voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox")}
+    # Machines that do not generate images locally get one more step: the API key images (and music) go through.
+    api_step = []
+    if analysed and not rec["settings"].get("image_workflow"):
+        from .. import providers
+
+        backend = config.get("image_backend")
+        keys = config.get("provider_keys") or {}
+        names = list(dict.fromkeys(p["key"] for p in providers.catalog("image")))
+        api_step = [{"key": "apikey", "title": "Nhập API key để tạo ảnh và nhạc", "names": names, "saved": [n for n in names if keys.get(n)],
+                     "done": providers.ready(backend)[0] or (backend == "comfyui" and (comfy.installed() or images.comfy_alive())),
+                     "image": (providers.get(backend) or {}).get("label", ""), "music": (providers.get(config.get("music_backend")) or {}).get("label", "")}]
     channels = len(db.list_channels())
     steps = [
-        {"key": "claude", "title": "Claude Code (AI phân tích máy, viết và duyệt kịch bản)", "done": signed_in or has_key,
-         "state": "ok" if signed_in else "key" if has_key else "login" if has_cli else "missing"},
+        {"key": "claude", "title": "Chọn AI viết kịch bản (Claude Code, Codex hoặc Claude API key)", "done": ai_state in ("ok", "key", "codex"),
+         "state": ai_state, "codex": has_codex},
         {"key": "analyse", "title": "Phân tích cấu hình máy và chọn model", "done": analysed, "by": rec.get("by", "")},
         {"key": "install", "title": "Cài FFmpeg, ComfyUI và tải model đã chọn" if local else "Cài FFmpeg (ảnh/nhạc lấy qua API nên không cần ComfyUI hay model)", "done": analysed and not core_missing, "missing": core_missing, "need_gb": rec["need_gb"] if local else 0},
+        *api_step,
         {"key": "voice", "title": "Cài giọng đọc", "done": any(voices.values()), "voices": voices},
         {"key": "youtube", "title": "Kết nối YouTube (có thể làm sau)", "done": bool(config.get("youtube_client_secret")), "optional": True},
         {"key": "channel", "title": "Tạo kênh đầu tiên", "done": channels > 0},
@@ -419,10 +433,9 @@ def recommend() -> dict:
     clips = 0
     if vram < 8:
         tier = "GPU yếu / không có GPU NVIDIA đủ mạnh"
-        settings.update(music_backend="none")
         notes.append("GPU dưới 8 GB VRAM khó sinh ảnh local đẹp. Cách hợp nhất: dùng NHÀ CUNG CẤP API cho ảnh (trang Kết nối nhập API key, vd Replicate · FLUX schnell ~$0.003/ảnh, rồi chọn nguồn đó ở Cài đặt) — nhanh, đẹp, không lo VRAM.")
         notes.append("Phương án khác: trỏ \"Địa chỉ ComfyUI\" sang một máy có GPU mạnh trong cùng mạng (bật ComfyUI bên đó với --listen). Giọng đọc (VieNeu, chạy CPU) và dựng video (NVENC nếu có card) vẫn chạy tốt ngay trên máy này.")
-        notes.append("Nhạc: dùng API (Replicate MusicGen) hoặc để tắt. Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
+        notes.append("Nhạc nền cũng lấy qua API (Replicate MusicGen, dùng chung API key với ảnh). Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
     elif vram < 12:
         tier = "GPU 8-11 GB"
         settings.update(image_workflow="z_image_turbo.json", music_backend="library", comfy_extra_args="--lowvram")
@@ -500,7 +513,7 @@ def ai_recommend() -> dict:
         "properties": {
             "image_workflow": {"type": "string", "enum": image_wf},
             "image_long_edge": {"type": "integer", "enum": [1344, 1920]},
-            "music_backend": {"type": "string", "enum": ["comfyui", "library"]},
+            "music_backend": {"type": "string", "enum": ["comfyui", "library", "api"]},
             "clip_height": {"type": "integer", "enum": [480, 720]},
             "ai_clips": {"type": "integer"},
             "models": {"type": "array", "items": {"type": "string", "enum": list(MODEL_SETS)}},
@@ -524,8 +537,8 @@ def ai_recommend() -> dict:
         "highest-quality option that leaves headroom rather than one that barely fits; do not pick a set that needs "
         "a Hugging Face login unless it is clearly the better choice, and say so in warnings; "
         "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With a weak GPU (under about "
-        "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, leave `image_workflow` out, music_backend=library, ai_clips=0, and in "
-        "warnings recommend generating IMAGES (and music) through an API provider instead — the app supports this on "
+        "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, leave `image_workflow` out, music_backend=api (never say music comes from the local library in that case), ai_clips=0, and in "
+        "warnings recommend generating BOTH images and background music through an API provider instead (music: Replicate MusicGen, same key as images) — the app supports this on "
         "the 'Kết nối' page (e.g. Replicate · FLUX schnell, very cheap, no VRAM needed) — or pointing ComfyUI at "
         "another machine's GPU. Note that voice (VieNeu, CPU) and rendering (NVENC) still run fine on the machine. "
         "Write `summary` (two sentences), `reasons` (one per decision, naming the hardware number that drove it) "
@@ -556,7 +569,9 @@ def ai_recommend() -> dict:
         models.insert(0, owner)
     clips = max(0, min(6, int(out.get("ai_clips") or 0))) if "wan22_i2v" in models else 0
     music = "comfyui" if out.get("music_backend") == "comfyui" and "ace_step" in models else "library"
-    settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480, "music_backend": music}
+    settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480}
+    if local:
+        settings["music_backend"] = music
     if wf and local:
         settings.update(image_backend="comfyui", image_workflow=wf, comfy_extra_args=str(out.get("comfy_extra_args") or "").strip())
     missing = [k for k in models if _models_status(k)["ok"] is not True]
@@ -600,19 +615,32 @@ def current_recommendation() -> dict:
     return {**recommend(), "by": "", "summary": ""}
 
 
+def use_api_sources() -> dict:
+    """On a machine that generates nothing locally, point images and music at the cheapest API
+    provider that already has a key. Called after the recommendation is applied and after a key is saved."""
+    from .. import providers
+
+    rec = current_recommendation()
+    patch: dict = {}
+    if not rec["settings"].get("image_workflow") and not comfy.installed():
+        first = lambda kind: next((p["id"] for p in providers.catalog(kind) if providers.key_for(p)), None)
+        if config.get("image_backend") == "comfyui" and first("image"):
+            patch["image_backend"] = first("image")
+        music = config.get("music_backend")
+        if music in ("comfyui", "none") or (music == "library" and not any(config.MUSIC.glob("*.*"))):
+            patch["music_backend"] = first("music") or "none"
+    if patch:
+        config.save_settings(patch)
+    return patch
+
+
 def apply_recommendation(download: bool) -> dict:
     rec = current_recommendation()
     patch = {**rec["settings"], "setup_done": True}
     if llm.available("claude_code")[0] and not llm.available("anthropic")[0] and llm.provider_for("writer") == "anthropic":
         patch["writer_ai"] = "claude_code/claude-opus-5-5"  # no API key but Claude Code is signed in: use it for scripts too
-    if not rec["settings"].get("image_workflow") and config.get("image_backend") == "comfyui" and not comfy.installed():
-        # No local images on this machine: use the cheapest API image provider that already has a key.
-        from .. import providers
-
-        ready = next((p["id"] for p in providers.catalog("image") if providers.key_for(p)), None)
-        if ready:
-            patch["image_backend"] = ready
     config.save_settings(patch)
+    use_api_sources()
     need_ffmpeg = config.IS_WINDOWS and not config.find_tool("ffmpeg")
     if download and (rec["missing"] or need_ffmpeg):
         need_comfy = bool(rec["models"]) and not (config.comfy_dir() / "main.py").exists()
