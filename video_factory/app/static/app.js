@@ -355,32 +355,46 @@ async function loadState() {
 // -------------------------------------------------------------------- videos
 function renderVideos(el, ch) {
   const opts = `<option value="${ch.id}">${esc(ch.name)}</option>`;
+  const story = ch.config.content_type === "story";
+  const pillars = (ch.config.topics || "").split("\n").map((t) => t.trim()).filter(Boolean);
+  const topicPh = (pillars.length
+    ? `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn một chủ đề"} trong các tuyến của kênh (${pillars.slice(0, 4).join(", ")}${pillars.length > 4 ? "..." : ""}).`
+    : `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn chủ đề"} theo phần "Kênh nói về gì"${ch.config.niche ? " (" + ch.config.niche + ")" : ""}. Thêm các tuyến chủ đề trong Thiết lập kênh để AI chọn sát hơn.`)
+    + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
   el.innerHTML = `
     <div class="card">
       <h2>Tạo video mới</h2>
-      <div class="row">
-        <select id="nv-ch" hidden class="fit">${opts}</select>
-        <div><label>Ghi chú cho AI viết kịch bản (tuỳ chọn)</label><input id="nv-notes" placeholder="Góc nhìn, nguồn, điều cần tránh..."></div>
-      </div>
-      <div style="margin-top:10px"><label for="nv-topics">Chủ đề (mỗi dòng một video). Để trống rồi bấm "Tạo video" thì AI tự chọn một chủ đề theo các tuyến chủ đề của kênh.</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
+      ${note(`Video được tạo theo thiết lập của kênh: <b>${story ? "truyện kể" : "kiến thức"}</b> · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "video dài " + ch.config.duration_min + " phút"} · ${esc(langLabel(ch.config.language))}${pillars.length ? ` · tuyến chủ đề: <b>${esc(pillars.join(", "))}</b>` : ""}. <a href="${hashOf("channel", ch.id, "settings")}">Sửa thiết lập kênh</a>`)}
+      <select id="nv-ch" hidden>${opts}</select>
+      <label for="nv-topics">Chủ đề (không bắt buộc)</label>
+      <textarea id="nv-topics" rows="3" placeholder="${esc(topicPh)}"></textarea>
       <div class="row" style="margin-top:10px">
         <button class="btn primary fit" id="nv-go">Tạo video</button>
-        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">Số video AI tự chọn chủ đề (muốn làm nhiều video một lúc):</label><input id="nv-auto" type="number" min="0" max="20" value="0" style="width:72px"></span>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">Số video:</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
         <button class="btn fit" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
-        <span class="muted">Mỗi video: AI tìm hiểu trên web, viết kịch bản, rồi đọc giọng, sinh ảnh, dựng. Chương trình báo khi cần bạn duyệt.</span>
+        <span class="muted" id="nv-hint"></span>
       </div>
+      <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay, tránh nói về giá cả"}"></div>
       <div id="nv-sugg" class="chips"></div>
     </div>
     <div class="card"><h2>Video của kênh</h2>${filterBar()}<div id="vlist"></div></div>`;
   bindFilter();
+  const syncCount = () => {
+    const n = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean).length;
+    $("#nv-auto").disabled = n > 0;
+    if (n) $("#nv-auto").value = n;
+    $("#nv-hint").textContent = n ? `Sẽ tạo ${n} video theo ${n} chủ đề bạn gõ.` : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}. Muốn làm nhiều video một lúc thì tăng số video.`;
+  };
+  $("#nv-topics").oninput = syncCount;
+  syncCount();
   $("#nv-go").onclick = () => act(async () => {
     const topics = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
-    let auto = Math.max(0, Math.min(20, +$("#nv-auto").value || 0));
-    if (!topics.length && !auto) auto = 1;  // nothing typed: the AI picks one topic from the channel's pillars
+    // Topics typed: one video per line. Nothing typed: the AI picks, as many videos as the counter says.
+    const auto = topics.length ? 0 : Math.max(1, Math.min(20, +$("#nv-auto").value || 1));
     if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
     await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto });
-    $("#nv-topics").value = ""; $("#nv-auto").value = 0;
+    $("#nv-topics").value = ""; $("#nv-auto").value = 1; syncCount();
     await pollVideos();
   }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
   $("#nv-suggest").onclick = () => act(async () => {
@@ -388,7 +402,7 @@ function renderVideos(el, ch) {
     $("#nv-sugg").innerHTML = '<span class="muted">AI đang nghĩ...</span>';
     const r = await api(`/api/channels/${$("#nv-ch").value}/topics`, "POST", { count: 8 });
     $("#nv-sugg").innerHTML = r.topics.map((t, i) => `<div class="chip"><button class="btn small" data-i="${i}">+ Thêm</button><div><b>${esc(t.topic)}</b><div class="muted">${esc(t.angle)}</div></div></div>`).join("");
-    $("#nv-sugg").onclick = (e) => { const i = e.target.dataset.i; if (i !== undefined) { const ta = $("#nv-topics"); ta.value += (ta.value.trim() ? "\n" : "") + r.topics[i].topic; e.target.disabled = true; } };
+    $("#nv-sugg").onclick = (e) => { const i = e.target.dataset.i; if (i !== undefined) { const ta = $("#nv-topics"); ta.value += (ta.value.trim() ? "\n" : "") + r.topics[i].topic; e.target.disabled = true; syncCount(); } };
   });
   drawVideoList();
 }
@@ -685,13 +699,28 @@ async function refreshDetail() {
 
 // ------------------------------------------------------------------ channels
 const F = (key, label, type = "text", extra = "") => ({ key, label, type, extra });
+// Example text shown in empty fields so it is clear what to type.
+const PH = {
+  niche: "Vd: chuyện mẹ chồng nàng dâu  /  khám phá văn hoá Nhật Bản",
+  audience: "Vd: phụ nữ 30-55 tuổi, thích chuyện gia đình",
+  tone: "Vd: gần gũi, hài hước nhẹ, không lên lớp",
+  topics: "Mỗi dòng một tuyến. Vd:\nchuyện ăn uống trong nhà\nchuyện tiền bạc, mua sắm\nchuyện chăm con cháu",
+  script_rules: "Vd: Mỗi tập là một câu chuyện trọn vẹn. Mẹ chồng hay bắt bẻ, nàng dâu khéo léo đáp lại, chồng đứng giữa khó xử. Kết có hậu. Không nói tục, không bôi xấu ai.",
+  characters: "Vd: Bà Tư (mẹ chồng): 65 tuổi, khó tính, lưng hơi còng, tóc búi, áo bà ba nâu. Lan (con dâu): 28 tuổi, khéo léo, tóc dài buộc thấp, áo vàng nhạt. Hùng (chồng): 32 tuổi, hiền, đeo kính, sơ mi trắng.",
+  style_prompt: "Vd: warm watercolor illustration, soft light, cozy Vietnamese home  (hoặc: cinematic photo, realistic)",
+  negative_prompt: "Vd: text, watermark, blurry, deformed hands",
+  subtitle_font: "Để trống = tự chọn theo ngôn ngữ",
+  music_mood: "Vd: calm, upbeat, emotional (để trống = AI chọn theo nội dung)",
+  publish_time: "Vd: 19:30 (để trống = đăng ngay khi duyệt)",
+  category_id: "Vd: 24",
+};
 const CH_FIELDS = [
   ["Các bước duyệt (bỏ chọn bước nào thì bước đó tự chạy qua)", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
   ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)"), F("niche", "Kênh nói về gì (ngách)"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
-    F("topics", "Các tuyến chủ đề của kênh, mỗi dòng một tuyến (vd: Tàu điện Nhật / Ẩm thực đường phố / Thói quen lạ). Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.", "area"),
+    F("topics", "Các tuyến chủ đề của kênh, mỗi dòng một tuyến. Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.", "area"),
     F("script_rules", "Prompt riêng của kênh: yêu cầu, phong cách, điều luôn làm hoặc cần tránh trong mọi video", "area"),
     F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "Nhân vật lặp lại: tên, tính cách và ngoại hình của từng người (viết tiếng Việt hay tiếng Anh đều được; AI nhắc lại ngoại hình trong mọi ảnh)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
@@ -709,15 +738,16 @@ const CH_FIELDS = [
 function field(f, val) {
   const id = "c-" + f.key;
   if (f.type === "check") return `<label class="check"><input type="checkbox" id="${id}" ${val ? "checked" : ""}> ${f.label}</label>`;
-  if (f.type === "area") return `<div class="wide"><label>${f.label}</label><textarea id="${id}" rows="2">${esc(val)}</textarea></div>`;
+  const ph = PH[f.key] ? ` placeholder="${esc(PH[f.key])}"` : "";
+  if (f.type === "area") return `<div class="wide"><label for="${id}">${f.label}</label><textarea id="${id}" rows="3"${ph}>${esc(val)}</textarea></div>`;
   if (f.type === "select") return `<div><label>${f.label}</label><select id="${id}">${f.extra.split("|").map((o) => { const [v, t] = o.split(":"); return `<option value="${v}" ${v === String(val) ? "selected" : ""}>${t}</option>`; }).join("")}</select></div>`;
-  return `<div><label>${f.label}</label><input id="${id}" type="${f.type}" value="${esc(val)}"></div>`;
+  return `<div><label for="${id}">${f.label}</label><input id="${id}" type="${f.type}" value="${esc(val)}"${ph}></div>`;
 }
 function renderChannelForm(el) {
   const c = editChannel, cfg = c.config;
   el.innerHTML = `<div class="card"><h2>${c.id ? "Sửa kênh" : "Kênh mới"}</h2>
     <div class="grid">
-      <div><label>Tên kênh</label><input id="c-name" value="${esc(c.name)}"></div>
+      <div><label for="c-name">Tên kênh</label><input id="c-name" value="${esc(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
       <div><label>Ngôn ngữ</label><select id="c-language">${Object.entries(S.languages).map(([k, l]) => `<option value="${k}" ${cfg.language === k ? "selected" : ""}>${esc(l.label)}</option>`).join("")}</select></div>
       <div><label>Định dạng</label><select id="c-format"><option value="long" ${cfg.format === "long" ? "selected" : ""}>Video dài 16:9</option><option value="short" ${cfg.format === "short" ? "selected" : ""}>Short dọc 9:16</option></select></div>
       <div><label>Thời lượng video dài (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${cfg.duration_min}"></div>
@@ -731,7 +761,7 @@ function renderChannelForm(el) {
       <div class="wide" id="c-clone">
         <label>Giọng mẫu để nhân bản (5-10 giây, sạch, một người nói). VieNeu: tuỳ chọn, thay cho giọng có sẵn. F5-TTS: bắt buộc.</label>
         <div class="row"><input id="c-ref-file" type="file" accept="audio/*"><span class="muted fit" id="c-ref-name">${esc(cfg.tts_ref_audio || "chưa chọn")}</span><button class="btn small fit" id="c-ref-clear">Bỏ giọng mẫu</button></div>
-        <label style="margin-top:6px">Lời thoại chính xác của đoạn giọng mẫu (F5-TTS cần)</label><input id="c-tts_ref_text" value="${esc(cfg.tts_ref_text)}">
+        <label style="margin-top:6px">Lời thoại chính xác của đoạn giọng mẫu (F5-TTS cần)</label><input id="c-tts_ref_text" value="${esc(cfg.tts_ref_text)}" placeholder="Vd: xin chào các bạn, hôm nay mình kể một câu chuyện nhỏ">
         <div class="muted">Chỉ dùng giọng của chính bạn hoặc giọng bạn được phép dùng.</div>
       </div>
       <div class="wide"><label>Cách đọc riêng (mỗi dòng: từ=cách đọc). Claude sẽ dùng khi viết lời cho giọng đọc.</label><textarea id="c-pronunciations" rows="2" placeholder="YouTube=diu túp">${esc(cfg.pronunciations)}</textarea></div>
