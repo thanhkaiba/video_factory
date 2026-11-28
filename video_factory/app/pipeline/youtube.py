@@ -124,11 +124,15 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail))).execute()
         except HttpError as e:
             log(f"Không đặt được thumbnail (kênh cần xác minh số điện thoại): {_reason(e)}")
+        except Exception as e:  # the video itself is already up: never report the upload as failed from here on
+            log(f"Không đặt được thumbnail: {e}")
     if srt and srt.exists():
         try:
             yt.captions().insert(part="snippet", body={"snippet": {"videoId": vid, "language": lang, "name": ""}}, media_body=MediaFileUpload(str(srt), mimetype="application/octet-stream")).execute()
         except HttpError as e:
             log(f"Không tải được phụ đề rời: {_reason(e)}")
+        except Exception as e:
+            log(f"Không tải được phụ đề rời: {e}")
     return vid
 
 

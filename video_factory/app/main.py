@@ -257,7 +257,7 @@ def _save_picture(upload: UploadFile, dest: Path, fit: tuple[int, int] | None = 
     from PIL import Image, ImageOps
 
     try:
-        img = Image.open(upload.file).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(upload.file)).convert("RGB")  # phone photos carry their rotation in EXIF
     except Exception:
         _fail(ValueError(f"'{upload.filename}' không phải file ảnh đọc được."))
     img = ImageOps.fit(img, fit, Image.LANCZOS) if fit else img
@@ -275,6 +275,8 @@ def script_feedback(vid: int, feedback: str = Form(""), files: list[UploadFile] 
         _fail(ValueError("Chỉ gửi góp ý được khi kịch bản đang chờ duyệt."))
     if not feedback.strip() and not files:
         _fail(ValueError("Hãy viết góp ý hoặc đính kèm ít nhất một ảnh."))
+    if not script.has_key():
+        _fail(ValueError("Chưa cấu hình AI viết kịch bản nên chưa nhờ viết lại được. Chọn cách dùng AI ở trang Cài đặt, hoặc sửa tay các cảnh."))
     folder = jobs.project_dir(vid) / "feedback"
     shutil.rmtree(folder, ignore_errors=True)
     for i, f in enumerate(files[:6]):
@@ -319,8 +321,8 @@ def upload_scene_image(vid: int, idx: int, file: UploadFile):
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
     if not 0 <= idx < len(sb["scenes"]):
         _fail(IndexError("Không có cảnh này"), 404)
-    if v["status"] in ("running", "uploading"):
-        _fail(ValueError("Video đang được xử lý, hãy chờ nó dừng."))
+    if v["status"] not in ("review", "refs", "error", "cancelled"):
+        _fail(ValueError("Chỉ đổi ảnh được khi video đang chờ ảnh tham khảo, chờ duyệt, hoặc đã dừng."))
     ch = db.get_channel(v["channel_id"])
     _save_picture(file, jobs.scene_files(vid, idx)[1], images.size_for(ch["config"]["format"] if ch else "long"))
     jobs.clip_file(vid, idx).unlink(missing_ok=True)
@@ -354,7 +356,7 @@ def delete_scene(vid: int, idx: int):
 def redo_thumbnail(vid: int, body: dict):
     v = _video(vid)
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
-    ch = db.get_channel(v["channel_id"])
+    ch = db.get_channel(v["channel_id"]) or _fail(ValueError("Kênh của video này đã bị xoá."))
     cfg = ch["config"]
     proj = jobs.project_dir(vid)
     if "lines" in body:
@@ -395,7 +397,15 @@ def video_action(vid: int, action: str):
         db.update_video(vid, meta={**v["meta"], "refs_done": True})
         jobs.enqueue(vid)
     elif action == "rewrite":  # start over with a new script
-        shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
+        proj = jobs.project_dir(vid)
+        shutil.rmtree(proj, ignore_errors=True)
+        for left in sorted(proj.rglob("*"), reverse=True) if proj.exists() else []:  # Windows keeps files that are open (a playing video)
+            try:
+                left.unlink() if left.is_file() else left.rmdir()
+            except OSError:
+                pass
+        if (proj / "storyboard.json").exists():
+            _fail(RuntimeError("Không xoá được kịch bản cũ (file đang bị chương trình khác mở). Đóng cửa sổ video rồi thử lại."))
         db.update_video(vid, title="", meta={})
         jobs.enqueue(vid)
     elif action == "cancel":

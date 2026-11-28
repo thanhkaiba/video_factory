@@ -12,7 +12,7 @@ async function api(path, method = "GET", body) {
   const r = await fetch(path, opt);
   if (!r.ok) {
     let msg = r.statusText;
-    try { msg = (await r.json()).detail || msg; } catch {}
+    try { const d = (await r.json()).detail; msg = typeof d === "string" ? d : d ? JSON.stringify(d).slice(0, 200) : msg; } catch {}
     throw new Error(msg);
   }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r;
@@ -297,7 +297,7 @@ function connectYouTube(cid) {
     const r = await api(`/api/youtube/connect/${cid}`);
     window.open(r.url, "_blank");
     toast("Đăng nhập Google ở tab mới, xong quay lại đây.", 8000);
-    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === cid)?.yt_connected) { clearInterval(t); if (route.page === "channel") render(); } }, 3000);
+    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === cid)?.yt_connected) { clearInterval(t); if (route.page === "channel" && route.sub === "overview") render(); else drawSide(); } }, 3000);
     setTimeout(() => clearInterval(t), 300000);
   });
 }
@@ -448,7 +448,7 @@ function chime() {
 function onNotifications(list) {
   notes = list;
   const newest = list.length ? list[0].id : 0;
-  if (lastNote === null) { try { lastNote = +localStorage.getItem("vf-last-note") || 0; } catch { lastNote = 0; } if (!lastNote) lastNote = newest; }
+  if (lastNote === null) { try { lastNote = +localStorage.getItem("vf-last-note") || 0; } catch { lastNote = 0; } if (!lastNote || lastNote > newest) lastNote = newest; }  // a stored id above the newest means the data folder was reset
   const fresh = list.filter((n) => n.id > lastNote).reverse();
   if (fresh.length) {
     lastNote = newest;
@@ -493,8 +493,10 @@ document.addEventListener("click", () => { if (!$("#bell-panel").hidden) { $("#b
 // -------------------------------------------------------------- video detail
 let modalOpener = null, modalDirty = false;  // modalDirty: something was typed in the dialog and not saved yet
 $("#modal-box").addEventListener("input", (e) => { if (!e.target.matches("[type=file], #f-text")) modalDirty = true; });
-function closeModal() { if (modalDirty && !confirm("Bạn có chỉnh sửa chưa lưu trong cửa sổ này. Đóng và bỏ chúng?")) return; modalDirty = false; $("#modal").hidden = true; openVideo = null; modalOpener?.focus?.(); modalOpener = null; }
-$("#modal").onclick = (e) => { if (e.target.id === "modal") closeModal(); };
+function closeModal() { if ((modalDirty || $("#f-text")?.value.trim()) && !confirm("Bạn có chỉnh sửa chưa lưu trong cửa sổ này. Đóng và bỏ chúng?")) return; modalDirty = false; $("#modal").hidden = true; openVideo = null; modalOpener?.focus?.(); modalOpener = null; }
+let backdropDown = false;  // close on the backdrop only when the press started there, not when a text selection ends on it
+$("#modal").onmousedown = (e) => { backdropDown = e.target.id === "modal"; };
+$("#modal").onclick = (e) => { if (e.target.id === "modal" && backdropDown) closeModal(); };
 // keep Tab inside the dialog while it is open
 $("#modal").addEventListener("keydown", (e) => {
   if (e.key !== "Tab") return;
@@ -514,6 +516,7 @@ async function openDetail(id) {
 function localToIso(v) { return v ? new Date(v).toISOString().replace(/\.\d+Z$/, "Z") : null; }
 function isoToLocal(v) { if (!v) return ""; const d = new Date(v); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
 async function drawDetail() {
+  if (!openVideo) return;  // the dialog was closed while an action was still running
   const v = await api(`/api/videos/${openVideo}`);
   const ch = S.channels.find((c) => c.id === v.channel_id);
   const sb = v.storyboard;
@@ -541,10 +544,11 @@ async function drawDetail() {
     ${v.error ? note(`<span class="err">${esc(v.error)}</span>`, "warn") : ""}
     ${scriptStage ? `<div class="card"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
       <div class="row" style="margin-top:8px"><button class="btn primary fit" id="d-approve">Duyệt kịch bản & chạy tiếp</button><button class="btn fit danger" id="d-rewrite2">Viết lại kịch bản khác</button><span></span></div>
-      <h3>Hoặc trả lại cho AI viết lại theo ý bạn</h3>
+${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý bạn</h3>
       <label for="f-text">Góp ý (ví dụ: mở đầu mạnh hơn, bỏ đoạn về giá, thêm ví dụ ở Osaka)</label><textarea id="f-text" rows="3"></textarea>
       <label for="f-files" style="margin-top:8px">Ảnh đính kèm cho AI xem (tuỳ chọn, tối đa 6: ảnh sản phẩm, ảnh chụp tài liệu, ảnh mẫu...)</label><input id="f-files" type="file" accept="image/*" multiple>
       <div class="row" style="margin-top:8px"><button class="btn fit" id="f-send">Gửi góp ý, AI viết lại</button><span class="muted">Các chỉnh sửa tay chưa lưu ở các cảnh bên dưới sẽ được lưu trước khi gửi.</span></div>
+      ` : `<div class="muted" style="margin-top:8px">Muốn gửi góp ý cho AI viết lại: hãy cấu hình AI viết kịch bản ở trang Cài đặt hoặc trang Bắt đầu. Hiện bạn vẫn sửa tay được từng cảnh bên dưới.</div>`}
       ${(v.meta.feedback_log || []).length ? `<div class="muted" style="margin-top:8px">Góp ý đã gửi: ${v.meta.feedback_log.map((f) => "“" + esc(f.slice(0, 120)) + "”").join(" · ")}</div>` : ""}</div>` : ""}
     ${refsStage ? `<div class="card"><b>Trước khi sinh ảnh: bạn có muốn đưa ảnh tham khảo không?</b>
       <div class="muted">Giọng đọc đã xong. Có hai cách dùng ảnh của bạn: (1) tải ảnh tham khảo ở đây, AI sẽ xem và cho mọi ảnh sinh ra theo đúng phong cách, màu sắc, nhân vật đó; (2) ở từng cảnh bên dưới bấm "Dùng ảnh của tôi" để đặt thẳng ảnh của bạn vào cảnh đó.</div>
@@ -593,17 +597,27 @@ async function drawDetail() {
     if (!confirm("Bạn đã xem video và muốn đăng lên YouTube?")) return;
     await saveMeta(); await api(`/api/videos/${id}/publish`, "POST"); await pollVideos(); await drawDetail();
   });
-  $("#d-rerender").onclick = () => act(async () => { await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
-  $("#d-music").onclick = () => act(async () => { await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
+  async function saveAll() { await saveMeta(); return saveAllScenes(); }  // nothing typed in the dialog is lost by an action
+  $("#d-rerender").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
+  $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
   const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
   $("#d-rewrite").onclick = rewrite;
   const sceneBody = (box, extra = {}) => ({ narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, video_prompt: $(".s-video", box).value, motion: $(".s-motion", box).value, ...extra });
   // Saves every scene as typed (the server ignores unchanged ones), so approving or sending back never drops an edit.
-  const saveAllScenes = async () => { for (const box of document.querySelectorAll("#d-scenes .scene")) await api(`/api/videos/${id}/scenes/${box.dataset.i}`, "PUT", sceneBody(box)); modalDirty = false; };
+  // Returns how many scenes had their subtitle text changed while the voice text was left as it was.
+  const saveAllScenes = async () => {
+    let stale = 0;
+    for (const box of document.querySelectorAll("#d-scenes .scene")) stale += (await api(`/api/videos/${id}/scenes/${box.dataset.i}`, "PUT", sceneBody(box))).stale_reading ? 1 : 0;
+    modalDirty = false;
+    return stale;
+  };
   if (scriptStage) {
     $("#d-rewrite2").onclick = rewrite;
-    $("#d-approve").onclick = () => act(async () => { await saveMeta(); await saveAllScenes(); await api(`/api/videos/${id}/approve_script`, "POST"); await pollVideos(); await drawDetail(); }, "Đã duyệt, đang chạy tiếp.");
-    $("#f-send").onclick = () => act(async () => {
+    $("#d-approve").onclick = () => act(async () => {
+      const stale = await saveAll();
+      if (stale && !confirm(`${stale} cảnh đã đổi lời phụ đề nhưng lời cho giọng đọc vẫn như cũ, nên giọng sẽ đọc khác với phụ đề. Vẫn duyệt và chạy tiếp? (Chọn Huỷ để sửa ô "Lời đưa cho giọng đọc" của các cảnh đó.)`)) { await drawDetail(); return; }
+      await api(`/api/videos/${id}/approve_script`, "POST"); await pollVideos(); await drawDetail(); }, "Đã duyệt, đang chạy tiếp.");
+    if ($("#f-send")) $("#f-send").onclick = () => act(async () => {
       const fd = new FormData();
       fd.append("feedback", $("#f-text").value);
       [...$("#f-files").files].slice(0, 6).forEach((f) => fd.append("files", f));
@@ -614,17 +628,18 @@ async function drawDetail() {
     }, "Đã gửi. AI đang viết lại, bạn sẽ được báo khi xong.");
   }
   if (refsStage) {
-    $("#r-files").onchange = (e) => act(async () => { const fd = new FormData(); [...e.target.files].forEach((f) => fd.append("files", f)); await api(`/api/videos/${id}/refs`, "POST", fd); await drawDetail(); }, "Đã thêm ảnh tham khảo.");
-    $("#r-list").onclick = (e) => { const n = e.target.dataset.rmref; if (n) act(async () => { await api(`/api/videos/${id}/refs/${encodeURIComponent(n)}`, "DELETE"); await drawDetail(); }); };
+    $("#r-files").onchange = (e) => act(async () => { const fd = new FormData(); [...e.target.files].forEach((f) => fd.append("files", f)); await saveAll(); await api(`/api/videos/${id}/refs`, "POST", fd); await drawDetail(); }, "Đã thêm ảnh tham khảo.");
+    $("#r-list").onclick = (e) => { const n = e.target.dataset.rmref; if (n) act(async () => { await saveAll(); await api(`/api/videos/${id}/refs/${encodeURIComponent(n)}`, "DELETE"); await drawDetail(); }); };
     $("#r-go").onclick = () => act(async () => { await saveAllScenes(); await api(`/api/videos/${id}/refs_done`, "POST"); await pollVideos(); await drawDetail(); }, "Đang sinh ảnh.");
   }
   $("#d-scenes").onchange = (e) => {
     const i = e.target.dataset.own;
     if (i === undefined || !e.target.files[0]) return;
-    act(async () => { const fd = new FormData(); fd.append("file", e.target.files[0]); await api(`/api/videos/${id}/scenes/${i}/image`, "POST", fd); await saveAllScenes(); await drawDetail(); }, refsStage ? "Đã đặt ảnh của bạn cho cảnh này." : 'Đã đặt ảnh. Bấm "Dựng lại" để áp dụng.');
+    act(async () => { const fd = new FormData(); fd.append("file", e.target.files[0]); await saveAll(); await api(`/api/videos/${id}/scenes/${i}/image`, "POST", fd); await drawDetail(); }, refsStage ? "Đã đặt ảnh của bạn cho cảnh này." : 'Đã đặt ảnh. Bấm "Dựng lại" để áp dụng.');
   };
   const thumb = (extra) => act(async () => {
     toast("Đang làm thumbnail...");
+    await saveAll();
     await api(`/api/videos/${id}/thumbnail`, "POST", { lines: $("#t-lines").value.split("\n"), highlight: $("#t-hl").value, prompt: $("#t-prompt").value, ...extra });
     await pollVideos(); await drawDetail();
   });
@@ -642,7 +657,7 @@ async function drawDetail() {
     act(async () => {
       const r = await api(`/api/videos/${id}/scenes/${i}`, "PUT", sceneBody(box, { regen_image: d.regen !== undefined }));
       if (r.stale_reading) toast("Bạn đã đổi lời phụ đề nhưng chưa đổi lời cho giọng đọc: giọng vẫn đọc theo lời cũ. Sửa ô thứ hai nếu muốn giọng đọc theo.", 9000);
-      if (!document.querySelector("#d-scenes .scene textarea:focus")) modalDirty = false;
+      await saveAll();  // the other scenes and the title too, so "saved" really means saved
     }, scriptStage ? "Đã lưu cảnh." : d.regen !== undefined ? 'Ảnh sẽ được sinh lại khi bấm "Dựng lại".' : 'Đã lưu. Bấm "Dựng lại" để áp dụng.');
   };
 }

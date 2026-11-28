@@ -126,6 +126,7 @@ def _run_worker(name: str, script: str, job: dict, job_file: Path, tick: Callabl
                 tail = (tail + [line])[-15:]
     except BaseException:
         proc.kill()
+        proc.wait()  # Windows only releases the worker's files once it has really exited
         raise
     if proc.wait() != 0:
         raise TTSError(f"Engine '{name}' lỗi:\n" + "\n".join(tail))
@@ -251,4 +252,7 @@ def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambd
         raise TTSError(f"Engine giọng đọc '{engine}' lỗi: {e}. Engine đã được bật chưa?") from e
     finally:
         for _, src in raw:
-            src.unlink(missing_ok=True)
+            try:
+                src.unlink(missing_ok=True)
+            except OSError:
+                pass  # still locked: a leftover temp file must not hide the real outcome

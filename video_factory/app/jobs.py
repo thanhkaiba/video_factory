@@ -108,16 +108,27 @@ def run_pipeline(vid: int) -> None:
         if cfg.get("ai_review", True) and script.has_key():
             try:
                 script.review_loop(ch, sb, v["topic"], log)
-                save_storyboard(vid, sb)
             except Exception as e:  # a reviewer problem must never cost the draft
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
+            save_storyboard(vid, sb)  # also keeps a revision made before a later round failed
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
     elif v["meta"].get("feedback") is not None:
         # The owner sent the script back with comments (and maybe pictures): the writer redoes it.
         fb = v["meta"]["feedback"]
-        if not script.has_key():
-            raise RuntimeError("Chưa cấu hình AI viết kịch bản nên không viết lại theo góp ý được. Chọn cách dùng AI ở trang Cài đặt rồi bấm Thử lại.")
-        sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log)
+        try:
+            if not script.has_key():
+                raise script.ScriptError("chưa cấu hình AI viết kịch bản (trang Cài đặt)")
+            sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log)
+        except Cancelled:
+            raise
+        except Exception as e:
+            # Keep the old script approvable: drop the request, show why, and wait for the owner again.
+            meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k != "feedback"}
+            db.update_video(vid, status="script_review", stage="", progress=0.1, meta=meta, error=f"AI chưa viết lại được theo góp ý: {e}. Kịch bản cũ vẫn còn nguyên; bạn có thể gửi lại góp ý hoặc duyệt bản này.")
+            log(f"Viết lại theo góp ý thất bại: {e}")
+            db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
+            return
+        save_storyboard(vid, sb)
         if cfg.get("ai_review", True):
             try:
                 script.review_loop(ch, sb, v["topic"], log)
@@ -164,6 +175,10 @@ def run_pipeline(vid: int) -> None:
 
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
     meta_now = db.get_video(vid)["meta"]
+    have_all_images = all(scene_files(vid, i)[1].exists() for i in range(n))
+    if not meta_now.get("refs_done") and (have_all_images or not cfg.get("ask_refs")):
+        meta_now = {**meta_now, "refs_done": True}
+        db.update_video(vid, meta=meta_now)
     if cfg.get("ask_refs") and not meta_now.get("refs_done"):
         db.update_video(vid, status="refs", stage="", progress=0.3)
         log("Giọng đọc xong. Chờ bạn thêm ảnh tham khảo (hoặc bấm tiếp tục) trước khi sinh ảnh.")

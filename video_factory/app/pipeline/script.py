@@ -169,6 +169,26 @@ def _budget(cfg: dict) -> tuple[int, float]:
     return int(seconds * lang["units_per_sec"]), float(seconds)
 
 
+def _clean_scenes(scenes) -> list[dict]:
+    """CLI providers are not schema-enforced: keep usable scenes and fill in what is safe to default."""
+    out = []
+    for sc in scenes if isinstance(scenes, list) else []:
+        if not isinstance(sc, dict) or not str(sc.get("narration") or "").strip():
+            continue
+        narration = str(sc["narration"]).strip()
+        item = {
+            "narration": narration,
+            "spoken": str(sc.get("spoken") or narration),
+            "image_prompt": str(sc.get("image_prompt") or narration),
+            "motion": sc.get("motion") if sc.get("motion") in MOTIONS else MOTIONS[len(out) % len(MOTIONS)],
+            "video_prompt": str(sc.get("video_prompt") or ""),
+        }
+        if sc.get("chapter"):
+            item["chapter"] = str(sc["chapter"])
+        out.append(item)
+    return out
+
+
 def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
     """Return a storyboard dict: metadata + scenes."""
     if not has_key():
@@ -194,7 +214,9 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
             OUTLINE_SCHEMA,
             max_tokens=8000,
         )
-        chapters = sb.pop("chapters")
+        chapters = [c for c in sb.pop("chapters", None) or [] if isinstance(c, dict) and c.get("heading")]
+        if not chapters:
+            raise ScriptError("AI không trả về dàn ý. Hãy thử lại.")
         per = math.ceil(units / len(chapters))
         outline = "\n".join(f"{i + 1}. {c['heading']}: {c['summary']}" for i, c in enumerate(chapters))
         sb["scenes"] = []
@@ -208,11 +230,13 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
                 + (f"The previous chapter ended with: \"{tail}\" Continue smoothly without repeating it." if tail else "This is the opening of the video."),
                 CHAPTER_SCHEMA,
             )
-            for s in part["scenes"]:
+            for s in _clean_scenes(part.get("scenes")):
                 s["chapter"] = c["heading"]
-            sb["scenes"].extend(part["scenes"])
-    if not sb.get("scenes"):
+                sb["scenes"].append(s)
+    sb["scenes"] = _clean_scenes(sb.get("scenes"))
+    if not sb["scenes"]:
         raise ScriptError("Kịch bản không có cảnh nào.")
+    sb["title"] = str(sb.get("title") or topic)
     budget = int(cfg.get("ai_clips") or 0)  # chapters are written separately, so enforce the total here
     for sc in sb["scenes"]:
         if sc.get("video_prompt") and budget > 0:
@@ -395,8 +419,10 @@ def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print) ->
         + ("Keep each scene's `chapter` heading (scenes of one chapter stay together)." if has_chapters else "Set `chapter` to an empty string for every scene.")
     )
     out = _ask(_system(ch), prompt, REWRITE_SCHEMA, images=images)
-    if not out.get("scenes"):
+    out["scenes"] = _clean_scenes(out.get("scenes"))
+    if not out["scenes"]:
         raise ScriptError("Bản viết lại không có cảnh nào.")
+    out["title"] = str(out.get("title") or sb.get("title") or "")
     budget = int(ch["config"].get("ai_clips") or 0)
     for sc in out["scenes"]:
         if not sc.get("chapter"):

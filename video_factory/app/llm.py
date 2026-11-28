@@ -151,11 +151,22 @@ def _parse(text: str, schema: dict, who: str) -> dict:
 
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(cmd, input=stdin, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CLI_TIMEOUT)
+        proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     except FileNotFoundError as e:
         raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
+    try:
+        out, err = proc.communicate(stdin, timeout=CLI_TIMEOUT)
     except subprocess.TimeoutExpired as e:
+        # On Windows the npm shim is cmd.exe -> node: killing only the shim leaves node holding the pipes.
+        if config.IS_WINDOWS:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL, capture_output=True)
+        proc.kill()
+        try:
+            proc.communicate(timeout=10)
+        except Exception:
+            pass
         raise LLMError(f"{who} chạy quá {CLI_TIMEOUT // 60} phút chưa xong.") from e
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def _schema_note(schema: dict) -> str:
