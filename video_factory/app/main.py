@@ -1,12 +1,15 @@
 """Web API + static UI. Bound to 127.0.0.1 only."""
 from __future__ import annotations
 
+import html
 import re
 import shutil
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,6 +21,21 @@ from .setup import comfy, system, tasks
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
 SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret")
+
+
+@app.middleware("http")
+async def same_origin_only(request: Request, call_next):
+    """The app listens on localhost, where any web page the user visits could otherwise post to it.
+    Requests must be addressed to this machine, and anything that changes state must come from this app's own pages."""
+    host = (request.headers.get("host") or "").split(":")[0]
+    if host not in ("127.0.0.1", "localhost"):
+        return Response("Forbidden", status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        site = request.headers.get("sec-fetch-site")
+        if (origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost")) or site == "cross-site":
+            return Response("Forbidden", status_code=403)
+    return await call_next(request)
 
 
 @app.on_event("startup")
@@ -80,6 +98,10 @@ class ChannelIn(BaseModel):
 def save_channel(body: ChannelIn):
     if not body.name.strip():
         _fail(ValueError("Tên kênh không được trống."))
+    slot = str(body.config.get("publish_time") or "").strip()
+    if slot and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", slot):
+        _fail(ValueError("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."))
+    body.config["publish_time"] = slot
     cid = db.save_channel(body.id, body.name.strip(), body.config)
     return db.get_channel(cid)
 
@@ -140,6 +162,7 @@ def _video_out(v: dict, detail: bool = False) -> dict:
                 sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
                 sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
         v["storyboard"] = sb
+        v["refs"] = [p.name for p in jobs.ref_images(v["id"])]
     return v
 
 
@@ -205,12 +228,14 @@ def update_scene(vid: int, idx: int, body: dict):
         _fail(IndexError("Không có cảnh này"), 404)
     sc = sb["scenes"][idx]
     audio, img = jobs.scene_files(vid, idx)
+    stale_reading = False
     if "narration" in body and body["narration"] != sc["narration"]:
-        # keep `spoken` in step unless the caller supplies its own reading
-        sc["spoken"] = body.get("spoken") if body.get("spoken") not in (None, sc.get("spoken")) else body["narration"]
-        sc["narration"] = body["narration"]
-        audio.unlink(missing_ok=True)
-    elif "spoken" in body and body["spoken"] != sc.get("spoken"):
+        sc["narration"] = body["narration"]  # subtitle text only: the audio is still valid
+        if "spoken" not in body:  # caller has no separate reading, so the voice follows the subtitle
+            body = {**body, "spoken": body["narration"]}
+        elif body["spoken"] == sc.get("spoken"):
+            stale_reading = True  # the UI warns: the voice will still read the old wording
+    if "spoken" in body and body["spoken"] != sc.get("spoken"):
         sc["spoken"] = body["spoken"]
         audio.unlink(missing_ok=True)
     if body.get("regen_image") or ("image_prompt" in body and body["image_prompt"] != sc["image_prompt"]):
@@ -223,6 +248,82 @@ def update_scene(vid: int, idx: int, body: dict):
     if body.get("motion"):
         sc["motion"] = body["motion"]
     jobs.save_storyboard(vid, sb)
+    return {"ok": True, "stale_reading": stale_reading}
+
+
+def _save_picture(upload: UploadFile, dest: Path, fit: tuple[int, int] | None = None) -> None:
+    """Store an uploaded picture as PNG (any common format in), optionally cropped to an exact size."""
+    from PIL import Image, ImageOps
+
+    try:
+        img = Image.open(upload.file).convert("RGB")
+    except Exception:
+        _fail(ValueError(f"'{upload.filename}' không phải file ảnh đọc được."))
+    img = ImageOps.fit(img, fit, Image.LANCZOS) if fit else img
+    if not fit:
+        img.thumbnail((1568, 1568))  # plenty for a vision model, and keeps requests small
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    img.save(dest, "PNG")
+
+
+@app.post("/api/videos/{vid}/feedback")
+def script_feedback(vid: int, feedback: str = Form(""), files: list[UploadFile] = File(default=[])):
+    """Send the script back to the AI writer with the owner's comments and optional pictures."""
+    v = _video(vid)
+    if v["status"] != "script_review":
+        _fail(ValueError("Chỉ gửi góp ý được khi kịch bản đang chờ duyệt."))
+    if not feedback.strip() and not files:
+        _fail(ValueError("Hãy viết góp ý hoặc đính kèm ít nhất một ảnh."))
+    folder = jobs.project_dir(vid) / "feedback"
+    shutil.rmtree(folder, ignore_errors=True)
+    for i, f in enumerate(files[:6]):
+        _save_picture(f, folder / f"{i:02d}.png")
+    db.update_video(vid, meta={**v["meta"], "feedback": feedback.strip(), "script_approved": False})
+    jobs.enqueue(vid)
+    return {"ok": True}
+
+
+@app.post("/api/videos/{vid}/refs")
+def add_refs(vid: int, files: list[UploadFile] = File(...)):
+    """Reference pictures: the AI describes their look and every generated image follows it."""
+    _video(vid)
+    folder = jobs.project_dir(vid) / "refs"
+    start = len(jobs.ref_images(vid))
+    for i, f in enumerate(files[: max(0, 6 - start)]):
+        _save_picture(f, folder / f"{int(time.time())}_{start + i:02d}.png")
+    _refs_changed(vid)
+    return {"refs": [p.name for p in jobs.ref_images(vid)]}
+
+
+@app.delete("/api/videos/{vid}/refs/{name}")
+def delete_ref(vid: int, name: str):
+    _video(vid)
+    target = next((p for p in jobs.ref_images(vid) if p.name == name), None)
+    if target:
+        target.unlink()
+        _refs_changed(vid)
+    return {"refs": [p.name for p in jobs.ref_images(vid)]}
+
+
+def _refs_changed(vid: int) -> None:
+    sb = jobs.load_storyboard(vid)
+    if sb and sb.pop("ref_style", None) is not None:  # described again from the new set on the next run
+        jobs.save_storyboard(vid, sb)
+
+
+@app.post("/api/videos/{vid}/scenes/{idx}/image")
+def upload_scene_image(vid: int, idx: int, file: UploadFile):
+    """Use the owner's own picture for a scene instead of a generated one."""
+    v = _video(vid)
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    if not 0 <= idx < len(sb["scenes"]):
+        _fail(IndexError("Không có cảnh này"), 404)
+    if v["status"] in ("running", "uploading"):
+        _fail(ValueError("Video đang được xử lý, hãy chờ nó dừng."))
+    ch = db.get_channel(v["channel_id"])
+    _save_picture(file, jobs.scene_files(vid, idx)[1], images.size_for(ch["config"]["format"] if ch else "long"))
+    jobs.clip_file(vid, idx).unlink(missing_ok=True)
+    db.update_video(vid)
     return {"ok": True}
 
 
@@ -235,8 +336,16 @@ def delete_scene(vid: int, idx: int):
         _fail(ValueError("Chỉ xoá được cảnh khi đang duyệt kịch bản."))
     if not 0 <= idx < len(sb["scenes"]) or len(sb["scenes"]) < 2:
         _fail(IndexError("Không xoá được cảnh này."))
+    n = len(sb["scenes"])
     del sb["scenes"][idx]
     jobs.save_storyboard(vid, sb)
+    # Files are named by scene number: drop this scene's files and shift every later scene down by one.
+    for i in range(idx, n):
+        for cur in (*jobs.scene_files(vid, i), jobs.clip_file(vid, i)):
+            cur.unlink(missing_ok=True)
+            nxt = cur.with_name(f"{i + 1:03d}{cur.suffix}")
+            if i + 1 < n and nxt.exists():
+                nxt.replace(cur)
     return {"ok": True}
 
 
@@ -259,7 +368,7 @@ def redo_thumbnail(vid: int, body: dict):
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
             size = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            images.generate(jobs._full_prompt(cfg, sb["thumbnail_prompt"]), cfg.get("negative_prompt", ""), *size, bg)
+            images.generate(jobs._full_prompt(cfg, sb["thumbnail_prompt"], sb), cfg.get("negative_prompt", ""), *size, bg)
         thumbnail.compose(bg, proj / "thumbnail.jpg", sb["thumbnail_lines"], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
     except Exception as e:
         _fail(e)
@@ -274,9 +383,15 @@ def video_action(vid: int, action: str):
         jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
+        db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
         jobs.enqueue(vid)
     elif action == "approve_script":
         db.update_video(vid, meta={**v["meta"], "script_approved": True})
+        jobs.enqueue(vid)
+    elif action == "refs_done":  # the owner answered the reference-image question
+        if v["status"] != "refs":
+            _fail(ValueError("Video không ở bước chờ ảnh tham khảo."))
+        db.update_video(vid, meta={**v["meta"], "refs_done": True})
         jobs.enqueue(vid)
     elif action == "rewrite":  # start over with a new script
         shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
@@ -298,6 +413,9 @@ def video_action(vid: int, action: str):
 
 @app.delete("/api/videos/{vid}")
 def delete_video(vid: int):
+    v = _video(vid)
+    if v["status"] in ("running", "uploading"):
+        _fail(ValueError("Video đang được xử lý. Hãy bấm Huỷ và chờ nó dừng, rồi mới xoá."))
     jobs.cancel(vid)
     shutil.rmtree(jobs.project_dir(vid), ignore_errors=True)
     db.delete_video(vid)
@@ -331,6 +449,7 @@ def yt_callback(state: str = "", code: str = "", error: str = ""):
         msg = f"Đã kết nối kênh YouTube: {title}. Bạn có thể đóng tab này."
     except Exception as e:
         msg = f"Kết nối thất bại: {e}"
+    msg = html.escape(msg)
     return f"<meta charset='utf-8'><body style='font-family:sans-serif;padding:40px'><h3>{msg}</h3><script>setTimeout(()=>window.close(),2500)</script>"
 
 

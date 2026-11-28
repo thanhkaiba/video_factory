@@ -39,9 +39,9 @@ def start() -> None:
     if not installed():
         raise images.ImageError("ComfyUI chưa được cài. Vào trang Hệ thống để cài, hoặc nhập địa chỉ ComfyUI có sẵn ở trang Cài đặt.")
     port = urlparse(config.get("comfy_url")).port or 8188
-    cmd = [str(python_exe()), "main.py", "--port", str(port), *shlex.split(config.get("comfy_extra_args") or "")]
+    cmd = [str(python_exe()), "main.py", "--port", str(port), *(a.strip('"') for a in shlex.split(config.get("comfy_extra_args") or "", posix=not config.IS_WINDOWS))]
     log = open(LOG_FILE, "w", encoding="utf-8", errors="replace")
-    _proc = subprocess.Popen(cmd, cwd=config.comfy_dir(), stdout=log, stderr=subprocess.STDOUT)
+    _proc = subprocess.Popen(cmd, cwd=config.comfy_dir(), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
 
 def stop() -> None:

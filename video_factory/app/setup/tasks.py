@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -48,6 +49,20 @@ def all_tasks() -> list[dict]:
     return sorted(_tasks.values(), key=lambda t: -t["id"])[:12]
 
 
+class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """Hugging Face redirects downloads to a CDN with a signed URL: the token must not follow it there."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlparse(newurl).netloc != urllib.parse.urlparse(req.full_url).netloc:
+            for store in (new.headers, new.unredirected_hdrs):
+                store.pop("Authorization", None)
+        return new
+
+
+_opener = urllib.request.build_opener(_DropAuthOnRedirect)
+
+
 def download(url: str, dest: Path, log, headers: dict | None = None) -> None:
     """Resumable download with progress lines."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +73,7 @@ def download(url: str, dest: Path, log, headers: dict | None = None) -> None:
         hdrs["Range"] = f"bytes={have}-"
     req = urllib.request.Request(url, headers=hdrs)
     try:
-        resp = urllib.request.urlopen(req, timeout=60)
+        resp = _opener.open(req, timeout=60)
     except urllib.error.HTTPError as e:
         if e.code == 416 and have:  # already complete
             part.replace(dest)
@@ -103,7 +118,7 @@ def unzip(archive: Path, dest: Path, strip_top: bool = True) -> None:
 
 def shell(cmd: list[str], log, cwd=None) -> None:
     log("$ " + " ".join(str(c) for c in cmd)[:300])
-    p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.Popen([str(c) for c in cmd], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     for line in p.stdout:
         line = line.rstrip()
         if line:

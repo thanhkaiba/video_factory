@@ -126,7 +126,8 @@ def mix_audio(project: Path, music: Path | None, total: float) -> None:
     ff = config.find_tool("ffmpeg")
     inputs = ["-i", "voice.wav"]
     if music:
-        vol = float(config.get("music_volume") or 0.12)
+        vol = config.get("music_volume")
+        vol = 0.12 if vol in (None, "") else max(0.0, float(vol))
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
             "[0:a]asplit=2[v1][v2];"
@@ -137,7 +138,7 @@ def mix_audio(project: Path, music: Path | None, total: float) -> None:
     else:
         graph = "[0:a]anull[pre]"
     target = "I=-14:TP=-1.5:LRA=11"
-    p = subprocess.run([ff, "-hide_banner", "-nostats", *inputs, "-filter_complex", f"{graph};[pre]loudnorm={target}:print_format=json[o]", "-map", "[o]", "-t", f"{total:.3f}", "-f", "null", "-"], cwd=project, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run([ff, "-hide_banner", "-nostats", *inputs, "-filter_complex", f"{graph};[pre]loudnorm={target}:print_format=json[o]", "-map", "[o]", "-t", f"{total:.3f}", "-f", "null", "-"], cwd=project, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     norm = f"loudnorm={target}"
     try:
         m = json.loads(p.stderr[p.stderr.rindex("{") : p.stderr.rindex("}") + 1])

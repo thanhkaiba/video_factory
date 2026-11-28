@@ -1,5 +1,7 @@
 """python -m app  ->  starts the local web app and opens the browser."""
+import socket
 import threading
+import time
 import webbrowser
 
 import uvicorn
@@ -11,7 +13,16 @@ def main() -> None:
     port = int(config.get("port") or 8765)
     url = f"http://127.0.0.1:{port}"
     print(f"\n  Video Factory dang chay tai {url}\n  (dong cua so nay de tat)\n")
-    threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    def open_when_ready() -> None:  # a cold first start can take a while; a fixed delay shows "connection refused"
+        for _ in range(120):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.5)
+        webbrowser.open(url)
+
+    threading.Thread(target=open_when_ready, daemon=True).start()
     uvicorn.run("app.main:app", host="127.0.0.1", port=port, log_level="warning")
 
 

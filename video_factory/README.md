@@ -73,12 +73,24 @@ Tab **Cài đặt**: nhập Anthropic API key, và nội dung `client_secret.jso
 ## Quy trình
 
 1. **Kênh**: tạo kênh, chọn ngôn ngữ, định dạng (video dài 16:9 hoặc Short 9:16), giọng đọc, phong cách ảnh, rồi bấm *Kết nối YouTube*.
-2. **Video**: nhập chủ đề (mỗi dòng một video) hoặc nhờ Claude gợi ý.
-3. **Duyệt kịch bản (tuỳ chọn theo kênh)**: bật "Dừng lại cho tôi duyệt kịch bản" thì video dừng sau khi Claude viết xong, trước khi tốn thời gian đọc giọng và sinh ảnh. Bạn sửa, xoá cảnh, rồi bấm *Duyệt kịch bản & chạy tiếp*. Tắt tuỳ chọn thì kịch bản tự chạy tiếp.
-4. **Duyệt video**: xem video, sửa từng cảnh (lời, cách đọc, prompt ảnh), đổi nhạc, sửa thumbnail, tiêu đề, mô tả. Bấm *Dựng lại* thì chỉ phần đã sửa được làm lại.
-5. **Đăng**: *Duyệt & đăng YouTube*. Có thể hẹn giờ công khai theo kênh hoặc theo từng video.
+2. **Video**: nhập chủ đề (mỗi dòng một video) hoặc nhờ AI gợi ý.
+3. **AI viết kịch bản**, kèm tiêu đề, mô tả, từ khoá.
+4. **AI thứ hai duyệt kịch bản**: chấm điểm, nêu lỗi, người viết sửa theo.
+5. **Bạn duyệt kịch bản**: sửa tay từng cảnh, xoá cảnh, hoặc viết góp ý và đính kèm ảnh (tối đa 6) rồi bấm *Gửi góp ý, AI viết lại*. AI xem ảnh, viết lại, AI thứ hai duyệt lại, rồi quay về chờ bạn. Lặp lại bao nhiêu lần cũng được; khi ưng thì bấm *Duyệt kịch bản & chạy tiếp*.
+6. **Giọng đọc** được tạo.
+7. **Hỏi ảnh tham khảo**: trước khi sinh ảnh, chương trình dừng lại hỏi bạn. Có hai cách dùng ảnh của mình:
+   - tải ảnh tham khảo: AI xem các ảnh đó, viết ra mô tả phong cách (nét vẽ, bảng màu, ánh sáng, nhân vật) và mô tả này được nối vào prompt của mọi ảnh;
+   - ở từng cảnh bấm *Dùng ảnh của tôi* để đặt thẳng ảnh của bạn vào cảnh đó, không sinh ảnh nữa.
+   Không cần thì bấm *Không cần, sinh ảnh luôn*.
+8. **Sinh ảnh, clip AI, thumbnail, nhạc, dựng video.**
+9. **Bạn duyệt video**: xem, sửa từng cảnh (lời, cách đọc, prompt ảnh, ảnh của bạn), đổi nhạc, sửa thumbnail, tiêu đề, mô tả. Bấm *Dựng lại* thì chỉ phần đã sửa được làm lại.
+10. **Đăng**: *Duyệt & đăng YouTube*, có thể hẹn giờ.
 
-Mặc định video phải được bạn duyệt trước khi đăng, và luôn được khai báo là nội dung AI. YouTube từ chối kiếm tiền và có thể xoá kênh với nội dung AI làm hàng loạt theo cùng một khuôn, nên hãy xem lại từng video và cho mỗi kênh một định dạng riêng.
+Các bước 4, 5, 7 và bước duyệt video đều có công tắc riêng trong *Thiết lập kênh*, mục "Các bước duyệt": bỏ chọn bước nào thì bước đó tự chạy qua. Bỏ hết thì kênh chạy tự động hoàn toàn từ chủ đề tới lúc đăng.
+
+Mỗi lần chương trình dừng chờ bạn đều có thông báo. Video luôn được khai báo là nội dung AI. YouTube từ chối kiếm tiền và có thể xoá kênh với nội dung AI làm hàng loạt theo cùng một khuôn, nên nếu tắt các bước duyệt, hãy vẫn xem lại video thường xuyên và cho mỗi kênh một định dạng riêng.
+
+Ảnh tham khảo hiện tác động qua lời mô tả (AI nhìn ảnh rồi mô tả phong cách cho model ảnh), chưa đưa trực tiếp ảnh vào model ảnh làm ảnh mẫu.
 
 ## Tiêu đề, từ khoá, mô tả
 
@@ -166,7 +178,9 @@ tools/            FFmpeg, ComfyUI, engine giọng (tự tải, không commit)
 
 - Toàn bộ dây chuyền với giọng VieNeu-TTS thật trên CPU, phụ đề Việt và Nhật, dựng 45 cảnh có chuyển cảnh và nhạc nền (âm lượng ra đúng -14 LUFS), thumbnail, giao diện web, trình cài VieNeu.
 - AI qua Claude Code: viết kịch bản Short tiếng Việt thật, agent thứ hai duyệt và yêu cầu sửa, kiểm ảnh (loại ảnh sai mô tả, nhận ảnh đúng), rồi dựng thành video với giọng VieNeu.
+- Luồng duyệt mới với AI thật: gửi góp ý kèm ảnh, AI viết lại đúng theo ảnh, bước hỏi ảnh tham khảo, AI mô tả phong cách từ ảnh, đặt ảnh riêng cho một cảnh.
 - Thông báo khi kịch bản chờ duyệt và khi video dựng xong.
+- Các lỗi do lượt review code tìm ra đã sửa và thử lại: xoá cảnh không còn làm lệch giọng với hình, sửa phụ đề không còn ghi đè lời đọc, giọng đọc bị ngắt giữa chừng giữ được phần đã xong, chặn yêu cầu từ trang web khác, kiểm tra giờ công khai.
 - Giao diện mới trên trình duyệt thật: tạo, sửa, xoá kênh, lọc video, lịch đăng, áp dụng đề xuất cấu hình.
 - Bước duyệt kịch bản, và thêm một ngôn ngữ thứ ba (tiếng Hàn) chỉ bằng `languages.json`.
 - Phần gọi ComfyUI với một ComfyUI thật chạy CPU: lấy ảnh, lấy file nhạc, báo lỗi.

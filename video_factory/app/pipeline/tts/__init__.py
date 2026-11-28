@@ -115,7 +115,7 @@ def _run_worker(name: str, script: str, job: dict, job_file: Path, tick: Callabl
     if not py.exists():
         raise TTSError(f"Engine '{name}' chưa được cài. Vào trang Hệ thống để cài.")
     job_file.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     tail: list[str] = []
     try:
         for line in proc.stdout:  # the worker prints "DONE <n>" after each item
@@ -207,27 +207,48 @@ def health(engine: str) -> tuple[bool, str]:
 
 
 def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambda n: None) -> None:
-    """Write one wav per item, then normalise each to 48 kHz mono with silence trimmed."""
+    """Write one wav per item, normalised to 48 kHz mono with silence trimmed.
+
+    Each clip is finished as soon as the engine has produced it, so a failure or a cancel
+    half-way keeps the clips already done and a retry only redoes the rest.
+    """
     engine = engine_for(cfg)
     raw = [(t, o.with_suffix(".raw.wav")) for t, o in items]
+    trim = "silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse"
+    finished = 0
+
+    def finish(upto: int) -> None:
+        nonlocal finished
+        while finished < min(upto, len(items)):
+            src, dst = raw[finished][1], items[finished][1]
+            if not src.exists() or src.stat().st_size < 100:
+                raise TTSError(f"Engine '{engine}' không tạo ra âm thanh cho một câu.")
+            tmp = dst.with_suffix(".tmp.wav")
+            run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-af", trim, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+            tmp.replace(dst)
+            src.unlink(missing_ok=True)
+            finished += 1
+
+    def on_item(k: int) -> None:
+        finish(k)
+        tick(k)
+
     try:
         if engine in ("aivis", "voicevox"):
-            _vv_synth(engine, raw, cfg, tick)
+            _vv_synth(engine, raw, cfg, on_item)
         elif engine == "openai":
-            _oa_synth(engine, raw, cfg, tick)
+            _oa_synth(engine, raw, cfg, on_item)
         elif engine == "vieneu":
-            _vieneu_synth(raw, cfg, tick)
+            _vieneu_synth(raw, cfg, on_item)
         elif engine == "f5vi":
-            _f5_synth(raw, cfg, tick)
+            _f5_synth(raw, cfg, on_item)
         elif engine == "dummy":
-            _dummy_synth(raw, cfg, tick)
+            _dummy_synth(raw, cfg, on_item)
         else:
             raise TTSError(f"Không biết engine giọng đọc: {engine}")
+        finish(len(items))
     except http.HttpError as e:
         raise TTSError(f"Engine giọng đọc '{engine}' lỗi: {e}. Engine đã được bật chưa?") from e
-    trim = "silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse"
-    for (_, src), (_, dst) in zip(raw, items):
-        if not src.exists() or src.stat().st_size < 100:
-            raise TTSError(f"Engine '{engine}' không tạo ra âm thanh cho một câu.")
-        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-af", trim, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(dst)])
-        src.unlink(missing_ok=True)
+    finally:
+        for _, src in raw:
+            src.unlink(missing_ok=True)

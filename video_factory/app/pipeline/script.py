@@ -303,7 +303,27 @@ def review(ch: dict, sb: dict, topic: str) -> dict:
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
-    return _ask(system, f"Topic given to the writer: {topic}\n{extra}\n\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
+    out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
+    # CLI providers are only loosely schema-checked, so normalise the shape here.
+    issues = []
+    for i in out.get("issues") or []:
+        if isinstance(i, dict) and i.get("problem"):
+            try:
+                scene = int(i.get("scene", -1))
+            except (TypeError, ValueError):
+                scene = -1
+            issues.append({"scene": scene, "severity": i.get("severity") if i.get("severity") in ("high", "medium", "low") else "medium", "problem": str(i["problem"]), "fix": str(i.get("fix", ""))})
+    try:
+        score = max(1, min(10, int(out.get("score", 0))))
+    except (TypeError, ValueError):
+        score = 5
+    return {
+        "verdict": "revise" if out.get("verdict") == "revise" else "approve",
+        "score": score,
+        "summary": str(out.get("summary", "")),
+        "issues": issues,
+        "fact_checks": [str(f) for f in out.get("fact_checks") or []],
+    }
 
 
 def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
@@ -322,11 +342,85 @@ def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
         if out.get(key):
             sb[key] = out[key]
     changed = 0
-    for sc in out["scenes"]:
-        if 0 <= sc["index"] < len(sb["scenes"]):
-            sb["scenes"][sc["index"]].update(narration=sc["narration"], spoken=sc["spoken"], image_prompt=sc["image_prompt"])
+    for sc in out.get("scenes") or []:
+        try:
+            idx = int(sc["index"])
+            fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
+        except (TypeError, ValueError, KeyError):
+            continue
+        if 0 <= idx < len(sb["scenes"]) and fields:
+            sb["scenes"][idx].update(fields)
             changed += 1
     return changed
+
+
+REWRITE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        **META_PROPS,
+        "scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {**SCENE_SCHEMA["properties"], "chapter": {"type": "string"}},
+                "required": [*SCENE_SCHEMA["required"], "chapter"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": [*META_PROPS, "scenes"],
+    "additionalProperties": False,
+}
+
+REF_SCHEMA = {
+    "type": "object",
+    "properties": {"style": {"type": "string"}},
+    "required": ["style"],
+    "additionalProperties": False,
+}
+
+
+def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print) -> dict:
+    """The channel owner read the script and asked for changes, optionally with pictures. Returns a full new storyboard."""
+    log(f"Viết lại kịch bản theo góp ý của bạn ({llm.describe('writer')})...")
+    has_chapters = any(sc.get("chapter") for sc in sb["scenes"])
+    prompt = (
+        "The channel owner reviewed your script and asks for the changes below. Their word is final: follow it even "
+        "where it overrides your earlier choices, and keep everything they did not mention.\n\n"
+        f"OWNER'S REQUEST\n{feedback or '(no text; see the attached images)'}\n\n"
+        + ("The attached image(s) come from the owner as reference material: use what they show (facts, subjects, look) "
+           "in the narration and image prompts where relevant.\n\n" if images else "")
+        + f"YOUR CURRENT SCRIPT\n{_script_text(sb)}\n\n"
+        "Return the complete revised script: all metadata and every scene, changed or not. "
+        + ("Keep each scene's `chapter` heading (scenes of one chapter stay together)." if has_chapters else "Set `chapter` to an empty string for every scene.")
+    )
+    out = _ask(_system(ch), prompt, REWRITE_SCHEMA, images=images)
+    if not out.get("scenes"):
+        raise ScriptError("Bản viết lại không có cảnh nào.")
+    budget = int(ch["config"].get("ai_clips") or 0)
+    for sc in out["scenes"]:
+        if not sc.get("chapter"):
+            sc.pop("chapter", None)
+        if sc.get("video_prompt") and budget > 0:
+            budget -= 1
+        else:
+            sc["video_prompt"] = ""
+    return out
+
+
+def describe_refs(images: list[Path]) -> str:
+    """Turn the owner's reference pictures into a style paragraph that is appended to every image prompt."""
+    out = _ask(
+        "You brief an image-generation model. Look at the reference image(s) and write ONE English paragraph of at "
+        "most 70 words that makes new images match them: rendering medium, line and texture, colour palette, "
+        "lighting, mood, and how recurring people or objects look. Describe only what is visible; no names of real "
+        "people, no brand names.",
+        "Write the style paragraph for these reference images.",
+        REF_SCHEMA,
+        max_tokens=2000,
+        images=images[:6],
+    )
+    return str(out.get("style", "")).strip()
 
 
 def review_loop(ch: dict, sb: dict, topic: str, log=print) -> None:

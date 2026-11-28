@@ -99,7 +99,7 @@ def comfy_alive() -> bool:
     return http.alive(config.get("comfy_url").rstrip("/") + "/system_stats")
 
 
-def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
+def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
     base = config.get("comfy_url").rstrip("/")
     try:
@@ -125,10 +125,24 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
     raise ImageError("ComfyUI chạy quá lâu chưa trả kết quả.")
 
 
+def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
+    """Run a workflow on ComfyUI. Every failure, including ComfyUI going away mid-run, is an ImageError."""
+    try:
+        return _comfy_run(workflow, kind, timeout)
+    except http.HttpError as e:
+        raise ImageError(f"Mất kết nối với ComfyUI tại {config.get('comfy_url')} ({e}). ComfyUI có thể đã tắt hoặc hết bộ nhớ.") from e
+
+
 def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
-    out.write_bytes(comfy_run(wf, "images"))
-    Image.open(out).convert("RGB").save(out, "PNG")
+    tmp = out.with_name(out.stem + ".part.png")
+    tmp.write_bytes(comfy_run(wf, "images"))
+    try:
+        Image.open(tmp).convert("RGB").save(tmp, "PNG")  # also proves the bytes are a real image
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        raise ImageError("ComfyUI trả về file không phải ảnh.") from e
+    tmp.replace(out)
 
 
 def clip_size(fmt: str) -> tuple[int, int]:

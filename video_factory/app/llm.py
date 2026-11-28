@@ -26,6 +26,7 @@ PROVIDERS = {
 }
 _FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")
 _TMP = config.DATA / "tmp"
+_MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 CLI_TIMEOUT = 1800
 
 
@@ -83,7 +84,7 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
     content: list | str = prompt
     if images:
         content = [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.standard_b64encode(Path(p).read_bytes()).decode()}}
+            {"type": "image", "source": {"type": "base64", "media_type": _MEDIA.get(Path(p).suffix.lower(), "image/png"), "data": base64.standard_b64encode(Path(p).read_bytes()).decode()}}
             for p in images
         ] + [{"type": "text", "text": prompt}]
     kwargs = dict(

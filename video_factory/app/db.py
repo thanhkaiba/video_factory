@@ -63,7 +63,8 @@ CHANNEL_DEFAULTS = {
     "tone": "",
     "script_rules": "",
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
-    "script_review": False,  # pause after the script is written until the owner approves it
+    "script_review": True,  # pause after the script is written until the owner approves it
+    "ask_refs": True,  # pause before image generation to ask the owner for reference images
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
     "negative_prompt": "text, watermark, logo, blurry, deformed hands",
     "characters": "",

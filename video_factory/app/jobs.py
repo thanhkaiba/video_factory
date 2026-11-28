@@ -74,7 +74,15 @@ def _check(vid: int) -> None:
         raise Cancelled()
 
 
-def _full_prompt(cfg: dict, prompt: str) -> str:
+def ref_images(vid: int, kind: str = "refs") -> list[Path]:
+    """Pictures the owner attached: kind "refs" (look of the images) or "feedback" (for a script rewrite)."""
+    d = project_dir(vid) / kind
+    return sorted(p for p in d.glob("*.png")) if d.is_dir() else []
+
+
+def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
+    if sb and sb.get("ref_style"):
+        prompt = f"{prompt.rstrip('. ')}. {sb['ref_style']}"
     return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
 
 
@@ -101,9 +109,27 @@ def run_pipeline(vid: int) -> None:
             try:
                 script.review_loop(ch, sb, v["topic"], log)
                 save_storyboard(vid, sb)
-            except script.ScriptError as e:
+            except Exception as e:  # a reviewer problem must never cost the draft
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
+    elif v["meta"].get("feedback") is not None:
+        # The owner sent the script back with comments (and maybe pictures): the writer redoes it.
+        fb = v["meta"]["feedback"]
+        if not script.has_key():
+            raise RuntimeError("Chưa cấu hình AI viết kịch bản nên không viết lại theo góp ý được. Chọn cách dùng AI ở trang Cài đặt rồi bấm Thử lại.")
+        sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log)
+        if cfg.get("ai_review", True):
+            try:
+                script.review_loop(ch, sb, v["topic"], log)
+            except Exception as e:
+                log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
+        save_storyboard(vid, sb)
+        meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
+        meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
+        v.update(title="", meta=meta)
+        db.update_video(vid, title="", meta=meta)
+        shutil.rmtree(project_dir(vid) / "feedback", ignore_errors=True)
+        log(f"Đã viết lại: {len(sb['scenes'])} cảnh.")
     if not v["title"] or not v["meta"].get("description"):
         tags_line = " ".join("#" + h.lstrip("#").replace(" ", "") for h in sb.get("hashtags", []) if h.strip())
         desc = sb.get("description", "") + (f"\n\n{tags_line}" if tags_line else "")
@@ -118,6 +144,11 @@ def run_pipeline(vid: int) -> None:
         log("Kịch bản đang chờ bạn duyệt.")
         db.notify(vid, "review", f"Kịch bản chờ duyệt: {sb['title']}")
         return
+    if not v["meta"].get("script_approved"):
+        # Past the script stage once means past it for good: turning script review on later
+        # must not pull a half-produced video back into it.
+        v["meta"] = {**db.get_video(vid)["meta"], "script_approved": True}
+        db.update_video(vid, meta=v["meta"])
 
     # 2. voice ------------------------------------------------------------------
     stage("voice", 0.10)
@@ -130,6 +161,23 @@ def run_pipeline(vid: int) -> None:
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
         tts.synthesize(todo, cfg, tick)
+
+    # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
+    meta_now = db.get_video(vid)["meta"]
+    if cfg.get("ask_refs") and not meta_now.get("refs_done"):
+        db.update_video(vid, status="refs", stage="", progress=0.3)
+        log("Giọng đọc xong. Chờ bạn thêm ảnh tham khảo (hoặc bấm tiếp tục) trước khi sinh ảnh.")
+        db.notify(vid, "review", f"Cần ảnh tham khảo? {sb['title']}")
+        return
+    refs = ref_images(vid)
+    if refs and "ref_style" not in sb and script.has_key():
+        try:
+            log(f"AI xem {len(refs)} ảnh tham khảo để sinh ảnh cùng phong cách...")
+            sb["ref_style"] = script.describe_refs(refs)
+            save_storyboard(vid, sb)
+            log("Phong cách theo ảnh tham khảo: " + sb["ref_style"][:160])
+        except script.ScriptError as e:
+            log(f"Không đọc được ảnh tham khảo ({e}); sinh ảnh theo phong cách của kênh.")
 
     # 3. images -----------------------------------------------------------------
     stage("images", 0.30)
@@ -145,7 +193,7 @@ def run_pipeline(vid: int) -> None:
         if not img.exists():
             tmp = img.with_suffix(".tmp.png")
             for attempt in range(1 + (int(config.get("image_qa_retries") or 0) if qa else 0)):
-                images.generate(_full_prompt(cfg, sc["image_prompt"]), cfg.get("negative_prompt", ""), w, h, tmp)
+                images.generate(_full_prompt(cfg, sc["image_prompt"], sb), cfg.get("negative_prompt", ""), w, h, tmp)
                 if not qa:
                     break
                 try:
@@ -185,7 +233,7 @@ def run_pipeline(vid: int) -> None:
         bg = proj / "thumb_bg.png"
         if not bg.exists():
             tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"]), cfg.get("negative_prompt", ""), tw, th, bg)
+            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"], sb), cfg.get("negative_prompt", ""), tw, th, bg)
         thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
 
     # 5. render -----------------------------------------------------------------
@@ -254,7 +302,7 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Pa
         except images.ImageError as e:
             out.unlink(missing_ok=True)
             log(f"Không sinh được nhạc ({e}). Dùng nhạc trong data/music nếu có.")
-    track = music.from_library(mood, vid)
+    track = music.from_library(mood, vid * 1000 + int(db.get_video(vid)["meta"].get("music_n", 0)))
     if not track:
         log("Không có nhạc nền: video chỉ có giọng đọc.")
     return track
@@ -284,7 +332,17 @@ def publish(vid: int) -> None:
         cfg = ch["config"]
         proj = project_dir(vid)
         try:
-            publish_at = v["publish_at"] or (next_slot(ch["id"], cfg["publish_time"]) if cfg.get("publish_time") else None)
+            publish_at = v["publish_at"]
+            if publish_at:
+                # YouTube publishes at once when the time is already past, so a stale or past slot is never reused.
+                when = dt.datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+                if when < dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15):
+                    db.log(vid, "Giờ hẹn cũ đã qua hoặc quá sát, xếp lại lịch.")
+                    publish_at = None
+            if not publish_at and cfg.get("publish_time"):
+                publish_at = next_slot(ch["id"], cfg["publish_time"])
+                if not publish_at:
+                    raise RuntimeError("Giờ công khai của kênh không đúng dạng HH:MM.")
             db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)
             yid = youtube.upload(
                 ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
@@ -302,25 +360,33 @@ def publish(vid: int) -> None:
 
 def _loop() -> None:
     while True:
-        v = db.next_queued()
-        if not v:
-            _wake.wait(timeout=3)
-            _wake.clear()
-            continue
-        vid = v["id"]
-        db.update_video(vid, status="running", error="")
         try:
-            run_pipeline(vid)
-        except Cancelled:
-            db.update_video(vid, status="cancelled")
-            db.log(vid, "Đã huỷ.")
-        except Exception as e:
-            db.log(vid, f"LỖI: {e}")
-            db.log(vid, traceback.format_exc()[-1500:])
-            db.update_video(vid, status="error", error=str(e)[:1000])
-            db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
-        finally:
-            _cancel.discard(vid)
+            _work_once()
+        except Exception:  # the only worker must survive anything, or every video would sit in the queue forever
+            traceback.print_exc()
+            time.sleep(5)
+
+
+def _work_once() -> None:
+    v = db.next_queued()
+    if not v:
+        _wake.wait(timeout=3)
+        _wake.clear()
+        return
+    vid = v["id"]
+    db.update_video(vid, status="running", error="")
+    try:
+        run_pipeline(vid)
+    except Cancelled:
+        db.update_video(vid, status="cancelled")
+        db.log(vid, "Đã huỷ.")
+    except Exception as e:
+        db.log(vid, f"LỖI: {e}")
+        db.log(vid, traceback.format_exc()[-1500:])
+        db.update_video(vid, status="error", error=str(e)[:1000])
+        db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
+    finally:
+        _cancel.discard(vid)
 
 
 def start() -> None:
