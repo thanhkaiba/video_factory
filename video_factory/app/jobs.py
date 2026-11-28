@@ -253,7 +253,23 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
 
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
     thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
-                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "")
+                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "",
+                      design=sb.get("thumb_design"))
+
+
+def design_thumb(sb: dict, cfg: dict, bg: Path, log, feedback: str = "") -> None:
+    """The designer places the text on this exact picture (kept in the storyboard; None = fixed layouts)."""
+    try:
+        d = script.design_thumbnail(bg, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["format"],
+                                    sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", feedback)
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001  the fixed layouts still work
+        log(f"Bỏ qua bước đặt chữ thumbnail: {e}")
+        d = None
+    sb["thumb_design"] = d
+    if d:
+        log(f"Thiết kế thumbnail: chữ {' / '.join(d['lines'])} đặt {d['align']} tại {d['box']} ({d['reason']}).")
 
 
 def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
@@ -561,6 +577,10 @@ def run_pipeline(vid: int) -> None:
         made_bg = not bg.exists()
         if made_bg:
             make_thumb_bg(ch, sb, bg, img_backend, log)
+        designer = cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder"
+        if designer and (made_bg or not sb.get("thumb_design")):
+            design_thumb(sb, cfg, bg, log)
+            save_storyboard(vid, sb)
         compose_thumb(sb, cfg, bg, thumb)
         if made_bg and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
             for _ in range(2):  # a designer's last look: move the text or redraw the picture when it hurts the thumbnail
@@ -576,6 +596,12 @@ def run_pipeline(vid: int) -> None:
                 log(f"Thumbnail chưa đạt ({problem}): {'vẽ lại ảnh nền' if fix == 'new_picture' else 'chuyển chữ sang ' + fix.replace('text_', '')}.")
                 if fix == "new_picture":
                     make_thumb_bg(ch, sb, bg, img_backend, log)
+                    if designer:
+                        design_thumb(sb, cfg, bg, log)
+                        save_storyboard(vid, sb)
+                elif designer and sb.get("thumb_design"):  # the designer moves its own text, told what was wrong
+                    design_thumb(sb, cfg, bg, log, feedback=problem)
+                    save_storyboard(vid, sb)
                 elif cfg["format"] != "short" or fix == "text_bottom":
                     sb["thumb_layout"] = fix.replace("text_", "")
                     save_storyboard(vid, sb)

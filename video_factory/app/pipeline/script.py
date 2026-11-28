@@ -954,6 +954,90 @@ THUMB_QA_SCHEMA = {
 }
 
 
+THUMB_DESIGN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "lines": {"type": "array", "items": {"type": "string"}},
+        "highlight": {"type": "string"},
+        "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
+        "shift": {"type": "number"},
+        "align": {"type": "string", "enum": ["left", "center", "right"]},
+        "scrim": {"type": "string", "enum": ["left", "right", "top", "bottom", "none"]},
+        "text_color": {"type": "string"},
+        "accent": {"type": "string"},
+        "reason": {"type": "string"},
+    },
+    "required": ["lines", "highlight", "x", "y", "w", "h", "shift", "align", "scrim", "text_color", "accent", "reason"],
+    "additionalProperties": False,
+}
+_HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _words(lines: list[str]) -> list[str]:
+    return [w.casefold() for ln in lines for w in ln.split()]
+
+
+def design_thumbnail(bg: Path, lines: list[str], highlight: str, fmt: str, accent: str, feedback: str = "") -> dict | None:
+    """The designer places the thumbnail text on the ACTUAL picture: an empty, calm area away from faces,
+    hands, the key object and the duration badge; line breaks, colours and a soft shade chosen for that
+    spot. Returns a checked layout (fractions of the frame) or None (the fixed layouts are used then)."""
+    words = [ln.strip() for ln in lines if ln and ln.strip()]
+    if not words:
+        return None
+    vertical = fmt == "short"
+    out = _ask(
+        "You are a senior YouTube thumbnail designer. The picture has NO text; you decide where and how the given "
+        "text goes on it. Pick a calm, fairly empty area that covers no face, eyes, hands or the key object, keeps "
+        "clear of the bottom-right corner (the last 25% of the width in the bottom 20% of the height, where YouTube "
+        "shows the video length) and of a 4% margin all round. Make the text BIG: the box spans at least 40% of the "
+        f"frame width ({'at least 60% on this vertical frame' if vertical else '40-55% is typical'}). The text is sized "
+        "to FILL the box and 2-3 lines need height, so make the box as large as the free area allows: with the subject "
+        "on one side, take the whole free column, typically 65-85% of the frame height. Big text that reads when the "
+        "thumbnail is 160 pixels wide matters more than a tidy margin. When the subject fills the "
+        "middle and leaves no room that big, use `shift` to slide the picture sideways (it zooms in slightly): "
+        "positive moves the subject to the right, negative to the left, by up to 0.3 of the frame; give the box "
+        "for the picture AFTER the shift (the side the subject left is now free); 0 when no shift is needed. Keep the exact words; you may re-break them into 1-3 lines "
+        "(short lines, the punchiest word alone if that helps) and choose which word or words to highlight (taken "
+        "from the text). Colours as #RRGGBB: `text_color` near white unless the area is very light (then near "
+        "black); `accent` (the highlight block) a saturated colour that stands out against the picture's own "
+        "palette. `scrim` adds a soft dark gradient from that edge behind the text, or none when the area is already "
+        "dark and plain. Box x, y, w, h are fractions (0-1) of the frame width and height, from the top-left.",
+        f"Frame: {'720x1280 vertical' if vertical else '1280x720'}\nText lines: {words}\nSuggested highlight: {highlight}\n"
+        f"Channel accent colour: {accent}\n" + (f"Your previous layout was rejected: {feedback}\n" if feedback else "")
+        + "Design the text layout for this picture.",
+        THUMB_DESIGN_SCHEMA, max_tokens=2000, images=[bg],
+    )
+    new = [str(ln).strip() for ln in out.get("lines") or [] if str(ln).strip()][:3]
+    if _words(new) != _words(words):  # re-broken only, never reworded
+        new = words[:3]
+    try:
+        x, y, w, h = (max(0.0, min(1.0, float(out[k]))) for k in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    m = 0.04
+    x, y = max(m, x), max(m, y)
+    w, h = min(w, 1 - m - x), min(h, 1 - m - y)
+    if w < (0.6 if vertical else 0.38) or h < 0.3:
+        return None
+    try:
+        shift = round(max(-0.3, min(0.3, float(out.get("shift") or 0))), 3)
+    except (TypeError, ValueError):
+        shift = 0.0
+    if x + w > 0.75 and y + h > 0.80:  # still over the duration badge: lift the box above it
+        h = max(0.12, 0.80 - y)
+    hl = str(out.get("highlight") or "").strip()
+    if hl and hl.casefold() not in " ".join(new).casefold():
+        hl = highlight if highlight and highlight.casefold() in " ".join(new).casefold() else ""
+    return {
+        "lines": new, "highlight": hl, "box": [round(x, 3), round(y, 3), round(w, 3), round(h, 3)], "shift": 0.0 if vertical else shift,
+        "align": out.get("align") if out.get("align") in ("left", "center", "right") else "left",
+        "scrim": out.get("scrim") if out.get("scrim") in ("left", "right", "top", "bottom", "none") else "none",
+        "text_color": out["text_color"] if _HEX.match(str(out.get("text_color", ""))) else "#FFFFFF",
+        "accent": out["accent"] if _HEX.match(str(out.get("accent", ""))) else accent,
+        "reason": str(out.get("reason") or "")[:200],
+    }
+
+
 def judge_thumbnail(image_path: Path, title: str, layout: str) -> tuple[bool, str, str]:
     """A designer's last look at the finished thumbnail. Returns (ok, fix, problem)."""
     out = _ask(
