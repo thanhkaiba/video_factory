@@ -123,6 +123,8 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 - Mọi thứ đều ký HMAC kèm mã máy, nên: sửa ngày, đổi mã máy, hay **chép nguyên thư mục (cả `data`) sang máy khác đều không chạy** — máy mới báo "bản quyền/bản dùng thử thuộc máy khác" và cần mã riêng. (Vẫn đúng với điều kiện gửi bản `.exe`; nếu gửi `.py` thì người ta đọc được `_SECRET` và tự ký mã máy của mình — xem phần giới hạn.)
 
 **Đóng gói / giấu mã nguồn.** Chạy `build.bat` trên máy Windows (cần sẵn Python): nó dùng PyInstaller gói app thành `dist\VideoFactory\VideoFactory.exe` — người dùng chạy file `.exe`, không thấy mã `.py` ở dạng dễ đọc.
+- Bản `.exe` là một **thư mục cài riêng** (`dist\VideoFactory`). `data` và `tools` (model, giọng đọc) nằm **ngay cạnh file exe**, trong `dist\VideoFactory\data` và `dist\VideoFactory\tools`, và được giữ lại khi tắt/mở lại.
+- Model **không tự có sẵn** trong bản `.exe`. Muốn khỏi tải lại: **chép thư mục `tools`** (và `data` nếu muốn giữ kênh) từ bản Python cũ vào `dist\VideoFactory`, để cạnh `VideoFactory.exe`. Hoặc chạy `.exe` rồi bấm "Bắt đầu" để tải model mới.
 
 **Thành thật về giới hạn kỹ thuật** (để bạn khỏi mất công vào việc không làm được):
 - Không thể mã hoá hoàn toàn mã Python. PyInstaller gói mã thành bytecode, làm khó đọc hơn nhưng người rất rành vẫn dịch ngược được. Không có cách nào khiến chương trình chạy trên máy người khác mà không sao chép được 100%. Hạn sử dụng + đóng gói chỉ chặn việc chép dùng thông thường.

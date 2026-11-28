@@ -13,11 +13,20 @@ from pathlib import Path
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get("VF_DATA_DIR", ROOT / "data"))
-TOOLS = ROOT / "tools"
-WORKFLOWS = ROOT / "workflows"
-ENGINE_WORKERS = ROOT / "engine_workers"
+# Packaged .exe (build.bat) vs. running from source. When frozen, writable files (data, tools,
+# models, languages.json) live NEXT TO the .exe so they persist and can be copied between installs,
+# while read-only resources (workflows, engine_workers, static) come from the PyInstaller bundle.
+if getattr(sys, "frozen", False):
+    BASE = Path(sys.executable).resolve().parent
+    BUNDLE = Path(getattr(sys, "_MEIPASS", BASE))
+else:
+    BASE = BUNDLE = Path(__file__).resolve().parent.parent
+ROOT = BASE
+DATA = Path(os.environ.get("VF_DATA_DIR", BASE / "data"))
+TOOLS = BASE / "tools"
+WORKFLOWS = BUNDLE / "workflows"
+ENGINE_WORKERS = BUNDLE / "engine_workers"
+LANGUAGES_FILE = BASE / "languages.json"
 PROJECTS = DATA / "projects"
 FONTS = DATA / "fonts"
 MUSIC = DATA / "music"
@@ -27,6 +36,16 @@ IS_WINDOWS = sys.platform.startswith("win")
 
 for _d in (DATA, TOOLS, PROJECTS, FONTS, MUSIC, VOICES):
     _d.mkdir(parents=True, exist_ok=True)
+
+# In the packaged app, languages.json is user-editable and lives next to the .exe; seed it from the
+# bundle on first run so adding a language works the same as from source.
+if getattr(sys, "frozen", False) and not LANGUAGES_FILE.exists():
+    try:
+        _seed = BUNDLE / "languages.json"
+        if _seed.exists():
+            shutil.copyfile(_seed, LANGUAGES_FILE)
+    except OSError:
+        pass
 
 DEFAULTS: dict = {
     # Claude
