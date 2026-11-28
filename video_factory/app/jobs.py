@@ -666,9 +666,11 @@ def publish(vid: int) -> None:
                 if not publish_at:
                     raise RuntimeError("Giờ công khai của kênh không đúng dạng HH:MM.")
             db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)
+            # Subtitles burned into the picture: a caption track too shows every line twice for viewers with CC on.
+            srt = None if cfg.get("subtitle_enabled", True) else proj / "subs.srt"
             yid = youtube.upload(
                 ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
-                proj / "thumbnail.jpg", proj / "subs.srt", lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
+                proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)
