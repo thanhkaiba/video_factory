@@ -172,11 +172,61 @@ function refreshLive() {
   else drawVideoList();
 }
 
+// ---------------------------------------------------- machine recommendation
+function recBody(rec) {
+  const want = rec.settings;
+  return `${rec.summary ? `<p style="margin:0 0 8px">${esc(rec.summary)}</p>` : ""}
+    <div class="kpis"><div class="kpi"><div class="n text">${esc(rec.machine.gpu)}</div><div class="l">GPU</div></div><div class="kpi"><div class="n">${rec.machine.ram_gb} GB</div><div class="l">RAM</div></div><div class="kpi"><div class="n">${rec.machine.disk_free_gb} GB</div><div class="l">Ổ đĩa còn trống</div></div><div class="kpi"><div class="n text">${rec.by ? esc(rec.by) + " phân tích" : esc(rec.tier)}</div><div class="l">${rec.by ? "Nguồn đề xuất" : "Mức cấu hình (theo quy tắc)"}</div></div></div>
+    <div class="table-wrap"><table><tbody>
+      <tr><td>Ảnh</td><td><b>${esc(want.image_workflow || "Không sinh ảnh trên máy này")}</b>${want.image_workflow ? ` · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}` : ""}</td></tr>
+      <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : "Lấy từ thư mục data/music"}</b></td></tr>
+      <tr><td>Clip video AI</td><td><b>${rec.ai_clips ? `Nên đặt ${rec.ai_clips} cảnh mỗi video (trong Thiết lập kênh, mục Hiệu ứng), clip ${want.clip_height}p` : "Tắt"}</b></td></tr>
+      <tr><td>Model cần có</td><td>${rec.models.map((m) => `<div style="display:flex;gap:8px;align-items:center">${icon(m.installed ? "ok" : "down", m.installed ? "ok" : "off")}<span>${esc(m.title.split(" (")[0])} (~${m.size_gb} GB) · ${m.installed ? "đã có" : "chưa tải"}</span></div>`).join("") || "Không"}</td></tr></tbody></table></div>
+    <div style="margin-top:8px">${rec.notes.map((n) => note(esc(n))).join("")}</div>`;
+}
+async function analyseMachine(redraw) {
+  await act(async () => { toast("Claude Code đang xem cấu hình máy, mất khoảng nửa phút...", 8000); await api("/api/system/recommend/ai", "POST"); await redraw(); }, "Đã có đề xuất cho máy này.");
+}
+async function applyRec(download, redraw) {
+  await act(async () => { await api("/api/system/recommend/apply", "POST", { download }); await loadState(); await redraw(); }, download ? "Đã áp dụng. Đang tải, xem tiến độ ở trang Hệ thống." : "Đã áp dụng cấu hình đề xuất.");
+}
+
+// First-run card on the home page: analyse the machine, apply, then create a channel.
+let setupRec = null, setupBusy = false;
+async function drawSetup() {
+  const el = $("#setup");
+  if (!el) return;
+  const waiting = () => `<div class="card"><h2>Thiết lập lần đầu</h2><div class="muted">${S.claude_cli ? "Claude Code đang xem cấu hình máy để chọn model phù hợp (khoảng nửa phút)..." : "Đang đọc cấu hình máy..."}</div><div class="skeleton" style="margin-top:12px;height:120px"></div></div>`;
+  if (setupBusy) { el.innerHTML = waiting(); return; }  // the page was redrawn while the analysis is still running
+  if (!setupRec) {
+    setupBusy = true;
+    el.innerHTML = waiting();
+    try { setupRec = S.claude_cli ? await api("/api/system/recommend/ai", "POST") : await api("/api/system/recommend"); }
+    catch (e) { setupRec = await api("/api/system/recommend"); setupRec.failed = e.message; }
+    setupBusy = false;
+  }
+  const rec = setupRec;
+  if (!rec || !$("#setup")) return;
+  $("#setup").innerHTML = `<div class="card"><div class="head"><h2>Thiết lập lần đầu: chọn model theo cấu hình máy</h2><span class="badge ${rec.by ? "ok" : "warn"}">${rec.by ? "Do " + esc(rec.by) + " phân tích" : "Đề xuất theo quy tắc có sẵn"}</span></div>
+    ${rec.failed ? note("Không nhờ được AI phân tích (" + esc(rec.failed) + "). Bên dưới là đề xuất theo quy tắc có sẵn.", "warn") : ""}
+    ${!S.claude_cli ? note('Máy chưa có Claude Code nên đây là đề xuất theo quy tắc có sẵn. Muốn Claude Code phân tích kỹ hơn: cài bằng <code>npm install -g @anthropic-ai/claude-code</code>, chạy <code>claude</code> để đăng nhập, mở lại chương trình rồi bấm "Phân tích lại".') : ""}
+    ${recBody(rec)}
+    <div class="row" style="margin-top:12px">
+      ${rec.missing.length ? `<button class="btn primary fit" id="su-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button><button class="btn fit" id="su-apply">Chỉ áp dụng, tải sau</button>` : '<button class="btn primary fit" id="su-apply">Áp dụng cấu hình này</button>'}
+      <button class="btn fit" id="su-again">Phân tích lại</button><button class="btn fit" id="su-skip">Bỏ qua</button>
+      <span class="muted">${S.claude_cli && !S.settings.anthropic_api_key_set ? "Áp dụng cũng sẽ chọn Claude Code làm AI viết kịch bản. " : ""}Đổi lại bất cứ lúc nào ở trang Hệ thống và Cài đặt.</span></div></div>`;
+  const done = async () => { setupRec = null; if (route.page === "home") renderHome($("#view")); };
+  if ($("#su-dl")) $("#su-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, done); };
+  $("#su-apply").onclick = () => applyRec(false, done);
+  $("#su-again").onclick = () => { setupRec = null; drawSetup(); };
+  $("#su-skip").onclick = () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); await done(); });
+}
+
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
   const all = S.videos;
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  el.innerHTML = `
+  el.innerHTML = `${S.settings.setup_done ? "" : '<div id="setup"></div>'}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -186,6 +236,7 @@ function renderHome(el) {
       <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${views(m).toLocaleString()}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
+  drawSetup();
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
 }
@@ -663,24 +714,19 @@ function renderChannelForm(el) {
 // -------------------------------------------------------------------- system
 let sysTimer = null;
 async function renderSystem() {
-  const el = $("#tab-system");
-
   const [r, rec] = await Promise.all([api("/api/system"), api("/api/system/recommend")]);
-  if (tab !== "system" || !$("#tab-system")) return;
-  const el2 = $("#tab-system");
-  const cur = S.settings, want = rec.settings;
-  const same = Object.entries(want).every(([k, v]) => String(cur[k]) === String(v));
-  const recCard = `<div class="card"><div class="row"><h2 style="margin:0">Đề xuất cho máy này</h2><span class="fit badge ${same ? "ok" : "warn"}">${same ? "Đang dùng cấu hình đề xuất" : "Khác cấu hình hiện tại"}</span></div>
-    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="n" style="font-size:15px">${esc(rec.machine.gpu)}</div><div class="l">GPU</div></div><div class="kpi"><div class="n">${rec.machine.ram_gb} GB</div><div class="l">RAM</div></div><div class="kpi"><div class="n">${rec.machine.disk_free_gb} GB</div><div class="l">Ổ đĩa còn trống</div></div><div class="kpi"><div class="n" style="font-size:15px">${esc(rec.tier)}</div><div class="l">Mức cấu hình</div></div></div>
-    <table><tr><td>Ảnh</td><td><b>${esc(want.image_workflow || "(giữ nguyên)")}</b> · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}</td></tr>
-      <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : "Lấy từ thư mục data/music"}</b></td></tr>
-      <tr><td>Clip video AI</td><td><b>${rec.ai_clips ? `Nên đặt ${rec.ai_clips} cảnh mỗi video (trong Thiết lập kênh, mục Hiệu ứng), clip ${want.clip_height}p` : "Tắt"}</b></td></tr>
-      <tr><td>Model cần có</td><td>${rec.models.map((m) => `<div style="display:flex;gap:8px;align-items:center">${icon(m.installed ? "ok" : "down", m.installed ? "ok" : "off")}<span>${esc(m.title.split(" (")[0])} (~${m.size_gb} GB) · ${m.installed ? "đã có" : "chưa tải"}</span></div>`).join("") || "Không"}</td></tr></table>
-    <div style="margin-top:8px">${rec.notes.map((n) => note(esc(n))).join("")}</div>
-    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="rec-apply">Áp dụng cấu hình đề xuất</button>${rec.missing.length ? `<button class="btn fit" id="rec-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button>` : ""}<span class="muted">Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn. Mỗi máy chạy bản sao riêng của chương trình nên có cấu hình riêng.</span></div></div>`;
+  if (tab !== "system" || !$("#tab-system")) return;  // the user moved on while this was loading
+  const el = $("#tab-system");
   const groups = {};
   r.rows.forEach((x) => (groups[x.group] ||= []).push(x));
   const running = new Set(r.tasks.filter((t) => t.status === "running").map((t) => t.key));
+  const cur = S.settings, want = rec.settings;
+  const same = Object.entries(want).every(([k, v]) => String(cur[k]) === String(v));
+  const recCard = `<div class="card"><div class="head"><h2>Đề xuất cho máy này</h2><span class="badge ${same ? "ok" : "warn"}">${same ? "Đang dùng cấu hình đề xuất" : "Khác cấu hình hiện tại"}</span></div>
+    ${recBody(rec)}
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="rec-apply">Áp dụng cấu hình đề xuất</button>${rec.missing.length ? `<button class="btn fit" id="rec-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button>` : ""}
+      <button class="btn fit" id="rec-ai" ${S.claude_cli || S.ai.writer.ready ? "" : "disabled"}>${rec.by ? "Nhờ AI phân tích lại" : "Nhờ Claude Code phân tích máy"}</button>
+      <span class="muted">${rec.by ? "Đề xuất do AI đưa ra từ thông số máy và danh mục model của chương trình; tốc độ thực tế chưa đo." : "Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn."} Mỗi máy chạy bản sao riêng nên có cấu hình riêng.</span></div></div>`;
   el.innerHTML = recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
       <td class="st">${x.ok === true ? icon("ok", "ok") + '<span class="sr-only">Đã có</span>' : x.ok === false && !x.optional ? icon("bad", "bad") + '<span class="sr-only">Còn thiếu</span>' : icon("off", "off") + '<span class="sr-only">Tuỳ chọn</span>'}</td>
@@ -691,9 +737,9 @@ async function renderSystem() {
     `<div class="card"><div class="row"><h2 style="margin:0">Tiến trình cài đặt</h2><button class="btn small fit" id="sys-refresh">Kiểm tra lại</button></div><div id="sys-tasks"></div></div>`;
   drawTasks(r.tasks);
   $("#sys-refresh").onclick = renderSystem;
-  const applyRec = (download) => act(async () => { await api("/api/system/recommend/apply", "POST", { download }); await loadState(); renderSystem(); }, download ? "Đã áp dụng, đang tải ở mục Tiến trình cài đặt bên dưới." : "Đã áp dụng cấu hình đề xuất.");
-  $("#rec-apply").onclick = () => applyRec(false);
-  if ($("#rec-dl")) $("#rec-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true); };
+  $("#rec-apply").onclick = () => applyRec(false, renderSystem);
+  if ($("#rec-dl")) $("#rec-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, renderSystem); };
+  $("#rec-ai").onclick = () => analyseMachine(renderSystem);
   el.onclick = (e) => {
     const d = e.target.dataset;
     if (d.inst) act(async () => { await api("/api/system/install/" + d.inst, "POST"); renderSystem(); });

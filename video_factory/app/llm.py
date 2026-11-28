@@ -222,9 +222,9 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
 
 
 # --- public -------------------------------------------------------------------
-def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000) -> dict:
-    """One structured answer from the provider configured for `role`."""
-    provider = provider_for(role)
+def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None) -> dict:
+    """One structured answer from the provider configured for `role` (or from `provider` when given)."""
+    provider = provider if provider in PROVIDERS else provider_for(role)
     model = model_for(role, provider)
     imgs = list(images or [])
     if provider == "claude_code":

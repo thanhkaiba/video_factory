@@ -2,13 +2,88 @@
 
 Xưởng làm video YouTube tự động, chạy trên máy của bạn: Claude viết kịch bản và prompt ảnh, model local sinh ảnh, giọng đọc local theo ngôn ngữ (tiếng Việt, tiếng Nhật), tự chèn phụ đề, hiệu ứng, nhạc nền, làm thumbnail và đăng lên nhiều kênh YouTube.
 
-## Chạy
+## Hướng dẫn cài đặt (Windows)
 
-1. Chép cả thư mục `video_factory` về máy Windows.
-2. Bấm đúp `run.bat`. Lần đầu nó tạo môi trường Python và cài thư viện (cần Python 3.10 trở lên; nếu máy chưa có, script thử cài bằng winget).
-3. Trình duyệt mở `http://127.0.0.1:8765`.
+### Máy cần có
 
-Chưa cài gì thêm vẫn chạy thử được: ở tab **Cài đặt** đổi "Nguồn ảnh" sang *Giả lập*, tạo một kênh với engine giọng *Giả lập*, rồi tạo video. Bạn sẽ thấy cả dây chuyền chạy với ảnh và tiếng giả.
+- Windows 10 hoặc 11 bản 64-bit, có mạng.
+- Card NVIDIA để sinh ảnh local (từ 12 GB VRAM; 24 GB để dùng model tốt nhất) với driver mới. Máy không có card NVIDIA vẫn chạy được phần kịch bản, giọng đọc, dựng và đăng, còn ảnh thì lấy từ ComfyUI của máy khác trong mạng.
+- Ổ đĩa trống: khoảng 100-120 GB cho cấu hình đầy đủ trên card 24 GB (ComfyUI, model ảnh, nhạc, clip AI).
+
+### Bước 1: cài ba thứ nền
+
+1. **Python 3.12**: tải ở https://www.python.org/downloads/ , khi cài nhớ tick *Add python.exe to PATH*. (Bỏ qua cũng được: `run.bat` sẽ thử cài bằng winget.) Nên dùng 3.12 vì các thư viện AI có sẵn bản cài cho phiên bản này.
+2. **Node.js LTS**: tải ở https://nodejs.org (cần để cài Claude Code).
+3. **Claude Code**: mở *Command Prompt* và chạy:
+   ```
+   npm install -g @anthropic-ai/claude-code
+   claude
+   ```
+   Lần đầu `claude` sẽ mở trình duyệt để bạn đăng nhập tài khoản Claude. Đăng nhập xong gõ `/exit`. Chương trình dùng chính đăng nhập này để phân tích máy, viết và duyệt kịch bản, nên không cần API key.
+
+### Bước 2: lấy chương trình
+
+Tải mã nguồn nhánh `claude/ai-video-generation-system-mai7kt` từ GitHub (nút *Code* → *Download ZIP*), giải nén và chép thư mục `video_factory` ra một đường dẫn ngắn, không dấu, không khoảng trắng, ví dụ `D:\video_factory`. Ổ chứa thư mục này cũng là nơi model được tải về, nên chọn ổ còn nhiều chỗ.
+
+### Bước 3: chạy lần đầu
+
+Bấm đúp `run.bat`. Lần đầu nó tạo môi trường Python riêng và cài thư viện (vài phút), rồi mở trình duyệt tại `http://127.0.0.1:8765`. Cửa sổ đen phải để mở trong lúc dùng; đóng nó là tắt chương trình.
+
+### Bước 4: để Claude Code chọn model theo máy
+
+Trang đầu hiện thẻ **Thiết lập lần đầu**. Chương trình đọc GPU, VRAM, RAM, CPU, ổ đĩa trống rồi gửi cho Claude Code cùng danh mục model; khoảng nửa phút sau bạn thấy đề xuất (model ảnh, độ phân giải, nhạc, clip AI) kèm lý do cho từng lựa chọn.
+
+- Bấm **Áp dụng và tải phần còn thiếu**: chương trình tự cài FFmpeg, ComfyUI (kèm PyTorch) và tải các model được chọn. Với card 24 GB là khoảng 85 GB, có thể mất vài giờ tuỳ mạng. Theo dõi ở trang **Hệ thống**, mục *Tiến trình cài đặt*. Tải bị ngắt thì bấm lại, nó tải tiếp.
+- Muốn xem lại hoặc phân tích lại: trang **Hệ thống**, nút *Nhờ AI phân tích lại*.
+- Nếu máy chưa có Claude Code, thẻ này hiện đề xuất theo quy tắc có sẵn.
+
+### Bước 5: cài giọng đọc
+
+Ở trang **Hệ thống**:
+
+- Tiếng Việt: bấm *Cài* ở dòng **VieNeu-TTS** (chạy CPU, có 25 giọng sẵn).
+- Tiếng Nhật: tải **AivisSpeech** từ https://aivis-project.com/ , cài và mở ứng dụng đó lên; chương trình tự nhận khi nó đang chạy.
+- Bấm *Cài* ở hai dòng font nếu muốn font đẹp hơn font có sẵn của Windows.
+
+### Bước 6: kết nối YouTube (làm một lần)
+
+1. Vào https://console.cloud.google.com , tạo một project.
+2. *APIs & Services* → *Library* → bật **YouTube Data API v3**.
+3. *OAuth consent screen*: chọn *External*, điền tên ứng dụng và email, thêm chính tài khoản Google của bạn vào *Test users*.
+4. *Credentials* → *Create credentials* → *OAuth client ID* → loại **Desktop app** → tải file JSON về.
+5. Mở file JSON bằng Notepad, chép toàn bộ nội dung, dán vào trang **Cài đặt**, mục YouTube, bấm Lưu.
+
+Dùng một project cho mọi kênh. Theo tài liệu Google, khi màn hình đồng ý còn ở chế độ *Testing* thì đăng nhập hết hạn sau 7 ngày; chuyển sang *In production* để không phải kết nối lại hằng tuần.
+
+### Bước 7: kênh và video đầu tiên
+
+1. Trang **Tất cả kênh** → *Tạo kênh*: đặt tên, chọn ngôn ngữ, định dạng, giọng đọc (bấm *Nghe thử giọng*), phong cách ảnh. Lưu.
+2. Trong kênh, bấm *Kết nối YouTube* và đăng nhập.
+3. Mục **Video**: nhập một chủ đề, bấm *Tạo video*. Chương trình sẽ báo khi cần bạn duyệt kịch bản, khi hỏi ảnh tham khảo và khi video dựng xong.
+4. Video đầu tiên nên để chế độ *Riêng tư* (mặc định) để kiểm tra trước khi công khai.
+
+Muốn thử nhanh trước khi tải model: ở **Cài đặt** đổi *Nguồn ảnh* sang *Giả lập* và chọn engine giọng *Giả lập* cho kênh; cả dây chuyền chạy với ảnh và tiếng giả trong chưa đầy một phút.
+
+### Máy thứ hai
+
+Chép thư mục `video_factory` (không cần `data` và `tools`) sang máy kia và làm lại từ Bước 1. Claude Code sẽ phân tích máy đó và đề xuất cấu hình riêng. Nếu máy đó không có card NVIDIA: trên máy có card, thêm `--listen` vào ô *Tham số thêm khi bật ComfyUI*; trên máy kia, nhập `http://<IP máy có card>:8188` vào ô *Địa chỉ ComfyUI*.
+
+### Cập nhật và sao lưu
+
+- Cập nhật: chép đè các thư mục `app`, `engine_workers`, `workflows` và các file ở gốc; giữ nguyên `data` và `tools`.
+- Sao lưu: thư mục `data` chứa kênh, video, cài đặt và đăng nhập YouTube. Không chia sẻ thư mục này cho người khác.
+
+### Khi gặp trục trặc
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `run.bat` báo không có Python | Cài Python 3.12 (tick *Add to PATH*), mở lại `run.bat` |
+| Thẻ thiết lập báo chưa có Claude Code | Làm lại Bước 1.3, đóng cửa sổ đen, chạy lại `run.bat` |
+| Tải model báo lỗi 401/403 | Model đó cần token Hugging Face: xem mục Hugging Face bên dưới |
+| Video dừng ở bước sinh ảnh với lỗi ComfyUI | Mở `data\comfyui.log` xem lỗi; thường là thiếu file model (trang Hệ thống) hoặc hết VRAM (chọn workflow nhẹ hơn ở Cài đặt) |
+| Cài PyTorch lỗi | Ở Cài đặt, đổi *Bản PyTorch CUDA* (cu128 cho driver mới; cu126 cho driver cũ hơn) rồi bấm cài ComfyUI lại |
+| Giọng tiếng Nhật không có danh sách giọng | AivisSpeech chưa mở, hoặc chưa tải giọng nào trong ứng dụng đó |
+| Cổng 8765 đã có chương trình khác dùng | Sửa `"port"` trong `data\settings.json`, chạy lại |
 
 ## Giao diện
 
@@ -50,9 +125,9 @@ Khi một video dựng xong, kịch bản cần duyệt, video lỗi hoặc đã
 
 Đầu trang **Hệ thống** có mục *Đề xuất cho máy này*: chương trình đọc GPU, RAM và ổ đĩa còn trống, rồi gợi ý workflow ảnh, độ phân giải, nguồn nhạc, số clip video AI và các model cần tải. Bấm *Áp dụng* để dùng, hoặc *Áp dụng và tải phần còn thiếu*. Mỗi máy chạy một bản sao riêng của thư mục này nên có đề xuất và cấu hình riêng. Máy không có GPU vẫn dùng được bằng cách trỏ "Địa chỉ ComfyUI" sang máy có GPU trong cùng mạng. Các mức đề xuất là quy tắc theo VRAM và RAM, chưa đo trên từng máy.
 
-## Cài phần còn thiếu
+## Các thành phần có thể cài thêm
 
-Tab **Hệ thống** liệt kê từng thành phần và có nút cài:
+Trang **Hệ thống** liệt kê từng thành phần và có nút cài:
 
 | Thành phần | Cách cài | Ghi chú |
 |---|---|---|
@@ -68,7 +143,6 @@ Tab **Hệ thống** liệt kê từng thành phần và có nút cài:
 | AivisSpeech / VOICEVOX (tiếng Nhật) | tải ở trang chủ rồi mở ứng dụng | app tự nhận khi engine chạy ở cổng 10101 / 50021 |
 | Font Việt, Nhật | nút Cài | chưa tải thì dùng font có sẵn của Windows |
 
-Tab **Cài đặt**: nhập Anthropic API key, và nội dung `client_secret.json` của Google (OAuth client loại *Desktop app*, đã bật YouTube Data API v3).
 
 ## Quy trình
 

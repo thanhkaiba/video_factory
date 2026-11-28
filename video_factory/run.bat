@@ -28,6 +28,12 @@ if errorlevel 1 (
   copy /y requirements.txt ".venv\requirements.installed" >nul
 )
 
+where claude >nul 2>nul
+if errorlevel 1 (
+  echo [i] Chua thay Claude Code. Chuong trinh van chay, nhung de AI tu phan tich may va viet kich ban
+  echo     ma khong can API key, hay cai: npm install -g @anthropic-ai/claude-code  roi chay: claude
+  echo.
+)
 ".venv\Scripts\python.exe" -m app
 pause
 exit /b 0

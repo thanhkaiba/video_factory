@@ -61,6 +61,7 @@ DEFAULTS: dict = {
     "clip_height": 480,  # 480 or 720
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "setup_done": False,  # first-run setup (machine analysis) finished or skipped
     "port": 8765,
 }
 

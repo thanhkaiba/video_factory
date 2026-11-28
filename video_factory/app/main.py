@@ -73,6 +73,7 @@ def state():
         "video_workflows": images.list_workflows("video"),
         "has_claude": script.has_key(),
         "providers": llm.PROVIDERS,
+        "claude_cli": llm.available("claude_code")[0],
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
     }
 
@@ -483,7 +484,22 @@ def system_status():
 
 @app.get("/api/system/recommend")
 def system_recommend():
-    return system.recommend()
+    return system.current_recommendation()
+
+
+@app.post("/api/system/recommend/ai")
+def system_recommend_ai():
+    """Let Claude Code (or the configured AI) analyse this machine. Takes up to a minute."""
+    try:
+        return system.ai_recommend()
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/system/setup_done")
+def setup_done():
+    config.save_settings({"setup_done": True})
+    return {"ok": True}
 
 
 @app.post("/api/system/recommend/apply")

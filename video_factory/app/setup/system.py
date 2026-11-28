@@ -1,6 +1,8 @@
 """System page: what is installed, what is missing, and one-click installers."""
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -18,6 +20,7 @@ HF = "https://huggingface.co/{repo}/resolve/main/{path}"
 # ComfyUI model sets: (repo, path in repo, folder under ComfyUI/models)
 MODEL_SETS = {
     "qwen21": {
+        "workflow": "qwen_image_2_1.json",
         "size_gb": 17,
         "title": "Qwen-Image-2.1 (ảnh đẹp nhất, ~17 GB, nên có 20-24 GB VRAM)",
         "min_vram": 20,
@@ -28,6 +31,7 @@ MODEL_SETS = {
         ],
     },
     "qwen21_turbo": {
+        "workflow": "qwen_image_2_1_turbo.json",
         "size_gb": 7,
         "title": "Qwen-Image-2.1 Turbo (8 bước, nhanh hơn khoảng 3 lần, thêm ~7 GB)",
         "min_vram": 20,
@@ -38,6 +42,7 @@ MODEL_SETS = {
         ],
     },
     "qwen21_bf16": {
+        "workflow": "qwen_image_2_1_bf16.json",
         "size_gb": 32,
         "title": "Qwen-Image-2.1 bản đầy đủ bf16 (~32 GB, 24 GB VRAM + nhiều RAM, chậm hơn)",
         "min_vram": 24,
@@ -48,6 +53,7 @@ MODEL_SETS = {
         ],
     },
     "flux3": {
+        "workflow": "flux3_klein.json",
         "size_gb": 20,
         "title": "FLUX 3 Klein (ảnh, 16 bước, ~20 GB, cần token Hugging Face)",
         "min_vram": 20,
@@ -59,6 +65,7 @@ MODEL_SETS = {
         ],
     },
     "flux3_base": {
+        "workflow": "flux3_klein_base.json",
         "size_gb": 11,
         "title": "FLUX 3 Klein Base (50 bước, chậm hơn, thêm ~11 GB, cần token Hugging Face)",
         "min_vram": 20,
@@ -70,6 +77,7 @@ MODEL_SETS = {
         ],
     },
     "z_image_turbo": {
+        "workflow": "z_image_turbo.json",
         "size_gb": 21,
         "title": "Z-Image Turbo (ảnh, ~21 GB, cho card 12-16 GB VRAM)",
         "min_vram": 0,
@@ -122,16 +130,30 @@ def _venv_python(venv: Path) -> Path:
     return venv / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python")
 
 
-def gpu() -> dict:
+def gpus() -> list[dict]:
+    """Every NVIDIA GPU: name, VRAM in GB, driver version."""
     exe = shutil.which("nvidia-smi")
     if not exe:
-        return {"ok": False, "detail": "Không thấy GPU NVIDIA (nvidia-smi). Sinh ảnh local cần GPU NVIDIA."}
+        return []
     try:
-        out = subprocess.run([exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=15).stdout.strip()
-        name, mem = [x.strip() for x in out.splitlines()[0].split(",")]
-        return {"ok": True, "detail": f"{name}, {int(mem) / 1024:.0f} GB VRAM", "vram_gb": int(mem) / 1024}
-    except Exception as e:
-        return {"ok": False, "detail": f"nvidia-smi lỗi: {e}"}
+        out = subprocess.run([exe, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15).stdout
+        rows = []
+        for line in out.strip().splitlines():
+            name, mem, driver = [x.strip() for x in line.split(",")][:3]
+            rows.append({"name": name, "vram_gb": round(int(mem) / 1024, 1), "driver": driver})
+        return rows
+    except Exception:
+        return []
+
+
+def gpu() -> dict:
+    """The strongest NVIDIA GPU (image generation uses one card)."""
+    rows = gpus()
+    if not rows:
+        return {"ok": False, "detail": "Không thấy GPU NVIDIA (nvidia-smi). Sinh ảnh local cần GPU NVIDIA."}
+    best = max(rows, key=lambda r: r["vram_gb"])
+    extra = f" (+{len(rows) - 1} GPU khác)" if len(rows) > 1 else ""
+    return {"ok": True, "detail": f"{best['name']}, {best['vram_gb']:.0f} GB VRAM{extra}", "vram_gb": best["vram_gb"]}
 
 
 def _hf_headers() -> dict:
@@ -335,18 +357,144 @@ def recommend() -> dict:
     }
 
 
+REC_FILE = config.DATA / "recommendation.json"
+
+
+def machine_facts() -> dict:
+    import platform
+
+    return {
+        "os": platform.platform(),
+        "cpu": platform.processor() or platform.machine(),
+        "cpu_threads": os.cpu_count(),
+        "ram_gb": round(ram_gb(), 1),
+        "nvidia_gpus": gpus(),
+        "disk_free_gb": round(shutil.disk_usage(config.ROOT).free / 2**30),
+        "video_encoder": render.encoder() if config.find_tool("ffmpeg") else "unknown (FFmpeg not installed yet)",
+    }
+
+
+def ai_recommend() -> dict:
+    """Ask Claude Code (or the configured AI) to pick models for this machine from the app's own catalogue."""
+    provider = "claude_code" if llm.available("claude_code")[0] else llm.provider_for("writer") if llm.ready("writer") else None
+    base = recommend()
+    if not provider:
+        raise RuntimeError("Chưa có Claude Code trên máy (và chưa cấu hình AI nào khác). Cài Claude Code rồi thử lại, hoặc dùng đề xuất theo quy tắc bên dưới.")
+    image_wf = images.list_workflows("image")
+    catalogue = [
+        {"key": k, "what": m["title"], "download_gb": m["size_gb"], "min_vram_gb": m["min_vram"], "image_workflow": m.get("workflow"), "needs_hugging_face_login": bool(m.get("gated"))}
+        for k, m in MODEL_SETS.items()
+    ]
+    schema = {
+        "type": "object",
+        "properties": {
+            "image_workflow": {"type": "string", "enum": image_wf},
+            "image_long_edge": {"type": "integer", "enum": [1344, 1920]},
+            "music_backend": {"type": "string", "enum": ["comfyui", "library"]},
+            "clip_height": {"type": "integer", "enum": [480, 720]},
+            "ai_clips": {"type": "integer"},
+            "models": {"type": "array", "items": {"type": "string", "enum": list(MODEL_SETS)}},
+            "comfy_extra_args": {"type": "string"},
+            "summary": {"type": "string"},
+            "reasons": {"type": "array", "items": {"type": "string"}},
+            "warnings": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["image_workflow", "image_long_edge", "music_backend", "clip_height", "ai_clips", "models", "comfy_extra_args", "summary", "reasons", "warnings"],
+        "additionalProperties": False,
+    }
+    system = (
+        "You configure a local AI video production app for the machine described by the user. Everything runs "
+        "through ComfyUI on ONE NVIDIA GPU: image generation, optional image-to-video clips (Wan 2.2 14B with a "
+        "4-step LoRA, two 14 GB models swapped through system RAM) and optional background music (ACE-Step 1.5 XL). "
+        "Voice synthesis and video assembly run on CPU and are not your concern.\n\n"
+        "Choose only from the catalogue. Rules: a model set must fit the GPU's VRAM (min_vram_gb) and the free disk "
+        "(sum of download_gb plus about 10 GB for ComfyUI and PyTorch if images are generated locally); the chosen "
+        "image_workflow must be the image_workflow of one model set you list in `models`; list the music set only "
+        "with music_backend=comfyui and the Wan set only when ai_clips > 0 (0-6 clips per video); prefer the "
+        "highest-quality option that leaves headroom rather than one that barely fits; do not pick a set that needs "
+        "a Hugging Face login unless it is clearly the better choice, and say so in warnings; "
+        "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With no usable NVIDIA GPU, "
+        "return an empty `models` list, music_backend=library, ai_clips=0 and explain in warnings that images must "
+        "come from a ComfyUI on another machine. Write `summary` (two sentences), `reasons` (one per decision, "
+        "naming the hardware number that drove it) and `warnings` in Vietnamese."
+    )
+    prompt = (
+        f"MACHINE\n{json.dumps(machine_facts(), ensure_ascii=False, indent=1)}\n\n"
+        f"CATALOGUE OF MODEL SETS\n{json.dumps(catalogue, ensure_ascii=False, indent=1)}\n\n"
+        f"The app's built-in rule of thumb would choose: workflow {base['settings'].get('image_workflow')}, models {[m['key'] for m in base['models']]}, "
+        f"{base['ai_clips']} AI clips. Agree or improve on it for this specific machine."
+    )
+    out = llm.ask(system, prompt, schema, provider=provider, max_tokens=4000)
+
+    # Never trust the answer blindly: keep only catalogue entries and repair anything inconsistent.
+    models = [k for k in dict.fromkeys(out.get("models") or []) if k in MODEL_SETS]
+    wf = out.get("image_workflow") if out.get("image_workflow") in image_wf else base["settings"].get("image_workflow")
+    owner = next((k for k, m in MODEL_SETS.items() if m.get("workflow") == wf), None)
+    has_gpu = bool(gpus())
+    if not has_gpu:
+        models, wf = [], None
+    elif owner and owner not in models:
+        models.insert(0, owner)
+    clips = max(0, min(6, int(out.get("ai_clips") or 0))) if "wan22_i2v" in models else 0
+    music = "comfyui" if out.get("music_backend") == "comfyui" and "ace_step" in models else "library"
+    settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480, "music_backend": music}
+    if wf and has_gpu:
+        settings.update(image_backend="comfyui", image_workflow=wf, comfy_extra_args=str(out.get("comfy_extra_args") or "").strip())
+    missing = [k for k in models if _models_status(k)["ok"] is not True]
+    need = sum(MODEL_SETS[k]["size_gb"] for k in missing) + (0 if comfy.installed() or not models else 10)
+    rec = {
+        **base,
+        "by": llm.PROVIDERS[provider].split(" (")[0],
+        "summary": str(out.get("summary", "")),
+        "settings": settings,
+        "models": [{"key": k, "title": MODEL_SETS[k]["title"], "size_gb": MODEL_SETS[k]["size_gb"], "installed": k not in missing} for k in models],
+        "missing": missing,
+        "need_gb": round(need),
+        "ai_clips": clips,
+        "notes": [str(x) for x in (out.get("reasons") or [])] + [str(x) for x in (out.get("warnings") or [])],
+        "facts": machine_facts(),
+    }
+    REC_FILE.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    return rec
+
+
+def current_recommendation() -> dict:
+    """The AI's saved recommendation when there is one (with install status refreshed), else the rule of thumb."""
+    if REC_FILE.exists():
+        try:
+            rec = json.loads(REC_FILE.read_text(encoding="utf-8"))
+            for m in rec["models"]:
+                m["installed"] = _models_status(m["key"])["ok"] is True
+            rec["missing"] = [m["key"] for m in rec["models"] if not m["installed"]]
+            rec["need_gb"] = round(sum(MODEL_SETS[k]["size_gb"] for k in rec["missing"]) + (0 if comfy.installed() or not rec["models"] else 10))
+            rec["machine"]["disk_free_gb"] = round(shutil.disk_usage(config.ROOT).free / 2**30)
+            return rec
+        except (ValueError, KeyError):
+            pass
+    return {**recommend(), "by": "", "summary": ""}
+
+
 def apply_recommendation(download: bool) -> dict:
-    rec = recommend()
-    config.save_settings(rec["settings"])
-    if download and rec["missing"]:
-        if not (config.comfy_dir() / "main.py").exists():
-            def both(log):
+    rec = current_recommendation()
+    patch = {**rec["settings"], "setup_done": True}
+    if llm.available("claude_code")[0] and not llm.available("anthropic")[0] and config.get("llm_provider") == "anthropic":
+        patch["llm_provider"] = "claude_code"  # no API key but Claude Code is signed in: use it for scripts too
+    config.save_settings(patch)
+    need_ffmpeg = config.IS_WINDOWS and not config.find_tool("ffmpeg")
+    if download and (rec["missing"] or need_ffmpeg):
+        need_comfy = bool(rec["models"]) and not (config.comfy_dir() / "main.py").exists()
+
+        def everything(log):  # in the order the app needs them
+            if need_ffmpeg:
+                log("== FFmpeg")
+                install_ffmpeg(log)
+            if need_comfy:
+                log("== ComfyUI")
                 install_comfy(log)
+            if rec["missing"]:
                 install_many(rec["missing"])(log)
 
-            tasks.start("recommended", "Cài ComfyUI và tải model đề xuất", both)
-        else:
-            tasks.start("recommended", "Tải model đề xuất", install_many(rec["missing"]))
+        tasks.start("recommended", "Cài và tải phần còn thiếu theo đề xuất", everything)
     return rec
 
 
