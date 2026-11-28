@@ -123,9 +123,13 @@ def _system(ch: dict) -> str:
         + lang["spoken_rule"]
         + " `narration` and `spoken` must say exactly the same thing.",
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
-        "composition, lighting. Do not mention art style (it is appended automatically) and never ask for text, "
-        "captions or logos inside the image. When a recurring character appears, repeat their full visual "
-        "description every time so they look the same across scenes. Vary `motion` between scenes.",
+        "composition, lighting. The image model reads ONLY that one prompt: it knows nothing about the story, the "
+        "other scenes or who the characters are. So never refer to a person by name, role or pronoun alone "
+        "(\"Lan\", \"the mother-in-law\", \"she\") - spell out who is in the picture every time (age, gender, "
+        "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
+        "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Do not mention art "
+        "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
+        "`motion` between scenes.",
         "YouTube metadata, written for search and click-through but always honest about the content: "
         "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
         "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
@@ -605,6 +609,73 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
     return out["topics"]
 
 
+DIRECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "setting": {"type": "string"},
+        "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
+        "prompts": {"type": "array", "items": {"type": "object", "properties": {"index": {"type": "integer"}, "image_prompt": {"type": "string"}}, "required": ["index", "image_prompt"], "additionalProperties": False}},
+        "thumbnail_prompt": {"type": "string"},
+    },
+    "required": ["setting", "cast", "prompts", "thumbnail_prompt"],
+    "additionalProperties": False,
+}
+
+
+def direct_images(ch: dict, sb: dict, log=print) -> int:
+    """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
+
+    The writer produces prompts scene by scene and the image model sees a single prompt with no story
+    around it; names, pronouns and half-described places then come out as the wrong people in the wrong
+    room. This pass fixes one look per character and one description of the setting, then writes each
+    prompt in full from them. Returns how many prompts changed."""
+    scenes = sb["scenes"]
+    cfg = ch["config"]
+    listing = "\n".join(f"[{i}] narration: {sc['narration']}\n    current image_prompt: {sc['image_prompt']}" for i, sc in enumerate(scenes))
+    system = (
+        "You are the art director of a narrated YouTube video illustrated with one AI-generated still per scene. "
+        "The image model receives each prompt separately and knows NOTHING else: not the story, not the previous "
+        "scene, not who anyone is. A prompt that says \"she hands him the envelope\" produces two random people. "
+        "Your job is to make every prompt a complete, literal description of its own picture.\n\n"
+        "First decide, for the whole video: `setting` (country, era, kind of home or place, in one or two sentences) "
+        "and `cast` - every person who appears more than once, each with ONE fixed look written as a reusable phrase "
+        "(age, gender, nationality, build, hair, face, exact clothing with colours). Keep the look identical across "
+        "scenes unless the story changes it.\n\n"
+        "Then write `prompts`, one per scene index, in English, 45-90 words each: who is in the picture (paste each "
+        "cast member's full look, never a name, role word or pronoun on its own; say how many people there are), "
+        "what exactly they are doing at this moment of the narration and their expressions, the object or detail "
+        "the moment turns on, the concrete place and time of day, then framing (close-up, medium shot, wide) and "
+        "lighting. Show the literal event the narration describes at that point, including what a viewer needs to "
+        "recognise the story beat; no metaphors, no split panels, no text, captions, speech bubbles, logos or "
+        "watermarks. Do not mention art style or rendering - it is appended automatically. Keep a current prompt's "
+        "idea when it already fits the narration; replace it when it is vague, generic or shows something else. "
+        "`thumbnail_prompt` follows the same rules for the single most gripping moment of the video."
+    )
+    prompt = (
+        f"Video title: {sb.get('title', '')}\n"
+        + (f"Channel's recurring characters (owner's description - follow it):\n{cfg['characters']}\n" if cfg.get("characters") else "")
+        + (f"Reference look from the owner's pictures: {sb['ref_style']}\n" if sb.get("ref_style") else "")
+        + f"Aspect: {'vertical 9:16' if cfg.get('format') == 'short' else 'horizontal 16:9'}\n\nSCENES\n{listing}\n\n"
+        f"Current thumbnail prompt: {sb.get('thumbnail_prompt', '')}\n\nReturn a prompt for every index from 0 to {len(scenes) - 1}."
+    )
+    out = _ask(system, prompt, DIRECT_SCHEMA, max_tokens=32000)
+    changed = 0
+    for item in out.get("prompts") or []:
+        try:
+            i, text = int(item["index"]), str(item["image_prompt"]).strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= i < len(scenes) and len(text) > 20 and text != scenes[i]["image_prompt"]:
+            scenes[i]["image_prompt"] = text
+            changed += 1
+    if len(str(out.get("thumbnail_prompt") or "")) > 20:
+        sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
+    sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", ""))} for c in out.get("cast") or [] if isinstance(c, dict)]
+    sb["setting"] = str(out.get("setting") or "")
+    log(f"Đạo diễn hình ảnh: viết lại {changed}/{len(scenes)} mô tả ảnh cho khớp câu chuyện ({len(sb['cast'])} nhân vật cố định).")
+    return changed
+
+
 def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     """Ask Claude whether a generated image is usable for its scene."""
     out = _ask(
@@ -612,8 +683,9 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
         "every visible hand and the number of arms, hands and legs on every person. Reject the image if a hand does "
         "not have exactly five normal fingers, if anyone has an extra (or missing) arm/hand/leg, if limbs are fused, "
         "duplicated or bent the wrong way, if a face is distorted, or if there is garbled text or a watermark. Also "
-        "reject if it does not show the described subject. Minor stylistic or colour differences are fine — judge "
-        "anatomy strictly, everything else loosely.",
+        "reject it when it tells a different story from the intended image: the wrong number of people, a person of "
+        "clearly the wrong gender or age group, the wrong kind of place, or the key action or object of the scene "
+        "missing. Minor stylistic, colour, clothing-detail or framing differences are fine.",
         f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. Is this image usable? If not, say what is wrong in one sentence.",
         QA_SCHEMA,
         max_tokens=2000,

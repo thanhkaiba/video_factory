@@ -87,6 +87,19 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
     return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
 
 
+def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
+    """Make every image prompt self-contained with the whole story in view (see script.direct_images)."""
+    if not script.has_key():
+        return
+    try:
+        script.direct_images(ch, sb, log)
+        save_storyboard(vid, sb)
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # never lose the script over this
+        log(f"Bỏ qua bước đạo diễn hình ảnh: {e}")
+
+
 def run_pipeline(vid: int) -> None:
     v = db.get_video(vid)
     ch = db.get_channel(v["channel_id"])
@@ -139,6 +152,7 @@ def run_pipeline(vid: int) -> None:
             except Exception as e:  # a reviewer problem must never cost the draft
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
             save_storyboard(vid, sb)  # also keeps a revision made before a later round failed
+        _direct_images(ch, sb, vid, log)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
     elif v["meta"].get("feedback") is not None:
         # The owner sent the script back with comments (and maybe pictures): the writer redoes it.
@@ -163,6 +177,7 @@ def run_pipeline(vid: int) -> None:
             except Exception as e:
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
         save_storyboard(vid, sb)
+        _direct_images(ch, sb, vid, log)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
         v.update(title="", meta=meta)
