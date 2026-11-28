@@ -46,6 +46,19 @@ jobs:
         run: |
           Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
           python "$env:VF_ROOT\tests\smoke.py" core
+      - name: update.bat keeps data and tools, replaces the program, and the app still starts
+        shell: pwsh
+        run: |
+          $env:VF_NO_PAUSE = "1"
+          Set-Content -LiteralPath "$env:VF_ROOT\app\marker_old.txt" "old"
+          Remove-Item -LiteralPath "$env:VF_ROOT\app\main.py"
+          cmd /c "`"$env:VF_ROOT\update.bat`""
+          if ($LASTEXITCODE -ne 0) { throw "update.bat failed with $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\app\main.py")) { throw "program files were not restored" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\data\factory.db")) { throw "data folder was not kept" }
+          if (-not (Test-Path -LiteralPath "$env:VF_ROOT\tools\ffmpeg")) { throw "tools folder was not kept" }
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run2.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run2.err.log" -WindowStyle Hidden
+          python -c "import urllib.request, json, time, sys`nfor i in range(100):`n    try:`n        d = json.load(urllib.request.urlopen('http://127.0.0.1:8765/api/state', timeout=5)); print('app is up after update,', len(d['channels']), 'channels kept'); sys.exit(0 if d['channels'] else 1)`n    except OSError:`n        time.sleep(3)`nsys.exit(2)"
       - name: Launcher output
         if: always()
         shell: pwsh
