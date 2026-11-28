@@ -59,6 +59,13 @@ def _public_settings() -> dict:
     # provider API keys: report which are set, never the values
     s["provider_keys_set"] = {k: bool(v) for k, v in (s.get("provider_keys") or {}).items()}
     s["provider_keys"] = {}
+    # Show the combined "provider/model" value, deriving it from the old separate fields for existing installs.
+    if not s.get("writer_ai"):
+        lp = s.get("llm_provider") or "anthropic"
+        s["writer_ai"] = "codex" if lp == "codex" else f"{lp}/{s.get('claude_model') or 'claude-opus-5-5'}"
+    if not s.get("reviewer_ai"):
+        rp = s.get("reviewer_provider")
+        s["reviewer_ai"] = "" if (not rp or rp == "same") else ("codex" if rp == "codex" else f"{rp}/{s.get('reviewer_model') or s.get('claude_model') or 'claude-opus-5-5'}")
     return s
 
 

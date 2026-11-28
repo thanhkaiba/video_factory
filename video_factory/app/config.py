@@ -54,10 +54,12 @@ DEFAULTS: dict = {
     "anthropic_api_key": "",
     "claude_model": "claude-opus-5-5",
     "claude_effort": "medium",
-    "llm_provider": "anthropic",  # anthropic | claude_code | codex  (who writes scripts)
-    "codex_model": "",  # empty = Codex CLI default
-    "reviewer_provider": "same",  # same | anthropic | claude_code | codex  (who reviews scripts)
-    "reviewer_model": "",
+    "writer_ai": "",  # "provider/model" — picks AI and model together ("" = derive from legacy below)
+    "reviewer_ai": "",  # "" = same as writer; else "provider/model"
+    "llm_provider": "anthropic",  # legacy (read as fallback)
+    "codex_model": "",  # Codex model (empty = Codex CLI default); applies whenever Codex is used
+    "reviewer_provider": "same",  # legacy
+    "reviewer_model": "",  # legacy
     "review_rounds": 1,
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>

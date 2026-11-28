@@ -869,13 +869,12 @@ function renderChannelForm(el) {
     <h3>AI & nguồn gen cho kênh này <span class="muted" style="font-weight:400">(để trống = theo mặc định ở Cài đặt)</span></h3>
     <div class="grid">
       ${(() => {
-        const llmp = Object.entries(S.providers || {}).map(([k, l]) => [k, l.split(" (")[0]]);
         const sel = (key, label, opts, cur) => `<div><label>${label}</label><select id="c-${key}">${opts.map(([v, t]) => `<option value="${v}" ${v === (cur || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
         const imgP = (S.api_providers?.image || []).map((p) => [p.id, `${p.label} — ${ptag(p)}`]);
         const musP = (S.api_providers?.music || []).map((p) => [p.id, `${p.label} — ${ptag(p)}`]);
         return [
-          sel("writer_provider", "AI viết kịch bản", [["", "Mặc định (theo Cài đặt)"], ...llmp], cfg.writer_provider),
-          sel("reviewer_provider", "AI duyệt kịch bản", [["", "Mặc định (theo Cài đặt)"], ["same", "Giống AI viết kịch bản"], ...llmp], cfg.reviewer_provider),
+          `<div><label>AI viết kịch bản (chọn kèm model)</label>${aiSelect("c-writer_ai", cfg.writer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
+          `<div><label>AI duyệt kịch bản</label>${aiSelect("c-reviewer_ai", cfg.reviewer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           sel("image_provider", "Nguồn ảnh", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ComfyUI (local)"], ["placeholder", "Giả lập (không GPU)"], ...imgP], cfg.image_provider),
           sel("music_provider", "Nguồn nhạc", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...musP], cfg.music_provider),
         ].join("");
@@ -900,7 +899,7 @@ function renderChannelForm(el) {
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
   const read = () => {
     const out = { ...cfg };
-    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_provider", "reviewer_provider", "image_provider", "music_provider"]) out[k] = $("#c-" + k).value;
+    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider"]) out[k] = $("#c-" + k).value;
     for (const k of ["duration_min", "duration_sec", "tts_speed"]) out[k] = +$("#c-" + k).value;
     for (const [, fs] of CH_FIELDS) for (const f of fs) { const e = $("#c-" + f.key); out[f.key] = f.type === "check" ? e.checked : f.type === "number" ? +e.value : e.value; }
     return out;
@@ -1012,6 +1011,21 @@ function drawTasks(tasks) {
 
 // ------------------------------------------------------------------ settings
 const ptag = (p) => (p.price != null ? `$${p.price}/${p.unit}` : "xem bảng giá");
+// Combined AI choice = provider + model in one value "provider/model" ("codex" uses the Codex model field).
+const AI_OPTS = [
+  ["anthropic/claude-opus-5-5", "Claude API · Opus 5.5"],
+  ["anthropic/claude-sonnet-5-5", "Claude API · Sonnet 5.5"],
+  ["anthropic/claude-haiku-5-5", "Claude API · Haiku 5.5"],
+  ["claude_code/claude-opus-5-5", "Claude Code · Opus 5.5"],
+  ["claude_code/claude-sonnet-5-5", "Claude Code · Sonnet 5.5"],
+  ["claude_code/claude-haiku-5-5", "Claude Code · Haiku 5.5"],
+  ["codex", "Codex (model ở ô \"Model Codex\")"],
+];
+const aiSelect = (id, val, extra = []) => {
+  const opts = [...extra, ...AI_OPTS];
+  if (val && !opts.some(([v]) => v === val)) opts.push([val, val]);
+  return `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+};
 // --------------------------------------------------------------- connections
 function renderConnections() {
   const s = S.settings;
@@ -1061,16 +1075,13 @@ function renderSettings() {
     <h3 style="margin-top:0">AI viết & duyệt kịch bản (mặc định)</h3>
     <div class="muted" style="margin-bottom:8px">Đây là <b>mặc định</b> — mỗi kênh có thể chọn riêng trong Thiết lập kênh. API key nhập ở trang <a href="#/connect">Kết nối</a>; Claude Code/Codex dùng tài khoản đã đăng nhập sẵn trên máy, không cần key.</div>
     <div class="grid">
-      <div><label for="s-llm_provider">AI viết kịch bản</label>${llmSel("llm_provider", s.llm_provider, false)}</div>
-      <div><label for="s-reviewer_provider">AI duyệt kịch bản (agent thứ hai)</label>${llmSel("reviewer_provider", s.reviewer_provider, true)}</div>
+      <div><label for="s-writer_ai">AI viết kịch bản (chọn kèm model)</label>${aiSelect("s-writer_ai", s.writer_ai || "anthropic/claude-opus-5-5")}</div>
+      <div><label for="s-reviewer_ai">AI duyệt kịch bản (agent thứ hai)</label>${aiSelect("s-reviewer_ai", s.reviewer_ai, [["", "Giống AI viết kịch bản"]])}</div>
       <div><label>Số lượt duyệt & sửa tối đa</label><input id="s-review_rounds" type="number" value="${esc(s.review_rounds)}"></div>
     </div>
-    <h4 style="margin:12px 0 4px">Model (tuỳ nhà cung cấp đang chọn)</h4>
-    <div class="grid">
-      <div><label for="s-claude_model">Model Claude <span class="muted">(khi dùng Claude API / Claude Code)</span></label><select id="s-claude_model">${["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"].map((m) => `<option ${m === s.claude_model ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+    <div class="grid" style="margin-top:8px">
       <div><label>Mức suy nghĩ <span class="muted">(Claude)</span></label><select id="s-claude_effort">${["low", "medium", "high"].map((m) => `<option ${m === s.claude_effort ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-      ${txt("codex_model", "Model Codex (khi dùng Codex — cả viết lẫn duyệt; trống = mặc định)")}
-      ${txt("reviewer_model", "Model riêng cho AI duyệt (trống = như model ở trên)")}
+      ${txt("codex_model", "Model Codex (khi chọn Codex; trống = mặc định của Codex)")}
     </div>
     <h4 style="margin:12px 0 4px">Kiểm ảnh</h4>
     <div class="grid">${chk("image_qa", "Cho AI xem từng ảnh và sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>

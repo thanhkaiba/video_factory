@@ -136,26 +136,42 @@ def channel(cfg: dict | None):
         _ctx.cfg = prev or {}
 
 
+# The AI for each role is stored as one value "provider/model" (e.g. "claude_code/claude-sonnet-5-5"),
+# so picking the AI picks the model too. "codex" has no model here (it uses the codex_model field).
+# Old settings (separate llm_provider/claude_model/reviewer_provider) are still read as a fallback.
+def _ai_value(role: str) -> str:
+    c = _chan()
+    key = "reviewer_ai" if role == "reviewer" else "writer_ai"
+    return c.get(key) or config.get(key) or ""
+
+
 def provider_for(role: str = "writer") -> str:
     c = _chan()
     if role == "reviewer":
-        p = c.get("reviewer_provider") or config.get("reviewer_provider")
-        if p == "same" or not p:
-            return provider_for("writer")
-        if p in PROVIDERS:
-            return p
-        return provider_for("writer")
-    p = c.get("writer_provider") or config.get("llm_provider")
+        v = _ai_value("reviewer")
+        if not v or v == "same":
+            rp = c.get("reviewer_provider") or config.get("reviewer_provider")  # legacy
+            return rp if rp in PROVIDERS and rp != "same" else provider_for("writer")
+        p = v.split("/", 1)[0]
+        return p if p in PROVIDERS else provider_for("writer")
+    v = _ai_value("writer")
+    if v and v.split("/", 1)[0] in PROVIDERS:
+        return v.split("/", 1)[0]
+    p = c.get("writer_provider") or config.get("llm_provider")  # legacy
     return p if p in PROVIDERS else "anthropic"
 
 
 def model_for(role: str, provider: str) -> str:
     c = _chan()
-    if role == "reviewer" and config.get("reviewer_model") and (c.get("reviewer_provider") or config.get("reviewer_provider")) in PROVIDERS:
-        return config.get("reviewer_model")
     if provider == "codex":
-        return config.get("codex_model") or ""  # empty = the CLI's own default
-    return config.get("claude_model") or "claude-opus-5-5"
+        return c.get("codex_model") or config.get("codex_model") or ""  # empty = the CLI's own default
+    v = _ai_value(role)
+    if v and v != "same" and "/" in v:
+        return v.split("/", 1)[1]
+    if role == "reviewer":
+        rm = c.get("reviewer_model") or config.get("reviewer_model")  # legacy
+        return rm if rm else model_for("writer", provider)
+    return c.get("claude_model") or config.get("claude_model") or "claude-opus-5-5"
 
 
 def _exe(name: str) -> str | None:
