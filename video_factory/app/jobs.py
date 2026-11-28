@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import math
 import shutil
+import re
 import threading
 import time
 import traceback
@@ -478,6 +479,15 @@ def _work_once() -> None:
         db.log(vid, f"{e} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
         db.notify(vid, "error", f"{e} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
     except Exception as e:
+        if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required", str(e), re.I):
+            # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.
+            until = time.time() + 30 * 60
+            reason = "Tài khoản nhà cung cấp API báo không có tiền (credit) để chạy. Kiểm tra số dư và API key đúng tài khoản đã nạp, vừa nạp thì chờ vài phút."
+            _pause.update(until=until, reason=reason)
+            db.update_video(vid, status="queued", error="")
+            db.log(vid, f"{reason} Chi tiết: {str(e)[:300]}")
+            db.notify(vid, "error", reason)
+            return
         db.log(vid, f"LỖI: {e}")
         db.log(vid, traceback.format_exc()[-1500:])
         db.update_video(vid, status="error", error=str(e)[:1000])
