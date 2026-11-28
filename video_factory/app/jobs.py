@@ -249,7 +249,8 @@ def run_pipeline(vid: int) -> None:
     cfg = ch["config"]
     llm.use_channel(cfg)  # this channel's provider choices apply to every AI call in the pipeline
     proj = project_dir(vid)
-    log = lambda m: db.log(vid, m)  # noqa: E731
+    # tasks.download reports progress with replace=True: skip those so the video log is not flooded
+    log = lambda m, replace=False: None if replace else db.log(vid, m)  # noqa: E731
 
     def stage(name: str, base: float):
         _check(vid)

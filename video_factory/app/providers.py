@@ -66,11 +66,28 @@ def _aspect(w: int, h: int) -> str:
 
 
 # --- drivers: images ---------------------------------------------------------
+def _replicate_create(base: str, model: str, inp: dict, auth: dict) -> dict:
+    """Start a prediction. Official models run at /models/{owner}/{name}/predictions; community models
+    (meta/musicgen) 404 there and need a version id, so fall back to the model's latest version."""
+    hdr = {**auth, "Prefer": "wait"}
+    if ":" in model:  # "owner/name:version" pins a version
+        return http.post_json(f"{base}/predictions", body={"version": model.split(":", 1)[1], "input": inp}, headers=hdr, timeout=90)
+    try:
+        return http.post_json(f"{base}/models/{model}/predictions", body={"input": inp}, headers=hdr, timeout=90)
+    except http.HttpError as e:
+        if "HTTP 404" not in str(e):
+            raise
+    ver = (http.get_json(f"{base}/models/{model}", headers=auth, timeout=30).get("latest_version") or {}).get("id")
+    if not ver:
+        raise ProviderError(f"Replicate: model {model} không có phiên bản nào để chạy.")
+    return http.post_json(f"{base}/predictions", body={"version": ver, "input": inp}, headers=hdr, timeout=90)
+
+
 def _replicate_run(model: str, inp: dict, key: str, timeout: float = 300):
     """Create a prediction (Prefer: wait), poll to a terminal state, return its output."""
     base = "https://api.replicate.com/v1"
     auth = {"Authorization": f"Bearer {key or 'proxy'}"}
-    resp = http.post_json(f"{base}/models/{model}/predictions", body={"input": inp}, headers={**auth, "Prefer": "wait"}, timeout=90)
+    resp = _replicate_create(base, model, inp, auth)
     start = time.time()
     while resp.get("status") in ("starting", "processing"):
         if time.time() - start > timeout:
