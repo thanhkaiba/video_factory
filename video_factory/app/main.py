@@ -566,10 +566,11 @@ def redo_thumbnail(vid: int, body: dict):
         if body.get("regen_bg") or not bg.exists():
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
-            size = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            prompt = sb.get("thumbnail_prompt") or (sb.get("scenes") or [{}])[0].get("image_prompt", "")
-            images.generate(jobs._full_prompt(cfg, prompt, sb), cfg.get("negative_prompt", ""), *size, bg)
-        thumbnail.compose(bg, proj / "thumbnail.jpg", sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
+            jobs.make_thumb_bg(ch, sb, bg)
+        if body.get("layout") in ("left", "right", "bottom"):
+            sb["thumb_layout"] = body["layout"]
+            jobs.save_storyboard(vid, sb)
+        jobs.compose_thumb(sb, cfg, bg, proj / "thumbnail.jpg")
     except Exception as e:
         _fail(e)
     db.update_video(vid)

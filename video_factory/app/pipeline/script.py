@@ -739,6 +739,112 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     return changed
 
 
+MARKET_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "titles": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "angle": {"type": "string"}, "score": {"type": "integer"}}, "required": ["title", "angle", "score"], "additionalProperties": False}},
+        "title": {"type": "string"},
+        "thumbnail_lines": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_highlight": {"type": "string"},
+        "thumbnail_prompt": {"type": "string"},
+        "thumbnail_cast": {"type": "array", "items": {"type": "string"}},
+        "layout": {"type": "string", "enum": ["left", "right", "bottom"]},
+        "accent": {"type": "string", "enum": ["yellow", "red", "orange", "green", "cyan", "white"]},
+    },
+    "required": ["titles", "title", "thumbnail_lines", "thumbnail_highlight", "thumbnail_prompt", "thumbnail_cast", "layout", "accent"],
+    "additionalProperties": False,
+}
+ACCENTS = {"yellow": "#FFE600", "red": "#FF2D2D", "orange": "#FF8A00", "green": "#3DDC68", "cyan": "#22D3EE", "white": "#FFFFFF"}
+
+
+def market(ch: dict, sb: dict, log=print) -> None:
+    """The packaging team: a headline writer and a thumbnail designer work on the finished script.
+
+    The writer's own title and thumbnail idea are a first draft made while thinking about the story.
+    Packaging is a different job: it decides whether anyone clicks, and it is judged in a feed, at the
+    size of a postage stamp, next to other videos."""
+    cfg = ch["config"]
+    lang = languages.get(cfg["language"])
+    short = cfg.get("format") == "short"
+    story = "\n".join(f"[{i}] {sc['narration']}" for i, sc in enumerate(sb["scenes"]))
+    system = (
+        f"You are the packaging team of the YouTube channel \"{ch['name']}\": a headline writer and a thumbnail "
+        f"designer. Titles and thumbnail text are in natural, native {lang['name']}; the image prompt is in English. "
+        "The viewer meets this video in a feed, as a small picture with a line of text under it, between other "
+        "videos, and decides in under two seconds. Your work is that picture and that line.\n\n"
+        "TITLE. Write 6 candidates that take different routes (an open question, a concrete stake or number, a "
+        "reversal, a line a character says, a 'why' or 'what happened when', a plain strong statement). Each: "
+        "under 60 characters, the subject in the first words, one specific detail from THIS story, a gap the "
+        "viewer wants closed, and nothing the video does not deliver. No all-caps words, no emoji, no hashtags, "
+        "no 'bạn sẽ không tin' filler. Score each 1-10 for how likely this channel's audience is to click AND feel "
+        "the video kept the promise, then put the best one in `title`.\n\n"
+        "THUMBNAIL TEXT (`thumbnail_lines`): 2-5 words in total over 1-2 lines, big enough to read on a phone. It "
+        "must NOT repeat the title - the title says what happens, the thumbnail says the feeling or the stake "
+        "(a shocked line of dialogue, an accusation, a number, a single loaded word). `thumbnail_highlight` is the "
+        "one word or short phrase inside those lines that carries the punch (copied exactly).\n\n"
+        "THUMBNAIL PICTURE (`thumbnail_prompt`, English, 50-90 words): ONE focal subject, almost always a face in "
+        "close-up with a strong, instantly readable emotion (shock, fury, tears, a smug smile) or two faces in "
+        "confrontation; describe every person in full (age, gender, nationality, hair, clothing) because the image "
+        "model knows nothing else. Put the subject on the side opposite the text and leave the text side dark, "
+        "soft or empty. One clear prop that tells the story if it helps. Simple uncluttered background, strong "
+        "contrast between subject and background, dramatic directional or rim lighting, rich saturated colour. "
+        "No text, letters, captions, logos or watermarks in the picture, no collage, no split screen. Do not "
+        "mention art style. `thumbnail_cast`: names of the channel's cast members shown, empty if none.\n\n"
+        + ("`layout`: use bottom (vertical video: text sits in the lower third, the face fills the upper part)." if short else
+           "`layout`: left or right = the side the TEXT sits on (the subject goes on the other side); bottom only when a wide two-person shot needs the full width.")
+        + " `accent`: the colour of the highlighted word - the one that contrasts hardest with the picture you described."
+    )
+    cast_names = ", ".join(c["name"] for c in sb.get("cast") or [])
+    prompt = (
+        f"The writer's working title: {sb.get('title', '')}\nThe writer's thumbnail idea: {' / '.join(sb.get('thumbnail_lines') or [])}\n"
+        + (f"Cast (fixed looks):\n" + "\n".join(f"- {c['name']}: {c['look']}" for c in sb.get("cast") or []) + "\n" if cast_names else "")
+        + (performance_block(ch) + "\n" if performance_block(ch) else "")
+        + f"\nTHE VIDEO\n{story}"
+    )
+    out = _ask(system, prompt, MARKET_SCHEMA, max_tokens=8000)
+    titles = [t for t in out.get("titles") or [] if isinstance(t, dict) and str(t.get("title") or "").strip()]
+    best = str(out.get("title") or "").strip() or (max(titles, key=lambda t: int(t.get("score") or 0))["title"] if titles else "")
+    if best:
+        sb["title_options"] = list(dict.fromkeys([sb.get("title", "")] + [str(t["title"]).strip() for t in sorted(titles, key=lambda t: -int(t.get("score") or 0))]))
+        sb["title_options"] = [t for t in sb["title_options"] if t and t != best][:6]
+        sb["title"] = best[:100]
+    lines = [str(x).strip() for x in out.get("thumbnail_lines") or [] if str(x).strip()][:2]
+    if lines:
+        sb["thumbnail_lines"] = lines
+        hl = str(out.get("thumbnail_highlight") or "").strip()
+        sb["thumbnail_highlight"] = hl if any(hl and hl in ln for ln in lines) else ""
+    if len(str(out.get("thumbnail_prompt") or "")) > 30:
+        sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
+    sb["thumbnail_cast"] = [str(n) for n in out.get("thumbnail_cast") or [] if n][:2]
+    sb["thumb_layout"] = "bottom" if short else (out.get("layout") if out.get("layout") in ("left", "right", "bottom") else "left")
+    sb["thumb_accent"] = ACCENTS.get(out.get("accent"), "")
+    log(f"Marketing: chọn tiêu đề \"{sb['title']}\" trong {len(titles)} phương án; chữ thumbnail \"{' / '.join(sb.get('thumbnail_lines') or [])}\".")
+
+
+THUMB_QA_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}, "fix": {"type": "string", "enum": ["keep", "text_left", "text_right", "text_bottom", "new_picture"]}, "problem": {"type": "string"}},
+    "required": ["ok", "fix", "problem"],
+    "additionalProperties": False,
+}
+
+
+def judge_thumbnail(image_path: Path, title: str, layout: str) -> tuple[bool, str, str]:
+    """A designer's last look at the finished thumbnail. Returns (ok, fix, problem)."""
+    out = _ask(
+        "You are a senior YouTube thumbnail designer giving a finished thumbnail its last look. Imagine it at the "
+        "size it has in a phone feed (about 3 cm wide). Approve it unless something clearly hurts it: the text "
+        "covers a face or the key object; the text is hard to read against what is behind it; there is no clear "
+        "focal subject or the picture is cluttered; a face or hand is deformed; the picture itself contains "
+        "garbled letters or a watermark. Choose ONE fix: text_left / text_right / text_bottom to move the text to "
+        "where the picture is emptier (do not choose the side it is already on), new_picture when the picture "
+        "itself is the problem, keep when it is good. Be decisive; small imperfections are fine.",
+        f"Video title: {title}\nThe text currently sits on: {layout}\nIs this thumbnail ready to publish?",
+        THUMB_QA_SCHEMA, max_tokens=2000, images=[image_path],
+    )
+    return bool(out.get("ok")), str(out.get("fix") or "keep"), str(out.get("problem") or "")
+
+
 def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     """Ask Claude whether a generated image is usable for its scene."""
     out = _ask(

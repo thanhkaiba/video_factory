@@ -99,6 +99,14 @@ def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
         raise
     except Exception as e:  # never lose the script over this
         log(f"Bỏ qua bước đạo diễn hình ảnh: {e}")
+    if ch["config"].get("marketing", True):
+        try:
+            script.market(ch, sb, log)
+            save_storyboard(vid, sb)
+        except llm.QuotaError:
+            raise
+        except Exception as e:
+            log(f"Bỏ qua bước marketing (tiêu đề, thumbnail): {e}")
 
 
 def refresh_stats(cid: int) -> int:
@@ -168,6 +176,25 @@ def make_portrait(ch: dict, who: dict, backend: str | None = None) -> Path:
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
     return path
+
+
+def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, log=print) -> None:
+    """The thumbnail picture, drawn from the cast's portraits when the channel keeps faces."""
+    cfg = ch["config"]
+    img_backend = img_backend or cfg.get("image_provider") or config.get("image_backend")
+    tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
+    prompt = _full_prompt(cfg, sb.get("thumbnail_prompt") or sb["scenes"][0]["image_prompt"], sb)
+    faces = _portraits(ch, sb, [{"cast": sb.get("thumbnail_cast") or []}], img_backend, log) if sb.get("thumbnail_cast") else {}
+    who = [n for n in sb.get("thumbnail_cast") or [] if n in faces]
+    if who:
+        images.generate(_with_faces(prompt, who, ch), cfg.get("negative_prompt", ""), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
+    else:
+        images.generate(prompt, cfg.get("negative_prompt", ""), tw, th, bg, backend=img_backend)
+
+
+def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
+    thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
+                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "")
 
 
 def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
@@ -427,10 +454,30 @@ def run_pipeline(vid: int) -> None:
     thumb = proj / "thumbnail.jpg"
     if not thumb.exists():
         bg = proj / "thumb_bg.png"
-        if not bg.exists():
-            tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"], sb), cfg.get("negative_prompt", ""), tw, th, bg, backend=img_backend)
-        thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
+        made_bg = not bg.exists()
+        if made_bg:
+            make_thumb_bg(ch, sb, bg, img_backend, log)
+        compose_thumb(sb, cfg, bg, thumb)
+        if made_bg and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
+            for _ in range(2):  # a designer's last look: move the text or redraw the picture when it hurts the thumbnail
+                try:
+                    ok, fix, problem = script.judge_thumbnail(thumb, sb.get("title", ""), sb.get("thumb_layout") or "left")
+                except llm.QuotaError:
+                    raise
+                except Exception as e:
+                    log(f"Bỏ qua bước soát thumbnail: {e}")
+                    break
+                if ok or fix == "keep":
+                    break
+                log(f"Thumbnail chưa đạt ({problem}): {'vẽ lại ảnh nền' if fix == 'new_picture' else 'chuyển chữ sang ' + fix.replace('text_', '')}.")
+                if fix == "new_picture":
+                    make_thumb_bg(ch, sb, bg, img_backend, log)
+                elif cfg["format"] != "short" or fix == "text_bottom":
+                    sb["thumb_layout"] = fix.replace("text_", "")
+                    save_storyboard(vid, sb)
+                else:
+                    break
+                compose_thumb(sb, cfg, bg, thumb)
 
     # 5. render -----------------------------------------------------------------
     stage("render", 0.74)

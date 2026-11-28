@@ -785,7 +785,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
         <label style="margin-top:8px">Cụm từ tô màu nổi bật</label><input id="t-hl" value="${esc(sb?.thumbnail_highlight || "")}">
         <label style="margin-top:8px">Mô tả ảnh nền (tiếng Anh)</label><textarea id="t-prompt" rows="2">${esc(sb?.thumbnail_prompt || "")}</textarea>
-        <div class="row" style="margin-top:8px"><button class="btn fit" id="t-text" ${sb ? "" : "disabled"}>Cập nhật chữ</button><button class="btn fit" id="t-bg" ${sb ? "" : "disabled"}>Sinh lại ảnh nền</button><span></span></div></div>
+        <div class="row" style="margin-top:8px"><button class="btn fit" id="t-text" ${sb ? "" : "disabled"}>Cập nhật chữ</button><button class="btn fit" id="t-bg" ${sb ? "" : "disabled"}>Sinh lại ảnh nền</button><span></span></div>
+        <div class="row" style="margin-top:6px"><span class="muted" style="flex:none">Vị trí chữ:</span>${[["left", "Trái"], ["right", "Phải"], ["bottom", "Dưới"]].map(([k, t]) => `<button class="btn small fit" data-tlayout="${k}" ${sb ? "" : "disabled"}>${t}</button>`).join("")}<span></span></div></div>
     </div></div>
     ${sb?.review ? `<div class="card"><div class="head"><h2>AI duyệt kịch bản</h2><span class="badge ${sb.review.score >= 8 ? "ok" : sb.review.score >= 6 ? "warn" : "bad"}">Điểm ${Number(sb.review.score) || 0}/10 · ${esc(sb.review.by || "")}</span></div>
       <div>${esc(sb.review.summary)}</div><div class="muted" style="margin-top:4px">${sb.review.revised ? "Người viết đã sửa theo các góp ý mức cao và vừa dưới đây." : sb.review.verdict === "approve" ? "Không cần sửa." : ""}</div>
@@ -851,6 +852,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   });
   $("#t-text").onclick = () => thumb({});
   $("#t-bg").onclick = () => thumb({ regen_bg: true });
+  document.querySelectorAll("[data-tlayout]").forEach((b) => { b.onclick = () => thumb({ layout: b.dataset.tlayout }); });
   $("#d-scenes").onclick = (e) => {
     const d = e.target.dataset;
     if (d.drop !== undefined) {
@@ -920,6 +922,7 @@ const CH_FIELDS = [
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
+    F("marketing", "Đội marketing: viết lại tiêu đề giật tít (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),
     F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],

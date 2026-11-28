@@ -75,6 +75,7 @@ CHANNEL_DEFAULTS = {
     "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
     "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
     "voice_direction": True,  # the director sets reading pace and pauses per scene
+    "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
     "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
