@@ -28,9 +28,12 @@ jobs:
           - { python: "3.12", label: "plain path", dir: 'C:\vf' }
           - { python: "3.13", label: "plain path", dir: 'C:\vf' }
           - { python: "3.12", label: "path with spaces and accents", dir: 'C:\Thư mục thử nghiệm\video factory' }
+          # A machine without Python: run.bat must fetch its own (the system one is only used to drive the test).
+          - { python: "3.12", label: "no Python on the machine", dir: 'C:\vf', nopython: "1" }
     env:
       VF_ROOT: ${{ matrix.dir }}
       PY_PYTHON: ${{ matrix.python }}
+      VF_NO_SYSTEM_PYTHON: ${{ matrix.nopython }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
