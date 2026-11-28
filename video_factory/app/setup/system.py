@@ -414,14 +414,16 @@ def recommend() -> dict:
     models: list[str] = []
     clips = 0
     if vram < 8:
-        tier = "Không có GPU NVIDIA đủ mạnh"
-        settings.update(music_backend="library")
-        notes.append("Máy này không sinh ảnh local được. Cách dùng: ở tab Cài đặt, trỏ \"Địa chỉ ComfyUI\" sang máy có GPU trong cùng mạng (bật ComfyUI bên đó với tham số --listen), còn máy này lo kịch bản, giọng đọc, dựng và đăng.")
+        tier = "GPU yếu / không có GPU NVIDIA đủ mạnh"
+        settings.update(music_backend="none")
+        notes.append("GPU dưới 8 GB VRAM khó sinh ảnh local đẹp. Cách hợp nhất: dùng NHÀ CUNG CẤP API cho ảnh (trang Kết nối nhập API key, vd Replicate · FLUX schnell ~$0.003/ảnh, rồi chọn nguồn đó ở Cài đặt) — nhanh, đẹp, không lo VRAM.")
+        notes.append("Phương án khác: trỏ \"Địa chỉ ComfyUI\" sang một máy có GPU mạnh trong cùng mạng (bật ComfyUI bên đó với --listen). Giọng đọc (VieNeu, chạy CPU) và dựng video (NVENC nếu có card) vẫn chạy tốt ngay trên máy này.")
+        notes.append("Nhạc: dùng API (Replicate MusicGen) hoặc để tắt. Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
     elif vram < 12:
         tier = "GPU 8-11 GB"
         settings.update(image_workflow="z_image_turbo.json", music_backend="library", comfy_extra_args="--lowvram")
         models = ["z_image_turbo"]
-        notes.append("Z-Image Turbo chạy được nhưng chậm vì phải đẩy bớt model sang RAM. Nhạc lấy từ thư mục data/music.")
+        notes.append("Z-Image Turbo chạy được nhưng chậm vì phải đẩy bớt model sang RAM. Muốn nhanh và đẹp hơn mà khỏi lo VRAM: dùng API ảnh (Replicate · FLUX schnell, rẻ) ở trang Kết nối. Nhạc lấy từ thư mục data/music.")
     elif vram < 20:
         tier = "GPU 12-16 GB"
         settings.update(image_workflow="z_image_turbo.json", music_backend="comfyui")
@@ -517,10 +519,13 @@ def ai_recommend() -> dict:
         "with music_backend=comfyui and the Wan set only when ai_clips > 0 (0-6 clips per video); prefer the "
         "highest-quality option that leaves headroom rather than one that barely fits; do not pick a set that needs "
         "a Hugging Face login unless it is clearly the better choice, and say so in warnings; "
-        "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With no usable NVIDIA GPU, "
-        "return an empty `models` list, music_backend=library, ai_clips=0 and explain in warnings that images must "
-        "come from a ComfyUI on another machine. Write `summary` (two sentences), `reasons` (one per decision, "
-        "naming the hardware number that drove it) and `warnings` in Vietnamese."
+        "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With a weak GPU (under about "
+        "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, music_backend=library, ai_clips=0, and in "
+        "warnings recommend generating IMAGES (and music) through an API provider instead — the app supports this on "
+        "the 'Kết nối' page (e.g. Replicate · FLUX schnell, very cheap, no VRAM needed) — or pointing ComfyUI at "
+        "another machine's GPU. Note that voice (VieNeu, CPU) and rendering (NVENC) still run fine on the machine. "
+        "Write `summary` (two sentences), `reasons` (one per decision, naming the hardware number that drove it) "
+        "and `warnings` in Vietnamese."
     )
     prompt = (
         f"MACHINE\n{json.dumps(machine_facts(), ensure_ascii=False, indent=1)}\n\n"
