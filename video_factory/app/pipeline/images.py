@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import time
 import uuid
 from pathlib import Path
@@ -209,7 +210,56 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
     # An API provider (providers.json): Replicate, fal.ai, OpenAI, Black Forest Labs...
     from .. import providers
 
+    for attempt in range(1 + SAFETY_REWRITES):
+        try:
+            providers.generate_image(backend, prompt, negative, width, height, out, refs=refs)
+            return
+        except (providers.ProviderError, http.HttpError) as e:
+            # A provider's safety filter can refuse a harmless scene (a child plus clothing detail, for
+            # example): one refused picture must not fail the whole video, so reword it and try again.
+            if attempt < SAFETY_REWRITES and _FILTERED.search(str(e)):
+                prompt = safer_prompt(prompt)
+                continue
+            raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e
+
+
+SAFETY_REWRITES = 2
+# How providers say a prompt or picture was blocked by their content filter (Replicate: "User Input Error").
+_FILTERED = re.compile(r"User Input Error|nsfw|safety|flagged|content[ _-]?(policy|moderation|filter)|moderation|"
+                       r"sensitive|not allowed|violat", re.I)
+# Sentences a strict filter misreads when the scene has a child in it.
+_RISKY = re.compile(r"\b(pocket|shorts|underwear|pants|trousers|shirtless|bare|naked|nude|skin|body|chest|belly|lap|"
+                    r"thigh|leg|bath|bathing|wet|towel|bed|undress|pajama|lips|kiss)\w*", re.I)
+
+
+def safer_prompt(prompt: str) -> str:
+    """The same scene, worded so a content filter accepts it: the writer AI rewrites it; without an AI,
+    sentences with body or clothing detail are dropped and close-ups become medium shots."""
+    from .. import llm
+
     try:
-        providers.generate_image(backend, prompt, negative, width, height, out, refs=refs)
-    except (providers.ProviderError, http.HttpError) as e:
-        raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e
+        ans = llm.ask(
+            "You rewrite prompts for an image generator whose automated safety filter wrongly refused a harmless scene.",
+            "Rewrite this prompt so a strict content filter accepts it. Keep the same scene, place, period, mood, the "
+            "characters' roles and the main action. Leave out close-ups and any detail of a child's body, skin or clothing "
+            "(pockets, shorts, bathing, bed and the like); describe the action from a medium distance instead. Keep the "
+            "style words at the end. English, one paragraph.\n\nPrompt:\n" + prompt,
+            {"type": "object", "additionalProperties": False, "required": ["prompt"], "properties": {"prompt": {"type": "string"}}},
+            max_tokens=2000,
+        )
+        new = str(ans.get("prompt") or "").strip()
+        if len(new) > 20:
+            return new
+    except Exception:  # noqa: BLE001  no AI available: fall back to plain rewording
+        pass
+    text = re.sub(r"(?i)\b(extreme )?close[- ]?up( shot)?\b", "Medium shot", prompt.strip())
+    kept = []
+    for s in re.split(r"(?<=[.!?])\s+", text):
+        if not _RISKY.search(s):
+            kept.append(s)
+            continue
+        # drop only the clauses with body/clothing detail; keep the rest of the sentence (who, where)
+        parts = [p for p in re.split(r",\s*", s.rstrip(".!?")) if not _RISKY.search(p)]
+        if len(" ".join(parts).split()) >= 4:
+            kept.append(", ".join(parts) + ".")
+    return " ".join(kept) or text
