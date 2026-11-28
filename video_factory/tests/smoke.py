@@ -187,6 +187,18 @@ def core() -> None:
     ok("final.mp4 is served and not empty", s == 200 and len(blob) > 50_000, f"{s} {len(blob)}")
     s, blob = api(f"/files/{a}/final.mp4", raw=True, headers={"Range": "bytes=0-99"})
     ok("video supports range requests (seeking in the browser)", s == 206 and len(blob) == 100, f"{s} {len(blob)}")
+    # Burned-in subtitles: the karaoke highlight colour (#FFE600) must appear in a frame, drawn with a real font.
+    snippet = (
+        "import sys, subprocess; sys.path.insert(0, '.');"
+        "from app import config; from PIL import Image;"
+        f"src = config.PROJECTS / '{a}' / 'final.mp4'; out = config.DATA / 'tmp' / 'frame.png'; out.parent.mkdir(exist_ok=True);"
+        "subprocess.run([config.find_tool('ffmpeg'), '-y', '-v', 'error', '-ss', '1.6', '-i', str(src), '-frames:v', '1', str(out)], check=True);"
+        "im = Image.open(out).convert('RGB'); w, h = im.size; band = im.crop((0, int(h * .75), w, h));"
+        "print(sum(1 for r, g, b in band.getdata() if r > 225 and g > 195 and b < 90), w, h)"
+    )
+    p = subprocess.run([str(venv_python()), "-c", snippet], cwd=ROOT, capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    yellow = int(p.stdout.split()[0]) if p.returncode == 0 and p.stdout.split() else -1
+    ok("subtitles are burned into the picture (highlight colour found in a frame)", yellow > 150, f"yellow pixels={yellow} {(p.stderr or '')[-300:]}")
     s, srt = api(f"/files/{a}/subs.srt", raw=True)
     ok("subtitles keep Vietnamese diacritics", s == 200 and "dây chuyền" in srt.decode("utf-8"), srt[:120].decode("utf-8", "replace"))
 

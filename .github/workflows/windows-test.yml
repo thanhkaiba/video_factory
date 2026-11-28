@@ -49,6 +49,8 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\run.out.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
           Get-Content "$env:RUNNER_TEMP\run.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 80
 
+  # Background processes do not survive from one step to the next on the runner,
+  # so every step starts the app again with run.bat (fast once the environment exists).
   installers:
     name: installers (VieNeu, ComfyUI, Claude Code)
     runs-on: windows-latest
@@ -64,20 +66,29 @@ jobs:
       - name: Copy the folder like a user would
         shell: pwsh
         run: Copy-Item -Recurse video_factory $env:VF_ROOT
-      - name: Start with run.bat
+      - name: Core (run.bat, FFmpeg, fonts, pipeline)
         shell: pwsh
         run: |
           Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
           python "$env:VF_ROOT\tests\smoke.py" core
       - name: VieNeu-TTS (install through the app, real Vietnamese voice)
         if: always()
-        run: python C:\vf\tests\smoke.py vieneu
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" vieneu
       - name: Claude Code (install through the app, call the command)
         if: always()
-        run: python C:\vf\tests\smoke.py claude
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" claude
       - name: ComfyUI (install through the app, validate workflows, run the pipeline through it)
         if: always()
-        run: python C:\vf\tests\smoke.py comfy
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" comfy
       - name: Logs
         if: always()
         shell: pwsh
@@ -99,27 +110,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Copy the folder and start with run.bat
+      - name: Copy the folder, core test
         shell: pwsh
         run: |
           Copy-Item -Recurse video_factory $env:VF_ROOT
           Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
           python "$env:VF_ROOT\tests\smoke.py" core
-      - name: Download and start the VOICEVOX engine (same HTTP API as AivisSpeech)
+      - name: Download the VOICEVOX engine (same HTTP API as AivisSpeech)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force C:\vv | Out-Null
           gh release download -R VOICEVOX/voicevox_engine -p "voicevox_engine-windows-cpu-*.7z.*" -D C:\vv
           $first = Get-ChildItem C:\vv -Filter *.7z.001 | Select-Object -First 1
           7z x $first.FullName -oC:\vv -y | Select-Object -Last 3
+      - name: VOICEVOX (real Japanese voice through the pipeline)
+        shell: pwsh
+        run: |
           $exe = Get-ChildItem C:\vv -Recurse -Filter run.exe | Select-Object -First 1
           Start-Process -FilePath $exe.FullName -ArgumentList '--host', '127.0.0.1', '--port', '50021' -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden
-          Start-Sleep -Seconds 40
-      - name: VOICEVOX (real Japanese voice through the pipeline)
-        run: python C:\vf\tests\smoke.py voicevox
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          Start-Sleep -Seconds 45
+          python "$env:VF_ROOT\tests\smoke.py" voicevox
       - name: F5-TTS Vietnamese (install through the app, one sentence on CPU)
         if: always()
-        run: python C:\vf\tests\smoke.py f5
+        shell: pwsh
+        run: |
+          Start-Process -FilePath cmd.exe -ArgumentList '/c', 'run.bat' -WorkingDirectory $env:VF_ROOT -RedirectStandardOutput "$env:RUNNER_TEMP\run.out.log" -RedirectStandardError "$env:RUNNER_TEMP\run.err.log" -WindowStyle Hidden
+          python "$env:VF_ROOT\tests\smoke.py" f5
       - name: Logs
         if: always()
         shell: pwsh
