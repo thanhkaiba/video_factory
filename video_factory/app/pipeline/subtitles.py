@@ -113,7 +113,8 @@ def _ts(t: float) -> str:
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
-def write_ass(events, out: Path, cfg: dict, width: int, height: int) -> None:
+def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str | None = None) -> None:
+    """Burned-in subtitles; `hook` is shown big at the top for the first ~3 s (feeds autoplay muted)."""
     lang, fmt = cfg["language"], cfg["format"]
     family = cfg.get("subtitle_font") or fonts.pick(lang)[1]
     style = cfg.get("subtitle_style") or "page"
@@ -143,11 +144,14 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Sub,{family},{size},{primary},{secondary},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{max(1, outline // 2)},2,{int(width * 0.06)},{int(width * 0.06)},{margin_v},1
+Style: Hook,{family},{int(size * 1.45)},{accent},{base},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline + 2},{max(1, outline // 2)},8,{int(width * 0.07)},{int(width * 0.07)},{int(height * (0.16 if fmt == "short" else 0.08))},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [f"Dialogue: 0,{_ts(a)},{_ts(b)},Sub,,0,0,0,,{body(a, b, text)}" for a, b, text in events]
+    if hook and hook.strip():
+        lines.insert(0, f"Dialogue: 1,{_ts(0.15)},{_ts(3.3)},Hook,,0,0,0,,{{\\fad(150,300)}}{hook.strip().replace('{', '(').replace('}', ')')}")
     out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 

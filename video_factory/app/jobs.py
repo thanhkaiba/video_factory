@@ -253,7 +253,23 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
 
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
     thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
-                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "")
+                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "",
+                      design=sb.get("thumb_design"))
+
+
+def design_thumb(sb: dict, cfg: dict, bg: Path, log, feedback: str = "") -> None:
+    """The designer places the text on this exact picture (kept in the storyboard; None = fixed layouts)."""
+    try:
+        d = script.design_thumbnail(bg, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["format"],
+                                    sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", feedback)
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001  the fixed layouts still work
+        log(f"Bỏ qua bước đặt chữ thumbnail: {e}")
+        d = None
+    sb["thumb_design"] = d
+    if d:
+        log(f"Thiết kế thumbnail: chữ {' / '.join(d['lines'])} đặt {d['align']} tại {d['box']} ({d['reason']}).")
 
 
 def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
@@ -459,30 +475,74 @@ def run_pipeline(vid: int) -> None:
         comfy.ensure_running(log)
     qa = bool(config.get("image_qa")) and script.has_key() and img_backend != "placeholder"
     faces = _portraits(ch, sb, scenes, img_backend, log) if any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
+    # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
+    # storyboards from before shot planning keep the old rule (every scene with a known face).
+    planned = any(sc.get("shot") for sc in scenes)
+    ref_budget = int(config.get("face_max_shots") or 0)
+    ref_scenes: set[int] = set()
+    for i, sc in enumerate(scenes):
+        if any(name in faces for name in sc.get("cast") or []) and (not planned or sc.get("shot") == "close"):
+            if planned and len(ref_scenes) >= ref_budget:
+                continue
+            ref_scenes.add(i)
+
+    def draw(i: int, sc: dict, img: Path, note: str = "") -> None:
+        """One scene's picture: up to 1 + retries tries; the first one the check accepts, else the best-scored."""
+        nonlocal qa
+        tmp = img.with_suffix(".tmp.png")
+        who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
+        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb)
+        if who:  # draw the scene from the characters' portraits so their faces stay the same
+            prompt = _with_faces(prompt, who, ch)
+        best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
+        tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
+        for attempt in range(tries):
+            images.generate(prompt, cfg.get("negative_prompt", ""), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
+            if not qa:
+                accepted = True
+                break
+            try:
+                ok, problem, score = script.check_image_scored(tmp, sc)
+            except script.ScriptError as e:
+                log(f"Bỏ qua kiểm ảnh: {e}")
+                qa, accepted = False, True
+                break
+            if ok:
+                accepted = True
+                break
+            if score > best_score:  # keep the least bad try, not simply the last one
+                best_score = score
+                tmp.replace(best_file)
+            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), " + ("sinh lại." if attempt + 1 < tries else f"giữ lần thử tốt nhất ({best_score}/10)."))
+        if accepted:
+            tmp.replace(img)
+            best_file.unlink(missing_ok=True)
+        else:
+            best_file.replace(img)
+            tmp.unlink(missing_ok=True)
+
     for i, sc in enumerate(scenes):
         _check(vid)
         img = scene_files(vid, i)[1]
         if not img.exists():
-            tmp = img.with_suffix(".tmp.png")
-            who = [name for name in sc.get("cast") or [] if name in faces][:3]
-            prompt = _full_prompt(cfg, sc["image_prompt"], sb)
-            if who:  # draw the scene from the characters' portraits so their faces stay the same
-                prompt = _with_faces(prompt, who, ch)
-            for attempt in range(1 + (int(config.get("image_qa_retries") or 0) if qa else 0)):
-                images.generate(prompt, cfg.get("negative_prompt", ""), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
-                if not qa:
-                    break
-                try:
-                    ok, problem = script.check_image(tmp, sc)
-                except script.ScriptError as e:
-                    log(f"Bỏ qua kiểm ảnh: {e}")
-                    qa = False
-                    break
-                if ok:
-                    break
-                log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), sinh lại.")
-            tmp.replace(img)
+            draw(i, sc, img)
         db.update_video(vid, progress=0.30 + 0.35 * (i + 1) / n)
+
+    # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
+    # one scene and plump in the next, the wrong headcount). Redraw the worst few once.
+    if qa and img_backend != "placeholder" and not sb.get("continuity_checked") and n > 3:
+        try:
+            sheets = images.contact_sheets([scene_files(vid, i)[1] for i in range(n)], proj / "sheets")
+            redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0))
+        except script.ScriptError as e:
+            log(f"Bỏ qua kiểm tra liền mạch: {e}")
+            redo = []
+        for i, problem in redo:
+            _check(vid)
+            log(f"Liền mạch: vẽ lại cảnh {i + 1} ({problem})")
+            draw(i, scenes[i], scene_files(vid, i)[1], note=f"Important: {problem}")
+        sb["continuity_checked"] = True
+        save_storyboard(vid, sb)
 
     # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
     wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt")][: int(cfg.get("ai_clips") or 0)]
@@ -517,6 +577,10 @@ def run_pipeline(vid: int) -> None:
         made_bg = not bg.exists()
         if made_bg:
             make_thumb_bg(ch, sb, bg, img_backend, log)
+        designer = cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder"
+        if designer and (made_bg or not sb.get("thumb_design")):
+            design_thumb(sb, cfg, bg, log)
+            save_storyboard(vid, sb)
         compose_thumb(sb, cfg, bg, thumb)
         if made_bg and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
             for _ in range(2):  # a designer's last look: move the text or redraw the picture when it hurts the thumbnail
@@ -532,6 +596,12 @@ def run_pipeline(vid: int) -> None:
                 log(f"Thumbnail chưa đạt ({problem}): {'vẽ lại ảnh nền' if fix == 'new_picture' else 'chuyển chữ sang ' + fix.replace('text_', '')}.")
                 if fix == "new_picture":
                     make_thumb_bg(ch, sb, bg, img_backend, log)
+                    if designer:
+                        design_thumb(sb, cfg, bg, log)
+                        save_storyboard(vid, sb)
+                elif designer and sb.get("thumb_design"):  # the designer moves its own text, told what was wrong
+                    design_thumb(sb, cfg, bg, log, feedback=problem)
+                    save_storyboard(vid, sb)
                 elif cfg["format"] != "short" or fix == "text_bottom":
                     sb["thumb_layout"] = fix.replace("text_", "")
                     save_storyboard(vid, sb)
@@ -551,7 +621,7 @@ def run_pipeline(vid: int) -> None:
         timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
         t += dur
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
-    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h)
+    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=sb.get("hook_text"))
     subtitles.write_srt(events, proj / "subs.srt")
     track = _music(vid, proj, cfg, sb, t, log)
     if cfg.get("sfx", True):
