@@ -1095,18 +1095,18 @@ const aiSelect = (id, val, extra = []) => {
   return `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 };
 // --------------------------------------------------------------- connections
-const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music: "Nhạc" };
+const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music: "Nhạc", key: "đã nhập API key" };
 function spendTable() {
   const sp = S.spend || { providers: [], accounts: {} };
   const byAcc = {};
-  // Only providers that have actually been used (an account with a budget keeps its first row so the budget stays editable).
-  const seen = new Set();
+  // Providers that have been used, plus one line per account that has an API key (or a budget) but no use yet.
+  const keyed = (acc) => acc === "anthropic" ? S.settings.anthropic_api_key_set : S.settings.provider_keys_set?.[acc];
   for (const r of sp.providers) {
-    if (!r.calls && (!(sp.accounts[r.account]?.budget) || seen.has(r.account) || sp.providers.some((x) => x.account === r.account && x.calls))) continue;
-    seen.add(r.account);
-    (byAcc[r.account] = byAcc[r.account] || []).push(r);
+    const used = sp.providers.some((x) => x.account === r.account && x.calls);
+    if (r.calls) (byAcc[r.account] = byAcc[r.account] || []).push(r);
+    else if (!used && !byAcc[r.account] && (keyed(r.account) || sp.accounts[r.account]?.budget)) byAcc[r.account] = [{ ...r, label: r.kind === "ai" ? r.label : r.account, kind: r.kind === "ai" ? "ai" : "key" }];
   }
-  if (!Object.keys(byAcc).length) return '<div class="muted">Chưa có chi tiêu nào. Nhà cung cấp sẽ hiện ở đây sau lượt gọi đầu tiên.</div>';
+  if (!Object.keys(byAcc).length) return '<div class="muted">Chưa có gì để hiện. Nhà cung cấp sẽ có ở đây khi bạn nhập API key cho nó hoặc sau lượt gọi đầu tiên.</div>';
   return `<div class="table-wrap"><table><thead><tr><th>Nhà cung cấp</th><th>Loại</th><th>Đã dùng</th><th>Đã tiêu</th><th>Ngân sách ($)</th><th>Còn lại</th><th></th></tr></thead><tbody>${Object.entries(byAcc).map(([acc, rows]) => {
     const a = sp.accounts[acc] || {};
     const left = a.remaining == null ? "—" : `<b style="color:${a.remaining < 0 ? "var(--bad)" : a.remaining < a.budget * 0.15 ? "var(--warn)" : "inherit"}">$${a.remaining.toFixed(2)}</b>`;
