@@ -254,26 +254,31 @@ tools/            FFmpeg, ComfyUI, engine giọng (tự tải, không commit)
 
 ## Đã kiểm thử và chưa kiểm thử
 
-Đã chạy thật trên Linux không GPU:
+### Trên Windows thật (GitHub Actions, tự chạy lại mỗi lần sửa code)
 
-- Toàn bộ dây chuyền với giọng VieNeu-TTS thật trên CPU, phụ đề Việt và Nhật, dựng 45 cảnh có chuyển cảnh và nhạc nền (âm lượng ra đúng -14 LUFS), thumbnail, giao diện web, trình cài VieNeu.
-- AI qua Claude Code: viết kịch bản Short tiếng Việt thật, agent thứ hai duyệt và yêu cầu sửa, kiểm ảnh (loại ảnh sai mô tả, nhận ảnh đúng), rồi dựng thành video với giọng VieNeu.
-- AI tự chọn chủ đề theo tuyến của kênh, tìm hiểu trên web có nguồn (qua Claude Code), viết theo prompt của kênh, rồi được AI thứ hai duyệt và sửa.
-- Luồng duyệt mới với AI thật: gửi góp ý kèm ảnh, AI viết lại đúng theo ảnh, bước hỏi ảnh tham khảo, AI mô tả phong cách từ ảnh, đặt ảnh riêng cho một cảnh.
-- Thông báo khi kịch bản chờ duyệt và khi video dựng xong.
-- Các lỗi do lượt review code tìm ra đã sửa và thử lại: xoá cảnh không còn làm lệch giọng với hình, sửa phụ đề không còn ghi đè lời đọc, giọng đọc bị ngắt giữa chừng giữ được phần đã xong, chặn yêu cầu từ trang web khác, kiểm tra giờ công khai.
-- Giao diện mới trên trình duyệt thật: tạo, sửa, xoá kênh, lọc video, lịch đăng, áp dụng đề xuất cấu hình.
-- Bước duyệt kịch bản, và thêm một ngôn ngữ thứ ba (tiếng Hàn) chỉ bằng `languages.json`.
-- Phần gọi ComfyUI với một ComfyUI thật chạy CPU: lấy ảnh, lấy file nhạc, báo lỗi.
-- Chuyển cảnh, tông màu, phụ đề chạy màu và cảnh dùng clip video (với một clip mẫu) trong bản dựng 24 cảnh.
-- Cả tám workflow được ComfyUI thật chấp nhận (đúng node, đúng kiểu dữ liệu, đúng tên file model). Chúng dựng theo template chính thức của ComfyUI và tên file đã đối chiếu với Hugging Face.
+Bộ kiểm thử `tests/smoke.py` chép thư mục như người dùng, chạy `run.bat` rồi thao tác qua chương trình. Tất cả đều đạt ở lượt chạy gần nhất:
 
-Chưa chạy được trong môi trường viết code, cần bạn thử trên máy thật:
+- **`run.bat`** trên Python 3.10, 3.12, 3.13, và trong một thư mục có dấu tiếng Việt lẫn khoảng trắng.
+- **Trình cài bằng nút bấm**: FFmpeg, font Việt và Nhật, VieNeu-TTS, F5-TTS Vietnamese, Claude Code, ComfyUI (kèm PyTorch).
+- **Dựng video** tiếng Việt và tiếng Nhật với đủ hiệu ứng; phụ đề có hiện trên hình; video tua được trong trình duyệt.
+- **Các bước duyệt**: duyệt kịch bản, sửa và xoá cảnh, hỏi ảnh tham khảo, ảnh riêng cho cảnh, dựng lại, đổi nhạc, thông báo.
+- **Giọng đọc thật**: VieNeu-TTS và F5-TTS (tiếng Việt), VOICEVOX (tiếng Nhật; AivisSpeech dùng cùng API).
+- **ComfyUI**: cả tám workflow được chấp nhận, và dây chuyền chạy qua ComfyUI cho ảnh, clip và nhạc (bằng workflow thử không dùng model, vì máy thử không có GPU).
+- **Claude Code**: cài, tìm thấy lệnh, gọi được (máy thử chưa đăng nhập nên nhận đúng thông báo "chưa đăng nhập").
 
-- Sinh ảnh và nhạc thật: không có GPU nên chưa lần nào chạy model Qwen-Image-2.1, FLUX 3 Klein, Z-Image, Wan 2.2 hay ACE-Step ra kết quả; tốc độ và chất lượng trên máy bạn chưa đo.
-- Tải FLUX 3 Klein bằng token Hugging Face (ở đây không có token).
-- `run.bat` và các trình cài trên Windows (FFmpeg, ComfyUI, PyTorch CUDA).
-- AivisSpeech, VOICEVOX và F5-TTS Vietnamese (viết theo tài liệu API của từng engine).
-- Gọi Claude API bằng API key (chưa có key để thử) và Codex CLI (chưa đăng nhập được ở đây; cú pháp lệnh lấy từ `codex exec --help` bản 0.172).
+Các lỗi Windows mà bộ kiểm thử này đã bắt được và đã sửa: engine không cài được khi Python trên máy quá mới (giờ các engine chạy trên Python 3.12 do chương trình tự tải), F5-TTS hỏng vì phiên bản PyTorch, tiến trình con sập khi in chữ có dấu, và bấm `run.bat` hai lần.
+
+### Với AI thật (qua Claude Code, trên Linux)
+
+AI tự chọn chủ đề và tìm hiểu trên web, viết kịch bản, AI thứ hai duyệt và sửa, viết lại theo góp ý kèm ảnh, mô tả phong cách từ ảnh tham khảo, kiểm ảnh, phân tích cấu hình máy.
+
+### Chưa kiểm thử được
+
+Máy thử không có card NVIDIA và không có tài khoản của bạn, nên những phần sau chỉ thử được trên máy bạn:
+
+- Sinh ảnh, clip và nhạc bằng model thật (Qwen-Image-2.1, FLUX 3 Klein, Z-Image, Wan 2.2, ACE-Step): workflow đã được ComfyUI chấp nhận nhưng chưa lần nào chạy ra kết quả; tốc độ và chất lượng chưa đo.
+- PyTorch bản CUDA và mã hoá NVENC.
+- Đăng nhập Claude Code trên Windows (nút *Mở cửa sổ đăng nhập*) và cài Node.js bằng winget.
+- Claude API bằng API key, và Codex.
 - Đăng nhập và upload YouTube.
-- Mã hoá NVENC.
+- AivisSpeech (đã thử VOICEVOX, cùng API).
