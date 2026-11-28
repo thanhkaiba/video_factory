@@ -22,12 +22,20 @@ def _catalog_file() -> Path:
 
 
 def all_providers() -> list[dict]:
-    try:
-        import json
+    """The owner's providers.json, plus entries a newer app version ships that the file does not have yet
+    (the file next to the exe is seeded once and then belongs to the owner)."""
+    import json
 
-        return json.loads(_catalog_file().read_text(encoding="utf-8")).get("providers", [])
-    except (OSError, ValueError):
-        return []
+    def read(path: Path) -> list[dict]:
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("providers", [])
+        except (OSError, ValueError):
+            return []
+
+    mine = read(_catalog_file())
+    shipped = read(config.BUNDLE / "providers.json") if config.BUNDLE != config.ROOT else []
+    have = {p.get("id") for p in mine}
+    return mine + [p for p in shipped if p.get("id") not in have]
 
 
 def catalog(kind: str) -> list[dict]:
@@ -84,12 +92,49 @@ def _download(url: str, out: Path) -> None:
     out.write_bytes(http.request(url, timeout=180))
 
 
-def generate_image(pid: str, prompt: str, negative: str, width: int, height: int, out: Path) -> None:
+def _data_uri(images: list[Path], together: bool) -> list[str]:
+    """Reference pictures as small JPEG data URIs (Replicate recommends under 1 MB each). With `together`
+    they are placed side by side in one picture, for models that accept a single reference."""
+    import io
+
+    from PIL import Image
+
+    pics = []
+    for path in images:
+        im = Image.open(path).convert("RGB")
+        im.thumbnail((768, 768))
+        pics.append(im)
+    if together and len(pics) > 1:
+        h = min(p.height for p in pics)
+        pics = [p.resize((round(p.width * h / p.height), h)) for p in pics]
+        sheet = Image.new("RGB", (sum(p.width for p in pics), h), "white")
+        x = 0
+        for p in pics:
+            sheet.paste(p, (x, 0))
+            x += p.width
+        sheet.thumbnail((1536, 1536))
+        pics = [sheet]
+    out = []
+    for im in pics:
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+        out.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode())
+    return out
+
+
+def takes_refs(pid: str) -> bool:
+    return bool((get(pid) or {}).get("ref"))
+
+
+def generate_image(pid: str, prompt: str, negative: str, width: int, height: int, out: Path, refs: list[Path] | None = None) -> None:
     p = get(pid) or _unknown(pid)
     key = key_for(p)
     driver = p.get("driver")
     if driver == "replicate":
         inp = {"prompt": prompt, "output_format": "png", "aspect_ratio": _aspect(width, height), **p.get("input", {})}
+        if refs and p.get("ref"):  # reference pictures of the characters: the model keeps their faces
+            uris = _data_uri(refs, together=not p.get("ref_list"))
+            inp[p["ref"]] = uris if p.get("ref_list") else uris[0]
         res = _replicate_run(p["model"], inp, key)
         _download(res[0] if isinstance(res, list) else res, out)
     elif driver == "fal":
@@ -182,6 +227,20 @@ def generate_music(pid: str, prompt: str, mood: str, seconds: float, out: Path) 
     else:
         raise ProviderError(f"Driver nhạc không hỗ trợ: {p.get('driver')}")
     costs.add_api(pid, 1)  # priced per track
+
+
+def generate_sfx(pid: str, text: str, seconds: float, out: Path) -> None:
+    """One short sound effect from a description (mp3)."""
+    p = get(pid) or _unknown(pid)
+    if p.get("driver") != "elevenlabs_sfx":
+        raise ProviderError(f"Driver tiếng động không hỗ trợ: {p.get('driver')}")
+    audio = http.request(
+        "https://api.elevenlabs.io/v1/sound-generation", method="POST",
+        body={"text": text, "duration_seconds": round(max(0.5, min(seconds, 30)), 1), "prompt_influence": 0.5, "model_id": p.get("model") or "eleven_text_to_sound_v2"},
+        headers={"xi-api-key": key_for(p)}, timeout=120,
+    )
+    out.write_bytes(audio)
+    costs.add_api(pid, 1)
 
 
 def _unknown(pid: str):

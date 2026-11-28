@@ -15,9 +15,9 @@ import time
 import traceback
 from pathlib import Path
 
-from . import config, costs, db, license, llm
+from . import cast, config, costs, db, license, llm
 from .pipeline import fonts, images, music, render, script, subtitles, thumbnail, tts, youtube
-from .proc import media_duration
+from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
 SCENE_GAP = 0.35
@@ -92,12 +92,126 @@ def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
     if not script.has_key():
         return
     try:
-        script.direct_images(ch, sb, log)
+        script.direct_images(ch, sb, log, known_cast=cast.load(ch.get("id")))
+        cast.merge(ch.get("id"), sb.get("cast") or [])
         save_storyboard(vid, sb)
     except llm.QuotaError:
         raise
     except Exception as e:  # never lose the script over this
         log(f"Bỏ qua bước đạo diễn hình ảnh: {e}")
+
+
+def refresh_stats(cid: int) -> int:
+    """Pull views / likes / comments of the channel's uploaded videos from YouTube. Returns how many were updated."""
+    vids = [v for v in db.list_videos(cid) if v["youtube_id"]]
+    data = youtube.stats(cid, [v["youtube_id"] for v in vids])
+    count = 0
+    for v in vids:
+        if v["youtube_id"] in data:
+            meta = dict(v["meta"])
+            meta["stats"] = {**data[v["youtube_id"]], "at": time.time()}
+            status = "published" if v["status"] == "scheduled" and data[v["youtube_id"]].get("privacy") == "public" else v["status"]
+            db.update_video(v["id"], meta=meta, status=status)
+            count += 1
+    return count
+
+
+def _fresh_stats(ch: dict, log) -> None:
+    """Before a new script: make sure the analyst reads numbers that are at most half a day old."""
+    if not ch.get("yt_connected"):
+        return
+    seen = [v["meta"].get("stats", {}).get("at", 0) for v in db.list_videos(ch["id"]) if v["youtube_id"]]
+    if seen and time.time() - max(seen) > 12 * 3600:
+        try:
+            log(f"Cập nhật số liệu YouTube của {refresh_stats(ch['id'])} video để AI rút kinh nghiệm.")
+        except Exception as e:  # numbers are a bonus; the video goes ahead without them
+            log(f"Chưa lấy được số liệu YouTube: {e}")
+
+
+def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) -> dict[str, Path]:
+    """Portrait of every cast member this video shows, made once per channel and reused. Empty when the
+    channel has no face-keeping model selected (then scenes are drawn from the written look alone)."""
+    from . import providers
+
+    face = ch["config"].get("face_provider")
+    if not face or not ch.get("id") or not providers.takes_refs(face):
+        return {}
+    if not providers.ready(face)[0]:
+        log(f"Chưa có API key cho model giữ mặt nhân vật ({face}): vẽ theo mô tả chữ.")
+        return {}
+    out: dict[str, Path] = {}
+    for name in dict.fromkeys(x for sc in scenes for x in sc.get("cast") or []):
+        who = cast.find(ch["id"], name)
+        if not who:
+            continue
+        path = cast.portrait(ch["id"], name)
+        if not path.exists():
+            try:
+                make_portrait(ch, who, img_backend)
+                log(f"Tạo ảnh chân dung chuẩn cho nhân vật: {name}.")
+            except Exception as e:  # a missing portrait only means this character is drawn from text
+                log(f"Chưa tạo được chân dung {name}: {e}")
+                continue
+        out[name] = path
+    return out
+
+
+def make_portrait(ch: dict, who: dict, backend: str | None = None) -> Path:
+    """The reference picture of one character: head and shoulders, facing the camera, plain background."""
+    from PIL import Image
+
+    cfg = ch["config"]
+    path = cast.portrait(ch["id"], who["name"])
+    tmp = path.with_suffix(".tmp.png")
+    prompt = f"Portrait of {who['look']}, head and shoulders, facing the camera, neutral relaxed expression, plain light grey studio background, soft even lighting, sharp focus on the face"
+    images.generate(_full_prompt(cfg, prompt), cfg.get("negative_prompt", ""), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
+    Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
+    tmp.unlink(missing_ok=True)
+    return path
+
+
+def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
+    looks = [(cast.find(ch["id"], name) or {}).get("look", name).split(",")[0] for name in who]
+    if len(who) == 1:
+        lead = f"The reference image shows {looks[0]}. Draw this same person - identical face, hair and age - in a new scene:"
+    else:
+        lead = "The reference images show, in order, " + "; ".join(f"({k + 1}) {x}" for k, x in enumerate(looks)) + ". Draw these same people - identical faces, hair and ages - together in a new scene:"
+    return f"{lead} {prompt} Do not copy the pose or the plain background of the reference."
+
+
+def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
+    """A sound for each scene the director marked: from data/sfx when a file name matches, else generated
+    by an API provider that has a key. Scenes without a usable source simply stay silent."""
+    from . import providers
+
+    wanted = {i: sc["sfx"] for i, sc in enumerate(scenes) if sc.get("sfx")}
+    if not wanted:
+        return {}
+    library = [p for p in (config.DATA / "sfx").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a")] if (config.DATA / "sfx").exists() else []
+    api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
+    out: dict[int, Path] = {}
+    folder = proj / "sfx"
+    for i, text in wanted.items():
+        words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
+        best = max(library, key=lambda p: len(words & set(re.findall(r"[a-z]+", p.stem.lower()))), default=None)
+        if best and words & set(re.findall(r"[a-z]+", best.stem.lower())):
+            out[i] = best
+            continue
+        target = folder / f"{i:03d}.mp3"
+        if not target.exists() and api:
+            try:
+                folder.mkdir(exist_ok=True)
+                providers.generate_sfx(api, text, 3.0, target)
+            except Exception as e:  # sound effects are a garnish: never fail the video over one
+                log(f"Bỏ qua tiếng động cảnh {i + 1} ({text}): {e}")
+                continue
+        if target.exists():
+            out[i] = target
+    if out:
+        log(f"Thêm tiếng động cho {len(out)} cảnh.")
+    elif not api and not library:
+        log("Đạo diễn có đặt tiếng động nhưng chưa có nguồn: nhập API key ElevenLabs ở trang Kết nối, hoặc chép file vào data/sfx (đặt tên theo tiếng, vd door_slam.mp3).")
+    return out
 
 
 def run_pipeline(vid: int) -> None:
@@ -117,6 +231,8 @@ def run_pipeline(vid: int) -> None:
 
     # 1. script -----------------------------------------------------------------
     sb = load_storyboard(vid)
+    if not sb:
+        _fresh_stats(ch, log)
     research_file = proj / "research.txt"
     if not sb and not research_file.exists():
         # 0. research: the AI picks the topic when none was given, and looks the subject up before writing
@@ -215,6 +331,15 @@ def run_pipeline(vid: int) -> None:
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
         tts.synthesize(todo, cfg, tick)
+        if cfg.get("voice_direction", True):  # the director's pace: slow for weight, fast for bickering
+            done_now = {str(out) for _, out in todo}
+            for i, sc in enumerate(scenes):
+                tempo = {"slow": 0.92, "fast": 1.08}.get(sc.get("pace"))
+                wav = scene_files(vid, i)[0]
+                if tempo and str(wav) in done_now:
+                    tmp = wav.with_suffix(".pace.wav")
+                    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", f"atempo={tempo}", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+                    tmp.replace(wav)
 
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
     meta_now = db.get_video(vid)["meta"]
@@ -246,13 +371,18 @@ def run_pipeline(vid: int) -> None:
 
         comfy.ensure_running(log)
     qa = bool(config.get("image_qa")) and script.has_key() and img_backend != "placeholder"
+    faces = _portraits(ch, sb, scenes, img_backend, log) if any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     for i, sc in enumerate(scenes):
         _check(vid)
         img = scene_files(vid, i)[1]
         if not img.exists():
             tmp = img.with_suffix(".tmp.png")
+            who = [name for name in sc.get("cast") or [] if name in faces][:3]
+            prompt = _full_prompt(cfg, sc["image_prompt"], sb)
+            if who:  # draw the scene from the characters' portraits so their faces stay the same
+                prompt = _with_faces(prompt, who, ch)
             for attempt in range(1 + (int(config.get("image_qa_retries") or 0) if qa else 0)):
-                images.generate(_full_prompt(cfg, sc["image_prompt"], sb), cfg.get("negative_prompt", ""), w, h, tmp, backend=img_backend)
+                images.generate(prompt, cfg.get("negative_prompt", ""), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
                 if not qa:
                     break
                 try:
@@ -309,13 +439,17 @@ def run_pipeline(vid: int) -> None:
     for i, sc in enumerate(scenes):
         audio, img = scene_files(vid, i)
         a = media_duration(audio)
-        dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + (0.8 if i == n - 1 else 0)) * fps) / fps
+        pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
+        dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
         timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
         t += dur
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h)
     subtitles.write_srt(events, proj / "subs.srt")
     track = _music(vid, proj, cfg, sb, t, log)
+    if cfg.get("sfx", True):
+        for i, path in _sound_effects(proj, scenes, log).items():
+            timeline[i]["sfx"] = path
     render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f), fx=cfg)
     shutil.rmtree(proj / "clips", ignore_errors=True)
 

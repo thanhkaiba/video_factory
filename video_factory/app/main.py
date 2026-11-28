@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, costs, db, jobs, languages, license, llm, providers, updater
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, updater
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -100,7 +100,7 @@ def _spend_view() -> dict:
     budgets = config.get("provider_budgets") or {}
     rows = [{"id": k, "label": label, "kind": "ai", "account": k, **{f: data.get(k, {}).get(f, 0) for f in ("calls", "tokens_in", "tokens_out", "usd", "since")}}
             for k, label in costs.AI_LABELS.items()]
-    for kind in ("image", "voice", "music"):
+    for kind in ("image", "voice", "music", "sfx"):
         for p in providers.catalog(kind):
             e = data.get(p["id"], {})
             rows.append({"id": p["id"], "label": p["label"], "kind": kind, "account": p.get("key", ""), "unit": p.get("unit", ""), "price": p.get("price"),
@@ -728,18 +728,66 @@ def yt_disconnect(cid: int):
 
 @app.post("/api/channels/{cid}/youtube/stats")
 def yt_stats(cid: int):
-    vids = [v for v in db.list_videos(cid) if v["youtube_id"]]
     try:
-        data = youtube.stats(cid, [v["youtube_id"] for v in vids])
+        jobs.refresh_stats(cid)
     except Exception as e:
         _fail(e)
-    for v in vids:
-        if v["youtube_id"] in data:
-            meta = dict(v["meta"])
-            meta["stats"] = {**data[v["youtube_id"]], "at": time.time()}
-            status = "published" if v["status"] == "scheduled" and data[v["youtube_id"]].get("privacy") == "public" else v["status"]
-            db.update_video(v["id"], meta=meta, status=status)
     return {"ok": True}
+
+
+# --- cast: the fixed look and portrait of each recurring character ----------
+@app.get("/api/channels/{cid}/cast")
+def cast_list(cid: int):
+    ch = db.get_channel(cid)
+    return {"cast": cast.view(cid), "performance": script.performance(ch) if ch else []}
+
+
+@app.get("/api/channels/{cid}/cast/{slug}.jpg")
+def cast_portrait(cid: int, slug: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    path = cast.portrait(cid, who["name"]) if who else None
+    if not path or not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/channels/{cid}/cast")
+def cast_save(cid: int, body: dict):
+    """Add a character or change a look: {name, look}. Changing the look drops the old portrait."""
+    name, look = str(body.get("name") or "").strip(), str(body.get("look") or "").strip()
+    if not name or not look:
+        _fail(ValueError("Cần tên và mô tả ngoại hình."))
+    items = cast.load(cid)
+    old = next((c for c in items if cast.slug(c["name"]) == cast.slug(name)), None)
+    if old:
+        if old["look"] != look:
+            cast.portrait(cid, name).unlink(missing_ok=True)
+        old["look"] = look
+    else:
+        items.append({"name": name, "look": look})
+    cast.save(cid, items)
+    return {"cast": cast.view(cid)}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/portrait")
+def cast_make(cid: int, slug: str):
+    ch = db.get_channel(cid)
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if not ch or not who:
+        raise HTTPException(404)
+    try:
+        jobs.make_portrait(ch, who)
+    except Exception as e:
+        _fail(e)
+    return {"cast": cast.view(cid)}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/remove")
+def cast_remove(cid: int, slug: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if who:
+        cast.remove(cid, who["name"])
+    return {"cast": cast.view(cid)}
 
 
 # --- system -----------------------------------------------------------------

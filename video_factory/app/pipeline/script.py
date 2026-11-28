@@ -11,7 +11,7 @@ import json
 import math
 from pathlib import Path
 
-from .. import config, languages, llm
+from .. import config, db, languages, llm
 
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
 
@@ -100,6 +100,38 @@ QA_SCHEMA = {
 ScriptError = llm.LLMError
 
 
+def performance(ch: dict) -> list[dict]:
+    """This channel's published videos with YouTube numbers, best first by views per day."""
+    import time
+
+    rows = []
+    for v in db.list_videos(ch.get("id")) if ch.get("id") else []:
+        st = v["meta"].get("stats") or {}
+        if not v.get("youtube_id") or "viewCount" not in st:
+            continue
+        views, likes, comments = (int(st.get(k) or 0) for k in ("viewCount", "likeCount", "commentCount"))
+        days = max(1.0, ((st.get("at") or time.time()) - (v.get("updated_at") or v.get("created_at") or time.time())) / 86400)
+        rows.append({"title": v["title"] or v["topic"], "views": views, "likes": likes, "comments": comments, "days": round(days, 1),
+                     "per_day": round(views / days, 1), "like_rate": round(100 * likes / views, 1) if views else 0.0})
+    return sorted(rows, key=lambda r: -r["per_day"])
+
+
+def performance_block(ch: dict) -> str:
+    """What worked and what did not on this channel, as a note for the writer. Empty until there is enough to learn from."""
+    rows = performance(ch)
+    if len(rows) < 4:
+        return ""
+    line = lambda r: f"- {r['title']} | {r['views']} views in {r['days']:.0f} days ({r['per_day']}/day), {r['like_rate']}% likes, {r['comments']} comments"  # noqa: E731
+    k = max(2, min(5, len(rows) // 3))
+    return (
+        "HOW THIS CHANNEL'S PUBLISHED VIDEOS PERFORMED (YouTube numbers; views per day is the fairest comparison).\n"
+        f"Best {k}:\n" + "\n".join(line(r) for r in rows[:k]) + f"\nWeakest {k}:\n" + "\n".join(line(r) for r in rows[-k:]) + "\n"
+        "Learn from the difference - which subjects, conflicts, title shapes and promises the audience chose - and lean "
+        "towards what works when you pick topics, angles, titles and thumbnail text. Do not repeat a past video, and do "
+        "not copy a title; the sample is small, so treat it as a hint, not a rule."
+    )
+
+
 def has_key() -> bool:
     """True when the writer's provider is usable (API key present, or the CLI is installed)."""
     return llm.ready("writer")
@@ -164,6 +196,9 @@ def _system(ch: dict) -> str:
     for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
+    perf = performance_block(ch)
+    if perf:
+        parts.append(perf)
     if cfg.get("pronunciations"):
         parts.append("In `spoken`, always use these readings (word=reading):\n" + cfg["pronunciations"])
     return "\n\n".join(parts)
@@ -614,7 +649,13 @@ DIRECT_SCHEMA = {
     "properties": {
         "setting": {"type": "string"},
         "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
-        "prompts": {"type": "array", "items": {"type": "object", "properties": {"index": {"type": "integer"}, "image_prompt": {"type": "string"}}, "required": ["index", "image_prompt"], "additionalProperties": False}},
+        "prompts": {"type": "array", "items": {"type": "object", "properties": {
+            "index": {"type": "integer"}, "image_prompt": {"type": "string"},
+            "cast": {"type": "array", "items": {"type": "string"}},
+            "pace": {"type": "string", "enum": ["slow", "normal", "fast"]},
+            "pause": {"type": "number"},
+            "sfx": {"type": "string"},
+        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
     },
     "required": ["setting", "cast", "prompts", "thumbnail_prompt"],
@@ -622,7 +663,7 @@ DIRECT_SCHEMA = {
 }
 
 
-def direct_images(ch: dict, sb: dict, log=print) -> int:
+def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
     """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
 
     The writer produces prompts scene by scene and the image model sees a single prompt with no story
@@ -649,11 +690,21 @@ def direct_images(ch: dict, sb: dict, log=print) -> int:
         "recognise the story beat; no metaphors, no split panels, no text, captions, speech bubbles, logos or "
         "watermarks. Do not mention art style or rendering - it is appended automatically. Keep a current prompt's "
         "idea when it already fits the narration; replace it when it is vague, generic or shows something else. "
-        "`thumbnail_prompt` follows the same rules for the single most gripping moment of the video."
+        "`thumbnail_prompt` follows the same rules for the single most gripping moment of the video.\n\n"
+        "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
+        "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
+        "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "
+        "`pause` - seconds of silence after the scene, 0 for most, 0.4-1.0 after a reveal, a punchline, a question "
+        "left hanging or before the story turns; `sfx` - ONE short everyday sound that is literally happening in "
+        "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
+        "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
+        "three; an empty string everywhere else. Never music, voices or crowd laughter."
     )
     prompt = (
         f"Video title: {sb.get('title', '')}\n"
         + (f"Channel's recurring characters (owner's description - follow it):\n{cfg['characters']}\n" if cfg.get("characters") else "")
+        + ("Looks already fixed for this channel in earlier videos - reuse these names and looks word for word for the same people:\n"
+           + "\n".join(f"- {c['name']}: {c['look']}" for c in known_cast) + "\n" if known_cast else "")
         + (f"Reference look from the owner's pictures: {sb['ref_style']}\n" if sb.get("ref_style") else "")
         + f"Aspect: {'vertical 9:16' if cfg.get('format') == 'short' else 'horizontal 16:9'}\n\nSCENES\n{listing}\n\n"
         f"Current thumbnail prompt: {sb.get('thumbnail_prompt', '')}\n\nReturn a prompt for every index from 0 to {len(scenes) - 1}."
@@ -665,14 +716,26 @@ def direct_images(ch: dict, sb: dict, log=print) -> int:
             i, text = int(item["index"]), str(item["image_prompt"]).strip()
         except (KeyError, TypeError, ValueError):
             continue
-        if 0 <= i < len(scenes) and len(text) > 20 and text != scenes[i]["image_prompt"]:
-            scenes[i]["image_prompt"] = text
+        if not (0 <= i < len(scenes)):
+            continue
+        sc = scenes[i]
+        if len(text) > 20 and text != sc["image_prompt"]:
+            sc["image_prompt"] = text
             changed += 1
+        sc["cast"] = [str(n) for n in item.get("cast") or [] if n][:4]
+        sc["pace"] = item.get("pace") if item.get("pace") in ("slow", "fast") else "normal"
+        try:
+            sc["pause"] = round(max(0.0, min(1.2, float(item.get("pause") or 0))), 2)
+        except (TypeError, ValueError):
+            sc["pause"] = 0.0
+        sc["sfx"] = str(item.get("sfx") or "").strip()[:120]
     if len(str(out.get("thumbnail_prompt") or "")) > 20:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
     sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", ""))} for c in out.get("cast") or [] if isinstance(c, dict)]
     sb["setting"] = str(out.get("setting") or "")
-    log(f"Đạo diễn hình ảnh: viết lại {changed}/{len(scenes)} mô tả ảnh cho khớp câu chuyện ({len(sb['cast'])} nhân vật cố định).")
+    paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
+    sounds = sum(1 for sc in scenes if sc.get("sfx"))
+    log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, đặt tiếng động {sounds} cảnh.")
     return changed
 
 

@@ -121,8 +121,8 @@ def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: li
     run(cmd + [out], cwd=cwd)
 
 
-def mix_audio(project: Path, music: Path | None, total: float) -> None:
-    """voice.wav (+ ducked music) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
+def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple[Path, float]] | None = None) -> None:
+    """voice.wav (+ ducked music, + sound effects at their scene) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
     ff = config.find_tool("ffmpeg")
     inputs = ["-i", "voice.wav"]
     if music:
@@ -137,6 +137,15 @@ def mix_audio(project: Path, music: Path | None, total: float) -> None:
         )
     else:
         graph = "[0:a]anull[pre]"
+    if sfx:  # each effect: at most 3.5 s, under the voice, starting with its scene
+        first = 2 if music else 1  # index of the first effect input (after voice and music)
+        labels = []
+        for k, (path, at) in enumerate(sfx):
+            inputs += ["-i", str(path)]
+            ms = int(max(0.0, at) * 1000)
+            graph += f";[{first + k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:3.5,afade=t=out:st=2.9:d=0.6,volume=0.5,adelay={ms}|{ms}[fx{k}]"
+            labels.append(f"[fx{k}]")
+        graph = graph.replace("[pre]", "[base]") + f";[base]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0[pre]"
     target = "I=-14:TP=-1.5:LRA=11"
     p = subprocess.run([ff, "-hide_banner", "-nostats", *inputs, "-filter_complex", f"{graph};[pre]loudnorm={target}:print_format=json[o]", "-map", "[o]", "-t", f"{total:.3f}", "-f", "null", "-"], cwd=project, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     norm = f"loudnorm={target}"
@@ -191,7 +200,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         clips = merged
     tick(0.7)
 
-    mix_audio(project, music, total)
+    mix_audio(project, music, total, [(sc["sfx"], sc["start"] + 0.05) for sc in scenes if sc.get("sfx")])
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"

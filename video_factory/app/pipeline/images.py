@@ -194,7 +194,7 @@ def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> 
     img.save(out, "PNG")
 
 
-def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None) -> None:
+def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None) -> None:
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
     backend = backend or config.get("image_backend")
     if backend == "placeholder":
@@ -210,6 +210,6 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
     from .. import providers
 
     try:
-        providers.generate_image(backend, prompt, negative, width, height, out)
+        providers.generate_image(backend, prompt, negative, width, height, out, refs=refs)
     except (providers.ProviderError, http.HttpError) as e:
         raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e

@@ -3,67 +3,182 @@
   "as_of": "2026-11-28",
   "providers": [
     {
-      "id": "replicate_flux_schnell", "kind": "image", "label": "Replicate · FLUX schnell",
-      "driver": "replicate", "model": "black-forest-labs/flux-schnell", "key": "replicate",
-      "price": 0.003, "unit": "anh", "pricing_url": "https://replicate.com/black-forest-labs/flux-schnell",
+      "id": "replicate_flux_schnell",
+      "kind": "image",
+      "label": "Replicate · FLUX schnell",
+      "driver": "replicate",
+      "model": "black-forest-labs/flux-schnell",
+      "key": "replicate",
+      "price": 0.003,
+      "unit": "anh",
+      "pricing_url": "https://replicate.com/black-forest-labs/flux-schnell",
       "note": "Nhanh, re nhat. Chat luong tot cho video ke chuyen."
     },
     {
-      "id": "fal_flux_schnell", "kind": "image", "label": "fal.ai · FLUX schnell",
-      "driver": "fal", "model": "fal-ai/flux/schnell", "key": "fal",
-      "price": 0.003, "unit": "anh (~1MP)", "pricing_url": "https://fal.ai/models/fal-ai/flux/schnell",
+      "id": "fal_flux_schnell",
+      "kind": "image",
+      "label": "fal.ai · FLUX schnell",
+      "driver": "fal",
+      "model": "fal-ai/flux/schnell",
+      "key": "fal",
+      "price": 0.003,
+      "unit": "anh (~1MP)",
+      "pricing_url": "https://fal.ai/models/fal-ai/flux/schnell",
       "note": "Nhanh, re. Tinh theo megapixel."
     },
     {
-      "id": "replicate_flux_dev", "kind": "image", "label": "Replicate · FLUX dev",
-      "driver": "replicate", "model": "black-forest-labs/flux-dev", "key": "replicate",
-      "price": 0.025, "unit": "anh", "pricing_url": "https://replicate.com/black-forest-labs/flux-dev",
+      "id": "replicate_flux_dev",
+      "kind": "image",
+      "label": "Replicate · FLUX dev",
+      "driver": "replicate",
+      "model": "black-forest-labs/flux-dev",
+      "key": "replicate",
+      "price": 0.025,
+      "unit": "anh",
+      "pricing_url": "https://replicate.com/black-forest-labs/flux-dev",
       "note": "Dep hon schnell, cham va dat hon."
     },
     {
-      "id": "fal_flux_dev", "kind": "image", "label": "fal.ai · FLUX dev",
-      "driver": "fal", "model": "fal-ai/flux/dev", "key": "fal",
-      "price": 0.025, "unit": "anh (~1MP)", "pricing_url": "https://fal.ai/models/fal-ai/flux/dev",
+      "id": "fal_flux_dev",
+      "kind": "image",
+      "label": "fal.ai · FLUX dev",
+      "driver": "fal",
+      "model": "fal-ai/flux/dev",
+      "key": "fal",
+      "price": 0.025,
+      "unit": "anh (~1MP)",
+      "pricing_url": "https://fal.ai/models/fal-ai/flux/dev",
       "note": "Chat luong cao."
     },
     {
-      "id": "bfl_flux_pro", "kind": "image", "label": "Black Forest Labs · FLUX Pro",
-      "driver": "bfl", "model": "flux-pro-1.1", "key": "bfl",
-      "price": 0.04, "unit": "anh", "pricing_url": "https://docs.bfl.ai/quick_start/pricing",
+      "id": "bfl_flux_pro",
+      "kind": "image",
+      "label": "Black Forest Labs · FLUX Pro",
+      "driver": "bfl",
+      "model": "flux-pro-1.1",
+      "key": "bfl",
+      "price": 0.04,
+      "unit": "anh",
+      "pricing_url": "https://docs.bfl.ai/quick_start/pricing",
       "note": "Nha lam ra FLUX. Chat luong cao nhat dong FLUX."
     },
     {
-      "id": "openai_image", "kind": "image", "label": "OpenAI · GPT Image",
-      "driver": "openai_image", "model": "gpt-image-1", "key": "openai",
-      "price": 0.04, "unit": "anh (chat luong vua)", "pricing_url": "https://platform.openai.com/docs/pricing",
+      "id": "openai_image",
+      "kind": "image",
+      "label": "OpenAI · GPT Image",
+      "driver": "openai_image",
+      "model": "gpt-image-1",
+      "key": "openai",
+      "price": 0.04,
+      "unit": "anh (chat luong vua)",
+      "pricing_url": "https://platform.openai.com/docs/pricing",
       "note": "Hieu prompt tieng Viet tot. KIEM TRA ten model hien hanh (OpenAI doi model thuong xuyen)."
     },
-
     {
-      "id": "openai_tts", "kind": "voice", "label": "OpenAI · Text-to-Speech",
-      "driver": "openai_tts", "model": "gpt-4o-mini-tts", "key": "openai", "voice": "alloy",
-      "voices": ["alloy", "echo", "fable", "onyx", "nova", "shimmer", "coral", "sage"],
-      "price": 0.015, "unit": "1K ky tu", "pricing_url": "https://platform.openai.com/docs/pricing",
+      "id": "openai_tts",
+      "kind": "voice",
+      "label": "OpenAI · Text-to-Speech",
+      "driver": "openai_tts",
+      "model": "gpt-4o-mini-tts",
+      "key": "openai",
+      "voice": "alloy",
+      "voices": [
+        "alloy",
+        "echo",
+        "fable",
+        "onyx",
+        "nova",
+        "shimmer",
+        "coral",
+        "sage"
+      ],
+      "price": 0.015,
+      "unit": "1K ky tu",
+      "pricing_url": "https://platform.openai.com/docs/pricing",
       "note": "Nhieu ngon ngu, re. Giong may hon ElevenLabs."
     },
     {
-      "id": "elevenlabs", "kind": "voice", "label": "ElevenLabs · Multilingual",
-      "driver": "elevenlabs", "model": "eleven_multilingual_v2", "key": "elevenlabs", "voice": "21m00Tcm4TlvDq8ikWAM",
+      "id": "elevenlabs",
+      "kind": "voice",
+      "label": "ElevenLabs · Multilingual",
+      "driver": "elevenlabs",
+      "model": "eleven_multilingual_v2",
+      "key": "elevenlabs",
+      "voice": "21m00Tcm4TlvDq8ikWAM",
       "voices": [
-        {"id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel (nu, mem)"},
-        {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella (nu, tre)"},
-        {"id": "pNInz6obpgDQGcFmaJgB", "name": "Adam (nam, tram)"},
-        {"id": "ErXwobaYiN019PkySvjV", "name": "Antoni (nam, am)"}
+        {
+          "id": "21m00Tcm4TlvDq8ikWAM",
+          "name": "Rachel (nu, mem)"
+        },
+        {
+          "id": "EXAVITQu4vr4xnSDxMaL",
+          "name": "Bella (nu, tre)"
+        },
+        {
+          "id": "pNInz6obpgDQGcFmaJgB",
+          "name": "Adam (nam, tram)"
+        },
+        {
+          "id": "ErXwobaYiN019PkySvjV",
+          "name": "Antoni (nam, am)"
+        }
       ],
-      "price": 0.15, "unit": "1K ky tu (tuy goi)", "pricing_url": "https://elevenlabs.io/pricing/api",
+      "price": 0.15,
+      "unit": "1K ky tu (tuy goi)",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Giong nguoi that nhat, ho tro tieng Viet/Nhat. Vai giong co san; Voice ID rieng thi them vao providers.json."
     },
-
     {
-      "id": "replicate_musicgen", "kind": "music", "label": "Replicate · MusicGen (Meta)",
-      "driver": "replicate_music", "model": "meta/musicgen", "key": "replicate",
-      "price": 0.03, "unit": "bai (~uoc tinh theo GPU)", "pricing_url": "https://replicate.com/meta/musicgen",
+      "id": "replicate_musicgen",
+      "kind": "music",
+      "label": "Replicate · MusicGen (Meta)",
+      "driver": "replicate_music",
+      "model": "meta/musicgen",
+      "key": "replicate",
+      "price": 0.03,
+      "unit": "bai (~uoc tinh theo GPU)",
+      "pricing_url": "https://replicate.com/meta/musicgen",
       "note": "Nhac nen khong loi. Gia thay doi theo do dai."
+    },
+    {
+      "id": "replicate_nano_banana",
+      "kind": "image",
+      "label": "Replicate · Nano Banana (giu mat nhan vat)",
+      "driver": "replicate",
+      "model": "google/nano-banana",
+      "key": "replicate",
+      "ref": "image_input",
+      "ref_list": true,
+      "price": 0.039,
+      "unit": "anh",
+      "pricing_url": "https://replicate.com/google/nano-banana",
+      "note": "Nhan nhieu anh tham chieu: giu khuon mat nhan vat giong nhau giua cac canh."
+    },
+    {
+      "id": "replicate_flux_kontext",
+      "kind": "image",
+      "label": "Replicate · FLUX Kontext Pro (giu mat nhan vat)",
+      "driver": "replicate",
+      "model": "black-forest-labs/flux-kontext-pro",
+      "key": "replicate",
+      "ref": "input_image",
+      "ref_list": false,
+      "price": 0.04,
+      "unit": "anh",
+      "pricing_url": "https://replicate.com/black-forest-labs/flux-kontext-pro",
+      "note": "Nhan mot anh tham chieu (nhieu nhan vat thi ghep canh nhau thanh mot anh)."
+    },
+    {
+      "id": "elevenlabs_sfx",
+      "kind": "sfx",
+      "label": "ElevenLabs · Sound Effects",
+      "driver": "elevenlabs_sfx",
+      "model": "eleven_text_to_sound_v2",
+      "key": "elevenlabs",
+      "price": null,
+      "unit": "tieng dong",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
+      "note": "Tieng dong theo mo ta (cua dong, nuoc chay...). Tinh theo credit cua goi ElevenLabs."
     }
   ]
 }

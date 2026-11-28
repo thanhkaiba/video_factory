@@ -468,7 +468,10 @@ function renderChannel(el) {
         ${(() => { const t = costTotals(mine); return t.videos ? `<h3>Chi phí của kênh (${t.videos} video)</h3><div class="muted">Tổng: <b>${usd(t.ai_usd + t.api_usd)}</b> · trung bình <b>${usd((t.ai_usd + t.api_usd) / t.videos)}</b>/video<br>AI viết/duyệt: ${fmtTokens(t.tokens)} token, ${usd(t.ai_usd)}<br>API ảnh/giọng/nhạc: ${usd(t.api_usd)}${Object.entries(t.api).map(([pid, a]) => `<br>· ${esc(provLabel(pid))}: ${a.calls} lượt, ${usd(a.usd)}`).join("")}<br>Thời gian máy xử lý: ${fmtDur(t.work_sec)}</div>` : ""; })()}
         <h3>Cấu hình hiện tại</h3><div class="muted">${esc(langLabel(ch.config.language))} · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}<br>Giọng: ${esc(engine)}${ch.config.tts_voice ? " · " + esc(ch.config.tts_voice) : ""}<br>Duyệt: ${[ch.config.ai_review !== false && "AI duyệt kịch bản", ch.config.script_review && "bạn duyệt kịch bản", ch.config.ask_refs && "hỏi ảnh tham khảo", !ch.config.auto_publish && "bạn duyệt video"].filter(Boolean).join(", ") || "tự động hoàn toàn"} · Clip AI: ${ch.config.ai_clips || 0} cảnh</div>
         <div class="row" style="margin-top:10px"><button class="btn fit" data-sub="settings">Sửa thiết lập</button><span></span></div></div>
-    </div>`;
+    </div>
+    <div class="card" id="cast-card"><h2>Nhân vật của kênh</h2><div class="muted">Đang tải...</div></div>
+    <div class="card" id="perf-card" hidden></div>`;
+  loadCast(ch);
   el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
   if ($("#yt-disc")) $("#yt-disc").onclick = () => { if (confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
@@ -484,6 +487,36 @@ function renderChannel(el) {
   }
 }
 
+// Fixed look + portrait of each recurring character, and the numbers the writer learns from.
+async function loadCast(ch) {
+  let d;
+  try { d = await api(`/api/channels/${ch.id}/cast`); } catch { return; }
+  const card = $("#cast-card");
+  if (!card) return;
+  const face = ch.config.face_provider;
+  card.innerHTML = `<h2>Nhân vật của kênh</h2>
+    <div class="muted">AI chốt ngoại hình mỗi nhân vật ở video đầu tiên họ xuất hiện rồi dùng lại y nguyên ở các video sau. ${face ? "Kênh đang bật <b>giữ mặt nhân vật</b>: cảnh có nhân vật được vẽ từ ảnh chân dung dưới đây." : 'Muốn khuôn mặt giống hệt giữa các cảnh: chọn model ở mục <b>Giữ mặt nhân vật</b> trong <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a> (đắt hơn, khoảng $0.04/ảnh).'}</div>
+    ${d.cast.length ? d.cast.map((c) => `<div class="video" style="align-items:flex-start"><div style="width:84px;height:84px;flex:none;border-radius:8px;overflow:hidden;background:var(--bg-2,#eee);display:grid;place-items:center">${c.has_portrait ? `<img src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="muted" style="font-size:12px">chưa có ảnh</span>'}</div>
+      <div class="info"><div class="title">${esc(c.name)}</div><textarea rows="2" data-look="${esc(c.name)}" style="margin-top:4px">${esc(c.look)}</textarea>
+      <div class="row" style="margin-top:6px"><button class="btn small fit" data-cast-save="${esc(c.name)}">Lưu mô tả</button><button class="btn small fit" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small fit" data-cast-del="${c.slug}">Xoá</button><span></span></div></div></div>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
+    <div class="row" style="margin-top:10px;align-items:end"><div style="max-width:200px"><label>Tên nhân vật</label><input id="cast-name" placeholder="vd Bà Tư"></div><div><label>Ngoại hình (tiếng Anh, tả đủ tuổi, tóc, quần áo)</label><input id="cast-look" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse"></div><button class="btn fit" id="cast-add">Thêm</button></div>`;
+  const again = () => loadCast(ch);
+  card.onclick = (e) => {
+    const t = e.target.dataset;
+    if (t.castSave) act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: t.castSave, look: card.querySelector(`[data-look="${CSS.escape(t.castSave)}"]`).value }); await again(); }, "Đã lưu. Mô tả mới dùng từ video sau.");
+    if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
+    if (t.castDel && confirm("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
+    if (e.target.id === "cast-add") act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: $("#cast-name").value, look: $("#cast-look").value }); await again(); }, "Đã thêm nhân vật.");
+  };
+  const perf = $("#perf-card");
+  if (perf && d.performance.length) {
+    const rows = d.performance, k = Math.min(5, rows.length);
+    const tr = (r) => `<tr><td>${esc(r.title)}</td><td class="num">${r.views}</td><td class="num">${r.per_day}</td><td class="num">${r.like_rate}%</td><td class="num">${r.comments}</td></tr>`;
+    perf.hidden = false;
+    perf.innerHTML = `<h2>Số liệu AI đang học</h2><div class="muted">${rows.length >= 4 ? "Mỗi lần chọn chủ đề và viết tiêu đề, AI được đưa bảng này (video tốt nhất và yếu nhất theo lượt xem mỗi ngày) để nghiêng về kiểu nội dung khán giả chọn." : `Cần ít nhất 4 video đã đăng có số liệu thì AI mới bắt đầu rút kinh nghiệm (hiện có ${rows.length}).`} Số liệu tự cập nhật trước mỗi kịch bản mới.</div>
+      <div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Video (tốt → yếu)</th><th class="num">Xem</th><th class="num">Xem/ngày</th><th class="num">Thích</th><th class="num">Bình luận</th></tr></thead><tbody>${rows.slice(0, k).map(tr).join("")}${rows.length > 2 * k ? '<tr><td colspan="5" class="muted">…</td></tr>' : ""}${rows.slice(Math.max(k, rows.length - k)).map(tr).join("")}</tbody></table></div>`;
+  }
+}
 window.resumeQueue = () => act(async () => { await api("/api/queue/resume", "POST"); await loadState(); }, "Hàng đợi chạy tiếp.");
 async function loadState() {
   const st = await api("/api/state");
@@ -887,6 +920,8 @@ const CH_FIELDS = [
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
+    F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),
+    F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
   ["Hình ảnh", [F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
@@ -937,6 +972,7 @@ function renderChannelForm(el) {
           `<div><label>AI viết kịch bản (chọn kèm model)</label>${aiSelect("c-writer_ai", cfg.writer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           `<div><label>AI duyệt kịch bản</label>${aiSelect("c-reviewer_ai", cfg.reviewer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           sel("image_provider", "Nguồn ảnh", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ComfyUI (local)"], ["placeholder", "Giả lập (không GPU)"], ...imgP], cfg.image_provider),
+          sel("face_provider", "Giữ mặt nhân vật (vẽ từ ảnh chân dung)", [["", "Tắt (vẽ theo mô tả chữ, rẻ nhất)"], ...(S.api_providers?.image || []).filter((p) => p.ref).map((p) => [p.id, `${p.label} — ${ptag(p)}`])], cfg.face_provider),
           sel("music_provider", "Nguồn nhạc", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...musP], cfg.music_provider),
         ].join("");
       })()}
@@ -1098,7 +1134,7 @@ const aiSelect = (id, val, extra = []) => {
   return `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 };
 // --------------------------------------------------------------- connections
-const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music: "Nhạc", key: "đã nhập API key" };
+const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music: "Nhạc", sfx: "Tiếng động", key: "đã nhập API key" };
 function spendTable() {
   const sp = S.spend || { providers: [], accounts: {} };
   const byAcc = {};

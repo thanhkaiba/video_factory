@@ -73,6 +73,9 @@ CHANNEL_DEFAULTS = {
     "writer_provider": "",  # legacy (read as fallback)
     "reviewer_provider": "",  # legacy
     "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
+    "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
+    "voice_direction": True,  # the director sets reading pace and pauses per scene
+    "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
