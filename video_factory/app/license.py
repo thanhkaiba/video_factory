@@ -209,7 +209,12 @@ def status() -> dict:
         if legacy or machine == me:  # legacy markers had no machine lock; count them for this machine
             starts.append(d)
     start = min(starts) if starts else today
-    _trial_remember(make_key(start.isoformat(), me))  # heal any deleted store, migrate legacy format
+    # Only write when a store is missing, legacy or out of date — status() is read on a hot path
+    # (every /api/state poll), so it must not touch disk/registry on every call.
+    expected = make_key(start.isoformat(), me)
+    stores = [_read_text(_TRIAL), _read_text(_appdata_trial())] + ([_reg_get()] if config.IS_WINDOWS else [])
+    if any((raw or "").strip() != expected for raw in stores):
+        _trial_remember(expected)  # heal any deleted/legacy store
     end = start + dt.timedelta(days=TRIAL_DAYS)
     days = (end - today).days
     if days < 0:

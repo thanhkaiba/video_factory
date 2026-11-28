@@ -341,7 +341,7 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Pa
         except Exception as e:
             out.unlink(missing_ok=True)
             log(f"Không sinh được nhạc qua API ({e}). Dùng nhạc trong data/music nếu có.")
-    if backend == "comfyui" and config.get("image_backend") == "comfyui":
+    if backend == "comfyui":  # ACE-Step music via ComfyUI, regardless of which image backend is used
         out = proj / "music.mp3"
         if out.exists():
             return out

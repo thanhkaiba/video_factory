@@ -96,21 +96,26 @@ DEFAULTS: dict = {
 _lock = threading.Lock()
 
 
+def _read_unlocked() -> dict:
+    data = dict(DEFAULTS)
+    if SETTINGS_FILE.exists():
+        try:
+            data.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+        except json.JSONDecodeError:
+            pass
+    return data
+
+
 def load_settings() -> dict:
     with _lock:
-        data = dict(DEFAULTS)
-        if SETTINGS_FILE.exists():
-            try:
-                data.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
-            except json.JSONDecodeError:
-                pass
-        return data
+        return _read_unlocked()
 
 
 def save_settings(patch: dict) -> dict:
-    current = load_settings()
-    current.update({k: v for k, v in patch.items() if k in DEFAULTS})
+    # Read-modify-write under one lock so concurrent saves don't clobber each other's changes.
     with _lock:
+        current = _read_unlocked()
+        current.update({k: v for k, v in patch.items() if k in DEFAULTS})
         SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     return current
 

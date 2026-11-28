@@ -118,7 +118,13 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> b
             msgs = [m[1].get("exception_message", "") for m in status.get("messages", []) if m and m[0] == "execution_error"]
             raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log"))
         for node_out in hist.get("outputs", {}).values():
-            for item in node_out.get(kind, []):
+            items = node_out.get(kind) or []
+            if not items:  # video/audio nodes vary (images|gifs|videos|audio); take any file output
+                for val in node_out.values():
+                    if isinstance(val, list) and val and isinstance(val[0], dict) and "filename" in val[0]:
+                        items = val
+                        break
+            for item in items:
                 return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
         if status.get("completed"):
             raise ImageError("Workflow chạy xong nhưng không có file đầu ra (thiếu node Save?).")

@@ -444,8 +444,9 @@ def redo_thumbnail(vid: int, body: dict):
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
             size = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            images.generate(jobs._full_prompt(cfg, sb["thumbnail_prompt"], sb), cfg.get("negative_prompt", ""), *size, bg)
-        thumbnail.compose(bg, proj / "thumbnail.jpg", sb["thumbnail_lines"], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
+            prompt = sb.get("thumbnail_prompt") or (sb.get("scenes") or [{}])[0].get("image_prompt", "")
+            images.generate(jobs._full_prompt(cfg, prompt, sb), cfg.get("negative_prompt", ""), *size, bg)
+        thumbnail.compose(bg, proj / "thumbnail.jpg", sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
     except Exception as e:
         _fail(e)
     db.update_video(vid)

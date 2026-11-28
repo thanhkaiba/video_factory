@@ -67,11 +67,17 @@ def _replicate_run(model: str, inp: dict, key: str, timeout: float = 300):
     while resp.get("status") in ("starting", "processing"):
         if time.time() - start > timeout:
             raise ProviderError(f"Replicate chạy quá {int(timeout)}s chưa xong.")
+        get_url = (resp.get("urls") or {}).get("get")
+        if not get_url:
+            raise ProviderError(f"Replicate trả về thiếu địa chỉ theo dõi: {str(resp)[:200]}")
         time.sleep(2)
-        resp = http.get_json(resp["urls"]["get"], headers=auth, timeout=30)
+        resp = http.get_json(get_url, headers=auth, timeout=30)
     if resp.get("status") != "succeeded":
         raise ProviderError(f"Replicate lỗi: {resp.get('error') or resp.get('status')}")
-    return resp.get("output")
+    out = resp.get("output")
+    if not out:
+        raise ProviderError("Replicate chạy xong nhưng không có kết quả (có thể bị lọc nội dung). Thử đổi prompt.")
+    return out
 
 
 def _download(url: str, out: Path) -> None:
