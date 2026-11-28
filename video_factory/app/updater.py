@@ -118,10 +118,20 @@ def _spawn_swapper(new_root: Path) -> None:
     bat.write_text(
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
+        "set n=0\r\n"
         ":wait\r\n"
-        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n'
-        f'robocopy "{new_root}" "{app_dir}" /E /XD data tools /NFL /NDL /NJH /NJS /NP >nul\r\n'
+        # The exe is locked while the old copy runs: appending nothing to it only succeeds once it has exited.
+        f'2>nul (>>"{app_dir}\\VideoFactory.exe" echo off) && goto copy\r\n'
+        "set /a n+=1\r\n"
+        f"if %n%==20 taskkill /PID {pid} /F >nul 2>&1\r\n"
+        "if %n% GEQ 60 goto copy\r\n"
+        "ping -n 2 127.0.0.1 >nul\r\n"
+        "goto wait\r\n"
+        ":copy\r\n"
+        f'robocopy "{new_root}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
         f'start "" "{app_dir}\\VideoFactory.exe"\r\n',
         encoding="utf-8",
     )
-    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008 | 0x00000200)  # DETACHED | NEW_GROUP
+    # One hidden console for the whole script. A fully detached cmd has none, so every command it
+    # ran (tasklist, find, ping) popped up its own black window.
+    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000 | 0x00000200, close_fds=True)  # NO_WINDOW | NEW_GROUP
