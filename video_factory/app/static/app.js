@@ -335,9 +335,10 @@ function renderHome(el) {
     const st = $("#ob-status");
     const poll = setInterval(async () => {
       const s = await api("/api/onboard/status");
-      st.textContent = s.error ? "Lỗi: " + s.error : s.step;
+      const bar = s.running && s.percent != null ? `<div class="bar" style="margin-top:4px"><i style="width:${s.percent}%"></i></div>` : "";
+      st.innerHTML = (s.error ? `<span class="err">Lỗi: ${esc(s.error)}</span>` : esc(s.step || "")) + bar;
       if (!s.running) { clearInterval(poll); if (s.done) { toast("Đã chép xong dữ liệu và model!"); await loadState(); render(); } }
-    }, 1500);
+    }, 1200);
   });
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };

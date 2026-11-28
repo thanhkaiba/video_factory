@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import os
 import re
 import shutil
 import threading
@@ -245,22 +246,50 @@ def read_notifications():
 
 
 # --- first-run onboarding: import data + models from a previous install --------
-_onboard = {"running": False, "done": False, "error": "", "step": ""}
+_onboard = {"running": False, "done": False, "error": "", "step": "", "percent": 0}
+
+
+def _dir_size(p: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(p):
+        for f in files:
+            try:
+                total += (Path(root) / f).stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _copy_with_progress(src: Path, dst: Path, on_bytes) -> None:
+    for root, _, files in os.walk(src):
+        rel = Path(root).relative_to(src)
+        (dst / rel).mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copy2(Path(root) / f, dst / rel / f)
+            on_bytes((dst / rel / f).stat().st_size)
 
 
 def _do_import(src: Path):
     try:
-        for name, dst in (("data", config.DATA), ("tools", config.TOOLS)):
-            s = src / name
+        jobs_dirs = [(src / "data", config.DATA), (src / "tools", config.TOOLS)]
+        total = sum(_dir_size(s) for s, _ in jobs_dirs if s.is_dir()) or 1
+        done = [0]
+        mb = 1024 * 1024
+
+        def tick(n: int):
+            done[0] += n
+            _onboard["percent"] = round(done[0] / total * 100, 1)
+            _onboard["step"] = f"Đang chép... {_onboard['percent']}%  ({done[0] // mb} / {total // mb} MB)"
+
+        for s, dst in jobs_dirs:
             if s.is_dir():
-                _onboard["step"] = f"Đang chép {name} (model có thể lâu)..."
-                shutil.copytree(s, dst, dirs_exist_ok=True)
+                _copy_with_progress(s, dst, tick)
         for f in ("languages.json", "providers.json"):
             if (src / f).is_file():
                 shutil.copyfile(src / f, config.ROOT / f)
         config.save_settings({"onboard_done": True})
         jobs.requeue_interrupted()  # imported videos left mid-run resume from their cached stage
-        _onboard.update(running=False, done=True, step="Xong")
+        _onboard.update(running=False, done=True, percent=100, step="Xong")
     except Exception as e:  # noqa: BLE001
         _onboard.update(running=False, error=str(e)[:300])
 
@@ -273,7 +302,7 @@ def onboard_import(body: dict):
     if not (src / "data").is_dir() and not (src / "tools").is_dir():
         _fail(RuntimeError("Thư mục này không có 'data' hay 'tools' bên trong. Hãy chọn đúng thư mục gốc của bản cũ."), 400)
     if not _onboard["running"]:
-        _onboard.update(running=True, done=False, error="", step="Bắt đầu...")
+        _onboard.update(running=True, done=False, error="", step="Đang tính dung lượng...", percent=0)
         threading.Thread(target=_do_import, args=(src,), daemon=True).start()
     return _onboard
 
