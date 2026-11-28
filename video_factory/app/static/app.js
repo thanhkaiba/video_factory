@@ -680,7 +680,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     <div class="card"><h2>Ảnh bìa / banner (thumbnail YouTube)</h2>
       <div class="muted" style="margin-bottom:8px">Ảnh này được tạo tự động (nền AI + chữ giật tít) và dùng làm ảnh bìa khi đăng lên YouTube. Sửa chữ hoặc sinh lại nền tuỳ ý. Lưu ý: YouTube cần kênh đã xác minh số điện thoại mới nhận ảnh bìa tuỳ chỉnh.</div>
       <div class="two">
-      <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}">` : '<div class="muted">Chưa có.</div>'}</div>
+      <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}"><div style="margin-top:6px"><a class="btn small" href="/files/${v.id}/thumbnail.jpg" download="thumbnail_${v.id}.jpg">Tải ảnh bìa</a></div>` : '<div class="muted">Chưa có.</div>'}</div>
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
         <label style="margin-top:8px">Cụm từ tô màu nổi bật</label><input id="t-hl" value="${esc(sb?.thumbnail_highlight || "")}">
         <label style="margin-top:8px">Mô tả ảnh nền (tiếng Anh)</label><textarea id="t-prompt" rows="2">${esc(sb?.thumbnail_prompt || "")}</textarea>

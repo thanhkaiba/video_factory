@@ -69,7 +69,7 @@ CHANNEL_DEFAULTS = {
     "script_review": True,  # pause after the script is written until the owner approves it
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
-    "negative_prompt": "text, watermark, logo, blurry, deformed hands",
+    "negative_prompt": "text, watermark, logo, blurry, deformed hands, extra fingers, extra arms, bad anatomy",
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
     "transition": "mix",  # mix | fade | slide | zoom | cut

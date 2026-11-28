@@ -387,6 +387,7 @@ def publish(vid: int) -> None:
             yid = youtube.upload(
                 ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
                 proj / "thumbnail.jpg", proj / "subs.srt", lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
+                on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")

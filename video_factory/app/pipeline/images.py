@@ -133,7 +133,13 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
         raise ImageError(f"Mất kết nối với ComfyUI tại {config.get('comfy_url')} ({e}). ComfyUI có thể đã tắt hoặc hết bộ nhớ.") from e
 
 
+# Always added to the negative prompt: image models very often draw bad hands (extra fingers, extra
+# arms). Listing these in the negative reduces — but does not eliminate — those artifacts.
+ANATOMY_NEG = "extra fingers, missing fingers, fused fingers, too many fingers, extra hands, extra arms, extra limbs, malformed hands, deformed hands, mutated hands, bad anatomy, disfigured, extra legs"
+
+
 def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+    negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}" if negative.strip() else ANATOMY_NEG
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
     tmp = out.with_name(out.stem + ".part.png")
     tmp.write_bytes(comfy_run(wf, "images"))

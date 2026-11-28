@@ -149,6 +149,10 @@ VF_LICENSE_SECRET='chuỗi-bí-mật-giống-hệt-trên-GitHub' python make_lic
 2. Một lần cho mỗi kênh: vào kênh, bấm *Kết nối YouTube*, đăng nhập Google và chọn kênh. Đăng nhập được lưu trên máy và tự gia hạn.
 3. Từ đó video của kênh được đăng thẳng lên kênh YouTube đó kèm tiêu đề, mô tả, từ khoá, thumbnail và phụ đề: khi bạn bấm *Duyệt & đăng*, hoặc tự động ngay khi dựng xong nếu bật "Tự đăng không cần duyệt" trong Thiết lập kênh. Đặt "Giờ công khai mỗi ngày" để video tự xếp lịch.
 
+**Ảnh bìa (thumbnail) không lên?** YouTube **chỉ cho đặt ảnh bìa tuỳ chỉnh khi kênh đã xác minh số điện thoại** (youtube.com/verify). Kênh chưa xác minh thì video vẫn đăng nhưng YouTube dùng ảnh mặc định, và app sẽ báo trong nhật ký + chuông thông báo. Cách xử lý: xác minh số điện thoại cho kênh, hoặc mở chi tiết video bấm **Tải ảnh bìa** rồi tự đặt trong YouTube Studio. App luôn tạo sẵn ảnh bìa (nền AI + chữ), không phải thiếu.
+
+**Người có 3 tay / 6 ngón?** Đây là lỗi cố hữu của model sinh ảnh. App đã: tự thêm các từ chống lỗi tay vào negative prompt, và nếu bật AI kiểm ảnh (cần cấu hình AI) thì Claude soi kỹ bàn tay/ngón rồi sinh lại (mặc định tối đa 2 lần). Giảm thêm bằng cách: bật "AI kiểm ảnh" ở Cài đặt, tăng "số lần sinh lại", tránh cảnh cận cảnh bàn tay trong prompt, và **tắt/giảm "số clip video AI"** vì model video (Wan) làm tay biến dạng khi chuyển động mạnh hơn ảnh tĩnh. Không thể hết 100% — model nào cũng thỉnh thoảng vẽ sai tay.
+
 ## Đề xuất cấu hình theo máy
 
 Đầu trang **Hệ thống** có mục *Đề xuất cho máy này*: chương trình đọc GPU, RAM và ổ đĩa còn trống, rồi gợi ý workflow ảnh, độ phân giải, nguồn nhạc, số clip video AI và các model cần tải. Bấm *Áp dụng* để dùng, hoặc *Áp dụng và tải phần còn thiếu*. Mỗi máy chạy một bản sao riêng của thư mục này nên có đề xuất và cấu hình riêng. Máy không có GPU vẫn dùng được bằng cách trỏ "Địa chỉ ComfyUI" sang máy có GPU trong cùng mạng. Các mức đề xuất là quy tắc theo VRAM và RAM, chưa đo trên từng máy.

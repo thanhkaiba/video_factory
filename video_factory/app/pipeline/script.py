@@ -605,10 +605,13 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
 def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     """Ask Claude whether a generated image is usable for its scene."""
     out = _ask(
-        "You review AI-generated illustrations for a narrated video. Reject an image only for real problems: it does "
-        "not show the described subject, it has obviously broken anatomy (extra limbs, mangled hands or faces), or it "
-        "contains garbled text or watermarks. Minor stylistic differences are fine.",
-        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nIs this image usable? If not, say what is wrong in one sentence.",
+        "You review AI-generated illustrations for a narrated video. Look HARD at any people: count the fingers on "
+        "every visible hand and the number of arms, hands and legs on every person. Reject the image if a hand does "
+        "not have exactly five normal fingers, if anyone has an extra (or missing) arm/hand/leg, if limbs are fused, "
+        "duplicated or bent the wrong way, if a face is distorted, or if there is garbled text or a watermark. Also "
+        "reject if it does not show the described subject. Minor stylistic or colour differences are fine — judge "
+        "anatomy strictly, everything else loosely.",
+        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. Is this image usable? If not, say what is wrong in one sentence.",
         QA_SCHEMA,
         max_tokens=2000,
         images=[image_path],

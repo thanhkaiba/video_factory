@@ -83,7 +83,7 @@ def _service(channel_id: int):
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
-def upload(channel_id: int, video: Path, title: str, description: str, tags: list[str], cfg: dict, publish_at: str | None, thumbnail: Path | None, srt: Path | None, log=print, tick=lambda f: None) -> str:
+def upload(channel_id: int, video: Path, title: str, description: str, tags: list[str], cfg: dict, publish_at: str | None, thumbnail: Path | None, srt: Path | None, log=print, tick=lambda f: None, on_warn=lambda m: None) -> str:
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
@@ -124,9 +124,12 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail))).execute()
             log("Đã đặt ảnh bìa (banner) cho video.")
         except HttpError as e:
-            log(f"Không đặt được ảnh bìa — kênh YouTube cần xác minh số điện thoại mới dùng được thumbnail tuỳ chỉnh: {_reason(e)}")
+            warn = f"Không đặt được ảnh bìa cho video. YouTube chỉ cho đặt ảnh bìa tuỳ chỉnh khi kênh ĐÃ XÁC MINH SỐ ĐIỆN THOẠI (youtube.com/verify). Hãy xác minh rồi vào YouTube Studio đặt ảnh bìa thủ công — ảnh đã có sẵn, tải ở nút 'Tải ảnh bìa'. Chi tiết: {_reason(e)}"
+            log(warn)
+            on_warn(warn)
         except Exception as e:  # the video itself is already up: never report the upload as failed from here on
             log(f"Không đặt được thumbnail: {e}")
+            on_warn(f"Không đặt được ảnh bìa cho video: {e}. Ảnh đã có sẵn, có thể đặt thủ công trên YouTube Studio.")
     if srt and srt.exists():
         try:
             yt.captions().insert(part="snippet", body={"snippet": {"videoId": vid, "language": lang, "name": ""}}, media_body=MediaFileUpload(str(srt), mimetype="application/octet-stream")).execute()
