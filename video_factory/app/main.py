@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -240,6 +241,50 @@ def list_videos():
 @app.post("/api/notifications/read")
 def read_notifications():
     db.mark_notifications_read()
+    return {"ok": True}
+
+
+# --- first-run onboarding: import data + models from a previous install --------
+_onboard = {"running": False, "done": False, "error": "", "step": ""}
+
+
+def _do_import(src: Path):
+    try:
+        for name, dst in (("data", config.DATA), ("tools", config.TOOLS)):
+            s = src / name
+            if s.is_dir():
+                _onboard["step"] = f"Đang chép {name} (model có thể lâu)..."
+                shutil.copytree(s, dst, dirs_exist_ok=True)
+        for f in ("languages.json", "providers.json"):
+            if (src / f).is_file():
+                shutil.copyfile(src / f, config.ROOT / f)
+        config.save_settings({"onboard_done": True})
+        _onboard.update(running=False, done=True, step="Xong")
+    except Exception as e:  # noqa: BLE001
+        _onboard.update(running=False, error=str(e)[:300])
+
+
+@app.post("/api/onboard/import")
+def onboard_import(body: dict):
+    src = Path(str(body.get("path", "")).strip().strip('"'))
+    if not src.is_dir():
+        _fail(RuntimeError(f"Không thấy thư mục: {src}"), 400)
+    if not (src / "data").is_dir() and not (src / "tools").is_dir():
+        _fail(RuntimeError("Thư mục này không có 'data' hay 'tools' bên trong. Hãy chọn đúng thư mục gốc của bản cũ."), 400)
+    if not _onboard["running"]:
+        _onboard.update(running=True, done=False, error="", step="Bắt đầu...")
+        threading.Thread(target=_do_import, args=(src,), daemon=True).start()
+    return _onboard
+
+
+@app.get("/api/onboard/status")
+def onboard_status():
+    return _onboard
+
+
+@app.post("/api/onboard/skip")
+def onboard_skip():
+    config.save_settings({"onboard_done": True})
     return {"ok": True}
 
 

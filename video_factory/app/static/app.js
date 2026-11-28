@@ -312,7 +312,11 @@ async function renderSetup(force = false) {
 function renderHome(el) {
   const all = S.videos;
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  el.innerHTML = `${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  const onboard = !S.settings.onboard_done && !S.channels.length ? `<div class="card"><h2>Bạn đã có bản cũ?</h2>
+    <div class="muted">Nếu trước đây bạn đã dùng bản Python (hoặc một bản khác), nhập đường dẫn thư mục đó để chép <b>dữ liệu (kênh, cài đặt) và model</b> sang — khỏi tải lại vài GB. Nếu đây là máy mới hoàn toàn thì bấm "Bắt đầu mới".</div>
+    <div class="row" style="margin-top:10px"><input id="ob-path" placeholder="Vd: D:\\video_factory" style="flex:1;min-width:240px"><button class="btn primary fit" id="ob-import">Chép sang</button><button class="btn fit" id="ob-skip">Bắt đầu mới</button></div>
+    <div class="muted" id="ob-status" style="margin-top:6px"></div></div>` : "";
+  el.innerHTML = `${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -323,6 +327,18 @@ function renderHome(el) {
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
+  if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
+  if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
+    const path = $("#ob-path").value.trim();
+    if (!path) { toast("Nhập đường dẫn thư mục cũ, hoặc bấm 'Bắt đầu mới'."); return; }
+    await api("/api/onboard/import", "POST", { path });
+    const st = $("#ob-status");
+    const poll = setInterval(async () => {
+      const s = await api("/api/onboard/status");
+      st.textContent = s.error ? "Lỗi: " + s.error : s.step;
+      if (!s.running) { clearInterval(poll); if (s.done) { toast("Đã chép xong dữ liệu và model!"); await loadState(); render(); } }
+    }, 1500);
+  });
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
 }

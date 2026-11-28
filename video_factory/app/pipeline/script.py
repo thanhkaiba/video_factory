@@ -135,10 +135,13 @@ def _system(ch: dict) -> str:
         "`tags` are 12-18 search phrases a viewer would type, mixing broad and specific ones; `hashtags` are 3 "
         "single-word hashtags without the # sign.",
         _clip_rule(cfg),
-        "Thumbnail: `thumbnail_lines` is 1-3 very short punchy lines of on-image text (it must not repeat the title, "
-        "and it must be honest about the video's content), `thumbnail_highlight` is the one word or phrase from those "
-        "lines to colour, and `thumbnail_prompt` is an English prompt for a striking, simple, high-contrast "
-        "background image with one clear subject and empty space on the left for the text. "
+        "Thumbnail (high click-through design): `thumbnail_lines` is 1-2 very short punchy lines, 2-4 words total, big and "
+        "readable (not a repeat of the title, and honest about the content); `thumbnail_highlight` is the single most "
+        "important word/phrase from those lines to emphasise. `thumbnail_prompt` is an English prompt for a striking "
+        "background: ONE clear subject — ideally a person with a strong, exaggerated emotion (surprise, shock, joy, worry) "
+        "that fits the story — shot close, dramatic lighting, bold saturated colours, strong depth with a blurred or simple "
+        "high-contrast background, and deliberate empty space on the LEFT third for the text to sit. No text, letters, "
+        "words, captions or logos anywhere in the image. "
         "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic. `music_prompt` is an English "
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",

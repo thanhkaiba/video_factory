@@ -58,17 +58,26 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
 
     draw = ImageDraw.Draw(img)
     font, line_h = _fit(draw, lines, lang, box[2], box[3])
-    stroke = max(4, font.size // 9)
+    stroke = max(5, font.size // 8)  # thick outline so text reads at small sizes
+    shadow = max(6, font.size // 7)  # offset drop shadow for depth
+    pad = max(6, font.size // 6)  # padding inside the highlight box
     y = box[1] + (box[3] - line_h * len(lines)) // 2
     for line in lines:
-        x = box[0] if fmt != "short" else box[0] + (box[2] - draw.textlength(line, font=font)) // 2
+        line_w = draw.textlength(line, font=font)
+        x = box[0] if fmt != "short" else box[0] + (box[2] - line_w) // 2
         idx = line.find(highlight) if highlight else -1
-        segments = [(line, "#FFFFFF")] if idx < 0 else [(line[:idx], "#FFFFFF"), (highlight, accent), (line[idx + len(highlight) :], "#FFFFFF")]
-        for text, color in segments:
+        segments = [(line, "#FFFFFF", False)] if idx < 0 else [(line[:idx], "#FFFFFF", False), (highlight, "#111111", True), (line[idx + len(highlight):], "#FFFFFF", False)]
+        # highlighted words sit on a filled accent block (high-CTR look); plain words get a shadow + outline
+        for text, color, boxed in segments:
             if not text:
                 continue
-            draw.text((x + stroke // 2, y + stroke // 2), text, font=font, fill="#000000", stroke_width=stroke, stroke_fill="#000000")
-            draw.text((x, y), text, font=font, fill=color, stroke_width=stroke, stroke_fill="#000000")
-            x += draw.textlength(text, font=font)
+            tw = draw.textlength(text, font=font)
+            if boxed:
+                draw.rounded_rectangle([x - pad, y - pad // 2, x + tw + pad, y + font.size + pad // 2], radius=pad, fill=accent)
+                draw.text((x, y), text, font=font, fill=color)
+            else:
+                draw.text((x + shadow, y + shadow), text, font=font, fill="#000000")  # drop shadow
+                draw.text((x, y), text, font=font, fill=color, stroke_width=stroke, stroke_fill="#000000")
+            x += tw
         y += line_h
     img.save(out, "JPEG", quality=92)
