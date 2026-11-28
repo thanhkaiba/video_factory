@@ -73,7 +73,9 @@ DEFAULTS: dict = {
     "image_workflow": "qwen_image_2_1.json",
     "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
-    "image_qa_retries": 2,  # how many times to re-generate an image the QA rejects (bad hands etc.)
+    "image_qa_retries": 2,
+    "face_max_shots": 10,  # close shots per video drawn from character portraits (the costly reference model)
+    "continuity_redraws": 8,  # scenes the whole-video continuity check may redraw, once each  # how many times to re-generate an image the QA rejects (bad hands etc.)
     "torch_index": "cu128",
     "hf_token": "",
     # Voice engines (HTTP)

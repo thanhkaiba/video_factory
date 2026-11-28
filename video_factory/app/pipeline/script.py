@@ -93,8 +93,8 @@ TOPICS_SCHEMA = {
 
 QA_SCHEMA = {
     "type": "object",
-    "properties": {"ok": {"type": "boolean"}, "problem": {"type": "string"}},
-    "required": ["ok", "problem"],
+    "properties": {"ok": {"type": "boolean"}, "problem": {"type": "string"}, "score": {"type": "integer", "description": "0-10, how usable the image is"}},
+    "required": ["ok", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -162,7 +162,13 @@ def _system(ch: dict) -> str:
         "The narration is read aloud by a voice engine over still images with slow camera motion, so it must work as "
         "audio alone: concrete, conversational, with a strong hook in the first two sentences and no filler. "
         "Each video needs its own angle and real substance; do not reuse a fixed template across videos.",
-        "Each scene is 1-2 sentences of narration (roughly 6-12 seconds) with exactly one image. "
+        "Make it gripping: the first scene drops the viewer into a concrete moment and poses a question or stake "
+        "the video promises to answer (not a greeting, not a summary); every later scene adds something new - a "
+        "detail, a turn, a reaction; build to ONE strongest moment at about 60-90% of the video; and let the "
+        "last scene answer the opening by echoing an image, object or line from it, changed by what happened. "
+        "Write for the ear: short clauses, one idea per sentence. "
+        "Each scene is ONE short sentence or clause of narration (roughly 3-6 seconds read aloud) with exactly one "
+        "image, so the picture changes every few seconds; split a long sentence into two scenes. "
         + lang["spoken_rule"]
         + " `narration` and `spoken` must say exactly the same thing.",
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
@@ -656,6 +662,19 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
     return out["topics"]
 
 
+# Shot types the art director plans per scene. Only `close` pictures of recurring characters are drawn from
+# their reference portraits (the costly model); everything else stays on the cheap model.
+SHOTS = {
+    "establishing": "a wide view of the place, people tiny or absent",
+    "object": "a close view of the object or detail the moment turns on, no faces",
+    "hands": "hands doing the action, faces out of frame",
+    "group_back": "several people seen from behind, from above or out of focus - no faces to get wrong",
+    "wide": "a character small in the frame, recognisable by build and clothes",
+    "medium": "one to three characters from the knees or waist up",
+    "close": "one character's face and shoulders, for the moments that carry emotion",
+}
+MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down")
+
 DIRECT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -667,12 +686,23 @@ DIRECT_SCHEMA = {
             "pace": {"type": "string", "enum": ["slow", "normal", "fast"]},
             "pause": {"type": "number"},
             "sfx": {"type": "string"},
-        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx"], "additionalProperties": False}},
+            "shot": {"type": "string", "enum": list(SHOTS)},
+            "motion": {"type": "string", "enum": list(MOTIONS)},
+        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "shot", "motion"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
+        "hook_text": {"type": "string"},
     },
-    "required": ["setting", "cast", "prompts", "thumbnail_prompt"],
+    "required": ["setting", "cast", "prompts", "thumbnail_prompt", "hook_text"],
     "additionalProperties": False,
 }
+
+
+def _vary_motion(scenes: list[dict]) -> None:
+    """No camera move repeats on neighbouring scenes (a run of identical zooms reads as a slideshow)."""
+    for i in range(1, len(scenes)):
+        if scenes[i].get("motion") and scenes[i].get("motion") == scenes[i - 1].get("motion"):
+            nxt = scenes[i + 1].get("motion") if i + 1 < len(scenes) else None
+            scenes[i]["motion"] = next(m for m in MOTIONS if m not in (scenes[i - 1]["motion"], nxt))
 
 
 def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
@@ -684,6 +714,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     prompt in full from them. Returns how many prompts changed."""
     scenes = sb["scenes"]
     cfg = ch["config"]
+    lang_name = languages.get(cfg.get("language") or "vi")["name"]
     listing = "\n".join(f"[{i}] narration: {sc['narration']}\n    current image_prompt: {sc['image_prompt']}" for i, sc in enumerate(scenes))
     system = (
         "You are the art director of a narrated YouTube video illustrated with one AI-generated still per scene. "
@@ -710,7 +741,23 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "left hanging or before the story turns; `sfx` - ONE short everyday sound that is literally happening in "
         "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
         "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
-        "three; an empty string everywhere else. Never music, voices or crowd laughter."
+        "three; an empty string everywhere else. Never music, voices or crowd laughter.\n\n"
+        "SHOT PLAN - plan the pictures like a film, not a row of portraits. For each scene choose `shot`: "
+        + "; ".join(f"{k} = {v}" for k, v in SHOTS.items())
+        + ". Rules: (1) not every scene needs people - at least a third of the scenes are establishing, object, hands "
+        "or group_back shots, chosen where the narration is about a place, an object, an action or a crowd; (2) at "
+        "most three people with visible faces in any picture: for a family meal or a crowd use group_back, a top-down "
+        "view of the tray and hands, or one face in focus with the others blurred, and still say the exact headcount; "
+        "(3) close shots only for the moments that carry emotion, about one scene in six; (4) never the same shot type "
+        "three times in a row; (5) pick 1-3 story objects (a tin can, a pot, a sweet potato...) and describe each one "
+        "identically every time it appears, so it carries the story from scene to scene; (6) write every cast look "
+        "build-first, as anchors in this order: age and build (say it strongly - 'a noticeably plump, round-bellied "
+        "8-year-old boy', not just 'chubby'), face, hair, top, bottom, footwear; and paste the full look into every "
+        "prompt that shows that person, whatever the shot. Choose `motion` for the slow camera move over the still: "
+        "never the same move on two neighbouring scenes; zoom_in to draw the viewer to a face or object, zoom_out to "
+        "reveal a place, pans across wide or group pictures.\n\n"
+        f"`hook_text`: 3-7 words in {lang_name}, shown big on screen for the first 3 seconds (feeds autoplay muted): "
+        "the question or stake of the opening, in the viewer's words. No hashtags, no quotes, no emoji."
     )
     prompt = (
         f"Video title: {sb.get('title', '')}\n"
@@ -741,6 +788,14 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         except (TypeError, ValueError):
             sc["pause"] = 0.0
         sc["sfx"] = str(item.get("sfx") or "").strip()[:120]
+        if item.get("shot") in SHOTS:
+            sc["shot"] = item["shot"]
+        if item.get("motion") in MOTIONS:
+            sc["motion"] = item["motion"]
+    _vary_motion(scenes)
+    hook = re.sub(r"\s+", " ", str(out.get("hook_text") or "")).strip(" \"'#")
+    if 2 <= len(hook.split()) <= 10:
+        sb["hook_text"] = hook
     if len(str(out.get("thumbnail_prompt") or "")) > 20:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
     sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", ""))} for c in out.get("cast") or [] if isinstance(c, dict)]
@@ -927,12 +982,77 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
         "reject it when it tells a different story from the intended image: the wrong number of people, a person of "
         "clearly the wrong gender or age group, the wrong kind of place, or the key action or object of the scene "
         "missing. Minor stylistic, colour, clothing-detail or framing differences are fine.",
-        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. Is this image usable? If not, say what is wrong in one sentence.",
+        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. Is this image usable? If not, say what is wrong in one sentence. "
+        "Also give `score` 0-10 for how usable it is (10 perfect, 5 noticeable flaw, 0 unusable), so the best of several tries can be kept.",
         QA_SCHEMA,
         max_tokens=2000,
         images=[image_path],
     )
     return bool(out["ok"]), out.get("problem", "")
+
+
+def check_image_scored(image_path: Path, scene: dict) -> tuple[bool, str, int]:
+    """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails)."""
+    out = _ask(
+        "You review AI-generated illustrations for a narrated video. Look HARD at any people: count the fingers on "
+        "every visible hand and the number of arms, hands and legs on every person. Reject the image if a hand does "
+        "not have exactly five normal fingers, if anyone has an extra (or missing) arm/hand/leg, if limbs are fused, "
+        "duplicated or bent the wrong way, if a face is distorted, or if there is garbled text or a watermark. Also "
+        "reject it when it tells a different story from the intended image: the wrong number of people, a person of "
+        "clearly the wrong gender, age group or build (a boy described as chubby drawn thin), the wrong kind of place, "
+        "or the key action or object of the scene missing. Minor stylistic, colour, clothing-detail or framing "
+        "differences are fine.",
+        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
+        "Is this image usable? If not, say what is wrong in one sentence. Give `score` 0-10 (10 perfect, 5 noticeable flaw, 0 unusable).",
+        QA_SCHEMA,
+        max_tokens=2000,
+        images=[image_path],
+    )
+    try:
+        score = max(0, min(10, int(out.get("score", 0))))
+    except (TypeError, ValueError):
+        score = 0
+    return bool(out["ok"]), out.get("problem", ""), score
+
+
+SHEET_SCHEMA = {
+    "type": "object",
+    "properties": {"redo": {"type": "array", "items": {"type": "object", "properties": {
+        "index": {"type": "integer"}, "problem": {"type": "string"}}, "required": ["index", "problem"], "additionalProperties": False}}},
+    "required": ["redo"],
+    "additionalProperties": False,
+}
+
+
+def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], limit: int = 8) -> list[tuple[int, str]]:
+    """A second look at ALL the pictures together, which a one-image check cannot do: the same character drawn
+    differently from scene to scene (build, age, face, hair, clothes), the wrong headcount, a shot that breaks
+    the setting. Returns up to `limit` (scene index, problem), worst first."""
+    looks = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in cast) or "(no fixed characters)"
+    listing = "\n".join(f"[{i}] cast: {', '.join(sc.get('cast') or []) or 'none'} | {sc['image_prompt'][:160]}" for i, sc in enumerate(scenes))
+    out = _ask(
+        "You are a harsh continuity supervisor reviewing every still of a narrated video at once, laid out as numbered "
+        "contact sheets (the yellow number on each tile is the scene index). Default to finding problems. Flag only "
+        "real ones a viewer would notice: a recurring character whose build, apparent age, face, hair or outfit does "
+        "not match the fixed look or the other scenes; the wrong number of people for the scene; a person who should "
+        "not be there; a picture that contradicts the setting or era. Ignore style, colour grade and small clothing "
+        "details. Worst first.",
+        f"Fixed character looks:\n{looks}\n\nScenes (index, who should be visible, intended picture):\n{listing}\n\n"
+        f"Look at the attached contact sheets. Return at most {limit} scenes to redraw, worst first, each with the problem in one short sentence.",
+        SHEET_SCHEMA,
+        max_tokens=4000,
+        images=sheets,
+    )
+    seen, redo = set(), []
+    for item in out.get("redo") or []:
+        try:
+            i = int(item["index"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= i < len(scenes) and i not in seen:
+            seen.add(i)
+            redo.append((i, str(item.get("problem", ""))[:300]))
+    return redo[:limit]
 
 
 def demo_storyboard(ch: dict, topic: str) -> dict:

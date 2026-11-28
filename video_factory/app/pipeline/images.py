@@ -177,6 +177,39 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     out.write_bytes(comfy_run(wf, "images", timeout=3600))
 
 
+def contact_sheets(paths: list[Path], out_dir: Path, cols: int = 6, rows: int = 5, tile_w: int = 320) -> list[Path]:
+    """Numbered contact sheets (tile n = scene index n) so one look can compare every picture of a video."""
+    from PIL import ImageFont
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", 30)
+    except OSError:
+        font = ImageFont.load_default()
+    per = cols * rows
+    sheets = []
+    for start in range(0, len(paths), per):
+        batch = paths[start:start + per]
+        tiles = []
+        for p in batch:
+            im = Image.open(p).convert("RGB")
+            im.thumbnail((tile_w, tile_w * 2))
+            tiles.append(im)
+        tile_h = max(t.height for t in tiles)
+        sheet = Image.new("RGB", (cols * (tile_w + 4), ((len(batch) + cols - 1) // cols) * (tile_h + 4)), (20, 20, 20))
+        d = ImageDraw.Draw(sheet)
+        for k, t in enumerate(tiles):
+            x, y = (k % cols) * (tile_w + 4), (k // cols) * (tile_h + 4)
+            sheet.paste(t, (x, y))
+            label = str(start + k)
+            d.rectangle([x, y, x + 18 * len(label) + 10, y + 36], fill=(0, 0, 0))
+            d.text((x + 5, y + 2), label, fill=(255, 230, 0), font=font)
+        out = out_dir / f"sheet_{start // per + 1}.jpg"
+        sheet.save(out, "JPEG", quality=85)
+        sheets.append(out)
+    return sheets
+
+
 def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> None:
     """Gradient card with the prompt on it. Lets the pipeline run with no GPU."""
     rnd = random.Random(int(hashlib.md5(prompt.encode()).hexdigest(), 16) + seed)
