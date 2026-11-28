@@ -117,8 +117,8 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 
 **Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **30 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết 30 ngày thì app chặn tạo video mới cho tới khi có mã bản quyền. Nếu đặt tệp `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
 - Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 30 ngày.
-- **Mỗi máy có một "mã máy"** (hiện trên banner trong app, dạng 12 ký tự). Người dùng gửi mã máy cho bạn.
-- Cấp mã khoá đúng máy đó: `python make_license.py 2026-12-31 ABC123DEF456` → ra `data/license.key` chỉ chạy trên máy có mã đó. Gửi tệp cho họ đặt vào `data`. Gia hạn = gửi tệp mới ngày xa hơn.
+- **Mỗi máy có một "mã máy"** (hiện trên banner trong app, dạng 12 ký tự, có nút *Chép mã máy*). Người dùng gửi mã máy cho bạn.
+- Cấp mã khoá đúng máy đó: `python make_license.py 2026-12-31 ABC123DEF456` → in ra một **dòng mã bản quyền**. **Gửi dòng mã đó** cho người dùng (không cần gửi file); họ **dán vào ô "Dán mã bản quyền" trên banner** rồi bấm *Kích hoạt*. Gia hạn = gửi mã mới ngày xa hơn.
 - Cấp mã chạy **mọi máy** (ví dụ cho chính bạn): `python make_license.py 2026-12-31` (không kèm mã máy). Lưu ý mã này chép đi đâu cũng chạy nên ít an toàn.
 - Mọi thứ đều ký HMAC kèm mã máy, nên: sửa ngày, đổi mã máy, hay **chép nguyên thư mục (cả `data`) sang máy khác đều không chạy** — máy mới báo "bản quyền/bản dùng thử thuộc máy khác" và cần mã riêng. (Vẫn đúng với điều kiện gửi bản `.exe`; nếu gửi `.py` thì người ta đọc được `_SECRET` và tự ký mã máy của mình — xem phần giới hạn.)
 
@@ -135,7 +135,7 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 ```
 VF_LICENSE_SECRET='chuỗi-bí-mật-giống-hệt-trên-GitHub' python make_license.py 2026-12-31 MÃMÁY
 ```
-→ ra `data/license.key` cho đúng máy đó. Bỏ `MÃMÁY` nếu muốn key chạy mọi máy. Nếu quên đặt `VF_LICENSE_SECRET`, script sẽ cảnh báo là key không khớp với exe.
+→ in ra dòng mã bản quyền cho đúng máy đó; gửi dòng mã cho người dùng dán vào app. Bỏ `MÃMÁY` nếu muốn mã chạy mọi máy. Nếu quên đặt `VF_LICENSE_SECRET`, script sẽ cảnh báo là mã không khớp với exe.
 
 **Thành thật về giới hạn kỹ thuật** (để bạn khỏi mất công vào việc không làm được):
 - Không thể mã hoá hoàn toàn mã Python. PyInstaller gói mã thành bytecode, làm khó đọc hơn nhưng người rất rành vẫn dịch ngược được. Không có cách nào khiến chương trình chạy trên máy người khác mà không sao chép được 100%. Hạn sử dụng + đóng gói chỉ chặn việc chép dùng thông thường.

@@ -33,5 +33,9 @@ if __name__ == "__main__":
     except ValueError:
         print("Ngay khong hop le. Dung dang YYYY-MM-DD, vi du: 2026-12-31")
         sys.exit(1)
-    print(f"Da tao data/license.key (han dung: {date}, may: {machine or 'bat ky may nao'})")
-    print(f"Noi dung: {key}")
+    print(f"Han dung: {date} | May: {machine or 'bat ky may nao'}")
+    print()
+    print("  GUI DONG MA DUOI DAY cho nguoi dung, ho DAN vao app (banner -> o 'Dan ma ban quyen'):")
+    print(f"  {key}")
+    print()
+    print("  (Khong can gui file. Da luu san data/license.key neu ban muon dung tren may nay.)")

@@ -164,5 +164,25 @@ def status() -> dict:
     return {**base, "valid": True, "until": end.isoformat(), "days_left": days, "trial": True, "reason": ""}
 
 
+def install_key(text: str) -> dict:
+    """Save a licence key pasted by the user (after checking its signature). Returns the new status."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Chưa nhập mã bản quyền.")
+    if _parse(text) is None:
+        raise ValueError("Mã bản quyền không hợp lệ (sai mã, dán thiếu, hoặc không phải mã của bản này).")
+    _FILE.write_text(text, encoding="utf-8")
+    return status()
+
+
+def remove_key() -> dict:
+    """Delete the licence key (back to the trial). Returns the new status."""
+    try:
+        _FILE.unlink()
+    except FileNotFoundError:
+        pass
+    return status()
+
+
 def active() -> bool:
     return status()["valid"]

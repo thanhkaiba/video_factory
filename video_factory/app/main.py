@@ -110,6 +110,23 @@ def state():
     }
 
 
+class LicenseIn(BaseModel):
+    key: str = ""
+
+
+@app.post("/api/license")
+def set_license(body: LicenseIn):
+    try:
+        return license.install_key(body.key)
+    except ValueError as e:
+        _fail(e, 400)
+
+
+@app.post("/api/license/remove")
+def clear_license():
+    return license.remove_key()
+
+
 @app.post("/api/settings")
 def save_settings(patch: dict):
     clear = set(patch.pop("_clear", []))

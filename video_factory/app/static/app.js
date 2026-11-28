@@ -187,12 +187,26 @@ function drawLicenseBanner() {
   const L = S.license;
   const el = $("#view");
   if (!el || !L || !L.limited) return;
-  const mc = L.machine ? ` Mã máy của bạn: <b>${esc(L.machine)}</b> (gửi mã này cho người cung cấp để lấy bản quyền cho đúng máy).` : "";
-  let html = "";
-  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi có mã bản quyền.${mc}`, "warn");
-  else if (L.trial) html = note(`${L.days_left <= 7 ? "<b>" : ""}Bản dùng thử còn ${L.days_left} ngày${L.days_left <= 7 ? "</b>" : ""} (đến ${esc(L.until)}). Hết hạn cần mã bản quyền để dùng tiếp.${mc}`, L.days_left <= 7 ? "warn" : "");
-  else if (L.days_left != null && L.days_left <= 14) html = note(`Bản quyền còn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}).`, "warn");
-  if (html) el.insertAdjacentHTML("afterbegin", html);
+  let msg = "", kind = "";
+  if (!L.valid) { msg = `<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi có mã bản quyền.`; kind = "warn"; }
+  else if (L.trial) { msg = `${L.days_left <= 7 ? "<b>" : ""}Bản dùng thử còn ${L.days_left} ngày${L.days_left <= 7 ? "</b>" : ""} (đến ${esc(L.until)}). Hết hạn cần mã bản quyền để dùng tiếp.`; kind = L.days_left <= 7 ? "warn" : ""; }
+  else if (L.days_left != null && L.days_left <= 14) { msg = `Bản quyền còn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}). Có thể dán mã mới để gia hạn.`; kind = "warn"; }
+  else return;
+  const form = `<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      ${L.machine ? `<span class="muted" style="white-space:nowrap">Mã máy: <b id="lic-mc">${esc(L.machine)}</b></span><button class="btn small" id="lic-copy">Chép mã máy</button>` : ""}
+      <input id="lic-key" placeholder="Dán mã bản quyền vào đây rồi bấm Kích hoạt" style="flex:1;min-width:240px">
+      <button class="btn small primary" id="lic-go">Kích hoạt</button>
+    </div>
+    <div class="muted" style="margin-top:4px">Gửi mã máy cho người cung cấp, nhận lại mã bản quyền (một dòng chữ) rồi dán vào ô trên — không cần chép file.</div>`;
+  el.insertAdjacentHTML("afterbegin", note(msg + form, kind));
+  if ($("#lic-copy")) $("#lic-copy").onclick = () => { navigator.clipboard?.writeText(L.machine); toast("Đã chép mã máy."); };
+  if ($("#lic-go")) $("#lic-go").onclick = () => act(async () => {
+    const key = $("#lic-key").value.trim();
+    const st = await api("/api/license", "POST", { key });
+    S.license = st;
+    render();
+    toast(st.valid ? (st.trial ? "Đã lưu." : `Đã kích hoạt bản quyền tới ${st.until}.`) : ("Mã chưa dùng được: " + st.reason), st.valid ? 4000 : 7000);
+  });
 }
 // Redraw only the live parts (lists, counters) when the video list changes, never the forms being typed in.
 function refreshLive() {
