@@ -164,13 +164,46 @@ def _hf_headers() -> dict:
 ENGINE_PYTHON = "3.12"  # the version every AI package publishes Windows builds for
 
 
-def _uv() -> list[str] | None:
-    """uv (installed with the app) creates environments on a Python it downloads itself."""
-    try:
-        import uv  # noqa: F401
+UV_ZIP = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 
-        return [sys.executable, "-m", "uv"]
-    except ImportError:
+
+def _uv(log=None) -> list[str] | None:
+    """The uv binary, which creates environments on a Python it downloads itself.
+
+    In the packaged .exe, sys.executable is VideoFactory.exe, not Python: `sys.executable -m uv` would
+    just start a second copy of the app. So call uv.exe directly: tools\\uv\\uv.exe (where run.bat puts it),
+    the pip-installed one when running from source, one on PATH, or (on Windows) download it to tools\\uv.
+    """
+    local = config.TOOLS / "uv" / ("uv.exe" if config.IS_WINDOWS else "uv")
+    if local.exists():
+        return [str(local)]
+    if not getattr(sys, "frozen", False):
+        try:
+            import uv
+
+            return [uv.find_uv_bin()]
+        except (ImportError, FileNotFoundError):
+            pass
+    found = shutil.which("uv")
+    if found:
+        return [found]
+    if not config.IS_WINDOWS or log is None:
+        return None
+    try:
+        log("Tải uv (công cụ tạo môi trường Python)...")
+        work = config.TOOLS / "uv" / "_dl"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
+        tasks.download(UV_ZIP, work / "uv.zip", log)
+        tasks.unzip(work / "uv.zip", work / "x")
+        exe = next((work / "x").rglob("uv.exe"), None)
+        if exe is None:
+            raise RuntimeError("bản tải về không có uv.exe")
+        shutil.copy2(exe, local)
+        shutil.rmtree(work, ignore_errors=True)
+        return [str(local)]
+    except Exception as e:  # noqa: BLE001
+        log(f"Không tải được uv: {e}")
         return None
 
 
@@ -182,16 +215,22 @@ def _make_venv(venv: Path, log) -> None:
     """
     if _venv_python(venv).exists():
         return
-    uv = _uv()
+    uv = _uv(log)
     if uv:
         try:
             log(f"Tạo môi trường Python {ENGINE_PYTHON} riêng cho thành phần này...")
             tasks.shell([*uv, "venv", "--python", ENGINE_PYTHON, venv], log)
-            return
         except RuntimeError:
             shutil.rmtree(venv, ignore_errors=True)
+            if getattr(sys, "frozen", False):
+                raise RuntimeError(f"Không tạo được môi trường Python {ENGINE_PYTHON} (kiểm tra mạng rồi bấm Cài lại).")
             log(f"Không tải được Python {ENGINE_PYTHON} riêng; dùng Python đang chạy chương trình ({sys.version.split()[0]}).")
-    tasks.shell([sys.executable, "-m", "venv", venv], log)
+    elif getattr(sys, "frozen", False):  # the .exe carries no Python of its own to run `-m venv` with
+        raise RuntimeError("Không có uv để tạo môi trường Python (kiểm tra mạng rồi bấm Cài lại).")
+    if not _venv_python(venv).exists():
+        tasks.shell([sys.executable, "-m", "venv", venv], log)
+    if not _venv_python(venv).exists():  # never report success on an environment that is not there
+        raise RuntimeError(f"Không thấy {_venv_python(venv)} sau khi tạo môi trường.")
 
 
 def _pip(py: Path, args: list[str], log) -> None:
