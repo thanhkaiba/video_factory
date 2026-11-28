@@ -115,9 +115,9 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 
 ## Giới hạn sử dụng và đóng gói (nếu muốn chia sẻ app)
 
-**Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **7 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết hạn thì app chặn tạo video mới cho tới khi có mã bản quyền. Có `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
-- Mốc bắt đầu dùng thử được ghi vào **nhiều nơi**: thư mục `data`, `%APPDATA%\VideoFactory` và **Registry** (`HKCU\Software\VideoFactory`), lấy mốc **sớm nhất**. Nên **xoá `data` hay cài lại vào thư mục khác KHÔNG reset lại 7 ngày** — muốn reset phải xoá cả ba nơi trên cùng một máy. (Cài sang một máy vật lý khác thì được 7 ngày mới, điều này không chặn được với app chạy offline.)
-- Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 7 ngày.
+**Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **1 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết hạn thì app chặn tạo video mới cho tới khi có mã bản quyền. Có `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
+- Mốc bắt đầu dùng thử được ghi vào **nhiều nơi**: thư mục `data`, `%APPDATA%\VideoFactory` và **Registry** (`HKCU\Software\VideoFactory`), lấy mốc **sớm nhất**. Nên **xoá `data` hay cài lại vào thư mục khác KHÔNG reset lại thời gian dùng thử** — muốn reset phải xoá cả ba nơi trên cùng một máy. (Cài sang một máy vật lý khác thì được 1 ngày mới, điều này không chặn được với app chạy offline.)
+- Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 1 ngày.
 - **Mỗi máy có một "mã máy"** (hiện trên banner trong app, dạng 12 ký tự, có nút *Chép mã máy*). Người dùng gửi mã máy cho bạn.
 - Cấp mã khoá đúng máy đó: `python make_license.py 2026-12-31 ABC123DEF456` → in ra một **dòng mã bản quyền**. **Gửi dòng mã đó** cho người dùng (không cần gửi file); họ **dán vào ô "Dán mã bản quyền" trên banner** rồi bấm *Kích hoạt*. Gia hạn = gửi mã mới ngày xa hơn.
 - Cấp mã chạy **mọi máy** (ví dụ cho chính bạn): `python make_license.py 2026-12-31` (không kèm mã máy). Lưu ý mã này chép đi đâu cũng chạy nên ít an toàn.

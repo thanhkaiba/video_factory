@@ -45,7 +45,7 @@ _SECRET = (os.environ.get("VF_LICENSE_SECRET") or _DEFAULT_SECRET).encode()
 def using_default_secret() -> bool:
     return _SECRET == _DEFAULT_SECRET.encode()
 
-TRIAL_DAYS = 7
+TRIAL_DAYS = 1
 
 _FILE = config.DATA / "license.key"
 _TRIAL = config.DATA / ".trial"
