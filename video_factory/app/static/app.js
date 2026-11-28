@@ -299,10 +299,35 @@ function renderHome(el) {
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
       <td>${c.yt_connected ? `<span class="badge ok">${esc(c.yt_title || "Đã kết nối")}</span>` : '<span class="badge">Chưa kết nối</span>'}</td>
       <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${views(m).toLocaleString()}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
-    : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>`;
+    : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
+    ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
+}
+
+// ------------------------------------------------------------- AI usage meter
+function usageCard() {
+  const U = S.usage;
+  if (!U) return "";
+  const col = (b, label) => `<div class="kpi" style="text-align:left">
+    <div class="l" style="font-weight:600;color:var(--text)">${label}</div>
+    <div class="n" style="font-size:22px">${fmtTokens(b.tokens)} <span class="l" style="display:inline">token</span></div>
+    <div class="l">${b.videos} video · ${fmtDur(b.work_sec)}${b.cost_usd ? ` · ≈ $${b.cost_usd.toFixed(2)}` : ""}</div></div>`;
+  // Claude API returns the current rate-limit window in response headers (not a plan balance).
+  const L = S.ai_limits || {};
+  const rem = L.tokens_remaining ?? L.input_remaining, lim = L.tokens_limit ?? L.input_limit;
+  let limHtml = "";
+  if (rem != null && lim) {
+    const pct = Math.max(0, Math.min(100, Math.round((rem / lim) * 100)));
+    limHtml = `<div style="margin-top:12px">
+      <div class="l" style="margin-bottom:4px">Giới hạn tốc độ Claude API — cửa sổ hiện tại còn <b>${pct}%</b> token (${fmtTokens(rem)}/${fmtTokens(lim)})${L.reset ? `, đặt lại sau ${esc(String(L.reset))}` : ""}</div>
+      <div style="height:8px;border-radius:999px;background:var(--border);overflow:hidden"><div style="height:100%;width:${pct}%;background:${pct < 15 ? "var(--danger,#e5484d)" : "var(--accent,#3b82f6)"}"></div></div></div>`;
+  }
+  return `<div class="card"><div class="head"><h2>Mức dùng AI</h2><span class="muted">token và thời gian app đã dùng</span></div>
+    <div class="kpis">${col(U.today, "Hôm nay")}${col(U.month, "Tháng này")}${col(U.total, "Tổng cộng")}</div>
+    ${limHtml}
+    <div class="muted" style="margin-top:10px">Đây là lượng app đã dùng, không phải số dư tài khoản. Claude API, Claude Code và Codex đều không cho đọc “còn bao nhiêu % của gói” nên app hiển thị mức đã dùng; riêng Claude API có thêm giới hạn tốc độ của cửa sổ hiện tại ở trên. Chi phí đô-la chỉ tính khi dùng Claude API; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.</div></div>`;
 }
 
 // --------------------------------------------------------------------- queue

@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -43,6 +44,46 @@ def _count(inp=0, out=0, cost=0.0) -> None:
         _usage["output"] += int(out or 0)
         _usage["cost_usd"] += float(cost or 0.0)
         _usage["calls"] += 1
+
+
+# Latest rate-limit snapshot from a Claude API response (per-window buckets the API returns in
+# response headers). This is the current tốc-độ window, not a monthly plan balance — the API does
+# not expose an account balance, so there is no reliable "% of your plan left".
+_last_limits: dict = {}
+
+
+def get_limits() -> dict:
+    with _usage_lock:
+        return dict(_last_limits)
+
+
+def _snap_limits(stream) -> None:
+    try:
+        resp = getattr(stream, "response", None)
+        headers = getattr(resp, "headers", None)
+        if not headers:
+            return
+        def num(k):
+            v = headers.get(k)
+            return int(v) if v is not None and str(v).isdigit() else None
+        snap = {
+            "input_remaining": num("anthropic-ratelimit-input-tokens-remaining"),
+            "input_limit": num("anthropic-ratelimit-input-tokens-limit"),
+            "output_remaining": num("anthropic-ratelimit-output-tokens-remaining"),
+            "output_limit": num("anthropic-ratelimit-output-tokens-limit"),
+            "tokens_remaining": num("anthropic-ratelimit-tokens-remaining"),
+            "tokens_limit": num("anthropic-ratelimit-tokens-limit"),
+            "requests_remaining": num("anthropic-ratelimit-requests-remaining"),
+            "requests_limit": num("anthropic-ratelimit-requests-limit"),
+            "reset": headers.get("anthropic-ratelimit-tokens-reset") or headers.get("anthropic-ratelimit-input-tokens-reset"),
+            "at": time.time(),
+        }
+        if any(v is not None for k, v in snap.items() if k not in ("at",)):
+            with _usage_lock:
+                _last_limits.clear()
+                _last_limits.update(snap)
+    except Exception:
+        pass  # headers are best-effort; never let this break a generation
 
 
 def _count_msg(msg) -> None:
@@ -149,9 +190,11 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
             # A safety decline on these models is re-run on a fallback model inside the same call.
             with client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs) as stream:
                 msg = stream.get_final_message()
+                _snap_limits(stream)
         else:
             with client.messages.stream(**kwargs) as stream:
                 msg = stream.get_final_message()
+                _snap_limits(stream)
     except anthropic.AuthenticationError as e:
         raise LLMError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
     except anthropic.RateLimitError as e:
@@ -362,6 +405,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
                     kwargs["tools"] = [tool]
                 with client.messages.stream(**kwargs) as stream:
                     msg = stream.get_final_message()
+                    _snap_limits(stream)
                 if msg.stop_reason != "pause_turn":
                     break
                 messages = [user, {"role": "assistant", "content": msg.content}]

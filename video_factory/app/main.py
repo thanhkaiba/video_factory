@@ -57,6 +57,35 @@ def _public_settings() -> dict:
     return s
 
 
+def _usage_summary() -> dict:
+    """AI token/time use we tracked ourselves, bucketed today / this month / all time.
+
+    This is what the app actually spent, not the provider's account balance (no provider
+    exposes a reliable 'plan % remaining', so we show what was used instead)."""
+    now = time.localtime()
+    today0 = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
+    month0 = time.mktime((now.tm_year, now.tm_mon, 1, 0, 0, 0, 0, 0, -1))
+    buckets = {"today": _empty_use(), "month": _empty_use(), "total": _empty_use()}
+    for v in db.list_videos():
+        c = v["meta"].get("cost")
+        if not c:
+            continue
+        when = v.get("updated_at") or v.get("created_at") or 0
+        for key, floor in (("total", 0), ("month", month0), ("today", today0)):
+            if when >= floor:
+                b = buckets[key]
+                b["tokens"] += (c.get("tokens_in", 0) or 0) + (c.get("tokens_out", 0) or 0)
+                b["cost_usd"] = round(b["cost_usd"] + (c.get("ai_cost_usd", 0.0) or 0.0), 4)
+                b["work_sec"] = round(b["work_sec"] + (c.get("work_sec", 0.0) or 0.0), 1)
+                b["ai_calls"] += c.get("ai_calls", 0) or 0
+                b["videos"] += 1
+    return buckets
+
+
+def _empty_use() -> dict:
+    return {"tokens": 0, "cost_usd": 0.0, "work_sec": 0.0, "ai_calls": 0, "videos": 0}
+
+
 @app.get("/api/state")
 def state():
     return {
@@ -76,6 +105,8 @@ def state():
         "claude_cli": llm.available("claude_code")[0],
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
         "license": license.status(),
+        "usage": _usage_summary(),
+        "ai_limits": llm.get_limits(),
     }
 
 
