@@ -1035,20 +1035,26 @@ function renderSettings() {
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;
   const txt = (k, label, type = "text") => `<div><label>${label}</label><input id="s-${k}" type="${type}" value="${esc(s[k])}"></div>`;
   const chk = (k, label) => `<label class="check"><input type="checkbox" id="s-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
+  const llmSel = (id, val, withSame) => `<select id="s-${id}">${withSame ? `<option value="same" ${val === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>` : ""}${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(l.split(" (")[0])}</option>`).join("")}</select>`;
   $("#tab-settings").innerHTML = `<div class="card">
-    <h3 style="margin-top:0">AI viết kịch bản, mô tả ảnh, kiểm ảnh</h3><div class="grid">
-      <div><label for="s-llm_provider">AI viết kịch bản dùng</label><select id="s-llm_provider">${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.llm_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      <div><label>Claude API key</label><div class="muted">${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span> ' : ""}Nhập ở trang <a href="#/connect">Kết nối</a>.</div></div>
-      <div><label for="s-claude_model">Model Claude (dùng cho Claude API và Claude Code)</label><select id="s-claude_model">${["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"].map((m) => `<option ${m === s.claude_model ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-      <div><label>Mức suy nghĩ (effort)</label><select id="s-claude_effort">${["low", "medium", "high"].map((m) => `<option ${m === s.claude_effort ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-      ${chk("image_qa", "Cho AI xem từng ảnh và yêu cầu sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
-    <div class="muted" style="margin-top:6px">Trạng thái: viết kịch bản bằng <b>${esc(S.ai.writer.label)}</b> (${esc(S.ai.writer.detail)}); duyệt kịch bản bằng <b>${esc(S.ai.reviewer.label)}</b> (${esc(S.ai.reviewer.detail)}).
-      Claude Code và Codex dùng tài khoản đã đăng nhập sẵn trong chương trình dòng lệnh đó trên máy này, không cần API key.</div>
-    <h3>AI duyệt kịch bản (agent thứ hai)</h3><div class="grid">
-      <div><label for="s-reviewer_provider">AI duyệt dùng</label><select id="s-reviewer_provider"><option value="same" ${s.reviewer_provider === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.reviewer_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      ${txt("reviewer_model", "Model cho AI duyệt (trống = mặc định của nhà cung cấp đó)")}${txt("codex_model", "Model Codex — dùng cho CẢ viết và duyệt khi chọn Codex (trống = mặc định của Codex)")}${txt("review_rounds", "Số lượt duyệt và sửa tối đa", "number")}</div>
-    <div class="muted" style="margin-top:6px">Dùng một nhà cung cấp khác cho việc duyệt (ví dụ viết bằng Claude, duyệt bằng Codex) cho góc nhìn độc lập hơn. Bật hoặc tắt bước này theo từng kênh trong Thiết lập kênh.</div>
-    <div class="muted" style="margin:4px 0 8px">Đây là <b>mặc định</b> dùng khi một kênh không tự chọn riêng. API key nhập ở trang <a href="#/connect">Kết nối</a>. Mỗi kênh có thể chọn nguồn riêng trong Thiết lập kênh. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <h3 style="margin-top:0">AI viết & duyệt kịch bản (mặc định)</h3>
+    <div class="muted" style="margin-bottom:8px">Đây là <b>mặc định</b> — mỗi kênh có thể chọn riêng trong Thiết lập kênh. API key nhập ở trang <a href="#/connect">Kết nối</a>; Claude Code/Codex dùng tài khoản đã đăng nhập sẵn trên máy, không cần key.</div>
+    <div class="grid">
+      <div><label for="s-llm_provider">AI viết kịch bản</label>${llmSel("llm_provider", s.llm_provider, false)}</div>
+      <div><label for="s-reviewer_provider">AI duyệt kịch bản (agent thứ hai)</label>${llmSel("reviewer_provider", s.reviewer_provider, true)}</div>
+      <div><label>Số lượt duyệt & sửa tối đa</label><input id="s-review_rounds" type="number" value="${esc(s.review_rounds)}"></div>
+    </div>
+    <h4 style="margin:12px 0 4px">Model (tuỳ nhà cung cấp đang chọn)</h4>
+    <div class="grid">
+      <div><label for="s-claude_model">Model Claude <span class="muted">(khi dùng Claude API / Claude Code)</span></label><select id="s-claude_model">${["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"].map((m) => `<option ${m === s.claude_model ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+      <div><label>Mức suy nghĩ <span class="muted">(Claude)</span></label><select id="s-claude_effort">${["low", "medium", "high"].map((m) => `<option ${m === s.claude_effort ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+      ${txt("codex_model", "Model Codex (khi dùng Codex — cả viết lẫn duyệt; trống = mặc định)")}
+      ${txt("reviewer_model", "Model riêng cho AI duyệt (trống = như model ở trên)")}
+    </div>
+    <h4 style="margin:12px 0 4px">Kiểm ảnh</h4>
+    <div class="grid">${chk("image_qa", "Cho AI xem từng ảnh và sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
+    <div class="muted" style="margin-top:8px">Trạng thái: viết bằng <b>${esc(S.ai.writer.label)}</b> (${esc(S.ai.writer.detail)}) · duyệt bằng <b>${esc(S.ai.reviewer.label)}</b> (${esc(S.ai.reviewer.detail)}).</div>
+    <div class="muted" style="margin:8px 0">Nguồn ảnh/giọng/nhạc dưới đây cũng là <b>mặc định</b>, kênh chọn riêng được. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
     <h3>Hình ảnh (mặc định)</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
