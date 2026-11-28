@@ -126,6 +126,17 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 - Bản `.exe` là một **thư mục cài riêng** (`dist\VideoFactory`). `data` và `tools` (model, giọng đọc) nằm **ngay cạnh file exe**, và được giữ lại khi tắt/mở lại.
 - `build.bat` kèm sẵn **`install.bat`** trong `dist\VideoFactory`. Người dùng bấm `install.bat` lần đầu: nó **hỏi đường dẫn thư mục app cũ** (kéo thả thư mục vào cửa sổ là ra đường dẫn), rồi **tự chép `data` + `tools` (model) sang** để khỏi tải lại vài GB — để trống rồi Enter nếu muốn bắt đầu mới. Xong nó mở app luôn. Những lần sau bấm `install.bat` hoặc `VideoFactory.exe` đều được.
 
+**Không có máy Windows? Build exe bằng GitHub Actions.** Dự án có sẵn workflow `Build Windows exe`.
+1. Trên GitHub: *Settings → Secrets and variables → Actions → New repository secret*, tên `VF_LICENSE_SECRET`, giá trị là chuỗi bí mật của bạn (dài, ngẫu nhiên).
+2. *Actions → Build Windows exe → Run workflow*. Nó chạy trên máy Windows của GitHub: nhét secret vào bản build, đóng gói, **tự chạy thử exe** (bật lên gọi `/api/state` xem có sống không), rồi để file **`VideoFactory-windows`** (zip) ở mục *Artifacts* để tải về.
+3. Gửi zip đó cho người dùng.
+
+**Gen key trên Linux (hoặc máy bất kỳ).** `make_license.py` là Python thuần, chạy đâu cũng được; chỉ cần **cùng secret** với bản exe. Trên Linux:
+```
+VF_LICENSE_SECRET='chuỗi-bí-mật-giống-hệt-trên-GitHub' python make_license.py 2026-12-31 MÃMÁY
+```
+→ ra `data/license.key` cho đúng máy đó. Bỏ `MÃMÁY` nếu muốn key chạy mọi máy. Nếu quên đặt `VF_LICENSE_SECRET`, script sẽ cảnh báo là key không khớp với exe.
+
 **Thành thật về giới hạn kỹ thuật** (để bạn khỏi mất công vào việc không làm được):
 - Không thể mã hoá hoàn toàn mã Python. PyInstaller gói mã thành bytecode, làm khó đọc hơn nhưng người rất rành vẫn dịch ngược được. Không có cách nào khiến chương trình chạy trên máy người khác mà không sao chép được 100%. Hạn sử dụng + đóng gói chỉ chặn việc chép dùng thông thường.
 - Nếu còn gửi dạng `.py`, bất kỳ ai cũng đọc được `_SECRET` hoặc xoá đoạn kiểm tra hạn. Muốn giới hạn có ý nghĩa thì phải gửi bản `.exe` từ `build.bat`.

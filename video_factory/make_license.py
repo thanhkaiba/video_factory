@@ -22,6 +22,12 @@ if __name__ == "__main__":
         sys.exit(1)
     date = sys.argv[1]
     machine = sys.argv[2] if len(sys.argv) == 3 else ""
+    if license.using_default_secret():
+        print("  [!] CANH BAO: dang dung secret mac dinh.")
+        print("      Key nay se KHONG khop voi ban .exe build bang secret that.")
+        print("      Dat secret truoc khi tao key, vi du tren Linux:")
+        print("        VF_LICENSE_SECRET='chuoi-bi-mat-cua-ban' python make_license.py %s %s" % (date, machine or "<ma-may>"))
+        print()
     try:
         key = license.write_key(date, machine)
     except ValueError:

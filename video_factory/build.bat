@@ -23,4 +23,4 @@ echo.
 echo Gui ca thu muc dist\VideoFactory cho nguoi dung. Ho bam install.bat de cai:
 echo install.bat se HOI thu muc app cu va tu chep data + model sang (khoi tai lai).
 echo Data va model luon nam canh exe: dist\VideoFactory\data va dist\VideoFactory\tools.
-pause
+if not defined VF_NO_PAUSE pause

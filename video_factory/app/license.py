@@ -26,12 +26,23 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import os
 import platform
 
 from . import config
 
-# CHANGE THIS to your own long random string before you build and share the app.
-_SECRET = b"video-factory-change-this-secret-2026"
+# The signing secret. Three ways to set it, in priority order:
+#   1. env var VF_LICENSE_SECRET  — used when generating keys on another machine (e.g. Linux),
+#      and by the GitHub Actions build which bakes it into the .exe.
+#   2. the literal below           — change it before building locally, or let CI replace it.
+# Keep it private: anyone who has it can make keys. The SAME value must be used to build the
+# app and to generate keys, or the keys will not validate.
+_DEFAULT_SECRET = "video-factory-change-this-secret-2026"
+_SECRET = (os.environ.get("VF_LICENSE_SECRET") or _DEFAULT_SECRET).encode()
+
+
+def using_default_secret() -> bool:
+    return _SECRET == _DEFAULT_SECRET.encode()
 
 TRIAL_DAYS = 30
 
