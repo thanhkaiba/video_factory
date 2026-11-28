@@ -10,6 +10,7 @@ image check) and the "reviewer" (an independent second pass over the script).
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -111,17 +112,46 @@ class LLMError(RuntimeError):
     pass
 
 
+# The channel currently being worked on (per thread). provider_for/model_for honour this channel's
+# per-channel provider choice, falling back to the global default. The worker thread sets it with
+# use_channel(); request threads use `with llm.channel(cfg):`. threading.local keeps the two apart.
+_ctx = threading.local()
+
+
+def use_channel(cfg: dict | None) -> None:
+    _ctx.cfg = cfg or {}
+
+
+def _chan() -> dict:
+    return getattr(_ctx, "cfg", {}) or {}
+
+
+@contextlib.contextmanager
+def channel(cfg: dict | None):
+    prev = getattr(_ctx, "cfg", None)
+    _ctx.cfg = cfg or {}
+    try:
+        yield
+    finally:
+        _ctx.cfg = prev or {}
+
+
 def provider_for(role: str = "writer") -> str:
+    c = _chan()
     if role == "reviewer":
-        p = config.get("reviewer_provider")
+        p = c.get("reviewer_provider") or config.get("reviewer_provider")
+        if p == "same" or not p:
+            return provider_for("writer")
         if p in PROVIDERS:
             return p
-    p = config.get("llm_provider")
+        return provider_for("writer")
+    p = c.get("writer_provider") or config.get("llm_provider")
     return p if p in PROVIDERS else "anthropic"
 
 
 def model_for(role: str, provider: str) -> str:
-    if role == "reviewer" and config.get("reviewer_model") and config.get("reviewer_provider") in PROVIDERS:
+    c = _chan()
+    if role == "reviewer" and config.get("reviewer_model") and (c.get("reviewer_provider") or config.get("reviewer_provider")) in PROVIDERS:
         return config.get("reviewer_model")
     if provider == "codex":
         return config.get("codex_model") or ""  # empty = the CLI's own default

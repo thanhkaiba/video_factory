@@ -92,6 +92,7 @@ def run_pipeline(vid: int) -> None:
     if not ch:
         raise RuntimeError("Kênh của video này đã bị xoá.")
     cfg = ch["config"]
+    llm.use_channel(cfg)  # this channel's provider choices apply to every AI call in the pipeline
     proj = project_dir(vid)
     log = lambda m: db.log(vid, m)  # noqa: E731
 
@@ -222,18 +223,19 @@ def run_pipeline(vid: int) -> None:
     # 3. images -----------------------------------------------------------------
     stage("images", 0.30)
     w, h = images.size_for(cfg["format"])
-    if config.get("image_backend") == "comfyui":
+    img_backend = cfg.get("image_provider") or config.get("image_backend")  # per-channel override, else global
+    if img_backend == "comfyui":
         from .setup import comfy
 
         comfy.ensure_running(log)
-    qa = bool(config.get("image_qa")) and script.has_key() and config.get("image_backend") != "placeholder"
+    qa = bool(config.get("image_qa")) and script.has_key() and img_backend != "placeholder"
     for i, sc in enumerate(scenes):
         _check(vid)
         img = scene_files(vid, i)[1]
         if not img.exists():
             tmp = img.with_suffix(".tmp.png")
             for attempt in range(1 + (int(config.get("image_qa_retries") or 0) if qa else 0)):
-                images.generate(_full_prompt(cfg, sc["image_prompt"], sb), cfg.get("negative_prompt", ""), w, h, tmp)
+                images.generate(_full_prompt(cfg, sc["image_prompt"], sb), cfg.get("negative_prompt", ""), w, h, tmp, backend=img_backend)
                 if not qa:
                     break
                 try:
@@ -251,7 +253,7 @@ def run_pipeline(vid: int) -> None:
     # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
     wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt")][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
-    if todo_clips and config.get("image_backend") == "comfyui":
+    if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
         log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
         for k, i in enumerate(todo_clips):
@@ -273,7 +275,7 @@ def run_pipeline(vid: int) -> None:
         bg = proj / "thumb_bg.png"
         if not bg.exists():
             tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
-            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"], sb), cfg.get("negative_prompt", ""), tw, th, bg)
+            images.generate(_full_prompt(cfg, sb.get("thumbnail_prompt") or scenes[0]["image_prompt"], sb), cfg.get("negative_prompt", ""), tw, th, bg, backend=img_backend)
         thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"], cfg.get("thumb_color") or "#FFE600")
 
     # 5. render -----------------------------------------------------------------

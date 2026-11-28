@@ -67,6 +67,11 @@ CHANNEL_DEFAULTS = {
     "script_rules": "",
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
     "script_review": True,  # pause after the script is written until the owner approves it
+    # Per-channel provider overrides. Empty = use the global default from Settings.
+    "writer_provider": "",  # "" | anthropic | claude_code | codex  (who writes the script)
+    "reviewer_provider": "",  # "" | same | anthropic | claude_code | codex  (who reviews it)
+    "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
+    "music_provider": "",  # "" | comfyui | library | none | <music provider id>
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
     "negative_prompt": "text, watermark, logo, blurry, deformed hands, extra fingers, extra arms, bad anatomy",

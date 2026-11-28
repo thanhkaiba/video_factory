@@ -194,9 +194,9 @@ def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> 
     img.save(out, "PNG")
 
 
-def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None) -> None:
+def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None) -> None:
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    backend = config.get("image_backend")
+    backend = backend or config.get("image_backend")
     if backend == "placeholder":
         _placeholder(prompt, width, height, out, seed)
         return

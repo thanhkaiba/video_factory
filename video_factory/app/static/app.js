@@ -91,7 +91,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", settings: "Cài đặt" };
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
@@ -132,7 +132,7 @@ function drawSide() {
   } else {
     html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
   $("#side").innerHTML = html;
@@ -176,6 +176,7 @@ function render() {
   else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }
   else if (route.page === "system") { el.innerHTML = '<section id="tab-system"><div class="skeleton" style="height:220px"></div><div class="skeleton"></div><div class="skeleton"></div></section>'; renderSystem(); }
   else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
+  else if (route.page === "connect") { el.innerHTML = '<section id="tab-connect"></section>'; renderConnections(); }
   else renderChannel(el);
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
@@ -844,6 +845,22 @@ function renderChannelForm(el) {
       <div><label>Thời lượng video dài (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${cfg.duration_min}"></div>
       <div><label>Thời lượng Short (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${cfg.duration_sec}"></div>
     </div>
+    <h3>AI & nguồn gen cho kênh này <span class="muted" style="font-weight:400">(để trống = theo mặc định ở Cài đặt)</span></h3>
+    <div class="grid">
+      ${(() => {
+        const llmp = Object.entries(S.providers || {}).map(([k, l]) => [k, l.split(" (")[0]]);
+        const sel = (key, label, opts, cur) => `<div><label>${label}</label><select id="c-${key}">${opts.map(([v, t]) => `<option value="${v}" ${v === (cur || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
+        const imgP = (S.api_providers?.image || []).map((p) => [p.id, `${p.label} — ${ptag(p)}`]);
+        const musP = (S.api_providers?.music || []).map((p) => [p.id, `${p.label} — ${ptag(p)}`]);
+        return [
+          sel("writer_provider", "AI viết kịch bản", [["", "Mặc định (theo Cài đặt)"], ...llmp], cfg.writer_provider),
+          sel("reviewer_provider", "AI duyệt kịch bản", [["", "Mặc định (theo Cài đặt)"], ["same", "Giống AI viết kịch bản"], ...llmp], cfg.reviewer_provider),
+          sel("image_provider", "Nguồn ảnh", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ComfyUI (local)"], ["placeholder", "Giả lập (không GPU)"], ...imgP], cfg.image_provider),
+          sel("music_provider", "Nguồn nhạc", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...musP], cfg.music_provider),
+        ].join("");
+      })()}
+    </div>
+    <div class="muted" style="margin-top:4px">API key nhập ở trang <a href="#/connect">Kết nối</a>. Giọng đọc chọn ở mục "Giọng đọc" bên dưới (có các engine API).</div>
     <h3>Giọng đọc</h3>
     <div class="grid">
       <div><label>Engine</label><select id="c-tts_engine"></select></div>
@@ -862,7 +879,7 @@ function renderChannelForm(el) {
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
   const read = () => {
     const out = { ...cfg };
-    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations"]) out[k] = $("#c-" + k).value;
+    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_provider", "reviewer_provider", "image_provider", "music_provider"]) out[k] = $("#c-" + k).value;
     for (const k of ["duration_min", "duration_sec", "tts_speed"]) out[k] = +$("#c-" + k).value;
     for (const [, fs] of CH_FIELDS) for (const f of fs) { const e = $("#c-" + f.key); out[f.key] = f.type === "check" ? e.checked : f.type === "number" ? +e.value : e.value; }
     return out;
@@ -957,6 +974,41 @@ function drawTasks(tasks) {
 
 // ------------------------------------------------------------------ settings
 const ptag = (p) => (p.price != null ? `$${p.price}/${p.unit}` : "xem bảng giá");
+// --------------------------------------------------------------- connections
+function renderConnections() {
+  const s = S.settings;
+  const P = S.api_providers || { image: [], voice: [], music: [] };
+  const conn = S.connections || {};
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
+  const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
+  const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
+  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
+  $("#tab-connect").innerHTML = `<div class="card">
+    <h2 style="margin-top:0">Kết nối AI viết / duyệt kịch bản</h2>
+    <div class="muted" style="margin-bottom:8px">Ba cách dùng AI. Claude API cần API key; Claude Code và Codex dùng tài khoản đã đăng nhập sẵn trong lệnh đó trên máy (cài ở tab <a href="#/system">Hệ thống</a>).</div>
+    ${llmRow("anthropic")}${llmRow("claude_code")}${llmRow("codex")}
+    <div class="grid" style="margin-top:8px">
+      <div><label>Claude API key ${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-anthropic_api_key" type="password" placeholder="${s.anthropic_api_key_set ? "(để trống = giữ nguyên)" : "sk-ant-..."}" autocomplete="off"></div>
+    </div>
+    <h2 style="margin-top:16px">Kết nối nhà cung cấp ảnh · giọng · nhạc (API)</h2>
+    <div class="muted" style="margin-bottom:8px">Nhập API key các bên để dùng gen qua API. Chọn dùng bên nào cho từng kênh ở <b>Thiết lập kênh</b>, hoặc đặt mặc định ở <a href="#/settings">Cài đặt</a>. Giá là tham khảo — bấm link xem giá thật.</div>
+    <div class="grid">${keyNames.map(keyInput).join("")}</div>
+    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <div class="savebar" style="margin-top:12px"><button class="btn primary" id="k-save">Lưu kết nối</button><span class="muted">API key được lưu kín trên máy này.</span></div>
+  </div>`;
+  $("#k-save").onclick = () => act(async () => {
+    const patch = { provider_keys: {} };
+    document.querySelectorAll("#tab-connect [id^=s-]").forEach((e) => {
+      const k = e.id.slice(2);
+      if (k.startsWith("pk-")) { const v = e.value.trim(); if (v) patch.provider_keys[k.slice(3)] = v; return; }
+      if (e.value.trim()) patch[k] = e.value.trim();
+    });
+    if (!Object.keys(patch.provider_keys).length) delete patch.provider_keys;
+    await api("/api/settings", "POST", patch);
+    await loadState(); renderConnections();
+  }, "Đã lưu kết nối.");
+}
 function renderSettings() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
@@ -969,7 +1021,7 @@ function renderSettings() {
   $("#tab-settings").innerHTML = `<div class="card">
     <h3 style="margin-top:0">AI viết kịch bản, mô tả ảnh, kiểm ảnh</h3><div class="grid">
       <div><label for="s-llm_provider">AI viết kịch bản dùng</label><select id="s-llm_provider">${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.llm_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      ${secret("anthropic_api_key", "Anthropic API key (chỉ cần khi chọn Claude API)", "sk-ant-...")}
+      <div><label>Claude API key</label><div class="muted">${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span> ' : ""}Nhập ở trang <a href="#/connect">Kết nối</a>.</div></div>
       <div><label for="s-claude_model">Model Claude (dùng cho Claude API và Claude Code)</label><select id="s-claude_model">${["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"].map((m) => `<option ${m === s.claude_model ? "selected" : ""}>${m}</option>`).join("")}</select></div>
       <div><label>Mức suy nghĩ (effort)</label><select id="s-claude_effort">${["low", "medium", "high"].map((m) => `<option ${m === s.claude_effort ? "selected" : ""}>${m}</option>`).join("")}</select></div>
       ${chk("image_qa", "Cho AI xem từng ảnh và yêu cầu sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
@@ -979,11 +1031,8 @@ function renderSettings() {
       <div><label for="s-reviewer_provider">AI duyệt dùng</label><select id="s-reviewer_provider"><option value="same" ${s.reviewer_provider === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.reviewer_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       ${txt("reviewer_model", "Model cho AI duyệt (trống = mặc định của nhà cung cấp đó)")}${txt("codex_model", "Model khi dùng Codex (trống = mặc định của Codex)")}${txt("review_rounds", "Số lượt duyệt và sửa tối đa", "number")}</div>
     <div class="muted" style="margin-top:6px">Dùng một nhà cung cấp khác cho việc duyệt (ví dụ viết bằng Claude, duyệt bằng Codex) cho góc nhìn độc lập hơn. Bật hoặc tắt bước này theo từng kênh trong Thiết lập kênh.</div>
-    <h3>Nhà cung cấp ngoài (API) — ảnh · giọng · nhạc</h3>
-    <div class="muted" style="margin-bottom:6px">Ngoài gen local, có thể gen qua API của các bên nổi tiếng. Nhập API key dưới đây, rồi chọn <b>Nguồn ảnh</b>/<b>Nguồn nhạc</b> bên dưới hoặc <b>engine giọng</b> trong từng kênh. Giá là <b>tham khảo</b> — bấm link để xem giá thật của từng bên.</div>
-    <div class="grid">${keyNames.map(keyInput).join("")}</div>
-    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
-    <h3>Hình ảnh</h3><div class="grid">
+    <div class="muted" style="margin:4px 0 8px">Đây là <b>mặc định</b> dùng khi một kênh không tự chọn riêng. API key nhập ở trang <a href="#/connect">Kết nối</a>. Mỗi kênh có thể chọn nguồn riêng trong Thiết lập kênh. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <h3>Hình ảnh (mặc định)</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       <div><label>Độ phân giải ảnh</label><select id="s-image_long_edge">${[[1344, "1344 x 768 (nhanh)"], [1920, "1920 x 1088 (nét hơn, chậm hơn khoảng 2 lần)"]].map(([v, t]) => `<option value="${v}" ${v === +s.image_long_edge ? "selected" : ""}>${t}</option>`).join("")}</select></div>

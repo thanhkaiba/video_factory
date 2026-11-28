@@ -106,6 +106,7 @@ def state():
         "has_claude": script.has_key(),
         "providers": llm.PROVIDERS,
         "claude_cli": llm.available("claude_code")[0],
+        "connections": {p: {"label": llm.PROVIDERS[p], "ready": llm.available(p)[0], "detail": llm.available(p)[1]} for p in llm.PROVIDERS},
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
         "license": license.status(),
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
@@ -178,7 +179,8 @@ def delete_channel(cid: int):
 def suggest_topics(cid: int, body: dict):
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
     try:
-        return {"topics": script.suggest_topics(ch, int(body.get("count", 8)), [v["topic"] for v in db.list_videos(cid)])}
+        with llm.channel(ch["config"]):  # use this channel's writer provider
+            return {"topics": script.suggest_topics(ch, int(body.get("count", 8)), [v["topic"] for v in db.list_videos(cid)])}
     except script.ScriptError as e:
         _fail(e)
 

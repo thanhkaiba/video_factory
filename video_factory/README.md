@@ -277,7 +277,8 @@ Có sẵn sáu workflow ảnh: `qwen_image_2_1` (mặc định), `qwen_image_2_1
 
 Ngoài gen local (ComfyUI, VieNeu/F5…), có thể gen qua API của các bên nổi tiếng — tiện khi máy yếu hoặc muốn chất lượng cao mà không cần GPU.
 
-- Vào **Cài đặt → "Nhà cung cấp ngoài (API)"**: nhập API key (Replicate, OpenAI, fal.ai, Black Forest Labs, ElevenLabs), rồi chọn **Nguồn ảnh** / **Nguồn nhạc** là nhà cung cấp muốn dùng. Giọng đọc chọn trong **Thiết lập kênh → Engine** (các mục có chữ "— API").
+- Nhập API key một chỗ ở trang **Kết nối** (Replicate, OpenAI, fal.ai, Black Forest Labs, ElevenLabs), kèm trạng thái kết nối của Claude API / Claude Code / Codex.
+- **Mỗi kênh chọn riêng** trong **Thiết lập kênh → "AI & nguồn gen cho kênh này"**: AI viết kịch bản, AI duyệt, nguồn ảnh, nguồn nhạc — để trống thì theo **mặc định ở Cài đặt**. Giọng đọc chọn ở mục "Giọng đọc" (có các engine API). Nhờ vậy mỗi kênh dùng được bộ provider khác nhau.
 - Danh sách **sắp theo giá rẻ → đắt**, kèm link tới trang giá thật của từng bên. Giá hiển thị là **tham khảo** (lưu trong `providers.json`), vì các bên đổi giá liên tục.
 - **Thêm/sửa nhà cung cấp hay giá**: sửa file `providers.json` (cạnh exe hoặc trong thư mục app), không cần sửa code. Mỗi mục có `kind` (image/voice/music), `driver` (replicate, fal, openai_image, bfl, openai_tts, elevenlabs, replicate_music), `model`, `key` (tên khoá API), `price`, `pricing_url`.
 - Đã kiểm thử thật đường đi **Replicate** (tạo ảnh FLUX → tải về) trong môi trường phát triển. Các driver khác (fal, OpenAI, BFL, ElevenLabs) viết theo tài liệu API của họ; nếu bên nào đổi API, chỉ cần sửa `providers.json` hoặc báo để cập nhật driver.
