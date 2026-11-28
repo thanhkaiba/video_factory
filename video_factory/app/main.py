@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs, languages
+from . import config, db, jobs, languages, llm
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -54,6 +54,8 @@ def state():
         "music_workflows": images.list_workflows("music"),
         "video_workflows": images.list_workflows("video"),
         "has_claude": script.has_key(),
+        "providers": llm.PROVIDERS,
+        "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
     }
 
 
@@ -143,7 +145,13 @@ def _video_out(v: dict, detail: bool = False) -> dict:
 
 @app.get("/api/videos")
 def list_videos():
-    return {"videos": [_video_out(v) for v in db.list_videos()]}
+    return {"videos": [_video_out(v) for v in db.list_videos()], "notifications": db.list_notifications()}
+
+
+@app.post("/api/notifications/read")
+def read_notifications():
+    db.mark_notifications_read()
+    return {"ok": True}
 
 
 class VideosIn(BaseModel):

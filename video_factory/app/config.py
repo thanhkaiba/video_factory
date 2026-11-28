@@ -28,6 +28,11 @@ DEFAULTS: dict = {
     "anthropic_api_key": "",
     "claude_model": "claude-opus-5-5",
     "claude_effort": "medium",
+    "llm_provider": "anthropic",  # anthropic | claude_code | codex  (who writes scripts)
+    "codex_model": "",  # empty = Codex CLI default
+    "reviewer_provider": "same",  # same | anthropic | claude_code | codex  (who reviews scripts)
+    "reviewer_model": "",
+    "review_rounds": 1,
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder
     "comfy_url": "http://127.0.0.1:8188",

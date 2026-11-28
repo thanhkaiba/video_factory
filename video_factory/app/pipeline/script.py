@@ -7,14 +7,11 @@ numbers spelled out, abbreviations expanded, risky kanji written in kana).
 """
 from __future__ import annotations
 
-import base64
 import json
 import math
 from pathlib import Path
 
-import anthropic
-
-from .. import config, languages
+from .. import config, languages, llm
 
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
 
@@ -100,62 +97,16 @@ QA_SCHEMA = {
     "additionalProperties": False,
 }
 
-_FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")
-
-
-class ScriptError(RuntimeError):
-    pass
+ScriptError = llm.LLMError
 
 
 def has_key() -> bool:
-    import os
-
-    return bool(config.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"))
-
-
-def _client() -> anthropic.Anthropic:
-    key = config.get("anthropic_api_key")
-    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+    """True when the writer's provider is usable (API key present, or the CLI is installed)."""
+    return llm.ready("writer")
 
 
-def _ask(system: str, content, schema: dict, max_tokens: int = 32000) -> dict:
-    """One structured-output call. Streams so long scripts do not hit HTTP timeouts."""
-    model = config.get("claude_model") or "claude-opus-5-5"
-    kwargs = dict(
-        model=model,
-        max_tokens=max_tokens,
-        system=system,
-        messages=[{"role": "user", "content": content}],
-        thinking={"type": "adaptive"},
-        output_config={"effort": config.get("claude_effort") or "medium", "format": {"type": "json_schema", "schema": schema}},
-    )
-    client = _client()
-    try:
-        if model.startswith(_FALLBACK_MODELS):
-            # A safety decline on these models is re-run on a fallback model inside the same call.
-            with client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs) as stream:
-                msg = stream.get_final_message()
-        else:
-            with client.messages.stream(**kwargs) as stream:
-                msg = stream.get_final_message()
-    except anthropic.AuthenticationError as e:
-        raise ScriptError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
-    except anthropic.RateLimitError as e:
-        raise ScriptError("Claude API đang bị giới hạn tốc độ, thử lại sau ít phút.") from e
-    except anthropic.APIStatusError as e:
-        raise ScriptError(f"Claude API lỗi {e.status_code}: {e.message}") from e
-    except anthropic.APIConnectionError as e:
-        raise ScriptError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
-
-    if msg.stop_reason == "refusal":
-        raise ScriptError("Claude từ chối chủ đề này. Hãy đổi chủ đề hoặc cách diễn đạt.")
-    if msg.stop_reason == "max_tokens":
-        raise ScriptError("Kịch bản bị cắt cụt (vượt max_tokens). Hãy giảm thời lượng video.")
-    text = next((b.text for b in msg.content if b.type == "text"), "")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ScriptError("Claude trả về JSON không hợp lệ.") from e
+def _ask(system: str, content: str, schema: dict, max_tokens: int = 32000, role: str = "writer", images: list | None = None) -> dict:
+    return llm.ask(system, content, schema, role=role, images=images, max_tokens=max_tokens)
 
 
 def _system(ch: dict) -> str:
@@ -221,7 +172,7 @@ def _budget(cfg: dict) -> tuple[int, float]:
 def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
     """Return a storyboard dict: metadata + scenes."""
     if not has_key():
-        log("Chưa có Claude API key: dùng kịch bản mẫu (chế độ chạy thử).")
+        log("Chưa cấu hình AI viết kịch bản: dùng kịch bản mẫu (chế độ chạy thử).")
         return demo_storyboard(ch, topic)
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
@@ -231,11 +182,11 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
 
     if cfg["format"] == "short" or seconds <= 180:
         kind = "vertical YouTube Short" if cfg["format"] == "short" else "short video"
-        log("Claude đang viết kịch bản...")
+        log(f"Đang viết kịch bản ({llm.describe('writer')})...")
         sb = _ask(system, f"{brief}\nWrite a complete {kind} of about {int(seconds)} seconds: roughly {units} {lang['unit']} of narration in total.", SHORT_SCHEMA)
     else:
         n_chapters = max(3, round(seconds / 100))
-        log("Claude đang lập dàn ý...")
+        log(f"Đang lập dàn ý ({llm.describe('writer')})...")
         sb = _ask(
             system,
             f"{brief}\nPlan a {cfg['duration_min']}-minute video. Give the metadata and an outline of {n_chapters} chapters. "
@@ -248,7 +199,7 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
         outline = "\n".join(f"{i + 1}. {c['heading']}: {c['summary']}" for i, c in enumerate(chapters))
         sb["scenes"] = []
         for i, c in enumerate(chapters):
-            log(f"Claude đang viết chương {i + 1}/{len(chapters)}: {c['heading']}")
+            log(f"Đang viết chương {i + 1}/{len(chapters)}: {c['heading']}")
             tail = " ".join(s["narration"] for s in sb["scenes"][-2:])
             part = _ask(
                 system,
@@ -271,9 +222,133 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
     return sb
 
 
+REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["approve", "revise"]},
+        "score": {"type": "integer"},
+        "summary": {"type": "string"},
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "scene": {"type": "integer"},
+                    "severity": {"type": "string", "enum": ["high", "medium", "low"]},
+                    "problem": {"type": "string"},
+                    "fix": {"type": "string"},
+                },
+                "required": ["scene", "severity", "problem", "fix"],
+                "additionalProperties": False,
+            },
+        },
+        "fact_checks": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "score", "summary", "issues", "fact_checks"],
+    "additionalProperties": False,
+}
+
+REVISE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "thumbnail_lines": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_highlight": {"type": "string"},
+        "scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"index": {"type": "integer"}, "narration": {"type": "string"}, "spoken": {"type": "string"}, "image_prompt": {"type": "string"}},
+                "required": ["index", "narration", "spoken", "image_prompt"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["title", "description", "thumbnail_lines", "thumbnail_highlight", "scenes"],
+    "additionalProperties": False,
+}
+
+
+def _script_text(sb: dict) -> str:
+    head = {k: sb.get(k) for k in ("title", "title_options", "description", "tags", "thumbnail_lines", "thumbnail_highlight")}
+    scenes = "\n".join(
+        f"[{i}]{' (' + sc['chapter'] + ')' if sc.get('chapter') else ''}\n  narration: {sc['narration']}\n  spoken: {sc.get('spoken', '')}\n  image_prompt: {sc['image_prompt']}"
+        for i, sc in enumerate(sb["scenes"])
+    )
+    return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
+
+
+def review(ch: dict, sb: dict, topic: str) -> dict:
+    """Independent second pass over a finished script, by the provider configured for the reviewer role."""
+    cfg = ch["config"]
+    lang = languages.get(cfg["language"])
+    units, seconds = _budget(cfg)
+    system = (
+        f"You are the editor who signs off scripts for the YouTube channel \"{ch['name']}\" before production. You did "
+        f"not write this script; judge it as a demanding outside reader. The narration is in {lang['name']} and is read "
+        "aloud by a text-to-speech engine over still images.\n\n"
+        "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
+        "confident; (2) the hook: do the first two sentences earn the next thirty seconds; (3) substance: filler, "
+        "repetition, padding, sections that say nothing new; (4) flow between scenes and chapters; (5) `spoken` must "
+        "say exactly what `narration` says, with numbers, symbols and foreign words written the way they are read "
+        f"aloud. The channel's rule for it: {lang['spoken_rule']} (6) image prompts: each must describe one concrete "
+        "picture, in English, with no text in the image, and recurring characters described the same way each time; "
+        "(7) honesty: the title and thumbnail text must match what the video delivers; (8) risk: medical, legal or "
+        "financial advice stated as fact, hateful content, or impersonating a real person.\n\n"
+        f"Target length is about {units} {lang['unit']} of narration ({int(seconds)} seconds); only flag length when it is far off.\n\n"
+        "Report real problems only. `scene` is the scene number in brackets, or -1 for the title, description, "
+        "thumbnail or the script as a whole. `verdict` is `revise` when any high or medium issue should be fixed "
+        "before production, otherwise `approve`. `score` is 1-10. `fact_checks` lists specific claims a human should "
+        "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
+    )
+    extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
+    return _ask(system, f"Topic given to the writer: {topic}\n{extra}\n\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
+
+
+def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
+    """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed."""
+    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if i["severity"] != "low")
+    out = _ask(
+        _system(ch),
+        "An editor reviewed your script and asked for the changes below. Apply them and nothing else.\n\n"
+        f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{_script_text(sb)}\n\n"
+        "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
+        "and in `scenes` ONLY the scenes you changed, each with its `index` (the number in brackets) and its full new "
+        "narration, spoken and image_prompt.",
+        REVISE_SCHEMA,
+    )
+    for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
+        if out.get(key):
+            sb[key] = out[key]
+    changed = 0
+    for sc in out["scenes"]:
+        if 0 <= sc["index"] < len(sb["scenes"]):
+            sb["scenes"][sc["index"]].update(narration=sc["narration"], spoken=sc["spoken"], image_prompt=sc["image_prompt"])
+            changed += 1
+    return changed
+
+
+def review_loop(ch: dict, sb: dict, topic: str, log=print) -> None:
+    """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"]."""
+    rounds = max(1, int(config.get("review_rounds") or 1))
+    result = None
+    for n in range(1, rounds + 1):
+        log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
+        result = review(ch, sb, topic)
+        todo = [i for i in result["issues"] if i["severity"] != "low"]
+        log(f"Điểm {result['score']}/10: {result['summary'][:200]}")
+        if result["verdict"] == "approve" or not todo:
+            break
+        changed = revise(ch, sb, todo)
+        log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
+        result["revised"] = True
+    sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer")}
+
+
 def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
     if not has_key():
-        return [{"topic": f"Chủ đề mẫu {i + 1}", "angle": "Thêm Claude API key để nhận gợi ý thật."} for i in range(count)]
+        return [{"topic": f"Chủ đề mẫu {i + 1}", "angle": "Cấu hình AI ở trang Cài đặt để nhận gợi ý thật."} for i in range(count)]
     done = "\n".join(f"- {t}" for t in existing[-60:]) or "(none yet)"
     out = _ask(
         _system(ch),
@@ -287,17 +362,14 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
 
 def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     """Ask Claude whether a generated image is usable for its scene."""
-    data = base64.standard_b64encode(image_path.read_bytes()).decode()
     out = _ask(
         "You review AI-generated illustrations for a narrated video. Reject an image only for real problems: it does "
         "not show the described subject, it has obviously broken anatomy (extra limbs, mangled hands or faces), or it "
         "contains garbled text or watermarks. Minor stylistic differences are fine.",
-        [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
-            {"type": "text", "text": f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nIs this image usable? If not, say what is wrong in one sentence."},
-        ],
+        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nIs this image usable? If not, say what is wrong in one sentence.",
         QA_SCHEMA,
         max_tokens=2000,
+        images=[image_path],
     )
     return bool(out["ok"]), out.get("problem", "")
 

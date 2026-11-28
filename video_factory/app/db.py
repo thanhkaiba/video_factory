@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS videos (
     created_at REAL,
     updated_at REAL
 );
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER,
+    ts REAL,
+    kind TEXT,
+    text TEXT,
+    read INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER,
@@ -54,6 +62,7 @@ CHANNEL_DEFAULTS = {
     "audience": "",
     "tone": "",
     "script_rules": "",
+    "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
     "script_review": False,  # pause after the script is written until the owner approves it
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
     "negative_prompt": "text, watermark, logo, blurry, deformed hands",
@@ -195,12 +204,29 @@ def delete_video(vid: int) -> None:
     with conn() as c:
         c.execute("DELETE FROM videos WHERE id=?", (vid,))
         c.execute("DELETE FROM logs WHERE video_id=?", (vid,))
+        c.execute("DELETE FROM notifications WHERE video_id=?", (vid,))
 
 
 def next_queued() -> dict | None:
     with conn() as c:
         r = c.execute("SELECT * FROM videos WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
         return _video(r) if r else None
+
+
+def notify(video_id: int | None, kind: str, text: str) -> None:
+    """kind: done | review | error | published. Shown in the bell menu and as a desktop notification."""
+    with conn() as c:
+        c.execute("INSERT INTO notifications(video_id, ts, kind, text) VALUES(?,?,?,?)", (video_id, time.time(), kind, text))
+
+
+def list_notifications(limit: int = 30) -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def mark_notifications_read() -> None:
+    with conn() as c:
+        c.execute("UPDATE notifications SET read=1 WHERE read=0")
 
 
 def log(video_id: int | None, msg: str) -> None:

@@ -1,0 +1,233 @@
+"""One interface to three ways of calling a language model.
+
+  anthropic    Claude API with an API key (Anthropic SDK, structured outputs)
+  claude_code  the Claude Code CLI already signed in on this machine (`claude -p`)
+  codex        the Codex CLI already signed in on this machine (`codex exec`)
+
+Two roles are configured separately in Settings: the "writer" (script, metadata,
+image check) and the "reviewer" (an independent second pass over the script).
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+
+from . import config
+
+PROVIDERS = {
+    "anthropic": "Claude API (nhập API key)",
+    "claude_code": "Claude Code (dùng đăng nhập sẵn trên máy)",
+    "codex": "Codex CLI (dùng đăng nhập sẵn trên máy)",
+}
+_FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")
+_TMP = config.DATA / "tmp"
+CLI_TIMEOUT = 1800
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def provider_for(role: str = "writer") -> str:
+    if role == "reviewer":
+        p = config.get("reviewer_provider")
+        if p in PROVIDERS:
+            return p
+    p = config.get("llm_provider")
+    return p if p in PROVIDERS else "anthropic"
+
+
+def model_for(role: str, provider: str) -> str:
+    if role == "reviewer" and config.get("reviewer_model") and config.get("reviewer_provider") in PROVIDERS:
+        return config.get("reviewer_model")
+    if provider == "codex":
+        return config.get("codex_model") or ""  # empty = the CLI's own default
+    return config.get("claude_model") or "claude-opus-5-5"
+
+
+def _exe(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def available(provider: str) -> tuple[bool, str]:
+    if provider == "anthropic":
+        ok = bool(config.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"))
+        return ok, "Đã có API key" if ok else "Chưa nhập API key"
+    name = "claude" if provider == "claude_code" else "codex"
+    exe = _exe(name)
+    if exe:
+        return True, f"Tìm thấy lệnh {name}"
+    hint = "npm install -g @anthropic-ai/claude-code rồi chạy `claude` để đăng nhập" if name == "claude" else "npm install -g @openai/codex rồi chạy `codex` để đăng nhập"
+    return False, f"Chưa có lệnh {name} trên máy ({hint})"
+
+
+def ready(role: str = "writer") -> bool:
+    return available(provider_for(role))[0]
+
+
+def describe(role: str = "writer") -> str:
+    p = provider_for(role)
+    m = model_for(role, p)
+    return PROVIDERS[p].split(" (")[0] + (f" · {m}" if m else "")
+
+
+# --- Claude API ---------------------------------------------------------------
+def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: list[Path], max_tokens: int) -> dict:
+    import anthropic
+
+    content: list | str = prompt
+    if images:
+        content = [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.standard_b64encode(Path(p).read_bytes()).decode()}}
+            for p in images
+        ] + [{"type": "text", "text": prompt}]
+    kwargs = dict(
+        model=model,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": content}],
+        thinking={"type": "adaptive"},
+        output_config={"effort": config.get("claude_effort") or "medium", "format": {"type": "json_schema", "schema": schema}},
+    )
+    key = config.get("anthropic_api_key")
+    client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+    try:
+        # Streaming keeps long scripts clear of HTTP timeouts.
+        if model.startswith(_FALLBACK_MODELS):
+            # A safety decline on these models is re-run on a fallback model inside the same call.
+            with client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs) as stream:
+                msg = stream.get_final_message()
+        else:
+            with client.messages.stream(**kwargs) as stream:
+                msg = stream.get_final_message()
+    except anthropic.AuthenticationError as e:
+        raise LLMError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
+    except anthropic.RateLimitError as e:
+        raise LLMError("Claude API đang bị giới hạn tốc độ, thử lại sau ít phút.") from e
+    except anthropic.APIStatusError as e:
+        raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
+    if msg.stop_reason == "refusal":
+        raise LLMError("Claude từ chối yêu cầu này. Hãy đổi chủ đề hoặc cách diễn đạt.")
+    if msg.stop_reason == "max_tokens":
+        raise LLMError("Kết quả bị cắt cụt (vượt max_tokens). Hãy giảm thời lượng video.")
+    text = next((b.text for b in msg.content if b.type == "text"), "")
+    return _parse(text, schema, "Claude API")
+
+
+# --- shared CLI helpers -------------------------------------------------------
+def _parse(text: str, schema: dict, who: str) -> dict:
+    """Parse a JSON object out of model text and check its required top-level keys."""
+    text = (text or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        data = json.loads(text[start : end + 1]) if start >= 0 and end > start else None
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        raise LLMError(f"{who} không trả về JSON hợp lệ: {text[:200] or '(trống)'}")
+    missing = [k for k in schema.get("required", []) if k not in data]
+    if missing:
+        raise LLMError(f"{who} trả về thiếu trường: {', '.join(missing)}")
+    return data
+
+
+def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, input=stdin, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CLI_TIMEOUT)
+    except FileNotFoundError as e:
+        raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
+    except subprocess.TimeoutExpired as e:
+        raise LLMError(f"{who} chạy quá {CLI_TIMEOUT // 60} phút chưa xong.") from e
+
+
+def _schema_note(schema: dict) -> str:
+    return "\n\nReturn ONLY one JSON object, with no code fences and no commentary, that validates against this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False)
+
+
+def _work_dir(images: list[Path]) -> Path:
+    """A private folder for one call. Images are copied in so the CLI only ever sees this folder."""
+    d = _TMP / uuid.uuid4().hex[:12]
+    d.mkdir(parents=True, exist_ok=True)
+    for i, p in enumerate(images):
+        shutil.copyfile(p, d / f"image_{i + 1}{Path(p).suffix or '.png'}")
+    return d
+
+
+# --- Claude Code CLI ----------------------------------------------------------
+def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
+    exe = _exe("claude")
+    if not exe:
+        raise LLMError(available("claude_code")[1])
+    work = _work_dir(images)
+    try:
+        (work / "system.txt").write_text(system, encoding="utf-8")
+        if images:
+            names = ", ".join(f"image_{i + 1}{Path(p).suffix or '.png'}" for i, p in enumerate(images))
+            prompt = f"First look at the image file(s) in the current folder with the Read tool: {names}.\n\n{prompt}"
+        cmd = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "Read" if images else "", "--strict-mcp-config", "--no-session-persistence"]
+        if images:
+            cmd += ["--allowedTools", "Read"]
+        if model:
+            cmd += ["--model", model]
+        # A JSON schema on the command line survives a direct exe call, but not the cmd.exe quoting
+        # used for the npm .cmd shim on Windows; there the schema travels inside the prompt instead.
+        native = not exe.lower().endswith((".cmd", ".bat"))
+        if native:
+            cmd += ["--json-schema", json.dumps(schema, ensure_ascii=False)]
+        else:
+            prompt += _schema_note(schema)
+        p = _run_cli(cmd, prompt, work, "Claude Code")
+        try:
+            out = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+        if out.get("is_error"):
+            raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400] + " (đã đăng nhập bằng lệnh `claude` chưa?)")
+        if isinstance(out.get("structured_output"), dict):
+            return out["structured_output"]
+        return _parse(str(out.get("result", "")), schema, "Claude Code")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# --- Codex CLI ----------------------------------------------------------------
+def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
+    exe = _exe("codex")
+    if not exe:
+        raise LLMError(available("codex")[1])
+    work = _work_dir(images)
+    try:
+        (work / "schema.json").write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--output-schema", "schema.json", "-o", "answer.txt"]
+        if model:
+            cmd += ["-m", model]
+        for i, p in enumerate(images):
+            cmd += ["-i", f"image_{i + 1}{Path(p).suffix or '.png'}"]
+        cmd.append("-")  # prompt on stdin
+        p = _run_cli(cmd, f"{system}\n\n---\n\n{prompt}{_schema_note(schema)}", work, "Codex")
+        answer = work / "answer.txt"
+        if p.returncode != 0 or not answer.exists():
+            raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}") + " (đã đăng nhập bằng lệnh `codex` chưa?)")
+        return _parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# --- public -------------------------------------------------------------------
+def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000) -> dict:
+    """One structured answer from the provider configured for `role`."""
+    provider = provider_for(role)
+    model = model_for(role, provider)
+    imgs = list(images or [])
+    if provider == "claude_code":
+        return _ask_claude_code(system, prompt, schema, model, imgs)
+    if provider == "codex":
+        return _ask_codex(system, prompt, schema, model, imgs)
+    return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)

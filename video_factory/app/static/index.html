@@ -4,17 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Factory</title>
+<script>try { const t = localStorage.getItem("vf-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<aside id="side"></aside>
+<a class="skip" href="#view">Bỏ qua tới nội dung</a>
+<nav id="side" aria-label="Điều hướng chính"></nav>
+<div id="scrim"></div>
 <div id="page">
-  <header><button id="menu-btn" class="btn small">Menu</button><div id="crumbs"></div></header>
+  <header>
+    <button id="menu-btn" class="btn icon-only" aria-label="Mở menu"></button>
+    <nav id="crumbs" aria-label="Vị trí hiện tại"></nav>
+    <button id="theme-btn" class="btn icon-only" aria-label="Đổi giao diện sáng hoặc tối"></button>
+    <div class="pop">
+      <button id="bell-btn" class="btn icon-only" aria-label="Thông báo" aria-expanded="false" aria-controls="bell-panel"></button>
+      <div id="bell-panel" hidden></div>
+    </div>
+  </header>
   <div id="banner"></div>
-  <main id="view"></main>
+  <main id="view" tabindex="-1"></main>
 </div>
-<div id="modal" hidden><div id="modal-box"></div></div>
-<div id="toast" hidden></div>
+<div id="modal" hidden><div id="modal-box" role="dialog" aria-modal="true" aria-label="Chi tiết video" tabindex="-1"></div></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

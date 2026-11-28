@@ -96,7 +96,13 @@ def run_pipeline(vid: int) -> None:
     sb = load_storyboard(vid)
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log)
-        save_storyboard(vid, sb)
+        save_storyboard(vid, sb)  # keep the draft even if the review below fails
+        if cfg.get("ai_review", True) and script.has_key():
+            try:
+                script.review_loop(ch, sb, v["topic"], log)
+                save_storyboard(vid, sb)
+            except script.ScriptError as e:
+                log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
     if not v["title"] or not v["meta"].get("description"):
         tags_line = " ".join("#" + h.lstrip("#").replace(" ", "") for h in sb.get("hashtags", []) if h.strip())
@@ -110,6 +116,7 @@ def run_pipeline(vid: int) -> None:
     if cfg.get("script_review") and not v["meta"].get("script_approved"):
         db.update_video(vid, status="script_review", stage="", progress=0.1)
         log("Kịch bản đang chờ bạn duyệt.")
+        db.notify(vid, "review", f"Kịch bản chờ duyệt: {sb['title']}")
         return
 
     # 2. voice ------------------------------------------------------------------
@@ -202,6 +209,7 @@ def run_pipeline(vid: int) -> None:
     meta.update(duration=round(t, 1), scenes=n, chapters=_chapters(scenes, timeline))
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
     log("Xong. Video đang chờ bạn duyệt.")
+    db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
 
@@ -283,9 +291,11 @@ def publish(vid: int) -> None:
                 proj / "thumbnail.jpg", proj / "subs.srt", lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)
+            db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
         except Exception as e:
             db.log(vid, f"Upload lỗi: {e}")
             db.update_video(vid, status="review", error=f"Upload lỗi: {e}")
+            db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -308,6 +318,7 @@ def _loop() -> None:
             db.log(vid, f"LỖI: {e}")
             db.log(vid, traceback.format_exc()[-1500:])
             db.update_video(vid, status="error", error=str(e)[:1000])
+            db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
         finally:
             _cancel.discard(vid)
 

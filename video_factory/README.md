@@ -12,6 +12,8 @@ Chưa cài gì thêm vẫn chạy thử được: ở tab **Cài đặt** đổi
 
 ## Giao diện
 
+Giao diện được thiết kế lại theo bộ quy tắc của skill `ui-ux-pro-max`: màu theo token ngữ nghĩa cho cả nền sáng và tối (nút đổi ở góc phải), biểu tượng SVG một bộ thống nhất thay cho emoji, viền focus rõ khi dùng bàn phím, hộp thoại đóng bằng Esc và giữ focus bên trong, nút hiện trạng thái đang xử lý, trạng thái trống có hướng dẫn, cảnh báo khi rời trang còn thay đổi chưa lưu, và tôn trọng thiết lập giảm chuyển động của hệ điều hành.
+
 Bố cục giống một bảng điều khiển phát hành: menu bên trái, trang chính là **Tất cả kênh** (bảng các kênh kèm số video, số chờ duyệt, đã đăng, lượt xem). Bấm vào một kênh để vào không gian riêng của kênh đó:
 
 - **Tổng quan**: số liệu của kênh, những video đang chờ bạn xử lý, trạng thái kết nối YouTube.
@@ -20,6 +22,23 @@ Bố cục giống một bảng điều khiển phát hành: menu bên trái, tr
 - **Thiết lập kênh**: ngôn ngữ, giọng đọc, nội dung, hiệu ứng, YouTube.
 
 Ngoài ra có **Hàng đợi sản xuất** (video của mọi kênh), **Hệ thống** và **Cài đặt** cho máy đang chạy.
+
+## Chọn AI: API key, Claude Code hoặc Codex
+
+Ở trang **Cài đặt** chọn ai làm phần việc AI:
+
+- **Claude API**: nhập Anthropic API key.
+- **Claude Code**: dùng chương trình dòng lệnh `claude` đã đăng nhập sẵn trên máy (không cần API key). Cài: `npm install -g @anthropic-ai/claude-code`, chạy `claude` một lần để đăng nhập.
+- **Codex**: dùng chương trình dòng lệnh `codex` đã đăng nhập sẵn. Cài: `npm install -g @openai/codex`, chạy `codex` một lần để đăng nhập.
+
+Có hai vai trò, chọn riêng được:
+
+1. **AI viết kịch bản**: viết kịch bản, tiêu đề, mô tả, từ khoá, mô tả ảnh, và xem ảnh để loại ảnh hỏng.
+2. **AI duyệt kịch bản**: một agent thứ hai đọc kịch bản như một biên tập viên: soát độ chính xác, câu mở đầu, chỗ lặp và thừa, lời cho giọng đọc, mô tả ảnh, độ trung thực của tiêu đề và thumbnail, rủi ro nội dung. Nó chấm điểm, nêu từng lỗi, người viết sửa theo, rồi kết quả hiện trong màn hình duyệt kèm danh sách "cần bạn kiểm chứng". Nên chọn nhà cung cấp khác với AI viết (ví dụ viết bằng Claude, duyệt bằng Codex) để có góc nhìn độc lập. Bật tắt theo từng kênh.
+
+## Thông báo
+
+Khi một video dựng xong, kịch bản cần duyệt, video lỗi hoặc đã đăng, chương trình hiện thông báo ở biểu tượng chuông, phát một tiếng báo ngắn và, nếu bạn bấm "Bật thông báo màn hình" trong bảng chuông, hiện thông báo của Windows qua trình duyệt. Thông báo màn hình cần tab chương trình đang mở (có thể để ở nền); lịch sử thông báo vẫn được lưu để xem lại.
 
 ## Đăng YouTube tự động
 
@@ -146,6 +165,8 @@ tools/            FFmpeg, ComfyUI, engine giọng (tự tải, không commit)
 Đã chạy thật trên Linux không GPU:
 
 - Toàn bộ dây chuyền với giọng VieNeu-TTS thật trên CPU, phụ đề Việt và Nhật, dựng 45 cảnh có chuyển cảnh và nhạc nền (âm lượng ra đúng -14 LUFS), thumbnail, giao diện web, trình cài VieNeu.
+- AI qua Claude Code: viết kịch bản Short tiếng Việt thật, agent thứ hai duyệt và yêu cầu sửa, kiểm ảnh (loại ảnh sai mô tả, nhận ảnh đúng), rồi dựng thành video với giọng VieNeu.
+- Thông báo khi kịch bản chờ duyệt và khi video dựng xong.
 - Giao diện mới trên trình duyệt thật: tạo, sửa, xoá kênh, lọc video, lịch đăng, áp dụng đề xuất cấu hình.
 - Bước duyệt kịch bản, và thêm một ngôn ngữ thứ ba (tiếng Hàn) chỉ bằng `languages.json`.
 - Phần gọi ComfyUI với một ComfyUI thật chạy CPU: lấy ảnh, lấy file nhạc, báo lỗi.
@@ -158,5 +179,6 @@ Chưa chạy được trong môi trường viết code, cần bạn thử trên 
 - Tải FLUX 3 Klein bằng token Hugging Face (ở đây không có token).
 - `run.bat` và các trình cài trên Windows (FFmpeg, ComfyUI, PyTorch CUDA).
 - AivisSpeech, VOICEVOX và F5-TTS Vietnamese (viết theo tài liệu API của từng engine).
-- Gọi Claude API thật (chưa có key để thử) và đăng nhập, upload YouTube.
+- Gọi Claude API bằng API key (chưa có key để thử) và Codex CLI (chưa đăng nhập được ở đây; cú pháp lệnh lấy từ `codex exec --help` bản 0.172).
+- Đăng nhập và upload YouTube.
 - Mã hoá NVENC.

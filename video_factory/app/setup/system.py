@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .. import config
-from .. import languages
+from .. import languages, llm
 from ..pipeline import fonts, images, music, render, script, tts
 from . import comfy, tasks
 
@@ -384,7 +384,8 @@ def status() -> list[dict]:
         {"group": "Cơ bản", "key": "ffmpeg", "title": "FFmpeg (dựng video)", "ok": bool(ff and fp), "detail": ff or "Chưa có", "install": config.IS_WINDOWS},
         {"group": "Cơ bản", "key": "gpu", "title": "GPU", **{k: g[k] for k in ("ok", "detail")}},
         {"group": "Cơ bản", "key": "encoder", "title": "Bộ mã hoá video", "ok": True, "detail": render.encoder() if ff else "-"},
-        {"group": "Cơ bản", "key": "claude", "title": "Claude API key (kịch bản)", "ok": script.has_key(), "detail": "Đã nhập" if script.has_key() else "Chưa nhập: đang dùng kịch bản mẫu", "settings": True},
+        {"group": "AI viết và duyệt kịch bản", "key": "ai_writer", "title": "AI viết kịch bản: " + llm.describe("writer"), "ok": llm.ready("writer"), "detail": llm.available(llm.provider_for("writer"))[1] + ("" if llm.ready("writer") else " · đang dùng kịch bản mẫu"), "settings": True},
+        {"group": "AI viết và duyệt kịch bản", "key": "ai_reviewer", "title": "AI duyệt kịch bản: " + llm.describe("reviewer"), "ok": llm.ready("reviewer"), "detail": llm.available(llm.provider_for("reviewer"))[1], "settings": True},
         {"group": "Hình ảnh", "key": "comfyui", "title": "ComfyUI", "ok": comfy_ok or comfy_up, "detail": ("Đang chạy" if comfy_up else "Đã cài, chưa chạy (tự bật khi cần)") if (comfy_ok or comfy_up) else "Chưa cài", "install": True},
         *[
             {
