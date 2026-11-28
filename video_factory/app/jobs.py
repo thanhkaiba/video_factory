@@ -14,7 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import config, db, license, llm
+from . import config, costs, db, license, llm
 from .pipeline import fonts, images, music, render, script, subtitles, thumbnail, tts, youtube
 from .proc import media_duration
 
@@ -98,6 +98,7 @@ def run_pipeline(vid: int) -> None:
 
     def stage(name: str, base: float):
         _check(vid)
+        costs.stage(name)
         db.update_video(vid, stage=name, progress=base)
 
     # 1. script -----------------------------------------------------------------
@@ -444,6 +445,7 @@ def _work_once() -> None:
         return
     db.update_video(vid, status="running", error="")
     llm.reset_usage()
+    costs.begin()
     seg_start = time.time()
     try:
         run_pipeline(vid)
@@ -457,10 +459,10 @@ def _work_once() -> None:
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
         _cancel.discard(vid)
-        _record_cost(vid, time.time() - seg_start, llm.get_usage())
+        _record_cost(vid, time.time() - seg_start, llm.get_usage(), costs.end())
 
 
-def _record_cost(vid: int, work_sec: float, usage: dict) -> None:
+def _record_cost(vid: int, work_sec: float, usage: dict, steps: dict | None = None) -> None:
     """Add this segment's processing time and token use to the video's running totals.
 
     One video can pass through the worker several times (it stops at the review and
@@ -476,6 +478,8 @@ def _record_cost(vid: int, work_sec: float, usage: dict) -> None:
     c["tokens_out"] = c.get("tokens_out", 0) + usage.get("output", 0)
     c["ai_calls"] = c.get("ai_calls", 0) + usage.get("calls", 0)
     c["ai_cost_usd"] = round(c.get("ai_cost_usd", 0.0) + usage.get("cost_usd", 0.0), 4)
+    c["steps"] = costs.merge(c.get("steps", {}), steps or {})  # per step: AI tokens/money, API units/money
+    c["api_cost_usd"] = round(sum(s.get("api_usd", 0.0) for s in c["steps"].values()), 4)
     db.update_video(vid, meta={**cur["meta"], "cost": c})
 
 

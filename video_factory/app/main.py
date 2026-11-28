@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs, languages, license, llm, providers, updater
+from . import config, costs, db, jobs, languages, license, llm, providers, updater
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -94,6 +94,34 @@ def _usage_summary() -> dict:
     return buckets
 
 
+def _spend_view() -> dict:
+    """Per provider: what the app has tracked as spent; per account (one API key): budget and what is left."""
+    data = costs.spend()
+    budgets = config.get("provider_budgets") or {}
+    rows = [{"id": k, "label": label, "kind": "ai", "account": k, **{f: data.get(k, {}).get(f, 0) for f in ("calls", "tokens_in", "tokens_out", "usd", "since")}}
+            for k, label in costs.AI_LABELS.items()]
+    for kind in ("image", "voice", "music"):
+        for p in providers.catalog(kind):
+            e = data.get(p["id"], {})
+            rows.append({"id": p["id"], "label": p["label"], "kind": kind, "account": p.get("key", ""), "unit": p.get("unit", ""), "price": p.get("price"),
+                         **{f: e.get(f, 0) for f in ("calls", "units", "usd", "since")}})
+    accounts: dict = {}
+    for r in rows:
+        a = accounts.setdefault(r["account"], {"spent": 0.0, "budget": float(budgets.get(r["account"]) or 0)})
+        a["spent"] = round(a["spent"] + (r["usd"] or 0), 4)
+    for a in accounts.values():
+        a["remaining"] = round(a["budget"] - a["spent"], 4) if a["budget"] else None
+    return {"providers": rows, "accounts": accounts}
+
+
+@app.post("/api/spend/reset")
+def spend_reset(body: dict):
+    account = str(body.get("account") or "")
+    ids = [account] + [p["id"] for p in providers.all_providers() if p.get("key") == account]
+    costs.reset(ids)
+    return _spend_view()
+
+
 def _empty_use() -> dict:
     return {"tokens": 0, "cost_usd": 0.0, "work_sec": 0.0, "ai_calls": 0, "videos": 0}
 
@@ -121,6 +149,7 @@ def state():
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
+        "spend": _spend_view(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }

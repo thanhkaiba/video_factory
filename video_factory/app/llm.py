@@ -39,7 +39,10 @@ def get_usage() -> dict:
         return dict(_usage)
 
 
-def _count(inp=0, out=0, cost=0.0) -> None:
+def _count(inp=0, out=0, cost=0.0, provider="", model="") -> None:
+    from . import costs
+
+    cost = costs.add_ai(provider or "anthropic", model, inp, out, cost)  # per-step and per-provider ledgers
     with _usage_lock:
         _usage["input"] += int(inp or 0)
         _usage["output"] += int(out or 0)
@@ -91,10 +94,10 @@ def _count_msg(msg) -> None:
     """Add one Anthropic SDK message's token use (including cache tokens) to the running total."""
     u = getattr(msg, "usage", None)
     if not u:
-        _count()
+        _count(provider="anthropic", model=getattr(msg, "model", "") or "")
         return
     inp = (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
-    _count(inp, getattr(u, "output_tokens", 0) or 0)
+    _count(inp, getattr(u, "output_tokens", 0) or 0, provider="anthropic", model=getattr(msg, "model", "") or "")
 
 
 PROVIDERS = {
@@ -304,7 +307,7 @@ def _count_cli(out: dict) -> None:
     """Add a Claude Code CLI json result's token use to the running total (shape: {"usage":{...},"total_cost_usd":..})."""
     u = out.get("usage") or {}
     inp = (u.get("input_tokens", 0) or 0) + (u.get("cache_read_input_tokens", 0) or 0) + (u.get("cache_creation_input_tokens", 0) or 0)
-    _count(inp, u.get("output_tokens", 0) or 0, out.get("total_cost_usd", 0.0) or 0.0)
+    _count(inp, u.get("output_tokens", 0) or 0, out.get("total_cost_usd", 0.0) or 0.0, provider="claude_code")
 
 
 def _schema_note(schema: dict) -> str:
@@ -418,7 +421,7 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
         answer = work / "answer.txt"
         if p.returncode != 0 or not answer.exists():
             raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}") + " (đã đăng nhập bằng lệnh `codex` chưa?)")
-        _count()  # Codex CLI does not report token counts; the call is still counted
+        _count(provider="codex")  # Codex CLI does not report token counts; the call is still counted
         return _parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -477,7 +480,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             answer = work / "answer.txt"
             if p.returncode != 0 or not answer.exists():
                 raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}"))
-            _count()
+            _count(provider="codex")
             return answer.read_text(encoding="utf-8", errors="replace").strip(), False
         finally:
             shutil.rmtree(work, ignore_errors=True)

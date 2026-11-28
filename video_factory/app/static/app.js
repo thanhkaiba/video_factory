@@ -72,6 +72,7 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ ảnh tham khảo", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
+const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
 const STAGE = { research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
@@ -86,6 +87,32 @@ const costLine = (c) => {
     if (c.ai_cost_usd) parts.push(`≈ $${c.ai_cost_usd.toFixed(3)}`);
   }
   return parts.join(" · ");
+};
+const usd = (n) => (n ? "$" + (n < 0.1 ? n.toFixed(4) : n.toFixed(2)) : "—");
+const provLabel = (pid) => S.spend?.providers.find((p) => p.id === pid)?.label || pid;
+// Cost of one video, step by step: AI tokens and money, API units and money.
+const costTable = (c) => {
+  const steps = c?.steps || {};
+  const keys = [...ORDER.filter((k) => steps[k]), ...Object.keys(steps).filter((k) => !ORDER.includes(k))];
+  if (!keys.length) return "";
+  const row = (name, s, bold = false) => `<tr${bold ? ' style="font-weight:600"' : ""}><td>${name}</td>
+    <td>${s.ai_calls ? `${fmtTokens((s.tokens_in || 0) + (s.tokens_out || 0))} token <span class="muted">(vào ${fmtTokens(s.tokens_in)}, ra ${fmtTokens(s.tokens_out)} · ${s.ai_calls} lượt)</span>` : "—"}</td><td>${usd(s.ai_usd)}</td>
+    <td>${Object.entries(s.api || {}).map(([pid, a]) => `${esc(provLabel(pid))} × ${a.calls}`).join("<br>") || "—"}</td><td>${usd(s.api_usd)}</td><td>${usd((s.ai_usd || 0) + (s.api_usd || 0))}</td></tr>`;
+  const sum = { ai_calls: 0, tokens_in: 0, tokens_out: 0, ai_usd: 0, api_usd: 0, api: {} };
+  for (const k of keys) { for (const f of ["ai_calls", "tokens_in", "tokens_out", "ai_usd", "api_usd"]) sum[f] += steps[k][f] || 0; for (const [pid, a] of Object.entries(steps[k].api || {})) { sum.api[pid] = sum.api[pid] || { calls: 0 }; sum.api[pid].calls += a.calls; } }
+  return `<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Bước</th><th>AI (token)</th><th>Tiền AI</th><th>API ảnh/giọng/nhạc</th><th>Tiền API</th><th>Cộng</th></tr></thead><tbody>
+    ${keys.map((k) => row(esc(STAGE[k] || (k === "other" ? "khác" : k)), steps[k])).join("")}${row("Tổng video", sum, true)}</tbody></table></div>
+    <div class="muted" style="margin-top:4px">Tiền là ước tính theo bảng giá (API ảnh/giọng/nhạc, Claude API) hoặc số do Claude Code báo; Claude Code/Codex dùng gói thuê bao thì không bị trừ thêm tiền này. Codex không báo số token.</div>`;
+};
+// Totals over a list of videos (for a channel).
+const costTotals = (videos) => {
+  const t = { videos: 0, tokens: 0, ai_usd: 0, api_usd: 0, work_sec: 0, api: {} };
+  for (const v of videos) {
+    const c = v.meta?.cost; if (!c) continue;
+    t.videos++; t.tokens += (c.tokens_in || 0) + (c.tokens_out || 0); t.ai_usd += c.ai_cost_usd || 0; t.api_usd += c.api_cost_usd || 0; t.work_sec += c.work_sec || 0;
+    for (const s of Object.values(c.steps || {})) for (const [pid, a] of Object.entries(s.api || {})) { t.api[pid] = t.api[pid] || { calls: 0, usd: 0 }; t.api[pid].calls += a.calls; t.api[pid].usd += a.usd; }
+  }
+  return t;
 };
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
@@ -438,6 +465,7 @@ function renderChannel(el) {
           <div class="row" style="margin-top:10px"><button class="btn fit" id="yt-stats">Cập nhật thống kê (xem, thích, bình luận)</button><button class="btn fit" id="yt-disc">Ngắt kết nối</button><span></span></div>`
         : `<div class="muted">Kết nối một lần: đăng nhập Google, chọn kênh YouTube. Sau đó mọi video của kênh này được đăng thẳng lên kênh đó.${S.settings.youtube_client_secret_set ? "" : " Trước hết cần nhập client_secret.json ở trang Cài đặt."}</div>
           <div class="row" style="margin-top:10px"><button class="btn primary fit" id="yt-conn">Kết nối YouTube</button><span></span></div>`}
+        ${(() => { const t = costTotals(mine); return t.videos ? `<h3>Chi phí của kênh (${t.videos} video)</h3><div class="muted">Tổng: <b>${usd(t.ai_usd + t.api_usd)}</b> · trung bình <b>${usd((t.ai_usd + t.api_usd) / t.videos)}</b>/video<br>AI viết/duyệt: ${fmtTokens(t.tokens)} token, ${usd(t.ai_usd)}<br>API ảnh/giọng/nhạc: ${usd(t.api_usd)}${Object.entries(t.api).map(([pid, a]) => `<br>· ${esc(provLabel(pid))}: ${a.calls} lượt, ${usd(a.usd)}`).join("")}<br>Thời gian máy xử lý: ${fmtDur(t.work_sec)}</div>` : ""; })()}
         <h3>Cấu hình hiện tại</h3><div class="muted">${esc(langLabel(ch.config.language))} · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}<br>Giọng: ${esc(engine)}${ch.config.tts_voice ? " · " + esc(ch.config.tts_voice) : ""}<br>Duyệt: ${[ch.config.ai_review !== false && "AI duyệt kịch bản", ch.config.script_review && "bạn duyệt kịch bản", ch.config.ask_refs && "hỏi ảnh tham khảo", !ch.config.auto_publish && "bạn duyệt video"].filter(Boolean).join(", ") || "tự động hoàn toàn"} · Clip AI: ${ch.config.ai_clips || 0} cảnh</div>
         <div class="row" style="margin-top:10px"><button class="btn fit" data-sub="settings">Sửa thiết lập</button><span></span></div></div>
     </div>`;
@@ -526,7 +554,6 @@ function drawVideoList() {
   const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"] };
   const list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
   if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên."); return; }
-  const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
   el.innerHTML = list.map((v) => {
     const [label, cls] = STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
@@ -700,6 +727,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ ${esc(ch.config.privacy)}` : "Kênh chưa kết nối YouTube (tab Kênh). Bạn vẫn có thể tải file final.mp4 về."}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
+        ${costTable(v.meta.cost)}
       </div>
       <div class="card">
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">
@@ -1067,6 +1095,19 @@ const aiSelect = (id, val, extra = []) => {
   return `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 };
 // --------------------------------------------------------------- connections
+const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music: "Nhạc" };
+function spendTable() {
+  const sp = S.spend || { providers: [], accounts: {} };
+  const byAcc = {};
+  for (const r of sp.providers) (byAcc[r.account] = byAcc[r.account] || []).push(r);
+  return `<div class="table-wrap"><table><thead><tr><th>Nhà cung cấp</th><th>Loại</th><th>Đã dùng</th><th>Đã tiêu</th><th>Ngân sách ($)</th><th>Còn lại</th><th></th></tr></thead><tbody>${Object.entries(byAcc).map(([acc, rows]) => {
+    const a = sp.accounts[acc] || {};
+    const left = a.remaining == null ? "—" : `<b style="color:${a.remaining < 0 ? "var(--bad)" : a.remaining < a.budget * 0.15 ? "var(--warn)" : "inherit"}">$${a.remaining.toFixed(2)}</b>`;
+    return rows.map((r, i) => `<tr><td>${esc(r.label)}</td><td>${KIND[r.kind]}</td>
+      <td>${r.calls ? (r.kind === "ai" ? `${fmtTokens((r.tokens_in || 0) + (r.tokens_out || 0))} token · ${r.calls} lượt` : `${r.calls} lượt${r.kind === "voice" ? ` · ${Math.round(r.units * 1000)} ký tự` : ""}`) : "chưa dùng"}</td><td>${usd(r.usd)}</td>
+      ${i ? "" : `<td rowspan="${rows.length}">${["claude_code", "codex"].includes(acc) ? '<span class="muted">dùng gói thuê bao<br>(tiền chỉ để tham khảo)</span>' : `<input data-budget="${esc(acc)}" type="number" min="0" step="1" style="width:90px" value="${a.budget || ""}" placeholder="chưa đặt"><div class="muted">${esc(acc)} · tiêu ${usd(a.spent)}</div>`}</td><td rowspan="${rows.length}">${left}</td><td rowspan="${rows.length}">${a.spent ? `<button class="btn small" data-reset="${esc(acc)}">Đặt lại</button>` : ""}</td>`}</tr>`).join("");
+  }).join("")}</tbody></table></div>`;
+}
 function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
@@ -1087,6 +1128,9 @@ function renderConnections() {
     <div class="muted" style="margin-bottom:8px">Nhập API key các bên để dùng gen qua API. Chọn dùng bên nào cho từng kênh ở <b>Thiết lập kênh</b>, hoặc đặt mặc định ở <a href="#/settings">Cài đặt</a>. Giá là tham khảo — bấm link xem giá thật.</div>
     <div class="grid">${keyNames.map(keyInput).join("")}</div>
     <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <h2 style="margin-top:16px">Chi tiêu và ngân sách theo nhà cung cấp</h2>
+    <div class="muted" style="margin-bottom:8px">"Đã tiêu" là số chương trình tự cộng từ các lượt gọi (ước tính theo bảng giá), không phải số dư thật trên tài khoản — các bên này không cho xem số dư bằng API key. Nhập số tiền bạn đã nạp vào ô <b>Ngân sách</b> để thấy còn lại bao nhiêu; nạp thêm thì sửa ngân sách hoặc bấm "Đặt lại" để đếm lại từ 0.</div>
+    ${spendTable()}
     <div class="savebar" style="margin-top:12px"><button class="btn primary" id="k-save">Lưu kết nối</button><span class="muted">API key được lưu kín trên máy này.</span></div>
   </div>`;
   $("#k-save").onclick = () => act(async () => {
@@ -1097,9 +1141,11 @@ function renderConnections() {
       if (e.value.trim()) patch[k] = e.value.trim();
     });
     if (!Object.keys(patch.provider_keys).length) delete patch.provider_keys;
+    patch.provider_budgets = Object.fromEntries([...document.querySelectorAll("#tab-connect [data-budget]")].map((e) => [e.dataset.budget, +e.value || 0]).filter(([, v]) => v > 0));
     await api("/api/settings", "POST", patch);
     await loadState(); renderConnections();
   }, "Đã lưu kết nối.");
+  document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = () => { if (confirm(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
 }
 function renderSettings() {
   const s = S.settings;

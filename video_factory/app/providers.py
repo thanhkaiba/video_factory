@@ -10,7 +10,7 @@ import base64
 import time
 from pathlib import Path
 
-from . import config, http
+from . import config, costs, http
 
 
 class ProviderError(RuntimeError):
@@ -132,6 +132,7 @@ def generate_image(pid: str, prompt: str, negative: str, width: int, height: int
             time.sleep(2)
     else:
         raise ProviderError(f"Driver ảnh không hỗ trợ: {driver}")
+    costs.add_api(pid, 1)  # priced per image
 
 
 # --- drivers: voice ----------------------------------------------------------
@@ -157,6 +158,7 @@ def synthesize_voice(pid: str, text: str, voice: str, speed: float, out: Path) -
         _pcm_to_wav(audio, 24000, out)
     else:
         raise ProviderError(f"Driver giọng không hỗ trợ: {driver}")
+    costs.add_api(pid, len(text) / 1000)  # priced per thousand characters
 
 
 def _pcm_to_wav(pcm: bytes, rate: int, out: Path) -> None:
@@ -179,6 +181,7 @@ def generate_music(pid: str, prompt: str, mood: str, seconds: float, out: Path) 
         _download(res[0] if isinstance(res, list) else res, out)
     else:
         raise ProviderError(f"Driver nhạc không hỗ trợ: {p.get('driver')}")
+    costs.add_api(pid, 1)  # priced per track
 
 
 def _unknown(pid: str):

@@ -63,6 +63,7 @@ DEFAULTS: dict = {
     "review_rounds": 1,
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>
+    "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
     "provider_keys": {},  # {replicate, openai, fal, bfl, elevenlabs: "<api key>"} for API providers
     "comfy_url": "http://127.0.0.1:8188",
     "comfy_dir": "",  # empty = tools/ComfyUI
