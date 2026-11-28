@@ -236,6 +236,14 @@ def core() -> None:
     s, _ = api(f"/api/videos/{a}/thumbnail", "POST", {"lines": ["THỬ NGHIỆM", "TRÊN WINDOWS"], "highlight": "WINDOWS"})
     ok("thumbnail text update", s == 200)
 
+    # 3b. a video whose topic the app chooses itself (no AI configured: a sample topic), and editable research notes
+    s, r = api("/api/videos", "POST", {"channel_id": auto, "auto": 1})
+    c = r["ids"][0] if s == 200 and r.get("ids") else 0
+    vc = wait_video(c, ("review",)) if c else {}
+    ok("video with an app-chosen topic reaches review", bool(c) and vc.get("status") == "review" and bool(vc.get("topic")), str(vc.get("error")))
+    s, _ = api(f"/api/videos/{a}", "PUT", {"research": "- Ghi chú nghiên cứu có dấu tiếng Việt (https://example.com)"})
+    ok("research notes can be edited and are kept", s == 200 and "tiếng Việt" in video(a).get("research", ""))
+
     # 4. safety and housekeeping
     s, _ = api(f"/api/videos/{a}/rewrite", "POST", headers={"Origin": "http://evil.example"})
     ok("cross-site requests are refused", s == 403, str(s))

@@ -143,7 +143,7 @@ def _system(ch: dict) -> str:
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",
     ]
-    for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel rules", "script_rules")):
+    for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
     if cfg.get("pronunciations"):
@@ -189,7 +189,70 @@ def _clean_scenes(scenes) -> list[dict]:
     return out
 
 
-def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
+def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -> tuple[str, str]:
+    """Look the subject up on the web before writing. With an empty `topic` the AI first picks one that fits
+    the channel. Returns (topic, research brief)."""
+    cfg = ch["config"]
+    lang = languages.get(cfg["language"])
+    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
+    seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
+    system = (
+        f"You are the researcher for the YouTube channel \"{ch['name']}\", which publishes in {lang['name']}. Before a "
+        "script is written you look the subject up on the web and hand the writer a brief they can trust. Search "
+        "in the language where the best sources are (often English or the channel's language), prefer primary and "
+        "reputable sources, cross-check surprising numbers, and note the year of time-sensitive facts. Never present "
+        "a guess as a fact: if you could not confirm something, say so."
+    )
+    if topic:
+        task = f"Research this video topic: {topic}"
+    else:
+        done = "\n".join(f"- {t}" for t in existing[-60:] if t) or "(none yet)"
+        task = (
+            "First choose ONE specific, timely video topic for this channel: inside its niche and content pillars, "
+            "with a concrete angle that makes it worth watching, and not overlapping with videos the channel already "
+            f"made:\n{done}\nUse the web to see what is current or little-known in these pillars, then research the topic you chose."
+        )
+    prompt = (
+        f"CHANNEL\n{about or '(no details given)'}\n\n{task}\n"
+        + (f"Notes from the channel owner: {notes}\n" if notes else "")
+        + f"\nThe video will be about {int(seconds)} seconds of narration, so gather enough for that and no more.\n\n"
+        "Answer in exactly this layout, in plain text:\n"
+        f"TOPIC: <the video topic as one line in {lang['name']}>\n"
+        "ANGLE: <one sentence: the specific angle or promise of the video>\n"
+        "BRIEF:\n"
+        "- 8 to 15 bullet points of concrete, checkable facts, numbers, names, dates and short examples, each ending with its source URL in parentheses\n"
+        "- then a line 'UNCERTAIN:' followed by anything you could not confirm or where sources disagree (or 'none')\n"
+        "Write the bullet points in English or in the channel's language, whichever keeps names and numbers exact."
+    )
+    log(f"AI đang {'chọn chủ đề và ' if not topic else ''}tìm hiểu trên web ({llm.describe('writer')})...")
+    text, used_web = llm.research(system, prompt)
+    chosen, brief = topic, text
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip().upper().startswith("TOPIC:") and not topic:
+            chosen = line.split(":", 1)[1].strip().strip("*").strip()
+        if line.strip().upper().startswith("BRIEF"):
+            head = [ln for ln in lines[:i] if ln.strip().upper().startswith("ANGLE:")]
+            brief = "\n".join(head + lines[i + 1 :]).strip()
+            break
+    if not chosen:
+        raise ScriptError("AI không chọn được chủ đề. Hãy nhập chủ đề cho video này.")
+    if not used_web:
+        brief = "(Lưu ý: nhà cung cấp AI này không tìm kiếm web, nội dung dưới đây là kiến thức sẵn có của model.)\n" + brief
+    return chosen[:200], brief[:12000]
+
+
+def _research_block(research_text: str) -> str:
+    if not research_text.strip():
+        return ""
+    return (
+        "\nRESEARCH BRIEF (gathered from the web for this video, possibly edited by the channel owner). Base every "
+        "factual claim on it; do not add numbers, names or dates that are not in it; treat anything under UNCERTAIN "
+        f"as unconfirmed and either leave it out or say it is unconfirmed.\n{research_text.strip()}\n"
+    )
+
+
+def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "") -> dict:
     """Return a storyboard dict: metadata + scenes."""
     if not has_key():
         log("Chưa cấu hình AI viết kịch bản: dùng kịch bản mẫu (chế độ chạy thử).")
@@ -198,7 +261,7 @@ def generate(ch: dict, topic: str, notes: str, log=print) -> dict:
     lang = languages.get(cfg["language"])
     units, seconds = _budget(cfg)
     system = _system(ch)
-    brief = f"Topic: {topic}\n" + (f"Notes from the channel owner: {notes}\n" if notes else "")
+    brief = f"Topic: {topic}\n" + (f"Notes from the channel owner: {notes}\n" if notes else "") + _research_block(research_text)
 
     if cfg["format"] == "short" or seconds <= 180:
         kind = "vertical YouTube Short" if cfg["format"] == "short" else "short video"
@@ -303,7 +366,7 @@ def _script_text(sb: dict) -> str:
     return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
 
 
-def review(ch: dict, sb: dict, topic: str) -> dict:
+def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
     """Independent second pass over a finished script, by the provider configured for the reviewer role."""
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
@@ -327,7 +390,8 @@ def review(ch: dict, sb: dict, topic: str) -> dict:
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
-    out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
+    facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n" if research_text.strip() else ""
+    out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n{facts}\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
     # CLI providers are only loosely schema-checked, so normalise the shape here.
     issues = []
     for i in out.get("issues") or []:
@@ -404,7 +468,7 @@ REF_SCHEMA = {
 }
 
 
-def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print) -> dict:
+def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print, research_text: str = "") -> dict:
     """The channel owner read the script and asked for changes, optionally with pictures. Returns a full new storyboard."""
     log(f"Viết lại kịch bản theo góp ý của bạn ({llm.describe('writer')})...")
     has_chapters = any(sc.get("chapter") for sc in sb["scenes"])
@@ -414,7 +478,8 @@ def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print) ->
         f"OWNER'S REQUEST\n{feedback or '(no text; see the attached images)'}\n\n"
         + ("The attached image(s) come from the owner as reference material: use what they show (facts, subjects, look) "
            "in the narration and image prompts where relevant.\n\n" if images else "")
-        + f"YOUR CURRENT SCRIPT\n{_script_text(sb)}\n\n"
+        + _research_block(research_text)
+        + f"\nYOUR CURRENT SCRIPT\n{_script_text(sb)}\n\n"
         "Return the complete revised script: all metadata and every scene, changed or not. "
         + ("Keep each scene's `chapter` heading (scenes of one chapter stay together)." if has_chapters else "Set `chapter` to an empty string for every scene.")
     )
@@ -449,13 +514,13 @@ def describe_refs(images: list[Path]) -> str:
     return str(out.get("style", "")).strip()
 
 
-def review_loop(ch: dict, sb: dict, topic: str, log=print) -> None:
+def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
     """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"]."""
     rounds = max(1, int(config.get("review_rounds") or 1))
     result = None
     for n in range(1, rounds + 1):
         log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
-        result = review(ch, sb, topic)
+        result = review(ch, sb, topic, research_text)
         todo = [i for i in result["issues"] if i["severity"] != "low"]
         log(f"Điểm {result['score']}/10: {result['summary'][:200]}")
         if result["verdict"] == "approve" or not todo:

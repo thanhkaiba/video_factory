@@ -164,6 +164,8 @@ def _video_out(v: dict, detail: bool = False) -> dict:
                 sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
         v["storyboard"] = sb
         v["refs"] = [p.name for p in jobs.ref_images(v["id"])]
+        rf = proj / "research.txt"
+        v["research"] = rf.read_text(encoding="utf-8") if rf.exists() else ""
     return v
 
 
@@ -180,8 +182,9 @@ def read_notifications():
 
 class VideosIn(BaseModel):
     channel_id: int
-    topics: list[str]
+    topics: list[str] = []
     notes: str = ""
+    auto: int = 0  # number of extra videos whose topic the AI chooses from the channel's pillars
 
 
 @app.post("/api/videos")
@@ -194,6 +197,10 @@ def create_videos(body: VideosIn):
             vid = db.create_video(body.channel_id, topic, body.notes)
             jobs.enqueue(vid)
             ids.append(vid)
+    for _ in range(max(0, min(20, body.auto))):
+        vid = db.create_video(body.channel_id, "", body.notes)  # empty topic: chosen by the AI in the research stage
+        jobs.enqueue(vid)
+        ids.append(vid)
     return {"ids": ids}
 
 
@@ -216,6 +223,8 @@ def update_video(vid: int, body: dict):
         meta["description"] = body["description"]
     if "tags" in body:
         meta["tags"] = [t.strip() for t in body["tags"] if t.strip()]
+    if "research" in body:  # the owner may correct or extend what the AI found
+        (jobs.project_dir(vid) / "research.txt").write_text(str(body["research"]), encoding="utf-8")
     db.update_video(vid, title=body.get("title", v["title"]), meta=meta, publish_at=body.get("publish_at", v["publish_at"]) or None)
     return {"ok": True}
 

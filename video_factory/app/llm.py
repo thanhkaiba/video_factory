@@ -253,3 +253,84 @@ def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: li
     if provider == "codex":
         return _ask_codex(system, prompt, schema, model, imgs)
     return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)
+
+
+def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]:
+    """A free-text answer written after searching the web. Returns (text, used_web_search).
+
+    Claude API uses the hosted web search tool, Claude Code its WebSearch/WebFetch tools.
+    Codex is asked plainly and answers from what its own setup allows.
+    """
+    provider = provider_for(role)
+    model = model_for(role, provider)
+    if provider == "claude_code":
+        exe = _exe("claude")
+        if not exe:
+            raise LLMError(available("claude_code")[1])
+        work = _work_dir([])
+        try:
+            (work / "system.txt").write_text(system, encoding="utf-8")
+            cmd = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "WebSearch", "WebFetch", "--allowedTools", "WebSearch", "WebFetch", "--strict-mcp-config", "--no-session-persistence"]
+            if model:
+                cmd += ["--model", model]
+            p = _run_cli(cmd, prompt, work, "Claude Code")
+            try:
+                out = json.loads(p.stdout)
+            except json.JSONDecodeError:
+                raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+            if out.get("is_error") or not str(out.get("result") or "").strip():
+                raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400])
+            return str(out["result"]).strip(), True
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    if provider == "codex":
+        exe = _exe("codex")
+        if not exe:
+            raise LLMError(available("codex")[1])
+        work = _work_dir([])
+        try:
+            cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "-o", "answer.txt"] + (["-m", model] if model else []) + ["-"]
+            p = _run_cli(cmd, f"{system}\n\n---\n\n{prompt}", work, "Codex")
+            answer = work / "answer.txt"
+            if p.returncode != 0 or not answer.exists():
+                raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}"))
+            return answer.read_text(encoding="utf-8", errors="replace").strip(), False
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    import anthropic
+
+    key = config.get("anthropic_api_key")
+    client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+    user = {"role": "user", "content": prompt}
+    last_error: Exception | None = None
+    # Newest search tool first; older models only accept the basic one; no tool at all as a last resort.
+    for tool in ({"type": "web_search_20260209", "name": "web_search", "max_uses": 8}, {"type": "web_search_20250305", "name": "web_search", "max_uses": 8}, None):
+        messages = [user]
+        try:
+            for _ in range(6):  # a long search can pause the turn; resend to let the server resume it
+                kwargs = dict(model=model, max_tokens=16000, system=system, messages=messages, thinking={"type": "adaptive"})
+                if tool:
+                    kwargs["tools"] = [tool]
+                with client.messages.stream(**kwargs) as stream:
+                    msg = stream.get_final_message()
+                if msg.stop_reason != "pause_turn":
+                    break
+                messages = [user, {"role": "assistant", "content": msg.content}]
+        except anthropic.BadRequestError as e:
+            last_error = e
+            continue
+        except anthropic.AuthenticationError as e:
+            raise LLMError("Claude API key không hợp lệ. Kiểm tra lại ở trang Cài đặt.") from e
+        except anthropic.RateLimitError as e:
+            raise LLMError("Claude API đang bị giới hạn tốc độ, thử lại sau ít phút.") from e
+        except anthropic.APIStatusError as e:
+            raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
+        if msg.stop_reason == "refusal":
+            raise LLMError("Claude từ chối yêu cầu này. Hãy đổi chủ đề hoặc cách diễn đạt.")
+        text = "".join(b.text for b in msg.content if b.type == "text").strip()
+        if text:
+            return text, tool is not None
+    raise LLMError(f"Claude API không tìm hiểu được chủ đề: {last_error}")

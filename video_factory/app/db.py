@@ -59,6 +59,8 @@ CHANNEL_DEFAULTS = {
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
     "duration_sec": 50,
     "niche": "",
+    "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself
+    "research": True,  # look the subject up on the web before writing
     "audience": "",
     "tone": "",
     "script_rules": "",

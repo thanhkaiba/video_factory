@@ -72,7 +72,7 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ ảnh tham khảo", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const STAGE = { script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
+const STAGE = { research: "AI chọn chủ đề và tìm hiểu trên web", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
@@ -316,7 +316,7 @@ function renderChannel(el) {
     el.innerHTML = `<div class="card"><h2>Lịch đăng</h2>
       <div class="muted" style="margin-bottom:8px">${ch.config.publish_time ? `Kênh này tự xếp mỗi ngày một video vào lúc <b>${esc(ch.config.publish_time)}</b> (giờ máy), lấy ngày trống gần nhất.` : "Kênh này đăng ngay khi bạn duyệt. Đặt giờ công khai mỗi ngày ở Thiết lập kênh, mục YouTube."} ${ch.config.auto_publish ? "Video tự đăng không cần duyệt." : "Video chỉ được đăng sau khi bạn duyệt."}</div>
       <table class="list"><tr><th>Thời điểm công khai</th><th>Video</th><th>Trạng thái</th><th>Lượt xem</th><th></th></tr>
-      ${rows.map((v) => `<tr><td>${v.publish_at ? new Date(v.publish_at).toLocaleString() : "Ngay khi đăng"}</td><td>${esc(v.title || v.topic)}</td><td><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span></td><td>${v.meta.stats?.viewCount ?? "-"}</td>
+      ${rows.map((v) => `<tr><td>${v.publish_at ? new Date(v.publish_at).toLocaleString() : "Ngay khi đăng"}</td><td>${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</td><td><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span></td><td>${v.meta.stats?.viewCount ?? "-"}</td>
         <td class="act">${v.youtube_id ? `<a class="btn small" href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a> ` : ""}<button class="btn small" data-open="${v.id}">Chi tiết</button></td></tr>`).join("") || '<tr><td colspan="5" class="muted">Chưa có video nào được đăng hay hẹn giờ.</td></tr>'}</table></div>`;
     el.onclick = (e) => { if (e.target.dataset.open) openDetail(+e.target.dataset.open); };
     return;
@@ -327,7 +327,7 @@ function renderChannel(el) {
   el.innerHTML = `
     <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "queued", "running"), "Đang sản xuất")}${kpi(count(mine, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(mine, "scheduled"), "Đã hẹn giờ")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(views(mine).toLocaleString(), "Lượt xem")}</div>
     <div class="two">
-      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic)}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
+      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
         <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
       <div class="card"><h2>YouTube</h2>
         ${ch.yt_connected ? `<div>Đã kết nối: <b>${esc(ch.yt_title || "")}</b></div><div class="muted">Đăng nhập được lưu trên máy này và tự gia hạn. Chế độ khi đăng: ${esc(ch.config.privacy)}. ${ch.config.auto_publish ? "Tự đăng ngay khi dựng xong." : "Đăng sau khi bạn duyệt."}</div>
@@ -362,11 +362,12 @@ function renderVideos(el, ch) {
         <select id="nv-ch" hidden class="fit">${opts}</select>
         <div><label>Ghi chú cho AI viết kịch bản (tuỳ chọn)</label><input id="nv-notes" placeholder="Góc nhìn, nguồn, điều cần tránh..."></div>
       </div>
-      <div style="margin-top:10px"><label>Chủ đề (mỗi dòng một video)</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
+      <div style="margin-top:10px"><label for="nv-topics">Chủ đề do bạn nhập (mỗi dòng một video). Để trống nếu muốn AI tự chọn theo các tuyến chủ đề của kênh.</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
       <div class="row" style="margin-top:10px">
         <button class="btn primary fit" id="nv-go">Tạo video</button>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">Thêm video AI tự chọn chủ đề:</label><input id="nv-auto" type="number" min="0" max="20" value="0" style="width:72px"></span>
         <button class="btn fit" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
-        <span class="muted">Video chạy lần lượt qua: kịch bản, giọng đọc, ảnh, thumbnail, dựng. Xong sẽ chờ bạn duyệt.</span>
+        <span class="muted">Mỗi video: AI tìm hiểu trên web, viết kịch bản, rồi đọc giọng, sinh ảnh, dựng. Chương trình báo khi cần bạn duyệt.</span>
       </div>
       <div id="nv-sugg" class="chips"></div>
     </div>
@@ -375,9 +376,11 @@ function renderVideos(el, ch) {
   $("#nv-go").onclick = () => act(async () => {
     const topics = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
-    if (!topics.length) throw new Error("Nhập ít nhất một chủ đề.");
-    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value });
-    $("#nv-topics").value = "";
+    const auto = Math.max(0, Math.min(20, +$("#nv-auto").value || 0));
+    if (!topics.length && !auto) throw new Error("Nhập ít nhất một chủ đề, hoặc đặt số video để AI tự chọn chủ đề.");
+    if (auto && !S.ai.writer.ready) throw new Error("Để AI tự chọn chủ đề cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt).");
+    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto });
+    $("#nv-topics").value = ""; $("#nv-auto").value = 0;
     await pollVideos();
   }, "Đã đưa vào hàng đợi.");
   $("#nv-suggest").onclick = () => act(async () => {
@@ -395,7 +398,7 @@ function drawVideoList() {
   const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"] };
   const list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
   if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên."); return; }
-  const ORDER = ["script", "voice", "images", "clips", "thumbnail", "render"];
+  const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
   el.innerHTML = list.map((v) => {
     const [label, cls] = STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
@@ -403,7 +406,7 @@ function drawVideoList() {
     const thumb = v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${v.meta.stats.viewCount || 0} lượt xem` : ""}` : "";
     return `<div class="video">${thumb}
-      <div class="info"><div class="title">${esc(v.title || v.topic)}</div>
+      <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, ORDER.indexOf(v.stage) + 1)} trên ${ORDER.length}: ${STAGE[v.stage] || ""}">${ORDER.map((st, i) => `<span class="${i < ORDER.indexOf(v.stage) ? "done" : i === ORDER.indexOf(v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
@@ -539,7 +542,7 @@ async function drawDetail() {
           <label class="btn small fit" style="margin:0;color:var(--text)" ${editable ? "" : "hidden"}>Dùng ảnh của tôi<input type="file" accept="image/*" class="sr-only s-own" data-own="${i}"></label>`}<span></span></div></div>
     </div>`).join("") : '<div class="muted">Chưa có kịch bản.</div>';
   $("#modal-box").innerHTML = `
-    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic)}</h2>
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</h2>
       <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span><button class="btn fit" id="d-close">Đóng</button></div>
     ${v.error ? note(`<span class="err">${esc(v.error)}</span>`, "warn") : ""}
     ${scriptStage ? `<div class="card"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
@@ -575,6 +578,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <button class="btn" id="d-save" style="margin-top:10px">Lưu thông tin</button>
       </div>
     </div>
+    ${v.research ? `<div class="card"><h2>Tài liệu AI đã tìm hiểu</h2>
+      <div class="muted">AI viết kịch bản dựa trên các ý và nguồn dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
+      <label for="d-research" class="sr-only">Tài liệu nghiên cứu</label><textarea id="d-research" rows="9" style="margin-top:8px">${esc(v.research)}</textarea></div>` : ""}
     <div class="card"><h2>Thumbnail</h2><div class="two">
       <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}">` : '<div class="muted">Chưa có.</div>'}</div>
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
@@ -590,7 +596,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>`;
   const id = v.id;
   $("#d-close").onclick = closeModal;
-  const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value) });
+  const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value), ...($("#d-research") ? { research: $("#d-research").value } : {}) });
   $("#d-save").onclick = () => act(saveMeta, "Đã lưu.");
   if ($("#d-titles")) $("#d-titles").onclick = (e) => { if (e.target.dataset.title) $("#d-title").value = e.target.dataset.title; };
   $("#d-publish").onclick = () => act(async () => {
@@ -684,8 +690,10 @@ const CH_FIELDS = [
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
-  ["Nội dung", [F("niche", "Ngách / chủ đề kênh"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
-    F("script_rules", "Quy tắc riêng cho kịch bản", "area"), F("characters", "Nhân vật lặp lại (mô tả ngoại hình bằng tiếng Anh để ảnh nhất quán)", "area")]],
+  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("niche", "Kênh nói về gì (ngách)"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
+    F("topics", "Các tuyến chủ đề của kênh, mỗi dòng một tuyến (vd: Tàu điện Nhật / Ẩm thực đường phố / Thói quen lạ). Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.", "area"),
+    F("script_rules", "Prompt riêng của kênh: yêu cầu, phong cách, điều luôn làm hoặc cần tránh trong mọi video", "area"),
+    F("research", "AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được)", "check"), F("characters", "Nhân vật lặp lại (mô tả ngoại hình bằng tiếng Anh để ảnh nhất quán)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
     F("look", "Tông màu toàn video", "select", "none:Giữ nguyên|cinematic:Điện ảnh (tương phản, tối góc, hạt phim)|warm:Ấm|cool:Lạnh|vintage:Hoài cổ|bw:Đen trắng"),
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),

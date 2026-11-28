@@ -100,14 +100,39 @@ def run_pipeline(vid: int) -> None:
         db.update_video(vid, stage=name, progress=base)
 
     # 1. script -----------------------------------------------------------------
-    stage("script", 0.02)
     sb = load_storyboard(vid)
+    research_file = proj / "research.txt"
+    if not sb and not research_file.exists():
+        # 0. research: the AI picks the topic when none was given, and looks the subject up before writing
+        auto = not v["topic"].strip()
+        if script.has_key() and (auto or cfg.get("research", True)):
+            stage("research", 0.01)
+            try:
+                existing = [x["topic"] for x in db.list_videos(ch["id"]) if x["id"] != vid]
+                topic, brief = script.research(ch, v["topic"].strip(), v["notes"], existing, log)
+                research_file.write_text(brief, encoding="utf-8")
+                if auto:
+                    v["topic"] = topic
+                    db.update_video(vid, topic=topic)
+                    log(f"AI chọn chủ đề: {topic}")
+            except script.ScriptError as e:
+                if auto:
+                    raise RuntimeError(f"AI chưa chọn được chủ đề ({e}). Bấm Thử lại, hoặc xoá video này và nhập chủ đề.") from e
+                log(f"Bỏ qua bước tìm hiểu trên web: {e}")
+        elif auto:
+            if script.has_key():
+                v["topic"] = script.suggest_topics(ch, 1, [x["topic"] for x in db.list_videos(ch["id"])])[0]["topic"]
+            else:
+                v["topic"] = f"Video mẫu {vid}"
+            db.update_video(vid, topic=v["topic"])
+    research_text = research_file.read_text(encoding="utf-8") if research_file.exists() else ""
+    stage("script", 0.04)
     if not sb:
-        sb = script.generate(ch, v["topic"], v["notes"], log)
+        sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
         save_storyboard(vid, sb)  # keep the draft even if the review below fails
         if cfg.get("ai_review", True) and script.has_key():
             try:
-                script.review_loop(ch, sb, v["topic"], log)
+                script.review_loop(ch, sb, v["topic"], log, research_text)
             except Exception as e:  # a reviewer problem must never cost the draft
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
             save_storyboard(vid, sb)  # also keeps a revision made before a later round failed
@@ -118,7 +143,7 @@ def run_pipeline(vid: int) -> None:
         try:
             if not script.has_key():
                 raise script.ScriptError("chưa cấu hình AI viết kịch bản (trang Cài đặt)")
-            sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log)
+            sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log, research_text)
         except Cancelled:
             raise
         except Exception as e:
@@ -131,7 +156,7 @@ def run_pipeline(vid: int) -> None:
         save_storyboard(vid, sb)
         if cfg.get("ai_review", True):
             try:
-                script.review_loop(ch, sb, v["topic"], log)
+                script.review_loop(ch, sb, v["topic"], log, research_text)
             except Exception as e:
                 log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
         save_storyboard(vid, sb)

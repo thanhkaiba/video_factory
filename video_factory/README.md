@@ -140,8 +140,8 @@ Trang **Hệ thống** liệt kê từng thành phần và có nút cài:
 ## Quy trình
 
 1. **Kênh**: tạo kênh, chọn ngôn ngữ, định dạng (video dài 16:9 hoặc Short 9:16), giọng đọc, phong cách ảnh, rồi bấm *Kết nối YouTube*.
-2. **Video**: nhập chủ đề (mỗi dòng một video) hoặc nhờ AI gợi ý.
-3. **AI viết kịch bản**, kèm tiêu đề, mô tả, từ khoá.
+2. **Video**: nhập chủ đề (mỗi dòng một video), hoặc để trống và đặt số video ở ô *Thêm video AI tự chọn chủ đề*: AI sẽ tự chọn chủ đề trong các tuyến chủ đề của kênh, tránh trùng với video đã làm.
+3. **AI tìm hiểu trên web** về chủ đề đó và ghi lại các ý chính kèm nguồn, rồi **viết kịch bản** dựa trên tài liệu này, kèm tiêu đề, mô tả, từ khoá. Bạn xem và sửa được tài liệu ở màn hình duyệt (mục *Tài liệu AI đã tìm hiểu*).
 4. **AI thứ hai duyệt kịch bản**: chấm điểm, nêu lỗi, người viết sửa theo.
 5. **Bạn duyệt kịch bản**: sửa tay từng cảnh, xoá cảnh, hoặc viết góp ý và đính kèm ảnh (tối đa 6) rồi bấm *Gửi góp ý, AI viết lại*. AI xem ảnh, viết lại, AI thứ hai duyệt lại, rồi quay về chờ bạn. Lặp lại bao nhiêu lần cũng được; khi ưng thì bấm *Duyệt kịch bản & chạy tiếp*.
 6. **Giọng đọc** được tạo.
@@ -158,6 +158,19 @@ Các bước 4, 5, 7 và bước duyệt video đều có công tắc riêng tro
 Mỗi lần chương trình dừng chờ bạn đều có thông báo. Video luôn được khai báo là nội dung AI. YouTube từ chối kiếm tiền và có thể xoá kênh với nội dung AI làm hàng loạt theo cùng một khuôn, nên nếu tắt các bước duyệt, hãy vẫn xem lại video thường xuyên và cho mỗi kênh một định dạng riêng.
 
 Ảnh tham khảo hiện tác động qua lời mô tả (AI nhìn ảnh rồi mô tả phong cách cho model ảnh), chưa đưa trực tiếp ảnh vào model ảnh làm ảnh mẫu.
+
+## Nội dung kênh và việc AI tự tìm hiểu
+
+Khi tạo kênh, mục *Nội dung kênh* là thứ AI dựa vào cho mọi video:
+
+- **Kênh nói về gì**, **khán giả**, **giọng văn**.
+- **Các tuyến chủ đề**: mỗi dòng một tuyến. Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.
+- **Prompt riêng của kênh**: yêu cầu, phong cách, điều luôn làm hoặc cần tránh (ví dụ "mở đầu bằng một con số gây tò mò").
+- **AI tự tìm hiểu trên web** (bật sẵn): trước khi viết, AI tìm trên web, ghi lại 8-15 ý có nguồn và những điểm chưa chắc chắn. Người viết chỉ được dùng số liệu có trong tài liệu này, và AI duyệt kịch bản đối chiếu lại với nó.
+
+Tìm kiếm web chạy qua Claude Code hoặc Claude API. Với Codex, chương trình hỏi thẳng model và ghi rõ trong tài liệu rằng không có tìm kiếm web.
+
+Tài liệu do AI tìm vẫn có thể sai hoặc cũ: màn hình duyệt liệt kê các điểm "cần bạn kiểm chứng", hãy xem trước khi đăng.
 
 ## Tiêu đề, từ khoá, mô tả
 
@@ -245,6 +258,7 @@ tools/            FFmpeg, ComfyUI, engine giọng (tự tải, không commit)
 
 - Toàn bộ dây chuyền với giọng VieNeu-TTS thật trên CPU, phụ đề Việt và Nhật, dựng 45 cảnh có chuyển cảnh và nhạc nền (âm lượng ra đúng -14 LUFS), thumbnail, giao diện web, trình cài VieNeu.
 - AI qua Claude Code: viết kịch bản Short tiếng Việt thật, agent thứ hai duyệt và yêu cầu sửa, kiểm ảnh (loại ảnh sai mô tả, nhận ảnh đúng), rồi dựng thành video với giọng VieNeu.
+- AI tự chọn chủ đề theo tuyến của kênh, tìm hiểu trên web có nguồn (qua Claude Code), viết theo prompt của kênh, rồi được AI thứ hai duyệt và sửa.
 - Luồng duyệt mới với AI thật: gửi góp ý kèm ảnh, AI viết lại đúng theo ảnh, bước hỏi ảnh tham khảo, AI mô tả phong cách từ ảnh, đặt ảnh riêng cho một cảnh.
 - Thông báo khi kịch bản chờ duyệt và khi video dựng xong.
 - Các lỗi do lượt review code tìm ra đã sửa và thử lại: xoá cảnh không còn làm lệch giọng với hình, sửa phụ đề không còn ghi đè lời đọc, giọng đọc bị ngắt giữa chừng giữ được phần đã xong, chặn yêu cầu từ trang web khác, kiểm tra giờ công khai.
