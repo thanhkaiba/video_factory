@@ -298,6 +298,22 @@ def install_models(key: str):
     return fn
 
 
+def install_musicgen(log) -> None:
+    """Background music on this machine (MusicGen small): no API, no download host that can be blocked."""
+    venv = config.TOOLS / "engines" / "musicgen" / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    _pip(py, ["torch", "--index-url", _torch_index()], log)
+    _pip(py, ["transformers>=4.45", "scipy", "numpy"], log)
+    log("Tải model MusicGen lần đầu và tạo thử một đoạn nhạc ngắn...")
+    from .. import providers
+
+    test = config.DATA / "tmp" / "musicgen_test.mp3"
+    test.parent.mkdir(parents=True, exist_ok=True)
+    providers.generate_music("local_musicgen", "calm acoustic guitar", "calm", 30, test)
+    test.unlink(missing_ok=True)
+
+
 def install_vieneu(log) -> None:
     venv = config.TOOLS / "engines" / "vieneu" / ".venv"
     _make_venv(venv, log)
@@ -423,6 +439,7 @@ INSTALLERS = {
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
+    "music_local": ("Cài MusicGen trên máy", install_musicgen),
 }
 
 
@@ -749,6 +766,7 @@ def status() -> list[dict]:
             for k, m in MODEL_SETS.items()
         ],
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
+        {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "link": "https://aivis-project.com/", "hint": "Tải và mở AivisSpeech; engine tự chạy ở cổng 10101."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "link": "https://voicevox.hiroshiba.jp/", "hint": "Tải và mở VOICEVOX; engine tự chạy ở cổng 50021."},

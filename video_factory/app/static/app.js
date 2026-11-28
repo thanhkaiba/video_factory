@@ -1183,7 +1183,7 @@ function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
   const conn = S.connections || {};
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
   const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
   const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
@@ -1305,7 +1305,7 @@ async function renderSelfheal() {
 function renderSettings() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
   const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;

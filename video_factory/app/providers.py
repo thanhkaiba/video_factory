@@ -56,6 +56,10 @@ def ready(pid: str) -> tuple[bool, str]:
     p = get(pid)
     if not p:
         return False, "Không có nhà cung cấp này"
+    if p.get("engine"):  # runs on this machine: needs its engine installed, not an API key
+        from .pipeline import tts
+
+        return (True, "Sẵn sàng") if tts.engine_python(p["engine"]).exists() else (False, f"Chưa cài {p.get('label', pid)} (trang Hệ thống)")
     if not key_for(p):
         return False, f"Chưa nhập API key cho {p.get('key')}"
     return True, "Sẵn sàng"
@@ -241,9 +245,30 @@ def generate_music(pid: str, prompt: str, mood: str, seconds: float, out: Path) 
         inp = {"prompt": f"{prompt}. {mood} instrumental background music, no vocals".strip(". "), "duration": int(max(8, min(seconds, 30))), "output_format": "mp3", **p.get("input", {})}
         res = _replicate_run(p["model"], inp, key, timeout=600)
         _download(res[0] if isinstance(res, list) else res, out)
+    elif p.get("driver") == "local_musicgen":  # this machine's GPU: no API, no download host to be blocked
+        _local_music(p, f"{prompt}. {mood} instrumental background music, no vocals".strip(". "), seconds, out)
     else:
         raise ProviderError(f"Driver nhạc không hỗ trợ: {p.get('driver')}")
-    costs.add_api(pid, 1)  # priced per track
+    if not p.get("engine"):  # a local engine costs nothing and has no account to show
+        costs.add_api(pid, 1)  # priced per track
+
+
+def _local_music(p: dict, prompt: str, seconds: float, out: Path) -> None:
+    """A track from the local MusicGen engine (tools/engines/musicgen), about 85 s, looped by the renderer."""
+    from .pipeline import tts
+    from .proc import ProcError, run
+
+    wav = out.with_suffix(".gen.wav")
+    job = {"prompt": prompt, "seconds": min(max(seconds, 30), 85), "out": str(wav), "model": p.get("model") or "facebook/musicgen-small",
+           "cache": str(config.TOOLS / "engines" / p["engine"] / "hf")}
+    try:
+        tts._run_worker(p["engine"], "musicgen_worker.py", job, out.with_suffix(".job.json"), lambda n: None)
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", "loudnorm=I=-18:TP=-1.5", "-ar", "44100", "-b:a", "192k", str(out)])
+    except (tts.TTSError, ProcError) as e:
+        raise ProviderError(str(e)) from e
+    finally:
+        wav.unlink(missing_ok=True)
+        out.with_suffix(".job.json").unlink(missing_ok=True)
 
 
 def generate_sfx(pid: str, text: str, seconds: float, out: Path) -> None:
