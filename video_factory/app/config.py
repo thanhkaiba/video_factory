@@ -134,10 +134,52 @@ def comfy_dir() -> Path:
     return Path(custom) if custom else TOOLS / "ComfyUI"
 
 
+_found_tools: dict[str, str | None] = {}
+
+
+def _on_path(exe: str) -> list[Path]:
+    out: list[Path] = []
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        p = Path(d.strip().strip('"')) / exe
+        if d.strip() and p.is_file() and p not in out:
+            out.append(p)
+    return out
+
+
+def _ffmpeg_capable(path: Path) -> bool:
+    """Old builds bundled by other programs (ImageMagick ships ffmpeg 4.2) lack filters the renderer uses."""
+    import subprocess
+
+    try:
+        r = subprocess.run([str(path), "-hide_banner", "-filters"], capture_output=True, text=True, errors="replace",
+                           timeout=20, stdin=subprocess.DEVNULL, creationflags=0x08000000 if IS_WINDOWS else 0)
+        return " xfade " in r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def find_tool(name: str) -> str | None:
-    """Locate ffmpeg/ffprobe: bundled copy in tools/ first, then PATH."""
-    exe = name + (".exe" if IS_WINDOWS else "")
-    for cand in (TOOLS / "ffmpeg" / "bin" / exe, TOOLS / "ffmpeg" / exe):
-        if cand.exists():
-            return str(cand)
-    return shutil.which(name)
+    """Locate ffmpeg/ffprobe as a pair from one build that the renderer can use: the copy in tools/ first,
+    then each ffmpeg on PATH in order. A build is used only if its ffmpeg has the filters the renderer needs
+    (ImageMagick ships ffmpeg 4.2 without xfade, often first on PATH) and an ffprobe sits next to it.
+    None means no usable build: the setup page then offers to install one into tools/.
+    """
+    if name not in ("ffmpeg", "ffprobe"):
+        return shutil.which(name)
+    hit = _found_tools.get(name)
+    if hit and Path(hit).is_file():
+        return hit
+    ext = ".exe" if IS_WINDOWS else ""
+    cands = [p for p in (TOOLS / "ffmpeg" / "bin" / f"ffmpeg{ext}", TOOLS / "ffmpeg" / f"ffmpeg{ext}") if p.is_file()]
+    cands += [p for p in _on_path(f"ffmpeg{ext}") if p not in cands]
+    for ff in cands:
+        probe = ff.parent / f"ffprobe{ext}"
+        if probe.is_file() and _ffmpeg_capable(ff):
+            _found_tools.update(ffmpeg=str(ff), ffprobe=str(probe))  # only a usable pair is cached
+            return _found_tools[name]
+    return None
+
+
+def ffmpeg_ready() -> bool:
+    """A usable ffmpeg + ffprobe pair exists (what setup checks before calling FFmpeg installed)."""
+    return bool(find_tool("ffmpeg") and find_tool("ffprobe"))

@@ -385,7 +385,7 @@ def setup_steps() -> dict:
     ai_state = "codex" if writer == "codex" and has_codex else "ok" if signed_in else "key" if has_key else "login" if has_cli else "missing"
     rec = current_recommendation()
     analysed = REC_FILE.exists()
-    ff = bool(config.find_tool("ffmpeg"))
+    ff = config.ffmpeg_ready()
     # ComfyUI and local models are only needed when something is actually generated locally: the
     # recommendation lists models AND the chosen image/music source is not an API provider.
     local = bool(rec["models"]) and "comfyui" in (config.get("image_backend"), config.get("music_backend"))
@@ -680,7 +680,7 @@ def apply_recommendation(download: bool) -> dict:
         patch["writer_ai"] = "claude_code/claude-opus-5-5"  # no API key but Claude Code is signed in: use it for scripts too
     config.save_settings(patch)
     use_api_sources()
-    need_ffmpeg = config.IS_WINDOWS and not config.find_tool("ffmpeg")
+    need_ffmpeg = config.IS_WINDOWS and not config.ffmpeg_ready()
     if download and (rec["missing"] or need_ffmpeg):
         need_comfy = bool(rec["models"]) and not (config.comfy_dir() / "main.py").exists()
 
