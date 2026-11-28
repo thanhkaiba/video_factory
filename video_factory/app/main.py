@@ -119,6 +119,7 @@ def state():
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
         "license": license.status(),
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
+        "comfy_installed": comfy.installed(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }

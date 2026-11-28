@@ -509,7 +509,7 @@ def ai_recommend() -> dict:
             "reasons": {"type": "array", "items": {"type": "string"}},
             "warnings": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["image_workflow", "image_long_edge", "music_backend", "clip_height", "ai_clips", "models", "comfy_extra_args", "summary", "reasons", "warnings"],
+        "required": ["image_long_edge", "music_backend", "clip_height", "ai_clips", "models", "comfy_extra_args", "summary", "reasons", "warnings"],
         "additionalProperties": False,
     }
     system = (
@@ -524,12 +524,13 @@ def ai_recommend() -> dict:
         "highest-quality option that leaves headroom rather than one that barely fits; do not pick a set that needs "
         "a Hugging Face login unless it is clearly the better choice, and say so in warnings; "
         "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With a weak GPU (under about "
-        "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, music_backend=library, ai_clips=0, and in "
+        "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, leave `image_workflow` out, music_backend=library, ai_clips=0, and in "
         "warnings recommend generating IMAGES (and music) through an API provider instead — the app supports this on "
         "the 'Kết nối' page (e.g. Replicate · FLUX schnell, very cheap, no VRAM needed) — or pointing ComfyUI at "
         "another machine's GPU. Note that voice (VieNeu, CPU) and rendering (NVENC) still run fine on the machine. "
         "Write `summary` (two sentences), `reasons` (one per decision, naming the hardware number that drove it) "
-        "and `warnings` in Vietnamese."
+        "and `warnings` in plain Vietnamese for a non-technical owner: never mention field or setting names such as "
+        "ai_clips, music_backend, image_workflow or comfy_extra_args — say 'clip video AI', 'nhạc nền', 'ảnh' instead."
     )
     prompt = (
         f"MACHINE\n{json.dumps(machine_facts(), ensure_ascii=False, indent=1)}\n\n"
@@ -538,6 +539,8 @@ def ai_recommend() -> dict:
         f"{base['ai_clips']} AI clips. Agree or improve on it for this specific machine."
     )
     out = llm.ask(system, prompt, schema, provider=provider, max_tokens=4000)
+    if provider == "claude_code":
+        config.save_settings({"claude_ok": True})  # it just answered, so it is installed and signed in
 
     # Never trust the answer blindly: keep only catalogue entries and repair anything inconsistent.
     models = [k for k in dict.fromkeys(out.get("models") or []) if k in MODEL_SETS]
@@ -602,6 +605,13 @@ def apply_recommendation(download: bool) -> dict:
     patch = {**rec["settings"], "setup_done": True}
     if llm.available("claude_code")[0] and not llm.available("anthropic")[0] and llm.provider_for("writer") == "anthropic":
         patch["writer_ai"] = "claude_code/claude-opus-5-5"  # no API key but Claude Code is signed in: use it for scripts too
+    if not rec["settings"].get("image_workflow") and config.get("image_backend") == "comfyui" and not comfy.installed():
+        # No local images on this machine: use the cheapest API image provider that already has a key.
+        from .. import providers
+
+        ready = next((p["id"] for p in providers.catalog("image") if providers.key_for(p)), None)
+        if ready:
+            patch["image_backend"] = ready
     config.save_settings(patch)
     need_ffmpeg = config.IS_WINDOWS and not config.find_tool("ffmpeg")
     if download and (rec["missing"] or need_ffmpeg):

@@ -54,6 +54,12 @@ def stop() -> None:
 def ensure_running(log=print) -> None:
     if images.comfy_alive():
         return
+    if not installed():
+        raise images.ImageError(
+            "Nguồn ảnh đang là ComfyUI (chạy trên máy này) nhưng máy chưa cài ComfyUI. "
+            "Nếu card đồ họa yếu (dưới 8 GB): vào trang Kết nối nhập API key (vd Replicate), rồi ở Cài đặt chọn \"Nguồn ảnh\" là nhà cung cấp đó. "
+            "Nếu muốn chạy trên máy: cài ComfyUI và model ở trang Hệ thống. Xong bấm Thử lại."
+        )
     if not config.get("comfy_autostart"):
         raise images.ImageError(f"ComfyUI không chạy tại {config.get('comfy_url')}. Hãy bật ComfyUI rồi bấm Thử lại.")
     log("Khởi động ComfyUI...")
