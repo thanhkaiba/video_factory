@@ -9,16 +9,42 @@ import uvicorn
 from . import config
 
 
-def main() -> None:
-    port = int(config.get("port") or 8765)
-    url = f"http://127.0.0.1:{port}"
-    try:  # started twice (run.bat double-clicked again): open the running copy instead of failing on the busy port
+def _busy(port: int) -> bool:
+    try:
         socket.create_connection(("127.0.0.1", port), timeout=1).close()
-        print(f"\n  Video Factory da chay san tai {url} - mo trinh duyet.\n  (Neu day la chuong trinh khac dang dung cong {port}, hay doi \"port\" trong data\\settings.json)\n")
-        webbrowser.open(url)
-        return
+        return True
     except OSError:
-        pass
+        return False
+
+
+def _is_us(port: int) -> bool:
+    """Is the program answering on this port a running copy of Video Factory?"""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as r:
+            return b"Video Factory" in r.read(4000)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def main() -> None:
+    wanted = port = int(config.get("port") or 8765)
+    # The port may be taken. By a running copy of this app (double-clicked again): just open it.
+    # By some other program: move to the next free port instead of showing an error page.
+    while _busy(port):
+        if _is_us(port):
+            url = f"http://127.0.0.1:{port}"
+            print(f"\n  Video Factory da chay san tai {url} - mo trinh duyet.\n")
+            webbrowser.open(url)
+            return
+        if port >= wanted + 20:
+            print(f"\n  Cac cong {wanted}-{port} deu dang bi chuong trinh khac dung. Doi \"port\" trong data\\settings.json roi chay lai.\n")
+            return
+        port += 1
+    url = f"http://127.0.0.1:{port}"
+    if port != wanted:
+        print(f"\n  Cong {wanted} dang bi chuong trinh khac dung, chuyen sang cong {port}.")
     print(f"\n  Video Factory dang chay tai {url}\n  (dong cua so nay de tat)\n")
     def open_when_ready() -> None:  # a cold first start can take a while; a fixed delay shows "connection refused"
         for _ in range(120):
