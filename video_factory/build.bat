@@ -16,10 +16,11 @@ py -3.12 -m PyInstaller --noconfirm --clean --name VideoFactory --onedir ^
   --hidden-import app.main ^
   launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --hidden-import app.main launch.py
 echo.
-echo === Xong. App o trong: dist\VideoFactory\VideoFactory.exe ===
-echo Chep ca thu muc dist\VideoFactory cho nguoi dung. Data se nam trong dist\VideoFactory\data va dist\VideoFactory\tools
+echo === Dong goi xong ===
+copy /Y installer\install.bat dist\VideoFactory\install.bat >nul
+echo App o trong: dist\VideoFactory  (chay bang install.bat hoac VideoFactory.exe)
 echo.
-echo De ban .exe co san model: chep thu muc "tools" (va "data" neu muon giu kenh)
-echo tu ban Python cu vao dist\VideoFactory, de canh VideoFactory.exe.
-echo Hoac chay .exe roi bam "Bat dau" de tai model moi. Gui ca thu muc dist\VideoFactory.
+echo Gui ca thu muc dist\VideoFactory cho nguoi dung. Ho bam install.bat de cai:
+echo install.bat se HOI thu muc app cu va tu chep data + model sang (khoi tai lai).
+echo Data va model luon nam canh exe: dist\VideoFactory\data va dist\VideoFactory\tools.
 pause
