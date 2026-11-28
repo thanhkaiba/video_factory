@@ -1099,7 +1099,14 @@ const KIND = { ai: "AI viết/duyệt", image: "Ảnh", voice: "Giọng", music:
 function spendTable() {
   const sp = S.spend || { providers: [], accounts: {} };
   const byAcc = {};
-  for (const r of sp.providers) (byAcc[r.account] = byAcc[r.account] || []).push(r);
+  // Only providers that have actually been used (an account with a budget keeps its first row so the budget stays editable).
+  const seen = new Set();
+  for (const r of sp.providers) {
+    if (!r.calls && (!(sp.accounts[r.account]?.budget) || seen.has(r.account) || sp.providers.some((x) => x.account === r.account && x.calls))) continue;
+    seen.add(r.account);
+    (byAcc[r.account] = byAcc[r.account] || []).push(r);
+  }
+  if (!Object.keys(byAcc).length) return '<div class="muted">Chưa có chi tiêu nào. Nhà cung cấp sẽ hiện ở đây sau lượt gọi đầu tiên.</div>';
   return `<div class="table-wrap"><table><thead><tr><th>Nhà cung cấp</th><th>Loại</th><th>Đã dùng</th><th>Đã tiêu</th><th>Ngân sách ($)</th><th>Còn lại</th><th></th></tr></thead><tbody>${Object.entries(byAcc).map(([acc, rows]) => {
     const a = sp.accounts[acc] || {};
     const left = a.remaining == null ? "—" : `<b style="color:${a.remaining < 0 ? "var(--bad)" : a.remaining < a.budget * 0.15 ? "var(--warn)" : "inherit"}">$${a.remaining.toFixed(2)}</b>`;
