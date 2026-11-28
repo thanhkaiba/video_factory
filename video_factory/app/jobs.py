@@ -14,7 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import config, db
+from . import config, db, license, llm
 from .pipeline import images, music, render, script, subtitles, thumbnail, tts, youtube
 from .proc import media_duration
 
@@ -414,7 +414,14 @@ def _work_once() -> None:
         _wake.clear()
         return
     vid = v["id"]
+    lic = license.status()
+    if not lic["valid"]:  # expired or tampered licence: do not process, and do not spin on the queue
+        db.update_video(vid, status="error", error=lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
+        time.sleep(5)
+        return
     db.update_video(vid, status="running", error="")
+    llm.reset_usage()
+    seg_start = time.time()
     try:
         run_pipeline(vid)
     except Cancelled:
@@ -427,6 +434,26 @@ def _work_once() -> None:
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
         _cancel.discard(vid)
+        _record_cost(vid, time.time() - seg_start, llm.get_usage())
+
+
+def _record_cost(vid: int, work_sec: float, usage: dict) -> None:
+    """Add this segment's processing time and token use to the video's running totals.
+
+    One video can pass through the worker several times (it stops at the review and
+    reference-image gates, then resumes), so these are cumulative. Time spent waiting
+    for the owner at a gate is not counted — only the time the machine was working.
+    """
+    cur = db.get_video(vid)
+    if not cur:
+        return
+    c = dict(cur["meta"].get("cost", {}))
+    c["work_sec"] = round(c.get("work_sec", 0.0) + max(0.0, work_sec), 1)
+    c["tokens_in"] = c.get("tokens_in", 0) + usage.get("input", 0)
+    c["tokens_out"] = c.get("tokens_out", 0) + usage.get("output", 0)
+    c["ai_calls"] = c.get("ai_calls", 0) + usage.get("calls", 0)
+    c["ai_cost_usd"] = round(c.get("ai_cost_usd", 0.0) + usage.get("cost_usd", 0.0), 4)
+    db.update_video(vid, meta={**cur["meta"], "cost": c})
 
 
 def start() -> None:

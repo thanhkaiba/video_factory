@@ -75,6 +75,18 @@ const STATUS = {
 const STAGE = { research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
+const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
+const fmtTokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + " triệu" : n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n || 0));
+const costLine = (c) => {
+  if (!c || (!c.work_sec && !c.ai_calls)) return "";
+  const parts = [`⏱ Thời gian máy xử lý: <b>${fmtDur(c.work_sec)}</b>`];
+  if (c.ai_calls) {
+    const tok = (c.tokens_in || 0) + (c.tokens_out || 0);
+    parts.push(tok ? `🔤 Token AI: <b>${fmtTokens(tok)}</b> (vào ${fmtTokens(c.tokens_in)}, ra ${fmtTokens(c.tokens_out)}) qua ${c.ai_calls} lượt gọi` : `🔤 ${c.ai_calls} lượt gọi AI`);
+    if (c.ai_cost_usd) parts.push(`≈ $${c.ai_cost_usd.toFixed(3)}`);
+  }
+  return parts.join(" · ");
+};
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
 // ---------------------------------------------------------------- navigation
@@ -163,6 +175,17 @@ function render() {
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
   el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text")) dirty = true; } : null;
+  drawLicenseBanner();
+}
+// A banner when the app has a time limit: a warning near the end, a block once expired.
+function drawLicenseBanner() {
+  const L = S.license;
+  const el = $("#view");
+  if (!el || !L || !L.limited) return;
+  let html = "";
+  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi gia hạn. Liên hệ người cung cấp để nhận mã bản quyền mới.`, "warn");
+  else if (L.days_left != null && L.days_left <= 14) html = note(`App còn hạn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}).`, "warn");
+  if (html) el.insertAdjacentHTML("afterbegin", html);
 }
 // Redraw only the live parts (lists, counters) when the video list changes, never the forms being typed in.
 function refreshLive() {
@@ -581,6 +604,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           <button class="btn fit danger" id="d-rewrite" ${editable ? "" : "disabled"}>Viết lại từ đầu</button><span></span></div>
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ ${esc(ch.config.privacy)}` : "Kênh chưa kết nối YouTube (tab Kênh). Bạn vẫn có thể tải file final.mp4 về."}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}</div>
+        ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
       </div>
       <div class="card">
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">

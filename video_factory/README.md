@@ -108,6 +108,26 @@ Có hai vai trò, chọn riêng được:
 
 Khi một video dựng xong, kịch bản cần duyệt, video lỗi hoặc đã đăng, chương trình hiện thông báo ở biểu tượng chuông, phát một tiếng báo ngắn và, nếu bạn bấm "Bật thông báo màn hình" trong bảng chuông, hiện thông báo của Windows qua trình duyệt. Thông báo màn hình cần tab chương trình đang mở (có thể để ở nền); lịch sử thông báo vẫn được lưu để xem lại.
 
+## Thời gian và token mỗi video
+
+Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một dòng thống kê: **thời gian máy xử lý** (tổng thời gian máy thực sự chạy, không tính lúc đang chờ bạn duyệt) và **số token AI** đã dùng (vào/ra, số lượt gọi). Nếu bạn dùng Claude API, có thêm ước tính chi phí theo đô-la mà API trả về; nếu dùng Claude Code hoặc Codex (gói đăng nhập), không tính tiền ở đây nên chỉ hiện số lượt gọi và token. Số liệu cộng dồn qua các lần chạy lại.
+
+## Giới hạn sử dụng và đóng gói (nếu muốn chia sẻ app)
+
+Phần này chỉ cần nếu bạn đưa app cho người khác dùng và muốn giới hạn. Dùng cá nhân thì bỏ qua.
+
+**Hạn sử dụng.** Nếu có tệp `data/license.key` hợp lệ, app chỉ cho tạo video mới tới ngày ghi trong tệp; hết hạn thì hiện cảnh báo và chặn tạo video cho tới khi có mã mới. Không có tệp này thì không giới hạn (bản của bạn luôn chạy).
+- Mở `app/license.py`, đổi `_SECRET` thành một chuỗi ngẫu nhiên của riêng bạn (giữ bí mật).
+- Tạo mã: `python make_license.py 2026-12-31` → sinh ra `data/license.key`. Gửi đúng tệp đó cho người dùng, đặt vào thư mục `data` của họ. Gia hạn bằng cách gửi tệp mới; bỏ giới hạn bằng cách xoá tệp.
+- Mã được ký bằng HMAC nên người dùng không sửa được ngày nếu không biết `_SECRET`.
+
+**Đóng gói / giấu mã nguồn.** Chạy `build.bat` trên máy Windows (cần sẵn Python): nó dùng PyInstaller gói app thành `dist\VideoFactory\VideoFactory.exe` — người dùng chạy file `.exe`, không thấy mã `.py` ở dạng dễ đọc.
+
+**Thành thật về giới hạn kỹ thuật** (để bạn khỏi mất công vào việc không làm được):
+- Không thể mã hoá hoàn toàn mã Python. PyInstaller gói mã thành bytecode, làm khó đọc hơn nhưng người rất rành vẫn dịch ngược được. Không có cách nào khiến chương trình chạy trên máy người khác mà không sao chép được 100%. Hạn sử dụng + đóng gói chỉ chặn việc chép dùng thông thường.
+- Nếu còn gửi dạng `.py`, bất kỳ ai cũng đọc được `_SECRET` hoặc xoá đoạn kiểm tra hạn. Muốn giới hạn có ý nghĩa thì phải gửi bản `.exe` từ `build.bat`.
+- **Không chặn được chụp màn hình.** App chạy trong trình duyệt trên máy người dùng; trang web không có quyền cấm phím PrintScreen hay phần mềm quay màn hình của hệ điều hành. Đây là giới hạn của mọi web app, không riêng app này — nên tôi không làm tính năng giả tạo cảm giác an toàn.
+
 ## Đăng YouTube tự động
 
 1. Một lần cho cả chương trình: tạo OAuth client loại *Desktop app* trong Google Cloud (bật YouTube Data API v3), dán nội dung `client_secret.json` vào trang Cài đặt.

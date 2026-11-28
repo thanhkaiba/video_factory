@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs, languages, llm
+from . import config, db, jobs, languages, license, llm
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -75,6 +75,7 @@ def state():
         "providers": llm.PROVIDERS,
         "claude_cli": llm.available("claude_code")[0],
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
+        "license": license.status(),
     }
 
 
@@ -189,6 +190,9 @@ class VideosIn(BaseModel):
 
 @app.post("/api/videos")
 def create_videos(body: VideosIn):
+    lic = license.status()
+    if not lic["valid"]:
+        _fail(RuntimeError(lic["reason"] + " Liên hệ người cung cấp để gia hạn."), 403)
     if not db.get_channel(body.channel_id):
         _fail(KeyError("Không có kênh này"), 404)
     ids = []

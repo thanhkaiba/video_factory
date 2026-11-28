@@ -14,10 +14,46 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import uuid
 from pathlib import Path
 
 from . import config
+
+# --- token/usage accounting --------------------------------------------------
+# The worker runs one video at a time, so a single running total is enough. jobs.py
+# resets this before a video's turn and reads it after, to store per-video token use.
+_usage_lock = threading.Lock()
+_usage = {"input": 0, "output": 0, "calls": 0, "cost_usd": 0.0}
+
+
+def reset_usage() -> None:
+    with _usage_lock:
+        _usage.update(input=0, output=0, calls=0, cost_usd=0.0)
+
+
+def get_usage() -> dict:
+    with _usage_lock:
+        return dict(_usage)
+
+
+def _count(inp=0, out=0, cost=0.0) -> None:
+    with _usage_lock:
+        _usage["input"] += int(inp or 0)
+        _usage["output"] += int(out or 0)
+        _usage["cost_usd"] += float(cost or 0.0)
+        _usage["calls"] += 1
+
+
+def _count_msg(msg) -> None:
+    """Add one Anthropic SDK message's token use (including cache tokens) to the running total."""
+    u = getattr(msg, "usage", None)
+    if not u:
+        _count()
+        return
+    inp = (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
+    _count(inp, getattr(u, "output_tokens", 0) or 0)
+
 
 PROVIDERS = {
     "anthropic": "Claude API (nhập API key)",
@@ -124,6 +160,7 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
         raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
     except anthropic.APIConnectionError as e:
         raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
+    _count_msg(msg)
     if msg.stop_reason == "refusal":
         raise LLMError("Claude từ chối yêu cầu này. Hãy đổi chủ đề hoặc cách diễn đạt.")
     if msg.stop_reason == "max_tokens":
@@ -169,6 +206,13 @@ def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.Comp
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
+def _count_cli(out: dict) -> None:
+    """Add a Claude Code CLI json result's token use to the running total (shape: {"usage":{...},"total_cost_usd":..})."""
+    u = out.get("usage") or {}
+    inp = (u.get("input_tokens", 0) or 0) + (u.get("cache_read_input_tokens", 0) or 0) + (u.get("cache_creation_input_tokens", 0) or 0)
+    _count(inp, u.get("output_tokens", 0) or 0, out.get("total_cost_usd", 0.0) or 0.0)
+
+
 def _schema_note(schema: dict) -> str:
     return "\n\nReturn ONLY one JSON object, with no code fences and no commentary, that validates against this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False)
 
@@ -210,6 +254,7 @@ def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images:
             out = json.loads(p.stdout)
         except json.JSONDecodeError:
             raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+        _count_cli(out)
         if out.get("is_error"):
             raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400] + " (đã đăng nhập bằng lệnh `claude` chưa?)")
         if isinstance(out.get("structured_output"), dict):
@@ -237,6 +282,7 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
         answer = work / "answer.txt"
         if p.returncode != 0 or not answer.exists():
             raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}") + " (đã đăng nhập bằng lệnh `codex` chưa?)")
+        _count()  # Codex CLI does not report token counts; the call is still counted
         return _parse(answer.read_text(encoding="utf-8", errors="replace"), schema, "Codex")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -278,6 +324,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
                 out = json.loads(p.stdout)
             except json.JSONDecodeError:
                 raise LLMError("Claude Code lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}")) from None
+            _count_cli(out)
             if out.get("is_error") or not str(out.get("result") or "").strip():
                 raise LLMError("Claude Code báo lỗi: " + str(out.get("result") or out.get("subtype"))[:400])
             return str(out["result"]).strip(), True
@@ -294,6 +341,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             answer = work / "answer.txt"
             if p.returncode != 0 or not answer.exists():
                 raise LLMError("Codex lỗi: " + ((p.stderr or p.stdout).strip()[-400:] or f"mã thoát {p.returncode}"))
+            _count()
             return answer.read_text(encoding="utf-8", errors="replace").strip(), False
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -328,6 +376,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             raise LLMError(f"Claude API lỗi {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
+        _count_msg(msg)
         if msg.stop_reason == "refusal":
             raise LLMError("Claude từ chối yêu cầu này. Hãy đổi chủ đề hoặc cách diễn đạt.")
         text = "".join(b.text for b in msg.content if b.type == "text").strip()

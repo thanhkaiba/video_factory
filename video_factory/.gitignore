@@ -3,3 +3,8 @@ data/
 tools/
 __pycache__/
 *.pyc
+
+# PyInstaller build output
+/build/
+/dist/
+/VideoFactory.spec
