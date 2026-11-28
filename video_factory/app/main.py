@@ -120,6 +120,7 @@ def state():
         "license": license.status(),
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "comfy_installed": comfy.installed(),
+        "codex_models": llm.codex_models(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }

@@ -333,7 +333,7 @@ def full_description(meta: dict) -> str:
 
 def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Path | None:
     """Background track for this video: AI-generated, from the library, or none."""
-    backend = config.get("music_backend")
+    backend = cfg.get("music_provider") or config.get("music_backend")  # per-channel override, else global
     mood = cfg.get("music_mood") or sb.get("music_mood", "")
     if backend == "none":
         return None

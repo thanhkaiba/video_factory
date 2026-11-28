@@ -712,6 +712,7 @@ def status() -> list[dict]:
     ff, fp = config.find_tool("ffmpeg"), config.find_tool("ffprobe")
     g = gpu()
     comfy_ok = comfy.installed()
+    uses_comfy = "comfyui" in (config.get("image_backend"), config.get("music_backend"))  # else ComfyUI is optional
     comfy_up = images.comfy_alive()
     tracks = music.library_count()
     vram = g.get("vram_gb", 0)
@@ -734,7 +735,7 @@ def status() -> list[dict]:
         {"group": "Cơ bản", "key": "encoder", "title": "Bộ mã hoá video", "ok": True, "detail": render.encoder() if ff else "-"},
         {"group": "AI viết và duyệt kịch bản", "key": "ai_writer", "title": "AI viết kịch bản: " + llm.describe("writer"), "ok": llm.ready("writer"), "detail": llm.available(llm.provider_for("writer"))[1] + ("" if llm.ready("writer") else " · đang dùng kịch bản mẫu"), "settings": True},
         {"group": "AI viết và duyệt kịch bản", "key": "ai_reviewer", "title": "AI duyệt kịch bản: " + llm.describe("reviewer"), "ok": llm.ready("reviewer"), "detail": llm.available(llm.provider_for("reviewer"))[1], "settings": True},
-        {"group": "Hình ảnh", "key": "comfyui", "title": "ComfyUI", "ok": comfy_ok or comfy_up, "detail": ("Đang chạy" if comfy_up else "Đã cài, chưa chạy (tự bật khi cần)") if (comfy_ok or comfy_up) else "Chưa cài", "install": True},
+        {"group": "Hình ảnh", "key": "comfyui", "title": "ComfyUI", "ok": comfy_ok or comfy_up, "detail": ("Đang chạy" if comfy_up else "Đã cài, chưa chạy (tự bật khi cần)") if (comfy_ok or comfy_up) else ("Chưa cài" if uses_comfy else "Không cần: ảnh và nhạc đang lấy qua API"), "install": True, "optional": not uses_comfy},
         *[
             {
                 "group": m.get("group", "Hình ảnh"),

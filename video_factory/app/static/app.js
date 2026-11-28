@@ -165,6 +165,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function render() {
+  if (!S.languages) return;  // state not loaded yet (a link opened before the first load finishes); loadState renders
   tab = route.page;
   editChannel = null;
   dirty = false;
@@ -855,7 +856,7 @@ const CH_FIELDS = [
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
-    F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt, cần model Wan 2.2)", "number")]],
+    F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
   ["Hình ảnh", [F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],
@@ -985,7 +986,7 @@ async function renderSystem() {
   const recCard = `<div class="card"><div class="head"><h2>Đề xuất cho máy này</h2><span class="badge ${same ? "ok" : "warn"}">${same ? "Đang dùng cấu hình đề xuất" : "Khác cấu hình hiện tại"}</span></div>
     ${recBody(rec)}
     <div class="row" style="margin-top:10px"><button class="btn primary fit" id="rec-apply">Áp dụng cấu hình đề xuất</button>${rec.missing.length ? `<button class="btn fit" id="rec-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button>` : ""}
-      <button class="btn fit" id="rec-ai" ${S.claude_cli || S.ai.writer.ready ? "" : "disabled"}>${rec.by ? "Nhờ AI phân tích lại" : "Nhờ Claude Code phân tích máy"}</button>
+      <button class="btn fit" id="rec-ai" ${S.claude_cli || S.ai.writer.ready ? "" : "disabled"}>${rec.by ? "Nhờ AI phân tích lại" : "Nhờ AI phân tích máy"}</button>
       <span class="muted">${rec.by ? "Đề xuất do AI đưa ra từ thông số máy và danh mục model của chương trình; tốc độ thực tế chưa đo." : "Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn."} Mỗi máy chạy bản sao riêng nên có cấu hình riêng.</span></div></div>`;
   const updateCard = `<div class="card"><div class="head"><h2>Cập nhật app</h2></div>
     <div class="muted">Tải và cài bản mới nhất bằng một nút — giữ nguyên kênh, cài đặt và model. Chỉ áp dụng cho bản .exe.</div>
@@ -1040,18 +1041,28 @@ function drawTasks(tasks) {
 
 // ------------------------------------------------------------------ settings
 const ptag = (p) => (p.price != null ? `$${p.price}/${p.unit}` : "xem bảng giá");
-// Combined AI choice = provider + model in one value "provider/model" ("codex" uses the Codex model field).
-const AI_OPTS = [
+// Combined AI choice = provider + model in one value "provider/model". Codex: "codex" (its own default),
+// "codex/<model>" or "codex/<model>@<effort>", listed from the models the Codex CLI on this machine reports.
+const codexOpts = () => {
+  const out = [["codex", "Codex · model mặc định của Codex"]];
+  const models = S.codex_models || [];
+  for (const m of models) {
+    out.push([`codex/${m.model}`, `Codex · ${m.model}`]);
+    for (const e of m.efforts.length ? m.efforts : ["low", "high"]) out.push([`codex/${m.model}@${e}`, `Codex · ${m.model} · ${e}`]);
+  }
+  if (!models.length) for (const e of ["low", "medium", "high"]) out.push([`codex/@${e}`, `Codex · model mặc định · ${e}`]);
+  return out;
+};
+const AI_BASE = [
   ["anthropic/claude-opus-5-5", "Claude API · Opus 5.5"],
   ["anthropic/claude-sonnet-5-5", "Claude API · Sonnet 5.5"],
   ["anthropic/claude-haiku-5-5", "Claude API · Haiku 5.5"],
   ["claude_code/claude-opus-5-5", "Claude Code · Opus 5.5"],
   ["claude_code/claude-sonnet-5-5", "Claude Code · Sonnet 5.5"],
   ["claude_code/claude-haiku-5-5", "Claude Code · Haiku 5.5"],
-  ["codex", "Codex (model ở ô \"Model Codex\")"],
 ];
 const aiSelect = (id, val, extra = []) => {
-  const opts = [...extra, ...AI_OPTS];
+  const opts = [...extra, ...AI_BASE, ...codexOpts()];
   if (val && !opts.some(([v]) => v === val)) opts.push([val, val]);
   return `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 };
@@ -1110,7 +1121,6 @@ function renderSettings() {
     </div>
     <div class="grid" style="margin-top:8px">
       <div><label>Mức suy nghĩ <span class="muted">(Claude)</span></label><select id="s-claude_effort">${["low", "medium", "high"].map((m) => `<option ${m === s.claude_effort ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-      ${txt("codex_model", "Model Codex (khi chọn Codex; trống = mặc định của Codex)")}
     </div>
     <h4 style="margin:12px 0 4px">Kiểm ảnh</h4>
     <div class="grid">${chk("image_qa", "Cho AI xem từng ảnh và sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
@@ -1144,6 +1154,7 @@ function renderSettings() {
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
   // Show ComfyUI-only fields only when something actually runs through ComfyUI.
   const syncSources = () => {
+    if (!$("#s-image_backend")) return;
     const img = $("#s-image_backend").value, mus = $("#s-music_backend").value;
     const show = { img: img === "comfyui", mus: mus === "comfyui", comfy: img === "comfyui" || mus === "comfyui", clip: img === "comfyui" || mus === "comfyui" || S.comfy_installed, api: !["comfyui", "placeholder"].includes(img) };
     document.querySelectorAll("[data-only]").forEach((e) => { e.style.display = show[e.dataset.only] ? "" : "none"; });
@@ -1161,7 +1172,7 @@ function renderSettings() {
     if (!Object.keys(patch.provider_keys).length) delete patch.provider_keys;
     await api("/api/settings", "POST", patch);
     dirty = false;
-    await loadState(); renderSettings();
+    await loadState(); if (tab === "settings") renderSettings();
   }, "Đã lưu.");
 }
 

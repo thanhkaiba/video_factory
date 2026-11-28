@@ -164,6 +164,11 @@ def provider_for(role: str = "writer") -> str:
 def model_for(role: str, provider: str) -> str:
     c = _chan()
     if provider == "codex":
+        v = _ai_value(role)
+        if role == "reviewer" and (not v or v == "same" or not v.startswith("codex")):
+            v = _ai_value("writer")
+        if v.startswith("codex/"):  # "codex/<model>" or "codex/<model>@<effort>", picked from the list
+            return v.split("/", 1)[1]
         return c.get("codex_model") or config.get("codex_model") or ""  # empty = the CLI's own default
     v = _ai_value(role)
     if v and v != "same" and "/" in v:
@@ -354,6 +359,49 @@ def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images:
 
 
 # --- Codex CLI ----------------------------------------------------------------
+def _codex_args(model: str) -> list[str]:
+    """CLI flags for a stored Codex choice "<model>" or "<model>@<effort>" (either part may be empty)."""
+    name, _, effort = (model or "").partition("@")
+    args = ["-m", name] if name else []
+    if effort in ("minimal", "low", "medium", "high", "xhigh"):
+        args += ["-c", f'model_reasoning_effort="{effort}"']
+    return args
+
+
+def codex_models() -> list[dict]:
+    """Models the Codex CLI on this machine knows, read from its own files (so the list follows
+    whatever Codex currently offers): [{"model": slug, "efforts": [...]}]. Empty when unknown."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    found: dict[str, list[str]] = {}
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            slug = node.get("slug")
+            if isinstance(slug, str) and slug and node.get("visibility", "list") != "hide":
+                levels = node.get("supported_reasoning_levels") or []
+                found.setdefault(slug, [str(x.get("effort")) for x in levels if isinstance(x, dict) and x.get("effort")])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    try:
+        walk(json.loads((home / "models_cache.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    try:  # the model the owner already uses in Codex itself
+        for line in (home / "config.toml").read_text(encoding="utf-8").splitlines():
+            if line.startswith("["):
+                break
+            key, _, val = line.partition("=")
+            if key.strip() == "model" and val.strip().strip('"\''):
+                found.setdefault(val.strip().strip('"\''), [])
+    except OSError:
+        pass
+    return [{"model": m, "efforts": e} for m, e in found.items()]
+
+
 def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
     exe = _exe("codex")
     if not exe:
@@ -362,8 +410,7 @@ def _ask_codex(system: str, prompt: str, schema: dict, model: str, images: list[
     try:
         (work / "schema.json").write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
         cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--output-schema", "schema.json", "-o", "answer.txt"]
-        if model:
-            cmd += ["-m", model]
+        cmd += _codex_args(model)
         for i, p in enumerate(images):
             cmd += ["-i", f"image_{i + 1}{Path(p).suffix or '.png'}"]
         cmd.append("-")  # prompt on stdin
@@ -425,7 +472,7 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
             raise LLMError(available("codex")[1])
         work = _work_dir([])
         try:
-            cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "-o", "answer.txt"] + (["-m", model] if model else []) + ["-"]
+            cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "-o", "answer.txt"] + _codex_args(model) + ["-"]
             p = _run_cli(cmd, f"{system}\n\n---\n\n{prompt}", work, "Codex")
             answer = work / "answer.txt"
             if p.returncode != 0 or not answer.exists():
