@@ -584,6 +584,47 @@ def delete_video(vid: int):
     return {"ok": True}
 
 
+_KEEP = {"storyboard.json", "thumbnail.jpg"}  # purge keeps the script + the small thumbnail
+
+
+def _purge_output(vid: int) -> int:
+    """Delete the heavy output files of a video (final.mp4, images, audio, clips) but keep the record,
+    its script and thumbnail. Returns bytes freed. Used for videos already published to YouTube."""
+    proj = jobs.project_dir(vid)
+    freed = 0
+    for p in sorted(proj.rglob("*"), key=lambda x: len(x.parts), reverse=True):
+        try:
+            if p.is_file() and p.name not in _KEEP:
+                freed += p.stat().st_size
+                p.unlink()
+            elif p.is_dir() and not any(p.iterdir()):
+                p.rmdir()
+        except OSError:
+            pass
+    meta = {**db.get_video(vid)["meta"], "files_purged": True}
+    db.update_video(vid, meta=meta)
+    return freed
+
+
+@app.post("/api/videos/{vid}/purge")
+def purge_video(vid: int):
+    v = _video(vid)
+    if v["status"] in ("running", "uploading", "queued"):
+        _fail(ValueError("Video đang trong hàng đợi/đang chạy. Dọn file sẽ làm hỏng, hãy chờ xong."))
+    return {"freed_mb": round(_purge_output(vid) / (1024 * 1024), 1)}
+
+
+@app.post("/api/cleanup/published")
+def cleanup_published():
+    """Free space: purge the heavy files of every already-published / scheduled video at once."""
+    freed, n = 0, 0
+    for v in db.list_videos():
+        if v["status"] in ("published", "scheduled") and not v["meta"].get("files_purged"):
+            freed += _purge_output(v["id"])
+            n += 1
+    return {"count": n, "freed_mb": round(freed / (1024 * 1024), 1)}
+
+
 @app.get("/files/{vid}/{path:path}")
 def project_file(vid: int, path: str):
     root = jobs.project_dir(vid).resolve()

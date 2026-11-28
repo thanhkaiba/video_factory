@@ -327,6 +327,7 @@ function renderHome(el) {
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
+  if ($("#cleanup-pub")) $("#cleanup-pub").onclick = () => { if (confirm("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
   if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
   if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
     const path = $("#ob-path").value.trim();
@@ -365,7 +366,8 @@ function usageCard() {
   return `<div class="card"><div class="head"><h2>Mức dùng AI</h2><span class="muted">token và thời gian app đã dùng</span></div>
     <div class="kpis">${col(U.today, "Hôm nay")}${col(U.month, "Tháng này")}${col(U.total, "Tổng cộng")}</div>
     ${limHtml}
-    <div class="muted" style="margin-top:10px">Đây là lượng app đã dùng, không phải số dư tài khoản. Claude API, Claude Code và Codex đều không cho đọc “còn bao nhiêu % của gói” nên app hiển thị mức đã dùng; riêng Claude API có thêm giới hạn tốc độ của cửa sổ hiện tại ở trên. Chi phí đô-la chỉ tính khi dùng Claude API; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.</div></div>`;
+    <div class="muted" style="margin-top:10px">Đây là lượng app đã dùng, không phải số dư tài khoản. Claude API, Claude Code và Codex đều không cho đọc “còn bao nhiêu % của gói” nên app hiển thị mức đã dùng; riêng Claude API có thêm giới hạn tốc độ của cửa sổ hiện tại ở trên. Chi phí đô-la chỉ tính khi dùng Claude API; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.</div>
+    <div class="row" style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px"><button class="btn fit" id="cleanup-pub">Dọn file các video đã đăng (nhẹ ổ)</button><span class="muted">Xoá file nặng (video, ảnh, giọng) của các video đã đăng YouTube — vẫn giữ video trong danh sách và thống kê.</span></div></div>`;
 }
 
 // --------------------------------------------------------------------- queue
@@ -672,13 +674,14 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <label for="r-files" style="margin-top:8px">Thêm ảnh tham khảo (tối đa 6)</label><input id="r-files" type="file" accept="image/*" multiple>
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="r-go">${(v.refs || []).length ? "Dùng các ảnh này và sinh ảnh" : "Không cần, sinh ảnh luôn"}</button><span class="muted">Muốn bỏ qua bước hỏi này cho mọi video: tắt trong Thiết lập kênh.</span></div></div>` : ""}
     <div class="two">
-      <div class="card">${v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : '<div class="muted">Video chưa dựng xong.</div>'}
+      <div class="card">${v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : v.meta.files_purged ? '<div class="muted">Đã dọn file để nhẹ ổ (video vẫn còn trên YouTube). Muốn có lại file thì bấm "Dựng lại".</div>' : '<div class="muted">Video chưa dựng xong.</div>'}
         ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${v.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${Math.round((v.progress || 0) * 100)}%</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
           <button class="btn fit" id="d-rerender" ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
           <button class="btn fit" id="d-music" ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Đổi nhạc nền</button>
-          <button class="btn fit danger" id="d-rewrite" ${editable ? "" : "disabled"}>Viết lại từ đầu</button><span></span></div>
+          <button class="btn fit danger" id="d-rewrite" ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
+          ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ ${esc(ch.config.privacy)}` : "Kênh chưa kết nối YouTube (tab Kênh). Bạn vẫn có thể tải file final.mp4 về."}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
@@ -725,6 +728,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
   const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
   $("#d-rewrite").onclick = rewrite;
+  if ($("#d-purge")) $("#d-purge").onclick = () => { if (confirm("Xoá file nặng (video, ảnh, giọng) của video này để nhẹ ổ? Video vẫn hiện trong danh sách; muốn có lại file thì bấm \"Dựng lại\".")) act(async () => { const r = await api(`/api/videos/${id}/purge`, "POST"); await pollVideos(); await drawDetail(); toast(`Đã giải phóng ${r.freed_mb} MB.`, 4000); }); };
   const sceneBody = (box, extra = {}) => ({ narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, video_prompt: $(".s-video", box).value, motion: $(".s-motion", box).value, ...extra });
   // Saves every scene as typed (the server ignores unchanged ones), so approving or sending back never drops an edit.
   // Returns how many scenes had their subtitle text changed while the voice text was left as it was.
