@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import cast, config, costs, db, jobs, languages, license, llm, providers, updater
-from .pipeline import images, script, thumbnail, tts, youtube
+from .pipeline import fonts, images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
 app = FastAPI(title="Video Factory")
@@ -155,6 +155,7 @@ def state():
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
+        "thumb_fonts": {k: v[1] for k, v in fonts.THUMB_FONTS.items()},
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
         "ai_fallback": llm.fallback_state(),
@@ -548,6 +549,54 @@ def delete_scene(vid: int, idx: int):
     return {"ok": True}
 
 
+@app.post("/api/videos/{vid}/metadata/redo")
+def redo_metadata(vid: int):
+    """The AI writes title, description and keywords again from the finished script."""
+    v = _video(vid)
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    ch = db.get_channel(v["channel_id"]) or _fail(ValueError("Kênh của video này đã bị xoá."))
+    try:
+        with llm.channel(ch["config"]):
+            new = script.remake_meta(ch, sb)
+    except Exception as e:
+        _fail(e)
+    sb.update(title=new["title"], title_options=new["title_options"], description=new["description"], tags=new["tags"], hashtags=new["hashtags"])
+    jobs.save_storyboard(vid, sb)
+    line = " ".join("#" + h.replace(" ", "") for h in new["hashtags"])
+    meta = {**v["meta"], "description": new["description"] + (f"\n\n{line}" if line else ""), "tags": new["tags"]}
+    db.update_video(vid, title=new["title"], meta=meta)
+    return {"ok": True}
+
+
+@app.post("/api/videos/{vid}/metadata/youtube")
+def push_metadata(vid: int):
+    """Send the current title, description (with chapters) and tags to the video that is already on YouTube."""
+    v = _video(vid)
+    if not v["youtube_id"]:
+        _fail(ValueError("Video này chưa được đăng lên YouTube."))
+    try:
+        youtube.update_text(v["channel_id"], v["youtube_id"], v["title"], jobs.full_description(v["meta"]), v["meta"].get("tags") or [])
+    except Exception as e:
+        _fail(ValueError(f"YouTube chưa nhận thay đổi: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+@app.post("/api/videos/{vid}/thumbnail/youtube")
+def push_thumbnail(vid: int):
+    """Send the current thumbnail to the video that is already on YouTube."""
+    v = _video(vid)
+    thumb = jobs.project_dir(vid) / "thumbnail.jpg"
+    if not v["youtube_id"]:
+        _fail(ValueError("Video này chưa được đăng lên YouTube."))
+    if not thumb.exists():
+        _fail(ValueError("Chưa có thumbnail để gửi."))
+    try:
+        youtube.set_thumbnail(v["channel_id"], v["youtube_id"], thumb)
+    except Exception as e:
+        _fail(ValueError(f"YouTube chưa nhận ảnh bìa: {youtube._reason(e)}. (Kênh cần xác minh số điện thoại mới đặt được ảnh bìa tuỳ chỉnh.)"))
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/thumbnail")
 def redo_thumbnail(vid: int, body: dict):
     v = _video(vid)
@@ -560,6 +609,17 @@ def redo_thumbnail(vid: int, body: dict):
         sb["thumbnail_highlight"] = body.get("highlight", "")
     if body.get("prompt"):
         sb["thumbnail_prompt"] = body["prompt"]
+    if body.get("redesign"):  # the marketing team starts over: new hook text, new picture brief, new picture
+        title = sb.get("title", "")
+        try:
+            with llm.channel(cfg):
+                script.market(ch, sb)
+        except Exception as e:
+            _fail(e)
+        if v["title"]:  # a video that already has its title keeps it; the new ideas stay available as options
+            sb["title_options"] = list(dict.fromkeys([sb.get("title", "")] + sb.get("title_options", [])))[:7]
+            sb["title"] = title
+        body["regen_bg"] = True
     jobs.save_storyboard(vid, sb)
     bg = proj / "thumb_bg.png"
     try:
@@ -567,7 +627,7 @@ def redo_thumbnail(vid: int, body: dict):
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
             jobs.make_thumb_bg(ch, sb, bg)
-        if body.get("layout") in ("left", "right", "bottom"):
+        if body.get("layout") in ("left", "right", "bottom", "top"):
             sb["thumb_layout"] = body["layout"]
             jobs.save_storyboard(vid, sb)
         jobs.compose_thumb(sb, cfg, bg, proj / "thumbnail.jpg")

@@ -9,8 +9,11 @@ from .. import languages
 from . import fonts
 
 
+_choice = ""  # the channel's display font for the thumbnail being drawn (set by compose)
+
+
 def _font(lang: str, size: int) -> ImageFont.FreeTypeFont:
-    path, _ = fonts.thumbnail_pick(lang)
+    path, _ = fonts.thumbnail_pick(lang, _choice)
     if path:
         try:
             return ImageFont.truetype(str(path), size)
@@ -20,15 +23,18 @@ def _font(lang: str, size: int) -> ImageFont.FreeTypeFont:
 
 
 def _fit(draw: ImageDraw.ImageDraw, lines: list[str], lang: str, box_w: int, box_h: int) -> tuple[ImageFont.FreeTypeFont, int]:
+    # Vietnamese capitals carry stacked marks above and dots below: lines need more air than plain Latin,
+    # or the marks of one line run into the letters of the line above.
+    lead = 1.38 if fonts.latin(lang) else 1.16
     size = box_h
     while size > 24:
         font = _font(lang, size)
-        line_h = int(size * 1.16)
+        line_h = int(size * lead)
         widest = max(draw.textlength(line, font=font) for line in lines)
         if widest <= box_w and line_h * len(lines) <= box_h:
             return font, line_h
         size = int(size * 0.94)
-    return _font(lang, 24), 28
+    return _font(lang, 24), int(24 * lead)
 
 
 def _pop(img: Image.Image) -> Image.Image:
@@ -62,8 +68,11 @@ def _scrim(size: tuple[int, int], layout: str) -> Image.Image:
     return out
 
 
-def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "") -> None:
-    """layout: where the text sits - left | right | bottom ("" = left for 16:9, top for vertical)."""
+def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "") -> None:
+    """layout: where the text sits - left | right | bottom ("" = left for 16:9, top for vertical).
+    font: a key of fonts.THUMB_FONTS ("" = the default display font)."""
+    global _choice
+    _choice = font
     size = (720, 1280) if fmt == "short" else (1280, 720)
     w, h = size
     img = _pop(ImageOps.fit(Image.open(background).convert("RGB"), size, Image.LANCZOS))
@@ -74,8 +83,10 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     if languages.get(lang)["thumbnail_uppercase"]:
         lines = [ln.upper() for ln in lines]
         highlight = (highlight or "").upper()
-    if layout not in ("left", "right", "bottom"):
-        layout = "top" if fmt == "short" else "left"
+    if fmt == "short":  # a vertical frame has no room beside the subject: text goes across the top or the bottom
+        layout = layout if layout in ("top", "bottom") else "bottom" if layout in ("left", "right") else "top"
+    elif layout not in ("left", "right", "bottom"):
+        layout = "left"
 
     if layout == "top":  # the original vertical layout: text across the top
         shade = Image.new("L", size, 0)
@@ -87,44 +98,46 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
         shade = _scrim(size, layout)
         if layout == "bottom":
             # bottom: stop short of the lower edge so the text never sits under YouTube's video-length badge
-            box = (int(w * 0.06), int(h * (0.60 if fmt == "short" else 0.50)), int(w * 0.88), int(h * (0.28 if fmt == "short" else 0.36)))
+            box = (int(w * 0.06), int(h * (0.54 if fmt == "short" else 0.50)), int(w * 0.88), int(h * (0.36 if fmt == "short" else 0.36)))
         elif layout == "right":
-            box = (int(w * 0.44), int(h * 0.08), int(w * 0.515), int(h * 0.72))
+            box = (int(w * 0.43), int(h * 0.08), int(w * 0.50), int(h * 0.72))
         else:
-            box = (int(w * 0.045), int(h * 0.10), int(w * 0.56), int(h * 0.80))
+            box = (int(w * 0.06), int(h * 0.10), int(w * 0.545), int(h * 0.80))
     img = Image.composite(Image.new("RGB", size, (0, 0, 0)), img, shade)
     centered = layout in ("top", "bottom")
 
     draw = ImageDraw.Draw(img)
     font, line_h = _fit(draw, lines, lang, box[2], box[3])
-    stroke = max(5, font.size // 8)  # thick outline so text reads at small sizes
-    shadow = max(6, font.size // 7)  # offset drop shadow for depth
+    stroke = max(4, font.size // 11)  # outline so text reads at small sizes, thin enough to keep accent marks open
+    shadow = max(5, font.size // 9)  # offset drop shadow for depth
     pad = max(6, font.size // 6)  # padding inside the highlight box
     block_h = line_h * len(lines)
     y = box[1] + (box[3] - block_h) // 2
-    top = y
+    # Lay every piece out first, then paint in two passes: all highlight blocks, then all letters. Painted
+    # line by line, the block of one line would cover the marks hanging under the line above (Ẹ, Ụ, Ộ...).
+    pieces = []
     for line in lines:
         line_w = draw.textlength(line, font=font)
         x = box[0] + (box[2] - line_w) // 2 if centered else box[0] + box[2] - line_w if layout == "right" else box[0]
         idx = line.find(highlight) if highlight else -1
-        segments = [(line, "#FFFFFF", False)] if idx < 0 else [(line[:idx], "#FFFFFF", False), (highlight, "#111111", True), (line[idx + len(highlight):], "#FFFFFF", False)]
-        # highlighted words sit on a filled accent block (high-CTR look); plain words get a shadow + outline
-        for text, color, boxed in segments:
-            if not text:
-                continue
-            tw = draw.textlength(text, font=font)
-            if boxed:
-                draw.rounded_rectangle([x - pad + shadow // 2, y - pad // 2 + shadow // 2, x + tw + pad + shadow // 2, y + font.size + pad // 2 + shadow // 2], radius=pad, fill="#000000")
-                draw.rounded_rectangle([x - pad, y - pad // 2, x + tw + pad, y + font.size + pad // 2], radius=pad, fill=accent)
-                draw.text((x, y), text, font=font, fill=color)
-            else:
-                draw.text((x + shadow, y + shadow), text, font=font, fill="#000000")  # drop shadow
-                draw.text((x, y), text, font=font, fill=color, stroke_width=stroke, stroke_fill="#000000")
-            x += tw
+        segments = [(line, False)] if idx < 0 else [(line[:idx], False), (highlight, True), (line[idx + len(highlight):], False)]
+        for text, boxed in segments:
+            if text:
+                pieces.append((x, y, text, boxed))
+                x += draw.textlength(text, font=font)
         y += line_h
-    if not centered:  # a short accent bar anchors the text block to its edge
-        bar_w = max(8, w // 110)
-        bx = box[0] - bar_w * 2 if layout == "left" else box[0] + box[2] + bar_w
-        if 0 <= bx <= w - bar_w:
-            draw.rounded_rectangle([bx, top + line_h * 0.08, bx + bar_w, top + block_h - line_h * 0.12], radius=bar_w // 2, fill=accent)
+    for x, y, text, boxed in pieces:
+        if boxed and text.strip():  # the highlighted words sit on a filled accent block (high-CTR look)
+            lead_sp = draw.textlength(text[: len(text) - len(text.lstrip())], font=font)
+            tw = draw.textlength(text.strip(), font=font)
+            bt, bb = draw.textbbox((x, y), text, font=font)[1::2]  # hug the real ink, marks included
+            x0 = x + lead_sp
+            draw.rounded_rectangle([x0 - pad + shadow // 2, bt - pad // 3 + shadow // 2, x0 + tw + pad + shadow // 2, bb + pad // 3 + shadow // 2], radius=pad, fill="#000000")
+            draw.rounded_rectangle([x0 - pad, bt - pad // 3, x0 + tw + pad, bb + pad // 3], radius=pad, fill=accent)
+    for x, y, text, boxed in pieces:
+        if boxed:
+            draw.text((x, y), text, font=font, fill="#111111")
+        else:  # plain words: drop shadow for depth, outline for small sizes
+            draw.text((x + shadow, y + shadow), text, font=font, fill="#000000")
+            draw.text((x, y), text, font=font, fill="#FFFFFF", stroke_width=stroke, stroke_fill="#000000")
     img.save(out, "JPEG", quality=93)

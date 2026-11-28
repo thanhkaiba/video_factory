@@ -194,7 +194,7 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
 
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
     thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
-                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "")
+                      sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "")
 
 
 def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
@@ -514,7 +514,7 @@ def _chapters(scenes: list[dict], timeline: list[dict]) -> str:
     """YouTube chapter lines ("0:00 Title"). YouTube needs at least 3, starting at 0:00, each 10 s or longer."""
     marks: list[tuple[float, str]] = []
     for sc, tl in zip(scenes, timeline):
-        name = sc.get("chapter")
+        name = script.chapter_name(sc.get("chapter") or "")
         if name and (not marks or marks[-1][1] != name):
             marks.append((tl["start"], name))
     end = timeline[-1]["start"] + timeline[-1]["dur"]
@@ -527,7 +527,9 @@ def _chapters(scenes: list[dict], timeline: list[dict]) -> str:
 
 def full_description(meta: dict) -> str:
     """What is sent to YouTube: the editable description plus the automatic chapter list."""
-    return "\n\n".join(p for p in (meta.get("description", "").strip(), meta.get("chapters", "")) if p)
+    # Chapter lines saved by an older version may carry a planned time range after the real time stamp.
+    chapters = "\n".join(f"{t} {script.chapter_name(name)}" for t, _, name in (ln.partition(" ") for ln in meta.get("chapters", "").splitlines()) if name.strip())
+    return "\n\n".join(p for p in (meta.get("description", "").strip(), chapters) if p)
 
 
 def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Path | None:

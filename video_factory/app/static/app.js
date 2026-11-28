@@ -114,6 +114,7 @@ const costTotals = (videos) => {
   }
   return t;
 };
+const chOf = (v) => S.channels.find((c) => c.id === v.channel_id);
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
 // ---------------------------------------------------------------- navigation
@@ -772,7 +773,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         ${v.meta.chapters ? `<label style="margin-top:8px">Mốc chương (tự nối vào cuối mô tả khi đăng)</label><pre class="log" style="max-height:120px">${esc(v.meta.chapters)}</pre>` : ""}
         <label style="margin-top:8px">Từ khoá / tags (cách nhau bằng dấu phẩy)</label><textarea id="d-tags" rows="2">${esc((v.meta.tags || []).join(", "))}</textarea>
         <label style="margin-top:8px">Hẹn giờ công khai (để trống = theo cấu hình kênh)</label><input id="d-when" type="datetime-local" value="${isoToLocal(v.publish_at)}">
-        <button class="btn" id="d-save" style="margin-top:10px">Lưu thông tin</button>
+        <div class="row" style="margin-top:10px"><button class="btn fit" id="d-save">Lưu thông tin</button><button class="btn fit" id="d-seo" ${sb ? "" : "disabled"}>AI viết lại tiêu đề, mô tả, từ khoá</button>${v.youtube_id ? '<button class="btn fit" id="d-yt">Cập nhật lên YouTube</button>' : ""}<span></span></div>
       </div>
     </div>
     ${v.research ? `<div class="card"><h2>${v.research.startsWith("DÀN Ý") ? "Dàn ý AI nghĩ cho tập này" : "Tài liệu AI đã tìm hiểu"}</h2>
@@ -786,7 +787,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <label style="margin-top:8px">Cụm từ tô màu nổi bật</label><input id="t-hl" value="${esc(sb?.thumbnail_highlight || "")}">
         <label style="margin-top:8px">Mô tả ảnh nền (tiếng Anh)</label><textarea id="t-prompt" rows="2">${esc(sb?.thumbnail_prompt || "")}</textarea>
         <div class="row" style="margin-top:8px"><button class="btn fit" id="t-text" ${sb ? "" : "disabled"}>Cập nhật chữ</button><button class="btn fit" id="t-bg" ${sb ? "" : "disabled"}>Sinh lại ảnh nền</button><span></span></div>
-        <div class="row" style="margin-top:6px"><span class="muted" style="flex:none">Vị trí chữ:</span>${[["left", "Trái"], ["right", "Phải"], ["bottom", "Dưới"]].map(([k, t]) => `<button class="btn small fit" data-tlayout="${k}" ${sb ? "" : "disabled"}>${t}</button>`).join("")}<span></span></div></div>
+        <div class="row" style="margin-top:6px"><button class="btn primary fit" id="t-redo" ${sb ? "" : "disabled"}>Tạo lại thumbnail (AI thiết kế lại từ đầu)</button>${v.youtube_id && v.has_thumb ? '<button class="btn fit" id="t-yt">Cập nhật ảnh bìa lên YouTube</button>' : ""}<span></span></div>
+        <div class="row" style="margin-top:6px"><span class="muted" style="flex:none">Vị trí chữ:</span>${(chOf(v)?.config.format === "short" ? [["top", "Trên"], ["bottom", "Dưới"]] : [["left", "Trái"], ["right", "Phải"], ["bottom", "Dưới"]]).map(([k, t]) => `<button class="btn small fit" data-tlayout="${k}" ${sb ? "" : "disabled"}>${t}</button>`).join("")}<span></span></div></div>
     </div></div>
     ${sb?.review ? `<div class="card"><div class="head"><h2>AI duyệt kịch bản</h2><span class="badge ${sb.review.score >= 8 ? "ok" : sb.review.score >= 6 ? "warn" : "bad"}">Điểm ${Number(sb.review.score) || 0}/10 · ${esc(sb.review.by || "")}</span></div>
       <div>${esc(sb.review.summary)}</div><div class="muted" style="margin-top:4px">${sb.review.revised ? "Người viết đã sửa theo các góp ý mức cao và vừa dưới đây." : sb.review.verdict === "approve" ? "Không cần sửa." : ""}</div>
@@ -798,6 +800,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   $("#d-close").onclick = closeModal;
   const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value), ...($("#d-research") ? { research: $("#d-research").value } : {}) });
   $("#d-save").onclick = () => act(saveMeta, "Đã lưu.");
+  $("#d-seo").onclick = () => { if (confirm("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?")) act(async () => { toast("AI đang viết lại...", 8000); await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
+  if ($("#d-yt")) $("#d-yt").onclick = () => act(async () => { await saveMeta(); await api(`/api/videos/${id}/metadata/youtube`, "POST"); }, "Đã cập nhật tiêu đề, mô tả, từ khoá trên YouTube.");
   if ($("#d-titles")) $("#d-titles").onclick = (e) => { if (e.target.dataset.title) $("#d-title").value = e.target.dataset.title; };
   $("#d-publish").onclick = () => act(async () => {
     if (!confirm("Bạn đã xem video và muốn đăng lên YouTube?")) return;
@@ -852,6 +856,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   });
   $("#t-text").onclick = () => thumb({});
   $("#t-bg").onclick = () => thumb({ regen_bg: true });
+  $("#t-redo").onclick = () => { if (confirm("AI sẽ nghĩ lại chữ và vẽ lại ảnh nền cho thumbnail này (tốn một lượt AI và một ảnh). Tiếp tục?")) thumb({ redesign: true }); };
+  if ($("#t-yt")) $("#t-yt").onclick = () => act(async () => { await api(`/api/videos/${id}/thumbnail/youtube`, "POST"); }, "Đã cập nhật ảnh bìa trên YouTube.");
   document.querySelectorAll("[data-tlayout]").forEach((b) => { b.onclick = () => thumb({ layout: b.dataset.tlayout }); });
   $("#d-scenes").onclick = (e) => {
     const d = e.target.dataset;
@@ -922,6 +928,7 @@ const CH_FIELDS = [
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
+    F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh"),
     F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
     F("marketing", "Đội marketing: viết lại tiêu đề giật tít (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),

@@ -151,6 +151,25 @@ def _fit_tags(tags: list[str]) -> list[str]:
     return out
 
 
+def update_text(channel_id: int, video_id: str, title: str, description: str, tags: list[str]) -> None:
+    """Change title, description and tags of a video that is already on YouTube (everything else is kept)."""
+    yt = _service(channel_id)
+    items = yt.videos().list(part="snippet", id=video_id).execute().get("items", [])
+    if not items:
+        raise RuntimeError("Không tìm thấy video này trên YouTube.")
+    snippet = items[0]["snippet"]
+    snippet.update(title=title[:100], description=description[:4900], tags=tags)
+    yt.videos().update(part="snippet", body={"id": video_id, "snippet": snippet}).execute()
+
+
+def set_thumbnail(channel_id: int, video_id: str, thumbnail: Path) -> None:
+    """Replace the thumbnail of a video that is already on YouTube."""
+    from googleapiclient.http import MediaFileUpload
+
+    yt = _service(channel_id)
+    yt.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail))).execute()
+
+
 def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:
     if not video_ids:
         return {}

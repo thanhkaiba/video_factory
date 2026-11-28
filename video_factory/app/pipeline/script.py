@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 from .. import config, db, languages, llm
@@ -132,6 +133,16 @@ def performance_block(ch: dict) -> str:
     )
 
 
+_TIME_LEAD = re.compile(r"^\s*(?:(?:chương|chapter|phần|part)\s*\d+\s*[:.\-–—]\s*)?(?:\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s*(?:[-–—~]|to|đến)?\s*)+[·•|:.\-–—]*\s*", re.I)
+
+
+def chapter_name(text: str) -> str:
+    """A chapter heading without any time stamp or time range in front ("0:00–1:25 · Mở đầu" -> "Mở đầu").
+    The real start time is added when the video is rendered; a planned one in the name shows up twice."""
+    name = _TIME_LEAD.sub("", str(text or "")).strip()
+    return name or str(text or "").strip()
+
+
 def has_key() -> bool:
     """True when the writer's provider is usable (API key present, or the CLI is installed)."""
     return llm.ready("writer")
@@ -237,7 +248,7 @@ def _clean_scenes(scenes) -> list[dict]:
             "video_prompt": str(sc.get("video_prompt") or ""),
         }
         if sc.get("chapter"):
-            item["chapter"] = str(sc["chapter"])
+            item["chapter"] = chapter_name(sc["chapter"])
         out.append(item)
     return out
 
@@ -363,6 +374,7 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         sb = _ask(
             system,
             f"{brief}\nPlan a {cfg['duration_min']}-minute video. Give the metadata and an outline of {n_chapters} chapters. "
+            "A chapter `heading` is a short name only - no times, time ranges or numbering (real time stamps are added automatically). "
             "The first chapter opens with the hook; the last one closes with a payoff and a natural call to action.",
             OUTLINE_SCHEMA,
             max_tokens=8000,
@@ -384,7 +396,7 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
                 CHAPTER_SCHEMA,
             )
             for s in _clean_scenes(part.get("scenes")):
-                s["chapter"] = c["heading"]
+                s["chapter"] = chapter_name(c["heading"])
                 sb["scenes"].append(s)
     sb["scenes"] = _clean_scenes(sb.get("scenes"))
     if not sb["scenes"]:
@@ -835,6 +847,48 @@ def market(ch: dict, sb: dict, log=print) -> None:
     if words > 6:
         log(f"Chữ thumbnail hơi dài ({words} từ) - nên sửa còn 3-5 từ ở trang video.")
     log(f"Marketing: chọn tiêu đề \"{sb['title']}\" trong {len(titles)} phương án; chữ thumbnail \"{' / '.join(sb.get('thumbnail_lines') or [])}\".")
+
+
+SEO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "titles": {"type": "array", "items": {"type": "string"}},
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "hashtags": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["titles", "title", "description", "tags", "hashtags"],
+    "additionalProperties": False,
+}
+
+
+def remake_meta(ch: dict, sb: dict) -> dict:
+    """Title, description and keywords written again from the finished script. Returns the new fields."""
+    lang = languages.get(ch["config"]["language"])
+    story = "\n".join(f"[{i}] {sc['narration']}" for i, sc in enumerate(sb["scenes"]))
+    system = (
+        f"You write the YouTube packaging text for the channel \"{ch['name']}\", in natural, native {lang['name']}. "
+        "`titles`: 6 candidates taking different routes (open question, concrete stake or number, reversal, a line a "
+        "character says, a 'why', a plain strong statement), each under 60 characters with the subject in the first "
+        "words and one specific detail from this video; nothing the video does not deliver; no all-caps words, emoji "
+        "or hashtags. `title`: the strongest of them. `description`: the first two lines are what shows before "
+        "'more' - make them a hook that restates the promise with the main search phrase, then 2-4 short lines on "
+        "what the viewer gets, then one question that invites a comment. No time stamps, no chapter list, no links "
+        "and no hashtags in it (chapters and hashtags are appended automatically). `tags`: 12-18 search phrases "
+        "people actually type, from broad to specific, no duplicates, no '#'. `hashtags`: exactly 3, without '#'."
+    )
+    perf = performance_block(ch)
+    out = _ask(system, (perf + "\n\n" if perf else "") + f"Current title: {sb.get('title', '')}\n\nTHE VIDEO\n{story}", SEO_SCHEMA, max_tokens=8000)
+    titles = [str(t).strip() for t in out.get("titles") or [] if str(t).strip()]
+    title = str(out.get("title") or (titles[0] if titles else sb.get("title", ""))).strip()[:100]
+    return {
+        "title": title,
+        "title_options": [t for t in dict.fromkeys([sb.get("title", "")] + titles) if t and t != title][:7],
+        "description": str(out.get("description") or "").strip(),
+        "tags": [str(t).strip().lstrip("#") for t in out.get("tags") or [] if str(t).strip()][:20],
+        "hashtags": [str(t).strip().lstrip("#") for t in out.get("hashtags") or [] if str(t).strip()][:3],
+    }
 
 
 THUMB_QA_SCHEMA = {
