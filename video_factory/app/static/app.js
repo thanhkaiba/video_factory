@@ -187,9 +187,10 @@ function drawLicenseBanner() {
   const L = S.license;
   const el = $("#view");
   if (!el || !L || !L.limited) return;
+  const mc = L.machine ? ` Mã máy của bạn: <b>${esc(L.machine)}</b> (gửi mã này cho người cung cấp để lấy bản quyền cho đúng máy).` : "";
   let html = "";
-  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi có mã bản quyền. Liên hệ người cung cấp để nhận mã.`, "warn");
-  else if (L.trial) html = note(`${L.days_left <= 7 ? "<b>" : ""}Bản dùng thử còn ${L.days_left} ngày${L.days_left <= 7 ? "</b>" : ""} (đến ${esc(L.until)}). Hết hạn cần mã bản quyền để dùng tiếp.`, L.days_left <= 7 ? "warn" : "");
+  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi có mã bản quyền.${mc}`, "warn");
+  else if (L.trial) html = note(`${L.days_left <= 7 ? "<b>" : ""}Bản dùng thử còn ${L.days_left} ngày${L.days_left <= 7 ? "</b>" : ""} (đến ${esc(L.until)}). Hết hạn cần mã bản quyền để dùng tiếp.${mc}`, L.days_left <= 7 ? "warn" : "");
   else if (L.days_left != null && L.days_left <= 14) html = note(`Bản quyền còn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}).`, "warn");
   if (html) el.insertAdjacentHTML("afterbegin", html);
 }

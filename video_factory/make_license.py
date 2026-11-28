@@ -1,26 +1,31 @@
 """Make a licence key that lets the app run until a date you choose.
 
-  python make_license.py 2026-12-31
+  python make_license.py 2026-12-31 ABC123DEF456     # tied to one computer (recommended)
+  python make_license.py 2026-12-31                   # universal: runs on ANY computer
 
-Writes data/license.key. Send that one file to the person using the app (put it in
-their data/ folder). When the date passes, the app stops making new videos until you
-send a new key. Change _SECRET in app/license.py to your own random string first, and
-keep it private — anyone who has it can make their own keys.
+The machine code is shown to the user inside the app (and on the expiry banner). Ask
+them to send it to you, then pass it as the second argument so the key only works on
+their computer. A key with no machine code runs anywhere — handy for your own machine,
+but it means one copied key works everywhere, so prefer a machine-locked key.
 
-Remove the limit again by deleting data/license.key.
+Writes data/license.key. Send that one file to the user; they drop it in their data
+folder. Change _SECRET in app/license.py to your own random string first, and keep it
+private — anyone who has it can make their own keys. Remove a limit by deleting the file.
 """
 import sys
 
 from app import license
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         print(__doc__)
         sys.exit(1)
+    date = sys.argv[1]
+    machine = sys.argv[2] if len(sys.argv) == 3 else ""
     try:
-        key = license.write_key(sys.argv[1])
+        key = license.write_key(date, machine)
     except ValueError:
-        print("Ngày không hợp lệ. Dùng dạng YYYY-MM-DD, ví dụ: 2026-12-31")
+        print("Ngay khong hop le. Dung dang YYYY-MM-DD, vi du: 2026-12-31")
         sys.exit(1)
-    print(f"Da tao data/license.key (han dung: {sys.argv[1]})")
+    print(f"Da tao data/license.key (han dung: {date}, may: {machine or 'bat ky may nao'})")
     print(f"Noi dung: {key}")

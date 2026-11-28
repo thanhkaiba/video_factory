@@ -115,10 +115,12 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 
 ## Giới hạn sử dụng và đóng gói (nếu muốn chia sẻ app)
 
-**Hạn sử dụng.** Mỗi bản app tự chạy thử **30 ngày** kể từ lần mở đầu tiên. Hết 30 ngày thì app hiện cảnh báo và chặn tạo video mới cho tới khi có mã bản quyền. Nếu đặt tệp `data/license.key` hợp lệ thì app chạy tới ngày ghi trong mã (bỏ qua giới hạn dùng thử).
-- Mở `app/license.py`, đổi `_SECRET` thành một chuỗi ngẫu nhiên của riêng bạn (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn thời gian dùng thử khác 30 ngày.
-- Cấp mã cho người dùng: `python make_license.py 2026-12-31` → sinh ra `data/license.key`. Gửi đúng tệp đó cho họ, đặt vào thư mục `data`. Gia hạn = gửi tệp mới với ngày xa hơn.
-- Ngày dùng thử và ngày trong mã đều được ký bằng HMAC nên người dùng không sửa được nếu không biết `_SECRET`. (Nhưng nếu còn gửi dạng `.py`, họ vẫn có thể xoá tệp `data/.trial` để bắt đầu lại 30 ngày — xem phần giới hạn bên dưới; gửi bản `.exe` để chặn việc đó.)
+**Hạn sử dụng (khoá theo máy).** Mỗi bản app tự chạy thử **30 ngày** kể từ lần mở đầu tiên **trên một máy**. Hết 30 ngày thì app chặn tạo video mới cho tới khi có mã bản quyền. Nếu đặt tệp `data/license.key` hợp lệ thì app chạy tới ngày trong mã.
+- Mở `app/license.py`, đổi `_SECRET` thành chuỗi ngẫu nhiên riêng (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn khác 30 ngày.
+- **Mỗi máy có một "mã máy"** (hiện trên banner trong app, dạng 12 ký tự). Người dùng gửi mã máy cho bạn.
+- Cấp mã khoá đúng máy đó: `python make_license.py 2026-12-31 ABC123DEF456` → ra `data/license.key` chỉ chạy trên máy có mã đó. Gửi tệp cho họ đặt vào `data`. Gia hạn = gửi tệp mới ngày xa hơn.
+- Cấp mã chạy **mọi máy** (ví dụ cho chính bạn): `python make_license.py 2026-12-31` (không kèm mã máy). Lưu ý mã này chép đi đâu cũng chạy nên ít an toàn.
+- Mọi thứ đều ký HMAC kèm mã máy, nên: sửa ngày, đổi mã máy, hay **chép nguyên thư mục (cả `data`) sang máy khác đều không chạy** — máy mới báo "bản quyền/bản dùng thử thuộc máy khác" và cần mã riêng. (Vẫn đúng với điều kiện gửi bản `.exe`; nếu gửi `.py` thì người ta đọc được `_SECRET` và tự ký mã máy của mình — xem phần giới hạn.)
 
 **Đóng gói / giấu mã nguồn.** Chạy `build.bat` trên máy Windows (cần sẵn Python): nó dùng PyInstaller gói app thành `dist\VideoFactory\VideoFactory.exe` — người dùng chạy file `.exe`, không thấy mã `.py` ở dạng dễ đọc.
 
