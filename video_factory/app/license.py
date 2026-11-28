@@ -76,18 +76,31 @@ def write_key(date: str, machine: str = "") -> str:
     return text
 
 
-def _parse(raw: str) -> tuple[dt.date, str] | None:
-    """Return (date, machine) only if the signature checks out, else None."""
-    parts = raw.strip().split(";")
-    if len(parts) != 3:
-        return None
-    date_s, machine, sig = parts
-    if not hmac.compare_digest(sig, sign(f"{date_s};{machine}")):
-        return None
-    try:
-        return dt.date.fromisoformat(date_s), machine
-    except ValueError:
-        return None
+def _parse(raw: str) -> tuple[dt.date, str, bool] | None:
+    """Return (date, machine, legacy) if the signature checks out, else None.
+
+    Accepts the new '<date>;<machine>;<sig>' format and the old '<date>.<sig>' format
+    written by earlier builds (signature over the date alone). An old file is reported
+    with legacy=True so the caller can migrate it instead of rejecting it."""
+    raw = raw.strip()
+    parts = raw.split(";")
+    if len(parts) == 3:
+        date_s, machine, sig = parts
+        if not hmac.compare_digest(sig, sign(f"{date_s};{machine}")):
+            return None
+        try:
+            return dt.date.fromisoformat(date_s), machine, False
+        except ValueError:
+            return None
+    if ";" not in raw and "." in raw:  # legacy build: <date>.<sig>
+        date_s, _, sig = raw.partition(".")
+        if not hmac.compare_digest(sig, sign(date_s)):
+            return None
+        try:
+            return dt.date.fromisoformat(date_s), "", True
+        except ValueError:
+            return None
+    return None
 
 
 def status() -> dict:
@@ -101,7 +114,9 @@ def status() -> dict:
         parsed = _parse(_FILE.read_text(encoding="utf-8"))
         if not parsed:
             return {**base, "valid": False, "until": "", "days_left": None, "trial": False, "reason": "Tệp bản quyền không hợp lệ hoặc đã bị sửa."}
-        until, machine = parsed
+        until, machine, legacy = parsed
+        if legacy:  # old-format key had no machine lock: keep it working as a universal key
+            machine = ""
         if machine and machine != me:
             return {**base, "valid": False, "until": until.isoformat(), "days_left": None, "trial": False, "reason": f"Bản quyền này cấp cho máy khác (mã máy của máy này: {me}). Cần mã riêng cho máy này."}
         days = (until - today).days
@@ -114,7 +129,14 @@ def status() -> dict:
         parsed = _parse(_TRIAL.read_text(encoding="utf-8"))
         if not parsed:
             return {**base, "valid": False, "until": "", "days_left": None, "trial": True, "reason": "Tệp dùng thử (.trial) đã bị sửa. Cần mã bản quyền để chạy tiếp."}
-        start, machine = parsed
+        start, machine, legacy = parsed
+        if legacy:
+            # Upgraded from an older build: keep the same start date, bind the trial to this machine now.
+            machine = me
+            try:
+                _TRIAL.write_text(make_key(start.isoformat(), me), encoding="utf-8")
+            except OSError:
+                pass
         if machine != me:
             # The folder was copied from another computer: that trial does not apply here.
             return {**base, "valid": False, "until": "", "days_left": None, "trial": True, "reason": f"Bản dùng thử này thuộc máy khác. Máy này (mã {me}) cần mã bản quyền riêng để chạy."}
