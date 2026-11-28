@@ -79,7 +79,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", system: "Hệ thống", settings: "Cài đặt" };
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", settings: "Cài đặt" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
@@ -115,7 +115,7 @@ function drawSide() {
   } else {
     html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    html += '<div class="sec">Máy này</div>' + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
   $("#side").innerHTML = html;
@@ -156,6 +156,7 @@ function render() {
   el.onclick = null;
   if (route.page === "home") renderHome(el);
   else if (route.page === "queue") { listFilter = { cid: null, status: "" }; renderQueue(el); }
+  else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }
   else if (route.page === "system") { el.innerHTML = '<section id="tab-system"><div class="skeleton" style="height:220px"></div><div class="skeleton"></div><div class="skeleton"></div></section>'; renderSystem(); }
   else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
   else renderChannel(el);
@@ -191,42 +192,82 @@ async function applyRec(download, redraw) {
   await act(async () => { await api("/api/system/recommend/apply", "POST", { download }); await loadState(); await redraw(); }, download ? "Đã áp dụng. Đang tải, xem tiến độ ở trang Hệ thống." : "Đã áp dụng cấu hình đề xuất.");
 }
 
-// First-run card on the home page: analyse the machine, apply, then create a channel.
-let setupRec = null, setupBusy = false;
-async function drawSetup() {
-  const el = $("#setup");
-  if (!el) return;
-  const waiting = () => `<div class="card"><h2>Thiết lập lần đầu</h2><div class="muted">${S.claude_cli ? "Claude Code đang xem cấu hình máy để chọn model phù hợp (khoảng nửa phút)..." : "Đang đọc cấu hình máy..."}</div><div class="skeleton" style="margin-top:12px;height:120px"></div></div>`;
-  if (setupBusy) { el.innerHTML = waiting(); return; }  // the page was redrawn while the analysis is still running
-  if (!setupRec) {
-    setupBusy = true;
-    el.innerHTML = waiting();
-    try { setupRec = S.claude_cli ? await api("/api/system/recommend/ai", "POST") : await api("/api/system/recommend"); }
-    catch (e) { setupRec = await api("/api/system/recommend"); setupRec.failed = e.message; }
-    setupBusy = false;
-  }
-  const rec = setupRec;
-  if (!rec || !$("#setup")) return;
-  $("#setup").innerHTML = `<div class="card"><div class="head"><h2>Thiết lập lần đầu: chọn model theo cấu hình máy</h2><span class="badge ${rec.by ? "ok" : "warn"}">${rec.by ? "Do " + esc(rec.by) + " phân tích" : "Đề xuất theo quy tắc có sẵn"}</span></div>
-    ${rec.failed ? note("Không nhờ được AI phân tích (" + esc(rec.failed) + "). Bên dưới là đề xuất theo quy tắc có sẵn.", "warn") : ""}
-    ${!S.claude_cli ? note('Máy chưa có Claude Code nên đây là đề xuất theo quy tắc có sẵn. Muốn Claude Code phân tích kỹ hơn: cài bằng <code>npm install -g @anthropic-ai/claude-code</code>, chạy <code>claude</code> để đăng nhập, mở lại chương trình rồi bấm "Phân tích lại".') : ""}
-    ${recBody(rec)}
-    <div class="row" style="margin-top:12px">
-      ${rec.missing.length ? `<button class="btn primary fit" id="su-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button><button class="btn fit" id="su-apply">Chỉ áp dụng, tải sau</button>` : '<button class="btn primary fit" id="su-apply">Áp dụng cấu hình này</button>'}
-      <button class="btn fit" id="su-again">Phân tích lại</button><button class="btn fit" id="su-skip">Bỏ qua</button>
-      <span class="muted">${S.claude_cli && !S.settings.anthropic_api_key_set ? "Áp dụng cũng sẽ chọn Claude Code làm AI viết kịch bản. " : ""}Đổi lại bất cứ lúc nào ở trang Hệ thống và Cài đặt.</span></div></div>`;
-  const done = async () => { setupRec = null; if (route.page === "home") renderHome($("#view")); };
-  if ($("#su-dl")) $("#su-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, done); };
-  $("#su-apply").onclick = () => applyRec(false, done);
-  $("#su-again").onclick = () => { setupRec = null; drawSetup(); };
-  $("#su-skip").onclick = () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); await done(); });
+// --------------------------------------------------------------- setup guide
+// Step-by-step first-time setup. Each step shows its state and a button that does the work.
+let setupSig = "", setupTimer = null;
+async function renderSetup(force = false) {
+  let st;
+  try { st = await api("/api/setup"); } catch { return; }
+  if (tab !== "setup" || !$("#tab-setup")) return;
+  const sig = JSON.stringify([st.steps, st.tasks.map((t) => [t.id, t.status, t.log.length]), st.rec.by, st.rec.need_gb, S.claude_cli]);
+  if (!force && sig === setupSig) return;  // nothing changed: leave the page alone
+  setupSig = sig;
+  const step = Object.fromEntries(st.steps.map((x) => [x.key, x]));
+  const current = st.steps.find((x) => !x.done && !x.optional)?.key;
+  const running = (key) => st.tasks.find((t) => t.key === key && t.status === "running");
+  const taskLog = (key) => { const t = st.tasks.find((x) => x.key === key); return t ? `<div style="margin-top:8px"><span class="badge ${t.status === "done" ? "ok" : t.status === "error" ? "bad" : "run"}">${t.status === "done" ? "xong" : t.status === "error" ? "lỗi" : "đang chạy"}</span><pre class="log" style="max-height:130px;margin-top:6px">${esc(t.log.slice(-8).join("\n"))}</pre></div>` : ""; };
+  const btn = (id, label, primary = false, busyKey = "") => `<button class="btn ${primary ? "primary" : ""} fit" id="${id}" ${busyKey && running(busyKey) ? 'disabled aria-busy="true"' : ""}>${label}</button>`;
+  const body = {
+    claude: () => {
+      const c = step.claude;
+      if (c.state === "ok") return '<div class="muted">Đã cài và đã đăng nhập. Chương trình dùng Claude Code để phân tích máy, viết và duyệt kịch bản mà không cần API key.</div>';
+      if (c.state === "key") return '<div class="muted">Bạn đang dùng Claude API bằng API key. Vẫn có thể cài thêm Claude Code để không tốn phí API.</div><div class="row" style="margin-top:8px">' + btn("st-cc-install", "Cài Claude Code", false, "claude_code") + "<span></span></div>" + taskLog("claude_code");
+      if (c.state === "login") return `<div class="muted">Đã cài. Giờ cần đăng nhập một lần: bấm <b>Mở cửa sổ đăng nhập</b>, trong cửa sổ đen vừa mở hãy làm theo hướng dẫn (trình duyệt sẽ mở để bạn đăng nhập tài khoản Claude), xong thì đóng cửa sổ đen đó và bấm <b>Kiểm tra đăng nhập</b>.</div>
+        <div class="row" style="margin-top:8px">${btn("st-cc-login", "Mở cửa sổ đăng nhập", true)}${btn("st-cc-check", "Kiểm tra đăng nhập")}<span></span></div>`;
+      return `<div class="muted">Chưa có Claude Code trên máy. Bấm nút dưới đây: chương trình tự cài Node.js (nếu thiếu) rồi cài Claude Code, mất vài phút. Windows có thể hỏi xin quyền cài đặt.</div>
+        <div class="row" style="margin-top:8px">${btn("st-cc-install", "Cài Claude Code", true, "claude_code")}<a class="btn fit" href="#/settings">Tôi dùng API key thay thế</a><span></span></div>${taskLog("claude_code")}`;
+    },
+    analyse: () => step.analyse.done
+      ? `${recBody(st.rec)}<div class="row" style="margin-top:8px">${btn("st-analyse", "Phân tích lại")}<span></span></div>`
+      : `<div class="muted">${step.claude.state === "ok" ? "Claude Code sẽ đọc GPU, VRAM, RAM, CPU và ổ đĩa trống của máy này, rồi chọn model ảnh, nhạc và clip AI phù hợp, kèm lý do. Mất khoảng nửa phút." : "Nên xong bước 1 trước để Claude Code phân tích. Nếu không, chương trình dùng quy tắc có sẵn theo VRAM và RAM."}</div>
+        <div class="row" style="margin-top:8px">${btn("st-analyse", step.claude.state === "ok" ? "Nhờ Claude Code phân tích máy" : "Đề xuất theo quy tắc có sẵn", true)}<span></span></div>`,
+    install: () => {
+      const i = step.install;
+      if (!step.analyse.done) return '<div class="muted">Làm bước 2 trước để biết cần tải gì.</div>';
+      if (i.done) return '<div class="muted">Đã đủ: FFmpeg, ComfyUI và các model được chọn.</div>';
+      return `<div class="muted">Còn thiếu: <b>${esc(i.missing.join(", "))}</b>. Một lần bấm sẽ cài và tải tất cả, khoảng ${i.need_gb} GB, có thể mất vài giờ tuỳ mạng. Bị ngắt giữa chừng thì bấm lại, nó tải tiếp.</div>
+        <div class="row" style="margin-top:8px">${btn("st-install", `Cài và tải tất cả (~${i.need_gb} GB)`, true, "recommended")}<span></span></div>${taskLog("recommended")}`;
+    },
+    voice: () => {
+      const v = step.voice.voices;
+      const line = (ok, text, action) => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0">${icon(ok ? "ok" : "off", ok ? "ok" : "off")}<span style="flex:1">${text}</span>${ok ? "" : action}</div>`;
+      return `${line(v.vieneu, "<b>Tiếng Việt: VieNeu-TTS</b> (chạy CPU, 25 giọng có sẵn, nhân bản giọng)", btn("st-vieneu", "Cài", true, "tts_vieneu"))}
+        ${line(v.aivis, "<b>Tiếng Nhật: AivisSpeech</b> (tải, cài rồi mở ứng dụng đó lên; chương trình tự nhận khi nó đang chạy)", '<a class="btn fit" href="https://aivis-project.com/" target="_blank" rel="noopener">Mở trang tải</a>')}
+        <div class="muted">Chỉ cần ngôn ngữ bạn làm kênh. Các engine khác (F5-TTS, VOICEVOX) có ở trang Hệ thống.</div>${taskLog("tts_vieneu")}`;
+    },
+    youtube: () => step.youtube.done ? '<div class="muted">Đã có OAuth client. Kết nối từng kênh trong trang của kênh đó.</div>'
+      : `<div class="muted">Cần một lần để chương trình được phép đăng video: (1) vào console.cloud.google.com tạo project; (2) bật YouTube Data API v3; (3) tạo màn hình đồng ý OAuth, thêm tài khoản của bạn vào Test users; (4) tạo OAuth client ID loại Desktop app và tải file JSON; (5) dán nội dung file đó vào trang Cài đặt, mục YouTube. Chưa cần đăng thì bỏ qua bước này.</div>
+        <div class="row" style="margin-top:8px"><a class="btn fit" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Mở Google Cloud</a><a class="btn fit" href="#/settings">Mở Cài đặt để dán</a><span></span></div>`,
+    channel: () => step.channel.done ? '<div class="muted">Đã có kênh. Vào kênh để tạo video.</div><div class="row" style="margin-top:8px"><a class="btn primary fit" href="#/home">Mở danh sách kênh</a><span></span></div>'
+      : '<div class="muted">Mỗi kênh có ngôn ngữ, giọng đọc, phong cách ảnh và tài khoản YouTube riêng.</div><div class="row" style="margin-top:8px"><a class="btn primary fit" href="#/c/new/settings">Tạo kênh</a><span></span></div>',
+  };
+  const doneCount = st.steps.filter((x) => x.done).length;
+  $("#tab-setup").innerHTML = `<div class="card"><div class="head"><h2>Cài đặt ban đầu</h2><span class="badge ${doneCount === st.steps.length ? "ok" : "run"}">${doneCount}/${st.steps.length} bước xong</span></div>
+      <div class="muted">Làm lần lượt từ trên xuống. Mỗi bước có nút bấm để chương trình tự làm; trang này tự cập nhật khi một bước xong.</div></div>
+    ${st.steps.map((x, i) => `<div class="card" ${x.key === current ? 'style="border-color:var(--primary)"' : ""}>
+      <div class="head"><h2>${icon(x.done ? "ok" : "off", x.done ? "ok" : "off")} <span style="vertical-align:3px">Bước ${i + 1}. ${esc(x.title)}</span></h2><span class="badge ${x.done ? "ok" : x.key === current ? "run" : ""}">${x.done ? "Xong" : x.key === current ? "Làm bước này" : x.optional ? "Tuỳ chọn" : "Chưa xong"}</span></div>
+      ${body[x.key]()}</div>`).join("")}
+    <div class="savebar"><button class="btn ${current ? "" : "primary"}" id="st-finish">${st.setup_done ? "Đã hoàn tất" : "Hoàn tất, ẩn hướng dẫn này"}</button><span class="muted">Mở lại bất cứ lúc nào ở menu bên trái, mục Bắt đầu.</span></div>`;
+  const on = (id, fn) => { const e = $("#" + id); if (e) e.onclick = fn; };
+  const again = () => renderSetup(true);
+  const install = (key) => act(async () => { await api("/api/system/install/" + key, "POST"); await again(); });
+  on("st-cc-install", () => install("claude_code"));
+  on("st-cc-login", () => act(async () => { await api("/api/setup/claude/login", "POST"); }, "Đã mở cửa sổ đăng nhập. Đăng nhập xong thì bấm Kiểm tra đăng nhập."));
+  on("st-cc-check", () => act(async () => { toast("Đang gọi thử Claude Code...", 5000); await api("/api/setup/claude/check", "POST"); await loadState(); await again(); }, "Claude Code đã sẵn sàng."));
+  const useAI = step.claude.state === "ok" || S.ai.writer.ready;
+  on("st-analyse", () => act(async () => { toast(useAI ? "AI đang xem cấu hình máy, khoảng nửa phút..." : "Đang đọc cấu hình máy...", 8000); await api(useAI ? "/api/system/recommend/ai" : "/api/system/recommend/rule", "POST"); await loadState(); await again(); }, "Đã có đề xuất cho máy này."));
+  on("st-install", () => { if (confirm(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
+  on("st-vieneu", () => install("tts_vieneu"));
+  on("st-finish", () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); go("home"); }, "Đã xong phần cài đặt ban đầu."));
+  clearInterval(setupTimer);
+  setupTimer = setInterval(() => (tab === "setup" ? renderSetup() : clearInterval(setupTimer)), 3000);
 }
 
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
   const all = S.videos;
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  el.innerHTML = `${S.settings.setup_done ? "" : '<div id="setup"></div>'}
+  el.innerHTML = `${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -236,7 +277,6 @@ function renderHome(el) {
       <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${views(m).toLocaleString()}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
-  drawSetup();
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
 }
@@ -820,6 +860,7 @@ function renderSettings() {
   const res = await api("/api/videos");
   S.videos = res.videos;
   route = parseHash();
+  if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
   onNotifications(res.notifications || []);
   setInterval(pollVideos, 3000);

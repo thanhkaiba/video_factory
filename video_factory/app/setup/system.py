@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .. import config
+from .. import config, db
 from .. import languages, llm
 from ..pipeline import fonts, images, music, render, script, tts
 from . import comfy, tasks
@@ -257,7 +257,75 @@ def install_many(keys: list[str]):
     return fn
 
 
+def _npm() -> str | None:
+    found = shutil.which("npm")
+    if found:
+        return found
+    cand = Path(os.environ.get("ProgramFiles") or "C:/Program Files") / "nodejs" / "npm.cmd"
+    return str(cand) if cand.exists() else None
+
+
+def install_claude_code(log) -> None:
+    """Node.js (through winget when missing) and then the Claude Code CLI."""
+    if not _npm():
+        if not config.IS_WINDOWS or not shutil.which("winget"):
+            raise RuntimeError("Chưa có Node.js. Tải và cài bản LTS ở https://nodejs.org rồi bấm cài lại.")
+        log("Cài Node.js LTS bằng winget (có thể hiện hộp thoại xin quyền của Windows)...")
+        tasks.shell(["winget", "install", "-e", "--id", "OpenJS.NodeJS.LTS", "--accept-source-agreements", "--accept-package-agreements"], log)
+    npm = _npm()
+    if not npm:
+        raise RuntimeError("Đã cài Node.js nhưng chưa tìm thấy npm. Đóng chương trình, chạy lại run.bat rồi bấm cài lại.")
+    tasks.shell([npm, "install", "-g", "@anthropic-ai/claude-code"], log)
+    if not llm.available("claude_code")[0]:
+        raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh claude. Đóng chương trình và chạy lại run.bat.")
+    log("Đã cài Claude Code. Bước tiếp: bấm \"Mở cửa sổ đăng nhập\".")
+
+
+def open_claude_login() -> None:
+    """Open a console running `claude`, where the user signs in through the browser."""
+    exe = llm._exe("claude")
+    if not exe:
+        raise RuntimeError("Chưa cài Claude Code.")
+    if config.IS_WINDOWS:
+        subprocess.Popen(f'start "Claude Code - dang nhap" cmd /k "{exe}"', shell=True)
+    else:
+        raise RuntimeError("Hãy mở Terminal và chạy lệnh: claude")
+
+
+def check_claude_login() -> None:
+    """One tiny real call. Success proves Claude Code is installed and signed in."""
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
+    llm.ask("Reply with the requested JSON only.", "Set ok to true.", schema, provider="claude_code", max_tokens=200)
+    patch = {"claude_ok": True}
+    if not llm.available("anthropic")[0] and config.get("llm_provider") == "anthropic":
+        patch["llm_provider"] = "claude_code"  # no API key: let Claude Code write the scripts too
+    config.save_settings(patch)
+
+
+def setup_steps() -> dict:
+    """State of the guided first-time setup, one entry per step."""
+    has_cli, has_key = llm.available("claude_code")[0], llm.available("anthropic")[0]
+    signed_in = bool(config.get("claude_ok")) and has_cli
+    rec = current_recommendation()
+    analysed = REC_FILE.exists()
+    ff = bool(config.find_tool("ffmpeg"))
+    core_missing = ([] if ff else ["FFmpeg"]) + ([] if not rec["models"] or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in rec["models"] if not m["installed"]]
+    voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox")}
+    channels = len(db.list_channels())
+    steps = [
+        {"key": "claude", "title": "Claude Code (AI phân tích máy, viết và duyệt kịch bản)", "done": signed_in or has_key,
+         "state": "ok" if signed_in else "key" if has_key else "login" if has_cli else "missing"},
+        {"key": "analyse", "title": "Phân tích cấu hình máy và chọn model", "done": analysed, "by": rec.get("by", "")},
+        {"key": "install", "title": "Cài FFmpeg, ComfyUI và tải model đã chọn", "done": analysed and not core_missing, "missing": core_missing, "need_gb": rec["need_gb"]},
+        {"key": "voice", "title": "Cài giọng đọc", "done": any(voices.values()), "voices": voices},
+        {"key": "youtube", "title": "Kết nối YouTube (có thể làm sau)", "done": bool(config.get("youtube_client_secret")), "optional": True},
+        {"key": "channel", "title": "Tạo kênh đầu tiên", "done": channels > 0},
+    ]
+    return {"steps": steps, "rec": rec, "tasks": tasks.all_tasks(), "setup_done": bool(config.get("setup_done"))}
+
+
 INSTALLERS = {
+    "claude_code": ("Cài Claude Code", install_claude_code),
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
@@ -454,6 +522,13 @@ def ai_recommend() -> dict:
         "notes": [str(x) for x in (out.get("reasons") or [])] + [str(x) for x in (out.get("warnings") or [])],
         "facts": machine_facts(),
     }
+    REC_FILE.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    return rec
+
+
+def rule_recommend() -> dict:
+    """Save the built-in rule-of-thumb suggestion as this machine's recommendation (no AI available)."""
+    rec = {**recommend(), "by": "", "summary": ""}
     REC_FILE.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     return rec
 

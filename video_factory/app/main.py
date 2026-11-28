@@ -496,6 +496,33 @@ def system_recommend_ai():
         _fail(e)
 
 
+@app.get("/api/setup")
+def setup_state():
+    return system.setup_steps()
+
+
+@app.post("/api/setup/claude/{action}")
+def setup_claude(action: str):
+    try:
+        if action == "login":
+            system.open_claude_login()
+        elif action == "check":
+            system.check_claude_login()
+        else:
+            raise KeyError(action)
+    except KeyError:
+        raise HTTPException(404)
+    except Exception as e:
+        msg = str(e)
+        _fail(RuntimeError("Claude Code chưa đăng nhập hoặc chưa dùng được: " + msg if action == "check" else msg))
+    return {"ok": True}
+
+
+@app.post("/api/system/recommend/rule")
+def system_recommend_rule():
+    return system.rule_recommend()
+
+
 @app.post("/api/system/setup_done")
 def setup_done():
     config.save_settings({"setup_done": True})

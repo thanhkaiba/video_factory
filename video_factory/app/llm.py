@@ -52,7 +52,17 @@ def model_for(role: str, provider: str) -> str:
 
 
 def _exe(name: str) -> str | None:
-    return shutil.which(name)
+    """Find a CLI. Besides PATH, look where npm and the native installers put it, because a tool
+    installed while the app is running is not on this process's PATH yet."""
+    found = shutil.which(name)
+    if found:
+        return found
+    home = Path.home()
+    cands = [home / ".local" / "bin" / name]
+    if config.IS_WINDOWS:
+        appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        cands = [appdata / "npm" / f"{name}.cmd", home / ".local" / "bin" / f"{name}.exe", home / ".claude" / "local" / f"{name}.exe"]
+    return next((str(c) for c in cands if c.exists()), None)
 
 
 def available(provider: str) -> tuple[bool, str]:
@@ -62,7 +72,7 @@ def available(provider: str) -> tuple[bool, str]:
     name = "claude" if provider == "claude_code" else "codex"
     exe = _exe(name)
     if exe:
-        return True, f"Tìm thấy lệnh {name}"
+        return True, f"Đã cài lệnh {name}"
     hint = "npm install -g @anthropic-ai/claude-code rồi chạy `claude` để đăng nhập" if name == "claude" else "npm install -g @openai/codex rồi chạy `codex` để đăng nhập"
     return False, f"Chưa có lệnh {name} trên máy ({hint})"
 
