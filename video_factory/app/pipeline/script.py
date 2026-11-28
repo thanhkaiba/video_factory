@@ -143,6 +143,17 @@ def _system(ch: dict) -> str:
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",
     ]
+    if cfg.get("content_type") == "story":
+        parts.append(
+            "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
+            "episode with the channel's recurring characters: open inside a concrete everyday situation, build the "
+            "conflict through what the characters do and say, and end on a turn, a comeback or a punchline. Put short "
+            "lines of dialogue inside the narration, always attributed (\"Mẹ chồng nói: ...\") so that a single narrator "
+            "can read every part; never write a bare script with speaker labels. Keep each character's personality and "
+            "way of speaking the same from scene to scene. Do not present the story as real events or real people, and do "
+            "not add facts, statistics or advice. In `image_prompt`, show the characters in the moment of the scene "
+            "(who is there, what they are doing, their expression), repeating each character's full look every time."
+        )
     for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
@@ -194,7 +205,9 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     the channel. Returns (topic, research brief)."""
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
-    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
+    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
+    if cfg.get("content_type") == "story":
+        return _story_premise(ch, topic, notes, existing, about, log)
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
     system = (
         f"You are the researcher for the YouTube channel \"{ch['name']}\", which publishes in {lang['name']}. Before a "
@@ -242,7 +255,42 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     return chosen[:200], brief[:12000]
 
 
+PREMISE_SCHEMA = {
+    "type": "object",
+    "properties": {"topic": {"type": "string"}, "setup": {"type": "string"}, "conflict": {"type": "string"}, "turn": {"type": "string"}, "ending": {"type": "string"}},
+    "required": ["topic", "setup", "conflict", "turn", "ending"],
+    "additionalProperties": False,
+}
+
+
+def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about: str, log=print) -> tuple[str, str]:
+    """Story channels need no web research: the AI invents this episode's premise (or outlines the one given)."""
+    lang = languages.get(ch["config"]["language"])
+    done = "\n".join(f"- {t}" for t in existing[-80:] if t) or "(none yet)"
+    log(f"AI đang {'nghĩ ý tưởng cho tập mới' if not topic else 'lên dàn ý cho tập này'} ({llm.describe('writer')})...")
+    out = _ask(
+        f"You are the story editor of the YouTube channel \"{ch['name']}\", a channel of short fictional episodes in "
+        f"{lang['name']} with recurring characters. You plan one episode at a time. A good episode starts from a small, "
+        "recognisable everyday situation, lets the characters clash in a way that fits who they are, and turns on "
+        "something the viewer did not see coming. Fresh situations matter: never reuse the conflict of an earlier episode.",
+        f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
+        + (f"Outline this episode: {topic}\n" if topic else "Invent the next episode. Pick one of the channel's content pillars and find a new situation inside it.\n")
+        + (f"Notes from the channel owner: {notes}\n" if notes else "")
+        + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; `setup`, `conflict`, `turn` "
+        "and `ending` are one or two sentences each.",
+        PREMISE_SCHEMA,
+        max_tokens=4000,
+    )
+    chosen = topic or str(out.get("topic") or "").strip()
+    if not chosen:
+        raise ScriptError("AI không nghĩ ra được ý tưởng. Hãy nhập chủ đề cho video này.")
+    brief = "\n".join(f"{label}: {out.get(key, '')}" for label, key in (("Mở đầu", "setup"), ("Mâu thuẫn", "conflict"), ("Bước ngoặt", "turn"), ("Kết", "ending")))
+    return chosen[:200], "DÀN Ý TẬP NÀY (do AI nghĩ, bạn sửa được)\n" + brief
+
+
 def _research_block(research_text: str) -> str:
+    if research_text.startswith("DÀN Ý"):
+        return f"\nEPISODE OUTLINE (agreed for this episode, possibly edited by the channel owner; follow it):\n{research_text.strip()}\n"
     if not research_text.strip():
         return ""
     return (
@@ -375,8 +423,13 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         f"You are the editor who signs off scripts for the YouTube channel \"{ch['name']}\" before production. You did "
         f"not write this script; judge it as a demanding outside reader. The narration is in {lang['name']} and is read "
         "aloud by a text-to-speech engine over still images.\n\n"
-        "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
-        "confident; (2) the hook: do the first two sentences earn the next thirty seconds; (3) substance: filler, "
+        + ("This is a FICTIONAL story episode, so invented events and people are expected and are not accuracy problems. "
+           "Check, in this order: (1) story: does it follow the agreed outline, do the characters stay in character, is "
+           "there a clear conflict and a real turn or punchline, is every line of dialogue attributed so one narrator can "
+           "read it; (2) the hook" if cfg.get("content_type") == "story" else
+           "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
+           "confident; (2) the hook")
+        + ": do the first two sentences earn the next thirty seconds; (3) substance: filler, "
         "repetition, padding, sections that say nothing new; (4) flow between scenes and chapters; (5) `spoken` must "
         "say exactly what `narration` says, with numbers, symbols and foreign words written the way they are read "
         f"aloud. The channel's rule for it: {lang['spoken_rule']} (6) image prompts: each must describe one concrete "
@@ -390,7 +443,11 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
-    facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n" if research_text.strip() else ""
+    facts = ""
+    if research_text.startswith("DÀN Ý"):
+        facts = f"\nEPISODE OUTLINE the writer was given:\n{research_text.strip()}\n"
+    elif research_text.strip():
+        facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n"
     out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n{facts}\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
     # CLI providers are only loosely schema-checked, so normalise the shape here.
     issues = []

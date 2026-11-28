@@ -163,6 +163,7 @@ Mỗi lần chương trình dừng chờ bạn đều có thông báo. Video lu�
 
 Khi tạo kênh, mục *Nội dung kênh* là thứ AI dựa vào cho mọi video:
 
+- **Loại nội dung**: *Kiến thức, thông tin* (AI tìm hiểu trên web, viết theo tài liệu có nguồn, AI duyệt soát độ chính xác) hoặc *Truyện kể, tình huống hư cấu* (AI nghĩ dàn ý cho từng tập: mở đầu, mâu thuẫn, bước ngoặt, kết; viết thành truyện có lời thoại; AI duyệt soát cốt truyện và tính cách nhân vật thay vì soát số liệu). Chọn đúng loại, vì hai loại được viết và duyệt theo cách khác nhau.
 - **Kênh nói về gì**, **khán giả**, **giọng văn**.
 - **Các tuyến chủ đề**: mỗi dòng một tuyến. Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.
 - **Prompt riêng của kênh**: yêu cầu, phong cách, điều luôn làm hoặc cần tránh (ví dụ "mở đầu bằng một con số gây tò mò").

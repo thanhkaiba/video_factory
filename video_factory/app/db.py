@@ -58,6 +58,7 @@ CHANNEL_DEFAULTS = {
     "format": "long",  # long (16:9) | short (9:16)
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
     "duration_sec": 50,
+    "content_type": "facts",  # facts (informational, researched on the web) | story (fictional episodes)
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself
     "research": True,  # look the subject up on the web before writing

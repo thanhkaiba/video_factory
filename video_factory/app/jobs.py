@@ -105,7 +105,7 @@ def run_pipeline(vid: int) -> None:
     if not sb and not research_file.exists():
         # 0. research: the AI picks the topic when none was given, and looks the subject up before writing
         auto = not v["topic"].strip()
-        if script.has_key() and (auto or cfg.get("research", True)):
+        if script.has_key() and (auto or cfg.get("research", True) or cfg.get("content_type") == "story"):
             stage("research", 0.01)
             try:
                 existing = [x["topic"] for x in db.list_videos(ch["id"]) if x["id"] != vid]

@@ -72,7 +72,7 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ ảnh tham khảo", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const STAGE = { research: "AI chọn chủ đề và tìm hiểu trên web", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
+const STAGE = { research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
@@ -578,8 +578,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <button class="btn" id="d-save" style="margin-top:10px">Lưu thông tin</button>
       </div>
     </div>
-    ${v.research ? `<div class="card"><h2>Tài liệu AI đã tìm hiểu</h2>
-      <div class="muted">AI viết kịch bản dựa trên các ý và nguồn dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
+    ${v.research ? `<div class="card"><h2>${v.research.startsWith("DÀN Ý") ? "Dàn ý AI nghĩ cho tập này" : "Tài liệu AI đã tìm hiểu"}</h2>
+      <div class="muted">AI viết kịch bản dựa trên nội dung dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
       <label for="d-research" class="sr-only">Tài liệu nghiên cứu</label><textarea id="d-research" rows="9" style="margin-top:8px">${esc(v.research)}</textarea></div>` : ""}
     <div class="card"><h2>Thumbnail</h2><div class="two">
       <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}">` : '<div class="muted">Chưa có.</div>'}</div>
@@ -690,10 +690,10 @@ const CH_FIELDS = [
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
-  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("niche", "Kênh nói về gì (ngách)"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
+  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)"), F("niche", "Kênh nói về gì (ngách)"), F("audience", "Khán giả mục tiêu"), F("tone", "Giọng văn (vd: gần gũi, hài hước, nghiêm túc)"),
     F("topics", "Các tuyến chủ đề của kênh, mỗi dòng một tuyến (vd: Tàu điện Nhật / Ẩm thực đường phố / Thói quen lạ). Khi bạn để AI tự chọn chủ đề, nó chọn trong các tuyến này.", "area"),
     F("script_rules", "Prompt riêng của kênh: yêu cầu, phong cách, điều luôn làm hoặc cần tránh trong mọi video", "area"),
-    F("research", "AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được)", "check"), F("characters", "Nhân vật lặp lại (mô tả ngoại hình bằng tiếng Anh để ảnh nhất quán)", "area")]],
+    F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "Nhân vật lặp lại: tên, tính cách và ngoại hình của từng người (viết tiếng Việt hay tiếng Anh đều được; AI nhắc lại ngoại hình trong mọi ảnh)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
     F("look", "Tông màu toàn video", "select", "none:Giữ nguyên|cinematic:Điện ảnh (tương phản, tối góc, hạt phim)|warm:Ấm|cool:Lạnh|vintage:Hoài cổ|bw:Đen trắng"),
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
