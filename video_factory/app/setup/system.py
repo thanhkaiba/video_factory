@@ -540,14 +540,17 @@ def ai_recommend() -> dict:
     wf = out.get("image_workflow") if out.get("image_workflow") in image_wf else base["settings"].get("image_workflow")
     owner = next((k for k, m in MODEL_SETS.items() if m.get("workflow") == wf), None)
     has_gpu = bool(gpus())
-    if not has_gpu:
+    # The schema forces the AI to name a workflow even when it (rightly) lists no model for a weak GPU.
+    # An empty model list, or under 8 GB VRAM, means "no local images": do not re-add the workflow's model.
+    local = has_gpu and float(gpu().get("vram_gb") or 0) >= 8 and bool(models)
+    if not local:
         models, wf = [], None
     elif owner and owner not in models:
         models.insert(0, owner)
     clips = max(0, min(6, int(out.get("ai_clips") or 0))) if "wan22_i2v" in models else 0
     music = "comfyui" if out.get("music_backend") == "comfyui" and "ace_step" in models else "library"
     settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480, "music_backend": music}
-    if wf and has_gpu:
+    if wf and local:
         settings.update(image_backend="comfyui", image_workflow=wf, comfy_extra_args=str(out.get("comfy_extra_args") or "").strip())
     missing = [k for k in models if _models_status(k)["ok"] is not True]
     need = sum(MODEL_SETS[k]["size_gb"] for k in missing) + (0 if comfy.installed() or not models else 10)
