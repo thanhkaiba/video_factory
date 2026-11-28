@@ -345,14 +345,18 @@ def setup_steps() -> dict:
     rec = current_recommendation()
     analysed = REC_FILE.exists()
     ff = bool(config.find_tool("ffmpeg"))
-    core_missing = ([] if ff else ["FFmpeg"]) + ([] if not rec["models"] or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in rec["models"] if not m["installed"]]
+    # ComfyUI and local models are only needed when something is actually generated locally: the
+    # recommendation lists models AND the chosen image/music source is not an API provider.
+    local = bool(rec["models"]) and "comfyui" in (config.get("image_backend"), config.get("music_backend"))
+    local_models = rec["models"] if local else []
+    core_missing = ([] if ff else ["FFmpeg"]) + ([] if not local or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in local_models if not m["installed"]]
     voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox")}
     channels = len(db.list_channels())
     steps = [
         {"key": "claude", "title": "Claude Code (AI phân tích máy, viết và duyệt kịch bản)", "done": signed_in or has_key,
          "state": "ok" if signed_in else "key" if has_key else "login" if has_cli else "missing"},
         {"key": "analyse", "title": "Phân tích cấu hình máy và chọn model", "done": analysed, "by": rec.get("by", "")},
-        {"key": "install", "title": "Cài FFmpeg, ComfyUI và tải model đã chọn", "done": analysed and not core_missing, "missing": core_missing, "need_gb": rec["need_gb"]},
+        {"key": "install", "title": "Cài FFmpeg, ComfyUI và tải model đã chọn" if local else "Cài FFmpeg (ảnh/nhạc lấy qua API nên không cần ComfyUI hay model)", "done": analysed and not core_missing, "missing": core_missing, "need_gb": rec["need_gb"] if local else 0},
         {"key": "voice", "title": "Cài giọng đọc", "done": any(voices.values()), "voices": voices},
         {"key": "youtube", "title": "Kết nối YouTube (có thể làm sau)", "done": bool(config.get("youtube_client_secret")), "optional": True},
         {"key": "channel", "title": "Tạo kênh đầu tiên", "done": channels > 0},
@@ -596,8 +600,8 @@ def current_recommendation() -> dict:
 def apply_recommendation(download: bool) -> dict:
     rec = current_recommendation()
     patch = {**rec["settings"], "setup_done": True}
-    if llm.available("claude_code")[0] and not llm.available("anthropic")[0] and config.get("llm_provider") == "anthropic":
-        patch["llm_provider"] = "claude_code"  # no API key but Claude Code is signed in: use it for scripts too
+    if llm.available("claude_code")[0] and not llm.available("anthropic")[0] and llm.provider_for("writer") == "anthropic":
+        patch["writer_ai"] = "claude_code/claude-opus-5-5"  # no API key but Claude Code is signed in: use it for scripts too
     config.save_settings(patch)
     need_ffmpeg = config.IS_WINDOWS and not config.find_tool("ffmpeg")
     if download and (rec["missing"] or need_ffmpeg):

@@ -270,6 +270,8 @@ async function renderSetup(force = false) {
       const i = step.install;
       if (!step.analyse.done) return '<div class="muted">Làm bước 2 trước để biết cần tải gì.</div>';
       if (i.done) return '<div class="muted">Đã đủ: FFmpeg, ComfyUI và các model được chọn.</div>';
+      if (!i.need_gb) return `<div class="muted">Còn thiếu: <b>${esc(i.missing.join(", "))}</b>. Chỉ là công cụ nhỏ, cài trong một hai phút.</div>
+        <div class="row" style="margin-top:8px">${btn("st-install", `Cài ${esc(i.missing.join(", "))}`, true, "recommended")}<span></span></div>${taskLog("recommended")}`;
       return `<div class="muted">Còn thiếu: <b>${esc(i.missing.join(", "))}</b>. Một lần bấm sẽ cài và tải tất cả, khoảng ${i.need_gb} GB, có thể mất vài giờ tuỳ mạng. Bị ngắt giữa chừng thì bấm lại, nó tải tiếp.</div>
         <div class="row" style="margin-top:8px">${btn("st-install", `Cài và tải tất cả (~${i.need_gb} GB)`, true, "recommended")}<span></span></div>${taskLog("recommended")}`;
     },
@@ -301,7 +303,7 @@ async function renderSetup(force = false) {
   on("st-cc-check", () => act(async () => { toast("Đang gọi thử Claude Code...", 5000); await api("/api/setup/claude/check", "POST"); await loadState(); await again(); }, "Claude Code đã sẵn sàng."));
   const useAI = step.claude.state === "ok" || S.ai.writer.ready;
   on("st-analyse", () => act(async () => { toast(useAI ? "AI đang xem cấu hình máy, khoảng nửa phút..." : "Đang đọc cấu hình máy...", 8000); await api(useAI ? "/api/system/recommend/ai" : "/api/system/recommend/rule", "POST"); await loadState(); await again(); }, "Đã có đề xuất cho máy này."));
-  on("st-install", () => { if (confirm(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
+  on("st-install", () => { if (!step.install.need_gb || confirm(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
   on("st-vieneu", () => install("tts_vieneu"));
   on("st-finish", () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); go("home"); }, "Đã xong phần cài đặt ban đầu."));
   clearInterval(setupTimer);
