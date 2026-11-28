@@ -26,7 +26,7 @@ rem --- No usable Python on this machine: fetch a private Python 3.12 for the ap
 echo May chua co Python dung duoc. Dang tai Python 3.12 rieng cho chuong trinh ^(khong cai gi vao may^)...
 if exist ".venv" rmdir /s /q ".venv"
 if not exist "tools\uv\uv.exe" powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; New-Item -ItemType Directory -Force 'tools\uv' | Out-Null; $z=Join-Path $env:TEMP ('vf_uv_'+[guid]::NewGuid().ToString('N')+'.zip'); Invoke-WebRequest -UseBasicParsing 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile $z; Add-Type -AssemblyName System.IO.Compression.FileSystem; $d=$z+'.dir'; [System.IO.Compression.ZipFile]::ExtractToDirectory($z,$d); $exe=Get-ChildItem -LiteralPath $d -Recurse -Filter uv.exe | Select-Object -First 1; Copy-Item -LiteralPath $exe.FullName -Destination 'tools\uv\uv.exe' -Force; Remove-Item -LiteralPath $z -Force; Remove-Item -LiteralPath $d -Recurse -Force"
-if exist "tools\uv\uv.exe" "tools\uv\uv.exe" venv --seed --python 3.12 .venv
+if exist "tools\uv\uv.exe" "tools\uv\uv.exe" venv --seed --managed-python --python 3.12 .venv
 if exist ".venv\Scripts\python.exe" goto :have_env
 
 echo.
