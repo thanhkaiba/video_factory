@@ -183,8 +183,9 @@ function drawLicenseBanner() {
   const el = $("#view");
   if (!el || !L || !L.limited) return;
   let html = "";
-  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi gia hạn. Liên hệ người cung cấp để nhận mã bản quyền mới.`, "warn");
-  else if (L.days_left != null && L.days_left <= 14) html = note(`App còn hạn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}).`, "warn");
+  if (!L.valid) html = note(`<b>App đã hết hạn sử dụng.</b> ${esc(L.reason)} Không tạo được video mới cho tới khi có mã bản quyền. Liên hệ người cung cấp để nhận mã.`, "warn");
+  else if (L.trial) html = note(`${L.days_left <= 7 ? "<b>" : ""}Bản dùng thử còn ${L.days_left} ngày${L.days_left <= 7 ? "</b>" : ""} (đến ${esc(L.until)}). Hết hạn cần mã bản quyền để dùng tiếp.`, L.days_left <= 7 ? "warn" : "");
+  else if (L.days_left != null && L.days_left <= 14) html = note(`Bản quyền còn <b>${L.days_left} ngày</b> (đến ${esc(L.until)}).`, "warn");
   if (html) el.insertAdjacentHTML("afterbegin", html);
 }
 // Redraw only the live parts (lists, counters) when the video list changes, never the forms being typed in.

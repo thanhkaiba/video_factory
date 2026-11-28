@@ -1,16 +1,17 @@
-"""Optional time-limited licence for the app.
+"""Time-limited licence for the app.
 
-The licence is a single line in data/license.key:  <YYYY-MM-DD>.<signature>
-The signature is HMAC-SHA256(_SECRET, date), so the expiry date cannot be changed
-without knowing _SECRET. Give each person you share the app with their own key made
-by make_license.py, and change _SECRET below to your own random string first.
+Every copy runs free for TRIAL_DAYS (30) from its first start. After that it needs a
+licence file data/license.key (one line:  <YYYY-MM-DD>.<signature>) to keep making
+videos. The signature is HMAC-SHA256(_SECRET, date), so neither the trial start date
+nor the licence expiry can be changed without knowing _SECRET. Issue keys with
+make_license.py, and change _SECRET below to your own random string first.
 
-Honest limits: this only matters if you ship the app as a compiled .exe (build.bat).
-As long as app/license.py is shipped as plain .py, anyone can read _SECRET or delete
-this check. There is no way to make a program that runs on someone else's computer
-truly un-copyable; this just stops casual copying and enforces a trial/expiry date.
+Priority: a valid data/license.key wins; otherwise the 30-day trial applies.
 
-No data/license.key at all = no limit (so your own copy always runs).
+Honest limits: this only bites if you ship the app as a compiled .exe (build.bat).
+As plain .py, anyone can read _SECRET, delete the check, or delete data/.trial to
+restart the 30 days. No program running on someone else's computer can be made truly
+un-copyable; this only stops casual copying and enforces the trial / expiry date.
 """
 from __future__ import annotations
 
@@ -23,11 +24,14 @@ from . import config
 # CHANGE THIS to your own long random string before you build and share the app.
 _SECRET = b"video-factory-change-this-secret-2026"
 
+TRIAL_DAYS = 30
+
 _FILE = config.DATA / "license.key"
+_TRIAL = config.DATA / ".trial"
 
 
-def sign(date: str) -> str:
-    return hmac.new(_SECRET, date.encode(), hashlib.sha256).hexdigest()
+def sign(text: str) -> str:
+    return hmac.new(_SECRET, text.encode(), hashlib.sha256).hexdigest()
 
 
 def write_key(date: str) -> str:
@@ -38,22 +42,50 @@ def write_key(date: str) -> str:
     return text
 
 
-def status() -> dict:
-    """{'limited', 'valid', 'until', 'days_left', 'reason'} — the whole app reads this."""
-    if not _FILE.exists():
-        return {"limited": False, "valid": True, "until": "", "days_left": None, "reason": ""}
-    raw = _FILE.read_text(encoding="utf-8").strip()
-    date, _, sig = raw.partition(".")
+def _signed_date(raw: str) -> dt.date | None:
+    """Parse a '<date>.<sig>' line and return the date only if the signature matches."""
+    date, _, sig = raw.strip().partition(".")
     try:
-        until = dt.date.fromisoformat(date)
+        parsed = dt.date.fromisoformat(date)
     except ValueError:
-        return {"limited": True, "valid": False, "until": date, "days_left": None, "reason": "Tệp bản quyền không hợp lệ."}
-    if not hmac.compare_digest(sig, sign(date)):
-        return {"limited": True, "valid": False, "until": date, "days_left": None, "reason": "Chữ ký bản quyền không khớp (tệp đã bị sửa)."}
-    days = (until - dt.date.today()).days
+        return None
+    return parsed if hmac.compare_digest(sig, sign(date)) else None
+
+
+def _trial_start() -> dt.date | None:
+    """First-run date (signed). Created on the first call; None only if the file was tampered with."""
+    if _TRIAL.exists():
+        return _signed_date(_TRIAL.read_text(encoding="utf-8"))
+    today = dt.date.today().isoformat()
+    try:
+        _TRIAL.write_text(f"{today}.{sign(today)}", encoding="utf-8")
+    except OSError:
+        pass  # cannot persist (read-only disk): treat this run as the start, do not lock the user out
+    return dt.date.today()
+
+
+def status() -> dict:
+    """{'limited', 'valid', 'until', 'days_left', 'trial', 'reason'} — the whole app reads this."""
+    today = dt.date.today()
+    # 1. an explicit licence file takes priority over the trial
+    if _FILE.exists():
+        raw = _FILE.read_text(encoding="utf-8").strip()
+        until = _signed_date(raw)
+        if until is None:
+            return {"limited": True, "valid": False, "until": raw.partition(".")[0], "days_left": None, "trial": False, "reason": "Tệp bản quyền không hợp lệ hoặc đã bị sửa."}
+        days = (until - today).days
+        if days < 0:
+            return {"limited": True, "valid": False, "until": until.isoformat(), "days_left": days, "trial": False, "reason": f"Bản quyền đã hết hạn ngày {until.isoformat()}."}
+        return {"limited": True, "valid": True, "until": until.isoformat(), "days_left": days, "trial": False, "reason": ""}
+    # 2. otherwise the 30-day trial
+    start = _trial_start()
+    if start is None:
+        return {"limited": True, "valid": False, "until": "", "days_left": None, "trial": True, "reason": "Tệp dùng thử (.trial) đã bị sửa. Cần tệp bản quyền để chạy tiếp."}
+    end = start + dt.timedelta(days=TRIAL_DAYS)
+    days = (end - today).days
     if days < 0:
-        return {"limited": True, "valid": False, "until": date, "days_left": days, "reason": f"Bản quyền đã hết hạn ngày {date}."}
-    return {"limited": True, "valid": True, "until": date, "days_left": days, "reason": ""}
+        return {"limited": True, "valid": False, "until": end.isoformat(), "days_left": days, "trial": True, "reason": f"Hết thời gian dùng thử {TRIAL_DAYS} ngày (từ {start.isoformat()})."}
+    return {"limited": True, "valid": True, "until": end.isoformat(), "days_left": days, "trial": True, "reason": ""}
 
 
 def active() -> bool:

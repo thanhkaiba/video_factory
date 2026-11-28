@@ -114,12 +114,10 @@ Trong cửa sổ chi tiết của mỗi video, dưới khung xem video có một
 
 ## Giới hạn sử dụng và đóng gói (nếu muốn chia sẻ app)
 
-Phần này chỉ cần nếu bạn đưa app cho người khác dùng và muốn giới hạn. Dùng cá nhân thì bỏ qua.
-
-**Hạn sử dụng.** Nếu có tệp `data/license.key` hợp lệ, app chỉ cho tạo video mới tới ngày ghi trong tệp; hết hạn thì hiện cảnh báo và chặn tạo video cho tới khi có mã mới. Không có tệp này thì không giới hạn (bản của bạn luôn chạy).
-- Mở `app/license.py`, đổi `_SECRET` thành một chuỗi ngẫu nhiên của riêng bạn (giữ bí mật).
-- Tạo mã: `python make_license.py 2026-12-31` → sinh ra `data/license.key`. Gửi đúng tệp đó cho người dùng, đặt vào thư mục `data` của họ. Gia hạn bằng cách gửi tệp mới; bỏ giới hạn bằng cách xoá tệp.
-- Mã được ký bằng HMAC nên người dùng không sửa được ngày nếu không biết `_SECRET`.
+**Hạn sử dụng.** Mỗi bản app tự chạy thử **30 ngày** kể từ lần mở đầu tiên. Hết 30 ngày thì app hiện cảnh báo và chặn tạo video mới cho tới khi có mã bản quyền. Nếu đặt tệp `data/license.key` hợp lệ thì app chạy tới ngày ghi trong mã (bỏ qua giới hạn dùng thử).
+- Mở `app/license.py`, đổi `_SECRET` thành một chuỗi ngẫu nhiên của riêng bạn (giữ bí mật). Đổi `TRIAL_DAYS` nếu muốn thời gian dùng thử khác 30 ngày.
+- Cấp mã cho người dùng: `python make_license.py 2026-12-31` → sinh ra `data/license.key`. Gửi đúng tệp đó cho họ, đặt vào thư mục `data`. Gia hạn = gửi tệp mới với ngày xa hơn.
+- Ngày dùng thử và ngày trong mã đều được ký bằng HMAC nên người dùng không sửa được nếu không biết `_SECRET`. (Nhưng nếu còn gửi dạng `.py`, họ vẫn có thể xoá tệp `data/.trial` để bắt đầu lại 30 ngày — xem phần giới hạn bên dưới; gửi bản `.exe` để chặn việc đó.)
 
 **Đóng gói / giấu mã nguồn.** Chạy `build.bat` trên máy Windows (cần sẵn Python): nó dùng PyInstaller gói app thành `dist\VideoFactory\VideoFactory.exe` — người dùng chạy file `.exe`, không thấy mã `.py` ở dạng dễ đọc.
 
