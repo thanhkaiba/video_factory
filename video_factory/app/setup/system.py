@@ -18,6 +18,7 @@ HF = "https://huggingface.co/{repo}/resolve/main/{path}"
 # ComfyUI model sets: (repo, path in repo, folder under ComfyUI/models)
 MODEL_SETS = {
     "qwen21": {
+        "size_gb": 17,
         "title": "Qwen-Image-2.1 (ảnh đẹp nhất, ~17 GB, nên có 20-24 GB VRAM)",
         "min_vram": 20,
         "files": [
@@ -27,6 +28,7 @@ MODEL_SETS = {
         ],
     },
     "qwen21_turbo": {
+        "size_gb": 7,
         "title": "Qwen-Image-2.1 Turbo (8 bước, nhanh hơn khoảng 3 lần, thêm ~7 GB)",
         "min_vram": 20,
         "files": [
@@ -36,6 +38,7 @@ MODEL_SETS = {
         ],
     },
     "qwen21_bf16": {
+        "size_gb": 32,
         "title": "Qwen-Image-2.1 bản đầy đủ bf16 (~32 GB, 24 GB VRAM + nhiều RAM, chậm hơn)",
         "min_vram": 24,
         "files": [
@@ -45,6 +48,7 @@ MODEL_SETS = {
         ],
     },
     "flux3": {
+        "size_gb": 20,
         "title": "FLUX 3 Klein (ảnh, 16 bước, ~20 GB, cần token Hugging Face)",
         "min_vram": 20,
         "gated": "black-forest-labs/flux-3-image-klein-comfy",
@@ -55,6 +59,7 @@ MODEL_SETS = {
         ],
     },
     "flux3_base": {
+        "size_gb": 11,
         "title": "FLUX 3 Klein Base (50 bước, chậm hơn, thêm ~11 GB, cần token Hugging Face)",
         "min_vram": 20,
         "gated": "black-forest-labs/flux-3-image-klein-comfy",
@@ -65,6 +70,7 @@ MODEL_SETS = {
         ],
     },
     "z_image_turbo": {
+        "size_gb": 21,
         "title": "Z-Image Turbo (ảnh, ~21 GB, cho card 12-16 GB VRAM)",
         "min_vram": 0,
         "files": [
@@ -74,6 +80,7 @@ MODEL_SETS = {
         ],
     },
     "wan22_i2v": {
+        "size_gb": 38,
         "title": "Wan 2.2 14B image-to-video + LoRA 4 bước (clip AI cho cảnh nhấn, ~38 GB)",
         "min_vram": 16,
         "group": "Hiệu ứng video AI",
@@ -87,6 +94,7 @@ MODEL_SETS = {
         ],
     },
     "ace_step": {
+        "size_gb": 20,
         "title": "ACE-Step 1.5 XL Turbo (sinh nhạc nền, ~20 GB)",
         "min_vram": 12,
         "group": "Nhạc nền",
@@ -216,6 +224,17 @@ def install_f5(log) -> None:
     tasks.download(HF.format(repo=F5_REPO, path="config.json"), model / "vocab.txt", log, _hf_headers())
 
 
+def install_many(keys: list[str]):
+    """One task that downloads several model sets in order."""
+
+    def fn(log):
+        for k in keys:
+            log("== " + MODEL_SETS[k]["title"].split(" (")[0])
+            install_models(k)(log)
+
+    return fn
+
+
 INSTALLERS = {
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
     "comfyui": ("Cài ComfyUI", install_comfy),
@@ -234,6 +253,101 @@ def run_installer(key: str) -> dict:
     else:
         raise KeyError(key)
     return tasks.start(key, title, fn)
+
+
+# --- recommendation for this machine -------------------------------------------
+def ram_gb() -> float:
+    try:
+        if config.IS_WINDOWS:
+            import ctypes
+
+            class MemStatus(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile", "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual")]
+
+            st = MemStatus()
+            st.dwLength = ctypes.sizeof(MemStatus)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+            return st.ullTotalPhys / 2**30
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal"):
+                return int(line.split()[1]) / 2**20
+    except Exception:
+        pass
+    return 0.0
+
+
+def recommend() -> dict:
+    """Settings suggested for the hardware this copy of the app runs on. Tiers are rules of thumb, not measurements."""
+    g = gpu()
+    vram, ram = float(g.get("vram_gb") or 0), ram_gb()
+    free = shutil.disk_usage(config.ROOT).free / 2**30
+    notes: list[str] = []
+    settings = {"video_encoder": "auto", "image_long_edge": 1344, "clip_height": 480}
+    if vram >= 8:
+        settings["image_backend"] = "comfyui"
+    models: list[str] = []
+    clips = 0
+    if vram < 8:
+        tier = "Không có GPU NVIDIA đủ mạnh"
+        settings.update(music_backend="library")
+        notes.append("Máy này không sinh ảnh local được. Cách dùng: ở tab Cài đặt, trỏ \"Địa chỉ ComfyUI\" sang máy có GPU trong cùng mạng (bật ComfyUI bên đó với tham số --listen), còn máy này lo kịch bản, giọng đọc, dựng và đăng.")
+    elif vram < 12:
+        tier = "GPU 8-11 GB"
+        settings.update(image_workflow="z_image_turbo.json", music_backend="library", comfy_extra_args="--lowvram")
+        models = ["z_image_turbo"]
+        notes.append("Z-Image Turbo chạy được nhưng chậm vì phải đẩy bớt model sang RAM. Nhạc lấy từ thư mục data/music.")
+    elif vram < 20:
+        tier = "GPU 12-16 GB"
+        settings.update(image_workflow="z_image_turbo.json", music_backend="comfyui")
+        models = ["z_image_turbo", "ace_step"]
+        notes.append("Clip video AI (Wan 2.2 14B) quá nặng cho mức VRAM này nên để tắt.")
+    elif vram < 32:
+        tier = "GPU 20-24 GB"
+        settings.update(image_workflow="qwen_image_2_1.json", music_backend="comfyui")
+        models = ["qwen21", "ace_step", "wan22_i2v"]
+        clips = 3
+    else:
+        tier = "GPU từ 32 GB"
+        settings.update(image_workflow="qwen_image_2_1_bf16.json", music_backend="comfyui", image_long_edge=1920, clip_height=720)
+        models = ["qwen21_bf16", "ace_step", "wan22_i2v"]
+        clips = 5
+    if "wan22_i2v" in models and ram and ram < 48:
+        models.remove("wan22_i2v")
+        clips = 0
+        notes.append(f"RAM {ram:.0f} GB hơi ít để hoán đổi hai model Wan 2.2 (nên có từ 48 GB), nên clip video AI để tắt.")
+    if vram >= 20 and ram >= 64:
+        notes.append("Máy đủ RAM để thử bản đầy đủ qwen_image_2_1_bf16 hoặc ảnh 1920 x 1088 nếu muốn nét hơn và chấp nhận chậm hơn.")
+    if ram and ram < 16:
+        notes.append(f"RAM {ram:.0f} GB là thấp; nên có từ 32 GB để ComfyUI chạy ổn.")
+    missing = [k for k in models if _models_status(k)["ok"] is not True]
+    need = sum(MODEL_SETS[k]["size_gb"] for k in missing) + (0 if comfy.installed() or not models else 10)
+    if need > free:
+        notes.append(f"Ổ đĩa còn {free:.0f} GB, cần khoảng {need:.0f} GB cho các model đề xuất. Hãy dọn ổ đĩa hoặc bỏ bớt model.")
+    return {
+        "machine": {"gpu": g["detail"] if g["ok"] else "Không có GPU NVIDIA", "vram_gb": round(vram, 1), "ram_gb": round(ram, 1), "disk_free_gb": round(free)},
+        "tier": tier,
+        "settings": settings,
+        "models": [{"key": k, "title": MODEL_SETS[k]["title"], "size_gb": MODEL_SETS[k]["size_gb"], "installed": k not in missing} for k in models],
+        "missing": missing,
+        "need_gb": round(need),
+        "ai_clips": clips,
+        "notes": notes,
+    }
+
+
+def apply_recommendation(download: bool) -> dict:
+    rec = recommend()
+    config.save_settings(rec["settings"])
+    if download and rec["missing"]:
+        if not (config.comfy_dir() / "main.py").exists():
+            def both(log):
+                install_comfy(log)
+                install_many(rec["missing"])(log)
+
+            tasks.start("recommended", "Cài ComfyUI và tải model đề xuất", both)
+        else:
+            tasks.start("recommended", "Tải model đề xuất", install_many(rec["missing"]))
+    return rec
 
 
 # --- status -------------------------------------------------------------------

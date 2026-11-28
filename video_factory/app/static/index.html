@@ -7,22 +7,12 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>Video Factory</h1>
-  <nav id="nav">
-    <button data-tab="videos" class="on">Video</button>
-    <button data-tab="channels">Kênh</button>
-    <button data-tab="system">Hệ thống</button>
-    <button data-tab="settings">Cài đặt</button>
-  </nav>
-</header>
-<div id="banner"></div>
-<main>
-  <section id="tab-videos"></section>
-  <section id="tab-channels" hidden></section>
-  <section id="tab-system" hidden></section>
-  <section id="tab-settings" hidden></section>
-</main>
+<aside id="side"></aside>
+<div id="page">
+  <header><button id="menu-btn" class="btn small">Menu</button><div id="crumbs"></div></header>
+  <div id="banner"></div>
+  <main id="view"></main>
+</div>
 <div id="modal" hidden><div id="modal-box"></div></div>
 <div id="toast" hidden></div>
 <script src="/static/app.js"></script>

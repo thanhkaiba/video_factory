@@ -354,6 +354,16 @@ def system_status():
     return {"rows": system.status(), "tasks": tasks.all_tasks()}
 
 
+@app.get("/api/system/recommend")
+def system_recommend():
+    return system.recommend()
+
+
+@app.post("/api/system/recommend/apply")
+def system_recommend_apply(body: dict):
+    return system.apply_recommendation(bool(body.get("download")))
+
+
 @app.get("/api/system/tasks")
 def system_tasks():
     return {"tasks": tasks.all_tasks()}

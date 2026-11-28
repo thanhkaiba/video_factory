@@ -2,7 +2,8 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let S = { settings: {}, channels: [], engines: {}, workflows: [], videos: [] };
-let tab = "videos", openVideo = null, lastLog = 0, editChannel = null;
+let tab = "home", openVideo = null, lastLog = 0, editChannel = null;
+let route = { page: "home", cid: null, sub: "overview" }, listFilter = { cid: null, status: "" };
 
 async function api(path, method = "GET", body) {
   const opt = { method, headers: {} };
@@ -29,31 +30,174 @@ const langLabel = (code) => S.languages[code]?.label || code;
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
 // ---------------------------------------------------------------- navigation
-$("#nav").onclick = (e) => { if (e.target.dataset.tab) show(e.target.dataset.tab); };
-function show(t) {
-  tab = t;
-  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + t));
-  ({ videos: renderVideos, channels: renderChannels, system: renderSystem, settings: renderSettings }[t])();
+// Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi sản xuất", system: "Hệ thống", settings: "Cài đặt" };
+const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
+const curChannel = () => S.channels.find((c) => c.id === route.cid);
+const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
+const count = (list, ...st) => list.filter((v) => st.includes(v.status)).length;
+const views = (list) => list.reduce((n, v) => n + (+v.meta?.stats?.viewCount || 0), 0);
+const ago = (t) => { if (!t) return "-"; const m = (Date.now() / 1000 - t) / 60; return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
+
+function go(page, cid = null, sub = "overview") {
+  route = { page, cid, sub };
+  location.hash = page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : `#/${page}`;
+  document.body.classList.remove("menu");
+  render();
 }
+function show(t) { go(t); }  // used by links inside pages
+function parseHash() {
+  const p = location.hash.replace(/^#\/?/, "").split("/");
+  if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
+  return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
+}
+function drawSide() {
+  const need = count(S.videos, "review", "script_review"), busy = count(S.videos, "queued", "running");
+  const item = (label, on, attrs, badge = "") => `<a class="${on ? "on" : ""}" ${attrs}><span>${label}</span>${badge}</a>`;
+  let html = '<div class="brand">Video Factory</div>';
+  const ch = route.page === "channel" ? curChannel() : null;
+  if (route.page === "channel") {
+    html += item("← Tất cả kênh", false, 'data-page="home"');
+    html += `<div class="chan"><span class="avatar">${esc((ch?.name || "+").slice(0, 1).toUpperCase())}</span><div><b>${esc(ch?.name || "Kênh mới")}</b><span class="muted">${ch ? esc(langLabel(ch.config.language)) : ""}</span></div></div>`;
+    if (ch) {
+      const mine = vidsOf(ch.id), n = count(mine, "review", "script_review");
+      html += Object.entries(SUBS).map(([k, label]) => item(label, route.sub === k, `data-sub="${k}"`, k === "videos" && n ? `<span class="badge warn">${n}</span>` : "")).join("");
+    }
+  } else {
+    html += item(PAGES.home, route.page === "home", 'data-page="home"', `<span class="badge">${S.channels.length}</span>`);
+    html += item(PAGES.queue, route.page === "queue", 'data-page="queue"', need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy}</span>` : "");
+    html += '<div class="sec">Máy này</div>' + item(PAGES.system, route.page === "system", 'data-page="system"') + item(PAGES.settings, route.page === "settings", 'data-page="settings"');
+    if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => item(esc(c.name), false, `data-cid="${c.id}"`, count(vidsOf(c.id), "review", "script_review") ? `<span class="badge warn">${count(vidsOf(c.id), "review", "script_review")}</span>` : "")).join("");
+  }
+  $("#side").innerHTML = html;
+  $("#crumbs").innerHTML = route.page === "channel" ? `<span>Tất cả kênh /</span> ${esc(ch?.name || "Kênh mới")} <span>/ ${SUBS[route.sub]}</span>` : PAGES[route.page];
+}
+$("#side").onclick = (e) => {
+  const d = e.target.closest("a")?.dataset;
+  if (!d) return;
+  if (d.page) go(d.page);
+  else if (d.cid) go("channel", +d.cid);
+  else if (d.sub) go("channel", route.cid, d.sub);
+};
+$("#menu-btn").onclick = () => document.body.classList.toggle("menu");
+window.onhashchange = () => { const r = parseHash(); if (JSON.stringify(r) !== JSON.stringify(route)) { route = r; render(); } };
+
+function render() {
+  tab = route.page;
+  editChannel = null;
+  drawSide();
+  const el = $("#view");
+  el.onclick = null;
+  if (route.page === "home") renderHome(el);
+  else if (route.page === "queue") { listFilter = { cid: null, status: "" }; renderQueue(el); }
+  else if (route.page === "system") { el.innerHTML = '<section id="tab-system"></section>'; renderSystem(); }
+  else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
+  else renderChannel(el);
+}
+// Redraw only the live parts (lists, counters) when the video list changes, never the forms being typed in.
+function refreshLive() {
+  drawSide();
+  if (route.page === "home") renderHome($("#view"));
+  else if (route.page === "channel" && route.sub === "overview" && curChannel()) renderChannel($("#view"));
+  else if (route.page === "channel" && route.sub === "schedule") renderChannel($("#view"));
+  else drawVideoList();
+}
+
+// ---------------------------------------------------------------------- home
+function renderHome(el) {
+  const all = S.videos;
+  const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  el.innerHTML = `
+    <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
+    <div class="card"><div class="row"><h2 style="margin:0">Tất cả kênh</h2><button class="btn primary fit" id="ch-new">+ Tạo kênh</button></div>
+    <table class="list" style="margin-top:8px"><tr><th>Kênh</th><th>YouTube</th><th>Video</th><th>Chờ duyệt</th><th>Hẹn giờ</th><th>Đã đăng</th><th>Lượt xem</th><th>Hoạt động gần nhất</th></tr>
+    ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review"); return `<tr class="click" data-cid="${c.id}">
+      <td><div style="display:flex;gap:10px;align-items:center"><span class="avatar">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><b>${esc(c.name)}</b><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
+      <td>${c.yt_connected ? `<span class="badge ok">${esc(c.yt_title || "Đã kết nối")}</span>` : '<span class="badge">Chưa kết nối</span>'}</td>
+      <td>${m.length}</td><td>${n ? `<span class="badge warn">${n}</span>` : 0}</td><td>${count(m, "scheduled")}</td><td>${count(m, "published")}</td><td>${views(m).toLocaleString()}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("") || '<tr><td colspan="8" class="muted">Chưa có kênh nào. Bấm "Tạo kênh" để bắt đầu.</td></tr>'}</table></div>`;
+  $("#ch-new").onclick = () => go("channel", null, "settings");
+  el.querySelector("table").onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr) go("channel", +tr.dataset.cid); };
+}
+
+// --------------------------------------------------------------------- queue
+const FILTERS = [["", "Tất cả"], ["active", "Đang chạy"], ["need", "Chờ duyệt"], ["scheduled", "Đã hẹn giờ"], ["published", "Đã đăng"], ["error", "Lỗi"]];
+function filterBar() { return `<div class="tabs" id="vfilter">${FILTERS.map(([k, l]) => `<button data-f="${k}" class="${listFilter.status === k ? "on" : ""}">${l}</button>`).join("")}</div>`; }
+function bindFilter() { $("#vfilter").onclick = (e) => { if (e.target.dataset.f !== undefined) { listFilter.status = e.target.dataset.f; document.querySelectorAll("#vfilter button").forEach((b) => b.classList.toggle("on", b.dataset.f === listFilter.status)); drawVideoList(); } }; }
+function renderQueue(el) {
+  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. Tạo video mới trong trang của từng kênh.</div>${filterBar()}<div id="vlist"></div></div>`;
+  bindFilter();
+  drawVideoList();
+}
+
+// ------------------------------------------------------------------- channel
+function connectYouTube(cid) {
+  return act(async () => {
+    const r = await api(`/api/youtube/connect/${cid}`);
+    window.open(r.url, "_blank");
+    toast("Đăng nhập Google ở tab mới, xong quay lại đây.", 8000);
+    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === cid)?.yt_connected) { clearInterval(t); if (route.page === "channel") render(); } }, 3000);
+    setTimeout(() => clearInterval(t), 300000);
+  });
+}
+function renderChannel(el) {
+  const ch = curChannel();
+  if (!ch) {  // new channel, or one that no longer exists
+    if (route.cid !== null) return go("home");
+    editChannel = { id: null, name: "", config: { ...S.channel_defaults } };
+    return renderChannelForm(el);
+  }
+  const mine = vidsOf(ch.id);
+  if (route.sub === "settings") { editChannel = structuredClone(ch); return renderChannelForm(el); }
+  if (route.sub === "videos") { listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" }; return renderVideos(el, ch); }
+  if (route.sub === "schedule") {
+    const rows = mine.filter((v) => v.publish_at || ["scheduled", "published", "uploading"].includes(v.status)).sort((a, b) => (b.publish_at || "").localeCompare(a.publish_at || ""));
+    el.innerHTML = `<div class="card"><h2>Lịch đăng</h2>
+      <div class="muted" style="margin-bottom:8px">${ch.config.publish_time ? `Kênh này tự xếp mỗi ngày một video vào lúc <b>${esc(ch.config.publish_time)}</b> (giờ máy), lấy ngày trống gần nhất.` : "Kênh này đăng ngay khi bạn duyệt. Đặt giờ công khai mỗi ngày ở Thiết lập kênh, mục YouTube."} ${ch.config.auto_publish ? "Video tự đăng không cần duyệt." : "Video chỉ được đăng sau khi bạn duyệt."}</div>
+      <table class="list"><tr><th>Thời điểm công khai</th><th>Video</th><th>Trạng thái</th><th>Lượt xem</th><th></th></tr>
+      ${rows.map((v) => `<tr><td>${v.publish_at ? new Date(v.publish_at).toLocaleString() : "Ngay khi đăng"}</td><td>${esc(v.title || v.topic)}</td><td><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span></td><td>${v.meta.stats?.viewCount ?? "-"}</td>
+        <td class="act">${v.youtube_id ? `<a class="btn small" href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a> ` : ""}<button class="btn small" data-open="${v.id}">Chi tiết</button></td></tr>`).join("") || '<tr><td colspan="5" class="muted">Chưa có video nào được đăng hay hẹn giờ.</td></tr>'}</table></div>`;
+    el.onclick = (e) => { if (e.target.dataset.open) openDetail(+e.target.dataset.open); };
+    return;
+  }
+  const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const todo = mine.filter((v) => ["script_review", "review", "error"].includes(v.status));
+  const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || "";
+  el.innerHTML = `
+    <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "queued", "running"), "Đang sản xuất")}${kpi(count(mine, "review", "script_review"), "Chờ bạn duyệt")}${kpi(count(mine, "scheduled"), "Đã hẹn giờ")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(views(mine).toLocaleString(), "Lượt xem")}</div>
+    <div class="two">
+      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic)}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
+        <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
+      <div class="card"><h2>YouTube</h2>
+        ${ch.yt_connected ? `<div>Đã kết nối: <b>${esc(ch.yt_title || "")}</b></div><div class="muted">Đăng nhập được lưu trên máy này và tự gia hạn. Chế độ khi đăng: ${esc(ch.config.privacy)}. ${ch.config.auto_publish ? "Tự đăng ngay khi dựng xong." : "Đăng sau khi bạn duyệt."}</div>
+          <div class="row" style="margin-top:10px"><button class="btn fit" id="yt-stats">Cập nhật lượt xem</button><button class="btn fit" id="yt-disc">Ngắt kết nối</button><span></span></div>`
+        : `<div class="muted">Kết nối một lần: đăng nhập Google, chọn kênh YouTube. Sau đó mọi video của kênh này được đăng thẳng lên kênh đó.${S.settings.youtube_client_secret_set ? "" : " Trước hết cần nhập client_secret.json ở trang Cài đặt."}</div>
+          <div class="row" style="margin-top:10px"><button class="btn primary fit" id="yt-conn">Kết nối YouTube</button><span></span></div>`}
+        <h3>Cấu hình hiện tại</h3><div class="muted">${esc(langLabel(ch.config.language))} · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}<br>Giọng: ${esc(engine)}${ch.config.tts_voice ? " · " + esc(ch.config.tts_voice) : ""}<br>Kịch bản: ${ch.config.script_review ? "dừng cho bạn duyệt" : "tự chạy tiếp"} · Clip AI: ${ch.config.ai_clips || 0} cảnh</div>
+        <div class="row" style="margin-top:10px"><button class="btn fit" data-sub="settings">Sửa thiết lập</button><span></span></div></div>
+    </div>`;
+  el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
+  if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
+  if ($("#yt-disc")) $("#yt-disc").onclick = () => { if (confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
+  if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật lượt xem.");
+}
+
 async function loadState() {
   const st = await api("/api/state");
   Object.assign(S, st);
   const notes = [];
-  if (!S.has_claude) notes.push('Chưa có Claude API key: kịch bản đang là bản mẫu. Nhập key ở tab <b>Cài đặt</b>.');
-  if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở tab <b>Cài đặt</b> khi đã cài xong.');
-  if (!S.channels.length) notes.push('Chưa có kênh nào. Tạo kênh đầu tiên ở tab <b>Kênh</b>.');
+  if (!S.has_claude) notes.push('Chưa có Claude API key: kịch bản đang là bản mẫu. Nhập key ở trang <b>Cài đặt</b>.');
+  if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');
   $("#banner").innerHTML = notes.map((n) => `<div class="note warn">${n}</div>`).join("");
 }
 
 // -------------------------------------------------------------------- videos
-function renderVideos() {
-  const opts = S.channels.map((c) => `<option value="${c.id}">${esc(c.name)} (${esc(langLabel(c.config.language))}, ${c.config.format === "short" ? "Short" : c.config.duration_min + " phút"})</option>`).join("");
-  $("#tab-videos").innerHTML = `
+function renderVideos(el, ch) {
+  const opts = `<option value="${ch.id}">${esc(ch.name)}</option>`;
+  el.innerHTML = `
     <div class="card">
       <h2>Tạo video mới</h2>
       <div class="row">
-        <div class="fit" style="min-width:260px"><label>Kênh</label><select id="nv-ch">${opts}</select></div>
+        <select id="nv-ch" hidden class="fit">${opts}</select>
         <div><label>Ghi chú cho Claude (tuỳ chọn)</label><input id="nv-notes" placeholder="Góc nhìn, nguồn, điều cần tránh..."></div>
       </div>
       <div style="margin-top:10px"><label>Chủ đề (mỗi dòng một video)</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
@@ -64,7 +208,8 @@ function renderVideos() {
       </div>
       <div id="nv-sugg" class="chips"></div>
     </div>
-    <div class="card"><h2>Danh sách video</h2><div id="vlist"></div></div>`;
+    <div class="card"><h2>Video của kênh</h2>${filterBar()}<div id="vlist"></div></div>`;
+  bindFilter();
   $("#nv-go").onclick = () => act(async () => {
     const topics = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
@@ -85,8 +230,10 @@ function renderVideos() {
 function drawVideoList() {
   const el = $("#vlist");
   if (!el) return;
-  if (!S.videos.length) { el.innerHTML = '<div class="muted">Chưa có video nào.</div>'; return; }
-  el.innerHTML = S.videos.map((v) => {
+  const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"] };
+  const list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
+  if (!list.length) { el.innerHTML = '<div class="muted">Không có video nào ở mục này.</div>'; return; }
+  el.innerHTML = list.map((v) => {
     const [label, cls] = STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : "";
@@ -115,7 +262,7 @@ async function pollVideos() {
   try {
     const sig = JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp]));
     S.videos = (await api("/api/videos")).videos;
-    if (tab === "videos" && sig !== JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp]))) drawVideoList();
+    if (sig !== JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp]))) refreshLive();
     if (openVideo) refreshDetail();
   } catch {}
 }
@@ -257,24 +404,6 @@ function field(f, val) {
   if (f.type === "select") return `<div><label>${f.label}</label><select id="${id}">${f.extra.split("|").map((o) => { const [v, t] = o.split(":"); return `<option value="${v}" ${v === String(val) ? "selected" : ""}>${t}</option>`; }).join("")}</select></div>`;
   return `<div><label>${f.label}</label><input id="${id}" type="${f.type}" value="${esc(val)}"></div>`;
 }
-function renderChannels() {
-  const el = $("#tab-channels");
-  if (editChannel) return renderChannelForm(el);
-  el.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Kênh</h2><button class="btn primary fit" id="ch-new">+ Thêm kênh</button></div>
-    <div class="muted">Mỗi kênh có ngôn ngữ, giọng đọc, phong cách ảnh và tài khoản YouTube riêng. Nên cho mỗi kênh một định dạng khác nhau thay vì nhân bản cùng một khuôn.</div>
-    <table style="margin-top:10px">${S.channels.map((c) => `<tr><td><b>${esc(c.name)}</b><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"} · ${c.config.script_review ? "duyệt kịch bản" : "kịch bản tự chạy"} · giọng: ${esc(S.engines[c.config.tts_engine || S.languages[c.config.language]?.default_engine]?.label || "")}</div></td>
-      <td>${c.yt_connected ? `<span class="badge ok">YouTube: ${esc(c.yt_title || "")}</span>` : '<span class="badge">Chưa kết nối YouTube</span>'}</td>
-      <td class="act"><button class="btn small" data-edit="${c.id}">Sửa</button> ${c.yt_connected ? `<button class="btn small" data-stats="${c.id}">Cập nhật lượt xem</button> <button class="btn small" data-disc="${c.id}">Ngắt YouTube</button>` : `<button class="btn small" data-conn="${c.id}">Kết nối YouTube</button>`} <button class="btn small danger" data-del="${c.id}">Xoá</button></td></tr>`).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</table></div>`;
-  $("#ch-new").onclick = () => { editChannel = { id: null, name: "", config: { ...S.channel_defaults } }; renderChannels(); };
-  el.querySelector("table").onclick = (e) => {
-    const d = e.target.dataset;
-    if (d.edit) { editChannel = structuredClone(S.channels.find((c) => c.id === +d.edit)); renderChannels(); }
-    if (d.conn) act(async () => { const r = await api(`/api/youtube/connect/${d.conn}`); window.open(r.url, "_blank"); toast("Đăng nhập Google ở tab mới, xong quay lại đây.", 8000); const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === +d.conn)?.yt_connected) { clearInterval(t); if (tab === "channels") renderChannels(); } }, 3000); setTimeout(() => clearInterval(t), 300000); });
-    if (d.disc && confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${d.disc}/youtube/disconnect`, "POST"); await loadState(); renderChannels(); });
-    if (d.stats) act(async () => { await api(`/api/channels/${d.stats}/youtube/stats`, "POST"); await pollVideos(); }, "Đã cập nhật lượt xem.");
-    if (d.del && confirm("Xoá kênh này? Video đã tạo vẫn giữ file.")) act(async () => { await api(`/api/channels/${d.del}`, "DELETE"); await loadState(); renderChannels(); });
-  };
-}
 function renderChannelForm(el) {
   const c = editChannel, cfg = c.config;
   el.innerHTML = `<div class="card"><h2>${c.id ? "Sửa kênh" : "Kênh mới"}</h2>
@@ -300,7 +429,7 @@ function renderChannelForm(el) {
       <div class="wide row"><input id="c-preview-text" placeholder="Câu đọc thử (để trống = câu mặc định)"><button class="btn fit" id="c-preview">Nghe thử giọng</button><audio id="c-audio" controls class="fit" style="height:34px"></audio></div>
     </div>
     ${CH_FIELDS.map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
-    <div class="row" style="margin-top:16px"><button class="btn primary fit" id="c-save">Lưu kênh</button><button class="btn fit" id="c-cancel">Huỷ</button><span></span></div></div>`;
+    <div class="row" style="margin-top:16px"><button class="btn primary fit" id="c-save">Lưu kênh</button><button class="btn fit" id="c-cancel">Huỷ</button><span></span>${c.id ? '<button class="btn fit danger" id="c-delete">Xoá kênh</button>' : ""}</div></div>`;
   const read = () => {
     const out = { ...cfg };
     for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations"]) out[k] = $("#c-" + k).value;
@@ -330,8 +459,9 @@ function renderChannelForm(el) {
   $("#c-ref-file").onchange = (e) => act(async () => { const fd = new FormData(); fd.append("file", e.target.files[0]); const r = await api("/api/voices/upload", "POST", fd); cfg.tts_ref_audio = r.name; $("#c-ref-name").textContent = r.name; }, "Đã tải giọng mẫu.");
   $("#c-ref-clear").onclick = () => { cfg.tts_ref_audio = ""; $("#c-ref-name").textContent = "chưa chọn"; $("#c-ref-file").value = ""; };
   $("#c-preview").onclick = () => act(async () => { toast("Đang đọc thử...", 20000); const r = await api("/api/voices/preview", "POST", { config: read(), text: $("#c-preview-text").value }); const a = $("#c-audio"); a.src = URL.createObjectURL(await r.blob()); a.play(); toast("Xong."); });
-  $("#c-cancel").onclick = () => { editChannel = null; renderChannels(); };
-  $("#c-save").onclick = () => act(async () => { await api("/api/channels", "POST", { id: c.id, name: $("#c-name").value, config: read() }); editChannel = null; await loadState(); renderChannels(); if (tab === "videos") renderVideos(); }, "Đã lưu kênh.");
+  $("#c-cancel").onclick = () => (c.id ? go("channel", c.id) : go("home"));
+  if ($("#c-delete")) $("#c-delete").onclick = () => { if (confirm("Xoá kênh này? Video đã tạo vẫn giữ file.")) act(async () => { await api(`/api/channels/${c.id}`, "DELETE"); await loadState(); go("home"); }); };
+  $("#c-save").onclick = () => act(async () => { const r = await api("/api/channels", "POST", { id: c.id, name: $("#c-name").value, config: read() }); await loadState(); go("channel", r.id); }, "Đã lưu kênh.");
   fillEngines();
 }
 
@@ -340,11 +470,23 @@ let sysTimer = null;
 async function renderSystem() {
   const el = $("#tab-system");
   if (!el.innerHTML) el.innerHTML = '<div class="card">Đang kiểm tra...</div>';
-  const r = await api("/api/system");
+  const [r, rec] = await Promise.all([api("/api/system"), api("/api/system/recommend")]);
+  if (tab !== "system" || !$("#tab-system")) return;
+  const el2 = $("#tab-system");
+  const cur = S.settings, want = rec.settings;
+  const same = Object.entries(want).every(([k, v]) => String(cur[k]) === String(v));
+  const recCard = `<div class="card"><div class="row"><h2 style="margin:0">Đề xuất cho máy này</h2><span class="fit badge ${same ? "ok" : "warn"}">${same ? "Đang dùng cấu hình đề xuất" : "Khác cấu hình hiện tại"}</span></div>
+    <div class="kpis" style="margin-top:10px"><div class="kpi"><div class="n" style="font-size:15px">${esc(rec.machine.gpu)}</div><div class="l">GPU</div></div><div class="kpi"><div class="n">${rec.machine.ram_gb} GB</div><div class="l">RAM</div></div><div class="kpi"><div class="n">${rec.machine.disk_free_gb} GB</div><div class="l">Ổ đĩa còn trống</div></div><div class="kpi"><div class="n" style="font-size:15px">${esc(rec.tier)}</div><div class="l">Mức cấu hình</div></div></div>
+    <table><tr><td>Ảnh</td><td><b>${esc(want.image_workflow || "(giữ nguyên)")}</b> · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}</td></tr>
+      <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : "Lấy từ thư mục data/music"}</b></td></tr>
+      <tr><td>Clip video AI</td><td><b>${rec.ai_clips ? `Nên đặt ${rec.ai_clips} cảnh mỗi video (trong Thiết lập kênh, mục Hiệu ứng), clip ${want.clip_height}p` : "Tắt"}</b></td></tr>
+      <tr><td>Model cần có</td><td>${rec.models.map((m) => `${m.installed ? "✅" : "⬇️"} ${esc(m.title.split(" (")[0])} (~${m.size_gb} GB)`).join("<br>") || "Không"}</td></tr></table>
+    ${rec.notes.map((n) => `<div class="note" style="margin-top:8px">${esc(n)}</div>`).join("")}
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="rec-apply">Áp dụng cấu hình đề xuất</button>${rec.missing.length ? `<button class="btn fit" id="rec-dl">Áp dụng và tải phần còn thiếu (~${rec.need_gb} GB)</button>` : ""}<span class="muted">Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn. Mỗi máy chạy bản sao riêng của chương trình nên có cấu hình riêng.</span></div></div>`;
   const groups = {};
   r.rows.forEach((x) => (groups[x.group] ||= []).push(x));
   const running = new Set(r.tasks.filter((t) => t.status === "running").map((t) => t.key));
-  el.innerHTML = `<div class="note">Trang này kiểm tra những gì máy còn thiếu và cài giúp bạn. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình. Model ảnh nặng khoảng 21 GB, hãy chắc ổ đĩa còn trống.</div>` +
+  el.innerHTML = recCard + `<div class="note">Trang này kiểm tra những gì máy còn thiếu và cài giúp bạn. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình. Model ảnh nặng khoảng 21 GB, hãy chắc ổ đĩa còn trống.</div>` +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
       <td class="st">${x.ok === true ? "✅" : x.ok === false && !x.optional ? "❌" : "➖"}</td>
       <td><b>${esc(x.title)}</b><div class="muted">${esc(x.detail)}${x.hint ? " · " + esc(x.hint) : ""}</div>${x.guide && x.ok !== true ? `<div class="note" style="margin:6px 0 0">${esc(x.guide)}</div>` : ""}</td>
@@ -354,6 +496,9 @@ async function renderSystem() {
     `<div class="card"><div class="row"><h2 style="margin:0">Tiến trình cài đặt</h2><button class="btn small fit" id="sys-refresh">Kiểm tra lại</button></div><div id="sys-tasks"></div></div>`;
   drawTasks(r.tasks);
   $("#sys-refresh").onclick = renderSystem;
+  const applyRec = (download) => act(async () => { await api("/api/system/recommend/apply", "POST", { download }); await loadState(); renderSystem(); }, download ? "Đã áp dụng, đang tải ở mục Tiến trình cài đặt bên dưới." : "Đã áp dụng cấu hình đề xuất.");
+  $("#rec-apply").onclick = () => applyRec(false);
+  if ($("#rec-dl")) $("#rec-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true); };
   el.onclick = (e) => {
     const d = e.target.dataset;
     if (d.inst) act(async () => { await api("/api/system/install/" + d.inst, "POST"); renderSystem(); });
@@ -420,4 +565,4 @@ function renderSettings() {
 }
 
 // ---------------------------------------------------------------------- boot
-(async () => { await loadState(); await pollVideos(); show("videos"); setInterval(pollVideos, 3000); })();
+(async () => { await loadState(); S.videos = (await api("/api/videos")).videos; route = parseHash(); render(); setInterval(pollVideos, 3000); })();

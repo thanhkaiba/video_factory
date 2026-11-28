@@ -10,6 +10,27 @@ Xưởng làm video YouTube tự động, chạy trên máy của bạn: Claude 
 
 Chưa cài gì thêm vẫn chạy thử được: ở tab **Cài đặt** đổi "Nguồn ảnh" sang *Giả lập*, tạo một kênh với engine giọng *Giả lập*, rồi tạo video. Bạn sẽ thấy cả dây chuyền chạy với ảnh và tiếng giả.
 
+## Giao diện
+
+Bố cục giống một bảng điều khiển phát hành: menu bên trái, trang chính là **Tất cả kênh** (bảng các kênh kèm số video, số chờ duyệt, đã đăng, lượt xem). Bấm vào một kênh để vào không gian riêng của kênh đó:
+
+- **Tổng quan**: số liệu của kênh, những video đang chờ bạn xử lý, trạng thái kết nối YouTube.
+- **Video**: tạo video mới cho kênh và danh sách video, lọc theo trạng thái.
+- **Lịch đăng**: video đã hẹn giờ và đã đăng.
+- **Thiết lập kênh**: ngôn ngữ, giọng đọc, nội dung, hiệu ứng, YouTube.
+
+Ngoài ra có **Hàng đợi sản xuất** (video của mọi kênh), **Hệ thống** và **Cài đặt** cho máy đang chạy.
+
+## Đăng YouTube tự động
+
+1. Một lần cho cả chương trình: tạo OAuth client loại *Desktop app* trong Google Cloud (bật YouTube Data API v3), dán nội dung `client_secret.json` vào trang Cài đặt.
+2. Một lần cho mỗi kênh: vào kênh, bấm *Kết nối YouTube*, đăng nhập Google và chọn kênh. Đăng nhập được lưu trên máy và tự gia hạn.
+3. Từ đó video của kênh được đăng thẳng lên kênh YouTube đó kèm tiêu đề, mô tả, từ khoá, thumbnail và phụ đề: khi bạn bấm *Duyệt & đăng*, hoặc tự động ngay khi dựng xong nếu bật "Tự đăng không cần duyệt" trong Thiết lập kênh. Đặt "Giờ công khai mỗi ngày" để video tự xếp lịch.
+
+## Đề xuất cấu hình theo máy
+
+Đầu trang **Hệ thống** có mục *Đề xuất cho máy này*: chương trình đọc GPU, RAM và ổ đĩa còn trống, rồi gợi ý workflow ảnh, độ phân giải, nguồn nhạc, số clip video AI và các model cần tải. Bấm *Áp dụng* để dùng, hoặc *Áp dụng và tải phần còn thiếu*. Mỗi máy chạy một bản sao riêng của thư mục này nên có đề xuất và cấu hình riêng. Máy không có GPU vẫn dùng được bằng cách trỏ "Địa chỉ ComfyUI" sang máy có GPU trong cùng mạng. Các mức đề xuất là quy tắc theo VRAM và RAM, chưa đo trên từng máy.
+
 ## Cài phần còn thiếu
 
 Tab **Hệ thống** liệt kê từng thành phần và có nút cài:
@@ -125,6 +146,7 @@ tools/            FFmpeg, ComfyUI, engine giọng (tự tải, không commit)
 Đã chạy thật trên Linux không GPU:
 
 - Toàn bộ dây chuyền với giọng VieNeu-TTS thật trên CPU, phụ đề Việt và Nhật, dựng 45 cảnh có chuyển cảnh và nhạc nền (âm lượng ra đúng -14 LUFS), thumbnail, giao diện web, trình cài VieNeu.
+- Giao diện mới trên trình duyệt thật: tạo, sửa, xoá kênh, lọc video, lịch đăng, áp dụng đề xuất cấu hình.
 - Bước duyệt kịch bản, và thêm một ngôn ngữ thứ ba (tiếng Hàn) chỉ bằng `languages.json`.
 - Phần gọi ComfyUI với một ComfyUI thật chạy CPU: lấy ảnh, lấy file nhạc, báo lỗi.
 - Chuyển cảnh, tông màu, phụ đề chạy màu và cảnh dùng clip video (với một clip mẫu) trong bản dựng 24 cảnh.
