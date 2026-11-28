@@ -6,28 +6,74 @@
     "units_per_sec": 2.9,
     "spoken_rule": "`spoken` is the same sentence rewritten for a Vietnamese text-to-speech engine: write every number, date, unit, currency and symbol out in Vietnamese words, expand abbreviations, and respell foreign names and English words the way a Vietnamese narrator would pronounce them (e.g. 'iPhone' -> 'ai phôn'). Keep punctuation, since it drives pauses.",
     "word_mode": "space",
-    "subtitle_chars": {"long": 44, "short": 20},
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
     "thumbnail_uppercase": true,
-    "engines": ["vieneu", "f5vi"],
+    "engines": [
+      "vieneu",
+      "f5vi"
+    ],
     "default_engine": "vieneu",
     "dummy_sec_per_char": 0.065,
     "preview_text": "Xin chào, đây là giọng đọc thử của kênh.",
     "demo": [
-      ["Đây là video mẫu để kiểm tra toàn bộ dây chuyền hoạt động.", "Đây là vi đi ô mẫu để kiểm tra toàn bộ dây chuyền hoạt động."],
-      ["Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động.", "Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động."],
-      ["Hãy thêm Claude API key ở trang Cài đặt để có kịch bản thật.", "Hãy thêm Cờ lốt ây pi ai ki ở trang Cài đặt để có kịch bản thật."]
+      [
+        "Đây là video mẫu để kiểm tra toàn bộ dây chuyền hoạt động.",
+        "Đây là vi đi ô mẫu để kiểm tra toàn bộ dây chuyền hoạt động."
+      ],
+      [
+        "Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động.",
+        "Kịch bản, hình ảnh, giọng đọc và phụ đề được tạo lần lượt, hoàn toàn tự động."
+      ],
+      [
+        "Hãy thêm Claude API key ở trang Cài đặt để có kịch bản thật.",
+        "Hãy thêm Cờ lốt ây pi ai ki ở trang Cài đặt để có kịch bản thật."
+      ]
     ],
-    "demo_thumbnail": ["VIDEO MẪU", "TỰ ĐỘNG 100%", "TỰ ĐỘNG"],
+    "demo_thumbnail": [
+      "VIDEO MẪU",
+      "TỰ ĐỘNG 100%",
+      "TỰ ĐỘNG"
+    ],
     "fonts": {
       "download": [
-        ["BeVietnamPro-ExtraBold.ttf", "Be Vietnam Pro ExtraBold", "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"],
-        ["BeVietnamPro-Bold.ttf", "Be Vietnam Pro", "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"]
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
       ],
       "system": [
-        ["C:/Windows/Fonts/segoeuib.ttf", "Segoe UI"],
-        ["C:/Windows/Fonts/arialbd.ttf", "Arial"],
-        ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "DejaVu Sans"],
-        ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "Arial"]
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
       ]
     }
   },
@@ -38,29 +84,78 @@
     "units_per_sec": 6.0,
     "spoken_rule": "`spoken` is the same sentence rewritten for a Japanese text-to-speech engine: write numbers, counters, dates and Latin-alphabet words in kana as they are read aloud, and write in hiragana any kanji word whose reading is ambiguous or commonly misread by TTS (proper names, 今日/明日, 方, 行った, 一日 ...). Keep ordinary unambiguous kanji and keep punctuation (、。) since it drives pauses.",
     "word_mode": "japanese",
-    "subtitle_chars": {"long": 24, "short": 13},
+    "subtitle_chars": {
+      "long": 24,
+      "short": 13
+    },
     "thumbnail_uppercase": false,
-    "engines": ["aivis", "voicevox"],
+    "engines": [
+      "aivis",
+      "voicevox"
+    ],
     "default_engine": "aivis",
     "dummy_sec_per_char": 0.16,
     "preview_text": "こんにちは。これは音声のテストです。",
     "demo": [
-      ["今日は、このシステムの動作を確認するためのサンプル動画です。", "きょうは、このシステムのどうさをかくにんするためのサンプルどうがです。"],
-      ["台本、画像、音声、字幕が順番に自動で作られます。", "だいほん、がぞう、おんせい、じまくがじゅんばんにじどうでつくられます。"],
-      ["APIキーを設定すると、本物の台本が生成されます。", "エーピーアイキーをせっていすると、ほんもののだいほんがせいせいされます。"]
+      [
+        "今日は、このシステムの動作を確認するためのサンプル動画です。",
+        "きょうは、このシステムのどうさをかくにんするためのサンプルどうがです。"
+      ],
+      [
+        "台本、画像、音声、字幕が順番に自動で作られます。",
+        "だいほん、がぞう、おんせい、じまくがじゅんばんにじどうでつくられます。"
+      ],
+      [
+        "APIキーを設定すると、本物の台本が生成されます。",
+        "エーピーアイキーをせっていすると、ほんもののだいほんがせいせいされます。"
+      ]
     ],
-    "demo_thumbnail": ["テスト動画", "自動生成", "自動生成"],
+    "demo_thumbnail": [
+      "テスト動画",
+      "自動生成",
+      "自動生成"
+    ],
     "fonts": {
       "download": [
-        ["NotoSansCJKjp-Black.otf", "Noto Sans CJK JP Black", "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Black.otf"],
-        ["NotoSansCJKjp-Bold.otf", "Noto Sans CJK JP", "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf"]
+        [
+          "NotoSansCJKjp-Black.otf",
+          "Noto Sans CJK JP Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Black.otf"
+        ],
+        [
+          "NotoSansCJKjp-Bold.otf",
+          "Noto Sans CJK JP",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf"
+        ]
       ],
       "system": [
-        ["C:/Windows/Fonts/YuGothB.ttc", "Yu Gothic"],
-        ["C:/Windows/Fonts/meiryob.ttc", "Meiryo"],
-        ["/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "Noto Sans CJK JP"],
-        ["/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", "Hiragino Sans"],
-        ["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "WenQuanYi Zen Hei"]
+        [
+          "C:/Windows/Fonts/YuGothB.ttc",
+          "Yu Gothic"
+        ],
+        [
+          "C:/Windows/Fonts/meiryob.ttc",
+          "Meiryo"
+        ],
+        [
+          "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+          "Noto Sans CJK JP"
+        ],
+        [
+          "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
+          "Hiragino Sans"
+        ],
+        [
+          "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+          "WenQuanYi Zen Hei"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "NotoSansCJKjp-Black.otf",
+          "Noto Sans CJK JP Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Black.otf"
+        ]
       ]
     }
   }

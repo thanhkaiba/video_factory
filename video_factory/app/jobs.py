@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 from . import config, db, license, llm
-from .pipeline import images, music, render, script, subtitles, thumbnail, tts, youtube
+from .pipeline import fonts, images, music, render, script, subtitles, thumbnail, tts, youtube
 from .proc import media_duration
 
 VOICE_LEAD = 0.15
@@ -270,6 +270,13 @@ def run_pipeline(vid: int) -> None:
 
     # 4. thumbnail --------------------------------------------------------------
     stage("thumbnail", 0.70)
+    for fname, _, url in fonts.missing_downloads(cfg["language"]):  # fetch the display/subtitle fonts once
+        try:
+            from .setup import tasks
+
+            tasks.download(url, config.FONTS / fname, log)
+        except Exception as e:  # noqa: BLE001 — a missing font just falls back to a system one
+            log(f"Chưa tải được font {fname}: {e}")
     thumb = proj / "thumbnail.jpg"
     if not thumb.exists():
         bg = proj / "thumb_bg.png"

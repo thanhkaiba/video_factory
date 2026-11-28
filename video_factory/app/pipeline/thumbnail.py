@@ -10,7 +10,7 @@ from . import fonts
 
 
 def _font(lang: str, size: int) -> ImageFont.FreeTypeFont:
-    path, _ = fonts.pick(lang, heavy=True)
+    path, _ = fonts.thumbnail_pick(lang)
     if path:
         try:
             return ImageFont.truetype(str(path), size)
