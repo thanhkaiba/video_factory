@@ -1046,7 +1046,7 @@ function renderSettings() {
       Claude Code và Codex dùng tài khoản đã đăng nhập sẵn trong chương trình dòng lệnh đó trên máy này, không cần API key.</div>
     <h3>AI duyệt kịch bản (agent thứ hai)</h3><div class="grid">
       <div><label for="s-reviewer_provider">AI duyệt dùng</label><select id="s-reviewer_provider"><option value="same" ${s.reviewer_provider === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.reviewer_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-      ${txt("reviewer_model", "Model cho AI duyệt (trống = mặc định của nhà cung cấp đó)")}${txt("codex_model", "Model khi dùng Codex (trống = mặc định của Codex)")}${txt("review_rounds", "Số lượt duyệt và sửa tối đa", "number")}</div>
+      ${txt("reviewer_model", "Model cho AI duyệt (trống = mặc định của nhà cung cấp đó)")}${txt("codex_model", "Model Codex — dùng cho CẢ viết và duyệt khi chọn Codex (trống = mặc định của Codex)")}${txt("review_rounds", "Số lượt duyệt và sửa tối đa", "number")}</div>
     <div class="muted" style="margin-top:6px">Dùng một nhà cung cấp khác cho việc duyệt (ví dụ viết bằng Claude, duyệt bằng Codex) cho góc nhìn độc lập hơn. Bật hoặc tắt bước này theo từng kênh trong Thiết lập kênh.</div>
     <div class="muted" style="margin:4px 0 8px">Đây là <b>mặc định</b> dùng khi một kênh không tự chọn riêng. API key nhập ở trang <a href="#/connect">Kết nối</a>. Mỗi kênh có thể chọn nguồn riêng trong Thiết lập kênh. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
     <h3>Hình ảnh (mặc định)</h3><div class="grid">
