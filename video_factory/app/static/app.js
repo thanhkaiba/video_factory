@@ -362,10 +362,10 @@ function renderVideos(el, ch) {
         <select id="nv-ch" hidden class="fit">${opts}</select>
         <div><label>Ghi chú cho AI viết kịch bản (tuỳ chọn)</label><input id="nv-notes" placeholder="Góc nhìn, nguồn, điều cần tránh..."></div>
       </div>
-      <div style="margin-top:10px"><label for="nv-topics">Chủ đề do bạn nhập (mỗi dòng một video). Để trống nếu muốn AI tự chọn theo các tuyến chủ đề của kênh.</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
+      <div style="margin-top:10px"><label for="nv-topics">Chủ đề (mỗi dòng một video). Để trống rồi bấm "Tạo video" thì AI tự chọn một chủ đề theo các tuyến chủ đề của kênh.</label><textarea id="nv-topics" rows="3" placeholder="Ví dụ: Vì sao người Nhật sống thọ nhất thế giới?"></textarea></div>
       <div class="row" style="margin-top:10px">
         <button class="btn primary fit" id="nv-go">Tạo video</button>
-        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">Thêm video AI tự chọn chủ đề:</label><input id="nv-auto" type="number" min="0" max="20" value="0" style="width:72px"></span>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">Số video AI tự chọn chủ đề (muốn làm nhiều video một lúc):</label><input id="nv-auto" type="number" min="0" max="20" value="0" style="width:72px"></span>
         <button class="btn fit" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
         <span class="muted">Mỗi video: AI tìm hiểu trên web, viết kịch bản, rồi đọc giọng, sinh ảnh, dựng. Chương trình báo khi cần bạn duyệt.</span>
       </div>
@@ -376,13 +376,13 @@ function renderVideos(el, ch) {
   $("#nv-go").onclick = () => act(async () => {
     const topics = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
-    const auto = Math.max(0, Math.min(20, +$("#nv-auto").value || 0));
-    if (!topics.length && !auto) throw new Error("Nhập ít nhất một chủ đề, hoặc đặt số video để AI tự chọn chủ đề.");
-    if (auto && !S.ai.writer.ready) throw new Error("Để AI tự chọn chủ đề cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt).");
+    let auto = Math.max(0, Math.min(20, +$("#nv-auto").value || 0));
+    if (!topics.length && !auto) auto = 1;  // nothing typed: the AI picks one topic from the channel's pillars
+    if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
     await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto });
     $("#nv-topics").value = ""; $("#nv-auto").value = 0;
     await pollVideos();
-  }, "Đã đưa vào hàng đợi.");
+  }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
   $("#nv-suggest").onclick = () => act(async () => {
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
     $("#nv-sugg").innerHTML = '<span class="muted">AI đang nghĩ...</span>';
