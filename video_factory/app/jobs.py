@@ -479,9 +479,19 @@ def _record_cost(vid: int, work_sec: float, usage: dict) -> None:
     db.update_video(vid, meta={**cur["meta"], "cost": c})
 
 
-def start() -> None:
+def requeue_interrupted() -> None:
+    """Videos left mid-run (by a restart, or imported from an old install) resume: a running one goes
+    back to the queue (it resumes from the cached stage), an uploading one waits for the owner."""
+    changed = False
     for v in db.list_videos():
-        if v["status"] in ("running", "uploading"):  # interrupted by a restart
+        if v["status"] in ("running", "uploading"):
             db.update_video(v["id"], status="queued" if v["status"] == "running" else "review")
+            changed = True
+    if changed:
+        _wake.set()
+
+
+def start() -> None:
+    requeue_interrupted()
     threading.Thread(target=_loop, daemon=True).start()
     time.sleep(0)

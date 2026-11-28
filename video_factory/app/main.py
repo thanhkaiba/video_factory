@@ -259,6 +259,7 @@ def _do_import(src: Path):
             if (src / f).is_file():
                 shutil.copyfile(src / f, config.ROOT / f)
         config.save_settings({"onboard_done": True})
+        jobs.requeue_interrupted()  # imported videos left mid-run resume from their cached stage
         _onboard.update(running=False, done=True, step="Xong")
     except Exception as e:  # noqa: BLE001
         _onboard.update(running=False, error=str(e)[:300])
