@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, jobs, languages, license, llm
+from . import config, db, jobs, languages, license, llm, providers
 from .pipeline import images, script, thumbnail, tts, youtube
 from .setup import comfy, system, tasks
 
@@ -54,6 +54,9 @@ def _public_settings() -> dict:
     for k in SECRETS:
         s[k + "_set"] = bool(s[k])
         s[k] = ""
+    # provider API keys: report which are set, never the values
+    s["provider_keys_set"] = {k: bool(v) for k, v in (s.get("provider_keys") or {}).items()}
+    s["provider_keys"] = {}
     return s
 
 
@@ -105,6 +108,7 @@ def state():
         "claude_cli": llm.available("claude_code")[0],
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
         "license": license.status(),
+        "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
     }
@@ -133,6 +137,14 @@ def save_settings(patch: dict):
     for k in SECRETS:  # an empty secret field means "keep what is stored"
         if k in patch and not patch[k] and k not in clear:
             del patch[k]
+    if "provider_keys" in patch:  # merge: only overwrite keys sent with a non-empty value
+        merged = dict(config.get("provider_keys") or {})
+        for name, val in (patch["provider_keys"] or {}).items():
+            if val:
+                merged[name] = val
+            elif name in clear:
+                merged.pop(name, None)
+        patch["provider_keys"] = merged
     config.save_settings(patch)
     return _public_settings()
 

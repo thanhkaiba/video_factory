@@ -273,6 +273,16 @@ Chỉ khi muốn nối một engine giọng có API riêng (không theo chuẩn 
 
 Có sẵn sáu workflow ảnh: `qwen_image_2_1` (mặc định), `qwen_image_2_1_turbo`, `qwen_image_2_1_bf16`, `flux3_klein`, `flux3_klein_base`, `z_image_turbo`. Với model khác: dựng workflow trong ComfyUI, gõ `%PROMPT%` vào ô prompt (tuỳ chọn thêm `%NEGATIVE%`, `%SEED%`, `%WIDTH%`, `%HEIGHT%`), chọn *Export (API)* và lưu file `.json` vào thư mục `workflows/`. Sau đó chọn workflow đó ở tab Cài đặt. Workflow không có placeholder vẫn dùng được: app tự tìm ô prompt, seed và kích thước qua node sampler.
 
+## Gen qua API (ảnh · giọng · nhạc) thay vì local
+
+Ngoài gen local (ComfyUI, VieNeu/F5…), có thể gen qua API của các bên nổi tiếng — tiện khi máy yếu hoặc muốn chất lượng cao mà không cần GPU.
+
+- Vào **Cài đặt → "Nhà cung cấp ngoài (API)"**: nhập API key (Replicate, OpenAI, fal.ai, Black Forest Labs, ElevenLabs), rồi chọn **Nguồn ảnh** / **Nguồn nhạc** là nhà cung cấp muốn dùng. Giọng đọc chọn trong **Thiết lập kênh → Engine** (các mục có chữ "— API").
+- Danh sách **sắp theo giá rẻ → đắt**, kèm link tới trang giá thật của từng bên. Giá hiển thị là **tham khảo** (lưu trong `providers.json`), vì các bên đổi giá liên tục.
+- **Thêm/sửa nhà cung cấp hay giá**: sửa file `providers.json` (cạnh exe hoặc trong thư mục app), không cần sửa code. Mỗi mục có `kind` (image/voice/music), `driver` (replicate, fal, openai_image, bfl, openai_tts, elevenlabs, replicate_music), `model`, `key` (tên khoá API), `price`, `pricing_url`.
+- Đã kiểm thử thật đường đi **Replicate** (tạo ảnh FLUX → tải về) trong môi trường phát triển. Các driver khác (fal, OpenAI, BFL, ElevenLabs) viết theo tài liệu API của họ; nếu bên nào đổi API, chỉ cần sửa `providers.json` hoặc báo để cập nhật driver.
+- ComfyUI local vẫn là mặc định và **miễn phí**; API tính tiền theo lượt. Lưu ý: clip video AI (Wan) chỉ chạy với ComfyUI local, không qua các API ảnh này.
+
 ## Nhạc nền
 
 Mặc định nhạc được sinh bằng ACE-Step 1.5 XL qua ComfyUI: Claude viết mô tả nhạc theo nội dung video, hệ thống sinh một bản không lời (tối đa 4 phút, video dài hơn thì lặp lại), nhạc tự nhỏ đi khi có giọng đọc. Nút *Đổi nhạc nền* sinh bản khác.

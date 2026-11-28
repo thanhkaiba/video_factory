@@ -11,10 +11,10 @@ py -3.12 -m PyInstaller --noconfirm --clean --name VideoFactory --onedir ^
   --add-data "app/static;app/static" ^
   --add-data "workflows;workflows" ^
   --add-data "engine_workers;engine_workers" ^
-  --add-data "languages.json;." ^
+  --add-data "languages.json;." --add-data "providers.json;." ^
   --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic ^
   --hidden-import app.main ^
-  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main launch.py
+  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --add-data "providers.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main launch.py
 echo.
 echo === Dong goi xong ===
 copy /Y installer\install.bat dist\VideoFactory\install.bat >nul

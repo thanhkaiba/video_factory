@@ -190,10 +190,20 @@ def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> 
 
 def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None) -> None:
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    if config.get("image_backend") == "placeholder":
+    backend = config.get("image_backend")
+    if backend == "placeholder":
         _placeholder(prompt, width, height, out, seed)
         return
+    if backend == "comfyui":
+        try:
+            _comfy_generate(prompt, negative, width, height, out, seed)
+        except http.HttpError as e:
+            raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
+        return
+    # An API provider (providers.json): Replicate, fal.ai, OpenAI, Black Forest Labs...
+    from .. import providers
+
     try:
-        _comfy_generate(prompt, negative, width, height, out, seed)
-    except http.HttpError as e:
-        raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
+        providers.generate_image(backend, prompt, negative, width, height, out)
+    except (providers.ProviderError, http.HttpError) as e:
+        raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e

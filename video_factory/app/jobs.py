@@ -226,7 +226,7 @@ def run_pipeline(vid: int) -> None:
         from .setup import comfy
 
         comfy.ensure_running(log)
-    qa = bool(config.get("image_qa")) and script.has_key() and config.get("image_backend") == "comfyui"
+    qa = bool(config.get("image_qa")) and script.has_key() and config.get("image_backend") != "placeholder"
     for i, sc in enumerate(scenes):
         _check(vid)
         img = scene_files(vid, i)[1]
@@ -328,6 +328,19 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Pa
     mood = cfg.get("music_mood") or sb.get("music_mood", "")
     if backend == "none":
         return None
+    if backend not in ("comfyui", "library"):  # an API music provider (providers.json)
+        out = proj / "music.mp3"
+        if out.exists():
+            return out
+        try:
+            from . import providers
+
+            log(f"Sinh nhạc nền qua API ({backend})...")
+            providers.generate_music(backend, sb.get("music_prompt") or "", mood, seconds, out)
+            return out
+        except Exception as e:
+            out.unlink(missing_ok=True)
+            log(f"Không sinh được nhạc qua API ({e}). Dùng nhạc trong data/music nếu có.")
     if backend == "comfyui" and config.get("image_backend") == "comfyui":
         out = proj / "music.mp3"
         if out.exists():

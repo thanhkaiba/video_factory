@@ -207,6 +207,29 @@ def health(engine: str) -> tuple[bool, str]:
         return False, "chưa chạy" if isinstance(e, http.HttpError) else str(e)[:80]
 
 
+def _provider(engine: str):
+    from ... import providers
+
+    p = providers.get(engine)
+    return p if p and p.get("kind") == "voice" else None
+
+
+def _provider_error():
+    from ... import providers
+
+    return providers.ProviderError
+
+
+def _provider_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    from ... import providers
+
+    voice = cfg.get("tts_voice") or ""
+    speed = float(cfg.get("tts_speed") or 1.0)
+    for i, (text, out) in enumerate(items):
+        providers.synthesize_voice(engine, text, voice, speed, out)
+        tick(i + 1)
+
+
 def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambda n: None) -> None:
     """Write one wav per item, normalised to 48 kHz mono with silence trimmed.
 
@@ -245,11 +268,15 @@ def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambd
             _f5_synth(raw, cfg, on_item)
         elif engine == "dummy":
             _dummy_synth(raw, cfg, on_item)
+        elif _provider(engine):
+            _provider_synth(engine, raw, cfg, on_item)
         else:
             raise TTSError(f"Không biết engine giọng đọc: {engine}")
         finish(len(items))
     except http.HttpError as e:
         raise TTSError(f"Engine giọng đọc '{engine}' lỗi: {e}. Engine đã được bật chưa?") from e
+    except _provider_error() as e:
+        raise TTSError(f"Nhà cung cấp giọng '{engine}' lỗi: {e}") from e
     finally:
         for _, src in raw:
             try:

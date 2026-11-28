@@ -39,13 +39,15 @@ for _d in (DATA, TOOLS, PROJECTS, FONTS, MUSIC, VOICES):
 
 # In the packaged app, languages.json is user-editable and lives next to the .exe; seed it from the
 # bundle on first run so adding a language works the same as from source.
-if getattr(sys, "frozen", False) and not LANGUAGES_FILE.exists():
-    try:
-        _seed = BUNDLE / "languages.json"
-        if _seed.exists():
-            shutil.copyfile(_seed, LANGUAGES_FILE)
-    except OSError:
-        pass
+if getattr(sys, "frozen", False):
+    for _name in ("languages.json", "providers.json"):
+        _dst = BASE / _name
+        _src = BUNDLE / _name
+        if not _dst.exists() and _src.exists():
+            try:
+                shutil.copyfile(_src, _dst)
+            except OSError:
+                pass
 
 DEFAULTS: dict = {
     # Claude
@@ -58,7 +60,8 @@ DEFAULTS: dict = {
     "reviewer_model": "",
     "review_rounds": 1,
     # Images
-    "image_backend": "comfyui",  # comfyui | placeholder
+    "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>
+    "provider_keys": {},  # {replicate, openai, fal, bfl, elevenlabs: "<api key>"} for API providers
     "comfy_url": "http://127.0.0.1:8188",
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,

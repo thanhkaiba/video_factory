@@ -392,7 +392,7 @@ function renderChannel(el) {
   }
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const todo = mine.filter((v) => ["script_review", "refs", "review", "error"].includes(v.status));
-  const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || "";
+  const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || (S.api_providers?.voice || []).find((p) => p.id === ch.config.tts_engine)?.label || ch.config.tts_engine || "";
   el.innerHTML = `
     <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(nf(views(mine)), "Lượt xem")}${kpi(nf(likes(mine)), "Lượt thích")}${kpi(nf(comments(mine)), "Bình luận")}</div>
     <div class="two">
@@ -866,10 +866,13 @@ function renderChannelForm(el) {
     for (const [, fs] of CH_FIELDS) for (const f of fs) { const e = $("#c-" + f.key); out[f.key] = f.type === "check" ? e.checked : f.type === "number" ? +e.value : e.value; }
     return out;
   };
+  const vprov = (id) => (S.api_providers?.voice || []).find((p) => p.id === id);
   const fillEngines = () => {
     const lang = $("#c-language").value;
     const cur = cfg.tts_engine || S.languages[lang].default_engine;
-    $("#c-tts_engine").innerHTML = S.languages[lang].engines.filter((k) => S.engines[k]).map((k) => [k, S.engines[k]]).map(([k, e]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(e.label)}</option>`).join("");
+    const local = S.languages[lang].engines.filter((k) => S.engines[k]).map((k) => [k, S.engines[k].label]);
+    const apiOpts = (S.api_providers?.voice || []).map((p) => [p.id, `${p.label} — API ${p.price != null ? "$" + p.price + "/" + p.unit : ""}`]);
+    $("#c-tts_engine").innerHTML = [...local, ...apiOpts].map(([k, label]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(label)}</option>`).join("");
     fillVoices();
   };
   const fillVoices = async () => {
@@ -877,6 +880,13 @@ function renderChannelForm(el) {
     sel.innerHTML = `<option value="${esc(cfg.tts_voice)}">${esc(cfg.tts_voice || "(mặc định)")}</option>`;
     note.textContent = "";
     $("#c-clone").style.display = ["vieneu", "f5vi"].includes(eng) ? "" : "none";
+    const p = vprov(eng);
+    if (p) {  // an API voice provider: use its preset voice list (no local engine call)
+      const voices = p.voices || [];
+      sel.innerHTML = (voices.length ? voices : [{ id: p.voice || "", name: p.voice || "(mặc định)" }]).map((v) => { const id = v.id ?? v, name = v.name ?? v; return `<option value="${esc(id)}" ${id === cfg.tts_voice ? "selected" : ""}>${esc(name)}</option>`; }).join("");
+      note.innerHTML = `Cần API key <b>${esc(p.key)}</b> (trang Cài đặt). ${p.driver === "elevenlabs" ? "Đây là vài giọng có sẵn; dùng Voice ID riêng thì thêm vào providers.json." : ""} <a href="${p.pricing_url}" target="_blank">Bảng giá</a>`;
+      return;
+    }
     if (["f5vi", "dummy"].includes(eng)) return;
     const r = await api("/api/voices?engine=" + eng);
     if ($("#c-tts_engine").value !== eng) return;
@@ -945,8 +955,13 @@ function drawTasks(tasks) {
 }
 
 // ------------------------------------------------------------------ settings
+const ptag = (p) => (p.price != null ? `$${p.price}/${p.unit}` : "xem bảng giá");
 function renderSettings() {
   const s = S.settings;
+  const P = S.api_providers || { image: [], voice: [], music: [] };
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
+  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;
   const txt = (k, label, type = "text") => `<div><label>${label}</label><input id="s-${k}" type="${type}" value="${esc(s[k])}"></div>`;
   const chk = (k, label) => `<label class="check"><input type="checkbox" id="s-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
@@ -963,8 +978,12 @@ function renderSettings() {
       <div><label for="s-reviewer_provider">AI duyệt dùng</label><select id="s-reviewer_provider"><option value="same" ${s.reviewer_provider === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === s.reviewer_provider ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       ${txt("reviewer_model", "Model cho AI duyệt (trống = mặc định của nhà cung cấp đó)")}${txt("codex_model", "Model khi dùng Codex (trống = mặc định của Codex)")}${txt("review_rounds", "Số lượt duyệt và sửa tối đa", "number")}</div>
     <div class="muted" style="margin-top:6px">Dùng một nhà cung cấp khác cho việc duyệt (ví dụ viết bằng Claude, duyệt bằng Codex) cho góc nhìn độc lập hơn. Bật hoặc tắt bước này theo từng kênh trong Thiết lập kênh.</div>
+    <h3>Nhà cung cấp ngoài (API) — ảnh · giọng · nhạc</h3>
+    <div class="muted" style="margin-bottom:6px">Ngoài gen local, có thể gen qua API của các bên nổi tiếng. Nhập API key dưới đây, rồi chọn <b>Nguồn ảnh</b>/<b>Nguồn nhạc</b> bên dưới hoặc <b>engine giọng</b> trong từng kênh. Giá là <b>tham khảo</b> — bấm link để xem giá thật của từng bên.</div>
+    <div class="grid">${keyNames.map(keyInput).join("")}</div>
+    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
     <h3>Hình ảnh</h3><div class="grid">
-      <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option></select></div>
+      <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       <div><label>Độ phân giải ảnh</label><select id="s-image_long_edge">${[[1344, "1344 x 768 (nhanh)"], [1920, "1920 x 1088 (nét hơn, chậm hơn khoảng 2 lần)"]].map(([v, t]) => `<option value="${v}" ${v === +s.image_long_edge ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
@@ -979,7 +998,7 @@ function renderSettings() {
       <div><label>Độ phân giải clip</label><select id="s-clip_height">${[[480, "480p (nhanh)"], [720, "720p (nét hơn, chậm hơn nhiều)"]].map(([v, t]) => `<option value="${v}" ${v === +s.clip_height ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
     <div class="muted" style="margin-top:6px">Bật cho từng kênh ở mục Hiệu ứng (số cảnh nhấn mỗi video). Claude chọn cảnh và viết mô tả chuyển động.</div>
     <h3>Nhạc nền</h3><div class="grid">
-      <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}${(S.api_providers?.music || []).map((p) => `<option value="${p.id}" ${s.music_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
     <h3>YouTube</h3>
@@ -988,8 +1007,14 @@ function renderSettings() {
       <div class="muted">Dùng một project Google Cloud duy nhất cho mọi kênh; mỗi kênh đăng nhập riêng ở tab Kênh. Hạn mức mặc định khoảng 100 lượt upload mỗi ngày cho cả project.</div></div>
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
   $("#s-save").onclick = () => act(async () => {
-    const patch = {};
-    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => { const k = e.id.slice(2); if (k === "save") return; patch[k] = e.type === "checkbox" ? e.checked : e.type === "number" || ["image_long_edge", "clip_height"].includes(k) ? +e.value : e.value.trim(); });
+    const patch = { provider_keys: {} };
+    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => {
+      const k = e.id.slice(2);
+      if (k === "save") return;
+      if (k.startsWith("pk-")) { const v = e.value.trim(); if (v) patch.provider_keys[k.slice(3)] = v; return; }
+      patch[k] = e.type === "checkbox" ? e.checked : e.type === "number" || ["image_long_edge", "clip_height"].includes(k) ? +e.value : e.value.trim();
+    });
+    if (!Object.keys(patch.provider_keys).length) delete patch.provider_keys;
     await api("/api/settings", "POST", patch);
     dirty = false;
     await loadState(); renderSettings();
