@@ -283,7 +283,22 @@ def _video_out(v: dict, detail: bool = False) -> dict:
 
 @app.get("/api/videos")
 def list_videos():
-    return {"videos": [_video_out(v) for v in db.list_videos()], "notifications": db.list_notifications()}
+    videos = db.list_videos()
+    pace = jobs.stage_pace(videos)
+    chans = {c["id"]: c["config"] for c in db.list_channels()}
+    out = [_video_out(v) for v in videos]
+    ahead = 0.0  # seconds of work in front of each queued video (the running one, then earlier queued ones)
+    for v in sorted(out, key=lambda x: x["id"]):
+        cfg = chans.get(v["channel_id"])
+        if not cfg:
+            continue
+        if v["status"] == "running":
+            v["eta"] = jobs.eta(v, cfg, pace)
+            ahead += (v["eta"] or {}).get("sec", 0)
+        elif v["status"] == "queued" and not jobs.pause_state()["until"]:
+            v["eta"] = {"wait": round(ahead), "rough": not pace}
+            ahead += sum(s for s, _ in pace.values()) or 600
+    return {"videos": out, "notifications": db.list_notifications()}
 
 
 @app.post("/api/notifications/read")

@@ -35,26 +35,42 @@ _run: dict | None = None  # {"thread": ident, "stage": str, "steps": {stage: ent
 
 
 def _entry() -> dict:
-    return {"ai_calls": 0, "tokens_in": 0, "tokens_out": 0, "ai_usd": 0.0, "api_usd": 0.0, "api": {}}
+    return {"ai_calls": 0, "tokens_in": 0, "tokens_out": 0, "ai_usd": 0.0, "api_usd": 0.0, "api": {}, "sec": 0.0}
 
 
 def begin() -> None:
     """Start recording for the video this thread is about to work on."""
     global _run
     with _lock:
-        _run = {"thread": threading.get_ident(), "stage": "", "steps": {}}
+        _run = {"thread": threading.get_ident(), "stage": "", "steps": {}, "since": time.time()}
+
+
+def _close_stage() -> None:
+    """Book the time spent in the stage that is ending (caller holds _lock)."""
+    if _run and _run["stage"]:
+        s = _run["steps"].setdefault(_run["stage"], _entry())
+        s["sec"] = round(s.get("sec", 0.0) + time.time() - _run["since"], 1)
 
 
 def stage(name: str) -> None:
     with _lock:
         if _run and _run["thread"] == threading.get_ident():
+            _close_stage()
             _run["stage"] = name
+            _run["since"] = time.time()
+
+
+def current() -> tuple[str, float]:
+    """(stage the worker is in, seconds it has been there) - for the time-left estimate."""
+    with _lock:
+        return (_run["stage"], time.time() - _run["since"]) if _run else ("", 0.0)
 
 
 def end() -> dict:
     """Stop recording and return {stage: entry} for the segment that just ran."""
     global _run
     with _lock:
+        _close_stage()
         steps, _run = (_run or {}).get("steps", {}), None
     return steps
 
@@ -124,6 +140,7 @@ def merge(total: dict, steps: dict) -> dict:
             t[k] = t.get(k, 0) + s.get(k, 0)
         for k in ("ai_usd", "api_usd"):
             t[k] = round(t.get(k, 0.0) + s.get(k, 0.0), 5)
+        t["sec"] = round(t.get("sec", 0.0) + s.get("sec", 0.0), 1)
         for pid, a in s.get("api", {}).items():
             ta = t.setdefault("api", {}).setdefault(pid, {"calls": 0, "units": 0.0, "usd": 0.0})
             ta["calls"] += a["calls"]

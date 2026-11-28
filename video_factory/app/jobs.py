@@ -109,6 +109,65 @@ def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
             log(f"Bỏ qua bước marketing (tiêu đề, thumbnail): {e}")
 
 
+# --- time-left estimate ----------------------------------------------------------
+STAGES = ["research", "script", "voice", "images", "clips", "thumbnail", "render"]
+# Seconds (fixed, per scene) used until this machine has its own history. Rough on purpose.
+_DEFAULT_PACE = {"research": (60, 0), "script": (150, 4), "voice": (10, 5), "images": (10, 14), "clips": (0, 90), "thumbnail": (45, 0), "render": (20, 5)}
+_SPAN = {"voice": (0.10, 0.30), "images": (0.30, 0.65), "render": (0.74, 0.99)}  # progress range of the stages that report it
+
+
+def stage_pace(videos: list[dict]) -> dict:
+    """How long each stage took on this machine, from the most recent finished videos: {stage: (median seconds, median seconds per scene)}."""
+    seen: dict[str, list[tuple[float, float]]] = {}
+    for v in videos[:40]:  # newest first
+        steps, n = (v["meta"].get("cost") or {}).get("steps") or {}, v["meta"].get("scenes")
+        if not n or v["status"] not in ("review", "scheduled", "published"):
+            continue
+        for name, s in steps.items():
+            if s.get("sec", 0) > 1 and len(seen.setdefault(name, [])) < 8:
+                seen[name].append((s["sec"], s["sec"] / n))
+    med = lambda xs: sorted(xs)[len(xs) // 2]  # noqa: E731
+    return {name: (med([a for a, _ in xs]), med([b for _, b in xs])) for name, xs in seen.items()}
+
+
+def _stage_seconds(name: str, scenes: int, cfg: dict, pace: dict) -> float:
+    if name == "clips":
+        return 90.0 * min(int(cfg.get("ai_clips") or 0), scenes) if (cfg.get("image_provider") or config.get("image_backend")) == "comfyui" else 0.0
+    if name == "research" and not cfg.get("research", True) and cfg.get("content_type") != "story":
+        return 0.0
+    if name in pace:
+        total, per = pace[name]
+        return per * scenes if name in ("voice", "images", "render") else total
+    fixed, per = _DEFAULT_PACE[name]
+    return fixed + per * scenes
+
+
+def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
+    """Seconds until this running video stops (finished, or waiting for the owner), and where it stops."""
+    stage, elapsed = costs.current()
+    if v["status"] != "running" or stage not in STAGES:
+        return None
+    sb = load_storyboard(v["id"])
+    scenes = len(sb["scenes"]) if sb else max(4, round((int(cfg.get("duration_sec") or 50) if cfg.get("format") == "short" else int(cfg.get("duration_min") or 8) * 60) / 9))
+    plan = _stage_seconds(stage, scenes, cfg, pace)
+    left = max(plan - elapsed, min(20.0, plan * 0.1))
+    if stage in _SPAN:  # this stage reports how far it is: trust that over the plan once it is under way
+        lo, hi = _SPAN[stage]
+        frac = (float(v.get("progress") or 0) - lo) / (hi - lo)
+        if 0.12 < frac < 1 and elapsed > 8:
+            left = elapsed * (1 - frac) / frac
+    until = "done"
+    for later in STAGES[STAGES.index(stage) + 1:]:
+        if later == "voice" and cfg.get("script_review") and not v["meta"].get("script_approved"):
+            until = "script_review"  # the video will stop for the owner here
+            break
+        if later == "images" and cfg.get("ask_refs") and not v["meta"].get("refs_done"):
+            until = "refs"
+            break
+        left += _stage_seconds(later, scenes, cfg, pace)
+    return {"sec": round(left), "until": until, "rough": not pace}
+
+
 def refresh_stats(cid: int) -> int:
     """Pull views / likes / comments of the channel's uploaded videos from YouTube. Returns how many were updated."""
     vids = [v for v in db.list_videos(cid) if v["youtube_id"]]

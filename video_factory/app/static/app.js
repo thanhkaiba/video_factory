@@ -114,6 +114,17 @@ const costTotals = (videos) => {
   }
   return t;
 };
+// "còn khoảng 6 phút (xong lúc 21:40)" for the running video, "khoảng 12 phút nữa tới lượt" for queued ones.
+const etaText = (v) => {
+  const e = v.eta;
+  if (!e) return "";
+  const mins = (sec) => (sec < 90 ? "khoảng 1 phút" : `khoảng ${Math.round(sec / 60)} phút`);
+  const at = (sec) => new Date(Date.now() + sec * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const rough = e.rough ? ' <span title="Máy này chưa có video nào làm xong để tính, đây là con số ước lượng chung. Sẽ chính xác dần sau vài video.">(ước lượng thô)</span>' : "";
+  if (e.wait != null) return e.wait > 30 ? `${mins(e.wait)} nữa tới lượt${rough}` : "";
+  const goal = { done: "xong", script_review: "tới bước bạn duyệt kịch bản", refs: "tới bước hỏi ảnh tham khảo" }[e.until] || "xong";
+  return `⏳ còn ${mins(e.sec)} (${goal} lúc ${at(e.sec)})${rough}`;
+};
 const chOf = (v) => S.channels.find((c) => c.id === v.channel_id);
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
@@ -596,11 +607,12 @@ function drawVideoList() {
     const busy = v.status === "running" || v.status === "uploading";
     const pct = Math.round((v.progress || 0) * 100);
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
+    const eta = etaText(v);
     const thumb = v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
-        <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
+        <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, ORDER.indexOf(v.stage) + 1)} trên ${ORDER.length}: ${STAGE[v.stage] || ""}">${ORDER.map((st, i) => `<span class="${i < ORDER.indexOf(v.stage) ? "done" : i === ORDER.indexOf(v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
