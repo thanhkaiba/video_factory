@@ -148,6 +148,10 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
+// A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
+// machine's own screens show what it is doing (the videos it makes can still be opened to review them).
+const isWorker = () => !!S.cloud?.locked;
+const homeLabel = () => (isWorker() ? "Máy này" : PAGES.home);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
 const count = (list, ...st) => list.filter((v) => st.includes(v.status)).length;
 const statSum = (list, key) => list.reduce((n, v) => n + (+v.meta?.stats?.[key] || 0), 0);
@@ -191,16 +195,16 @@ function drawSide() {
       html += Object.entries(SUBS).map(([k, label]) => item(label, SUB_ICONS[k], hashOf("channel", ch.id, k), route.sub === k, k === "videos" && n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")).join("");
     }
   } else {
-    html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
+    html += item(homeLabel(), "grid", "#/home", route.page === "home", isWorker() ? "" : `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
-    if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
+    if (S.channels.length && !isWorker()) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
   html += S.ai_pause?.until
     ? `<button class="btn small primary side-q" onclick="resumeQueue()">${icon("play")}<span class="label">Chạy tiếp hàng đợi</span></button>`
     : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
   $("#side").innerHTML = html;
-  $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : PAGES[route.page];
+  $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : route.page === "home" ? homeLabel() : PAGES[route.page];
   document.title = (need ? `(${need}) ` : "") + "Video Factory";
 }
 $("#side").onclick = (e) => { if (e.target.closest("a")) document.body.classList.remove("menu"); };
@@ -230,6 +234,7 @@ document.addEventListener("keydown", (e) => {
 
 function render() {
   if (!S.languages) return;  // state not loaded yet (a link opened before the first load finishes); loadState renders
+  if (isWorker() && route.page === "channel") { route = { page: "home", cid: null, sub: "overview" }; history.replaceState(null, "", "#/home"); }  // channels live on the portal
   tab = route.page;
   if (!(route.page === "channel" && route.cid === null)) $("#wizard")?.remove();  // Back in the browser left the new-channel questions on top of another page
   editChannel = null;
@@ -397,6 +402,7 @@ async function renderSetup(force = false) {
 
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
+  if (isWorker()) return renderWorkerHome(el);
   const all = S.videos;
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const onboard = !S.settings.onboard_done && !S.channels.length ? `<div class="card"><h2>Bạn đã có bản cũ?</h2>
@@ -432,6 +438,35 @@ function renderHome(el) {
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
 }
 
+// What a worker shows on its own screen: where it is managed, what it is doing, and the channels still kept
+// only here (moved to the server in one click: channels, their logins, this machine's keys and AI sign-ins).
+function renderWorkerHome(el) {
+  const all = S.videos, C = S.cloud || {};
+  const own = S.channels.filter((c) => !c.config.hub_key && !c.config.handed_over);
+  const run = all.find((v) => v.status === "running");
+  const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const portal = C.portal_url ? `<a href="${esc(C.portal_url)}" target="_blank" rel="noopener"><b>${esc(C.portal_url)}</b></a>` : "portal";
+  el.innerHTML = `${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+    <div class="card"><div class="head"><h2>Máy này là worker: ${esc(C.worker || "")}</h2><span class="badge ${C.connected ? "ok" : "bad"}">${C.connected ? "Đã kết nối server" : "Chưa kết nối server"}</span></div>
+      <div class="muted">Kênh, video và API key quản lý trên portal: ${portal}. Máy này tự nhận video của các kênh nó được phép và đủ điều kiện chạy, làm xong thì ghi kết quả lên server.</div>
+      ${C.error ? `<div class="err" style="margin-top:6px">${esc(C.error)}</div>` : ""}
+      <div style="margin-top:10px">${run ? `Đang làm: <b>${esc(run.title || run.topic || "video")}</b> — ${esc(STAGE[run.stage] || run.stage || "bắt đầu")} ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div></div>
+    ${own.length ? `<div class="card" style="border-color:var(--warn,#d97706)"><h2>Còn ${own.length} kênh chỉ nằm trên máy này</h2>
+      <div class="muted"><b>${own.map((c) => esc(c.name)).join(", ")}</b>. Đưa lên server để quản lý trên portal và để máy nào rảnh cũng làm được video cho kênh.
+      Thứ được đưa lên: thiết lập kênh, nhân vật và ảnh chân dung, trí nhớ series, kế hoạch sách, đăng nhập YouTube / Facebook của kênh, cùng API key và đăng nhập Claude Code / Codex của máy này. Video đã làm vẫn ở máy này.</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="wk-push">Đưa ${own.length} kênh lên server</button></div></div>` : ""}
+    <div class="kpis">${kpi(count(all, "queued", "running"), "Đang làm / chờ")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}</div>
+    <div class="card"><div class="head"><h2>Video máy này làm</h2><a href="#/queue">Mở hàng đợi</a></div><div class="muted">Video chờ duyệt mở ở Hàng đợi (hoặc bấm "Mở" trong trang Video của portal). Thêm video mới ở portal.</div></div>
+    ${usageCard()}`;
+  if ($("#wk-push")) $("#wk-push").onclick = () => act(async () => {
+    const r = await api("/api/cloud/push", "POST", { logins: true, hand_over: true });
+    const k = await api("/api/cloud/push", "POST", { keys: true }).catch(() => ({}));
+    await loadState(); render();
+    toast(`Đã đưa lên server: ${(r.pushed || []).join(", ") || "không có kênh nào"}${(k.keys || []).length ? ` · ${k.keys.length} key` : ""}${(r.skipped_files || []).length ? ` · file quá lớn không gửi: ${r.skipped_files.join(", ")}` : ""}`, 8000);
+  });
+  if ($("#cleanup-pub")) $("#cleanup-pub").onclick = () => { if (confirm("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
+}
+
 // ------------------------------------------------------------- AI usage meter
 function usageCard() {
   const U = S.usage;
@@ -462,7 +497,7 @@ const FILTERS = [["", "Tất cả"], ["active", "Đang chạy"], ["need", "Chờ
 function filterBar() { return `<div class="tabs" id="vfilter">${FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${listFilter.status === k}">${l}</button>`).join("")}</div>`; }
 function bindFilter() { $("#vfilter").onclick = (e) => { if (e.target.dataset.f !== undefined) { listFilter.status = e.target.dataset.f; document.querySelectorAll("#vfilter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === listFilter.status)); drawVideoList(); } }; }
 function renderQueue(el) {
-  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. Tạo video mới trong trang của từng kênh.</div>${filterBar()}<div id="vlist"></div></div>`;
+  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. ${isWorker() ? "Thêm video mới ở portal; máy tự nhận." : "Tạo video mới trong trang của từng kênh."}</div>${filterBar()}<div id="vlist"></div></div>`;
   bindFilter();
   drawVideoList();
 }

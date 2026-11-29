@@ -41,7 +41,16 @@ _sem = threading.Semaphore(4)
 
 
 def status() -> dict:
-    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing()), "must_pair": bool(unpaired())}
+    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing()), "must_pair": bool(unpaired()),
+            "portal_url": portal_url()}
+
+
+def portal_url() -> str:
+    """The portal's address, from the database this machine was paired with (https://<project>.web.app)."""
+    import re
+
+    m = re.match(r"https://([a-z0-9-]+?)-default-rtdb\.", str((pairing() or {}).get("db") or config.get("cloud_db_url") or ""))
+    return f"https://{m.group(1)}.web.app" if m else ""
 
 
 def pairing() -> dict | None:
