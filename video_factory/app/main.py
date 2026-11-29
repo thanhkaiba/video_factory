@@ -982,7 +982,7 @@ def faces_status():
 @app.post("/api/faces/start")
 def faces_start():
     if not faces.eligible():
-        raise HTTPException(400, f"Máy này cần card từ {faces.MIN_VRAM} GB VRAM để chạy FLUX 3 Klein.")
+        raise HTTPException(400, "Đề xuất cho máy này không có model giữ mặt nhân vật chạy trên máy (cần card từ 20 GB VRAM).")
     config.save_settings({"local_faces_auto": True})
     return faces.start()
 

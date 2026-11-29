@@ -1,6 +1,7 @@
 """Self-setup of free, local face keeping (FLUX 3 Klein + ReferenceLatent on this machine's ComfyUI).
 
-On a machine whose GPU can run FLUX 3 Klein (20 GB VRAM or more) the app does every step by itself,
+It follows the recommendation for this machine (setup/system.py): when that recommends an image model
+that reads character portraits (FLUX 3 Klein on 20-31 GB cards, Klein Base at 1920 px from 32 GB), the app does every step by itself,
 in the background, as soon as it starts: find (or install) ComfyUI, update it when it lacks the nodes
 the workflow needs, check the Hugging Face token and model access, download the model, run a real
 two-picture test (a portrait, then a scene drawn from it), and only then switch the image workflow and
@@ -24,10 +25,6 @@ from ..pipeline import images
 from . import comfy, system, tasks
 
 KEY = "local_faces"  # task key and settings prefix
-MODEL = "flux3"
-WORKFLOW = "flux3_klein.json"
-MIN_VRAM = system.MODEL_SETS[MODEL]["min_vram"]
-GATED = system.MODEL_SETS[MODEL]["gated"]
 NEEDED_NODES = ("ReferenceLatent", "EmptyFlux2LatentImage", "ImageScaleToTotalPixels", "VAEEncode", "LoadImage")
 TEST_DIR = config.DATA / "local_faces_test"
 
@@ -41,18 +38,30 @@ class Waiting(Exception):
 
 
 # --- facts --------------------------------------------------------------------
-_vram: tuple[float, float] = (0.0, -1.0)  # (checked at, GB): nvidia-smi is slow for a page that polls
+_plan: tuple[float, dict | None] = (0.0, None)  # (checked at, plan): nvidia-smi is slow for a page that polls
 
 
-def vram() -> float:
-    global _vram
-    if time.time() - _vram[0] > 120:
-        _vram = (time.time(), float(system.gpu().get("vram_gb") or 0))
-    return _vram[1]
+def plan(fresh: bool = False) -> dict | None:
+    """What the recommendation for this machine says about images, when it keeps faces locally; else None."""
+    global _plan
+    if fresh or time.time() - _plan[0] > 120:
+        rec = system.current_recommendation()
+        wf = rec["settings"].get("image_workflow")
+        key = next((k for k, m in system.MODEL_SETS.items() if m.get("workflow") == wf and m.get("keeps_faces")), None)
+        p = None
+        if key:
+            m = system.MODEL_SETS[key]
+            edge = int(rec["settings"].get("image_long_edge") or 1344)
+            p = {"key": key, "workflow": wf, "title": m["title"].split(" (")[0], "image_long_edge": edge,
+                 "comfy_extra_args": rec["settings"].get("comfy_extra_args", ""), "gated": m.get("gated", ""),
+                 "full_gb": m.get("full_gb", m["size_gb"]), "gpu": rec["machine"]["gpu"], "by": rec.get("by") or "quy tắc có sẵn",
+                 "label": f"{m['title'].split(' (')[0]}, ảnh {'1920 x 1088' if edge == 1920 else '1344 x 768'}"}
+        _plan = (time.time(), p)
+    return _plan[1]
 
 
 def eligible() -> bool:
-    return vram() >= MIN_VRAM
+    return plan() is not None
 
 
 def _set_state(state: str, msg: str = "") -> None:
@@ -128,7 +137,7 @@ def missing_nodes() -> list[str]:
 
 
 def model_files_missing() -> list[tuple[str, str, str]]:
-    return [f for f in system.MODEL_SETS[MODEL]["files"] if not (comfy.models_dir() / f[2] / Path(f[1]).name).exists()]
+    return [f for f in system.MODEL_SETS[plan()["key"]]["files"] if not (comfy.models_dir() / f[2] / Path(f[1]).name).exists()]
 
 
 def check_token() -> tuple[str, str]:
@@ -136,7 +145,7 @@ def check_token() -> tuple[str, str]:
     tok = config.get("hf_token")
     if not tok:
         return "none", "Chưa có Hugging Face token."
-    repo, path, _ = system.MODEL_SETS[MODEL]["files"][-1]
+    repo, path, _ = system.MODEL_SETS[plan()["key"]]["files"][-1]
     req = urllib.request.Request(system.HF.format(repo=repo, path=path), headers={"User-Agent": "video-factory", "Range": "bytes=0-0", "Authorization": f"Bearer {tok}"})
     try:
         with tasks._opener.open(req, timeout=30):
@@ -153,26 +162,27 @@ def check_token() -> tuple[str, str]:
 
 def status() -> dict:
     """What the page shows: each step, done or not, and what the owner must do (if anything)."""
-    el = eligible()
+    pl = plan()
+    el = pl is not None
     t = next((x for x in tasks.all_tasks() if x["key"] == KEY), None)
     d = config.comfy_dir()
     have_comfy = (d / "main.py").exists()
-    miss_files = model_files_missing() if have_comfy else system.MODEL_SETS[MODEL]["files"]
+    miss_files = (model_files_missing() if have_comfy else system.MODEL_SETS[pl["key"]]["files"]) if el else []
     state = config.get(KEY + "_state") or ""
     done = bool(config.get(KEY + "_done"))
     steps = [
-        {"title": f"Card đồ họa từ {MIN_VRAM} GB VRAM", "ok": el, "detail": system.gpu().get("detail", "")},
+        {"title": "Cấu hình đề xuất cho máy này", "ok": el, "detail": f"{pl['gpu']} → {pl['label']} (đề xuất bởi {pl['by']})" if el else ""},
         {"title": "ComfyUI trên máy", "ok": True if have_comfy else None, "detail": f"{d} · bản {comfy_version() or '?'}" if have_comfy else "Sẽ tự tìm ComfyUI có sẵn, không có thì tự cài"},
-        {"title": "ComfyUI đủ node cho FLUX 3 Klein", "ok": True if config.get(KEY + "_nodes_ok") else None, "detail": "Đã kiểm tra" if config.get(KEY + "_nodes_ok") else "Sẽ tự kiểm tra, thiếu thì tự cập nhật ComfyUI"},
+        {"title": "ComfyUI đủ node cho model giữ mặt", "ok": True if config.get(KEY + "_nodes_ok") else None, "detail": "Đã kiểm tra" if config.get(KEY + "_nodes_ok") else "Sẽ tự kiểm tra, thiếu thì tự cập nhật ComfyUI"},
         {"title": "Token Hugging Face + quyền tải model", "ok": True if config.get(KEY + "_token_ok") and config.get("hf_token") else (False if state in ("token_none", "token_bad", "token_terms") else None), "detail": config.get(KEY + "_msg") if state.startswith("token") else ("Đã có" if config.get("hf_token") else "Bạn cần dán token (hướng dẫn bên dưới)")},
-        {"title": "Model FLUX 3 Klein (~20 GB)", "ok": True if not miss_files else None, "detail": "Đủ file" if not miss_files else f"Còn {len(miss_files)} file sẽ tự tải"},
+        {"title": f"Model {pl['title'] if el else ''} (~{pl['full_gb'] if el else 0} GB)", "ok": True if not miss_files else None, "detail": "Đủ file" if not miss_files else f"Còn {len(miss_files)} file sẽ tự tải"},
         {"title": "Chạy thử: vẽ chân dung rồi vẽ cảnh giữ đúng mặt", "ok": True if config.get(KEY + "_tested") else None, "detail": "Đạt" if config.get(KEY + "_tested") else "Sẽ tự chạy thử sau khi tải xong"},
         {"title": "Bật cho các kênh", "ok": True if done else None, "detail": "Đã bật: ảnh vẽ trên máy, giữ mặt nhân vật bằng ComfyUI" if done else "Tự bật sau khi chạy thử đạt"},
     ]
     return {
         "eligible": el, "done": done, "running": bool(t and t["status"] == "running"), "state": state,
         "msg": config.get(KEY + "_msg") or "", "steps": steps, "log": (t or {}).get("log", [])[-12:],
-        "token_link": f"https://huggingface.co/{GATED}", "tokens_link": "https://huggingface.co/settings/tokens",
+        "token_link": f"https://huggingface.co/{pl['gated'] if el else ''}", "plan": pl, "tokens_link": "https://huggingface.co/settings/tokens",
         "test_images": [p.name for p in sorted(TEST_DIR.glob("*.png"))] if TEST_DIR.exists() else [],
     }
 
@@ -282,7 +292,7 @@ def smoke_test(log) -> None:
     style = "stylized 3D animated film still, soft cinematic lighting"
     t0 = time.time()
     log("Chạy thử 1/2: vẽ chân dung nhân vật mẫu...")
-    wf = images.build_workflow(WORKFLOW, {"%PROMPT%": f"{style}. Portrait of {who}, head and shoulders, facing the camera, plain light grey background", "%NEGATIVE%": images.ANATOMY_NEG, "%SEED%": 1234, "%WIDTH%": 768, "%HEIGHT%": 768})
+    wf = images.build_workflow(plan()["workflow"], {"%PROMPT%": f"{style}. Portrait of {who}, head and shoulders, facing the camera, plain light grey background", "%NEGATIVE%": images.ANATOMY_NEG, "%SEED%": 1234, "%WIDTH%": 768, "%HEIGHT%": 768})
     portrait = TEST_DIR / "1_chan_dung.png"
     portrait.write_bytes(images.comfy_run(wf, timeout=1200))
     if not _picture_ok(portrait):
@@ -290,7 +300,7 @@ def smoke_test(log) -> None:
     log(f"  xong sau {time.time() - t0:.0f} giây (lần đầu lâu vì nạp model)")
     t1 = time.time()
     log("Chạy thử 2/2: vẽ cảnh có nhân vật đó, dùng ảnh chân dung làm mẫu...")
-    wf = images.build_workflow(WORKFLOW, {"%PROMPT%": f"{style}. The same boy runs across a sunny village yard with a kite, full body, wide shot", "%NEGATIVE%": images.ANATOMY_NEG, "%SEED%": 99, "%WIDTH%": 1024, "%HEIGHT%": 576})
+    wf = images.build_workflow(plan()["workflow"], {"%PROMPT%": f"{style}. The same boy runs across a sunny village yard with a kite, full body, wide shot", "%NEGATIVE%": images.ANATOMY_NEG, "%SEED%": 99, "%WIDTH%": 1024, "%HEIGHT%": 576})
     try:
         wf = images.add_references(wf, images._upload_refs([portrait]))
         scene = TEST_DIR / "2_canh_giu_mat.png"
@@ -308,8 +318,10 @@ def _videos_running() -> bool:
 
 def enable(log) -> None:
     """Switch the machine and every channel to local images with local face keeping."""
-    config.save_settings({"image_backend": "comfyui", "image_workflow": WORKFLOW, "comfy_autostart": True, KEY + "_done": True})
-    log(f"Cài đặt: nguồn ảnh = ComfyUI trên máy, workflow = {WORKFLOW}.")
+    pl = plan()
+    config.save_settings({"image_backend": "comfyui", "image_workflow": pl["workflow"], "image_long_edge": pl["image_long_edge"],
+                          "comfy_extra_args": pl["comfy_extra_args"], "comfy_autostart": True, KEY + "_done": True})
+    log(f"Cài đặt theo đề xuất cho máy này: ảnh vẽ trên máy bằng {pl['label']} ({pl['workflow']}).")
     for ch in db.list_channels():
         cfg = dict(ch["config"])
         face = cfg.get("face_provider") or ""
@@ -340,11 +352,12 @@ def run(log) -> None:
 
 
 def _run(log) -> None:
-    if not eligible():
-        _set_state("not_eligible", f"Card đồ họa dưới {MIN_VRAM} GB VRAM: không chạy được FLUX 3 Klein trên máy này.")
+    if plan(fresh=True) is None:
+        _set_state("not_eligible", "Đề xuất cho máy này không có model giữ mặt nhân vật chạy trên máy (cần card từ 20 GB VRAM).")
         log(config.get(KEY + "_msg"))
         return
     _set_state("running", "")
+    log(f"Theo đề xuất cho {plan()['gpu']}: {plan()['label']}.")
     # 1) ComfyUI
     if not (config.comfy_dir() / "main.py").exists():
         found = (_running_comfy_dir() if images.comfy_alive() else None) or find_comfy()
@@ -380,15 +393,16 @@ def _run(log) -> None:
         config.save_settings({KEY + "_token_ok": True})
         log(msg)
         # 4) disk, then the model
-        need = system.MODEL_SETS[MODEL]["size_gb"] * len(model_files_missing()) / len(system.MODEL_SETS[MODEL]["files"]) + 3
+        pl = plan()
+        need = pl["full_gb"] * len(model_files_missing()) / len(system.MODEL_SETS[pl["key"]]["files"]) + 3
         free = shutil.disk_usage(comfy.models_dir() if comfy.models_dir().exists() else config.comfy_dir()).free / 1e9
         if free < need:
             raise Waiting("disk", f"Ổ chứa ComfyUI còn {free:.0f} GB, cần khoảng {need:.0f} GB để tải model. Dọn bớt ổ đĩa; app sẽ tự làm tiếp khi mở lại hoặc khi bấm Làm tiếp.")
-        log("== Tải model FLUX 3 Klein")
-        system.install_models(MODEL)(log)
+        log(f"== Tải model {pl['title']}")
+        system.install_models(pl["key"])(log)
     else:
         config.save_settings({KEY + "_token_ok": bool(config.get("hf_token"))})
-        log("Đã có đủ file model FLUX 3 Klein.")
+        log(f"Đã có đủ file model {plan()['title']}.")
     # 5) a real test, while no video is drawing (the switch must not land in the middle of a video)
     waited = False
     while _videos_running():
