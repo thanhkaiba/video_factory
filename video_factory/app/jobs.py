@@ -1003,7 +1003,11 @@ def run_pipeline(vid: int) -> None:
 
         cast_voices(ch, sb, scenes, log)
         save_storyboard(vid, sb)  # the voices of this video, before the first line is read
-        _voice_scenes(ch, scenes, todo, tick, sb)
+        try:
+            _voice_scenes(ch, scenes, todo, tick, sb)
+        finally:
+            if tts.engine_for(cfg) == "fish":
+                tts.fish_release()  # the model leaves the card before the pictures are made
         save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
     # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
     # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;

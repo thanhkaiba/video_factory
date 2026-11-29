@@ -250,10 +250,18 @@ def health(engine: str) -> tuple[bool, str]:
         if engine == "openai":
             base, _ = _oa_base(engine)
             return (True, "đang chạy") if http.alive(base + "/models") else (False, "không phản hồi")
-        if engine == "fish":
-            http.request(_fish_url() + "/v1/health", timeout=4)
+        if engine in ("fish", "fish_voices"):
+            from ...setup import fish
+
+            if not fish.alive():
+                if fish.local() and fish.installed():
+                    n = len(_fish_saved())
+                    if engine == "fish_voices":
+                        return (True, f"{n} giọng mẫu") if n else (False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu")
+                    return True, "đã cài (tự bật khi cần)" + ("" if n else ", CHƯA có giọng mẫu")
+                return False, "chưa cài" if fish.local() else "máy chủ không phản hồi"
             n = len(fish_voices(refresh=True))
-            return True, f"đang chạy, {n} giọng mẫu" if n else "đang chạy, CHƯA có giọng mẫu (bấm \"Tạo giọng mẫu\" ở trang Hệ thống)"
+            return (True, f"đang chạy, {n} giọng mẫu") if n else ((False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu") if engine == "fish_voices" else (True, "đang chạy, CHƯA có giọng mẫu"))
         if engine in ("f5vi", "vieneu"):
             return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài")
         return True, "sẵn sàng"
@@ -271,7 +279,19 @@ def _fish_url() -> str:
 _fish_seen = {"at": 0.0, "ids": []}
 
 
+def _fish_saved() -> list[str]:
+    """The voices saved for this machine's own Fish server, read from its folder (no server needed)."""
+    from ...setup import fish
+
+    d = fish.SRC / "references"
+    return sorted(p.name for p in d.iterdir() if p.is_dir()) if d.exists() else []
+
+
 def fish_voices(refresh: bool = False) -> list[dict]:
+    from ...setup import fish
+
+    if not fish.alive() and fish.local() and fish.installed():  # the server sleeps between videos: its voices are on disk
+        return [{"id": i, "name": i.replace("-", " ").replace("_", " ")} for i in _fish_saved()]
     if refresh or time.time() - _fish_seen["at"] > 60:
         try:
             got = json.loads(http.request(_fish_url() + "/v1/references/list", headers={"Accept": "application/json"}, timeout=8))
@@ -295,8 +315,21 @@ def fish_add_voice(voice_id: str, wav: Path, transcript: str) -> None:
     _fish_seen["at"] = 0.0
 
 
+def fish_release() -> None:
+    """Stop this machine's Fish server (when the app started it): the card is needed for pictures next."""
+    from ...setup import fish
+
+    fish.stop()
+
+
 def _fish_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
-    voices = [v["id"] for v in fish_voices()]
+    from ...setup import fish
+
+    try:
+        fish.ensure()
+    except RuntimeError as e:
+        raise TTSError(str(e)) from e
+    voices = [v["id"] for v in fish_voices(refresh=True)]
     voice = str(cfg.get("tts_voice") or "")
     if voice not in voices:
         if not voices:
