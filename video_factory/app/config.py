@@ -65,6 +65,9 @@ DEFAULTS: dict = {
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
+    "fb_app_id": "",  # the owner's Meta app, for logging in to Facebook from this app
+    "fb_app_secret": "",
+    "fb_graph_url": "",  # empty = Facebook itself; another address is only for testing
     "auto_update": "idle",  # off | idle (install a new version when nothing is being made) | now (pause the queue and install at once)
     "sfx_web": True,  # sound effects with no other source are taken from a free public-domain library on the web
     "provider_keys": {},  # {replicate, openai, fal, bfl, elevenlabs: "<api key>"} for API providers

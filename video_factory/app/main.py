@@ -17,13 +17,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments
-from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads
+from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret")
+SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret")
 
 
 @app.middleware("http")
@@ -50,6 +50,7 @@ def _startup() -> None:
     selfheal.start()
     updater.start_auto()
     comments.start()
+    ads.start()
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
 
@@ -190,6 +191,121 @@ def video_comment_skip(vid: int, cid: str):
     return comments.view(vid)
 
 
+# --- Facebook Page: connect, post, numbers; boosting with Facebook Ads ----------------------------
+def _page_html(msg: str, extra: str = "", close: bool = True) -> str:
+    return (f"<meta charset='utf-8'><body style='font-family:sans-serif;padding:40px;max-width:640px'><h3>{html.escape(msg)}</h3>{extra}"
+            + ("<script>setTimeout(()=>window.close(),2500)</script>" if close else ""))
+
+
+@app.get("/api/facebook/connect/{cid}")
+def fb_connect(cid: int):
+    try:
+        return {"url": facebook.auth_url(cid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.get("/api/facebook/callback", response_class=HTMLResponse)
+def fb_callback(state: str = "", code: str = "", error: str = "", error_description: str = ""):
+    try:
+        if error or not code:
+            raise facebook.FacebookError(f"Facebook trả về lỗi: {error_description or error or 'không có mã đăng nhập'}")
+        got = facebook.finish_auth(state, code)
+        if got.get("connected") is not None:
+            return _page_html(f"Đã kết nối Trang Facebook: {got['connected']}. Bạn có thể đóng tab này.")
+        links = "".join(f"<p><a style='font-size:18px' href='/api/facebook/pick?state={html.escape(state)}&page={html.escape(p['id'])}'>{html.escape(p['name'])}</a></p>" for p in got["choose"])
+        return _page_html("Chọn Trang Facebook cho kênh này:", links, close=False)
+    except Exception as e:
+        return _page_html(f"Kết nối thất bại: {e}", close=False)
+
+
+@app.get("/api/facebook/pick", response_class=HTMLResponse)
+def fb_pick(state: str = "", page: str = ""):
+    try:
+        return _page_html(f"Đã kết nối Trang Facebook: {facebook.pick(state, page)}. Bạn có thể đóng tab này.")
+    except Exception as e:
+        return _page_html(f"Kết nối thất bại: {e}", close=False)
+
+
+@app.post("/api/channels/{cid}/facebook/token")
+def fb_token(cid: int, body: dict):
+    """Connect with a pasted token (a login token or a Page token) when no Meta app is set up for logging in."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    try:
+        return facebook.connect_token(cid, str(body.get("token") or ""), str(body.get("page_id") or ""))
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/channels/{cid}/facebook/disconnect")
+def fb_disconnect(cid: int):
+    facebook.disconnect(cid)
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/facebook/stats")
+def fb_stats(cid: int):
+    try:
+        return {"updated": jobs.refresh_facebook(cid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/videos/{vid}/facebook/publish")
+def fb_publish(vid: int):
+    v = _video(vid)
+    if not (jobs.project_dir(vid) / "final.mp4").exists() or v["status"] not in ("review", "published", "scheduled"):
+        _fail(ValueError("Video chưa dựng xong."))
+    if (v["meta"].get("fb") or {}).get("video_id"):
+        _fail(ValueError("Video này đã đăng lên Facebook rồi."))
+    if not facebook.info(v["channel_id"])["connected"]:
+        _fail(ValueError("Kênh chưa kết nối Trang Facebook."))
+    threading.Thread(target=jobs.publish_facebook, args=(vid, None), daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/boost")
+def boost_view(vid: int):
+    v = _video(vid)
+    ch = db.get_channel(v["channel_id"])
+    return {"boost": ads.view(vid), "month": ads.month_committed(ch["id"]), "cap": float(ch["config"].get("boost_monthly_cap") or 0), "live": bool(ch["config"].get("boost_live"))}
+
+
+@app.post("/api/videos/{vid}/boost")
+def boost_make(vid: int, body: dict):
+    """Boost this video's Facebook post. Every cap is checked again on the server; nothing is taken from the browser on trust."""
+    _video(vid)
+    try:
+        return {"boost": ads.boost(vid, float(body.get("budget") or 0), int(body.get("days") or 0), log=lambda m: db.log(vid, m))}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/videos/{vid}/boost/stop")
+def boost_stop(vid: int):
+    _video(vid)
+    try:
+        return {"boost": ads.stop(vid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/videos/{vid}/boost/refresh")
+def boost_refresh(vid: int):
+    _video(vid)
+    row = ads.view(vid)
+    if not row:
+        _fail(KeyError("Video này chưa có quảng cáo boost"), 404)
+    try:
+        ads.refresh(row)
+        rows = [row if b["campaign_id"] == row["campaign_id"] else b for b in ads.all_boosts()]
+        ads._save(rows)
+    except Exception as e:
+        _fail(e)
+    return {"boost": row}
+
+
 @app.post("/api/queue/pause")
 def queue_pause():
     """Pause by hand: the video being made stops now and waits in the queue; nothing new starts."""
@@ -236,7 +352,7 @@ def _empty_use() -> dict:
 def state():
     return {
         "settings": _public_settings(),
-        "channels": db.list_channels(),
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in db.list_channels()],
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
         "languages": {
@@ -328,6 +444,7 @@ def save_channel(body: ChannelIn):
 @app.delete("/api/channels/{cid}")
 def delete_channel(cid: int):
     db.delete_channel(cid)
+    facebook.disconnect(cid)
     for folder in (config.DATA / "cast" / str(cid), config.DATA / "books" / str(cid)):  # the channel's cast and book go with it
         shutil.rmtree(folder, ignore_errors=True)
     return {"ok": True}

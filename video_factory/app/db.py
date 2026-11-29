@@ -103,6 +103,18 @@ CHANNEL_DEFAULTS = {
     "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise
     "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
+    "fb_publish": True,  # also post each video to the connected Facebook Page
+    "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
+    "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)
+    "boost_live": False,  # False: campaigns are created paused and spend nothing until the owner turns them on
+    "boost_budget": 0,  # total for one boost, in the ad account's currency
+    "boost_days": 3,
+    "boost_monthly_cap": 0,  # all boosts of the channel in a calendar month; 0 = no boosting at all
+    "boost_min_views": 500,  # automatic mode: Facebook views needed...
+    "boost_window_hours": 48,  # ...within this long after posting
+    "boost_countries": "VN",
+    "boost_age_min": 18,
+    "boost_age_max": 65,
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)

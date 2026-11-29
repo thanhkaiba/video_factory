@@ -15,7 +15,7 @@ import threading
 import time
 
 from . import config, db, llm
-from .pipeline import youtube
+from .pipeline import facebook, youtube
 
 MODES = ("off", "draft", "auto")
 _lock = threading.Lock()
@@ -110,11 +110,24 @@ def scan(vid: int, log=print) -> dict:
     """Read the video's comments and handle the new ones according to the channel's mode. Returns counts."""
     v = db.get_video(vid)
     ch = db.get_channel(v["channel_id"]) if v else None
-    if not v or not ch or not v["youtube_id"]:
-        raise ValueError("Video này chưa đăng lên YouTube.")
+    fb = (v["meta"].get("fb") or {}).get("video_id") if v else ""
+    if not v or not ch or not (v["youtube_id"] or fb):
+        raise ValueError("Video này chưa đăng lên YouTube hay Facebook.")
     mode = ch["config"].get("auto_reply") or "off"
     with _lock:
-        threads = youtube.comment_threads(ch["id"], v["youtube_id"])
+        threads, errors = [], []
+        if v["youtube_id"]:
+            try:
+                threads += [{**t, "platform": "youtube"} for t in youtube.comment_threads(ch["id"], v["youtube_id"])]
+            except Exception as e:  # noqa: BLE001 - one platform failing must not hide the other
+                errors.append(str(e))
+        if fb and facebook.info(ch["id"])["connected"]:
+            try:
+                threads += [{**t, "id": "fb:" + t["id"], "platform": "facebook"} for t in facebook.comment_threads(ch["id"], fb)]
+            except Exception as e:  # noqa: BLE001
+                errors.append(str(e))
+        if errors and not threads:
+            raise ValueError(errors[0])
         data = load(vid)
         items = data["items"]
         fresh = []
@@ -147,12 +160,12 @@ def scan(vid: int, log=print) -> dict:
                 c["reply"] = w["reply"]
                 if mode == "auto" and _sent_today(ch["id"]) < cap:
                     try:
-                        youtube.reply(ch["id"], c["id"], c["reply"])
+                        _post(ch["id"], c["id"], c["reply"])
                         c.update(status="sent", sent=time.time())
                         _sent_today(ch["id"], 1)
                         counts["sent"] += 1
                         continue
-                    except youtube.YouTubeError as e:
+                    except (youtube.YouTubeError, facebook.FacebookError) as e:
                         c["why"] = f"Chưa gửi được: {e}"[:200]
                 c["status"] = "draft"
                 counts["drafts"] += 1
@@ -163,6 +176,14 @@ def scan(vid: int, log=print) -> dict:
     if counts["drafts"]:
         db.notify(vid, "review", f"{counts['drafts']} câu trả lời bình luận chờ duyệt: {v['title']}")
     return counts
+
+
+def _post(cid: int, comment_id: str, text: str) -> None:
+    """Send a reply to where the comment lives."""
+    if comment_id.startswith("fb:"):
+        facebook.reply(cid, comment_id[3:], text)
+    else:
+        youtube.reply(cid, comment_id, text)
 
 
 def send(vid: int, comment_id: str, text: str) -> None:
@@ -178,7 +199,7 @@ def send(vid: int, comment_id: str, text: str) -> None:
             raise KeyError("Không có bình luận này")
         if c["status"] == "sent":
             raise ValueError("Bình luận này đã được trả lời.")
-        youtube.reply(v["channel_id"], comment_id, text)
+        _post(v["channel_id"], comment_id, text)
         c.update(status="sent", reply=text, sent=time.time())
         _sent_today(v["channel_id"], 1)
         _save(vid, data)
@@ -218,10 +239,10 @@ def _loop() -> None:
         try:
             for ch in db.list_channels():
                 cfg = ch["config"]
-                if (cfg.get("auto_reply") or "off") == "off" or not ch.get("yt_connected"):
+                if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
                     continue
                 for v in db.list_videos(ch["id"]):
-                    if v["status"] == "published" and v["youtube_id"] and _due(v, int(cfg.get("reply_days") or 14)):
+                    if v["status"] == "published" and (v["youtube_id"] or (v["meta"].get("fb") or {}).get("video_id")) and _due(v, int(cfg.get("reply_days") or 14)):
                         _last_scan[v["id"]] = time.time()
                         try:
                             scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))

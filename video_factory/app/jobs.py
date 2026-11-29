@@ -16,7 +16,7 @@ import traceback
 from pathlib import Path
 
 from . import cast, config, costs, db, license, llm, proc
-from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube, sfx
+from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube, sfx, facebook
 from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
@@ -1247,12 +1247,66 @@ def publish(vid: int) -> None:
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0, meta={**db.get_video(vid)["meta"], "published_at": time.time()})
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
+            if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
+                publish_facebook(vid, publish_at)
         except Exception as e:
             db.log(vid, f"Upload lỗi: {e}")
             db.update_video(vid, status="review", error=f"Upload lỗi: {e}")
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
+
+
+def publish_facebook(vid: int, publish_at: str | None = None) -> None:
+    """Post the finished video to the channel's Facebook Page. A failure here never undoes the YouTube
+    upload: it is logged and the owner can press the button again."""
+    v = db.get_video(vid)
+    ch = db.get_channel(v["channel_id"])
+    proj = project_dir(vid)
+    if (v["meta"].get("fb") or {}).get("video_id"):
+        return
+    try:
+        db.log(vid, "Đăng lên Trang Facebook...")
+        got = facebook.upload(ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), proj / "thumbnail.jpg", publish_at, lambda m: db.log(vid, m))
+        meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k != "fb_error"}
+        db.update_video(vid, meta={**meta, "fb": got})
+        db.log(vid, f"Đã đăng lên Facebook: {got['url']}")
+        db.notify(vid, "published", f"Đã đăng lên Facebook: {v['title']}")
+    except Exception as e:  # noqa: BLE001
+        db.log(vid, f"Đăng Facebook lỗi: {e}")
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "fb_error": str(e)[:300]})
+        db.notify(vid, "error", f"Đăng Facebook lỗi: {v['title']}")
+
+
+def refresh_facebook(cid: int) -> int:
+    """Views, likes and comments of the channel's videos on its Page; also finds a post id that was not known yet."""
+    count = 0
+    for v in db.list_videos(cid):
+        fb = v["meta"].get("fb") or {}
+        if not fb.get("video_id"):
+            continue
+        fb = {**fb, "stats": {**facebook.stats(cid, fb["video_id"]), "at": time.time()}}
+        if not fb.get("post_id"):
+            fb.update(facebook.locate(cid, fb["video_id"]))
+        db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "fb": fb})
+        count += 1
+    return count
+
+
+def _facebook_loop() -> None:
+    """Keep the Facebook numbers of recent videos fresh (the automatic boost decides on them)."""
+    time.sleep(100)
+    while True:
+        try:
+            for ch in db.list_channels():
+                if not facebook.info(ch["id"])["connected"]:
+                    continue
+                recent = [v for v in db.list_videos(ch["id"]) if (v["meta"].get("fb") or {}).get("video_id") and time.time() - float(v["meta"]["fb"].get("at") or 0) < 14 * 86400]
+                if recent and time.time() - max(float((v["meta"]["fb"].get("stats") or {}).get("at") or 0) for v in recent) > 2 * 3600:
+                    refresh_facebook(ch["id"])
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(1200)
 
 
 def _loop() -> None:
@@ -1389,4 +1443,5 @@ def requeue_interrupted() -> None:
 def start() -> None:
     requeue_interrupted()
     threading.Thread(target=_loop, daemon=True).start()
+    threading.Thread(target=_facebook_loop, daemon=True).start()
     time.sleep(0)

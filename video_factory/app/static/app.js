@@ -506,6 +506,18 @@ function renderChannel(el) {
     <div class="two">
       <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
         <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
+      <div class="card"><h2>Facebook</h2>
+        ${ch.fb?.connected ? `<div>Đã kết nối Trang: <b>${esc(ch.fb.page_name)}</b></div>
+          <div class="muted">${ch.config.fb_publish !== false ? "Mỗi video đăng lên YouTube cũng được đăng lên Trang này." : "Đang tắt đăng tự động lên Trang (Thiết lập kênh)."} ${ch.fb.ads_ready ? `Quyền chạy quảng cáo còn ${ch.fb.ads_days_left} ngày (hết thì kết nối lại).` : "Chưa có quyền chạy quảng cáo: kết nối bằng cách đăng nhập (không phải dán token của Trang)."}</div>
+          <div class="muted" style="margin-top:6px">Boost tháng này: <b>${nf(ch.boost_month || 0)}</b> / trần ${nf(ch.config.boost_monthly_cap || 0)} · ${ch.config.fb_boost === "auto" ? `tự boost khi đạt ${nf(ch.config.boost_min_views)} lượt xem trong ${ch.config.boost_window_hours} giờ` : "tự boost đang tắt"} · ${ch.config.boost_live ? "chạy thật" : "quảng cáo tạo ra ở trạng thái tạm dừng"}</div>
+          <div class="row" style="margin-top:10px"><button class="btn fit" id="fb-stats">Cập nhật số liệu Facebook</button><button class="btn fit" id="fb-disc">Ngắt kết nối</button><span></span></div>`
+        : `<div class="muted">Kết nối một Trang Facebook để đăng video lên đó, để AI trả lời bình luận và để boost quảng cáo.</div>
+          <div class="row" style="margin-top:10px"><button class="btn primary fit" id="fb-conn" ${S.settings.fb_app_id && S.settings.fb_app_secret_set ? "" : "disabled"}>Đăng nhập Facebook & chọn Trang</button><span class="muted">${S.settings.fb_app_id && S.settings.fb_app_secret_set ? "" : 'Cần nhập App ID và App Secret ở <a href="#/settings">Cài đặt</a> trước.'}</span></div>
+          <details style="margin-top:10px"><summary class="muted">Hoặc dán token (không cần ứng dụng Meta; không chạy được quảng cáo nếu là token của Trang)</summary>
+            <textarea id="fb-token" rows="2" placeholder="Token truy cập của Trang hoặc của tài khoản (lấy ở Graph API Explorer)" style="margin-top:8px"></textarea>
+            <div id="fb-pages"></div>
+            <div class="row" style="margin-top:8px"><button class="btn fit" id="fb-token-go">Kết nối bằng token</button><span></span></div></details>`}
+      </div>
       <div class="card"><h2>YouTube</h2>
         ${ch.yt_connected ? `<div>Đã kết nối: <b>${esc(ch.yt_title || "")}</b></div><div class="muted">Đăng nhập được lưu trên máy này và tự gia hạn. Chế độ khi đăng: ${esc(ch.config.privacy)}. ${ch.config.auto_publish ? "Tự đăng ngay khi dựng xong." : "Đăng sau khi bạn duyệt."}</div>
           ${(() => { const at = Math.max(0, ...mine.map((v) => v.meta?.stats?.at || 0)); return at ? `<div class="muted" style="margin-top:8px">Thống kê cập nhật ${ago(at)}. YouTube đếm lượt xem/thích/bình luận có độ trễ vài giờ.</div>` : '<div class="muted" style="margin-top:8px">Bấm nút dưới để lấy lượt xem, thích, bình luận từ YouTube.</div>'; })()}
@@ -521,6 +533,20 @@ function renderChannel(el) {
   loadCast(ch);
   el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
+  if ($("#fb-conn")) $("#fb-conn").onclick = () => act(async () => {
+    const r = await api(`/api/facebook/connect/${ch.id}`);
+    window.open(r.url, "_blank");
+    const t = setInterval(async () => { await loadState(); if (S.channels.find((c) => c.id === ch.id)?.fb?.connected) { clearInterval(t); if (route.page === "channel" && route.sub === "overview") render(); toast("Đã kết nối Trang Facebook."); } }, 3000);
+    setTimeout(() => clearInterval(t), 300000);
+  });
+  if ($("#fb-token-go")) $("#fb-token-go").onclick = () => act(async () => {
+    const pick = document.querySelector('input[name="fb-page"]:checked')?.value || "";
+    const r = await api(`/api/channels/${ch.id}/facebook/token`, "POST", { token: $("#fb-token").value, page_id: pick });
+    if (r.choose) { $("#fb-pages").innerHTML = '<div class="muted" style="margin-top:8px">Tài khoản này quản lý nhiều Trang, chọn một rồi bấm lại:</div>' + r.choose.map((p) => `<label class="check"><input type="radio" name="fb-page" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join(""); return; }
+    await loadState(); render(); toast(`Đã kết nối Trang: ${r.connected}`);
+  });
+  if ($("#fb-disc")) $("#fb-disc").onclick = () => { if (confirm("Ngắt kết nối Trang Facebook của kênh này? Quảng cáo đang chạy không bị ảnh hưởng.")) act(async () => { await api(`/api/channels/${ch.id}/facebook/disconnect`, "POST"); await loadState(); render(); }); };
+  if ($("#fb-stats")) $("#fb-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/facebook/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật số liệu Facebook.");
   if ($("#yt-disc")) $("#yt-disc").onclick = () => { if (confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
   if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật thống kê.");
   // First time you open a connected channel whose numbers are missing or over an hour old, fetch them in the background.
@@ -1016,6 +1042,44 @@ $("#bell-panel").onclick = (e) => { e.stopPropagation(); const b = e.target.clos
 document.addEventListener("click", () => { if (!$("#bell-panel").hidden) { $("#bell-panel").hidden = true; $("#bell-btn").setAttribute("aria-expanded", "false"); } });
 
 // Subtitle editor of a subtitled video: time, what was heard, the translation (editable).
+// A video on the Page: where it is, its numbers, and the boost (one per video, always under the channel's caps)
+const BOOST = { active: ["Đang chạy", "run"], paused: ["Đã tạo, đang tạm dừng (chưa tiêu tiền)", "warn"], stopped: ["Đã dừng", ""], ended: ["Đã chạy xong", "ok"] };
+async function loadFacebook(v, ch) {
+  const box = $("#d-fb-body"), id = v.id, fb = v.meta.fb;
+  if (!box) return;
+  if (!fb) {
+    box.innerHTML = `${v.meta.fb_error ? `<div class="err">Lần đăng trước lỗi: ${esc(v.meta.fb_error)}</div>` : '<div class="muted">Video này chưa có trên Trang Facebook.</div>'}<div class="row" style="margin-top:10px"><button class="btn primary fit" id="d-fb-pub">Đăng lên Trang ${esc(ch.fb.page_name)}</button><span></span></div>`;
+    $("#d-fb-pub").onclick = () => act(async () => { await api(`/api/videos/${id}/facebook/publish`, "POST"); toast("Đang tải video lên Facebook, xem tiến độ ở Nhật ký.", 6000); setTimeout(() => openVideo === id && drawDetail(), 8000); });
+    return;
+  }
+  let b; try { b = await api(`/api/videos/${id}/boost`); } catch { return; }
+  if (openVideo !== id || !$("#d-fb-body")) return;
+  const st = fb.stats || {}, cur = b.boost?.currency || "";
+  const nums = ["views", "likes", "comments"].filter((k) => st[k] != null).map((k) => `${nf(st[k])} ${{ views: "lượt xem", likes: "thích", comments: "bình luận" }[k]}`).join(" · ");
+  const head = `<div><a href="${esc(fb.url)}" target="_blank" rel="noopener">Xem trên Facebook</a>${nums ? ` · ${nums}` : ""}${st.at ? ` <span class="muted">(cập nhật ${ago(st.at)})</span>` : ""}</div>`;
+  let body;
+  if (b.boost) {
+    const [label, cls] = BOOST[b.boost.status] || [b.boost.status, ""], r = b.boost.results || {};
+    body = `<h3>Boost quảng cáo</h3><div><span class="badge ${cls}">${label}</span> ${nf(b.boost.budget)} ${esc(cur)} trong ${b.boost.days} ngày${b.boost.auto ? " · tự boost" : ""} · đến ${new Date(b.boost.ends * 1000).toLocaleDateString()}</div>
+      <div class="muted" style="margin-top:6px">Đã tiêu: <b>${nf(b.boost.spend)} ${esc(cur)}</b>${r.reach ? ` · tiếp cận ${nf(r.reach)} người · ${nf(r.engagement)} tương tác · ${nf(r.views)} lượt xem video` : ""}${b.boost.checked ? ` (cập nhật ${ago(b.boost.checked)})` : ""}</div>
+      ${b.boost.status === "paused" ? note("Quảng cáo đã được tạo nhưng đang tạm dừng nên chưa tiêu tiền. Mở Trình quản lý quảng cáo của Facebook để xem lại rồi bật. Muốn các lần sau chạy ngay, tích \"Chạy thật\" ở Thiết lập kênh.") : ""}
+      <div class="row" style="margin-top:10px"><button class="btn fit" id="d-boost-refresh">Cập nhật số liệu quảng cáo</button>${["active", "paused"].includes(b.boost.status) ? '<button class="btn danger fit" id="d-boost-stop">Dừng quảng cáo</button>' : ""}<span></span></div>`;
+  } else {
+    body = `<h3>Boost quảng cáo</h3>${b.cap > 0 ? `<div class="muted">Tháng này đã dành ${nf(b.month)} / trần ${nf(b.cap)}. ${b.live ? "Quảng cáo sẽ <b>chạy và tiêu tiền ngay</b>." : "Quảng cáo sẽ được tạo ở trạng thái <b>tạm dừng</b> (chưa tiêu tiền) để bạn xem lại."}</div>
+      <div class="grid" style="margin-top:8px"><div><label for="d-boost-budget">Ngân sách (tổng, tiền của tài khoản quảng cáo)</label><input id="d-boost-budget" type="number" min="0" value="${ch.config.boost_budget || ""}"></div><div><label for="d-boost-days">Số ngày</label><input id="d-boost-days" type="number" min="2" max="30" value="${ch.config.boost_days || 3}"></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="d-boost-go">Boost video này</button><span></span></div>`
+      : note('Kênh chưa đặt trần ngân sách quảng cáo mỗi tháng nên chưa boost được. Đặt ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục Facebook.')}`;
+  }
+  box.innerHTML = head + body;
+  if ($("#d-boost-go")) $("#d-boost-go").onclick = () => {
+    const budget = +$("#d-boost-budget").value, days = +$("#d-boost-days").value;
+    if (!(budget > 0)) return toast("Nhập ngân sách.", 0, true);
+    if (!confirm(`Boost video này với ${nf(budget)} trong ${days} ngày?\n${b.live ? "Quảng cáo sẽ CHẠY NGAY và tiêu tiền thật từ tài khoản quảng cáo." : "Quảng cáo được tạo ở trạng thái tạm dừng, chưa tiêu tiền."}`)) return;
+    act(async () => { await api(`/api/videos/${id}/boost`, "POST", { budget, days }); await loadState(); loadFacebook(v, ch); }, "Đã tạo quảng cáo.");
+  };
+  if ($("#d-boost-stop")) $("#d-boost-stop").onclick = () => { if (confirm("Dừng quảng cáo của video này? Nó ngừng tiêu tiền ngay.")) act(async () => { await api(`/api/videos/${id}/boost/stop`, "POST"); loadFacebook(v, ch); }, "Đã dừng quảng cáo."); };
+  if ($("#d-boost-refresh")) $("#d-boost-refresh").onclick = () => act(async () => { await api(`/api/videos/${id}/boost/refresh`, "POST"); loadFacebook(v, ch); }, "Đã cập nhật.");
+}
 // Comments under a published video: what viewers wrote, what the AI drafted, what was sent
 const CMT = { draft: ["Chờ bạn duyệt", "warn"], new: ["Chưa trả lời", ""], sent: ["Đã trả lời", "ok"], answered: ["Đã trả lời trên YouTube", "ok"], skipped: ["Bỏ qua", ""] };
 function drawComments(id, d, ch) {
@@ -1028,7 +1092,7 @@ function drawComments(id, d, ch) {
   box.innerHTML = hint + (d.items.length ? d.items.map((c) => {
     const [label, cls] = CMT[c.status] || [c.status, ""];
     const open = c.status === "draft" || c.status === "new" || c.status === "skipped";
-    return `<div class="cmt" data-cid="${esc(c.id)}"><div class="cmt-head"><b>${esc(c.author)}</b><span class="badge ${cls}">${label}</span>${c.likes ? `<span class="muted">${c.likes} thích</span>` : ""}</div>
+    return `<div class="cmt" data-cid="${esc(c.id)}"><div class="cmt-head"><b>${esc(c.author)}</b><span class="badge">${c.platform === "facebook" ? "Facebook" : "YouTube"}</span><span class="badge ${cls}">${label}</span>${c.likes ? `<span class="muted">${c.likes} thích</span>` : ""}</div>
       <div class="cmt-text">${esc(c.text)}</div>
       ${open ? `<textarea rows="2" class="cmt-reply" aria-label="Câu trả lời cho ${esc(c.author)}" placeholder="Viết câu trả lời...">${esc(c.reply || "")}</textarea>
         <div class="row cmt-acts">${c.why ? `<span class="muted">AI: ${esc(c.why)}</span>` : "<span></span>"}<button class="btn small primary fit" data-cmt="send">Gửi lên YouTube</button>${c.status !== "skipped" ? '<button class="btn small fit" data-cmt="skip">Bỏ qua</button>' : ""}</div>`
@@ -1179,12 +1243,14 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       ${sb.review.fact_checks?.length ? `<h3>Cần bạn kiểm chứng trước khi đăng</h3><ul style="margin:0;padding-left:20px">${sb.review.fact_checks.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>` : ""}
     ${isSub ? `<div class="card" id="d-subs"><div class="head"><h2>Phụ đề</h2><span class="muted" id="d-subs-info"></span></div><div class="muted">Sửa bản dịch từng dòng rồi bấm "Lưu và ghép lại phụ đề". Video nguồn và phần nhận dạng lời nói được giữ, chỉ ghép lại phụ đề.</div><div id="d-subs-list" class="subs-list"><div class="skeleton" style="height:80px"></div></div><div class="row" style="margin-top:10px"><button class="btn primary fit" id="d-subs-save" ${editable ? "" : "disabled"}>Lưu và ghép lại phụ đề</button>${v.meta.source?.url ? `<a class="btn fit" href="${esc(v.meta.source.url)}" target="_blank" rel="noopener">Mở video gốc</a>` : ""}<span></span></div></div><div id="d-scenes" hidden></div>`
       : `<div class="card"><h2>Kịch bản & cảnh ${sb ? `(${sb.scenes.length})` : ""}</h2><div class="muted">Sửa cảnh rồi bấm "Dựng lại": chỉ phần thay đổi được làm lại.</div><div id="d-scenes">${scenes}</div></div>`}
-    ${v.youtube_id ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
+    ${ch?.fb?.connected && (v.has_video || v.meta.fb) ? `<div class="card" id="d-fb"><div class="head"><h2>Facebook</h2></div><div id="d-fb-body"><div class="skeleton" style="height:50px"></div></div></div>` : ""}
+    ${v.youtube_id || v.meta.fb ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
     <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>`;
   const id = v.id;
   $("#d-close").onclick = closeModal;
   if (isSub) loadSubs(id);
-  if (v.youtube_id) loadComments(id, ch);
+  if (v.youtube_id || v.meta.fb) loadComments(id, ch);
+  if ($("#d-fb")) loadFacebook(v, ch);
   const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value), ...($("#d-research") ? { research: $("#d-research").value } : {}) });
   $("#d-save").onclick = () => act(saveMeta, "Đã lưu.");
   $("#d-seo").onclick = () => { if (confirm("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?")) act(async () => { toast("AI đang viết lại...", 8000); await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
@@ -1332,7 +1398,19 @@ const CH_FIELDS = [
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
     F("sfx", "Tiếng động và nền âm không gian: tự lấy từ thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; có API key ElevenLabs thì tạo theo mô tả", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
-  ["Trả lời bình luận trên YouTube", [
+  ["Facebook: đăng lên Trang và boost quảng cáo", [
+    F("fb_publish", "Đăng mỗi video lên Trang Facebook đã kết nối (cùng lúc với YouTube)", "check"),
+    F("fb_boost", "Tự boost bằng Facebook Ads", "select", "off:Tắt (tôi tự bấm Boost ở từng video)|auto:Tự boost video đang tốt (đạt ngưỡng lượt xem bên dưới)"),
+    F("boost_live", "Chạy thật: quảng cáo tiêu tiền ngay khi tạo. Bỏ tích: quảng cáo được tạo ở trạng thái TẠM DỪNG, bạn xem rồi tự bật trong Trình quản lý quảng cáo", "check"),
+    F("fb_ad_account", "Mã tài khoản quảng cáo (dãy số trong Trình quản lý quảng cáo)"),
+    F("boost_monthly_cap", "Trần ngân sách boost mỗi tháng của kênh, theo tiền của tài khoản quảng cáo (0 = không boost)", "number"),
+    F("boost_budget", "Ngân sách cho một lần boost (tổng, không phải mỗi ngày)", "number"),
+    F("boost_days", "Chạy trong bao nhiêu ngày (2-30)", "number"),
+    F("boost_min_views", "Tự boost khi video đạt bao nhiêu lượt xem trên Facebook", "number"),
+    F("boost_window_hours", "...trong bao nhiêu giờ đầu sau khi đăng", "number"),
+    F("boost_countries", "Quốc gia nhắm tới (mã 2 chữ, cách nhau dấu phẩy: VN, US)"),
+    F("boost_age_min", "Tuổi từ", "number"), F("boost_age_max", "Tuổi đến", "number")]],
+  ["Trả lời bình luận trên YouTube và Facebook", [
     F("auto_reply", "AI trả lời bình luận dưới từng video", "select", "off:Tắt|draft:AI viết sẵn, tôi duyệt rồi mới gửi (nên dùng lúc đầu)|auto:Tự gửi luôn (bình luận nhạy cảm, spam, gây gổ thì AI bỏ qua)"),
     F("reply_style", "Dặn AI cách trả lời (xưng hô, giọng điệu, điều không được nói...)", "area"),
     F("reply_daily", "Tối đa bao nhiêu câu trả lời mỗi ngày", "number"),
@@ -1836,6 +1914,9 @@ function renderSettings() {
       <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}${(S.api_providers?.music || []).map((p) => `<option value="${p.id}" ${s.music_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div data-only="mus"><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
+    <h3>Facebook</h3>
+    <div class="grid">${txt("fb_app_id", "App ID của ứng dụng Meta")}${secret("fb_app_secret", "App Secret")}</div>
+    <div class="muted">Tạo một ứng dụng ở developers.facebook.com (loại Business), để ở chế độ Development, thêm sản phẩm "Facebook Login" và nhập <b>http://localhost:${location.port}/api/facebook/callback</b> vào "Valid OAuth Redirect URIs". Mỗi kênh đăng nhập và chọn Trang ở trang của kênh. Không có ứng dụng thì vẫn kết nối được bằng cách dán token, nhưng không chạy được quảng cáo.</div>
     <h3>YouTube</h3>
     <div><label>Nội dung file client_secret.json (OAuth client loại "Desktop app" trong Google Cloud, bật YouTube Data API v3) ${s.youtube_client_secret_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
