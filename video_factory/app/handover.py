@@ -190,7 +190,7 @@ def _fkey(kind: str, name: str) -> str:
     return base64.urlsafe_b64encode(f"{kind}/{name}".encode()).decode().rstrip("=")
 
 
-def push(logins: bool = False, hand_over: bool = False, only: list[int] | None = None) -> dict:
+def push(logins: bool = False, hand_over: bool = False, only: list[int] | None = None, keep_owner: bool = False) -> dict:
     """Put this machine's channels on the server. Returns {"pushed": [names], "skipped_files": [...]}."""
     base = _base()
     pushed, skipped = [], []
@@ -208,13 +208,17 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
         # PATCH, not PUT: the machines the portal allowed for the channel stay as they are
         entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": None, "youtube/title": ch.get("yt_title") or "", "youtube/channel_id": ch.get("yt_channel_id") or "",  # (the avatar and stats the server read stay)
                  "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": now}
-        if logins and "ai" in cloud.roles():
+        if logins and "ai" in cloud.roles() and (db.get_channel_token(cid) or facebook._all().get(str(cid))):
             entry["has_logins"] = True  # without logins, what the server already holds for the channel stays
         cloud._db("PUT", f"{base.rsplit('/', 1)[0]}/chfiles/{key}", {"files": files, "at": now}, timeout=180)
         cloud._db("PATCH", f"{base}/{key}", entry, timeout=60)
         if logins and "ai" in cloud.roles():
             fb = facebook._all().get(str(cid))  # this machine's own login, not one it reaches through another machine
-            cloud._db("PUT", f"{_vault()}/ai/channels/{key}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": fb or None})})
+            yt = db.get_channel_token(cid)
+            if yt or fb:  # what this machine holds replaces that side; the other side (connected on the portal) stays
+                cur = cloud._db("GET", f"{_vault()}/ai/channels/{key}")
+                have = json.loads(cur["logins"]) if isinstance(cur, dict) and cur.get("logins") else {}
+                cloud._db("PUT", f"{_vault()}/ai/channels/{key}", {"logins": json.dumps({**have, **({"youtube": yt} if yt else {}), **({"facebook": fb} if fb else {})})})
         taken = {}  # the book episodes and source videos this machine already made: no other machine makes them again
         for v in db.list_videos(cid):
             for raw in (f"ep{v['meta']['episode']}" if v["meta"].get("episode") else "", (v["meta"].get("source") or {}).get("key") or ""):
@@ -223,6 +227,8 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
         if taken:
             cloud._db("PATCH", f"{base.rsplit('/', 1)[0]}/hub/taken/{key}", taken)
         pushed.append(ch["name"])
+        if keep_owner and not ch["config"].get("hub_key"):  # synced up, still run here: its videos are listed on the server too
+            db.save_channel(cid, ch["name"], {**ch["config"], "hub_key": key})
         if hand_over:  # from now on the channel lives on the server: its videos go to whichever allowed machine is free
             db.save_channel(cid, ch["name"], {**ch["config"], "handed_over": True, "hub_key": key, "hub_at": now, "hub_files_at": now})
     if pushed:

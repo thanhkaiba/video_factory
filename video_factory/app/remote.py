@@ -36,7 +36,7 @@ def ensure_autostart() -> None:
     """A packaged worker starts with Windows, hidden: it takes its work from the portal, nobody needs its window."""
     import sys
 
-    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS and config.get("worker_locked")):
+    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS and config.get("worker_locked")):  # (a sync-only machine is used by hand)
         return
     try:
         import winreg

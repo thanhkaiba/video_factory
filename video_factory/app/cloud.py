@@ -41,7 +41,7 @@ _sem = threading.Semaphore(4)
 
 
 def status() -> dict:
-    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing()), "must_pair": bool(unpaired()),
+    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing()), "must_pair": bool(unpaired()), "mode": mode(),
             "portal_url": portal_url()}
 
 
@@ -345,7 +345,7 @@ def _heartbeat(cfg: dict) -> None:
     vids = db.list_videos()
     _db("PATCH", f"{cfg['base']}/info", {
         "name": str(config.get("cloud_worker_name") or worker_id()), "at": int(time.time() * 1000), "version": getattr(_version, "VERSION", ""),
-        "roles": roles(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
+        "roles": roles(), "mode": mode(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
         **hub.state(vids),  # setup / busy / available, and what it is doing
     })
@@ -370,7 +370,7 @@ def _listen(cfg: dict) -> None:
     req = _request(f"{cfg['base']}/req.json", headers={"Accept": "text/event-stream"})
     with urllib.request.urlopen(req, timeout=75) as r:  # the database sends a keep-alive every 30 s; silence means a dead line
         _state.update(connected=True, error="", since=time.time(), ok_at=time.time(), denied=False)
-        if pairing() and not config.get("worker_locked"):
+        if pairing() and not config.get("worker_locked") and mode() != "sync":
             # The first time the server accepts this machine it becomes a worker for good: the link can no
             # longer be switched off here, and without the server's consent it makes no videos.
             config.save_settings({"worker_locked": True, "cloud_enabled": True})
@@ -790,9 +790,14 @@ def must_pair() -> bool:
     return bool(getattr(sys, "frozen", False)) or os.environ.get("VF_REQUIRE_PAIRING") == "1"
 
 
+def mode() -> str:
+    """"sync": paired only to put its channels on the server; it keeps running by itself. "" = a worker."""
+    return "sync" if str(config.get("cloud_mode") or "") == "sync" and pairing() else ""
+
+
 def unpaired() -> str:
     """Why this copy cannot be used yet ("" = it is a paired worker, or pairing is not required)."""
-    if not must_pair() or locked():
+    if not must_pair() or locked() or mode() == "sync":
         return ""
     if not pairing():
         return "Bản này chỉ chạy như worker của portal. Dán mã ghép nối do portal cấp (portal → Quản lý máy) để bắt đầu."

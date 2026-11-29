@@ -710,15 +710,18 @@ function pairScreen() {
     o.innerHTML = `<div class="card" style="max-width:560px;width:100%"><h2 style="margin-top:0">Ghép máy này với portal</h2>
       <p>Bản Video Factory này chỉ chạy như <b>worker của portal</b>. Trên portal, vào <b>Quản lý máy</b> → tạo mã ghép nối cho máy này, rồi dán mã vào đây.</p>
       <label for="pair-code">Mã ghép nối</label><textarea id="pair-code" rows="4" placeholder="Dán nguyên mã do portal cấp" style="font-family:monospace;font-size:12px"></textarea>
-      <div class="muted" style="margin-top:6px">Sau khi ghép, máy là worker vĩnh viễn: API key và đăng nhập lấy từ server, và chủ sở hữu có thể thu hồi máy trên portal. Kênh, video và cài đặt đang có trên máy được giữ nguyên.</div>
+      <label style="margin-top:12px">Máy này sẽ</label>
+      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="" checked style="margin-top:4px"> <span><b>Làm worker của portal</b> — nhận video của mọi kênh nó được phép làm; kênh, key và đăng nhập quản lý trên portal. Máy thành worker vĩnh viễn, tự chạy ngầm cùng Windows.</span></label>
+      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="sync" style="margin-top:4px"> <span><b>Chỉ đồng bộ kênh lên server</b> — máy vẫn chạy độc lập như trước (giữ giao diện đầy đủ, tự làm video cho các kênh của nó); kênh và video của nó hiện trên portal. Không nhận việc của kênh khác. Sau này vẫn ghép lại làm worker được.</span></label>
+      <div class="muted" style="margin-top:6px">Kênh, video và cài đặt đang có trên máy được giữ nguyên trong cả hai cách.</div>
       <div id="pair-msg" class="muted" style="margin-top:8px"></div>
       <div class="row" style="margin-top:12px"><button class="btn primary fit" id="pair-go">Ghép máy</button><button class="btn fit" id="pair-upd">Kiểm tra bản mới</button><span></span></div></div>`;
     $("#pair-go").onclick = () => act(async () => {
-      const code = $("#pair-code").value.trim();
+      const code = $("#pair-code").value.trim(), mode = document.querySelector('input[name="pair-mode"]:checked')?.value || "";
       if (!code) throw new Error("Dán mã ghép nối trước.");
-      await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true });
+      await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true, cloud_mode: mode });
       $("#pair-msg").textContent = "Đang kết nối tới server...";
-      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair) { toast("Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
+      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair && (mode !== "sync" || S.cloud?.connected)) { toast(mode === "sync" ? "Đã ghép. Kênh của máy này sẽ được đồng bộ lên server." : "Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
       throw new Error(S.cloud?.error || "Server chưa chấp nhận mã. Kiểm tra mạng và mã rồi thử lại.");
     });
     $("#pair-upd").onclick = () => act(async () => { const r = await api("/api/update/check"); $("#pair-msg").textContent = r.available ? `Có bản mới ${r.latest}.` : (r.note || "Đã là bản mới nhất."); if (r.available && confirm(`Cập nhật lên ${r.latest}?`)) await api("/api/update/apply", "POST", {}); });

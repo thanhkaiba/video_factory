@@ -27,7 +27,8 @@
   const wname = (id) => H.reg[id]?.name || H.workers[id]?.info?.name || id || "";
   const machines = () => Object.keys({ ...H.reg, ...H.workers }).filter((id) => !H.reg[id]?.revoked && (H.reg[id] || H.workers[id]?.info)).sort();
   const fitOf = (wid, key) => H.workers[wid]?.fit?.[key];
-  const runners = (key) => { const c = H.channels[key]; return machines().filter((id) => (!c?.workers || c.workers[id]) && fitOf(id, key)?.ok); };
+  const runners = (key) => { const c = H.channels[key]; if (c?.owner) return [c.owner]; return machines().filter((id) => (!c?.workers || c.workers[id]) && fitOf(id, key)?.ok); };
+  const ownNote = (c) => (c?.owner ? note(`Kênh này do máy <b>${e(wname(c.owner))}</b> tự chạy và chỉ đồng bộ lên server: video thêm ở đây do máy đó làm; thiết lập kênh, nhân vật, sách sửa trên máy đó.`) : "");
   function stateOf(id) {
     if (H.reg[id]?.revoked) return ["Đã thu hồi", "bad"];
     const w = H.workers[id];
@@ -235,7 +236,7 @@
   }
   function chanOverview(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), run = runners(key);
-    $v().innerHTML = `${noCat()}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
+    $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
       <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", href("c", key, "videos"))}</div></div>
@@ -299,6 +300,7 @@
   }
   function chanMachines(key) {
     const c = H.channels[key], allowed = c.workers ? Object.keys(c.workers) : null;
+    if (c.owner) { $v().innerHTML = ownNote(c); return; }
     $v().innerHTML = `<div class="card"><h2>Máy được chạy kênh này</h2>
       <div class="muted" style="margin-bottom:8px">Mỗi máy tự kiểm tra nó có đủ model, giọng đọc, API key và AI mà kênh cần không. Máy thiếu điều kiện không nhận video của kênh dù được chọn.</div>
       <select id="c-wmode" style="max-width:640px"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây</option></select>
@@ -327,7 +329,7 @@
     if (!H.cat) { $v().innerHTML = noCat(); return; }
     const sel = (k, label, opts) => `<div><label>${label}</label><select id="c-${k}">${opts.map(([v, t]) => `<option value="${e(v)}" ${String(v) === String(cfg[k] ?? "") ? "selected" : ""}>${e(t)}</option>`).join("")}</select></div>`;
     const prov = (kind, ref) => (cat.api_providers?.[kind] || []).filter((p) => !ref || p.ref).map((p) => [p.id, `${p.label} — API`]);
-    $v().innerHTML = `<div class="card"><h2>${key ? "Thiết lập kênh" : "Kênh mới"}</h2>
+    $v().innerHTML = `${ownNote(c)}<div class="card"><h2>${key ? "Thiết lập kênh" : "Kênh mới"}</h2>
       ${key ? "" : note("Chỉ cần điền 3 thứ: <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>① Chủ đề chính</b>. Mọi mục khác đã có mặc định dùng được ngay — chỉnh sau cũng được.")}
       <div class="grid">
         <div><label for="c-name">Tên kênh</label><input id="c-name" value="${e(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
@@ -355,7 +357,7 @@
       </div>
       ${CH_FIELDS.filter(([t]) => !t.startsWith("Nội dung kênh")).map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
       <div class="muted" style="margin-top:10px">Nhân vật, ảnh chân dung, sách và giọng mẫu đi cùng kênh khi lấy kênh từ một máy. Sửa chúng: điều khiển một máy, sửa ở đó, rồi đẩy kênh lên server lần nữa.</div>
-      <div class="savebar"><button class="btn primary" id="c-save">${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="spacer"></span>${key ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div></div>`;
+      <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="spacer"></span>${key ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div></div>`;
     const vprov = (id) => (cat.api_providers?.voice || []).find((p) => p.id === id);
     const voices = async () => {
       const eng = q("#c-tts_engine").value, dl = q("#c-voices"), hint = q("#c-vnote");
@@ -444,7 +446,7 @@
     $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
       const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id), m = w.info?.m, g = (m?.gpus || [])[0];
       const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
-      return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b><div class="muted">${e(c.version || w.info?.version || "")}</div></td>
+      return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b>${w.info?.mode === "sync" ? ' <span class="badge">chỉ đồng bộ kênh</span>' : ""}<div class="muted">${e(c.version || w.info?.version || "")}</div></td>
         <td><span class="badge ${cls}">${e(st)}</span>${live(id) && m ? `<div class="muted" style="font-size:12px;margin-top:3px">CPU ${Math.round(m.cpu ?? 0)}% · RAM ${m.ram_used_gb ?? "?"}/${m.ram_total_gb ?? "?"} GB${g ? ` · GPU ${g.util ?? "?"}%${g.temp != null ? ` ${g.temp}°C` : ""}` : ""}</div>` : ""}</td>
         <td>${e(c.gpu || "—")}</td><td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">—</span>'}</td>
         <td>${H.reg[id]?.admin ? e(H.reg[id].admin) : '<span class="muted">—</span>'}</td>

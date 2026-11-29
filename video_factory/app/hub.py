@@ -211,12 +211,30 @@ def beat(cfg: dict) -> None:
             from . import handover
 
             handover.push_logins(_mem["channels"])  # logins the server lacks for its channels: sent up from here
+        if cloud.mode() == "sync":
+            _sync_up()
         _sync(base)
         from . import remote
 
         if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
             cloud._put_or_drop(f"{cfg['base']}/audit", remote.audit_tail(30))
             _mem["audit_sent"] = remote._audit_rev["n"]
+
+
+def _sync_up() -> None:
+    """A machine paired only to sync: its own channels go up (settings, cast, book plan, logins) whenever they
+    change, at most every 5 minutes; it stays their owner and makes their videos itself."""
+    from . import handover
+
+    chans = [c for c in db.list_channels() if not c["config"].get("handed_over")]
+    sig = _hash([(c["id"], c["name"], {k: v for k, v in c["config"].items() if k not in handover.LOCAL_KEYS}, c.get("yt_title"), bool(c.get("yt_connected"))) for c in chans])
+    if sig == _mem.get("synced_up") and time.time() - _mem.get("synced_up_at", 0) < 6 * 3600:
+        return
+    if time.time() - _mem.get("synced_up_at", 0) < 300 and _mem.get("synced_up"):
+        return
+    if chans:
+        handover.push(logins=True, hand_over=False, only=[c["id"] for c in chans], keep_owner=True)
+    _mem.update(synced_up=sig, synced_up_at=time.time())
 
 
 def _cfg_of(entry: dict) -> dict:
@@ -426,6 +444,9 @@ def claim_next() -> bool:
         if not isinstance(e, dict) or not e.get("name"):
             continue
         allowed = e.get("workers") or {}
+        run_by = e.get("owner") or ""  # a channel a machine runs itself and only syncs up: its videos are made there
+        if (run_by and run_by != me) or (cloud.mode() == "sync" and run_by != me):
+            continue
         if (allowed and not allowed.get(me)) or missing(_cfg_of(e)):
             continue
         got = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"q"', "equalTo": json.dumps(key), "limitToFirst": 5}) or {}
@@ -447,7 +468,9 @@ def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
 
     with _lock:  # the regular round (_sync) must not list the new video on its own before it is tied to this job
         local = next((c for c in db.list_channels() if c["config"].get("hub_key") == key), None)
-        if not local or int(local["config"].get("hub_at") or 0) != int(entry.get("at") or 0):
+        if local and not local["config"].get("handed_over"):
+            cid = local["id"]  # this machine's own channel, only synced up: used as it is here
+        elif not local or int(local["config"].get("hub_at") or 0) != int(entry.get("at") or 0):
             cid = handover.pull(key, entry=entry, hub=True)["id"]  # the channel's working copy here (settings, cast, book plan, logins)
         else:
             cid = local["id"]
