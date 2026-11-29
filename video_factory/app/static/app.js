@@ -509,15 +509,21 @@ async function loadCast(ch) {
   card.innerHTML = `<h2>Nhân vật của kênh</h2>
     <div class="muted">AI chốt ngoại hình mỗi nhân vật ở video đầu tiên họ xuất hiện rồi dùng lại y nguyên ở các video sau. ${face ? "Kênh đang bật <b>giữ mặt nhân vật</b>: cảnh có nhân vật được vẽ từ ảnh chân dung dưới đây." : 'Muốn khuôn mặt giống hệt giữa các cảnh: chọn model ở mục <b>Giữ mặt nhân vật</b> trong <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a> (đắt hơn, khoảng $0.04/ảnh).'}</div>
     ${d.cast.length ? d.cast.map((c) => `<div class="video" style="align-items:flex-start"><div style="width:84px;height:84px;flex:none;border-radius:8px;overflow:hidden;background:var(--bg-2,#eee);display:grid;place-items:center">${c.has_portrait ? `<img src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="muted" style="font-size:12px">chưa có ảnh</span>'}</div>
-      <div class="info"><div class="title">${esc(c.name)}</div><textarea rows="2" data-look="${esc(c.name)}" style="margin-top:4px">${esc(c.look)}</textarea>
+      <div class="info"><div class="title">${esc(c.name)}</div><textarea rows="2" data-look="${esc(c.name)}" style="margin-top:4px" title="Ngoại hình (cho model vẽ)">${esc(c.look)}</textarea>
+      <input data-voice="${esc(c.name)}" style="margin-top:4px" value="${esc(c.voice || "")}" placeholder="Cách nói chuyện: câu ngắn hay dài, câu cửa miệng, hay né chuyện gì...">
       <div class="row" style="margin-top:6px"><button class="btn small fit" data-cast-save="${esc(c.name)}">Lưu mô tả</button><button class="btn small fit" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small fit" data-cast-del="${c.slug}">Xoá</button><span></span></div></div></div>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
-    <div class="row" style="margin-top:10px;align-items:end"><div style="max-width:200px"><label>Tên nhân vật</label><input id="cast-name" placeholder="vd Bà Tư"></div><div><label>Ngoại hình (tiếng Anh, tả đủ tuổi, tóc, quần áo)</label><input id="cast-look" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse"></div><button class="btn fit" id="cast-add">Thêm</button></div>`;
+    <div class="row" style="margin-top:10px;align-items:end"><div style="max-width:200px"><label>Tên nhân vật</label><input id="cast-name" placeholder="vd Bà Tư"></div><div><label>Ngoại hình (tiếng Anh, tả đủ tuổi, tóc, quần áo)</label><input id="cast-look" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse"></div><button class="btn fit" id="cast-add">Thêm</button></div>
+    <h3>Những gì các tập trước đã xác lập</h3>
+    <div class="muted">AI tự ghi lại sau mỗi tập (một món nợ, một bí mật đã lộ, quan hệ đã đổi...) để tập sau không mâu thuẫn và có thể nhắc lại. Mỗi dòng một ý; sửa hoặc xoá tuỳ bạn.</div>
+    <textarea id="facts-box" rows="${Math.min(8, Math.max(3, (d.facts || []).length + 1))}" style="margin-top:6px" placeholder="Chưa có gì. Sẽ tự có sau tập truyện đầu tiên.">${esc((d.facts || []).join("\n"))}</textarea>
+    <div class="row" style="margin-top:6px"><button class="btn small fit" id="facts-save">Lưu</button><span></span></div>`;
   const again = () => loadCast(ch);
   card.onclick = (e) => {
     const t = e.target.dataset;
-    if (t.castSave) act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: t.castSave, look: card.querySelector(`[data-look="${CSS.escape(t.castSave)}"]`).value }); await again(); }, "Đã lưu. Mô tả mới dùng từ video sau.");
+    if (t.castSave) act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: t.castSave, look: card.querySelector(`[data-look="${CSS.escape(t.castSave)}"]`).value, voice: card.querySelector(`[data-voice="${CSS.escape(t.castSave)}"]`).value }); await again(); }, "Đã lưu. Mô tả mới dùng từ video sau.");
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
     if (t.castDel && confirm("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
+    if (e.target.id === "facts-save") act(async () => { await api(`/api/channels/${ch.id}/facts`, "POST", { facts: $("#facts-box").value.split("\n") }); await again(); }, "Đã lưu.");
     if (e.target.id === "cast-add") act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: $("#cast-name").value, look: $("#cast-look").value }); await again(); }, "Đã thêm nhân vật.");
   };
   const perf = $("#perf-card");

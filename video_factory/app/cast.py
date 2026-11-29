@@ -45,10 +45,41 @@ def merge(cid: int | None, new: list[dict]) -> list[dict]:
     known = {slug(c["name"]) for c in cast}
     for c in new:
         if c.get("name") and c.get("look") and slug(c["name"]) not in known:
-            cast.append({"name": c["name"], "look": c["look"]})
+            cast.append({"name": c["name"], "look": c["look"], "voice": str(c.get("voice") or "")})
             known.add(slug(c["name"]))
+        elif c.get("voice"):  # an older entry without a voice gets one; a fixed voice stays
+            old = next((x for x in cast if slug(x["name"]) == slug(c.get("name") or "")), None)
+            if old is not None and not old.get("voice"):
+                old["voice"] = str(c["voice"])
     save(cid, cast)
     return cast
+
+
+def facts(cid: int | None) -> list[str]:
+    """Lasting things earlier episodes established about this channel's world (who owes whom, who knows what...)."""
+    if not cid:
+        return []
+    try:
+        return [str(x) for x in json.loads((_dir(cid) / "facts.json").read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        return []
+
+
+def save_facts(cid: int, items: list[str]) -> None:
+    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-40:]  # newest 40
+    (_dir(cid) / "facts.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def bible(cid: int | None) -> str:
+    """The series bible for the writer: how each character talks, and what is already true in this world."""
+    voices = [f"- {c['name']}: {c['voice']}" for c in load(cid) if c.get("voice")]
+    known = [f"- {x}" for x in facts(cid)]
+    parts = []
+    if voices:
+        parts.append("HOW EACH RECURRING CHARACTER TALKS (keep it the same in every episode):\n" + "\n".join(voices))
+    if known:
+        parts.append("ESTABLISHED IN EARLIER EPISODES (do not contradict; you may build on it or call back to it):\n" + "\n".join(known))
+    return "\n\n".join(parts)
 
 
 def portrait(cid: int, name: str) -> Path:

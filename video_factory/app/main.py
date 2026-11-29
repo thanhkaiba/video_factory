@@ -815,7 +815,13 @@ def yt_stats(cid: int):
 @app.get("/api/channels/{cid}/cast")
 def cast_list(cid: int):
     ch = db.get_channel(cid)
-    return {"cast": cast.view(cid), "performance": script.performance(ch) if ch else []}
+    return {"cast": cast.view(cid), "facts": cast.facts(cid), "performance": script.performance(ch) if ch else []}
+
+
+@app.post("/api/channels/{cid}/facts")
+def facts_save(cid: int, body: dict):
+    cast.save_facts(cid, [str(x) for x in body.get("facts") or []])
+    return {"facts": cast.facts(cid)}
 
 
 @app.get("/api/channels/{cid}/cast/{slug}.jpg")
@@ -830,7 +836,7 @@ def cast_portrait(cid: int, slug: str):
 @app.post("/api/channels/{cid}/cast")
 def cast_save(cid: int, body: dict):
     """Add a character or change a look: {name, look}. Changing the look drops the old portrait."""
-    name, look = str(body.get("name") or "").strip(), str(body.get("look") or "").strip()
+    name, look, voice = str(body.get("name") or "").strip(), str(body.get("look") or "").strip(), str(body.get("voice") or "").strip()
     if not name or not look:
         _fail(ValueError("Cần tên và mô tả ngoại hình."))
     items = cast.load(cid)
@@ -839,8 +845,10 @@ def cast_save(cid: int, body: dict):
         if old["look"] != look:
             cast.portrait(cid, name).unlink(missing_ok=True)
         old["look"] = look
+        if "voice" in body:
+            old["voice"] = voice
     else:
-        items.append({"name": name, "look": look})
+        items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)
     return {"cast": cast.view(cid)}
 

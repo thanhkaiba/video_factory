@@ -94,6 +94,8 @@ def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
     try:
         script.direct_images(ch, sb, log, known_cast=cast.load(ch.get("id")))
         cast.merge(ch.get("id"), sb.get("cast") or [])
+        if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it
+            cast.save_facts(ch["id"], cast.facts(ch["id"]) + sb["facts"])
         save_storyboard(vid, sb)
     except llm.QuotaError:
         raise

@@ -12,6 +12,7 @@ import math
 import re
 from pathlib import Path
 
+from .. import cast as castlib
 from .. import config, db, languages, llm
 
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
@@ -204,6 +205,24 @@ def _system(ch: dict) -> str:
             "not add facts, statistics or advice. In `image_prompt`, show the characters in the moment of the scene "
             "(who is there, what they are doing, their expression), repeating each character's full look every time."
         )
+        parts.append(
+            "HOW TO TELL IT. Enter each moment late and leave it early; the first two sentences already hold a want "
+            "and something wrong, and they raise the question the outline names - answer it only near the end. Show, "
+            "do not explain: instead of \"she felt hurt\", say what she did with her hands, what she left unsaid, what "
+            "she put back in the cupboard. Avoid naming feelings (cảm thấy, nhận ra, nghĩ rằng, biết rằng) when an "
+            "action or a detail can carry them. Dialogue is a tug of war, never an exchange of information: each line "
+            "probes, dodges, pushes or bluffs, and people rarely say the thing they mean - the viewer should hear what "
+            "is under the words. Every character sounds like themselves: their own sentence length, their own pet "
+            "phrase used sparingly, the subject they run to when cornered and the one they will not touch - a viewer "
+            "should know who is speaking without being told. Never more than three spoken lines in a row without "
+            "something happening in the room. Each attempt fails because of what the character did, and the second "
+            "failure is worse than the first; nobody is saved by luck. The high point is a choice that costs the "
+            "character something, followed by what they DO. The detail planted early pays off at the end, and the last "
+            "image or line answers the first. Leave one beat of silence after the turn: do not explain the moral."
+        )
+        bible = castlib.bible(ch.get("id"))
+        if bible:
+            parts.append(bible)
     for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
@@ -310,8 +329,8 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
 
 PREMISE_SCHEMA = {
     "type": "object",
-    "properties": {"topic": {"type": "string"}, "setup": {"type": "string"}, "conflict": {"type": "string"}, "turn": {"type": "string"}, "ending": {"type": "string"}},
-    "required": ["topic", "setup", "conflict", "turn", "ending"],
+    "properties": {k: {"type": "string"} for k in ("topic", "hook", "question", "want", "subtext", "try1", "try2", "crisis", "climax", "turn", "plant", "ending")},
+    "required": ["topic", "hook", "question", "want", "subtext", "try1", "try2", "crisis", "climax", "turn", "plant", "ending"],
     "additionalProperties": False,
 }
 
@@ -325,19 +344,37 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         f"You are the story editor of the YouTube channel \"{ch['name']}\", a channel of short fictional episodes in "
         f"{lang['name']} with recurring characters. You plan one episode at a time. A good episode starts from a small, "
         "recognisable everyday situation, lets the characters clash in a way that fits who they are, and turns on "
-        "something the viewer did not see coming. Fresh situations matter: never reuse the conflict of an earlier episode.",
+        "something the viewer did not see coming. Fresh situations matter: never reuse the conflict of an earlier episode.\n\n"
+        "Plan it as a chain of cause and effect, not a list of incidents:\n"
+        "- `hook`: the opening moment, entered as late as possible - someone already wants something and something is "
+        "already wrong. No scene-setting, no waking up, no weather.\n"
+        "- `question`: the one thing the viewer must stay to find out. It is raised in the first ten seconds and "
+        "answered only near the end.\n"
+        "- `want`: what the main character concretely tries to get in this episode.\n"
+        "- `subtext`: for each of the two main characters, what they say they want versus what they really want and "
+        "why they cannot say it (pride, fear, love they do not know how to show). The clash is between the unsaid things.\n"
+        "- `try1`: the first attempt and how it fails. `try2`: the second attempt, which fails WORSE - and because of "
+        "what the character did, never by bad luck. No coincidence may rescue anyone.\n"
+        "- `crisis`: a real either/or the main character faces, where both choices cost something.\n"
+        "- `climax`: the choice they make and the thing they DO because of it. It must be their own act.\n"
+        "- `turn`: what the viewer did not see coming but, looking back, was fairly set up.\n"
+        "- `plant`: one small concrete detail or object shown early and what it turns out to mean at the end.\n"
+        "- `ending`: what is different between these people now, and the closing image or line - ideally echoing the opening.",
         f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
         + (f"Outline this episode: {topic}\n" if topic else "Invent the next episode. Pick one of the channel's content pillars and find a new situation inside it.\n")
         + (f"Notes from the channel owner: {notes}\n" if notes else "")
-        + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; `setup`, `conflict`, `turn` "
-        "and `ending` are one or two sentences each.",
+        + (castlib.bible(ch.get("id")) + "\n" if castlib.bible(ch.get("id")) else "")
+        + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; every other field is one or two sentences.",
         PREMISE_SCHEMA,
         max_tokens=4000,
     )
     chosen = topic or str(out.get("topic") or "").strip()
     if not chosen:
         raise ScriptError("AI không nghĩ ra được ý tưởng. Hãy nhập chủ đề cho video này.")
-    brief = "\n".join(f"{label}: {out.get(key, '')}" for label, key in (("Mở đầu", "setup"), ("Mâu thuẫn", "conflict"), ("Bước ngoặt", "turn"), ("Kết", "ending")))
+    brief = "\n".join(f"{label}: {out.get(key, '')}" for label, key in (
+        ("Mở đầu (vào thẳng tình huống)", "hook"), ("Câu hỏi giữ chân người xem", "question"), ("Nhân vật chính muốn gì", "want"),
+        ("Điều không nói ra", "subtext"), ("Thử lần 1 - thất bại", "try1"), ("Thử lần 2 - tệ hơn", "try2"), ("Thế khó phải chọn", "crisis"),
+        ("Cao trào (lựa chọn và hành động)", "climax"), ("Bước ngoặt", "turn"), ("Chi tiết gieo trước - gặt sau", "plant"), ("Kết", "ending")) if out.get(key))
     return chosen[:200], "DÀN Ý TẬP NÀY (do AI nghĩ, bạn sửa được)\n" + brief
 
 
@@ -480,7 +517,14 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         + ("This is a FICTIONAL story episode, so invented events and people are expected and are not accuracy problems. "
            "Check, in this order: (1) story: does it follow the agreed outline, do the characters stay in character, is "
            "there a clear conflict and a real turn or punchline, is every line of dialogue attributed so one narrator can "
-           "read it; (2) the hook" if cfg.get("content_type") == "story" else
+           "read it. Then read it as a story doctor and flag, with the scene number and a concrete rewrite: a want that "
+           "is not clear in the opening; attempts that succeed too easily or fail by bad luck instead of by what the "
+           "character did, or a second setback no worse than the first; a rescue by coincidence; no real either/or at "
+           "the high point, or a high point where the main character does not choose and act; a planted detail that "
+           "never pays off or a payoff nothing set up; feelings announced instead of shown; dialogue that only passes "
+           "information or says exactly what the speaker means; two characters who sound alike (cover the names: could "
+           "you tell who is speaking?); an ending that explains the moral or changes nothing between the people; "
+           "anything that contradicts what earlier episodes established; (2) the hook" if cfg.get("content_type") == "story" else
            "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
            "confident; (2) the hook")
         + ": do the first two sentences earn the next thirty seconds; (3) substance: filler, "
@@ -497,6 +541,8 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
+    if cfg.get("content_type") == "story" and castlib.bible(ch.get("id")):
+        extra += "\n\n" + castlib.bible(ch.get("id"))
     facts = ""
     if research_text.startswith("DÀN Ý"):
         facts = f"\nEPISODE OUTLINE the writer was given:\n{research_text.strip()}\n"
@@ -660,7 +706,8 @@ DIRECT_SCHEMA = {
     "type": "object",
     "properties": {
         "setting": {"type": "string"},
-        "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
+        "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}}, "required": ["name", "look", "voice"], "additionalProperties": False}},
+        "facts": {"type": "array", "items": {"type": "string"}},
         "prompts": {"type": "array", "items": {"type": "object", "properties": {
             "index": {"type": "integer"}, "image_prompt": {"type": "string"},
             "cast": {"type": "array", "items": {"type": "string"}},
@@ -670,7 +717,7 @@ DIRECT_SCHEMA = {
         }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
     },
-    "required": ["setting", "cast", "prompts", "thumbnail_prompt"],
+    "required": ["setting", "cast", "facts", "prompts", "thumbnail_prompt"],
     "additionalProperties": False,
 }
 
@@ -710,7 +757,13 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "left hanging or before the story turns; `sfx` - ONE short everyday sound that is literally happening in "
         "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
         "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
-        "three; an empty string everywhere else. Never music, voices or crowd laughter."
+        "three; an empty string everywhere else. Never music, voices or crowd laughter.\n\n"
+        f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
+        "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "
+        "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
+        "`facts`: up to 3 LASTING things this episode established that later episodes must not contradict (a debt, "
+        "a secret now known, a change in how two people stand with each other, a new habit or possession); nothing "
+        "that ends with the episode; an empty list for a video that is not a story."
     )
     prompt = (
         f"Video title: {sb.get('title', '')}\n"
@@ -743,7 +796,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         sc["sfx"] = str(item.get("sfx") or "").strip()[:120]
     if len(str(out.get("thumbnail_prompt") or "")) > 20:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
-    sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", ""))} for c in out.get("cast") or [] if isinstance(c, dict)]
+    sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", "")), "voice": str(c.get("voice", "")).strip()[:300]} for c in out.get("cast") or [] if isinstance(c, dict)]
+    sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") == "story" else []
     sb["setting"] = str(out.get("setting") or "")
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
