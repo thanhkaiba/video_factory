@@ -34,14 +34,14 @@ from . import config
 
 SCOPES = ["https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/devstorage.read_write"]
 INLINE_MAX = 900_000  # a file up to this size travels inside the answer; a larger one goes to Storage
-_state = {"running": False, "connected": False, "error": "", "since": 0.0, "served": 0}
+_state = {"running": False, "connected": False, "error": "", "since": 0.0, "served": 0, "ok_at": 0.0, "denied": False}
 _creds = {"obj": None, "key": ""}
 _stop = threading.Event()
 _sem = threading.Semaphore(4)
 
 
 def status() -> dict:
-    return {**_state, "enabled": bool(config.get("cloud_enabled")), "worker": worker_id()}
+    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing())}
 
 
 def pairing() -> dict | None:
@@ -261,7 +261,11 @@ def _listen(cfg: dict) -> None:
     """One streaming connection: every request the portal writes arrives here at once."""
     req = _request(f"{cfg['base']}/req.json", headers={"Accept": "text/event-stream"})
     with urllib.request.urlopen(req, timeout=75) as r:  # the database sends a keep-alive every 30 s; silence means a dead line
-        _state.update(connected=True, error="", since=time.time())
+        _state.update(connected=True, error="", since=time.time(), ok_at=time.time(), denied=False)
+        if pairing() and not config.get("worker_locked"):
+            # The first time the server accepts this machine it becomes a worker for good: the link can no
+            # longer be switched off here, and without the server's consent it makes no videos.
+            config.save_settings({"worker_locked": True, "cloud_enabled": True})
         event, started = "", time.time()
         for raw in r:
             if _stop.is_set() or time.time() - started > 3000:  # reconnect before the access token expires
@@ -292,6 +296,7 @@ def _loop() -> None:
             try:
                 cfg = _settings()
                 _heartbeat(cfg)
+                _state.update(ok_at=time.time(), denied=False)
                 if time.time() - SECRETS["at"] > 300:
                     refresh_secrets()
                 if "ai" in roles():
@@ -318,6 +323,7 @@ def _loop() -> None:
             if "401" in why or "403" in why or "Permission denied" in why:
                 why = "Server từ chối máy này: mã ghép nối không còn hiệu lực, hoặc máy đã bị thu hồi trên portal. Tạo mã mới ở portal (Quản lý máy) rồi dán lại."
                 _id.update(token="", exp=0.0)
+                _state["denied"] = True
             _state.update(connected=False, error=why)
             wait = min(60.0, wait * 1.7)
         _state["connected"] = False
@@ -647,9 +653,32 @@ def _ai_loop() -> None:
             _stop.wait(10)
 
 
+_started = time.time()
+
+
+def locked() -> bool:
+    return bool(config.get("worker_locked"))
+
+
+def gate() -> str:
+    """Why a locked worker may not make videos right now ("" = it may). A worker works only while the server
+    accepts it: revoked on the portal it stops at once; cut off from the server it stops after half an hour
+    (a short network drop does not interrupt a video)."""
+    if not locked():
+        return ""
+    if _state.get("denied"):
+        return "Máy này đã bị thu hồi quyền trên portal (hoặc mã ghép nối không còn hiệu lực) nên không làm video. Chủ sở hữu tạo mã ghép nối mới ở portal rồi dán vào Cài đặt."
+    last = float(_state.get("ok_at") or 0)
+    if not last and time.time() - _started < 180:
+        return ""  # just started: still connecting
+    if time.time() - last > 1800:
+        return "Máy này là worker của portal nhưng không liên lạc được với server hơn 30 phút nên tạm ngừng làm video. Kiểm tra mạng; có mạng lại là tự chạy tiếp."
+    return ""
+
+
 def start() -> None:
     """Called at startup and whenever the cloud settings change."""
-    if not config.get("cloud_enabled"):
+    if not config.get("cloud_enabled") and not locked():
         _stop.set()
         _state.update(connected=False, error="")
         return

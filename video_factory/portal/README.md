@@ -40,6 +40,18 @@ thấy những gì màn hình của app hiển thị.
 Máy không có mã hợp lệ thì không đăng nhập được và không đọc được gì. Mỗi máy một mã; lộ mã thì bấm **Thu hồi**
 trên portal: máy đó mất quyền ngay (cả phiên đang chạy), các máy khác không bị ảnh hưởng.
 
+### Đã ghép là thành worker vĩnh viễn
+
+Ngay khi máy kết nối thành công bằng mã ghép nối, nó bị **khoá thành worker**:
+
+- không tắt được kết nối tới portal và không quay lại chế độ chạy độc lập được;
+- chỉ làm video khi server còn chấp nhận nó: bị thu hồi trên portal là ngừng ngay; mất liên lạc với server quá 30
+  phút thì tạm ngừng, có mạng lại là tự chạy tiếp;
+- mã ghép nối chỉ thay được bằng một mã hợp lệ khác do portal cấp.
+
+Vì vậy chỉ dán mã vào một máy khi đã quyết định chuyển máy đó sang mô hình worker. Máy chưa dán mã vẫn chạy độc
+lập như trước, kể cả sau khi cập nhật lên bản mới.
+
 ### API key, token, file JSON nằm trên server
 
 Máy đã ghép bằng mã **đọc key từ server khi cần và chỉ giữ trong bộ nhớ**, không ghi xuống đĩa của nó:

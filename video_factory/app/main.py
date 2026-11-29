@@ -482,6 +482,23 @@ def clear_license():
 @app.post("/api/settings")
 def save_settings(patch: dict):
     clear = set(patch.pop("_clear", []))
+    patch.pop("worker_locked", None)  # only the pairing itself sets this
+    if cloud.locked():
+        # A worker stays a worker: the link cannot be switched off, the old way of pairing cannot be put back,
+        # and the pairing code can only be replaced by another valid one.
+        for k in ("cloud_enabled", "cloud_service_account", "cloud_db_url", "cloud_owner_uid", "cloud_worker_name", "cloud_roles", "cloud_bucket", "cloud_storage_url"):
+            patch.pop(k, None)
+        clear.discard("cloud_pairing")
+        if patch.get("cloud_pairing"):
+            import base64 as _b64
+
+            try:
+                raw = str(patch["cloud_pairing"]).strip()
+                d = json.loads(_b64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+                assert isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db")
+                patch["cloud_pairing"] = raw
+            except Exception:
+                _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
     for k in SECRETS:  # an empty secret field means "keep what is stored"
         if k in patch and not patch[k] and k not in clear:
             del patch[k]

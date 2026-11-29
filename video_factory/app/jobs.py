@@ -1354,6 +1354,13 @@ def _where(vid: int) -> str:
 
 
 def _work_once() -> None:
+    from . import cloud
+
+    why = cloud.gate()  # a locked worker makes videos only while the server accepts it
+    if why:
+        _pause.update(until=time.time() + 120, reason=why, known=False, manual=False, gate=True)
+    elif _pause.get("gate"):
+        _pause.update(until=0.0, reason="", gate=False)
     if _pause["until"] > time.time():
         _wake.wait(timeout=5)
         _wake.clear()
