@@ -16,7 +16,33 @@
   const ago = (t) => { if (!t) return ""; const s = Math.max(0, Math.round((now() - t) / 1000)); return s < 5 ? "vừa xong" : s < 60 ? `${s} giây trước` : s < 3600 ? `${Math.round(s / 60)} phút trước` : s < 86400 ? `${Math.round(s / 3600)} giờ trước` : new Date(t).toLocaleDateString("vi-VN"); };
   const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "kenh";
   const say = (msg, bad) => toast(msg, bad ? 8000 : 4000, bad);
-  const run = async (f, ok) => { try { await f(); if (ok) say(ok); } catch (err) { say(err.message || String(err), true); } };
+  // An action started by a click: its button shows it is working until it is done, then a notice says how it went.
+  const run = async (f, ok) => {
+    const b = document.activeElement?.closest?.("button.btn");
+    const was = b?.innerHTML;
+    if (b) { b.disabled = true; b.setAttribute("aria-busy", "true"); b.innerHTML = "Đang xử lý…"; }
+    try { await f(); if (ok) say(ok); } catch (err) { say(err.message || String(err), true); }
+    finally { if (b?.isConnected) { b.disabled = false; b.removeAttribute("aria-busy"); b.innerHTML = was; } }
+  };
+  // A question in the page itself. sure(text, okLabel) -> true / false; askText(title, value) -> the text, or null.
+  function dialog(html, okLabel, danger, withInput, value = "") {
+    return new Promise((done) => {
+      const back = document.createElement("div");
+      back.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
+      back.innerHTML = `<div class="card" role="dialog" aria-modal="true" style="width:min(460px,100%);margin:0"><div style="font-size:15px;line-height:1.5">${html}</div>
+        ${withInput ? `<input id="dlg-in" style="margin-top:10px" value="${e(value)}">` : ""}
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-no>Huỷ</button><button class="btn ${danger ? "danger" : "primary"}" data-yes>${e(okLabel || "Đồng ý")}</button></div></div>`;
+      document.body.appendChild(back);
+      const input = back.querySelector("#dlg-in"), yes = back.querySelector("[data-yes]");
+      (input || yes).focus(); if (input) input.select();
+      const end = (v) => { back.remove(); document.removeEventListener("keydown", key, true); done(v); };
+      const key = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); end(withInput ? null : false); } if (ev.key === "Enter" && withInput) end(input.value); };
+      document.addEventListener("keydown", key, true);
+      back.onclick = (ev) => { if (ev.target === back || ev.target.closest("[data-no]")) end(withInput ? null : false); else if (ev.target.closest("[data-yes]")) end(withInput ? input.value : true); };
+    });
+  }
+  const sure = (text, okLabel, danger = true) => dialog(e(text), okLabel, danger, false);
+  const askText = (text, value) => dialog(e(text), "Lưu", false, true, value);
   const nf = (n) => (n == null ? "—" : (+n).toLocaleString("vi-VN"));
   const cfgOf = (c) => { try { return { ...(H.cat?.channel_defaults || {}), ...JSON.parse(c?.config || "{}") }; } catch { return { ...(H.cat?.channel_defaults || {}) }; } };
   const chans = () => Object.entries(H.channels).filter(([, c]) => c && c.name).sort((a, b) => a[1].name.localeCompare(b[1].name, "vi"));
@@ -215,7 +241,7 @@
       if (t.dataset.del) return run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ.");
       if (t.dataset.hide) return run(() => R().rest("PATCH", `hub/jobs/${id}`, { hidden: true }));
       if (t.dataset.retry) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}), "Máy đó làm lại video (giữ phần đã xong).");
-      if (t.dataset.cancel && confirm("Huỷ video này trên máy đang làm?")) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ.");
+      if (t.dataset.cancel) return sure("Huỷ video này trên máy đang làm?", "Huỷ video").then((y) => y && run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ."));
       if (t.dataset.move) return run(async () => {
         const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
         await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name });
@@ -257,7 +283,7 @@
       const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
       if (!b) return;
       if (b.dataset.link) return link(key, b.dataset.link);
-      if (b.dataset.unlink) { if (confirm(`Ngắt ${b.dataset.unlink === "youtube" ? "YouTube" : "Facebook"} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa.`)) run(async () => { await R().fn("linkRemove", { channel: key, provider: b.dataset.unlink }); await loadChannels(); render(); }, "Đã ngắt."); return; }
+      if (b.dataset.unlink) { const what = b.dataset.unlink === "youtube" ? "YouTube" : "Facebook"; sure(`Ngắt ${what} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa (kết nối lại được bất cứ lúc nào).`, `Ngắt ${what}`).then((y) => y && (b.focus(), run(async () => { await R().fn("linkRemove", { channel: key, provider: b.dataset.unlink }); await loadChannels(); render(); }, `Đã ngắt ${what}.`))); return; }
       run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); render(); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số.");
     };
   }
@@ -306,16 +332,67 @@
       <select id="c-wmode" style="max-width:640px"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây</option></select>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
         const f = fitOf(id, key), [st, cls] = stateOf(id);
-        const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : f.ok ? '<span class="badge ok">Đủ</span>' : `<span class="badge bad">Thiếu</span> <span class="muted">${e((f.missing || []).join("; "))}</span>`;
+        const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f);
         return `<tr><td><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""}></td><td style="white-space:nowrap"><a href="${href("m", id)}"><b>${e(wname(id))}</b></a></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
       }).join("") || `<tr><td colspan="4">${emptyState("Chưa có máy nào.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`)}</td></tr>`}</tbody></table></div>
       <div class="savebar"><button class="btn primary" id="cm-save">Lưu</button></div></div>`;
+    $v().onclick = (ev) => onFix(ev, key);
     q("#cm-save").onclick = () => run(async () => {
       const pick = q("#c-wmode").value === "pick", ws = Object.fromEntries(qa("[data-w]").filter((b) => b.checked).map((b) => [b.dataset.w, true]));
       if (pick && !Object.keys(ws).length) throw new Error("Tích ít nhất một máy, hoặc chọn \"Mọi máy đủ điều kiện\".");
       await R().rest("PATCH", `channels/${key}`, { workers: pick ? ws : null, at: now() });
       await bump(); await loadChannels(); render();
     }, "Đã lưu.");
+  }
+  // What a machine lacks for a channel, each with its fixes: install it on that machine, or switch the channel
+  // to something the machine already has. (A machine on an older app sends only the text.)
+  const installLabel = (k) => (k.startsWith("model_") ? (H.cat?.model_sets?.[k.slice(6)]?.title || k).split(" (")[0] : INSTALL[k] || k);
+  function fixList(wid, f) {
+    const items = f.fixes?.length ? f.fixes : (f.missing || []).map((text) => ({ text }));
+    return `<div style="display:grid;gap:6px">${items.map((x, i) => `<div><span class="badge bad">Thiếu</span> ${e(x.text)}
+      ${x.install || x.set_label ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${x.install ? `<button class="btn small" data-fix-install="${e(x.install)}" data-wid="${e(wid)}" ${live(wid) ? "" : 'disabled title="Máy đang tắt"'}>Cài ${e(installLabel(x.install))} trên máy</button>` : ""}${x.set_label ? `<button class="btn small" data-fix-set="${e(JSON.stringify(x.set))}" data-label="${e(x.set_label)}">${e(x.set_label)}</button>` : ""}</div>` : ""}</div>`).join("")}</div>`;
+  }
+  function onFix(ev, key) {
+    const inst = ev.target.closest("[data-fix-install]"), set = ev.target.closest("[data-fix-set]");
+    if (inst) return installBox(inst.dataset.wid, inst.dataset.fixInstall);
+    if (!set) return;
+    const change = JSON.parse(set.dataset.fixSet || "{}"), label = set.dataset.label;
+    sure(`Đổi thiết lập kênh: ${label}? Mọi máy làm video của kênh sẽ dùng thiết lập mới.`, "Đổi thiết lập", false).then((y) => y && (set.focus(), run(async () => {
+      const c = H.channels[key];
+      await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgOf(c), ...change }), at: now() });
+      await bump(); await loadChannels(); render();
+    }, `Đã đổi: ${label}. Các máy kiểm tra lại trong khoảng 30 giây.`)));
+  }
+  // Install on one machine, in a window that shows the machine's own install log until it is done
+  async function installBox(wid, k) {
+    const ok = await sure(`Cài ${installLabel(k)} trên máy ${wname(wid)}? Trong lúc cài, máy không nhận video mới.`, "Cài", false);
+    if (!ok) return;
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
+    box.innerHTML = `<div class="card" style="width:min(680px,100%);margin:0"><div class="head"><h2 style="margin:0">Cài ${e(installLabel(k))} · ${e(wname(wid))}</h2><button class="btn small" id="ib-close">Đóng</button></div>
+      <div id="ib-state" class="muted">Đang gửi lệnh cài tới máy…</div><pre id="ib-log" style="white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px;margin-top:8px"></pre>
+      <div class="muted" style="margin-top:6px">Đóng cửa sổ này không dừng việc cài; xem tiếp ở trang máy.</div></div>`;
+    document.body.appendChild(box);
+    let open = true;
+    box.querySelector("#ib-close").onclick = () => { open = false; box.remove(); };
+    try {
+      await R().ask(wid, `/api/system/install/${encodeURIComponent(k)}`, "POST", {});
+      const started = now();
+      while (open) {
+        await new Promise((r) => setTimeout(r, 3000));
+        let r; try { r = await R().ask(wid, "/api/system/tasks", "GET", undefined, 20000); } catch { continue; }
+        const t = (r.tasks || []).find((x) => x.status === "running") || (r.tasks || [])[0];
+        if (!open) break;
+        if (t) {
+          box.querySelector("#ib-state").innerHTML = `<b>${e(t.title)}</b> — ${t.status === "running" ? '<span class="badge run">đang cài</span>' : t.status === "done" ? '<span class="badge ok">xong</span>' : '<span class="badge bad">lỗi</span>'}`;
+          box.querySelector("#ib-log").textContent = (t.log || []).slice(-14).join("\n");
+        }
+        if (t && t.status !== "running" && now() - started > 5000) {
+          if (t.status === "done") box.querySelector("#ib-state").insertAdjacentHTML("beforeend", " · máy kiểm tra lại điều kiện của các kênh trong khoảng 30 giây");
+          break;
+        }
+      }
+    } catch (err) { box.querySelector("#ib-state").innerHTML = `<span class="err">${e(err.message)}</span>`; }
   }
   function aiOptions(cur) {
     const opts = [["", "Mặc định của máy"]];
@@ -385,7 +462,7 @@
       for (const k of ["handed_over", "hub_key", "hub_at", "hub_files_at"]) delete out[k];
       return out;
     };
-    q("#c-delete")?.addEventListener("click", () => { if (confirm(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`)) run(async () => { await R().rest("DELETE", `channels/${key}`); await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await bump(); await loadChannels(); go(); }, "Đã xoá kênh."); });
+    q("#c-delete")?.addEventListener("click", async () => { if (await sure(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`, "Xoá kênh")) run(async () => { await R().rest("DELETE", `channels/${key}`); await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await bump(); await loadChannels(); go(); }, "Đã xoá kênh."); });
     q("#c-save").onclick = () => run(async () => {
       const name = q("#c-name").value.trim();
       if (!name) throw new Error("Đặt tên kênh.");
@@ -507,15 +584,16 @@
     drawLive(id); pollLive();
     q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
     q("#md-rename").onclick = () => {
-      const name = prompt("Tên mới của máy:", wname(id));
+      askText("Tên mới của máy", wname(id)).then((name) => {
       if (name === null || !name.trim()) return;
       run(async () => { await R().db("PUT", `vfk/${encodeURIComponent(R().uid())}/${encodeURIComponent(id)}/name`, name.trim().slice(0, 60)); await loadWorkers(); render(); }, "Đã đổi tên.");
+      });
     };
     q("#md-admin").onchange = (ev) => run(async () => {
       const v = ev.target.value, path = `vfk/${encodeURIComponent(R().uid())}/${encodeURIComponent(id)}/admin`;
       await (v ? R().db("PUT", path, v) : R().db("DELETE", path)); await loadWorkers();
     }, "Đã lưu người phụ trách.");
-    q("#md-revoke")?.addEventListener("click", () => { if (confirm(`Thu hồi máy "${wname(id)}"? Nó mất quyền ngay: không nhận việc, không đọc được key nào nữa.`)) run(async () => { await R().fn("revokeWorker", { id }); await loadWorkers(); go("machines"); }, "Đã thu hồi."); });
+    q("#md-revoke")?.addEventListener("click", async () => { if (await sure(`Thu hồi máy "${wname(id)}"? Nó mất quyền ngay: không nhận việc, không đọc được key nào nữa.`, "Thu hồi")) run(async () => { await R().fn("revokeWorker", { id }); await loadWorkers(); go("machines"); }, "Đã thu hồi."); });
     q("#md-ai").onclick = (ev) => run(async () => {
       ev.target.disabled = true; q("#md-ai-note").textContent = "AI đang phân tích (khoảng 1 phút)…";
       try {
@@ -534,15 +612,18 @@
     q("#md-agent").onclick = () => run(async () => {
       const p = q("#md-prompt").value.trim();
       if (!p) throw new Error("Viết yêu cầu trước.");
-      if (!confirm("AI trên máy sẽ được chạy lệnh trên máy này để làm yêu cầu. Gửi?")) return;
+      if (!(await sure("AI trên máy sẽ được chạy lệnh trên máy này để làm yêu cầu. Gửi?", "Gửi cho AI", false))) return;
       await R().ask(id, "/api/system/agent", "POST", { prompt: p });
       q("#md-prompt").value = ""; H.tasks[id] = now(); pollTasks(id);
     }, "Đã gửi, AI trên máy bắt đầu làm.");
     $v().onclick = (ev) => {
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;
-      if (k.startsWith("model_") && c.vram && c.vram < (cat.model_sets?.[k.slice(6)]?.min_vram || 0) && !confirm("Card của máy này yếu hơn mức model cần. Vẫn tải?")) return;
-      run(async () => { b.disabled = true; await R().ask(id, `/api/system/install/${encodeURIComponent(k)}`, "POST", {}); H.tasks[id] = now(); pollTasks(id); }, "Máy bắt đầu cài đặt.");
+      (async () => {
+      if (k.startsWith("model_") && c.vram && c.vram < (cat.model_sets?.[k.slice(6)]?.min_vram || 0) && !(await sure("Card của máy này có ít VRAM hơn mức model cần: có thể rất chậm hoặc không chạy. Vẫn tải?", "Vẫn tải", false))) return;
+      b.focus();
+      run(async () => { await R().ask(id, `/api/system/install/${encodeURIComponent(k)}`, "POST", {}); H.tasks[id] = now(); pollTasks(id); }, "Máy bắt đầu cài đặt.");
+      })();
     };
     if (on && (w.info?.state === "setup" || H.tasks[id])) pollTasks(id);
   }
@@ -715,12 +796,15 @@
       const b = ev.target.closest("[data-save],[data-clear]"); if (!b) return;
       const name = b.dataset.save || b.dataset.clear, shelf = b.dataset.shelf, v = b.dataset.save ? q("#" + b.dataset.id).value.trim() : "";
       if (b.dataset.save && !v) return say("Gõ giá trị trước khi lưu.", true);
-      if (b.dataset.clear && !confirm(`Xoá ${name} khỏi server? Các máy sẽ không dùng được key này nữa.`)) return;
+      (async () => {
+      if (b.dataset.clear && !(await sure(`Xoá ${name} khỏi server? Các máy sẽ không dùng được key này nữa.`, "Xoá key"))) return;
+      b.focus();
       run(async () => {
         await R().db("PUT", `vfs/${encodeURIComponent(R().uid())}/${shelf}/set/${encodeURIComponent(name)}`, { v, at: now() });
         await R().rest("PATCH", "keys/portal", { [name]: { at: now(), cleared: !v } });
         drawKeys();
       }, v ? "Đã lưu lên server." : "Đã xoá.");
+      })();
     };
   }
 
@@ -748,8 +832,7 @@
     $v().onclick = (ev) => {
       const b = ev.target.closest("[data-rm]"); if (!b) return;
       const m = list.find(([k]) => k === b.dataset.rm)?.[1];
-      if (!confirm(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`)) return;
-      run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); drawAdmins(); }, "Đã gỡ.");
+      sure(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`, "Gỡ quyền").then((y) => y && run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); drawAdmins(); }, "Đã gỡ."));
     };
   }
 
