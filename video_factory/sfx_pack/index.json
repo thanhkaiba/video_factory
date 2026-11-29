@@ -164,5 +164,133 @@
   "creator": "MootMcnoodles",
   "source": "freesound",
   "page": "https://freesound.org/people/MootMcnoodles/sounds/444409"
+ },
+ {
+  "id": "d94990fe-4d48-4fc0-bc04-81ab13a51c12",
+  "file": "doorbell_ring.mp3",
+  "title": "Doorbell Ring",
+  "tags": [
+   "doorbell",
+   "hallway",
+   "inside",
+   "ring"
+  ],
+  "wants": [
+   "doorbell ring"
+  ],
+  "seconds": 4.8,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "Sassaby",
+  "source": "freesound",
+  "page": "https://freesound.org/people/Sassaby/sounds/673542"
+ },
+ {
+  "id": "708f1144-54b0-4ab4-9d13-254bc94d312c",
+  "file": "glass_shattering_floor.mp3",
+  "title": "glass - baby food jar - smashed on concrete.wav",
+  "tags": [
+   "break",
+   "breaking",
+   "broke",
+   "broken",
+   "broken-glass",
+   "concrete",
+   "crash",
+   "floor",
+   "glass",
+   "glass-shards"
+  ],
+  "wants": [
+   "glass shattering on floor"
+  ],
+  "seconds": 1.8,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "Anthousai",
+  "source": "freesound",
+  "page": "https://freesound.org/people/Anthousai/sounds/447699"
+ },
+ {
+  "id": "86c08123-86d5-4d7e-9616-b06db7930102",
+  "file": "ceramic_plate_breaking.mp3",
+  "title": "Plate Break 1.wav",
+  "tags": [
+   "break",
+   "ceramic",
+   "smash"
+  ],
+  "wants": [
+   "ceramic plate breaking"
+  ],
+  "seconds": 2.2,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "jc.sg",
+  "source": "freesound",
+  "page": "https://freesound.org/people/jc.sg/sounds/565642"
+ },
+ {
+  "id": "94dd8923-07f9-4b95-b9bb-27ff2862b7dc",
+  "file": "phone_ringing.mp3",
+  "title": "rotary phone ring medium.wav",
+  "tags": [
+   "phone",
+   "ring",
+   "ringer",
+   "ringing",
+   "rotary",
+   "telephone"
+  ],
+  "wants": [
+   "phone ringing"
+  ],
+  "seconds": 6.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "AberNStein",
+  "source": "freesound",
+  "page": "https://freesound.org/people/AberNStein/sounds/274289"
+ },
+ {
+  "id": "8688d011-9b4f-4ae4-b9d0-b9e4fd5b2cad",
+  "file": "phone_notification_chime.mp3",
+  "title": "Phone Notification",
+  "tags": [
+   "Notification",
+   "Phone",
+   "Tone"
+  ],
+  "wants": [
+   "phone notification chime"
+  ],
+  "seconds": 1.9,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "PearceWilsonKing",
+  "source": "freesound",
+  "page": "https://freesound.org/people/PearceWilsonKing/sounds/413691"
+ },
+ {
+  "id": "7a1bb8c4-4bb1-4edf-8abc-9b59920850ad",
+  "file": "clock_ticking.mp3",
+  "title": "Clock Ticking",
+  "tags": [
+   "clock",
+   "pocket-watch",
+   "ticking",
+   "tick-tock",
+   "time",
+   "timepiece"
+  ],
+  "wants": [
+   "clock ticking"
+  ],
+  "seconds": 4.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "BenjaminNelan",
+  "source": "freesound",
+  "page": "https://freesound.org/people/BenjaminNelan/sounds/321084"
  }
 ]
