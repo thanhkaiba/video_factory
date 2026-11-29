@@ -193,7 +193,8 @@ def _system(ch: dict) -> str:
         "results), then a short paragraph on what the viewer will learn, then one line inviting comments. Do not put "
         "timestamps, links or hashtags in the description: chapters and hashtags are appended automatically. "
         "`tags` are 12-18 search phrases a viewer would type, mixing broad and specific ones; `hashtags` are 3 "
-        "single-word hashtags without the # sign.",
+        "single-word hashtags without the # sign. Title style of this channel (wins over the title rule above): "
+        + title_brief(cfg),
         _clip_rule(cfg),
         "Thumbnail (high click-through design): `thumbnail_lines` is 1-2 very short punchy lines, 2-4 words total, big and "
         "readable (not a repeat of the title, and honest about the content); `thumbnail_highlight` is the single most "
@@ -1115,6 +1116,77 @@ MARKET_SCHEMA = {
     "required": ["titles", "title", "thumbnail_lines", "thumbnail_highlight", "thumbnail_prompt", "thumbnail_cast", "layout", "accent"],
     "additionalProperties": False,
 }
+# How a channel names its videos. "" = automatic: numbered episodes for a book adaptation, the hook style otherwise.
+TITLE_STYLES = ("episode", "chapter", "free", "hook", "clickbait", "question", "emotional", "quote", "number", "seo")
+NUMBERED = ("episode", "chapter")  # the app puts the number in front; the AI writes only the name
+_NUM_WORDS = {"vi": ("Tập {n}", "Chương {n}"), "ja": ("第{n}話", "第{n}章"), "zh": ("第{n}集", "第{n}章"), "ko": ("{n}화", "{n}장")}
+_NUM_PREFIX = re.compile(r"^\s*(?:tập|chương|phần|episode|chapter|ep\.?|part|第)\s*\d+\s*(?:話|章|集)?\s*[:\-–—|.]?\s*", re.I)
+_TITLE_RULES = {
+    "episode": "The app puts the episode number in front by itself (\"Tập 12: ...\"). Write only the NAME of this "
+               "episode, never a number or the word for episode: 20-45 characters, a name a viewer following the series "
+               "recognises - what happens or what is at stake in THIS episode, concrete, a small hook is fine, no "
+               "clickbait wording.",
+    "chapter": "The app puts the chapter number in front by itself (\"Chương 3: ...\"). Write only the NAME of this "
+               "chapter, never a number or the word for chapter: 15-45 characters, like a chapter title in a novel - "
+               "the place, person, object or turn this part is about.",
+    "free": "A natural title, like the name of a story or a documentary: say plainly what the video is, in the "
+            "channel's own voice; 20-60 characters; no forced hook, no capitals for emphasis, no question unless the "
+            "video is one.",
+    "hook": (
+        "Take different routes (a concrete stake or number, a reversal, a line a "
+        "character says, a 'why' or 'what happened when', a plain strong statement, and at most two open questions - "
+        "for stories a statement that leaves a gap usually beats a question). Each: 30-50 characters is the sweet "
+        "spot and 60 the ceiling (phones cut the rest); the hook in the first words, because many viewers see only "
+        "the start; ONE concrete, slightly unexpected detail from THIS story rather than a vague tease; a gap the "
+        "video closes - the opening scene must pay off what the title promises, or viewers leave and the video "
+        "stops being recommended. This channel is found on the home feed, not by search: write to intrigue, not to "
+        "match keywords. At most one word in capitals, no 'bạn sẽ không tin' filler."
+    ),
+    "clickbait": "Clickbait headlines, as strong as YouTube allows while staying TRUE: open with the most shocking "
+                 "concrete detail, a twist, a confrontation or a secret; up to two words in capitals, strong emotional "
+                 "verbs, a line left hanging so it is hard not to click (\"... và cái kết\"); 40-70 characters. Everything "
+                 "it suggests must happen in the video: no invented events, no promise the video breaks.",
+    "question": "Every candidate is a question the viewer can only answer by watching (\"Vì sao...\", \"Chuyện gì xảy "
+                "ra khi...\", \"Ai đã...\"), concrete to this video and answered in it; 30-60 characters.",
+    "emotional": "Emotional, nostalgic titles that make the audience feel the memory or the feeling of the story - a "
+                 "sensory detail, a time of life, a bittersweet line (\"Mùa gặt năm ấy, đống rơm sau nhà\"); warm and "
+                 "sincere, 30-60 characters, no shock words, no capitals.",
+    "quote": "Each candidate quotes the strongest line a character says in the video, in quotation marks, optionally "
+             "followed by a short context after a dash; 30-65 characters.",
+    "number": "Each candidate leads with a number or a list that is true to the video (\"3 lần...\", \"5 trò chơi...\", "
+              "\"10 năm sau...\"); 30-60 characters.",
+    "seo": "Titles written to be FOUND by search: the phrase people would type for this subject at the very front, "
+           "then what is specific to this video; plain and clear, 40-70 characters, no teasing.",
+}
+
+
+def title_style(cfg: dict) -> str:
+    style = str(cfg.get("title_style") or "")
+    if style in TITLE_STYLES:
+        return style
+    return "episode" if cfg.get("content_type") == "book" else "hook"
+
+
+def title_brief(cfg: dict) -> str:
+    """The channel's title rules for whoever writes titles: the chosen style, then the owner's own rules."""
+    own = str(cfg.get("title_rules") or "").strip()
+    return (_TITLE_RULES[title_style(cfg)] + " No emoji, no hashtags, and never an episode number or the channel "
+            "name at the front (the app adds numbers itself where the channel wants them)."
+            + (f" THE CHANNEL OWNER'S OWN TITLE RULES, which win over everything above: {own[:800]}" if own else ""))
+
+
+def numbered_title(cfg: dict, name: str, number: int, series: str = "") -> str:
+    """'Tập 12: name' (or 'Chương 3: name', in the channel's language), with ' | series' for a book adaptation."""
+    lang = cfg.get("language") or "vi"
+    ep, chap = _NUM_WORDS.get(lang, ("Episode {n}", "Chapter {n}"))
+    label = (chap if title_style(cfg) == "chapter" else ep).format(n=number)
+    name = _NUM_PREFIX.sub("", str(name or "")).strip(" :-–|")
+    if series and name.endswith(f"| {series}"):
+        name = name[: -len(f"| {series}")].strip(" :-–|")
+    out = f"{label}: {name}" if name else label
+    return (out + f" | {series}" if series else out)[:100]
+
+
 ACCENTS = {"yellow": "#FFE600", "red": "#FF2D2D", "orange": "#FF8A00", "green": "#3DDC68", "cyan": "#22D3EE", "white": "#FFFFFF"}
 
 
@@ -1133,16 +1205,9 @@ def market(ch: dict, sb: dict, log=print) -> None:
         f"designer. Titles and thumbnail text are in natural, native {lang['name']}; the image prompt is in English. "
         "The viewer meets this video in a feed, as a small picture with a line of text under it, between other "
         "videos, and decides in under two seconds. Your work is that picture and that line.\n\n"
-        "TITLE. Write 6 candidates that take different routes (a concrete stake or number, a reversal, a line a "
-        "character says, a 'why' or 'what happened when', a plain strong statement, and at most two open questions - "
-        "for stories a statement that leaves a gap usually beats a question). Each: 30-50 characters is the sweet "
-        "spot and 60 the ceiling (phones cut the rest); the hook in the first words, because many viewers see only "
-        "the start; ONE concrete, slightly unexpected detail from THIS story rather than a vague tease; a gap the "
-        "video closes - the opening scene must pay off what the title promises, or viewers leave and the video "
-        "stops being recommended. This channel is found on the home feed, not by search: write to intrigue, not to "
-        "match keywords. At most one word in capitals, no emoji, no hashtags, no 'bạn sẽ không tin' filler, no "
-        "episode numbers or channel name at the front. Score each 1-10 for how likely this channel's audience is to "
-        "click AND feel the video kept the promise, then put the best one in `title`.\n\n"
+        "TITLE. Write 6 candidates in the channel's title style. " + title_brief(cfg) + " Score each 1-10 for how "
+        "likely this channel's audience is to click AND feel the video kept the promise, then put the best one in "
+        "`title`.\n\n"
         "THUMBNAIL TEXT (`thumbnail_lines`): a hook phrase, not a sentence - 3 words is best, 5 is fine, never "
         "more than 6 in total, over 1-2 lines, so it stays huge on a phone. It must NOT repeat or paraphrase the "
         "title, and must not reuse its key words: the title says what happens, the thumbnail says the feeling or "
@@ -1226,11 +1291,8 @@ def remake_meta(ch: dict, sb: dict) -> dict:
     story = "\n".join(f"[{i}] {sc['narration']}" for i, sc in enumerate(sb["scenes"]))
     system = (
         f"You write the YouTube packaging text for the channel \"{ch['name']}\", in natural, native {lang['name']}. "
-        "`titles`: 6 candidates taking different routes (concrete stake or number, reversal, a line a character "
-        "says, a 'why', a plain strong statement, at most two open questions), each 30-50 characters and never over "
-        "60, the hook in the first words, one concrete unexpected detail from this video instead of a vague tease; "
-        "nothing the video does not deliver; at most one word in capitals, no emoji or hashtags. `title`: the "
-        "strongest of them. `description`: the first two lines are what shows before "
+        "`titles`: 6 candidates in the channel's title style. " + title_brief(ch["config"]) + " Nothing the video "
+        "does not deliver. `title`: the strongest of them. `description`: the first two lines are what shows before "
         "'more' - make them a hook that restates the promise with the main search phrase, then 2-4 short lines on "
         "what the viewer gets, then one question that invites a comment. No time stamps, no chapter list, no links "
         "and no hashtags in it (chapters and hashtags are appended automatically). `tags`: 12-18 search phrases "

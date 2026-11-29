@@ -98,6 +98,27 @@ def _negative(cfg: dict, sb: dict | None = None) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def episode_number(ch: dict, vid: int, v: dict) -> int:
+    """The video's number in its series: the book plan's episode, else the one given before, else the next one
+    after the channel's numbered videos (or its place among the channel's videos). Kept in v["meta"]."""
+    number = int(v["meta"].get("episode") or 0)
+    if not number:
+        others = [x for x in db.list_videos(ch["id"]) if x["id"] != vid]
+        nums = [int(x["meta"].get("episode") or 0) for x in others]
+        number = max(nums) + 1 if any(nums) else 1 + sum(1 for x in others if x["id"] < vid)
+        v["meta"] = {**v["meta"], "episode": number}
+    return number
+
+
+def number_titles(ch: dict, vid: int, v: dict, sb: dict) -> None:
+    """Put the episode / chapter number in front of the title and of every alternative the owner can pick."""
+    cfg = ch["config"]
+    number = episode_number(ch, vid, v)
+    series = (book.get_plan(ch["id"]) or {}).get("title", "") if cfg.get("content_type") == "book" else ""
+    sb["title"] = script.numbered_title(cfg, sb.get("title") or v.get("topic") or "", number, series)
+    sb["title_options"] = [t for t in dict.fromkeys(script.numbered_title(cfg, t, number, series) for t in sb.get("title_options") or [] if t) if t != sb["title"]]
+
+
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
     """The steps a fresh draft still owes: fit to length (book adaptations), AI review, art direction,
     packaging. sb["_todo"] lists the ones not done yet and is saved after each, so a run interrupted by
@@ -425,7 +446,7 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
         path = cast.portrait(ch["id"], name)
         if not path.exists():
             try:
-                make_portrait(ch, who, img_backend)
+                make_portrait(ch, who, img_backend, sb)
                 log(f"Tạo ảnh chân dung chuẩn cho nhân vật: {name}.")
             except Exception as e:  # a missing portrait only means this character is drawn from text
                 log(f"Chưa tạo được chân dung {name}: {e}")
@@ -434,15 +455,19 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
     return out
 
 
-def make_portrait(ch: dict, who: dict, backend: str | None = None) -> Path:
-    """The reference picture of one character: head and shoulders, facing the camera, plain background."""
+def make_portrait(ch: dict, who: dict, backend: str | None = None, sb: dict | None = None) -> Path:
+    """The reference picture of one character: head and shoulders, facing the camera, plain background.
+    In a story set in the past the clothes, hair and skin follow that time and place (the portrait is reused
+    in every scene that shows the face, so a modern-looking portrait would pull every one of them to today)."""
     from PIL import Image
 
     cfg = ch["config"]
     path = cast.portrait(ch["id"], who["name"])
     tmp = path.with_suffix(".tmp.png")
-    prompt = f"Portrait of {who['look']}, head and shoulders, facing the camera, neutral relaxed expression, plain light grey studio background, soft even lighting, sharp focus on the face"
-    images.generate(_full_prompt(cfg, prompt), cfg.get("negative_prompt", ""), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
+    era = (sb or {}).get("period_look") or ""
+    dressed = f", dressed, groomed and weathered as people really were in this time and place ({era}), clothes worn and faded by use" if era else ""
+    prompt = f"Portrait of {who['look']}{dressed}, head and shoulders, facing the camera, neutral relaxed expression, plain light grey studio background, soft even lighting, sharp focus on the face"
+    images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
     return path
@@ -778,9 +803,9 @@ def run_pipeline(vid: int) -> None:
             number, total = int(v["meta"].get("episode") or 0), len(plan_.get("episodes") or [])
             if plan_.get("title"):
                 desc += f"\n\nChuyển thể từ \"{plan_['title']}\"" + (f" của {plan_['author']}" if plan_.get("author") else "") + (f" · Tập {number}/{total}" if number else "") + "."
-                if number and not v["title"]:
-                    sb["title"] = f"Tập {number}: {sb['title']} | {plan_['title']}"[:100]
-                    save_storyboard(vid, sb)
+        if not v["title"] and script.title_style(cfg) in script.NUMBERED:  # "Tập 12: ..." / "Chương 3: ..."
+            number_titles(ch, vid, v, sb)
+            save_storyboard(vid, sb)
         desc += f"\n\n{tags_line}" if tags_line else ""
         v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", [])}
         db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])
