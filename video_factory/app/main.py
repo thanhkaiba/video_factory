@@ -17,13 +17,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret")
+SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account")
 
 
 @app.middleware("http")
@@ -51,6 +51,7 @@ def _startup() -> None:
     updater.start_auto()
     comments.start()
     ads.start()
+    threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
 
@@ -376,6 +377,7 @@ def state():
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
         "update": updater.found(),
+        "cloud": cloud.status(),
         "ai_fallback": llm.fallback_state(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
@@ -414,6 +416,8 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
+    if any(k.startswith("cloud_") for k in patch):
+        threading.Thread(target=cloud.restart, daemon=True).start()  # connect to the portal with the new settings
     waiting = str(config.get("local_faces_state") or "")
     if (patch.get("hf_token") and waiting.startswith("token")) or (patch.get("provider_keys") and waiting == "apikey"):
         faces.start()  # the token / API key the recommended setup was waiting for

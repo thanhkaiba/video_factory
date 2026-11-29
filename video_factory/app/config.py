@@ -65,6 +65,14 @@ DEFAULTS: dict = {
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
+    # The cloud portal: this machine as a worker that the owner drives from a web page on Firebase
+    "cloud_enabled": False,
+    "cloud_db_url": "",  # the project's Realtime Database address
+    "cloud_owner_uid": "",  # the owner's user id, shown by the portal after signing in
+    "cloud_worker_name": "",  # how this machine is called in the portal
+    "cloud_bucket": "",  # Firebase Storage bucket, for showing videos in the portal
+    "cloud_service_account": "",  # JSON key of a service account of the project (stays on this machine)
+    "cloud_storage_url": "",  # empty = Firebase Storage itself; another address is only for testing
     "fb_app_id": "",  # the owner's Meta app, for logging in to Facebook from this app
     "fb_app_secret": "",
     "fb_graph_url": "",  # empty = Facebook itself; another address is only for testing

@@ -1,0 +1,24 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "vf": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "workers": {
+          "$worker": {
+            "req": {
+              "$id": {
+                ".write": "auth != null && auth.uid === $uid",
+                ".validate": "!newData.exists() || (newData.child('path').isString() && newData.child('path').val().length < 2000 && newData.child('method').isString())"
+              }
+            },
+            "res": {
+              "$id": { ".write": "auth != null && auth.uid === $uid && !newData.exists()" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

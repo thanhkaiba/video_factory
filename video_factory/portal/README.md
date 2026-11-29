@@ -1,0 +1,63 @@
+# Portal trên Firebase
+
+Trang quản trị chạy trên Firebase Hosting, điều khiển các máy worker (máy có card đồ họa chạy Video Factory)
+từ bất kỳ đâu. Worker tự kết nối ra Firebase để nhận lệnh, nên không cần mở cổng hay IP tĩnh.
+
+API key, đăng nhập Claude Code / Codex, token YouTube và Facebook **vẫn nằm trên máy worker**. Portal chỉ
+thấy những gì màn hình của app hiển thị.
+
+## Cài đặt một lần
+
+1. Tạo dự án ở <https://console.firebase.google.com>. Bật:
+   - **Authentication** → Sign-in method → Google.
+   - **Realtime Database** (chọn vùng gần bạn, ví dụ Singapore). Ghi lại địa chỉ dạng
+     `https://TEN-DU-AN-default-rtdb.asia-southeast1.firebasedatabase.app`.
+   - **Storage** (để xem video trong portal). Ghi lại tên bucket, dạng `TEN-DU-AN.firebasestorage.app`.
+2. Project settings → General → thêm một **Web app**, chép phần cấu hình vào `portal/public/portal-config.js`
+   (chạy `python portal/build.py` một lần để tạo file này từ mẫu).
+3. Cài công cụ và triển khai:
+
+   ```
+   npm install -g firebase-tools
+   firebase login
+   cd video_factory/portal
+   firebase use --add            # chọn dự án vừa tạo
+   python build.py               # chép giao diện của app vào portal/public
+   firebase deploy --only hosting,database,storage
+   ```
+
+4. Mở địa chỉ Hosting vừa triển khai, đăng nhập Google. Portal hiện **mã chủ sở hữu** (UID) của bạn.
+
+## Ghép một máy worker
+
+Trên máy worker, mở Video Factory → Cài đặt → **Portal trên cloud**:
+
+- Bật kết nối, đặt tên máy (ví dụ `may-4090`).
+- Địa chỉ Realtime Database và bucket Storage ở bước 1.
+- Mã chủ sở hữu portal vừa hiện.
+- Khoá service account: Firebase console → Project settings → Service accounts → *Generate new private key*,
+  dán nội dung file JSON vào. Khoá này chỉ lưu trên máy worker; ai có nó là có toàn quyền trên dự án
+  Firebase, đừng gửi cho ai.
+
+Lưu xong, trạng thái chuyển sang "đã kết nối" và máy xuất hiện trong portal. Ghép thêm máy khác theo cùng cách,
+mỗi máy một tên.
+
+## Cập nhật portal
+
+Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --only hosting`.
+
+## Ai được làm gì
+
+- Luật của Realtime Database (`database.rules.json`) chỉ cho tài khoản đã đăng nhập đọc và ghi nhánh của chính
+  mình (`vf/<uid>`). Người khác đăng nhập vào portal sẽ không thấy máy nào của bạn.
+- Worker chỉ nghe nhánh của mã chủ sở hữu đã ghép, chỉ chuyển các yêu cầu tới API của chính nó, và không cho
+  đổi phần ghép nối từ xa.
+- File (ảnh bìa, video) do worker tải lên Storage, mở bằng đường dẫn có mã bí mật; không ai liệt kê được.
+
+## Giới hạn của giai đoạn này
+
+- Mỗi worker có kênh và hàng đợi riêng; portal chọn một máy để điều khiển. Chưa có hàng đợi chung chia việc
+  giữa nhiều máy.
+- Kết nối YouTube / Facebook bằng đăng nhập phải làm tại máy worker (trang đăng nhập quay về `localhost`).
+- Gửi file từ portal lên worker giới hạn khoảng 6 MB (giọng mẫu, ảnh tham khảo); sách lớn thì nạp tại máy.
+- Tắt worker thì portal vẫn mở được nhưng không thao tác được cho tới khi máy bật lại.

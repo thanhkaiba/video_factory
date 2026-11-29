@@ -6,6 +6,7 @@ let tab = "home", openVideo = null, lastLog = 0, editChannel = null;
 let route = { page: "home", cid: null, sub: "overview" }, listFilter = { cid: null, status: "" };
 
 async function api(path, method = "GET", body) {
+  if (window.VF_REMOTE) return window.VF_REMOTE.api(path, method, body);  // the cloud portal: the request goes to the worker through Firebase
   const opt = { method, headers: {} };
   if (body instanceof FormData) opt.body = body;
   else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
@@ -1914,6 +1915,12 @@ function renderSettings() {
       <div><label>Nguồn nhạc</label><select id="s-music_backend">${[["comfyui", "Sinh bằng AI (ACE-Step qua ComfyUI)"], ["library", "Lấy từ thư mục data/music"], ["none", "Không dùng nhạc"]].map(([v, t]) => `<option value="${v}" ${v === s.music_backend ? "selected" : ""}>${t}</option>`).join("")}${(S.api_providers?.music || []).map((p) => `<option value="${p.id}" ${s.music_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div data-only="mus"><label>Workflow nhạc</label><select id="s-music_workflow">${S.music_workflows.map((w) => `<option ${w === s.music_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
       ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
+    ${window.VF_REMOTE ? "" : `<h3>Portal trên cloud (điều khiển máy này từ xa)</h3>
+    <div class="muted">Máy này làm worker: nó tự kết nối ra Firebase để nhận lệnh từ trang portal của bạn, không cần mở cổng. API key, đăng nhập AI, YouTube, Facebook vẫn nằm trên máy này. Trạng thái: ${S.cloud?.enabled ? (S.cloud.connected ? '<span class="badge ok">đã kết nối</span>' : `<span class="badge warn">chưa kết nối</span> ${esc(S.cloud.error || "")}`) : '<span class="badge">đang tắt</span>'}</div>
+    <div class="grid" style="margin-top:8px">${chk("cloud_enabled", "Bật kết nối tới portal")}${txt("cloud_worker_name", "Tên máy này trong portal (vd: may-4090)")}${txt("cloud_db_url", "Địa chỉ Realtime Database (https://...firebasedatabase.app)")}${txt("cloud_owner_uid", "Mã chủ sở hữu (portal hiện mã này sau khi bạn đăng nhập)")}${txt("cloud_bucket", "Bucket của Firebase Storage (để xem video trong portal)")}</div>
+    <div><label>Khoá service account của dự án Firebase (nội dung file JSON) ${s.cloud_service_account_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
+      <textarea id="s-cloud_service_account" rows="3" placeholder='${s.cloud_service_account_set ? "(để trống = giữ nguyên)" : '{"type": "service_account", ...}'}'></textarea>
+      <div class="muted">Lấy ở Firebase console → Project settings → Service accounts → Generate new private key. Khoá này chỉ lưu trên máy worker.</div></div>`}
     <h3>Facebook</h3>
     <div class="grid">${txt("fb_app_id", "App ID của ứng dụng Meta")}${secret("fb_app_secret", "App Secret")}</div>
     <div class="muted">Tạo một ứng dụng ở developers.facebook.com (loại Business), để ở chế độ Development, thêm sản phẩm "Facebook Login" và nhập <b>http://localhost:${location.port}/api/facebook/callback</b> vào "Valid OAuth Redirect URIs". Mỗi kênh đăng nhập và chọn Trang ở trang của kênh. Không có ứng dụng thì vẫn kết nối được bằng cách dán token, nhưng không chạy được quảng cáo.</div>
@@ -1956,6 +1963,7 @@ function renderSettings() {
   if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
   onNotifications(res.notifications || []);
-  setInterval(pollVideos, 3000);
+  // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden
+  setInterval(() => { if (!window.VF_REMOTE || !document.hidden) pollVideos(); }, window.VF_REMOTE ? 8000 : 3000);
 })();
 window.pauseQueue = pauseQueue; window.updateNow = updateNow;
