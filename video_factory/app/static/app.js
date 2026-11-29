@@ -1243,7 +1243,7 @@ const CH_FIELDS = [
     F("voice_direction", "Đạo diễn âm thanh: AI chỉnh nhịp nhanh/chậm, quãng nghỉ sau mỗi câu và sắc thái giọng (thì thầm, thở dài...) theo từng cảnh", "check"),
     F("voice_pace", "Nhịp đọc", "select", ":Tự chọn (truyện thì chậm rãi, còn lại tự nhiên)|calm:Chậm rãi, kể chuyện|natural:Tự nhiên|brisk:Nhanh, dồn dập (tin nhanh, video ngắn)"),
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
-    F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
+    F("sfx", "Tiếng động và nền âm không gian: tự lấy từ thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; có API key ElevenLabs thì tạo theo mô tả", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
   ["Nguồn nội dung (kênh Sub video và kênh Chuyển thể sách)", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK, Douyin...)", "area"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
@@ -1575,7 +1575,7 @@ function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
   const conn = S.connections || {};
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean)), "freesound"];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
   const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
   const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
@@ -1697,7 +1697,7 @@ async function renderSelfheal() {
 function renderSettings() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean)), "freesound"];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
   const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;

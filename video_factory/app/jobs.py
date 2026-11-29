@@ -16,7 +16,7 @@ import traceback
 from pathlib import Path
 
 from . import cast, config, costs, db, license, llm
-from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube
+from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube, sfx
 from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
@@ -608,6 +608,8 @@ def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
             providers.generate_sfx(api, text + ", seamless loop, no voices, no music", 12.0, target)
         except Exception as e:
             log(f"Bỏ qua âm nền không gian ({text}): {e}")
+    if not target.exists() and not api and sfx.enabled():
+        sfx.find([{"want": text, "line": "", "seconds": 30.0, "ambience": True, "out": str(target)}], log)
     return target if target.exists() else None
 
 
@@ -623,6 +625,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
     api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
     out: dict[int, Path] = {}
     folder = proj / "sfx"
+    web: list[int] = []  # cues left for the free library on the web
     for i, text in wanted.items():
         words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
         best = max(library, key=lambda p: len(words & set(re.findall(r"[a-z]+", p.stem.lower()))), default=None)
@@ -639,9 +642,16 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
                 continue
         if target.exists():
             out[i] = target
+        elif not api:
+            web.append(i)
+    if web and sfx.enabled():
+        cues = [{"want": wanted[i], "line": scenes[i]["narration"], "seconds": max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
+                 "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")} for i in web]
+        for k, path in sfx.find(cues, log).items():
+            out[web[k]] = path
     if out:
         log(f"Thêm tiếng động cho {len(out)} cảnh.")
-    elif not api and not library:
+    elif not api and not library and not sfx.enabled():
         log("Đạo diễn có đặt tiếng động nhưng chưa có nguồn: nhập API key ElevenLabs ở trang Kết nối, hoặc chép file vào data/sfx (đặt tên theo tiếng, vd door_slam.mp3).")
     return out
 
