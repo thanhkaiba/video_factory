@@ -222,7 +222,7 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .wz-steps li.done .dot { background: var(--primary-soft); color: var(--primary); }
 .wz-title { margin: var(--s5) 0 var(--s1); font-size: 22px; }
 .wz-sub { margin: 0 0 var(--s4); color: var(--text-2); }
-.wz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s3); }
+.wz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--s3); }
 .wz-grid.three { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .wz-pick { display: flex; gap: var(--s3); align-items: flex-start; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 2px solid var(--border); border-radius: var(--r-lg); padding: var(--s4); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
 .wz-pick:hover { border-color: var(--primary); transform: translateY(-1px); }
@@ -272,3 +272,8 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .bk-ep-main { display: grid; gap: var(--s2); min-width: 0; }
 .bk-ep-main input { font-weight: 600; }
 .bk-ep-end { font-size: 13px; }
+
+/* Narrow screens: a card never grows wider than its column, and a wide table scrolls inside its card */
+.card { min-width: 0; max-width: 100%; }
+#view > *, #view section > *, .grid > *, .cols > * { min-width: 0; }
+@media (max-width: 720px) { .card { overflow-x: auto; } }

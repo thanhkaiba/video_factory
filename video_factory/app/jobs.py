@@ -41,7 +41,10 @@ def load_storyboard(vid: int) -> dict | None:
 
 
 def save_storyboard(vid: int, sb: dict) -> None:
-    (project_dir(vid) / "storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
+    path = project_dir(vid) / "storyboard.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)  # a reader (the API polls this file) never sees half of it
 
 
 def clip_file(vid: int, i: int) -> Path:
@@ -87,28 +90,42 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
     return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
 
 
-def _direct_images(ch: dict, sb: dict, vid: int, log) -> None:
-    """Make every image prompt self-contained with the whole story in view (see script.direct_images)."""
-    if not script.has_key():
-        return
-    try:
+def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
+    """The steps a fresh draft still owes: fit to length (book adaptations), AI review, art direction,
+    packaging. sb["_todo"] lists the ones not done yet and is saved after each, so a run interrupted by
+    an empty quota or a restart picks up exactly where it stopped. A step that fails for any other
+    reason is skipped for good (the script must never be lost over an optional step); out of quota is
+    re-raised, which sends the video back to the queue with the step still owed."""
+    cfg = ch["config"]
+
+    def step(name: str, wanted: bool, fn, skipped: str) -> None:
+        if name not in (sb.get("_todo") or []):
+            return
+        if wanted and script.has_key():
+            try:
+                fn()
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception as e:
+                log(f"{skipped}: {e}")
+        sb["_todo"] = [x for x in sb["_todo"] if x != name]
+        save_storyboard(vid, sb)
+
+    def fit():
+        sb.update(script.fit_length(ch, sb, log, research_text))
+
+    def direct():
         script.direct_images(ch, sb, log, known_cast=cast.load(ch.get("id")))
         cast.merge(ch.get("id"), sb.get("cast") or [])
         if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it
             cast.save_facts(ch["id"], cast.facts(ch["id"]) + sb["facts"])
-        save_storyboard(vid, sb)
-    except llm.QuotaError:
-        raise
-    except Exception as e:  # never lose the script over this
-        log(f"Bỏ qua bước đạo diễn hình ảnh: {e}")
-    if ch["config"].get("marketing", True):
-        try:
-            script.market(ch, sb, log)
-            save_storyboard(vid, sb)
-        except llm.QuotaError:
-            raise
-        except Exception as e:
-            log(f"Bỏ qua bước marketing (tiêu đề, thumbnail): {e}")
+
+    step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
+    step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
+    step("direct", True, direct, "Bỏ qua bước đạo diễn hình ảnh")
+    step("market", bool(cfg.get("marketing", True)), lambda: script.market(ch, sb, log), "Bỏ qua bước marketing (tiêu đề, thumbnail)")
+    sb.pop("_todo", None)
+    save_storyboard(vid, sb)
 
 
 # --- time-left estimate ----------------------------------------------------------
@@ -171,8 +188,23 @@ def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
 
 
 # --- book channels ---------------------------------------------------------------------
+_channel_locks: dict[int, threading.Lock] = {}
+
+
+def _channel_lock(cid: int) -> threading.Lock:
+    """Two clicks on "next episode" or "scan sources" must not queue the same thing twice."""
+    return _channel_locks.setdefault(cid, threading.Lock())
+
+
 def next_episodes(cid: int, count: int) -> list[int]:
     """Queue the next `count` episodes of the channel's book that have no video yet. Returns the video ids."""
+    with _channel_lock(cid):
+        return _next_episodes(cid, count)
+
+
+def _next_episodes(cid: int, count: int) -> list[int]:
+    if count < 1:
+        return []
     plan_ = book.get_plan(cid)
     if not plan_:
         raise RuntimeError("Chưa có kế hoạch chuyển thể. Tải sách lên rồi bấm \"Lập kế hoạch chuyển thể\".")
@@ -192,6 +224,14 @@ def next_episodes(cid: int, count: int) -> list[int]:
 # --- Vietsub channels --------------------------------------------------------------
 def crawl(cid: int, limit: int | None = None) -> dict:
     """Look at the channel's source pages and queue the newest videos not taken yet. Returns what it found."""
+    lic = license.status()
+    if not lic["valid"]:
+        raise RuntimeError(lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
+    with _channel_lock(cid):
+        return _crawl(cid, limit)
+
+
+def _crawl(cid: int, limit: int | None = None) -> dict:
     ch = db.get_channel(cid)
     cfg = ch["config"]
     if not cfg.get("rights_ok"):
@@ -203,7 +243,7 @@ def crawl(cid: int, limit: int | None = None) -> dict:
     max_sec = float(cfg.get("crawl_max_minutes") or 0) * 60
     taken = {(v["meta"].get("source") or {}).get("key") for v in db.list_videos(cid)}
     work = config.DATA / "tmp" / f"crawl_{cid}"
-    added, skipped, errors = [], 0, []
+    added, skipped, errors, ids = [], 0, [], []
     for url in urls:
         if len(added) >= want:
             break
@@ -222,12 +262,13 @@ def crawl(cid: int, limit: int | None = None) -> dict:
             vid = db.create_video(cid, e.get("title") or e["url"])
             db.update_video(vid, meta={"source": {**e, "key": key}})
             enqueue(vid)
+            ids.append(vid)
             taken.add(key)
             added.append(e.get("title") or e["url"])
             if len(added) >= want:
                 break
     shutil.rmtree(work, ignore_errors=True)
-    return {"added": added, "skipped_long": skipped, "errors": errors}
+    return {"added": added, "skipped_long": skipped, "errors": errors, "ids": ids}
 
 
 def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
@@ -443,20 +484,22 @@ def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
     return f"{lead} {prompt} Do not copy the pose or the plain background of the reference."
 
 
-_QUOTE = re.compile(r'("[^"]{2,}"|“[^”]{2,}”)')
+_QUOTE = re.compile(r'("[^"]+"|“[^”]+”|「[^」]+」|『[^』]+』)')
 
 
 def split_speech(text: str, speakers: list[str]) -> list[tuple[str, str]]:
     """[(speaker or "", text)] - narration and each quoted line, in reading order. The n-th quote belongs to
     the n-th name the director gave; a quote without a name stays with the narrator."""
     parts, k = [], 0
+    if len(_QUOTE.findall(text)) != len(speakers):
+        speakers = []  # the director counted differently (a "quoted" word, say): no guessing - the narrator reads it all
     for piece in _QUOTE.split(text):
         if not piece.strip():
             continue
         if _QUOTE.fullmatch(piece):
             who = speakers[k] if k < len(speakers) else ""
             k += 1
-            parts.append(("" if who.lower() in ("narrator", "người kể", "nguoi ke") else who, piece.strip('"“”')))
+            parts.append(("" if who.lower() in ("narrator", "người kể", "nguoi ke") else who, piece.strip('"“”「」『』')))
         else:
             parts.append(("", piece.strip()))
     return [(who, t) for who, t in parts if re.search(r"\w", t)]
@@ -503,7 +546,7 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
                 f = f"asetrate={round(48000 * ratio)},aresample=48000,atempo={shift[1] / ratio:.4f}"
             # a beat of air before a character speaks (after the attribution), a shorter one after their line
             gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1][1] else 0.14
-            chain.append(f"[{k}:a]{f},apad=pad_dur={gap}[s{k}]")
+            chain.append(f"[{k}:a]{f}" + (f",apad=pad_dur={gap}" if gap else "") + f"[s{k}]")  # no apad with 0: older FFmpeg pads forever
         graph = ";".join(chain) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1[o]"
         tmp = Path(wav).with_suffix(".join.wav")
         run(cmd + ["-filter_complex", graph, "-map", "[o]", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
@@ -623,6 +666,8 @@ def run_pipeline(vid: int) -> None:
                     v["topic"] = topic
                     db.update_video(vid, topic=topic)
                     log(f"AI chọn chủ đề: {topic}")
+            except llm.QuotaError:
+                raise
             except script.ScriptError as e:
                 if auto:
                     raise RuntimeError(f"AI chưa chọn được chủ đề ({e}). Bấm Thử lại, hoặc xoá video này và nhập chủ đề.") from e
@@ -637,21 +682,13 @@ def run_pipeline(vid: int) -> None:
     stage("script", 0.04)
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
-        if cfg.get("content_type") == "book" and script.has_key():
-            try:  # an adaptation of a long stretch of book tends to keep too much: hold it to the channel's length
-                sb = script.fit_length(ch, sb, log, research_text)
-            except llm.QuotaError:
-                raise
-            except Exception as e:
-                log(f"Bỏ qua bước cắt gọn độ dài: {e}")
-        save_storyboard(vid, sb)  # keep the draft even if the review below fails
-        if cfg.get("ai_review", True) and script.has_key():
-            try:
-                script.review_loop(ch, sb, v["topic"], log, research_text)
-            except Exception as e:  # a reviewer problem must never cost the draft
-                log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
-            save_storyboard(vid, sb)  # also keeps a revision made before a later round failed
-        _direct_images(ch, sb, vid, log)
+        sb["_todo"] = ["fit", "review", "direct", "market"]  # steps still owed to this draft; each is ticked off when done
+        save_storyboard(vid, sb)  # keep the draft whatever happens next
+        _finish_script(ch, sb, vid, v, log, research_text)
+        log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
+    elif sb.get("_todo") and v["meta"].get("feedback") is None:
+        # The run was interrupted (quota, restart) after the draft: finish the steps that were still owed.
+        _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
     elif v["meta"].get("feedback") is not None:
         # The owner sent the script back with comments (and maybe pictures): the writer redoes it.
@@ -660,7 +697,7 @@ def run_pipeline(vid: int) -> None:
             if not script.has_key():
                 raise script.ScriptError("chưa cấu hình AI viết kịch bản (trang Cài đặt)")
             sb = script.rewrite(ch, sb, fb, ref_images(vid, "feedback"), log, research_text)
-        except Cancelled:
+        except (Cancelled, llm.QuotaError):  # out of quota is not a failed rewrite: the queue waits and tries again
             raise
         except Exception as e:
             # Keep the old script approvable: drop the request, show why, and wait for the owner again.
@@ -669,19 +706,14 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
+        sb["_todo"] = ["review", "fit", "direct", "market"]
         save_storyboard(vid, sb)
-        if cfg.get("ai_review", True):
-            try:
-                script.review_loop(ch, sb, v["topic"], log, research_text)
-            except Exception as e:
-                log(f"Bỏ qua bước AI duyệt kịch bản: {e}")
-        save_storyboard(vid, sb)
-        _direct_images(ch, sb, vid, log)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
+        db.update_video(vid, title="", meta=meta)  # the rewrite is in: from here an interruption resumes the owed steps, not the rewrite
         v.update(title="", meta=meta)
-        db.update_video(vid, title="", meta=meta)
         shutil.rmtree(project_dir(vid) / "feedback", ignore_errors=True)
+        _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Đã viết lại: {len(sb['scenes'])} cảnh.")
     if not v["title"] or not v["meta"].get("description"):
         tags_line = " ".join("#" + h.lstrip("#").replace(" ", "") for h in sb.get("hashtags", []) if h.strip())
@@ -727,15 +759,21 @@ def run_pipeline(vid: int) -> None:
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
         _voice_scenes(ch, scenes, todo, tick)
-        if cfg.get("voice_direction", True):  # the director's pace: slow for weight, fast for bickering
-            done_now = {str(out) for _, out in todo}
-            for i, sc in enumerate(scenes):
-                tempo = {"slow": 0.92, "fast": 1.08}.get(sc.get("pace"))
-                wav = scene_files(vid, i)[0]
-                if tempo and str(wav) in done_now:
-                    tmp = wav.with_suffix(".pace.wav")
-                    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", f"atempo={tempo}", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
-                    tmp.replace(wav)
+    if cfg.get("voice_direction", True):  # the director's pace: slow for weight, fast for bickering
+        changed = False
+        for i, sc in enumerate(scenes):
+            tempo = {"slow": 0.92, "fast": 1.08}.get(sc.get("pace"))
+            wav = scene_files(vid, i)[0]
+            # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
+            # new one, and a run interrupted half-way leaves the rest to be done on the next pass
+            if tempo and wav.exists() and abs(wav.stat().st_mtime - float(sc.get("paced") or 0)) > 1:
+                tmp = wav.with_suffix(".pace.wav")
+                run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", f"atempo={tempo}", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+                tmp.replace(wav)
+                sc["paced"] = wav.stat().st_mtime
+                changed = True
+        if changed:
+            save_storyboard(vid, sb)
 
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
     meta_now = db.get_video(vid)["meta"]
@@ -755,6 +793,8 @@ def run_pipeline(vid: int) -> None:
             sb["ref_style"] = script.describe_refs(refs)
             save_storyboard(vid, sb)
             log("Phong cách theo ảnh tham khảo: " + sb["ref_style"][:160])
+        except llm.QuotaError:
+            raise
         except script.ScriptError as e:
             log(f"Không đọc được ảnh tham khảo ({e}); sinh ảnh theo phong cách của kênh.")
 
@@ -798,6 +838,8 @@ def run_pipeline(vid: int) -> None:
                 break
             try:
                 ok, problem, score = script.check_image_scored(tmp, sc)
+            except llm.QuotaError:
+                raise
             except script.ScriptError as e:
                 log(f"Bỏ qua kiểm ảnh: {e}")
                 qa, accepted = False, True
@@ -829,6 +871,8 @@ def run_pipeline(vid: int) -> None:
         try:
             sheets = images.contact_sheets([scene_files(vid, i)[1] for i in range(n)], proj / "sheets")
             redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0))
+        except llm.QuotaError:
+            raise
         except script.ScriptError as e:
             log(f"Bỏ qua kiểm tra liền mạch: {e}")
             redo = []
@@ -890,7 +934,11 @@ def run_pipeline(vid: int) -> None:
                     break
                 log(f"Thumbnail chưa đạt ({problem}): {'vẽ lại ảnh nền' if fix == 'new_picture' else 'chuyển chữ sang ' + fix.replace('text_', '')}.")
                 if fix == "new_picture":
-                    make_thumb_bg(ch, sb, bg, img_backend, log)
+                    try:
+                        make_thumb_bg(ch, sb, bg, img_backend, log)
+                    except Exception as e:  # the first thumbnail is already there: keep it
+                        log(f"Chưa vẽ lại được ảnh thumbnail: {e}")
+                        break
                     if designer:
                         design_thumb(sb, cfg, bg, log)
                         save_storyboard(vid, sb)
@@ -936,7 +984,8 @@ def run_pipeline(vid: int) -> None:
         bed = _ambience(proj, sb, log)
         if bed:
             timeline[0]["ambience"] = bed
-    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f), fx=cfg)
+    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
+    _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
 
     meta = dict(db.get_video(vid)["meta"])
@@ -1052,7 +1101,7 @@ def publish(vid: int) -> None:
                 proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
-            db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0)
+            db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0, meta={**db.get_video(vid)["meta"], "published_at": time.time()})
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
         except Exception as e:
             db.log(vid, f"Upload lỗi: {e}")

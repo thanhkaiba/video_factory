@@ -21,7 +21,12 @@ def _dir(cid: int) -> Path:
 
 def slug(name: str) -> str:
     text = unicodedata.normalize("NFKD", name.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "nhan_vat"
+    plain = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    if plain and len(plain) >= max(1, len(name.strip()) // 3):
+        return plain
+    import hashlib  # a name in another script (太郎, Иван): a stable id of its own instead of one shared fallback
+
+    return (plain + "_" if plain else "nv_") + hashlib.md5(name.strip().encode("utf-8")).hexdigest()[:8]
 
 
 def load(cid: int | None) -> list[dict]:

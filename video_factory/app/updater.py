@@ -55,6 +55,11 @@ def check() -> dict:
         return {"available": False, "current": cur, "latest": cur, "url": "", "note": f"Không kiểm tra được bản mới (mạng?): {e}"}
 
 
+def trusted(url: str) -> bool:
+    """Only a release asset of this app's own repository is ever downloaded and installed."""
+    return url.startswith(f"https://github.com/{REPO}/releases/download/")
+
+
 def status() -> dict:
     return dict(_status)
 
@@ -86,8 +91,8 @@ def _apply(url: str) -> None:
     try:
         if not is_frozen():
             raise RuntimeError("Chỉ bản .exe mới tự cập nhật.")
-        if not url:
-            raise RuntimeError("Không có địa chỉ tải bản mới.")
+        if not url or not trusted(url):
+            raise RuntimeError("Không có địa chỉ tải bản mới hợp lệ.")
         work = config.DATA / "update"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)

@@ -41,14 +41,15 @@ def do_download(job: dict) -> dict:
     import yt_dlp
 
     def hook(d):
-        if d.get("status") == "downloading" and d.get("total_bytes") or d.get("total_bytes_estimate"):
+        if d.get("status") == "downloading" and (d.get("total_bytes") or d.get("total_bytes_estimate")):
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             print(f"DONE {int(100 * d.get('downloaded_bytes', 0) / total)}", flush=True)
 
     h = int(job.get("max_height") or 1080)
     opts = {
         "quiet": True, "no_warnings": True, "noplaylist": True,
-        "format": f"bv*[height<={h}]+ba/b[height<={h}]/b",
+        "format": "bv*+ba/b",
+        "format_sort": [f"res:{h}"],  # the largest picture whose SHORT side is at most this (a vertical 1080x1920 qualifies)
         "merge_output_format": "mp4",
         "outtmpl": job["out"],
         "progress_hooks": [hook],

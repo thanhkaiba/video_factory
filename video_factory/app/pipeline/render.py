@@ -207,7 +207,18 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         clips = merged
     tick(0.7)
 
-    mix_audio(project, music, total, [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5)) for sc in scenes if sc.get("sfx")], next((sc["ambience"] for sc in scenes if sc.get("ambience")), None))
+    effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5)) for sc in scenes if sc.get("sfx")]
+    bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
+    try:
+        mix_audio(project, music, total, effects, bed)
+    except Exception as e:  # noqa: BLE001
+        if not effects and not bed:
+            raise
+        log(f"Một file tiếng động không đọc được ({str(e)[-160:]}): dựng không có tiếng động.")
+        for path, *_ in effects:  # a generated effect that is broken is made again next time
+            if Path(path).parent == project / "sfx":
+                Path(path).unlink(missing_ok=True)
+        mix_audio(project, music, total)
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"

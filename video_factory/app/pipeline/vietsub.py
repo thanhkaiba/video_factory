@@ -270,8 +270,8 @@ def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, s
         if not text:
             continue
         end = max(float(seg["end"]), float(seg["start"]) + min(6.0, max(1.2, len(text) / 16)))
-        if k + 1 < len(segments):
-            end = min(end, max(float(seg["start"]) + 0.6, float(segments[k + 1]["start"]) - 0.04))
+        if k + 1 < len(segments):  # never still on screen when the next line starts
+            end = max(float(seg["start"]) + 0.1, min(end, float(segments[k + 1]["start"]) - 0.04))
         out.append((float(seg["start"]), end, _wrap(text)))
     return out
 
@@ -279,6 +279,10 @@ def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, s
 def _wrap(text: str, width: int = 42) -> str:
     if len(text) <= width:
         return text
+    if " " not in text:  # Chinese, Japanese: no spaces to break at - two lines of about half the length
+        half = (len(text) + 1) // 2
+        cut = next((i + 1 for i in sorted(range(len(text) // 4, len(text) * 3 // 4), key=lambda i: abs(i + 1 - half)) if text[i] in "，。、！？,.!?"), half)
+        return f"{text[:cut]}\\N{text[cut:]}" if len(text) > 22 else text
     words, best = text.split(" "), None
     for i in range(1, len(words)):
         a, b = " ".join(words[:i]), " ".join(words[i:])
@@ -291,6 +295,8 @@ def _wrap(text: str, width: int = 42) -> str:
 def probe(video: Path) -> tuple[int, int, float]:
     out = run([config.find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", str(video)])
     data = json.loads(out)
+    if not data.get("streams"):
+        raise VietsubError("File tải về không có hình (chỉ có tiếng), không gắn phụ đề được.")
     st = data["streams"][0]
     return int(st["width"]), int(st["height"]), float(data["format"].get("duration") or 0)
 
@@ -298,8 +304,9 @@ def probe(video: Path) -> tuple[int, int, float]:
 def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None) -> tuple[Path, float]:
     """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept)."""
     w, h, dur = probe(video)
-    if h > 1080:  # keep uploads light: nothing above 1080p
-        w, h = round(w * 1080 / h / 2) * 2, 1080
+    if min(w, h) > 1080:  # keep uploads light: the short side at most 1080 (a vertical 1080x1920 stays as it is)
+        k = 1080 / min(w, h)
+        w, h = round(w * k / 2) * 2, round(h * k / 2) * 2
     w, h = w - w % 2, h - h % 2
     ass = project / "subs.ass"
     sub_cfg = {**cfg, "format": "short" if h > w else "long", "subtitle_style": "page"}
@@ -322,7 +329,8 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
     tmp = project / "final.tmp.mp4"
     ff = config.find_tool("ffmpeg")
     cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
-    proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    errlog = open(project / "ffmpeg.log", "w", encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errlog, text=True, encoding="utf-8", errors="replace")
     try:
         for line in proc.stdout:
             if line.startswith("out_time_ms=") and dur:
@@ -334,8 +342,11 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
         proc.kill()
         proc.wait()
         raise
+    finally:
+        errlog.close()
     if proc.wait() != 0 or not tmp.exists():
-        raise VietsubError("FFmpeg không ghép được phụ đề: " + (proc.stderr.read() or "")[-400:])
+        raise VietsubError("FFmpeg không ghép được phụ đề: " + (project / "ffmpeg.log").read_text(encoding="utf-8", errors="replace")[-400:])
+    (project / "ffmpeg.log").unlink(missing_ok=True)
     tmp.replace(out)
     return out, dur
 

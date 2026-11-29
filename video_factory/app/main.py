@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -36,7 +36,8 @@ async def same_origin_only(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         site = request.headers.get("sec-fetch-site")
-        if (origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost")) or site == "cross-site":
+        # Another program's page on a different localhost port is a different origin too: the port must match.
+        if (origin and urlparse(origin).netloc != (request.headers.get("host") or "")) or (site and site not in ("same-origin", "none")):
             return Response("Forbidden", status_code=403)
     return await call_next(request)
 
@@ -51,7 +52,31 @@ def _startup() -> None:
 
 
 def _fail(e: Exception, code: int = 400):
-    raise HTTPException(code, str(e))
+    raise HTTPException(code, str(e.args[0]) if isinstance(e, LookupError) and e.args else str(e))
+
+
+@app.exception_handler(TypeError)
+@app.exception_handler(AttributeError)
+@app.exception_handler(ValueError)
+@app.exception_handler(OverflowError)
+async def _bad_shape(request: Request, exc: Exception):
+    """A body with the wrong shape (a string where a list is expected...) answers 400 instead of crashing.
+    The traceback still goes to the console so a real bug is not hidden."""
+    import traceback
+
+    traceback.print_exception(type(exc), exc, exc.__traceback__)
+    return JSONResponse({"detail": "Dữ liệu gửi lên không đúng dạng chương trình cần."}, status_code=400)
+
+
+def _idle(v: dict, what: str = "làm việc này") -> None:
+    """Refuse to change a video the worker (or an upload) is working on right now."""
+    if v["status"] in ("running", "uploading", "queued"):
+        _fail(ValueError(f"Video đang {'đăng lên YouTube' if v['status'] == 'uploading' else 'chạy hoặc trong hàng đợi'}. Chờ xong (hoặc bấm Huỷ) rồi mới {what} được."))
+
+
+def _book_busy(cid: int) -> None:
+    if any(t["status"] == "running" and t["key"] in (f"book_{cid}", f"bookplan_{cid}") for t in tasks.all_tasks()):
+        raise HTTPException(409, "Chương trình đang xử lý cuốn sách của kênh này. Chờ bước đó xong rồi thử lại.")
 
 
 # --- settings ---------------------------------------------------------------
@@ -245,6 +270,8 @@ def save_channel(body: ChannelIn):
     if slot and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", slot):
         _fail(ValueError("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."))
     body.config["publish_time"] = slot
+    if body.id and not db.get_channel(body.id):
+        _fail(KeyError("Không có kênh này"), 404)
     cid = db.save_channel(body.id, body.name.strip(), body.config)
     return db.get_channel(cid)
 
@@ -252,6 +279,8 @@ def save_channel(body: ChannelIn):
 @app.delete("/api/channels/{cid}")
 def delete_channel(cid: int):
     db.delete_channel(cid)
+    for folder in (config.DATA / "cast" / str(cid), config.DATA / "books" / str(cid)):  # the channel's cast and book go with it
+        shutil.rmtree(folder, ignore_errors=True)
     return {"ok": True}
 
 
@@ -275,17 +304,19 @@ def voices(engine: str):
 
 @app.post("/api/voices/upload")
 async def upload_voice(file: UploadFile):
-    name = re.sub(r"[^\w.\-]", "_", Path(file.filename or "voice.wav").name)
+    name = re.sub(r"[^\w.\-]", "_", Path(file.filename or "voice.wav").name).lstrip(".") or "voice.wav"
+    if Path(name).suffix.lower() not in (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"):
+        _fail(ValueError("Chỉ nhận file âm thanh (.wav, .mp3, .m4a, .flac, .ogg)."))
     (config.VOICES / name).write_bytes(await file.read())
     return {"name": name}
 
 
 @app.post("/api/voices/preview")
 def preview_voice(body: dict):
-    cfg = {**db.CHANNEL_DEFAULTS, **body.get("config", {})}
-    text = body.get("text") or languages.get(cfg["language"])["preview_text"] or "1, 2, 3."
     out = config.DATA / "preview.wav"
     try:
+        cfg = {**db.CHANNEL_DEFAULTS, **(body.get("config") or {})}
+        text = str(body.get("text") or languages.get(cfg["language"])["preview_text"] or "1, 2, 3.")[:600]
         tts.synthesize([(text, out)], cfg)
     except Exception as e:
         _fail(e)
@@ -437,11 +468,11 @@ def create_videos(body: VideosIn):
         except Exception as e:
             _fail(e)
     if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "vietsub":
-        try:  # a Vietsub channel has no topics to invent: "more videos" means the newest ones from its sources
-            jobs.crawl(body.channel_id, body.auto)
+        try:  # a subtitle channel has no topics to invent: "more videos" means the newest ones from its sources
+            found = jobs.crawl(body.channel_id, body.auto)
         except Exception as e:
             _fail(e)
-        return {"ids": ids}
+        return {"ids": ids + found.get("ids", []), "added": found["added"], "errors": found["errors"]}
     for _ in range(max(0, min(20, body.auto))):
         vid = db.create_video(body.channel_id, "", body.notes)  # empty topic: chosen by the AI in the research stage
         jobs.enqueue(vid)
@@ -477,7 +508,7 @@ def update_video(vid: int, body: dict):
 @app.put("/api/videos/{vid}/scenes/{idx}")
 def update_scene(vid: int, idx: int, body: dict):
     """Edit a scene. Changed text drops its audio; a changed prompt (or regen) drops its image."""
-    _video(vid)
+    _idle(_video(vid), "sửa cảnh")
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
     if not 0 <= idx < len(sb["scenes"]):
         _fail(IndexError("Không có cảnh này"), 404)
@@ -543,7 +574,7 @@ def script_feedback(vid: int, feedback: str = Form(""), files: list[UploadFile] 
 @app.post("/api/videos/{vid}/refs")
 def add_refs(vid: int, files: list[UploadFile] = File(...)):
     """Reference pictures: the AI describes their look and every generated image follows it."""
-    _video(vid)
+    _idle(_video(vid), "thêm ảnh tham khảo")
     folder = jobs.project_dir(vid) / "refs"
     start = len(jobs.ref_images(vid))
     for i, f in enumerate(files[: max(0, 6 - start)]):
@@ -554,7 +585,7 @@ def add_refs(vid: int, files: list[UploadFile] = File(...)):
 
 @app.delete("/api/videos/{vid}/refs/{name}")
 def delete_ref(vid: int, name: str):
-    _video(vid)
+    _idle(_video(vid), "xoá ảnh tham khảo")
     target = next((p for p in jobs.ref_images(vid) if p.name == name), None)
     if target:
         target.unlink()
@@ -610,6 +641,7 @@ def delete_scene(vid: int, idx: int):
 def redo_metadata(vid: int):
     """The AI writes title, description and keywords again from the finished script."""
     v = _video(vid)
+    _idle(v, "viết lại tiêu đề")
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
     ch = db.get_channel(v["channel_id"]) or _fail(ValueError("Kênh của video này đã bị xoá."))
     try:
@@ -696,6 +728,7 @@ def _redo_sub_thumbnail(vid: int, v: dict, ch: dict, sb: dict, body: dict) -> di
 @app.post("/api/videos/{vid}/thumbnail")
 def redo_thumbnail(vid: int, body: dict):
     v = _video(vid)
+    _idle(v, "làm lại thumbnail")
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
     ch = db.get_channel(v["channel_id"]) or _fail(ValueError("Kênh của video này đã bị xoá."))
     cfg = ch["config"]
@@ -738,6 +771,10 @@ def redo_thumbnail(vid: int, body: dict):
 @app.post("/api/videos/{vid}/{action}")
 def video_action(vid: int, action: str):
     v = _video(vid)
+    if action != "cancel":
+        if action == "retry" and v["status"] == "queued":
+            return {"ok": True}  # already waiting
+        _idle(v)
     if action == "retry":  # resumes: finished stages are kept
         jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
@@ -762,7 +799,7 @@ def video_action(vid: int, action: str):
                 pass
         if (proj / "storyboard.json").exists():
             _fail(RuntimeError("Không xoá được kịch bản cũ (file đang bị chương trình khác mở). Đóng cửa sổ video rồi thử lại."))
-        db.update_video(vid, title="", meta={})
+        db.update_video(vid, title="", meta={k: v["meta"][k] for k in ("episode", "source") if k in v["meta"]})
         jobs.enqueue(vid)
     elif action == "cancel":
         jobs.cancel(vid)
@@ -772,6 +809,7 @@ def video_action(vid: int, action: str):
             _fail(ValueError("Kênh chưa kết nối YouTube."))
         if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
+        db.update_video(vid, status="uploading", progress=0, error="")  # at once, so a second click cannot start a second upload
         jobs.publish(vid)
     else:
         _fail(KeyError(action), 404)
@@ -829,7 +867,10 @@ def update_apply(body: dict):
     busy = [v for v in db.list_videos() if v["status"] in ("running", "uploading")]
     if busy and not body.get("force"):
         _fail(ValueError(f"Đang làm dở {len(busy)} video. Cập nhật sẽ tắt app giữa chừng, hãy chờ video xong rồi bấm lại."))
-    return updater.apply_async(str(body.get("url", "")))
+    found = updater.check()  # never a URL from the browser: only the release the app itself finds
+    if not found.get("available") or not updater.trusted(found.get("url", "")):
+        _fail(ValueError(found.get("note") or "Không có bản mới để cập nhật."))
+    return updater.apply_async(found["url"])
 
 
 @app.get("/api/update/status")
@@ -850,6 +891,8 @@ def cleanup_published():
 
 @app.get("/files/{vid}/{path:path}")
 def project_file(vid: int, path: str):
+    if not db.get_video(vid):  # do not create a folder for a video that does not exist
+        raise HTTPException(404)
     root = jobs.project_dir(vid).resolve()
     f = (root / path).resolve()
     if root not in f.parents or not f.is_file():
@@ -904,7 +947,7 @@ def get_subs(vid: int):
         lines = json.loads((proj / "subs_vi.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"lines": [], "language": ""}
-    return {"language": heard.get("language", ""), "lines": [{"start": s["start"], "end": s["end"], "src": s["text"], "text": lines[i] if i < len(lines) else ""} for i, s in enumerate(heard["segments"])]}
+    return {"language": heard.get("language", ""), "lines": [{"start": s["start"], "end": s["end"], "src": s["text"], "text": lines[i] if i < len(lines) else ""} for i, s in enumerate(heard.get("segments") or []) if isinstance(s, dict) and "start" in s]}
 
 
 @app.put("/api/videos/{vid}/subs")
@@ -921,10 +964,13 @@ def put_subs(vid: int, body: dict):
     new = [str(x) for x in body.get("lines") or []]
     if len(new) != len(old):
         _fail(ValueError("Số dòng phụ đề không khớp. Tải lại trang rồi sửa lại."))
+    if new == old and (proj / "final.mp4").exists():
+        return {"ok": True, "changed": False}
     f.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
-    (proj / "final.mp4").unlink(missing_ok=True)
-    jobs.enqueue(vid)
-    return {"ok": True}
+    (proj / "final.mp4").unlink(missing_ok=True)  # the old picture carries the old lines
+    if body.get("burn", True):  # False: the caller queues the video itself right after (another button was pressed)
+        jobs.enqueue(vid)
+    return {"ok": True, "changed": True}
 
 
 # --- book channels: upload -> convert -> plan -> episodes ------------------------
@@ -945,6 +991,8 @@ def book_get(cid: int):
 
 @app.get("/api/channels/{cid}/book/text")
 def book_text(cid: int):
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
     f = book.folder(cid) / "book.txt"
     if not f.exists():
         _fail(KeyError("Sách chưa được chuyển thành chữ"), 404)
@@ -957,6 +1005,7 @@ def book_upload(cid: int, files: list[UploadFile] = File(...), replace: str = Fo
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
     if not ch["config"].get("rights_ok"):
         _fail(ValueError("Kênh chưa xác nhận quyền chuyển thể cuốn sách này. Tích ô xác nhận ở Thiết lập kênh trước."))
+    _book_busy(cid)
     up = book.folder(cid) / "uploads"
     if replace:  # a different book: forget the old one
         shutil.rmtree(book.folder(cid), ignore_errors=True)
@@ -990,6 +1039,7 @@ def _convert_book(cid: int) -> None:
 def book_convert(cid: int):
     if not db.get_channel(cid):
         _fail(KeyError("Không có kênh này"), 404)
+    _book_busy(cid)
     _convert_book(cid)
     return _book_state(cid)
 
@@ -998,6 +1048,7 @@ def book_convert(cid: int):
 def book_plan(cid: int, body: dict | None = None):
     """The AI lays the book out as episodes (in the background) and fixes the cast."""
     ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    _book_busy(cid)
     if not book.state(cid)["info"]:
         _fail(ValueError("Sách chưa được chuyển thành chữ xong."))
     count = max(0, min(200, int((body or {}).get("episodes") or ch["config"].get("book_episodes") or 0)))
@@ -1014,8 +1065,9 @@ def book_plan(cid: int, body: dict | None = None):
 @app.put("/api/channels/{cid}/book/plan")
 def book_plan_save(cid: int, body: dict):
     """The owner's edits to episode titles and notes (the block ranges stay as planned)."""
+    _book_busy(cid)
     plan_ = book.get_plan(cid) or _fail(KeyError("Chưa có kế hoạch"), 404)
-    edits = body.get("episodes") or []
+    edits = [e for e in body.get("episodes") or [] if isinstance(e, dict)]
     for e, new in zip(plan_["episodes"], edits):
         for k in ("title", "summary", "keep", "cut", "ending"):
             if isinstance(new.get(k), str):
@@ -1038,7 +1090,7 @@ def crawl_channel(cid: int, body: dict | None = None):
 # --- cast: the fixed look and portrait of each recurring character ----------
 @app.get("/api/channels/{cid}/cast")
 def cast_list(cid: int):
-    ch = db.get_channel(cid)
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
     return {"cast": cast.view(cid), "facts": cast.facts(cid), "performance": script.performance(ch) if ch else []}
 
 

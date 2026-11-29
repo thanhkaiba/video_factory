@@ -23,7 +23,8 @@ from .. import config, languages, llm
 
 ENGINE = "book"
 TEXT_EXT = {".txt", ".md"}
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+SOURCE_CAP = 110_000  # characters of source text handed to the writer (and the reviewer) for one episode
 BLOCK = 1400  # characters per numbered block of the book (a few paragraphs)
 FULL_READ = 380_000  # books up to this many characters are planned from their full text; longer ones from block summaries
 
@@ -103,10 +104,15 @@ def read_page(image: Path) -> str:
 
 def _clean(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("­", "")
-    text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)  # words split at a line end
+    text = re.sub(r"([a-zà-ỹ])-\n([a-zà-ỹ])", r"\1\2", text)  # a word split at a line end (not "1945-\n1954", not "Ha-\nNoi")
     text = re.sub(r"[ \t]+\n", "\n", text)
-    # a single line break inside a paragraph is only the page's line wrap: join it; blank lines stay paragraph breaks
-    text = re.sub(r"(?<![\n.!?:\"”»…])\n(?!\n)", " ", text)
+    # a heading on its own line (CHƯƠNG 1, Chapter II, an all-capitals line) stays its own paragraph
+    text = re.sub(r"(?m)^[ \t]*((?:chương|chapter|phần|part|hồi|quyển|stave|book|第)\b[^\n]{0,60}|[^a-zà-ỹ\n]{3,60})\n(?!\n)", r"\1\n\n", text, flags=re.I)
+    # a single line break inside a paragraph is only the page's line wrap: join it; blank lines stay paragraph breaks.
+    # Between two CJK characters nothing is inserted; elsewhere a space.
+    cjk = "\u3040-\u30ff\u3400-\u9fff\uff00-\uffef"
+    text = re.sub(rf"(?<=[{cjk}])\n(?=[{cjk}])", "", text)
+    text = re.sub(r"(?<![\n.!?:\"”»…。！？])\n(?!\n)", " ", text)
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
 
 
@@ -124,7 +130,16 @@ def _strip_repeats(pages: list[str]) -> list[str]:
                 counts[norm(ln)] = counts.get(norm(ln), 0) + 1
         common = {k for k, n in counts.items() if n >= max(4, len(pages) * 0.3)}
         out = ["\n".join(p.splitlines()[1:] if pos == 0 else p.splitlines()[:-1]) if p.strip() and norm(p.splitlines()[pos]) in common else p for p in out]
-    return [re.sub(r"^\s*\d{1,4}\s*$", "", p, flags=re.M) for p in out]  # a page number alone on a line
+    # a page number alone on the first or last line of a page (a number alone inside the page is the book's own)
+    def edge(p: str) -> str:
+        lines = p.strip().splitlines()
+        if lines and re.fullmatch(r"\s*[-–—]?\s*\d{1,4}\s*[-–—]?\s*", lines[0]):
+            lines = lines[1:]
+        if lines and re.fullmatch(r"\s*[-–—]?\s*\d{1,4}\s*[-–—]?\s*", lines[-1]):
+            lines = lines[:-1]
+        return "\n".join(lines)
+
+    return [edge(p) for p in out]
 
 
 def blocks_of(text: str) -> list[str]:
@@ -135,7 +150,8 @@ def blocks_of(text: str) -> list[str]:
         if not para:
             continue
         while len(para) > BLOCK * 2:  # a wall of text without paragraph breaks: cut at a sentence end
-            cut = max(para.rfind(". ", 0, BLOCK * 2), para.rfind("。", 0, BLOCK * 2), BLOCK) + 1
+            ends = [para.rfind(m, BLOCK // 2, BLOCK * 2) for m in (". ", ".\n", "! ", "? ", "。", "！", "？", "\n")]
+            cut = max(ends) + 1 if max(ends) > 0 else max(para.rfind(" ", 0, BLOCK * 2), BLOCK) + 1  # never inside a word
             out.append((cur + "\n\n" + para[:cut]).strip() if cur else para[:cut])
             cur, para = "", para[cut:].strip()
         if cur and len(cur) + len(para) > BLOCK:
@@ -173,7 +189,10 @@ def convert(cid: int, log, progress=lambda f: None) -> dict:
         span = lambda frac, k=k: progress((k + frac) / len(files))  # noqa: E731
         if ext in TEXT_EXT:
             raw = f.read_bytes()
-            for enc in ("utf-8-sig", "utf-16", "cp1258", "cp1252"):
+            # UTF-16 only when the file says so (its byte-order mark): tried blindly it "decodes" any
+            # legacy-encoded file of even length into nonsense.
+            encodings = ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1258", "cp1252")
+            for enc in encodings:
                 try:
                     parts.append(raw.decode(enc))
                     break
@@ -183,7 +202,7 @@ def convert(cid: int, log, progress=lambda f: None) -> dict:
                 parts.append(raw.decode("utf-8", errors="replace"))
         elif ext in IMAGE_EXT:
             log(f"AI đọc ảnh trang: {f.name}")
-            parts.append(ocr(_slug(f.stem), f))
+            parts.append(ocr(_key(f), f))
             stats["pages"] += 1
         else:  # PDF
             ensure_engine(log)
@@ -193,10 +212,10 @@ def convert(cid: int, log, progress=lambda f: None) -> dict:
             scanned = [i for i, t in enumerate(pages) if len(t) < 40]
             if scanned and len(scanned) >= max(1, len(pages) * 0.03):  # pages without a text layer: read them as pictures
                 log(f"{len(scanned)}/{len(pages)} trang là ảnh quét: AI đọc từng trang (làm một lần, có thể mất vài phút)...")
-                todo = [i for i in scanned if not (ocr_dir / f"{_slug(f.stem)}_{i + 1:04d}.txt").exists()]
+                todo = [i for i in scanned if not (ocr_dir / f"{_key(f)}_{i + 1:04d}.txt").exists()]
                 imgs = _worker({"mode": "render", "pdf": str(f), "pages": todo, "out": str(d / "render")}, d)["images"] if todo else {}
                 for n, i in enumerate(scanned):
-                    key = f"{_slug(f.stem)}_{i + 1:04d}"
+                    key = f"{_key(f)}_{i + 1:04d}"
                     pages[i] = ocr(key, Path(imgs[str(i)])) if str(i) in imgs else (ocr_dir / f"{key}.txt").read_text(encoding="utf-8")
                     if str(i) not in imgs:
                         stats["ocr_pages"] += 1
@@ -221,8 +240,13 @@ def convert(cid: int, log, progress=lambda f: None) -> dict:
     return info
 
 
-def _slug(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]+", "_", name)[:60] or "file"
+def _key(f: Path) -> str:
+    """Cache key of an uploaded file: its name, size and time, so two files never share one and a
+    corrected file uploaded under the same name is read again."""
+    import hashlib
+
+    st = f.stat()
+    return hashlib.md5(f"{f.name}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8")).hexdigest()[:16]
 
 
 def _natural(name: str):
@@ -291,7 +315,7 @@ def plan(ch: dict, episodes: int, log, progress=lambda f: None) -> dict:
         body = "\n".join(f"[{i}] {s}" for i, s in enumerate(_summaries(cid, blocks, log, progress)))
         form = "THE BOOK, as one summary line per numbered block (the full text of each episode's blocks is given to the writer later)"
     count = (f"exactly {episodes} episodes" if episodes else
-             f"as many episodes as the story needs so that none is rushed - roughly one per {max(4, round(seconds / 60 * 9))} blocks is a sensible density, fewer blocks where a lot happens")
+             f"as many episodes as the story needs so that none is rushed - roughly one per {max(4, min(45, round(seconds / 60 * 9)))} blocks is a sensible density, fewer blocks where a lot happens, and never more than {SOURCE_CAP // BLOCK} blocks in one episode")
     log(f"AI lập kế hoạch chuyển thể ({llm.describe('writer')})...")
     out = llm.ask(
         f"You are the head writer adapting a book into a series of narrated YouTube episodes of about {int(seconds)} "
@@ -317,25 +341,39 @@ def plan(ch: dict, episodes: int, log, progress=lambda f: None) -> dict:
         f"Plan {count}.\n\n{form}\n\n{body}",
         PLAN_SCHEMA, max_tokens=24000,
     )
-    eps, last = [], -1
-    for e in out.get("episodes") or []:
-        try:
-            a, b = int(e["from_block"]), int(e["to_block"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        a, b = max(0, min(a, len(blocks) - 1)), max(0, min(b, len(blocks) - 1))
-        a = max(a, last + 1) if eps else a  # no overlap with the episode before
-        if b < a or not str(e.get("title") or "").strip():
-            continue
-        eps.append({"title": str(e["title"]).strip(), "from_block": a, "to_block": b, **{k: str(e.get(k) or "").strip() for k in ("summary", "keep", "cut", "ending")}})
-        last = b
+    eps = tile(out.get("episodes") or [], len(blocks))
     if not eps:
         raise BookError("AI không chia được tập nào. Bấm lập kế hoạch lại.")
+    if episodes and len(eps) != episodes:
+        log(f"Lưu ý: bạn yêu cầu {episodes} tập, AI chia được {len(eps)} tập dùng được.")
     result = {"title": str(out.get("title") or "").strip(), "author": str(out.get("author") or "").strip(), "logline": str(out.get("logline") or "").strip(),
               "setting": str(out.get("setting") or "").strip(), "cast": [c for c in out.get("cast") or [] if isinstance(c, dict) and c.get("name") and c.get("look")][:8], "episodes": eps}
     (d / "plan.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     log(f"Kế hoạch: {len(eps)} tập, {len(result['cast'])} nhân vật.")
     return result
+
+
+def tile(raw: list, n_blocks: int) -> list[dict]:
+    """The AI's episodes as ranges that cover the story without gaps or overlap: sorted by where they
+    start, each one running up to the block before the next, the last one to the end of the book."""
+    found = []
+    for e in raw:
+        if not isinstance(e, dict) or not str(e.get("title") or "").strip():
+            continue
+        try:
+            a = int(str(e.get("from_block")).split("-")[0])
+        except (TypeError, ValueError):
+            continue
+        found.append((max(0, min(a, n_blocks - 1)), e))
+    found.sort(key=lambda x: x[0])
+    eps = []
+    for k, (a, e) in enumerate(found):
+        if eps and a <= eps[-1]["from_block"]:
+            continue  # two episodes starting at the same place: keep the first
+        eps.append({"title": str(e["title"]).strip(), "from_block": a, "to_block": n_blocks - 1, **{f: str(e.get(f) or "").strip() for f in ("summary", "keep", "cut", "ending")}})
+    for k in range(len(eps) - 1):
+        eps[k]["to_block"] = eps[k + 1]["from_block"] - 1
+    return eps
 
 
 def get_plan(cid: int) -> dict | None:
@@ -367,8 +405,13 @@ def brief(ch: dict, n: int) -> tuple[str, str]:
     cfg = ch["config"]
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
     source = "\n\n".join(blocks[e["from_block"] : e["to_block"] + 1])
-    if len(source) > 60_000:  # keep the request a sane size: the beginning and the end of the stretch matter most
-        source = source[:38_000] + "\n\n[...]\n\n" + source[-20_000:]
+    if len(source) > SOURCE_CAP:  # a very long stretch: keep its beginning and end whole, sample the middle evenly
+        part = blocks[e["from_block"] : e["to_block"] + 1]
+        keep = max(6, SOURCE_CAP // BLOCK // 3)
+        middle = part[keep:-keep]
+        room = max(1, (SOURCE_CAP - 2 * keep * BLOCK) // BLOCK)
+        picked = [middle[round(i * (len(middle) - 1) / max(1, room - 1))] for i in range(min(room, len(middle)))]
+        source = "\n\n".join(part[:keep] + ["[... lược bớt một số đoạn ở giữa ...]"] + picked + part[-keep:])
     before = "\n".join(f"Tập {k + 1} - {x['title']}: {x['summary']}" for k, x in list(enumerate(eps[: n - 1]))[-6:])
     text = (
         f"CHUYỂN THỂ SÁCH · TẬP {n}/{len(eps)}\n"

@@ -125,8 +125,14 @@ class QuotaError(LLMError):
         self.retry_at = retry_at
 
 
-_QUOTA = re.compile(r"usage limit|rate limit|limit reached|hit your limit|quota|credit balance is too low|insufficient credit|too many requests|\b429\b", re.I)
-_RESET = re.compile(r"(?:try again at|resets?(?: at)?|reset at)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.I)
+# Phrases a provider uses when the account is out of quota. Matched only against the END of the tool's
+# output (see _quota), because the start can be an echo of the prompt, and prompts contain anything.
+_QUOTA = re.compile(r"usage limit|rate[ _]limit|hit your limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota|credit balance is too low|insufficient credit|too many requests|(?:status|error|http)(?: code)?[ :]*429", re.I)
+
+
+def _quota(text: str) -> bool:
+    return bool(_QUOTA.search((text or "")[-700:]))
+_RESET = re.compile(r"(?:try again at|resets?(?: at)?|reset at)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?![\d\-/]| times)", re.I)
 
 
 def _reset_time(text: str) -> float | None:
@@ -148,8 +154,8 @@ def _reset_time(text: str) -> float | None:
 
 def _cli_error(who: str, text: str, hint: str = "") -> LLMError:
     """Turn a CLI's raw failure text into a clear error; an exhausted quota becomes a QuotaError."""
-    if _QUOTA.search(text or ""):
-        at = _reset_time(text)
+    if _quota(text):
+        at = _reset_time((text or "")[-700:])
         when = time.strftime("%H:%M", time.localtime(at)) if at else ""
         return QuotaError(f"{who} đã hết hạn mức sử dụng" + (f", dùng lại được lúc {when}." if when else "."), at)
     return LLMError(f"{who} lỗi: " + ((text or "").strip()[-400:] or "không rõ") + hint)
@@ -214,8 +220,12 @@ def model_for(role: str, provider: str) -> str:
             return v.split("/", 1)[1]
         return c.get("codex_model") or config.get("codex_model") or ""  # empty = the CLI's own default
     v = _ai_value(role)
-    if v and v != "same" and "/" in v:
+    if v and v != "same" and "/" in v and v.split("/", 1)[0] == provider:  # a model belongs to the provider it was picked with
         return v.split("/", 1)[1]
+    if role == "reviewer" and provider == provider_for("writer"):
+        w = _ai_value("writer")
+        if "/" in w and w.split("/", 1)[0] == provider:
+            return w.split("/", 1)[1]
     if role == "reviewer":
         rm = c.get("reviewer_model") or config.get("reviewer_model")  # legacy
         return rm if rm else model_for("writer", provider)
@@ -294,7 +304,7 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
     except anthropic.RateLimitError as e:
         raise QuotaError("Claude API đang bị giới hạn tốc độ.", time.time() + 300) from e
     except anthropic.APIStatusError as e:
-        raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _QUOTA.search(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
+        raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _quota(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
     except anthropic.APIConnectionError as e:
         raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
     _count_msg(msg)
@@ -479,6 +489,8 @@ def fallback_target() -> tuple[str, str] | None:
     if "/" not in v and v not in PROVIDERS:
         return None
     provider, _, model = v.partition("/")
+    if provider in ("anthropic", "claude_code") and not model:
+        model = "claude-opus-5-5"
     if provider == "claude_code" and not available("claude_code")[0] and available("anthropic")[0]:
         provider = "anthropic"  # same model through the API key when Claude Code is not installed
     if provider not in PROVIDERS or not available(provider)[0] or _out.get(provider, 0) > time.time():
@@ -493,7 +505,7 @@ def _with_fallback(provider: str, model: str, call):
     if _out.get(provider, 0) > time.time():
         fb = fallback_target()
         if fb and fb[0] != provider:
-            return call(*fb)
+            return _on_fallback(fb, call)
     try:
         return call(provider, model)
     except QuotaError as e:
@@ -502,7 +514,15 @@ def _with_fallback(provider: str, model: str, call):
         if not fb or fb[0] == provider:
             raise
         fallback_note = f"{e} Đang dùng tạm {PROVIDERS[fb[0]].split(' (')[0]}" + (f" · {fb[1]}" if fb[1] else "") + "."
+        return _on_fallback(fb, call)
+
+
+def _on_fallback(fb: tuple[str, str], call):
+    try:
         return call(*fb)
+    except QuotaError as e:  # the fallback is out too: remember it, so the queue pauses instead of hammering it
+        _out[fb[0]] = e.retry_at or time.time() + 30 * 60
+        raise
 
 
 def fallback_state() -> dict:
@@ -606,7 +626,7 @@ def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str,
         except anthropic.RateLimitError as e:
             raise QuotaError("Claude API đang bị giới hạn tốc độ.", time.time() + 300) from e
         except anthropic.APIStatusError as e:
-            raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _QUOTA.search(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
+            raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _quota(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
         except anthropic.APIConnectionError as e:
             raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
         _count_msg(msg)

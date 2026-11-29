@@ -64,13 +64,16 @@ function toast(msg, ms = 4000, error = false) {
 }
 // Runs an action started by a button: the button is disabled and shows a spinner until it finishes.
 async function act(fn, okMsg) {
-  const btn = document.activeElement?.closest?.("button.btn");
+  const btn = lastBtn?.isConnected ? lastBtn : document.activeElement?.closest?.("button.btn");
+  lastBtn = null;
   if (btn?.getAttribute("aria-busy") === "true") return;
   btn?.setAttribute("aria-busy", "true");
   if (btn) btn.disabled = true;
   try { await fn(); if (okMsg) toast(okMsg); } catch (e) { toast("Lỗi: " + e.message, 0, true); }
   finally { if (btn?.isConnected) { btn.removeAttribute("aria-busy"); btn.disabled = false; } }
 }
+let lastBtn = null;  // the button of the click being handled (Safari does not focus a clicked button)
+document.addEventListener("click", (e) => { lastBtn = e.target.closest?.("button.btn") || null; }, true);
 let dirty = false;  // a settings form has unsaved edits
 const leaveOk = () => !dirty || confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?");
 window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
@@ -216,6 +219,7 @@ document.addEventListener("keydown", (e) => {
 function render() {
   if (!S.languages) return;  // state not loaded yet (a link opened before the first load finishes); loadState renders
   tab = route.page;
+  if (!(route.page === "channel" && route.cid === null)) $("#wizard")?.remove();  // Back in the browser left the new-channel questions on top of another page
   editChannel = null;
   dirty = false;
   drawSide();
@@ -265,6 +269,10 @@ function drawLicenseBanner() {
 // Redraw only the live parts (lists, counters) when the video list changes, never the forms being typed in.
 function refreshLive() {
   drawSide();
+  // Never rebuild a page under someone who is typing in it or has typed something not sent yet.
+  const typing = document.activeElement?.closest?.("#view") && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  const unsent = [...document.querySelectorAll("#view input, #view textarea")].some((e) => (e.type === "file" ? e.files.length : !["checkbox", "radio"].includes(e.type) && e.value !== e.defaultValue));
+  if ((typing || unsent) && route.page !== "videos") return drawVideoList();
   if (route.page === "home") renderHome($("#view"));
   else if (route.page === "channel" && route.sub === "overview" && curChannel()) renderChannel($("#view"));
   else if (route.page === "channel" && route.sub === "schedule") renderChannel($("#view"));
@@ -298,7 +306,7 @@ async function renderSetup(force = false) {
   let st;
   try { st = await api("/api/setup"); } catch { return; }
   if (tab !== "setup" || !$("#tab-setup")) return;
-  const sig = JSON.stringify([st.steps, st.tasks.map((t) => [t.id, t.status, t.log.length]), st.rec.by, st.rec.need_gb, S.claude_cli]);
+  const sig = JSON.stringify([st.steps, st.tasks.map((t) => [t.id, t.status, t.log.length, t.log.at(-1)]), st.rec.by, st.rec.need_gb, S.claude_cli]);
   if (!force && sig === setupSig) return;  // nothing changed: leave the page alone
   if (!force && $("#st-key")?.value) return;  // do not wipe an API key being typed
   setupSig = sig;
@@ -461,7 +469,7 @@ function renderChannel(el) {
   const ch = curChannel();
   if (!ch) {  // new channel, or one that no longer exists
     if (route.cid !== null) return go("home");
-    editChannel = { id: null, name: "", config: { ...S.channel_defaults, ...(wizardDraft || {}) } };
+    editChannel = { id: null, name: wizardName, config: { ...S.channel_defaults, ...(wizardDraft || {}) } };
     if (!wizardDraft && route.sub !== "form") { el.innerHTML = '<div class="card"><h2>Kênh mới</h2><div class="muted">Trả lời vài câu hỏi để chương trình thiết lập kênh cho bạn.</div><div class="row" style="margin-top:10px"><button class="btn primary fit" id="wz-open">Bắt đầu thiết lập</button><button class="btn fit" id="wz-form">Tự điền form đầy đủ</button><span></span></div></div>'; $("#wz-open").onclick = () => channelWizard(); $("#wz-form").onclick = () => { wizardDraft = {}; render(); }; if (!$("#wizard")) channelWizard(); return; }
     wizardDraft = null;
     return renderChannelForm(el);
@@ -569,7 +577,7 @@ async function loadState() {
 // ------------------------------------------------------- new channel wizard
 // A few questions instead of the long form: what kind of channel, the basics, how it looks, how it
 // sounds, who is in it (stories) or where the videos come from (Vietsub). Everything stays editable later.
-let wizardDraft = null;
+let wizardDraft = null, wizardName = "";
 const WZ_TYPES = [
   ["story", "Truyện kể", "Mỗi video là một câu chuyện hư cấu với nhân vật quen thuộc của kênh. AI tự nghĩ tình huống, viết thoại, vẽ cảnh.", "Mẹ chồng nàng dâu, chuyện công sở, truyện cổ tích..."],
   ["book", "Chuyển thể sách theo tập", "Tải lên một cuốn sách (file chữ, PDF, kể cả PDF quét hay ảnh chụp trang). AI đọc, chia thành các tập và kể lại từng tập, bám sát nguyên tác.", "Truyện cổ, tiểu thuyết kinh điển, sách của chính bạn..."],
@@ -665,11 +673,16 @@ function channelWizard() {
     if ($("#wz-files")) $("#wz-files").onchange = (e) => { read(); W.files = [...e.target.files]; draw(); };
     if ($("#wz-addp")) $("#wz-addp").onclick = () => { read(); W.people.push({ name: "", about: "" }); draw(); };
     $("#wz-back").onclick = () => { read(); W.step = Math.max(0, W.step - 1); draw(); };
-    $("#wz-close").onclick = () => { box.remove(); if (!S.channels.length) return; go("home"); };
-    $("#wz-full").onclick = () => { read(); wizardDraft = toConfig(); box.remove(); render(); };
+    $("#wz-close").onclick = () => { if (W.step > 1 && !confirm("Bỏ các câu trả lời vừa nhập và đóng?")) return; box.remove(); if (!S.channels.length) return; go("home"); };
+    $("#wz-full").onclick = () => { read(); wizardDraft = toConfig(); wizardName = W.name.trim(); box.remove(); route = { ...route, sub: "form" }; render(); wizardName = ""; };
     $("#wz-next").onclick = () => { read(); const msg = (need[key] || (() => ""))(); if (msg) { $("#wz-err").textContent = msg; return; } if (key === "review") return finish(); W.step++; draw(); };
     if (key === "sound") loadVoices();
-    box.onkeydown = (e) => { if (e.key === "Escape") $("#wz-close").click(); if (e.key === "Enter" && e.target.tagName === "INPUT") $("#wz-next").click(); };
+    box.onkeydown = (e) => { if (e.key === "Escape") $("#wz-close").click(); if (e.key === "Enter" && e.target.tagName === "INPUT" && !["file", "checkbox", "radio"].includes(e.target.type) && !e.isComposing) { e.preventDefault(); $("#wz-next").click(); }
+      if (e.key === "Tab") {  // keep the keyboard inside the dialog
+        const f = [...box.querySelectorAll("button, input, select, textarea, a[href]")].filter((x) => !x.disabled && !x.hidden && x.offsetParent);
+        if (f.length && e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+        else if (f.length && !e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+      } };
     box.querySelector("#wz-body input, #wz-body textarea, #wz-body select, button[data-pick]")?.focus({ preventScroll: true });
   };
   const toConfig = () => {
@@ -710,10 +723,11 @@ async function renderBook(el, ch) {
     if (route.cid !== ch.id || route.sub !== "videos" || !$("#bk-root")) return clearInterval(bookTimer);
     let d;
     try { d = await api(`/api/channels/${ch.id}/book`); } catch { return; }
+    if (route.cid !== ch.id || route.sub !== "videos" || !$("#bk-root")) return clearInterval(bookTimer);  // left the page while waiting
     const running = d.task?.status === "running";
-    const sig = JSON.stringify([d.files, d.info, d.plan?.episodes?.length, d.made, d.task?.status, d.task?.log?.length]);
+    const sig = JSON.stringify([d.files, d.info, d.plan?.episodes?.length, d.made, d.task?.status, d.task?.log?.length, d.task?.log?.at?.(-1)]);
     if (!force && sig === bookSig) return;
-    if (!force && document.activeElement?.closest?.("#bk-plan")) return;  // do not redraw under someone typing
+    if (!force && (document.activeElement?.closest?.("#bk-plan") || [...document.querySelectorAll("#bk-plan input, #bk-plan textarea")].some((e) => e.value !== e.defaultValue))) return;  // do not redraw under someone typing
     bookSig = sig;
     drawBook(ch, d, running);
   };
@@ -780,6 +794,7 @@ function renderVietsub(el, ch) {
   $("#vs-crawl").onclick = () => act(async () => {
     $("#vs-msg").textContent = "Đang xem các nguồn...";
     const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#vs-n").value || 3 });
+    if (!$("#vs-msg")) return;  // left the page while the sources were being read
     $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : "Không có video mới ở các nguồn." + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "");
     if (r.errors.length) toast("Có nguồn không đọc được: " + r.errors[0], 9000);
     await pollVideos();
@@ -788,7 +803,7 @@ function renderVietsub(el, ch) {
     const topics = $("#vs-links").value.split("\n").map((t) => t.trim()).filter((t) => /^https?:\/\//.test(t));
     if (!topics.length) throw new Error("Hãy dán ít nhất một link video (bắt đầu bằng http).");
     await api("/api/videos", "POST", { channel_id: ch.id, topics, notes: "", auto: 0 });
-    $("#vs-links").value = "";
+    if ($("#vs-links")) $("#vs-links").value = "";
     await pollVideos();
   }, "Đã đưa vào hàng đợi.");
   drawVideoList();
@@ -999,6 +1014,7 @@ function isoToLocal(v) { if (!v) return ""; const d = new Date(v); d.setMinutes(
 async function drawDetail() {
   if (!openVideo) return;  // the dialog was closed while an action was still running
   const v = await api(`/api/videos/${openVideo}`);
+  if (v.id !== openVideo) return;  // another video was opened (or the dialog closed) while this one loaded
   const ch = S.channels.find((c) => c.id === v.channel_id);
   const sb = v.storyboard;
   const [label, cls] = STATUS[v.status] || [v.status, ""];
@@ -1094,7 +1110,12 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     if (!confirm("Bạn đã xem video và muốn đăng lên YouTube?")) return;
     await saveMeta(); await api(`/api/videos/${id}/publish`, "POST"); await pollVideos(); await drawDetail();
   });
-  async function saveAll() { await saveMeta(); return saveAllScenes(); }  // nothing typed in the dialog is lost by an action
+  async function saveAll() { await saveMeta(); await saveSubs(); return saveAllScenes(); }
+  // Subtitle lines typed but not saved yet: kept before any other action redraws the dialog.
+  async function saveSubs() {
+    const rows = [...document.querySelectorAll("#d-subs-list [data-sub]")];
+    if (rows.some((e) => e.value !== e.defaultValue)) await api(`/api/videos/${id}/subs`, "PUT", { lines: rows.map((e) => e.value), burn: false });
+  }  // nothing typed in the dialog is lost by an action
   $("#d-rerender").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
   $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
   const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
@@ -1303,7 +1324,7 @@ function renderChannelForm(el) {
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
   const read = () => {
     const out = { ...cfg };
-    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider"]) out[k] = $("#c-" + k).value;
+    for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider", "face_provider"]) out[k] = $("#c-" + k)?.value ?? "";
     for (const k of ["duration_min", "duration_sec", "tts_speed"]) out[k] = +$("#c-" + k).value;
     for (const [, fs] of CH_FIELDS) for (const f of fs) { const e = $("#c-" + f.key); out[f.key] = f.type === "check" ? e.checked : f.type === "number" ? +e.value : e.value; }
     return out;
@@ -1465,7 +1486,7 @@ async function renderSystem() {
   $("#upd-check").onclick = () => act(async () => {
     const st = $("#upd-status"); st.textContent = "Đang kiểm tra...";
     const r = await api("/api/update/check");
-    if (!r.available) { st.textContent = r.note || `Đã là bản mới nhất (${r.current}).`; return; }
+    if (!r.available) { st.textContent = r.latest === r.current && !/^(Chỉ|Không)/.test(r.note || "") ? `Đã là bản mới nhất (${r.current}).` : r.note || `Đã là bản mới nhất (${r.current}).`; return; }
     st.innerHTML = `Có bản mới <b>${esc(r.latest)}</b> (đang dùng ${esc(r.current)}). <button class="btn small primary" id="upd-go">Cập nhật ngay</button>`;
     $("#upd-go").onclick = () => { if (!confirm("Tải và cài bản mới? App sẽ tự khởi động lại; kênh và model giữ nguyên.")) return; act(async () => {
       await api("/api/update/apply", "POST", { url: r.url });
@@ -1542,7 +1563,7 @@ function spendTable() {
   if (!Object.keys(byAcc).length) return '<div class="muted">Chưa có gì để hiện. Nhà cung cấp sẽ có ở đây khi bạn nhập API key cho nó hoặc sau lượt gọi đầu tiên.</div>';
   return `<div class="table-wrap"><table><thead><tr><th>Nhà cung cấp</th><th>Loại</th><th>Đã dùng</th><th>Đã tiêu</th><th>Ngân sách ($)</th><th>Còn lại</th><th></th></tr></thead><tbody>${Object.entries(byAcc).map(([acc, rows]) => {
     const a = sp.accounts[acc] || {};
-    const left = a.remaining == null ? "—" : `<b style="color:${a.remaining < 0 ? "var(--bad)" : a.remaining < a.budget * 0.15 ? "var(--warn)" : "inherit"}">$${a.remaining.toFixed(2)}</b>`;
+    const left = a.remaining == null ? "—" : `<b style="color:${a.remaining < 0 ? "var(--danger)" : a.remaining < a.budget * 0.15 ? "var(--warning)" : "inherit"}">$${a.remaining.toFixed(2)}</b>`;
     return rows.map((r, i) => `<tr><td>${esc(r.label)}</td><td>${KIND[r.kind]}</td>
       <td>${r.calls ? (r.kind === "ai" ? `${fmtTokens((r.tokens_in || 0) + (r.tokens_out || 0))} token · ${r.calls} lượt` : `${r.calls} lượt${r.kind === "voice" ? ` · ${Math.round(r.units * 1000)} ký tự` : ""}`) : "chưa dùng"}</td><td>${usd(r.usd)}</td>
       ${i ? "" : `<td rowspan="${rows.length}">${["claude_code", "codex"].includes(acc) ? '<span class="muted">dùng gói thuê bao<br>(tiền chỉ để tham khảo)</span>' : `<input data-budget="${esc(acc)}" type="number" min="0" step="1" style="width:90px" value="${a.budget || ""}" placeholder="chưa đặt"><div class="muted">${esc(acc)} · tiêu ${usd(a.spent)}</div>`}</td><td rowspan="${rows.length}">${left}</td><td rowspan="${rows.length}">${a.spent ? `<button class="btn small" data-reset="${esc(acc)}">Đặt lại</button>` : ""}</td>`}</tr>`).join("");

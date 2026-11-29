@@ -113,7 +113,7 @@ def performance(ch: dict) -> list[dict]:
         if not v.get("youtube_id") or "viewCount" not in st:
             continue
         views, likes, comments = (int(st.get(k) or 0) for k in ("viewCount", "likeCount", "commentCount"))
-        days = max(1.0, ((st.get("at") or time.time()) - (v.get("updated_at") or v.get("created_at") or time.time())) / 86400)
+        days = max(1.0, ((st.get("at") or time.time()) - (v["meta"].get("published_at") or v.get("created_at") or time.time())) / 86400)
         rows.append({"title": v["title"] or v["topic"], "views": views, "likes": likes, "comments": comments, "days": round(days, 1),
                      "per_day": round(views / days, 1), "like_rate": round(100 * likes / views, 1) if views else 0.0})
     return sorted(rows, key=lambda r: -r["per_day"])
@@ -135,7 +135,7 @@ def performance_block(ch: dict) -> str:
     )
 
 
-_TIME_LEAD = re.compile(r"^\s*(?:(?:chương|chapter|phần|part)\s*\d+\s*[:.\-–—]\s*)?(?:\(?\d{1,2}:\d{2}(?::\d{2})?\)?\s*(?:[-–—~]|to|đến)?\s*)+[·•|:.\-–—]*\s*", re.I)
+_TIME_LEAD = re.compile(r"^\s*(?:(?:chương|chapter|phần|part)\s*\d+\s*[:.\-–—]\s*)?\(?\d{1,2}:\d{2}(?::\d{2})?\)?(?:\s*(?:[-–—~]|to\b|đến\b)\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?)?\s*(?:[·•|:.\-–—]+\s*|(?=\S))", re.I)
 
 
 def chapter_name(text: str) -> str:
@@ -398,10 +398,11 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     chosen, brief = topic, text
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        if line.strip().upper().startswith("TOPIC:") and not topic:
+        label = line.strip().lstrip("*# ").upper()
+        if label.startswith("TOPIC") and ":" in line and not topic:
             chosen = line.split(":", 1)[1].strip().strip("*").strip()
-        if line.strip().upper().startswith("BRIEF"):
-            head = [ln for ln in lines[:i] if ln.strip().upper().startswith("ANGLE:")]
+        if label.startswith("BRIEF"):
+            head = [ln for ln in lines[:i] if ln.strip().lstrip("*# ").upper().startswith("ANGLE")]
             brief = "\n".join(head + lines[i + 1 :]).strip()
             break
     if not chosen:
@@ -527,7 +528,7 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         if not chapters:
             raise ScriptError("AI không trả về dàn ý. Hãy thử lại.")
         per = math.ceil(units / len(chapters))
-        outline = "\n".join(f"{i + 1}. {c['heading']}: {c['summary']}" for i, c in enumerate(chapters))
+        outline = "\n".join(f"{i + 1}. {c['heading']}: {c.get('summary', '')}" for i, c in enumerate(chapters))
         sb["scenes"] = []
         for i, c in enumerate(chapters):
             log(f"Đang viết chương {i + 1}/{len(chapters)}: {c['heading']}")
@@ -654,7 +655,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
     if research_text.startswith("CHUYỂN THỂ SÁCH"):
         facts = ("\nADAPTATION BRIEF AND SOURCE TEXT the writer worked from. Besides the story checks, flag anything that "
                  "departs from the source (invented events or characters, a changed outcome, wrong names), anything from "
-                 "the plan's 'keep' list that is missing, and an episode that runs past its planned ending:\n" + research_text.strip()[:45000] + "\n")
+                 "the plan's 'keep' list that is missing, and an episode that runs past its planned ending:\n" + research_text.strip() + "\n")
     elif research_text.startswith("DÀN Ý"):
         facts = f"\nEPISODE OUTLINE the writer was given:\n{research_text.strip()}\n"
     elif research_text.strip():
@@ -981,7 +982,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             sc["motion"] = item["motion"]
     _vary_motion(scenes)
     hook = re.sub(r"\s+", " ", str(out.get("hook_text") or "")).strip(" \"'#")
-    if 2 <= len(hook.split()) <= 10:
+    # words, or characters for languages written without spaces
+    if (4 <= len(hook) <= 24) if languages.get(cfg.get("language") or "vi")["unit"] == "characters" else (2 <= len(hook.split()) <= 10):
         sb["hook_text"] = hook
     if len(str(out.get("thumbnail_prompt") or "")) > 20:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
@@ -1106,9 +1108,13 @@ def market(ch: dict, sb: dict, log=print) -> None:
     )
     out = _ask(system, prompt, MARKET_SCHEMA, max_tokens=8000)
     titles = [t for t in out.get("titles") or [] if isinstance(t, dict) and str(t.get("title") or "").strip()]
-    best = str(out.get("title") or "").strip() or (max(titles, key=lambda t: int(t.get("score") or 0))["title"] if titles else "")
+    def score(t: dict) -> float:
+        m = re.search(r"\d+(?:\.\d+)?", str(t.get("score") or ""))
+        return float(m.group(0)) if m else 0.0
+
+    best = str(out.get("title") or "").strip() or (max(titles, key=score)["title"] if titles else "")
     if best:
-        sb["title_options"] = list(dict.fromkeys([sb.get("title", "")] + [str(t["title"]).strip() for t in sorted(titles, key=lambda t: -int(t.get("score") or 0))]))
+        sb["title_options"] = list(dict.fromkeys([sb.get("title", "")] + [str(t["title"]).strip() for t in sorted(titles, key=lambda t: -score(t))]))
         sb["title_options"] = [t for t in sb["title_options"] if t and t != best][:6]
         sb["title"] = best[:100]
     lines = [str(x).strip() for x in out.get("thumbnail_lines") or [] if str(x).strip()][:2]
