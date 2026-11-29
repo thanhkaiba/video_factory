@@ -85,11 +85,15 @@ def ref_images(vid: int, kind: str = "refs") -> list[Path]:
 
 
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
-    if sb and sb.get("period_look"):  # the time and place every picture stays in (image models default to today)
-        prompt = f"{prompt.rstrip('. ')}. {sb['period_look']}"
-    if sb and sb.get("ref_style"):
-        prompt = f"{prompt.rstrip('. ')}. {sb['ref_style']}"
-    return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
+    """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
+
+    The style leads because image models weigh the start of a prompt most and cut a long one off at the
+    end (FLUX reads about 256 tokens): with the style last, a long scene plus a period look pushed it out
+    and a stylized 3D channel came out photographic. The period look goes last: each scene already names
+    its own period objects, so losing its tail costs little."""
+    sb = sb or {}
+    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), sb.get("period_look")]
+    return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
 def _negative(cfg: dict, sb: dict | None = None) -> str:
