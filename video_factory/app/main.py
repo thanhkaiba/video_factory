@@ -876,6 +876,9 @@ def cast_save(cid: int, body: dict):
         old["look"] = look
         if "voice" in body:
             old["voice"] = voice
+        for key in ("timbre", "tts_voice"):  # how this character sounds when their lines are read
+            if key in body:
+                old[key] = str(body[key] or "").strip()
     else:
         items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)

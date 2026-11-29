@@ -45,12 +45,14 @@ def merge(cid: int | None, new: list[dict]) -> list[dict]:
     known = {slug(c["name"]) for c in cast}
     for c in new:
         if c.get("name") and c.get("look") and slug(c["name"]) not in known:
-            cast.append({"name": c["name"], "look": c["look"], "voice": str(c.get("voice") or "")})
+            cast.append({"name": c["name"], "look": c["look"], "voice": str(c.get("voice") or ""), "timbre": str(c.get("timbre") or "")})
             known.add(slug(c["name"]))
         elif c.get("voice"):  # an older entry without a voice gets one; a fixed voice stays
             old = next((x for x in cast if slug(x["name"]) == slug(c.get("name") or "")), None)
             if old is not None and not old.get("voice"):
                 old["voice"] = str(c["voice"])
+            if old is not None and not old.get("timbre") and c.get("timbre"):
+                old["timbre"] = str(c["timbre"])
     save(cid, cast)
     return cast
 

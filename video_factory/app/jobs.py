@@ -287,6 +287,98 @@ def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
     return f"{lead} {prompt} Do not copy the pose or the plain background of the reference."
 
 
+_QUOTE = re.compile(r'("[^"]{2,}"|“[^”]{2,}”)')
+
+
+def split_speech(text: str, speakers: list[str]) -> list[tuple[str, str]]:
+    """[(speaker or "", text)] - narration and each quoted line, in reading order. The n-th quote belongs to
+    the n-th name the director gave; a quote without a name stays with the narrator."""
+    parts, k = [], 0
+    for piece in _QUOTE.split(text):
+        if not piece.strip():
+            continue
+        if _QUOTE.fullmatch(piece):
+            who = speakers[k] if k < len(speakers) else ""
+            k += 1
+            parts.append(("" if who.lower() in ("narrator", "người kể", "nguoi ke") else who, piece.strip('"“”')))
+        else:
+            parts.append(("", piece.strip()))
+    return [(who, t) for who, t in parts if re.search(r"\w", t)]
+
+
+def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick) -> None:
+    """Read the scenes. With character voices on, every quoted line is read as its speaker: in that
+    character's own engine voice when the owner picked one, otherwise in the narrator's voice shifted a
+    little in pitch and tempo (old woman lower and slower, child higher). Narration stays the narrator."""
+    cfg = ch["config"]
+    people = {cast.slug(c["name"]): c for c in cast.load(ch.get("id"))}
+    by_out = {str(out): text for text, out in todo}
+    plan: dict[str, list[tuple[str, dict | None, Path]]] = {}  # scene wav -> [(text, character, segment wav)]
+    if cfg.get("character_voices", True) and people:
+        wavs = {int(Path(o).stem): o for _, o in todo if Path(o).stem.isdigit()}
+        for i, sc in enumerate(scenes):
+            wav = wavs.get(i)
+            if wav is None or not sc.get("speakers"):
+                continue
+            segs = split_speech(by_out[str(wav)], sc["speakers"])
+            if len(segs) < 2 or not any(people.get(cast.slug(who)) for who, _ in segs if who):
+                continue
+            plan[str(wav)] = [(t, people.get(cast.slug(who)) if who else None, wav.with_name(f"{wav.stem}_s{k}.wav")) for k, (who, t) in enumerate(segs)]
+    plain = [(t, o) for t, o in todo if str(o) not in plan]
+    groups: dict[str, list[tuple[str, Path]]] = {"": list(plain)}  # engine voice ("" = the channel's narrator) -> items
+    for segs in plan.values():
+        for text, who, seg in segs:
+            groups.setdefault((who or {}).get("tts_voice") or "", []).append((text, seg))
+    done = 0
+    total = sum(len(v) for v in groups.values())
+    for voice, items in groups.items():
+        if items:
+            tts.synthesize(items, {**cfg, "tts_voice": voice} if voice else cfg, lambda k, base=done: tick(min(len(todo), round((base + k) * len(todo) / max(1, total)))))
+            done += len(items)
+    ff = config.find_tool("ffmpeg")
+    for wav, segs in plan.items():
+        cmd, chain = [ff, "-y", "-v", "error"], []
+        for k, (_, who, seg) in enumerate(segs):
+            cmd += ["-i", str(seg)]
+            f = "aresample=48000"
+            shift = script.TIMBRES.get((who or {}).get("timbre") or "") if who and not who.get("tts_voice") else None
+            if shift:  # pitch by resampling, then tempo back to (almost) the original speed
+                ratio = 2 ** (shift[0] / 12)
+                f = f"asetrate={round(48000 * ratio)},aresample=48000,atempo={shift[1] / ratio:.4f}"
+            # a beat of air before a character speaks (after the attribution), a shorter one after their line
+            gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1][1] else 0.14
+            chain.append(f"[{k}:a]{f},apad=pad_dur={gap}[s{k}]")
+        graph = ";".join(chain) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1[o]"
+        tmp = Path(wav).with_suffix(".join.wav")
+        run(cmd + ["-filter_complex", graph, "-map", "[o]", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+        tmp.replace(wav)
+        for _, _, seg in segs:
+            seg.unlink(missing_ok=True)
+
+
+def _ambience(proj: Path, sb: dict, log) -> Path | None:
+    """One quiet background bed for the whole story (room tone), from data/sfx or generated once."""
+    from . import providers
+
+    text = sb.get("ambience") or ""
+    if not text:
+        return None
+    words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
+    folder = config.DATA / "sfx"
+    for p in sorted(folder.glob("ambience*")) + sorted(folder.glob("amb_*")) if folder.exists() else []:
+        if words & set(re.findall(r"[a-z]+", p.stem.lower())):
+            return p
+    target = proj / "sfx" / "ambience.mp3"
+    api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
+    if not target.exists() and api:
+        try:
+            target.parent.mkdir(exist_ok=True)
+            providers.generate_sfx(api, text + ", seamless loop, no voices, no music", 12.0, target)
+        except Exception as e:
+            log(f"Bỏ qua âm nền không gian ({text}): {e}")
+    return target if target.exists() else None
+
+
 def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
     """A sound for each scene the director marked: from data/sfx when a file name matches, else generated
     by an API provider that has a key. Scenes without a usable source simply stay silent."""
@@ -439,7 +531,7 @@ def run_pipeline(vid: int) -> None:
             _check(vid)
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
-        tts.synthesize(todo, cfg, tick)
+        _voice_scenes(ch, scenes, todo, tick)
         if cfg.get("voice_direction", True):  # the director's pace: slow for weight, fast for bickering
             done_now = {str(out) for _, out in todo}
             for i, sc in enumerate(scenes):
@@ -625,6 +717,8 @@ def run_pipeline(vid: int) -> None:
         audio, img = scene_files(vid, i)
         a = media_duration(audio)
         pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
+        if cfg.get("sfx", True) and sc.get("sfx") and float(sc.get("sfx_at") or 0) >= 0.9:
+            pause = max(pause, 0.7)  # the sound lands in the silence after the line
         dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
         timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
         t += dur
@@ -635,6 +729,18 @@ def run_pipeline(vid: int) -> None:
     if cfg.get("sfx", True):
         for i, path in _sound_effects(proj, scenes, log).items():
             timeline[i]["sfx"] = path
+            # on the word that names the action, not at the cut (the director gives the position inside the narration)
+            at = float(scenes[i].get("sfx_at") or 0)
+            tl = timeline[i]
+            if at >= 0.9:  # in the silence after the line: full level
+                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + VOICE_LEAD + tl["audio_dur"] + 0.05, 0.6
+            elif at <= 0.1:  # opens the scene, just ahead of the first word
+                tl["sfx_at"], tl["sfx_vol"] = max(0.0, tl["start"] - 0.15), 0.5
+            else:  # runs under the narration: kept low so it never fights the voice
+                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + VOICE_LEAD + at * tl["audio_dur"], 0.28
+        bed = _ambience(proj, sb, log)
+        if bed:
+            timeline[0]["ambience"] = bed
     render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: db.update_video(vid, progress=0.74 + 0.25 * f), fx=cfg)
     shutil.rmtree(proj / "clips", ignore_errors=True)
 

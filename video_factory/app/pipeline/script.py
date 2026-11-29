@@ -220,11 +220,22 @@ def _system(ch: dict) -> str:
             "probes, dodges, pushes or bluffs, and people rarely say the thing they mean - the viewer should hear what "
             "is under the words. Every character sounds like themselves: their own sentence length, their own pet "
             "phrase used sparingly, the subject they run to when cornered and the one they will not touch - a viewer "
-            "should know who is speaking without being told. Never more than three spoken lines in a row without "
+            "should know who is speaking without being told. This is written for the ear: the listener cannot look "
+            "back, so it is always clear who is speaking, and a returning character is recognisable in their first "
+            "line. Keep attributions short and in front of the line (\"Bà nói:\", \"Lan khẽ đáp:\") and drop adverb tags "
+            "that explain the tone - the line itself and the reading carry it. Never more than three spoken lines in a row without "
             "something happening in the room. Each attempt fails because of what the character did, and the second "
             "failure is worse than the first; nobody is saved by luck. The high point is a choice that costs the "
             "character something, followed by what they DO. The detail planted early pays off at the end, and the last "
-            "image or line answers the first. Leave one beat of silence after the turn: do not explain the moral."
+            "image or line answers the first. Leave one beat of silence after the turn: do not explain the moral. "
+            "Every scene turns something: it ends with the relationship, the hope or the power between the people "
+            "in a different place than it began - a scene where nothing changes is cut. Each step is caused by the "
+            "one before ('because of that', never 'and then'). Give the viewer what the outline calls the irony "
+            "early and let them wait for the character to find out. Who a person really is shows in what they "
+            "choose when it costs them, not in what the narrator says about them. Explanations of the past arrive "
+            "only when someone uses them as a weapon or a plea, never as a paragraph of background. Concrete nouns "
+            "and plain verbs carry it: the cracked rim of the bowl, not 'an old sad thing'; cut adverbs and any "
+            "sentence the story survives without."
         )
         bible = castlib.bible(ch.get("id"))
         if bible:
@@ -335,8 +346,8 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
 
 PREMISE_SCHEMA = {
     "type": "object",
-    "properties": {k: {"type": "string"} for k in ("topic", "hook", "question", "want", "subtext", "try1", "try2", "crisis", "climax", "turn", "plant", "ending")},
-    "required": ["topic", "hook", "question", "want", "subtext", "try1", "try2", "crisis", "climax", "turn", "plant", "ending"],
+    "properties": {k: {"type": "string"} for k in ("topic", "premise", "hook", "question", "want", "stakes", "bond", "subtext", "irony", "try1", "try2", "crisis", "climax", "turn", "plant", "ending")},
+    "required": ["topic", "premise", "hook", "question", "want", "stakes", "bond", "subtext", "irony", "try1", "try2", "crisis", "climax", "turn", "plant", "ending"],
     "additionalProperties": False,
 }
 
@@ -352,6 +363,13 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         "recognisable everyday situation, lets the characters clash in a way that fits who they are, and turns on "
         "something the viewer did not see coming. Fresh situations matter: never reuse the conflict of an earlier episode.\n\n"
         "Plan it as a chain of cause and effect, not a list of incidents:\n"
+        "- `premise`: the whole episode in one line of the form 'this trait or choice leads to that outcome' "
+        "(\"pride that cannot ask for help ends up alone at the table\"). Everything in the episode proves it; cut what does not.\n"
+        "- `stakes`: who wants what from whom, what happens if they do not get it, and why it has to be today.\n"
+        "- `bond`: why neither of the two can simply walk away from the other (the house, the child, the debt, the "
+        "love under it). Without it there is no drama, only a quarrel.\n"
+        "- `irony`: one thing the VIEWER is shown early that a character does not know. A secret the audience is "
+        "in on turns waiting into suspense; a surprise lasts one second, suspense lasts the whole episode.\n"
         "- `hook`: the opening moment, entered as late as possible - someone already wants something and something is "
         "already wrong. No scene-setting, no waking up, no weather.\n"
         "- `question`: the one thing the viewer must stay to find out. It is raised in the first ten seconds and "
@@ -363,7 +381,9 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         "what the character did, never by bad luck. No coincidence may rescue anyone.\n"
         "- `crisis`: a real either/or the main character faces, where both choices cost something.\n"
         "- `climax`: the choice they make and the thing they DO because of it. It must be their own act.\n"
-        "- `turn`: what the viewer did not see coming but, looking back, was fairly set up.\n"
+        "- `turn`: the reversal - the situation flips to its opposite at the same moment a character finally sees "
+        "what they had wrong about the other. The viewer did not see it coming but, looking back, it could not have "
+        "gone any other way: surprising and inevitable.\n"
         "- `plant`: one small concrete detail or object shown early and what it turns out to mean at the end.\n"
         "- `ending`: what is different between these people now, and the closing image or line - ideally echoing the opening.",
         f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
@@ -378,8 +398,9 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
     if not chosen:
         raise ScriptError("AI không nghĩ ra được ý tưởng. Hãy nhập chủ đề cho video này.")
     brief = "\n".join(f"{label}: {out.get(key, '')}" for label, key in (
-        ("Mở đầu (vào thẳng tình huống)", "hook"), ("Câu hỏi giữ chân người xem", "question"), ("Nhân vật chính muốn gì", "want"),
-        ("Điều không nói ra", "subtext"), ("Thử lần 1 - thất bại", "try1"), ("Thử lần 2 - tệ hơn", "try2"), ("Thế khó phải chọn", "crisis"),
+        ("Ý chính của tập (một câu)", "premise"), ("Mở đầu (vào thẳng tình huống)", "hook"), ("Câu hỏi giữ chân người xem", "question"),
+        ("Nhân vật chính muốn gì", "want"), ("Được mất và vì sao phải hôm nay", "stakes"), ("Vì sao không ai bỏ đi được", "bond"),
+        ("Điều không nói ra", "subtext"), ("Điều người xem biết mà nhân vật chưa biết", "irony"), ("Thử lần 1 - thất bại", "try1"), ("Thử lần 2 - tệ hơn", "try2"), ("Thế khó phải chọn", "crisis"),
         ("Cao trào (lựa chọn và hành động)", "climax"), ("Bước ngoặt", "turn"), ("Chi tiết gieo trước - gặt sau", "plant"), ("Kết", "ending")) if out.get(key))
     return chosen[:200], "DÀN Ý TẬP NÀY (do AI nghĩ, bạn sửa được)\n" + brief
 
@@ -721,25 +742,34 @@ SHOTS = {
 }
 MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down")
 
+# How a character's lines are coloured when one narrator voice plays everyone: a small shift in pitch (semitones)
+# and tempo. Kept subtle on purpose - audiobook narrators suggest a character, they do not do impressions.
+TIMBRES = {"child": (3.0, 1.04), "young_woman": (1.4, 1.02), "woman": (0.6, 1.0), "old_woman": (-1.0, 0.95),
+           "young_man": (-1.2, 1.02), "man": (-2.2, 0.99), "old_man": (-3.0, 0.94)}
+
+
 DIRECT_SCHEMA = {
     "type": "object",
     "properties": {
         "setting": {"type": "string"},
-        "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}}, "required": ["name", "look", "voice"], "additionalProperties": False}},
+        "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}, "timbre": {"type": "string", "enum": list(TIMBRES)}}, "required": ["name", "look", "voice", "timbre"], "additionalProperties": False}},
         "facts": {"type": "array", "items": {"type": "string"}},
+        "ambience": {"type": "string"},
         "prompts": {"type": "array", "items": {"type": "object", "properties": {
             "index": {"type": "integer"}, "image_prompt": {"type": "string"},
             "cast": {"type": "array", "items": {"type": "string"}},
             "pace": {"type": "string", "enum": ["slow", "normal", "fast"]},
             "pause": {"type": "number"},
             "sfx": {"type": "string"},
+            "sfx_at": {"type": "number"},
+            "speakers": {"type": "array", "items": {"type": "string"}},
             "shot": {"type": "string", "enum": list(SHOTS)},
             "motion": {"type": "string", "enum": list(MOTIONS)},
-        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "shot", "motion"], "additionalProperties": False}},
+        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
         "hook_text": {"type": "string"},
     },
-    "required": ["setting", "cast", "facts", "prompts", "thumbnail_prompt", "hook_text"],
+    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text"],
     "additionalProperties": False,
 }
 
@@ -789,6 +819,21 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
         "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
         "three; an empty string everywhere else. Never music, voices or crowd laughter.\n\n"
+        "VOICES. For each scene, `speakers` lists who says each quoted line of that scene's narration, in order - "
+        "one name per pair of quotation marks, spelled exactly as in your cast list (use the word narrator for a "
+        "quote nobody in the cast says); an empty list when the scene has no quoted speech. For each cast member "
+        "give `timbre`: child, young_woman, woman, old_woman, young_man, man or old_man.\n\n"
+        "SOUND, as a film sound editor would lay it. `ambience`: one continuous background bed for the place where "
+        "most of the video happens, in English (\"quiet kitchen room tone with a wall clock ticking and distant street "
+        "traffic\"), or an empty string for a video that is not a story. For a scene with `sfx`, `sfx_at` is where in "
+        "the scene the sound goes. A sound should not cut across a spoken line, so choose 1 (in the silence right "
+        "after the narration - the natural place for the hit a sentence builds up to: the vase shatters after "
+        "\"...tuột khỏi tay\") or 0 (just as the scene opens, before the first word: a knock, a phone buzzing); "
+        "use a value in between only for a soft continuous sound that runs under the action (frying, rain). Less is "
+        "more: only sounds a listener would hear in their head from the words alone, and only ones that identify "
+        "themselves without explanation (a door, a phone, glass breaking - not an ambiguous thud). Never more than "
+        "one effect in a scene, never one in every scene. Keep the ambience bed sparse - two or three elements, not "
+        "everything a real room would have. Leave the scene of the turn itself silent: silence is the loudest effect.\n\n"
         f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
         "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
@@ -841,6 +886,11 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         except (TypeError, ValueError):
             sc["pause"] = 0.0
         sc["sfx"] = str(item.get("sfx") or "").strip()[:120]
+        try:
+            sc["sfx_at"] = round(max(0.0, min(1.0, float(item.get("sfx_at") or 0))), 2)
+        except (TypeError, ValueError):
+            sc["sfx_at"] = 0.0
+        sc["speakers"] = [str(n).strip() for n in item.get("speakers") or [] if str(n).strip()][:8]
         if item.get("shot") in SHOTS:
             sc["shot"] = item["shot"]
         if item.get("motion") in MOTIONS:
@@ -851,7 +901,9 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         sb["hook_text"] = hook
     if len(str(out.get("thumbnail_prompt") or "")) > 20:
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
-    sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", "")), "voice": str(c.get("voice", "")).strip()[:300]} for c in out.get("cast") or [] if isinstance(c, dict)]
+    sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", "")), "voice": str(c.get("voice", "")).strip()[:300],
+                   "timbre": c.get("timbre") if c.get("timbre") in TIMBRES else ""} for c in out.get("cast") or [] if isinstance(c, dict)]
+    sb["ambience"] = str(out.get("ambience") or "").strip()[:200] if cfg.get("content_type") == "story" else ""
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") == "story" else []
     sb["setting"] = str(out.get("setting") or "")
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
@@ -893,12 +945,16 @@ def market(ch: dict, sb: dict, log=print) -> None:
         f"designer. Titles and thumbnail text are in natural, native {lang['name']}; the image prompt is in English. "
         "The viewer meets this video in a feed, as a small picture with a line of text under it, between other "
         "videos, and decides in under two seconds. Your work is that picture and that line.\n\n"
-        "TITLE. Write 6 candidates that take different routes (an open question, a concrete stake or number, a "
-        "reversal, a line a character says, a 'why' or 'what happened when', a plain strong statement). Each: "
-        "under 60 characters, the subject in the first words, one specific detail from THIS story, a gap the "
-        "viewer wants closed, and nothing the video does not deliver. No all-caps words, no emoji, no hashtags, "
-        "no 'bạn sẽ không tin' filler. Score each 1-10 for how likely this channel's audience is to click AND feel "
-        "the video kept the promise, then put the best one in `title`.\n\n"
+        "TITLE. Write 6 candidates that take different routes (a concrete stake or number, a reversal, a line a "
+        "character says, a 'why' or 'what happened when', a plain strong statement, and at most two open questions - "
+        "for stories a statement that leaves a gap usually beats a question). Each: 30-50 characters is the sweet "
+        "spot and 60 the ceiling (phones cut the rest); the hook in the first words, because many viewers see only "
+        "the start; ONE concrete, slightly unexpected detail from THIS story rather than a vague tease; a gap the "
+        "video closes - the opening scene must pay off what the title promises, or viewers leave and the video "
+        "stops being recommended. This channel is found on the home feed, not by search: write to intrigue, not to "
+        "match keywords. At most one word in capitals, no emoji, no hashtags, no 'bạn sẽ không tin' filler, no "
+        "episode numbers or channel name at the front. Score each 1-10 for how likely this channel's audience is to "
+        "click AND feel the video kept the promise, then put the best one in `title`.\n\n"
         "THUMBNAIL TEXT (`thumbnail_lines`): a hook phrase, not a sentence - 3 words is best, 5 is fine, never "
         "more than 6 in total, over 1-2 lines, so it stays huge on a phone. It must NOT repeat or paraphrase the "
         "title, and must not reuse its key words: the title says what happens, the thumbnail says the feeling or "
@@ -978,10 +1034,11 @@ def remake_meta(ch: dict, sb: dict) -> dict:
     story = "\n".join(f"[{i}] {sc['narration']}" for i, sc in enumerate(sb["scenes"]))
     system = (
         f"You write the YouTube packaging text for the channel \"{ch['name']}\", in natural, native {lang['name']}. "
-        "`titles`: 6 candidates taking different routes (open question, concrete stake or number, reversal, a line a "
-        "character says, a 'why', a plain strong statement), each under 60 characters with the subject in the first "
-        "words and one specific detail from this video; nothing the video does not deliver; no all-caps words, emoji "
-        "or hashtags. `title`: the strongest of them. `description`: the first two lines are what shows before "
+        "`titles`: 6 candidates taking different routes (concrete stake or number, reversal, a line a character "
+        "says, a 'why', a plain strong statement, at most two open questions), each 30-50 characters and never over "
+        "60, the hook in the first words, one concrete unexpected detail from this video instead of a vague tease; "
+        "nothing the video does not deliver; at most one word in capitals, no emoji or hashtags. `title`: the "
+        "strongest of them. `description`: the first two lines are what shows before "
         "'more' - make them a hook that restates the promise with the main search phrase, then 2-4 short lines on "
         "what the viewer gets, then one question that invites a comment. No time stamps, no chapter list, no links "
         "and no hashtags in it (chapters and hashtags are appended automatically). `tags`: 12-18 search phrases "
