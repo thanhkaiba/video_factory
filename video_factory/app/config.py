@@ -74,6 +74,14 @@ DEFAULTS: dict = {
     "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
     "image_qa_retries": 2,  # how many times to re-generate an image the QA rejects (bad hands etc.)
+    # free local face keeping (setup/faces.py): set up by itself on GPUs that run FLUX 3 Klein
+    "local_faces_auto": True,
+    "local_faces_done": False,
+    "local_faces_state": "",  # running | token_none | token_bad | token_terms | disk | comfy_busy | comfy_unknown | error | done | not_eligible
+    "local_faces_msg": "",
+    "local_faces_nodes_ok": False,
+    "local_faces_token_ok": False,
+    "local_faces_tested": False,
     "face_max_shots": 10,  # close shots per video drawn from character portraits (the costly reference model)
     "continuity_redraws": 8,  # scenes the whole-video continuity check may redraw, once each
     "torch_index": "cu128",

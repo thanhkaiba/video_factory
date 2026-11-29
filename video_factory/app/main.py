@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
 from .pipeline import fonts, images, script, thumbnail, tts, youtube
-from .setup import comfy, system, tasks
+from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
@@ -45,6 +45,8 @@ def _startup() -> None:
     db.init()
     jobs.start()
     selfheal.start()
+    # machines that can run FLUX 3 Klein set up free local face keeping by themselves
+    threading.Timer(15, faces.auto_start).start()
 
 
 def _fail(e: Exception, code: int = 400):
@@ -220,6 +222,8 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
+    if patch.get("hf_token") and str(config.get("local_faces_state") or "").startswith("token") and faces.eligible():
+        faces.start()  # the token the local face setup was waiting for
     return _public_settings()
 
 
@@ -968,6 +972,35 @@ def system_install(key: str):
         return system.run_installer(key)
     except KeyError:
         raise HTTPException(404)
+
+
+@app.get("/api/faces")
+def faces_status():
+    return faces.status()
+
+
+@app.post("/api/faces/start")
+def faces_start():
+    if not faces.eligible():
+        raise HTTPException(400, f"Máy này cần card từ {faces.MIN_VRAM} GB VRAM để chạy FLUX 3 Klein.")
+    config.save_settings({"local_faces_auto": True})
+    return faces.start()
+
+
+@app.post("/api/faces/token")
+def faces_token(body: dict):
+    try:
+        return faces.save_token(str(body.get("token") or ""))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.get("/api/faces/test/{name}")
+def faces_test_image(name: str):
+    p = faces.TEST_DIR / name
+    if not re.fullmatch(r"[\w.-]+\.png", name) or not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/system/comfy/{action}")
