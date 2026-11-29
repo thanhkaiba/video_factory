@@ -265,7 +265,7 @@
     if (wide) { el.style.setProperty('--bg-art', `url("${v.src}")`); el.style.setProperty('--bg-pos', `${f[0]}% ${f[1]}%`); }
     el.dataset.bgart = wide ? 'wide' : '';
     // the opening screen of the portal (portal/splash.html) shows her before this file has come
-    try { const m = current(); if (v.src.startsWith('/static/art/')) localStorage.setItem('vf-splash', JSON.stringify({ s: v.src, c: m.color, x: f[0], y: f[1], k: v.cut ? 1 : 0, n: m.jp || m.name })); } catch {}
+    try { const m = current(); if (v.src.startsWith('/static/art/')) localStorage.setItem('vf-splash', JSON.stringify({ s: v.src, c: m.color, x: f[0], y: f[1], k: v.cut ? 1 : 0, n: m.jp || m.name, g: m.gif || '', p: Object.keys(GIFS) })); } catch {}
     return wide;
   }
   function hero(hub = false) {
