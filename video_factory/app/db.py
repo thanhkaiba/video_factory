@@ -128,6 +128,7 @@ CHANNEL_DEFAULTS = {
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)
     "reply_days": 14,  # comments are followed for this many days after a video is published
+    "comment_every": 0,  # minutes between two reads of a video's comments (0 = by age: hourly while new, then rarer)
     "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
     "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>

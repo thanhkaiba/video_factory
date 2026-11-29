@@ -178,7 +178,9 @@ def state(vids: list[dict] | None = None) -> dict:
     st = "setup" if setup else "busy" if cur or any(x["status"] == "queued" for x in vids) else "available"
     from . import remote
 
-    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(),
+    p = jobs.pause_state()
+    alert = (p.get("reason") or "") if p.get("until") else ""
+    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300],
             "doing": {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None}
 
 
