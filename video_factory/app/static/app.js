@@ -1220,6 +1220,7 @@ const PH = {
   subtitle_font: "Để trống = tự chọn theo ngôn ngữ",
   music_mood: "Vd: calm, upbeat, emotional (để trống = AI chọn theo nội dung)",
   publish_time: "Vd: 19:30 (để trống = đăng ngay khi duyệt)",
+  title_rules: "Vd: luôn có tên nhân vật chính; không quá 50 ký tự; kết thúc bằng | Rơm Vàng",
   category_id: "Vd: 24",
 };
 const CH_FIELDS = [
@@ -1231,6 +1232,8 @@ const CH_FIELDS = [
     F("topics", "② Các mảng nội dung con của chủ đề chính (không bắt buộc, mỗi dòng một mảng)", "area"),
     F("script_rules", "③ Yêu cầu riêng cho AI khi viết (không bắt buộc)", "area"),
     F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "④ Nhân vật xuất hiện lặp lại (không bắt buộc)", "area")]],
+  ["Tiêu đề video", [F("title_style", "Kiểu đặt tiêu đề", "select", ":Tự chọn (kênh chuyển thể sách: theo tập; kênh khác: hút click)|episode:Theo tập (Tập 12: tên tập)|chapter:Theo chương (Chương 3: tên chương)|free:Tự do, đặt như tên truyện|hook:Hút click có kiểm soát (gây tò mò, đúng nội dung)|clickbait:Giật tít mạnh|question:Câu hỏi gợi tò mò|emotional:Cảm xúc, hoài niệm|quote:Trích câu thoại nhân vật|number:Con số, danh sách (5 trò chơi...)|seo:Theo từ khoá tìm kiếm"),
+    F("title_rules", "Quy tắc tiêu đề riêng (không bắt buộc, thắng mọi quy tắc khác)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
     F("look", "Tông màu toàn video", "select", "none:Giữ nguyên|cinematic:Điện ảnh (tương phản, tối góc, hạt phim)|warm:Ấm|cool:Lạnh|vintage:Hoài cổ|bw:Đen trắng"),
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
@@ -1238,7 +1241,7 @@ const CH_FIELDS = [
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
     F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh"),
     F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
-    F("marketing", "Đội marketing: viết lại tiêu đề giật tít (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
+    F("marketing", "Đội marketing: viết lại tiêu đề theo kiểu đã chọn (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("character_voices", "Lồng tiếng nhân vật: câu thoại được đọc bằng giọng riêng của người nói (hoặc giọng người kể đổi tông)", "check"),
     F("voice_direction", "Đạo diễn âm thanh: AI chỉnh nhịp nhanh/chậm, quãng nghỉ sau mỗi câu và sắc thái giọng (thì thầm, thở dài...) theo từng cảnh", "check"),
     F("voice_pace", "Nhịp đọc", "select", ":Tự chọn (truyện thì chậm rãi, còn lại tự nhiên)|calm:Chậm rãi, kể chuyện|natural:Tự nhiên|brisk:Nhanh, dồn dập (tin nhanh, video ngắn)"),
@@ -1270,6 +1273,7 @@ const HINT = {
   style_prompt: "Phong cách vẽ áp cho mọi ảnh (viết tiếng Anh). Không rành thì để nguyên.",
   ai_clips: "Số cảnh được làm thành clip chuyển động bằng AI. Cần GPU mạnh; máy yếu để 0.",
   publish_time: "Vd 19:30 = mỗi ngày tự công khai một video lúc 19:30.",
+  title_style: "Theo tập / theo chương: app tự đánh số (Tập 1, Tập 2...), AI chỉ đặt tên. Các kiểu khác: AI viết 6 tiêu đề theo kiểu đó rồi chọn 1; mọi kiểu đều phải đúng nội dung video.",
 };
 function field(f, val) {
   const id = "c-" + f.key;
