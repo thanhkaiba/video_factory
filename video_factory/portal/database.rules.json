@@ -2,12 +2,27 @@
   "rules": {
     ".read": false,
     ".write": false,
-    "vfs": { ".read": false, ".write": false },
+    "vfk": {
+      "$uid": { ".read": "auth != null && auth.uid === $uid" }
+    },
+    "vfs": {
+      "$uid": {
+        "gpu": {
+          ".read": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false",
+          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+        },
+        "ai": {
+          ".read": "auth != null && auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false",
+          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+        }
+      }
+    },
     "vf": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
+        ".read": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
         "workers": {
           "$worker": {
+            ".write": "auth != null && auth.token.owner === $uid && auth.token.worker === $worker && root.child('vfk').child($uid).child($worker).child('revoked').val() === false",
             "req": {
               "$id": {
                 ".write": "auth != null && auth.uid === $uid",
@@ -18,6 +33,15 @@
               "$id": { ".write": "auth != null && auth.uid === $uid && !newData.exists()" }
             }
           }
+        },
+        "llm": {
+          ".write": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false"
+        },
+        "channels": {
+          ".write": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false"
+        },
+        "keys": {
+          ".write": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false"
         }
       }
     }

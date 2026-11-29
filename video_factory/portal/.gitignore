@@ -1,3 +1,5 @@
 public/
 .firebase/
 .firebaserc
+functions/node_modules/
+*.log

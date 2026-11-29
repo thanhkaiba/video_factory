@@ -1918,10 +1918,14 @@ function renderSettings() {
       ${txt("music_volume", "Âm lượng nhạc nền (0-1)", "number")}</div>
     ${window.VF_REMOTE ? "" : `<h3>Portal trên cloud (điều khiển máy này từ xa)</h3>
     <div class="muted">Máy này làm worker: nó tự kết nối ra Firebase để nhận lệnh từ trang portal của bạn, không cần mở cổng. API key, đăng nhập AI, YouTube, Facebook vẫn nằm trên máy này. Trạng thái: ${S.cloud?.enabled ? (S.cloud.connected ? '<span class="badge ok">đã kết nối</span>' : `<span class="badge warn">chưa kết nối</span> ${esc(S.cloud.error || "")}`) : '<span class="badge">đang tắt</span>'}</div>
+    <div style="margin-top:8px"><label>Mã ghép nối của máy này (portal cấp ở mục "Quản lý máy") ${s.cloud_pairing_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
+      <textarea id="s-cloud_pairing" rows="2" placeholder='${s.cloud_pairing_set ? "(để trống = giữ nguyên)" : "Dán mã ghép nối vào đây rồi tích Bật kết nối"}'></textarea>
+      <div class="muted">Mã này chứa khoá riêng của máy do server tạo. Có mã rồi thì tên máy, vai trò, địa chỉ cơ sở dữ liệu và kho file đều lấy từ mã; API key và đăng nhập kênh máy này cần sẽ được đọc từ server (không lưu xuống máy). Chủ sở hữu thu hồi máy trên portal là máy mất quyền ngay.</div></div>
     <div class="grid" style="margin-top:8px">${chk("cloud_enabled", "Bật kết nối tới portal")}${txt("cloud_worker_name", "Tên máy này trong portal (vd: may-4090)")}<div><label for="s-cloud_roles">Vai trò của máy này</label><select id="s-cloud_roles">${[["both", "Cả hai: tự viết kịch bản và tự dựng (một máy làm hết)"], ["gpu", "Máy dựng (GPU): giọng, ảnh, tiếng động, dựng video — việc AI gửi sang máy AI"], ["ai", "Máy AI: đăng nhập Claude Code/Codex, chỉ viết giúp các máy dựng"]].map(([k, l]) => `<option value="${k}" ${(s.cloud_roles || "both") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>${txt("cloud_db_url", "Địa chỉ Realtime Database (https://...firebasedatabase.app)")}${txt("cloud_owner_uid", "Mã chủ sở hữu (portal hiện mã này sau khi bạn đăng nhập)")}${txt("cloud_bucket", "Bucket của Firebase Storage (để xem video trong portal)")}</div>
+    <details style="margin-top:8px"><summary class="muted">Cách ghép cũ, không qua server cấp khoá (không khuyên dùng: khoá service account có toàn quyền trên dự án)</summary>
     <div><label>Khoá service account của dự án Firebase (nội dung file JSON) ${s.cloud_service_account_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-cloud_service_account" rows="3" placeholder='${s.cloud_service_account_set ? "(để trống = giữ nguyên)" : '{"type": "service_account", ...}'}'></textarea>
-      <div class="muted">Lấy ở Firebase console → Project settings → Service accounts → Generate new private key. Khoá này chỉ lưu trên máy worker.</div></div>
+      <div class="muted">Lấy ở Firebase console → Project settings → Service accounts → Generate new private key. Khoá này chỉ lưu trên máy worker.</div></div></details>
     <div id="s-handover" style="margin-top:12px"></div>`}
     <h3>Facebook</h3>
     <div class="grid">${txt("fb_app_id", "App ID của ứng dụng Meta")}${secret("fb_app_secret", "App Secret")}</div>

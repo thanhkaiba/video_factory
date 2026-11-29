@@ -42,7 +42,7 @@ def local_logins() -> dict:
     """What this machine is signed in to, per channel name: published so GPU workers know where to send calls."""
     out = {}
     for ch in db.list_channels():
-        fb = facebook._all().get(str(ch["id"])) or {}
+        fb = facebook.page(ch["id"]) or {}
         if ch.get("yt_connected") or fb.get("token"):
             left = float(fb.get("user_expires") or 0) - time.time()
             out[handover._key(ch["name"])] = {"youtube": (ch.get("yt_title") or "đã kết nối") if ch.get("yt_connected") else "", "yt_id": ch.get("yt_channel_id") or "",
@@ -119,7 +119,7 @@ def fb_upload(key: str, files: dict, title: str, description: str, publish_at: s
 @service
 def fb_call(key: str, which: str, method: str, path: str, params: dict, video: bool = False) -> dict:
     """One Graph API call with the Page's token (which="page") or the owner's login (which="user", for ads)."""
-    p = facebook._all().get(str(_local(key))) or {}
+    p = facebook.page(_local(key)) or {}
     token = p.get("user_token" if which == "user" else "token")
     if not token:
         raise RuntimeError("Máy AI chưa có đăng nhập Facebook phù hợp cho kênh này.")

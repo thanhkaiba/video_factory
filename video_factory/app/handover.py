@@ -46,32 +46,86 @@ def _vault() -> str:
     return f"{cfg['url']}/vfs/{urllib.parse.quote(cfg['uid'], safe='')}"
 
 
-# what "API keys" means here: every key the app holds, the YouTube client file and the Meta app
-KEY_SETTINGS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_id", "fb_app_secret", "provider_keys")
+# The vault has two shelves, and the database rules decide who opens which:
+#   gpu/  what a machine that makes videos needs (picture, voice, sound providers)      -> every worker of the owner
+#   ai/   what only the AI machine needs (the AI key, YouTube client file, Meta app,
+#         and the channels' YouTube / Facebook logins)                                  -> AI machines only
+GPU_KEYS = ("hf_token", "openai_tts_key", "provider_keys")
+AI_KEYS = ("anthropic_api_key", "youtube_client_secret", "fb_app_id", "fb_app_secret")
+KEY_SETTINGS = GPU_KEYS + AI_KEYS
+
+
+def _local(keys) -> dict:
+    """This machine's own values (what is in its settings file, not what it read from the server)."""
+    own = config.load_settings()
+    return {k: own.get(k) for k in keys if own.get(k)}
 
 
 def push_keys() -> list[str]:
     """Put this machine's API keys and the YouTube client file in the vault. Returns the names that were sent."""
-    data = {k: config.get(k) for k in KEY_SETTINGS if config.get(k)}
-    cloud._db("PUT", f"{_vault()}/settings", {"data": json.dumps(data, ensure_ascii=False), "from": cloud.worker_id(), "at": int(time.time() * 1000)})
-    cloud._db("PUT", f"{_base().rsplit('/', 1)[0]}/keys", {"from": cloud.worker_id(), "at": int(time.time() * 1000), "names": _names(data)})
-    return _names(data)
+    sent: dict = {}
+    for shelf, keys in (("gpu", GPU_KEYS), ("ai", AI_KEYS)):
+        if shelf == "ai" and "ai" not in cloud.roles():
+            continue  # a machine that only makes videos may not write the AI shelf
+        data = _local(keys)
+        old = cloud._db("GET", f"{_vault()}/{shelf}/settings")
+        if isinstance(old, dict) and old.get("data"):  # add to what other machines put there; a key this machine has wins
+            prev = json.loads(old["data"])
+            if isinstance(prev.get("provider_keys"), dict) or data.get("provider_keys"):
+                data["provider_keys"] = {**(prev.get("provider_keys") or {}), **{k: v for k, v in (data.get("provider_keys") or {}).items() if v}}
+            data = {**prev, **data}
+        cloud._db("PUT", f"{_vault()}/{shelf}/settings", {"data": json.dumps(data, ensure_ascii=False), "from": cloud.worker_id(), "at": int(time.time() * 1000)})
+        sent.update(data)
+    cloud._db("PUT", f"{_base().rsplit('/', 1)[0]}/keys", {"from": cloud.worker_id(), "at": int(time.time() * 1000), "names": _names(sent)})
+    return _names(sent)
 
 
 def _names(data: dict) -> list[str]:
     return sorted([k for k in data if k != "provider_keys"] + [f"provider:{k}" for k, v in (data.get("provider_keys") or {}).items() if v])
 
 
+def fetch_secrets() -> dict:
+    """What this machine is allowed to read from the vault right now: {"settings": {...}, "logins": {channel key: {...}}}.
+    Kept in memory by the caller - nothing here is written to this machine's disk."""
+    out = {"settings": {}, "logins": {}}
+    for shelf in ("gpu", "ai") if "ai" in cloud.roles() else ("gpu",):
+        try:
+            e = cloud._db("GET", f"{_vault()}/{shelf}/settings")
+        except Exception:  # noqa: BLE001 - not allowed, or nothing there
+            continue
+        if isinstance(e, dict) and e.get("data"):
+            data = json.loads(e["data"])
+            if data.get("provider_keys"):
+                out["settings"]["provider_keys"] = {**out["settings"].get("provider_keys", {}), **data.pop("provider_keys")}
+            out["settings"].update({k: v for k, v in data.items() if k in KEY_SETTINGS and v})
+    if "ai" in cloud.roles():
+        try:
+            for key, e in (cloud._db("GET", f"{_vault()}/ai/channels") or {}).items():
+                if isinstance(e, dict) and e.get("logins"):
+                    out["logins"][key] = json.loads(e["logins"])
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def save_login(key: str, **parts) -> None:
+    """Write a channel's refreshed login back to the vault (the AI machine does this when a token is renewed)."""
+    cur = cloud._db("GET", f"{_vault()}/ai/channels/{urllib.parse.quote(key, safe='')}")
+    logins = json.loads(cur["logins"]) if isinstance(cur, dict) and cur.get("logins") else {}
+    logins.update(parts)
+    cloud._db("PUT", f"{_vault()}/ai/channels/{urllib.parse.quote(key, safe='')}", {"logins": json.dumps(logins)})
+    cloud.SECRETS["logins"][key] = logins
+
+
 def pull_keys() -> list[str]:
-    """Take the keys from the vault onto this machine. A key the server has replaces the local one; a key
-    only this machine has is kept. Returns the names that were set."""
-    e = cloud._db("GET", f"{_vault()}/settings")
-    if not isinstance(e, dict) or not e.get("data"):
-        raise KeyError("Chưa có API key nào trên server")
-    data = json.loads(e["data"])
-    patch = {k: v for k, v in data.items() if k in KEY_SETTINGS and k != "provider_keys" and v}
+    """Copy the keys this machine may read from the vault into its own settings (for a machine that should
+    keep working without the server). A key the server has replaces the local one."""
+    data = fetch_secrets()["settings"]
+    if not data:
+        raise KeyError("Chưa có API key nào trên server mà máy này được đọc")
+    patch = {k: v for k, v in data.items() if k != "provider_keys"}
     if data.get("provider_keys"):
-        patch["provider_keys"] = {**(config.get("provider_keys") or {}), **{k: v for k, v in data["provider_keys"].items() if v}}
+        patch["provider_keys"] = {**(config.load_settings().get("provider_keys") or {}), **data["provider_keys"]}
     config.save_settings(patch)
     return _names(data)
 
@@ -101,8 +155,13 @@ def _files(cid: int) -> tuple[dict, list[str]]:
                 skipped.append(f"{root.parent.name}/{f.name}")
                 continue
             total += size
-            out[f"{root.parent.name}/{f.name}".replace(".", "%2E")] = base64.b64encode(f.read_bytes()).decode()  # a key may not contain dots
+            out[_fkey(root.parent.name, f.name)] = base64.b64encode(f.read_bytes()).decode()
     return out, skipped
+
+
+def _fkey(kind: str, name: str) -> str:
+    """A database key for a file: keys may not contain . / $ # [ ], so the path is encoded."""
+    return base64.urlsafe_b64encode(f"{kind}/{name}".encode()).decode().rstrip("=")
 
 
 def push(logins: bool = False, hand_over: bool = False, only: list[int] | None = None) -> dict:
@@ -117,12 +176,13 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
         skipped += [f"{ch['name']}: {m}" for m in miss]
         cfg = {k: v for k, v in ch["config"].items() if k != "handed_over"}
         entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": files, "youtube": {"title": ch.get("yt_title") or "", "channel_id": ch.get("yt_channel_id") or ""},
-                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": int(time.time() * 1000), "has_logins": bool(logins)}
+                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": int(time.time() * 1000), "has_logins": bool(logins) and "ai" in cloud.roles()}
         cloud._db("PUT", f"{base}/{_key(ch['name'])}", entry, timeout=180)
-        if logins:
-            cloud._db("PUT", f"{_vault()}/channels/{_key(ch['name'])}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": facebook.page(cid) or None})})
-        else:
-            cloud._db("DELETE", f"{_vault()}/channels/{_key(ch['name'])}")  # an older copy of the logins must not outlive this push
+        if logins and "ai" in cloud.roles():
+            fb = facebook._all().get(str(cid))  # this machine's own login, not one it reaches through another machine
+            cloud._db("PUT", f"{_vault()}/ai/channels/{_key(ch['name'])}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": fb or None})})
+        elif "ai" in cloud.roles():
+            cloud._db("DELETE", f"{_vault()}/ai/channels/{_key(ch['name'])}")  # an older copy of the logins must not outlive this push
         pushed.append(ch["name"])
         if hand_over:
             db.save_channel(cid, ch["name"], {**ch["config"], "handed_over": True})
@@ -155,15 +215,16 @@ def pull(key: str) -> dict:
     local = next((c for c in db.list_channels() if c["name"] == e["name"]), None)
     cid = db.save_channel(local["id"] if local else None, e["name"], cfg)
     for rel, blob in (e.get("files") or {}).items():
-        rel = rel.replace("%2E", ".")
-        kind, _, name = rel.partition("/")
+        kind, _, name = base64.urlsafe_b64decode(rel + "=" * (-len(rel) % 4)).decode("utf-8", "replace").partition("/")
         if kind not in ("cast", "books") or "/" in name or ".." in name or not name:
             continue
         folder = (config.DATA / "cast" / str(cid)) if kind == "cast" else book.folder(cid)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(base64.b64decode(blob))
     got = False
-    vault = cloud._db("GET", f"{_vault()}/channels/{urllib.parse.quote(key, safe='')}") if e.get("has_logins") else None
+    vault = None
+    if e.get("has_logins") and "ai" in cloud.roles():  # only an AI machine may open the logins
+        vault = cloud._db("GET", f"{_vault()}/ai/channels/{urllib.parse.quote(key, safe='')}")
     if isinstance(vault, dict) and vault.get("logins"):
         logins = json.loads(vault["logins"])
         if logins.get("youtube"):

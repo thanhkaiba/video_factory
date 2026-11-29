@@ -181,7 +181,7 @@ def _channel(row) -> dict:
     if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login
         r = remote_youtube(d["name"])
         if r:
-            d.update(yt_connected=True, yt_title=f"{r.get('youtube')} (đăng qua máy AI: {r.get('by')})", yt_remote=True)
+            d.update(yt_connected=True, yt_title="Đăng nhập lấy từ server" if r.get("by") == "server" else f"{r.get('youtube')} (đăng qua máy AI: {r.get('by')})", yt_remote=True)
     return d
 
 

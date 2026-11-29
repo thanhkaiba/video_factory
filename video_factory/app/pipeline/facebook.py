@@ -120,6 +120,11 @@ def page(cid: int) -> dict | None:
         return p
     from .. import social
 
+    from .. import cloud
+
+    kept = cloud.server_login(social.key_of(cid), "facebook")  # an AI machine paired with the portal: the login kept on the server
+    if isinstance(kept, dict) and kept.get("token"):
+        return kept
     r = social.remote_login(cid, "facebook")  # a GPU-only worker: the AI machine holds the login and makes the calls
     if r:
         key = social.key_of(cid)

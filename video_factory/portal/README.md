@@ -8,13 +8,14 @@ thấy những gì màn hình của app hiển thị.
 
 ## Cài đặt một lần
 
-1. Tạo dự án ở <https://console.firebase.google.com>. Bật:
+1. Tạo dự án ở <https://console.firebase.google.com> và chuyển sang gói **Blaze** (trả theo mức dùng; các hàm
+   cấp khoá cho máy cần gói này, mức dùng của một người thường nằm trong hạn mức miễn phí). Bật:
    - **Authentication** → Sign-in method → Google.
-   - **Realtime Database** (chọn vùng gần bạn, ví dụ Singapore). Ghi lại địa chỉ dạng
+   - **Realtime Database** (chọn vùng gần bạn). Ghi lại địa chỉ dạng
      `https://TEN-DU-AN-default-rtdb.asia-southeast1.firebasedatabase.app`.
-   - **Storage** (để xem video trong portal). Ghi lại tên bucket, dạng `TEN-DU-AN.firebasestorage.app`.
+   - **Storage** (video đi qua đây). 
 2. Project settings → General → thêm một **Web app**, chép phần cấu hình vào `portal/public/portal-config.js`
-   (chạy `python portal/build.py` một lần để tạo file này từ mẫu).
+   (chạy `python portal/build.py` một lần để tạo file này từ mẫu). Nhớ có `storageBucket`.
 3. Cài công cụ và triển khai:
 
    ```
@@ -22,25 +23,36 @@ thấy những gì màn hình của app hiển thị.
    firebase login
    cd video_factory/portal
    firebase use --add            # chọn dự án vừa tạo
+   (cd functions && npm install)
    python build.py               # chép giao diện của app vào portal/public
-   firebase deploy --only hosting,database,storage
+   firebase deploy --only hosting,database,storage,functions
    ```
 
-4. Mở địa chỉ Hosting vừa triển khai, đăng nhập Google. Portal hiện **mã chủ sở hữu** (UID) của bạn.
+4. Mở địa chỉ Hosting vừa triển khai, đăng nhập Google.
 
-## Ghép một máy worker
+## Ghép một máy worker: server cấp khoá riêng cho từng máy
 
-Trên máy worker, mở Video Factory → Cài đặt → **Portal trên cloud**:
+1. Trên portal: **Quản lý máy** → đặt tên, chọn vai trò → *Tạo mã ghép nối*. Server tạo một khoá riêng cho máy
+   đó và hiện **mã ghép nối** đúng một lần (server chỉ giữ dấu vân tay của khoá, không giữ khoá).
+2. Trên máy worker: Video Factory → Cài đặt → **Portal trên cloud** → dán mã vào ô *Mã ghép nối*, tích *Bật kết
+   nối*, Lưu. Tên máy, vai trò, địa chỉ cơ sở dữ liệu và kho file đều nằm trong mã.
 
-- Bật kết nối, đặt tên máy (ví dụ `may-4090`).
-- Địa chỉ Realtime Database và bucket Storage ở bước 1.
-- Mã chủ sở hữu portal vừa hiện.
-- Khoá service account: Firebase console → Project settings → Service accounts → *Generate new private key*,
-  dán nội dung file JSON vào. Khoá này chỉ lưu trên máy worker; ai có nó là có toàn quyền trên dự án
-  Firebase, đừng gửi cho ai.
+Máy không có mã hợp lệ thì không đăng nhập được và không đọc được gì. Mỗi máy một mã; lộ mã thì bấm **Thu hồi**
+trên portal: máy đó mất quyền ngay (cả phiên đang chạy), các máy khác không bị ảnh hưởng.
 
-Lưu xong, trạng thái chuyển sang "đã kết nối" và máy xuất hiện trong portal. Ghép thêm máy khác theo cùng cách,
-mỗi máy một tên.
+### API key, token, file JSON nằm trên server
+
+Máy đã ghép bằng mã **đọc key từ server khi cần và chỉ giữ trong bộ nhớ**, không ghi xuống đĩa của nó:
+
+- Ngăn `gpu`: key nhà cung cấp ảnh/giọng/tiếng động (Replicate, ElevenLabs, Freesound, Hugging Face...). Mọi máy
+  của bạn đọc được.
+- Ngăn `ai`: key Claude API, file `client_secret` của YouTube, ứng dụng Meta, và đăng nhập YouTube / Facebook của
+  từng kênh. **Chỉ máy có vai trò AI đọc được**; máy dựng bị luật từ chối.
+- Trang portal (và mọi tài khoản đăng nhập) không đọc được ngăn nào. Chỉ ghi vào được.
+
+Đưa key lên: trên một máy đang có sẵn key (máy cũ), Cài đặt → Portal trên cloud → Chuyển kênh giữa các máy →
+tích "Gửi kèm API key..." và "Gửi kèm đăng nhập YouTube và Facebook" → Đẩy lên server. Đổi key trên server thì
+các máy nhận key mới trong vòng 5 phút.
 
 ## Hai loại worker
 
@@ -89,6 +101,8 @@ Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --
 
 - Luật của Realtime Database (`database.rules.json`) chỉ cho tài khoản đã đăng nhập đọc và ghi nhánh của chính
   mình (`vf/<uid>`). Người khác đăng nhập vào portal sẽ không thấy máy nào của bạn.
+- Mỗi worker đăng nhập bằng khoá riêng do server cấp; luật cơ sở dữ liệu và kho file kiểm tra nó là máy của ai,
+  máy nào, vai trò gì, và còn hiệu lực không.
 - Worker chỉ nghe nhánh của mã chủ sở hữu đã ghép, chỉ chuyển các yêu cầu tới API của chính nó, và không cho
   đổi phần ghép nối từ xa.
 - Đăng nhập kênh và API key (khi bạn chọn gửi kèm) nằm ở nhánh `vfs/<uid>` mà luật khoá hoàn toàn: trang portal

@@ -44,23 +44,76 @@ def status() -> dict:
     return {**_state, "enabled": bool(config.get("cloud_enabled")), "worker": worker_id()}
 
 
+def pairing() -> dict | None:
+    """The pairing code the portal gave this machine: {"db", "bucket", "api_key", "fn", "uid", "worker", "key",
+    "roles"} (and, for testing, "identity" / "storage" addresses). None when the machine is not paired that way."""
+    raw = str(config.get("cloud_pairing") or "").strip()
+    if not raw:
+        return None
+    try:
+        d = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        return d if isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def worker_id() -> str:
+    p = pairing()
+    if p:
+        return str(p["worker"])
     name = str(config.get("cloud_worker_name") or "").strip() or "worker"
     return "".join(c if c.isalnum() or c in "-_" else "-" for c in name)[:40] or "worker"
 
 
 def _settings() -> dict:
-    url = str(config.get("cloud_db_url") or "").strip().rstrip("/")
-    uid = str(config.get("cloud_owner_uid") or "").strip()
-    if not url or not uid or not config.get("cloud_service_account"):
-        raise RuntimeError("Chưa nhập đủ: địa chỉ Realtime Database, mã chủ sở hữu (UID) và khoá service account.")
+    p = pairing()
+    url = str((p or {}).get("db") or config.get("cloud_db_url") or "").strip()
+    url, _, query = url.partition("?")  # an address may name the database instance (?ns=...)
+    url = url.rstrip("/")
+    uid = str((p or {}).get("uid") or config.get("cloud_owner_uid") or "").strip()
+    if not p and (not url or not uid or not config.get("cloud_service_account")):
+        raise RuntimeError("Máy này chưa được ghép với portal: dán mã ghép nối do portal cấp (Cài đặt → Portal trên cloud).")
     if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
         raise RuntimeError("Địa chỉ Realtime Database phải bắt đầu bằng https://")
-    return {"url": url, "uid": uid, "base": f"{url}/vf/{urllib.parse.quote(uid, safe='')}/workers/{worker_id()}", "bucket": str(config.get("cloud_bucket") or "").strip()}
+    return {"url": url, "uid": uid, "query": query, "base": f"{url}/vf/{urllib.parse.quote(uid, safe='')}/workers/{worker_id()}",
+            "bucket": str((p or {}).get("bucket") or config.get("cloud_bucket") or "").strip()}
+
+
+_id = {"token": "", "exp": 0.0, "key": "", "roles": ""}
+
+
+def _id_token(p: dict) -> str:
+    """Sign in as this machine: its key is shown to the server, which answers with a sign-in token saying
+    whose worker this is and what it may do. Renewed before it expires (an hour); a machine the owner has
+    revoked gets none."""
+    mark = hashlib.sha1(json.dumps(p, sort_keys=True).encode()).hexdigest()
+    if _id["token"] and _id["key"] == mark and time.time() < _id["exp"] - 300:
+        return _id["token"]
+    req = urllib.request.Request(f"{str(p['fn']).rstrip('/')}/workerToken", data=json.dumps({"uid": p["uid"], "worker": p["worker"], "key": p["key"]}).encode(), method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            got = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read()).get("error")
+        except Exception:  # noqa: BLE001
+            why = ""
+        _id.update(token="", exp=0.0)
+        raise RuntimeError(why or f"Server từ chối khoá của máy này (HTTP {e.code}).") from e
+    host = str(p.get("identity") or "https://identitytoolkit.googleapis.com").rstrip("/")
+    req = urllib.request.Request(f"{host}/v1/accounts:signInWithCustomToken?key={urllib.parse.quote(str(p.get('api_key') or 'none'))}",
+                                 data=json.dumps({"token": got["token"], "returnSecureToken": True}).encode(), method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        signed = json.loads(r.read())
+    _id.update(token=signed["idToken"], exp=time.time() + float(signed.get("expiresIn") or 3600), key=mark, roles=str(got.get("roles") or ""))
+    return _id["token"]
 
 
 def _token() -> str:
-    """A Google access token for the service account (refreshed when it is about to expire)."""
+    """What proves this machine to Firebase: its own sign-in when paired by code, else the project's service account."""
+    p = pairing()
+    if p:
+        return _id_token(p)
     raw = str(config.get("cloud_service_account") or "")
     if raw.strip() == "test":  # the test database takes any token
         return "test"
@@ -77,9 +130,26 @@ def _token() -> str:
     return c.token
 
 
+def _request(url: str, method: str = "GET", data: bytes | None = None, headers: dict | None = None, storage: bool = False) -> urllib.request.Request:
+    """A request to the database or to Storage, signed the way this machine signs in."""
+    headers = dict(headers or {})
+    token = _token()
+    if storage:
+        headers["Authorization"] = f"{'Firebase' if pairing() else 'Bearer'} {token}"
+    else:
+        query = [q for q in (_settings()["query"],) if q]
+        if pairing():
+            query.append("auth=" + urllib.parse.quote(token, safe=""))  # a machine's own sign-in goes in the address
+        else:
+            headers["Authorization"] = f"Bearer {token}"
+        if query:
+            url += ("&" if "?" in url else "?") + "&".join(query)
+    return urllib.request.Request(url, data=data, method=method, headers=headers)
+
+
 def _db(method: str, url: str, data=None, timeout: float = 30):
     body = None if data is None else json.dumps(data).encode()
-    req = urllib.request.Request(url + ".json", data=body, method=method, headers={"Authorization": f"Bearer {_token()}", "Content-Type": "application/json"})
+    req = _request(url + ".json", method, body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"null")
 
@@ -123,13 +193,12 @@ def _file_answer(cfg: dict, path: str) -> dict:
         return {"status": 400, "body": json.dumps({"detail": "File lớn (video) cần Firebase Storage: nhập tên bucket ở Cài đặt của worker."})}
     name = f"vf/{cfg['uid']}/{worker_id()}/{hashlib.sha1((path + str(len(raw))).encode()).hexdigest()[:16]}_{path.split('?')[0].rsplit('/', 1)[-1]}"
     token = uuid.uuid4().hex
-    host = str(config.get("cloud_storage_url") or "https://firebasestorage.googleapis.com").rstrip("/")
+    host = _storage_host()
     # multipart upload: the metadata carries the download token the portal's link needs
     boundary = uuid.uuid4().hex
     meta = json.dumps({"name": name, "contentType": ctype, "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: {ctype}\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
-    up = urllib.request.Request(f"{host}/v0/b/{cfg['bucket']}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", data=body, method="POST",
-                                headers={"Authorization": f"Bearer {_token()}", "Content-Type": f"multipart/related; boundary={boundary}"})
+    up = _request(f"{host}/v0/b/{cfg['bucket']}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     with urllib.request.urlopen(up, timeout=900) as r:
         got = json.loads(r.read() or b"{}")
     token = str(got.get("downloadTokens") or token).split(",")[0]
@@ -190,7 +259,7 @@ def _sweep(cfg: dict) -> None:
 
 def _listen(cfg: dict) -> None:
     """One streaming connection: every request the portal writes arrives here at once."""
-    req = urllib.request.Request(f"{cfg['base']}/req.json", headers={"Authorization": f"Bearer {_token()}", "Accept": "text/event-stream"})
+    req = _request(f"{cfg['base']}/req.json", headers={"Accept": "text/event-stream"})
     with urllib.request.urlopen(req, timeout=75) as r:  # the database sends a keep-alive every 30 s; silence means a dead line
         _state.update(connected=True, error="", since=time.time())
         event, started = "", time.time()
@@ -223,6 +292,8 @@ def _loop() -> None:
             try:
                 cfg = _settings()
                 _heartbeat(cfg)
+                if time.time() - SECRETS["at"] > 300:
+                    refresh_secrets()
                 if "ai" in roles():
                     from . import social
 
@@ -243,7 +314,11 @@ def _loop() -> None:
             _listen(cfg)
             wait = 2.0
         except Exception as e:  # noqa: BLE001
-            _state.update(connected=False, error=str(e)[:200])
+            why = str(e)[:200]
+            if "401" in why or "403" in why or "Permission denied" in why:
+                why = "Server từ chối máy này: mã ghép nối không còn hiệu lực, hoặc máy đã bị thu hồi trên portal. Tạo mã mới ở portal (Quản lý máy) rồi dán lại."
+                _id.update(token="", exp=0.0)
+            _state.update(connected=False, error=why)
             wait = min(60.0, wait * 1.7)
         _state["connected"] = False
         _stop.wait(wait)
@@ -259,13 +334,36 @@ def _loop() -> None:
 #     vf/<owner uid>/llm/req/<id>   {kind, system, prompt, schema, role, max_tokens, images, from, at, claimed}
 #     vf/<owner uid>/llm/res/<id>   {data | error, quota, usage, by, at}
 def roles() -> list[str]:
-    r = str(config.get("cloud_roles") or "both")
+    r = str(_id["roles"] or (pairing() or {}).get("roles") or config.get("cloud_roles") or "both")  # the server's word when paired by code
     return ["gpu", "ai"] if r not in ("gpu", "ai") else [r]
 
 
 def delegates() -> bool:
     """True when this machine must ask an AI machine instead of calling an AI itself."""
     return bool(config.get("cloud_enabled")) and roles() == ["gpu"]
+
+
+SECRETS: dict = {"settings": {}, "logins": {}, "at": 0.0}  # what was read from the server's vault, in memory only
+
+
+def refresh_secrets() -> None:
+    """A machine paired by code reads its API keys (and, an AI machine, the channels' logins) from the server.
+    Asked again every few minutes, so a key changed on the server reaches every machine, and a machine the
+    owner revoked stops getting anything."""
+    if not pairing():
+        config.OVERLAY.clear()
+        return
+    from . import handover
+
+    got = handover.fetch_secrets()
+    SECRETS.update(settings=got["settings"], logins=got["logins"], at=time.time())
+    config.OVERLAY.clear()
+    config.OVERLAY.update(got["settings"])
+
+
+def server_login(channel_name_key: str, what: str):
+    """A channel's YouTube token / Facebook entry read from the server (AI machines), or None."""
+    return (SECRETS["logins"].get(channel_name_key) or {}).get(what) or None
 
 
 _ai_seen = {"at": 0.0, "names": []}
@@ -392,7 +490,11 @@ def remote_logins() -> dict:
 def _storage(cfg: dict) -> tuple[str, str]:
     if not cfg["bucket"]:
         raise RuntimeError("Cần Firebase Storage để chuyển video giữa các máy: nhập tên bucket ở Cài đặt → Portal trên cloud (trên cả hai máy).")
-    return str(config.get("cloud_storage_url") or "https://firebasestorage.googleapis.com").rstrip("/"), cfg["bucket"]
+    return _storage_host(), cfg["bucket"]
+
+
+def _storage_host() -> str:
+    return str((pairing() or {}).get("storage") or config.get("cloud_storage_url") or "https://firebasestorage.googleapis.com").rstrip("/")
 
 
 def put_file(path) -> str:
@@ -403,8 +505,7 @@ def put_file(path) -> str:
     boundary = uuid.uuid4().hex
     meta = json.dumps({"name": name, "contentType": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode())
-    req = urllib.request.Request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", data=body, method="POST",
-                                 headers={"Authorization": f"Bearer {_token()}", "Content-Type": f"multipart/related; boundary={boundary}"})
+    req = _request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     urllib.request.urlopen(req, timeout=1800).read()
     return name
 
@@ -413,7 +514,7 @@ def get_file(name: str, dest):
     """Download a transferred file to `dest` and return it."""
     cfg = _settings()
     host, bucket = _storage(cfg)
-    req = urllib.request.Request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}?alt=media", headers={"Authorization": f"Bearer {_token()}"})
+    req = _request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}?alt=media", storage=True)
     with urllib.request.urlopen(req, timeout=1800) as r, open(dest, "wb") as f:
         while True:
             chunk = r.read(1 << 20)
@@ -427,7 +528,7 @@ def drop_file(name: str) -> None:
     try:
         cfg = _settings()
         host, bucket = _storage(cfg)
-        urllib.request.urlopen(urllib.request.Request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}", method="DELETE", headers={"Authorization": f"Bearer {_token()}"}), timeout=60).read()
+        urllib.request.urlopen(_request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}", "DELETE", storage=True), timeout=60).read()
     except Exception:  # noqa: BLE001 - a leftover file is only clutter
         pass
 
@@ -435,13 +536,12 @@ def drop_file(name: str) -> None:
 def _claim(cfg: dict, rid: str) -> bool:
     """Take a job so that two AI machines never do the same one (a write that only succeeds if nobody claimed it)."""
     url = f"{_llm_base(cfg)}/req/{rid}/claimed.json"
-    get = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token()}", "X-Firebase-ETag": "true"})
+    get = _request(url, headers={"X-Firebase-ETag": "true"})
     with urllib.request.urlopen(get, timeout=30) as r:
         etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
     if cur and cur.get("by") != worker_id() and time.time() * 1000 - float(cur.get("at") or 0) < (1800 + 600) * 1000:
         return False  # another machine is on it (a claim older than a full AI call is taken as abandoned)
-    put = urllib.request.Request(url, data=json.dumps({"by": worker_id(), "at": int(time.time() * 1000)}).encode(), method="PUT",
-                                 headers={"Authorization": f"Bearer {_token()}", "Content-Type": "application/json", "if-match": etag})
+    put = _request(url, "PUT", json.dumps({"by": worker_id(), "at": int(time.time() * 1000)}).encode(), {"Content-Type": "application/json", "if-match": etag})
     try:
         urllib.request.urlopen(put, timeout=30).read()
         return True
@@ -566,4 +666,7 @@ def restart() -> None:
             break
         time.sleep(0.1)
     _creds["obj"] = None
+    _id.update(token="", exp=0.0, roles="")
+    SECRETS.update(settings={}, logins={}, at=0.0)
+    config.OVERLAY.clear()
     start()

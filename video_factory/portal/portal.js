@@ -7,7 +7,17 @@
   let readyOk;
   const ready = new Promise((r) => (readyOk = r));
   const $ = (s) => document.querySelector(s);
-  const url = (p) => `${C.databaseURL.replace(/\/$/, "")}/vf/${encodeURIComponent(st.uid)}/${p}.json?auth=${encodeURIComponent(st.token)}`;
+  // the database address may name its instance (?ns=...), as the local emulator's does
+  const dbBase = () => C.databaseURL.split("?")[0].replace(/\/$/, ""), dbQuery = () => (C.databaseURL.split("?")[1] ? C.databaseURL.split("?")[1] + "&" : "");
+  const root = (p) => `${dbBase()}/${p}.json?${dbQuery()}auth=${encodeURIComponent(st.token)}`;
+  const url = (p) => root(`vf/${encodeURIComponent(st.uid)}/${p}`);
+  const fnBase = () => (C.functionsURL || `https://us-central1-${C.firebase?.projectId}.cloudfunctions.net`).replace(/\/$/, "");
+  async function fn(name, data) {
+    const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
+    return d.result;
+  }
   async function rest(method, p, data) {
     const r = await fetch(url(p), { method, body: data === undefined ? undefined : JSON.stringify(data) });
     if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Phiên đăng nhập hết hạn hoặc tài khoản này không có quyền." : `Không ghi được yêu cầu (${r.status}).`);
@@ -102,9 +112,35 @@
     const pick = list.find((w) => w.id === saved && w.on) || (list.filter((w) => w.on).length === 1 ? list.find((w) => w.on) : null);
     if (pick && !chooseWorker.manual) return use(pick.id, pick.name);
     chooseWorker.manual = false;
-    overlay(list.length ? `<div class="muted">Chọn máy worker để điều khiển:</div>${list.map((w) => `<button class="btn ${w.on ? "primary" : ""}" data-w="${esc(w.id)}" ${w.on ? "" : "disabled"} style="display:block;width:100%;margin-top:8px;text-align:left">${esc(w.name || w.id)} — ${w.on ? `đang bật${w.working ? ", đang dựng video" : ""}${w.queued ? `, ${w.queued} video chờ` : ""}` : "đang tắt"}</button>`).join("")}<div class="row" style="margin-top:12px"><button class="btn small" id="vf-again">Tải lại</button><span></span></div>`
-      : `<div class="muted">Chưa có máy worker nào kết nối với tài khoản này.</div><p>Trên máy worker, mở Video Factory → Cài đặt → mục <b>Portal trên cloud</b>, nhập mã chủ sở hữu sau rồi bật kết nối:</p><pre class="log" style="user-select:all">${esc(st.uid)}</pre><div class="row"><button class="btn small" id="vf-again">Tải lại</button><span></span></div>`);
-    $("#vf-portal").onclick = (e) => { const w = e.target.closest("[data-w]"); if (w) use(w.dataset.w, w.textContent); if (e.target.id === "vf-again") chooseWorker(); };
+    overlay(list.length ? `<div class="muted">Chọn máy worker để điều khiển:</div>${list.map((w) => `<button class="btn ${w.on ? "primary" : ""}" data-w="${esc(w.id)}" ${w.on ? "" : "disabled"} style="display:block;width:100%;margin-top:8px;text-align:left">${esc(w.name || w.id)} — ${w.on ? `đang bật${w.working ? ", đang dựng video" : ""}${w.queued ? `, ${w.queued} video chờ` : ""}` : "đang tắt"}</button>`).join("")}<div class="row" style="margin-top:12px"><button class="btn small" id="vf-again">Tải lại</button><button class="btn small" id="vf-machines">Quản lý máy</button><span></span></div>`
+      : `<div class="muted">Chưa có máy worker nào đang kết nối với tài khoản này.</div><p>Bấm <b>Quản lý máy</b> để tạo mã ghép nối cho một máy, rồi dán mã đó vào Video Factory trên máy ấy (Cài đặt → Portal trên cloud).</p><div class="row"><button class="btn primary small" id="vf-machines">Quản lý máy</button><button class="btn small" id="vf-again">Tải lại</button><span></span></div>`);
+    $("#vf-portal").onclick = (e) => { const w = e.target.closest("[data-w]"); if (w) use(w.dataset.w, w.textContent); if (e.target.id === "vf-again") chooseWorker(); if (e.target.id === "vf-machines") machines(); };
+  }
+  // Machines: the server makes a key for each one; a machine without a valid key gets nothing.
+  const ROLE = { both: "Cả hai (viết + dựng)", gpu: "Máy dựng (GPU)", ai: "Máy AI (viết, đăng video, trả lời bình luận)" };
+  async function machines(fresh) {
+    let reg = {};
+    try { reg = (await (await fetch(root(`vfk/${encodeURIComponent(st.uid)}`))).json()) || {}; } catch {}
+    const live = (await rest("GET", "workers").catch(() => ({}))) || {};
+    const rows = Object.entries(reg).map(([id, m]) => `<tr><td><b>${esc(m.name || id)}</b><div class="muted">${esc(ROLE[m.roles] || m.roles)}</div></td><td>${m.revoked ? '<span class="badge bad">đã thu hồi</span>' : online(live[id] || {}) ? '<span class="badge ok">đang bật</span>' : `<span class="badge">đang tắt</span>${m.seen ? "" : '<div class="muted">chưa từng kết nối</div>'}`}</td><td>${m.revoked ? "" : `<button class="btn small danger" data-revoke="${esc(id)}">Thu hồi</button>`}</td></tr>`).join("");
+    overlay(`${fresh ? `<div class="card" style="border-color:var(--primary,#2563eb)"><b>Mã ghép nối cho máy "${esc(fresh.id)}"</b> — chỉ hiện một lần. Dán vào Video Factory trên máy đó: Cài đặt → Portal trên cloud → Mã ghép nối.<textarea id="vf-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${esc(fresh.code)}</textarea><div class="row" style="margin-top:8px"><button class="btn small primary" id="vf-copy">Chép mã</button><span class="muted">Ai có mã này là điều khiển được như máy đó: đừng gửi qua nơi công khai. Lộ thì bấm Thu hồi.</span></div></div>` : ""}
+      <div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">Chưa có máy nào.</td></tr>'}</tbody></table></div>
+      <h3>Thêm máy</h3><div class="grid"><div><label for="vf-mname">Tên máy</label><input id="vf-mname" placeholder="vd: may-4090"></div><div><label for="vf-mrole">Vai trò</label><select id="vf-mrole">${Object.entries(ROLE).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div></div>
+      <div id="vf-merr" class="err"></div><div class="row" style="margin-top:10px"><button class="btn primary small" id="vf-madd">Tạo mã ghép nối</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
+    $("#vf-portal").onclick = async (e) => {
+      const t = e.target;
+      try {
+        if (t.id === "vf-mback") return chooseWorker();
+        if (t.id === "vf-copy") { await navigator.clipboard?.writeText($("#vf-code").value).catch(() => {}); $("#vf-code").select(); t.textContent = "Đã chép"; return; }
+        if (t.dataset.revoke && confirm(`Thu hồi máy "${t.dataset.revoke}"? Nó mất quyền ngay: không nhận lệnh, không đọc được key nào nữa.`)) { await fn("revokeWorker", { id: t.dataset.revoke }); return machines(); }
+        if (t.id === "vf-madd") {
+          t.disabled = true;
+          const r = await fn("createWorker", { name: $("#vf-mname").value, roles: $("#vf-mrole").value });
+          const code = { db: C.databaseURL, bucket: C.firebase?.storageBucket || "", api_key: C.firebase?.apiKey || "", fn: fnBase(), uid: st.uid, worker: r.id, key: r.key, roles: r.roles, ...(C.pairingExtra || {}) };
+          return machines({ id: r.id, code: btoa(unescape(encodeURIComponent(JSON.stringify(code)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
+        }
+      } catch (err) { if ($("#vf-merr")) $("#vf-merr").textContent = err.message; t.disabled = false; }
+    };
   }
   function use(id, name) {
     st.worker = id; localStorage.setItem("vf-worker", id);
@@ -129,6 +165,6 @@
     });
     document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
   }
-  window.VF_REMOTE = { api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, signOut: () => window.firebase?.auth().signOut() };
+  window.VF_REMOTE = { api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut() };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();

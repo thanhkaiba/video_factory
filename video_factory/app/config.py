@@ -67,6 +67,7 @@ DEFAULTS: dict = {
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
     # The cloud portal: this machine as a worker that the owner drives from a web page on Firebase
     "cloud_enabled": False,
+    "cloud_pairing": "",  # the pairing code the portal issued for this machine (holds its own key)
     "cloud_db_url": "",  # the project's Realtime Database address
     "cloud_owner_uid": "",  # the owner's user id, shown by the portal after signing in
     "cloud_worker_name": "",  # how this machine is called in the portal
@@ -157,8 +158,18 @@ def save_settings(patch: dict) -> dict:
     return current
 
 
+# Values the server handed to this machine (API keys and the like, when it is paired with the portal).
+# They live in memory only: nothing read from the server is written to this machine's settings file.
+OVERLAY: dict = {}
+
+
 def get(key: str):
-    return load_settings().get(key, DEFAULTS.get(key))
+    own = load_settings().get(key, DEFAULTS.get(key))
+    if key in OVERLAY:
+        if key == "provider_keys":
+            return {**(own or {}), **{k: v for k, v in OVERLAY[key].items() if v}}
+        return OVERLAY[key] or own
+    return own
 
 
 def comfy_dir() -> Path:

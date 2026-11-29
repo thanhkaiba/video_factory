@@ -23,7 +23,7 @@ from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account")
+SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing")
 
 
 @app.middleware("http")
@@ -153,6 +153,8 @@ def _channels() -> list[dict]:
 
 
 def _remote_youtube(name: str):
+    if cloud.server_login(handover._key(name), "youtube"):  # an AI machine: the login is kept on the server
+        return {"youtube": "đã kết nối", "by": "server"}
     if not cloud.delegates():
         return None
     e = cloud.remote_logins().get(handover._key(name))

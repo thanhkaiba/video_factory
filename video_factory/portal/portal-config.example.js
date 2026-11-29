@@ -7,5 +7,7 @@ window.VF_PORTAL = {
     authDomain: "YOUR-PROJECT.firebaseapp.com",
     projectId: "YOUR-PROJECT",
     appId: "...",
+    storageBucket: "YOUR-PROJECT.firebasestorage.app",
   },
+  // functionsURL: "https://us-central1-YOUR-PROJECT.cloudfunctions.net",   // only if the functions run in another region
 };

@@ -24,11 +24,22 @@ class YouTubeError(RuntimeError):
 
 def _elsewhere(channel_id: int) -> str:
     """The channel's name key when this machine has no YouTube login for it but an AI machine does."""
-    if db.get_channel_token(channel_id):
+    if _own_token(channel_id)[0]:
         return ""
     from .. import social
 
     return social.key_of(channel_id) if social.remote_login(channel_id, "youtube") else ""
+
+
+def _own_token(channel_id: int) -> tuple[str | None, bool]:
+    """(token, from_server): this machine's YouTube login for the channel - its own, or (on an AI machine paired
+    with the portal) the one kept on the server."""
+    token = db.get_channel_token(channel_id)
+    if token:
+        return token, False
+    from .. import cloud, social
+
+    return cloud.server_login(social.key_of(channel_id), "youtube"), True
 
 
 def _remote(name: str, wait: float = 600, **args):
@@ -87,7 +98,7 @@ def _service(channel_id: int):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
-    token = db.get_channel_token(channel_id)
+    token, from_server = _own_token(channel_id)
     if not token:
         raise YouTubeError("Kênh này chưa kết nối YouTube.")
     creds = Credentials.from_authorized_user_info(json.loads(token), SCOPES)
@@ -96,8 +107,13 @@ def _service(channel_id: int):
             creds.refresh(Request())
         except Exception as e:
             raise YouTubeError(f"Không làm mới được đăng nhập YouTube, hãy kết nối lại kênh ({e}).") from e
-        ch = db.get_channel(channel_id)
-        db.set_channel_token(channel_id, creds.to_json(), ch["yt_channel_id"], ch["yt_title"])
+        if from_server:  # the renewed login goes back to the server, where every AI machine reads it
+            from .. import handover, social
+
+            handover.save_login(social.key_of(channel_id), youtube=creds.to_json())
+        else:
+            ch = db.get_channel(channel_id)
+            db.set_channel_token(channel_id, creds.to_json(), ch["yt_channel_id"], ch["yt_title"])
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
