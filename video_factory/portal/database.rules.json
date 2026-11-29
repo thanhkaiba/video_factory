@@ -45,7 +45,7 @@
         },
         "hub": {
           ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
-          "jobs": { ".indexOn": ["status", "channel"] }
+          "jobs": { ".indexOn": ["status", "channel", "q", "worker"] }
         },
         "keys": {
           ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"

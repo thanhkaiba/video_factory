@@ -1038,7 +1038,8 @@ def redo_thumbnail(vid: int, body: dict):
         if body.get("regen_bg") or not bg.exists():
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
-            jobs.make_thumb_bg(ch, sb, bg)
+            with config.for_channel(cfg):  # the channel's own image model and quality
+                jobs.make_thumb_bg(ch, sb, bg)
         if body.get("layout") in ("left", "right", "bottom", "top"):
             sb["thumb_layout"] = body["layout"]
             jobs.save_storyboard(vid, sb)
@@ -1434,7 +1435,8 @@ def cast_setup(cid: int, body: dict):
                 if not cast.portrait(cid, who["name"]).exists():
                     log(f"Vẽ chân dung {who['name']}...")
                     try:
-                        jobs.make_portrait(db.get_channel(cid), who)
+                        with config.for_channel(ch["config"]):
+                            jobs.make_portrait(db.get_channel(cid), who)
                     except Exception as e:  # one failed portrait must not stop the others
                         log(f"Chưa vẽ được {who['name']}: {e}")
         tasks.start(f"cast_{cid}", f"Vẽ chân dung nhân vật kênh {ch['name']}", draw)
@@ -1448,7 +1450,8 @@ def cast_make(cid: int, slug: str):
     if not ch or not who:
         raise HTTPException(404)
     try:
-        jobs.make_portrait(ch, who)
+        with config.for_channel(ch["config"]):
+            jobs.make_portrait(ch, who)
     except Exception as e:
         _fail(e)
     return {"cast": cast.view(cid)}

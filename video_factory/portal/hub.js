@@ -54,7 +54,10 @@
       if (H.page === "videos") drawJobs();
     };
     H.es.addEventListener("put", on); H.es.addEventListener("patch", on);
-    H.es.onerror = () => R().banner("Mất kết nối tới server, đang thử lại…");
+    H.es.onerror = () => {
+      R().banner("Mất kết nối tới server, đang thử lại…");
+      if (H.es.readyState === 2) setTimeout(() => { if (H.es?.readyState === 2) listenJobs(); }, 5000);  // closed for good (sign-in refused): open again
+    };
     H.es.onopen = () => R().banner("");
   }
 
@@ -118,7 +121,7 @@
     q("#nv-add")?.addEventListener("click", () => run(async () => {
       const key = sel.value, c = H.channels[key], type = cfgOf(c).content_type;
       const topics = q("#nv-topics").value.split("\n").map((s) => s.trim()).filter(Boolean), auto = Math.max(0, Math.min(20, +q("#nv-auto").value || 0)), notes = q("#nv-notes").value.trim();
-      const base = { channel: key, notes, status: "queued", by: "portal" };
+      const base = { channel: key, q: key, notes, status: "queued", by: "portal" };
       const add = (x) => R().rest("POST", "hub/jobs", { ...base, kind: "video", topic: "", created: now(), updated: now(), ...x });
       for (const t of topics) await add({ topic: t });
       if (auto && type === "vietsub") await add({ kind: "crawl", count: auto, topic: `Quét nguồn lấy ${auto} video mới` });
@@ -143,8 +146,9 @@
       const acts = [];
       if (j.worker && j.local_id) acts.push(`<button class="btn small ${["script_review", "refs", "review"].includes(j.status) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? "" : "disabled title=\"Máy đang tắt\""}>Mở</button>`);
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
-      if (["error", "cancelled"].includes(j.status)) {
-        if (j.worker && j.local_id) acts.push(`<button class="btn small" data-retry="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Thử lại trên máy đó</button>`);
+      const stuck = j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000;
+      if (["error", "cancelled"].includes(j.status) || stuck) {
+        if (j.worker && j.local_id && !stuck) acts.push(`<button class="btn small" data-retry="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Thử lại trên máy đó</button>`);
         if (j.kind !== "crawl") acts.push(`<button class="btn small" data-move="${e(id)}">Giao máy khác</button>`);
       }
       if (["running", "waiting", "claimed"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
@@ -162,7 +166,8 @@
       if (t.dataset.retry) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}), "Máy đó làm lại video (giữ phần đã xong).");
       if (t.dataset.cancel && confirm("Huỷ video này trên máy đang làm?")) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ.");
       if (t.dataset.move) return run(async () => {  // a fresh job any allowed machine can take; the old one stays on its machine, out of the list
-        const r = await R().rest("POST", "hub/jobs", { channel: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now() });
+        const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(),
+          ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
         await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name });
       }, "Đã đưa lại vào hàng đợi chung.");
     };
@@ -192,13 +197,15 @@
   function importFrom() {
     const on = machines().filter(live);
     main().innerHTML = `<div class="card"><h3 style="margin-top:0">Lấy kênh từ một máy</h3>
-      <p>Máy được chọn đưa <b>mọi kênh của nó</b> lên server: thiết lập, nhân vật và ảnh chân dung, trí nhớ series, kế hoạch sách, và đăng nhập YouTube / Facebook của kênh. Từ đó kênh chạy theo hàng đợi chung; máy cũ ngừng tự động làm gì cho các kênh ấy (video đã làm vẫn nằm trên máy cũ).</p>
+      <p>Máy được chọn đưa <b>mọi kênh của nó</b> lên server: thiết lập, nhân vật và ảnh chân dung, trí nhớ series, kế hoạch sách, đăng nhập YouTube / Facebook của kênh, cùng <b>API key, token Claude Code / Codex, file client_secret YouTube</b> của máy đó. Từ đó kênh chạy theo hàng đợi chung; máy cũ ngừng tự động làm gì cho các kênh ấy (video đã làm vẫn nằm trên máy cũ).</p>
       ${on.length ? `<div class="row" style="gap:8px"><select id="im-w" style="max-width:260px">${on.map((id) => `<option value="${e(id)}">${e(wname(id))}</option>`).join("")}</select><button class="btn primary" id="im-go">Đưa kênh lên server</button><button class="btn" data-page="channels">Quay lại</button></div>`
         : '<p class="err">Không có máy nào đang bật.</p><button class="btn" data-page="channels">Quay lại</button>'}<div id="im-out" class="muted" style="margin-top:8px"></div></div>`;
     q("#im-go")?.addEventListener("click", (ev) => run(async () => {
       ev.target.disabled = true; q("#im-out").textContent = "Đang đưa lên…";
-      const r = await R().ask(q("#im-w").value, "/api/cloud/push", "POST", { logins: true, hand_over: true }, 240000);
-      q("#im-out").innerHTML = `Đã đưa: ${e((r.pushed || []).join(", ") || "không có kênh nào")}${(r.skipped_files || []).length ? `<br>File quá lớn, không gửi: ${e(r.skipped_files.join(", "))}` : ""}`;
+      const wid = q("#im-w").value;
+      const r = await R().ask(wid, "/api/cloud/push", "POST", { logins: true, hand_over: true }, 240000);  // the channels (with their logins)
+      r.keys = (await R().ask(wid, "/api/cloud/push", "POST", { keys: true }, 120000).catch(() => ({}))).keys || [];  // then the machine's keys
+      q("#im-out").innerHTML = `Đã đưa: ${e((r.pushed || []).join(", ") || "không có kênh nào")}${(r.keys || []).length ? `<br>Key đã đưa lên: ${e(r.keys.join(", "))}` : ""}${(r.skipped_files || []).length ? `<br>File quá lớn, không gửi: ${e(r.skipped_files.join(", "))}` : ""}`;
       await loadChannels();
     }));
   }
@@ -426,5 +433,5 @@
     setInterval(refresh, 20000);
     setInterval(() => { if (!document.hidden) loadChannels().catch(() => {}); }, 60000);
   }
-  window.VF_HUB = { open, go };
+  window.VF_HUB = { open, go, retoken: () => { if (H.es) listenJobs(); } };
 })();

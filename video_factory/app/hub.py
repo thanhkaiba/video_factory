@@ -203,6 +203,7 @@ def beat(cfg: dict) -> None:
         if time.time() - _mem["cat_at"] > 600:
             _mem["cat_at"] = time.time()
             _catalog(base)
+            _release_stale(base)
         _sync(base)
 
 
@@ -229,7 +230,7 @@ def _refresh_copies() -> None:
     from . import handover
 
     for ch in db.list_channels():
-        key = ch["config"].get("hub_key")
+        key = ch["config"].get("hub_key") if ch["config"].get("handed_over") else None  # a channel taken back here is left alone
         e = _mem["channels"].get(key) if key else None
         if isinstance(e, dict) and int(e.get("at") or 0) != int(ch["config"].get("hub_at") or 0):
             try:
@@ -281,6 +282,12 @@ def _job_view(v: dict, full: bool) -> dict:
            "worker": cloud.worker_id(), "local_id": v["id"], "updated": _ms()}
     if full:
         out.update(topic=v.get("topic") or "", notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
+        # what makes the video this video, so that another machine can make it again ("Giao máy khác")
+        if v["meta"].get("episode"):
+            out["episode"] = int(v["meta"]["episode"])
+        src = v["meta"].get("source") or {}
+        if src.get("url"):
+            out["source"] = {k: src[k] for k in ("url", "key", "title", "platform", "id", "uploader", "duration") if src.get(k) not in (None, "")}
     return out
 
 
@@ -296,6 +303,8 @@ def _sync(base: str) -> None:
         if not jid:
             if v["status"] in FINAL or v["status"] == "error":
                 continue  # an old video from before the channel moved to the server: not worth listing
+            if time.time() - float(v.get("created_at") or 0) < 15:
+                continue  # just made: its details (episode, source, the job it belongs to) may still be on their way
             r = cloud._db("POST", f"{base}/hub/jobs", {**_job_view(v, True), "channel": key, "kind": "video", "by": cloud.worker_id()})
             jid = (r or {}).get("name")
             if jid:  # made on this machine (a scan of the sources, a book episode): now the server lists it too
@@ -313,6 +322,54 @@ def _sync(base: str) -> None:
         _mem["synced"][jid] = snap
 
 
+STALE_CLAIM = 15 * 60
+
+
+def _release_stale(base: str) -> None:
+    """A job this machine claimed but never started (the app was closed, the copy of the channel failed) goes
+    back to the shared queue, so another machine can take it."""
+    mine = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"worker"', "equalTo": json.dumps(cloud.worker_id())}) or {}
+    here = {v["meta"].get("hub") for v in db.list_videos() if v["meta"].get("hub")}
+    for jid, j in mine.items():
+        if isinstance(j, dict) and j.get("status") == "claimed" and not j.get("moved") and jid not in here and _ms() - int(j.get("claimed") or 0) > STALE_CLAIM * 1000:
+            cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "queued", "worker": None, "claimed": None, "q": j.get("channel"), "updated": _ms()})
+
+
+# ------------------------------------------------------------------ one episode / source video made once
+def _cas_create(url: str, value) -> bool:
+    """Write `value` at url only if nothing is there yet (ETag of the empty node). False if something is."""
+    get = cloud._request(url, headers={"X-Firebase-ETag": "true"})
+    with urllib.request.urlopen(get, timeout=30) as r:
+        etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
+    if cur is not None:
+        return False
+    put = cloud._request(url, "PUT", json.dumps(value).encode(), {"Content-Type": "application/json", "if-match": etag})
+    try:
+        urllib.request.urlopen(put, timeout=30).read()
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 412:
+            return False
+        raise
+
+
+def reserver(cid: int):
+    """For a channel kept on the server: reserve(name) -> bool claims a book episode ("ep3") or a source video
+    (its key) for this machine, so that no other machine makes it too. None for a channel of this machine only."""
+    from .handover import taken_id
+
+    ch = db.get_channel(cid)
+    key = (ch or {}).get("config", {}).get("hub_key")
+    if not key or not (cloud.pairing() or config.get("cloud_enabled")):
+        return None
+    base = _base(cloud._settings())
+
+    def reserve(raw: str) -> bool:
+        return _cas_create(f"{base}/hub/taken/{key}/{taken_id(raw)}.json", {"by": cloud.worker_id(), "at": _ms()})
+
+    return reserve
+
+
 # ------------------------------------------------------------------ taking the next video from the server
 def _take(base: str, jid: str) -> dict | None:
     """Claim a job: the write succeeds only if nobody changed the job since it was read (ETag)."""
@@ -320,9 +377,10 @@ def _take(base: str, jid: str) -> dict | None:
     get = cloud._request(url, headers={"X-Firebase-ETag": "true"})
     with urllib.request.urlopen(get, timeout=30) as r:
         etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
-    if not isinstance(cur, dict) or cur.get("status") != "queued" or cur.get("worker"):
+    if not isinstance(cur, dict) or cur.get("status") != "queued" or cur.get("worker") or cur.get("moved"):
         return None
     new = {**cur, "status": "claimed", "worker": cloud.worker_id(), "claimed": _ms(), "updated": _ms()}
+    new.pop("q", None)  # out of the waiting list
     put = cloud._request(url, "PUT", json.dumps(new).encode(), {"Content-Type": "application/json", "if-match": etag})
     try:
         urllib.request.urlopen(put, timeout=30).read()
@@ -344,28 +402,28 @@ def claim_next() -> bool:
         return False  # installing (or not allowed to work): not free for new videos
     cfg = cloud._settings()
     base = _base(cfg)
-    todo = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"queued"', "limitToFirst": 50}) or {}
-    if not todo:
-        return False
     with _lock:
         if not _mem["channels"]:
             _mem["channels"] = cloud._db("GET", f"{base}/channels") or {}
-        chans = _mem["channels"]
+        chans = dict(_mem["channels"])
     me = cloud.worker_id()
-    for jid, j in sorted(((k, x) for k, x in todo.items() if isinstance(x, dict)), key=lambda x: x[1].get("created") or 0):
-        e = chans.get(j.get("channel"))
-        if not isinstance(e, dict):
+    # Only the channels this machine may and can run are asked about: a long queue of another channel's
+    # videos never hides the ones it could make. Waiting jobs carry q = their channel (cleared once taken).
+    todo = []
+    for key, e in chans.items():
+        if not isinstance(e, dict) or not e.get("name"):
             continue
         allowed = e.get("workers") or {}
-        if allowed and not allowed.get(me):
+        if (allowed and not allowed.get(me)) or missing(_cfg_of(e)):
             continue
-        if missing(_cfg_of(e)):
-            continue
+        got = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"q"', "equalTo": json.dumps(key), "limitToFirst": 5}) or {}
+        todo += [(jid, j, key, e) for jid, j in got.items() if isinstance(j, dict)]
+    for jid, j, key, e in sorted(todo, key=lambda x: x[1].get("created") or 0):
         job = _take(base, jid)
         if not job:
             continue
         try:
-            return _start(base, jid, job, j["channel"], e)
+            return _start(base, jid, job, key, e)
         except Exception as ex:  # noqa: BLE001
             cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "error", "error": f"Máy {me} không bắt đầu được: {str(ex)[:300]}", "updated": _ms()})
             return False
@@ -375,26 +433,35 @@ def claim_next() -> bool:
 def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
     from . import handover, jobs
 
-    local = next((c for c in db.list_channels() if c["config"].get("hub_key") == key), None)
-    if not local or int(local["config"].get("hub_at") or 0) != int(entry.get("at") or 0):
-        cid = handover.pull(key, entry=entry, hub=True)["id"]  # the channel's working copy here (settings, cast, book plan, logins)
-    else:
-        cid = local["id"]
-    ch = db.get_channel(cid)
-    kind = job.get("kind") or "video"
-    with jobs._channel_lock(cid):
-        if kind == "crawl":  # a subtitle channel: look at its sources here; what is found is listed back by _sync
-            found = jobs._crawl(cid, int(job.get("count") or 3))
-            cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "done", "title": f"Quét nguồn: thêm {found.get('added', 0)} video", "error": "; ".join(found.get("errors") or [])[:500], "updated": _ms()})
-            return bool(found.get("ids"))
-        if ch["config"].get("content_type") == "book" and not (job.get("topic") or "").strip():
-            vid = jobs._next_episodes(cid, 1)[0]
+    with _lock:  # the regular round (_sync) must not list the new video on its own before it is tied to this job
+        local = next((c for c in db.list_channels() if c["config"].get("hub_key") == key), None)
+        if not local or int(local["config"].get("hub_at") or 0) != int(entry.get("at") or 0):
+            cid = handover.pull(key, entry=entry, hub=True)["id"]  # the channel's working copy here (settings, cast, book plan, logins)
         else:
-            vid = db.create_video(cid, job.get("topic") or "", job.get("notes") or "")
-    v = db.get_video(vid)
-    db.update_video(vid, meta={**v["meta"], "hub": jid})
+            cid = local["id"]
+        ch = db.get_channel(cid)
+        kind = job.get("kind") or "video"
+        with jobs._channel_lock(cid):
+            if kind == "crawl":  # a subtitle channel: look at its sources here; what is found is listed back by _sync
+                found = jobs._crawl(cid, int(job.get("count") or 3), reserver(cid))
+                cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "done", "title": f"Quét nguồn: thêm {len(found.get('added') or [])} video",
+                                                             "error": "; ".join(found.get("errors") or [])[:500], "updated": _ms()})
+                return bool(found.get("ids"))
+            meta: dict = {}
+            if job.get("source"):  # a source video given again ("Giao máy khác"): it was reserved when first taken
+                meta["source"] = dict(job["source"])
+                vid = db.create_video(cid, job.get("topic") or job["source"].get("title") or job["source"].get("url") or "", job.get("notes") or "")
+            elif job.get("episode"):
+                meta["episode"] = int(job["episode"])
+                vid = db.create_video(cid, job.get("topic") or f"Tập {job['episode']}", job.get("notes") or "")
+            elif ch["config"].get("content_type") == "book" and not (job.get("topic") or "").strip():
+                vid = jobs._next_episodes(cid, 1, reserver(cid))[0]
+            else:
+                vid = db.create_video(cid, job.get("topic") or "", job.get("notes") or "")
+            v = db.get_video(vid)
+            db.update_video(vid, meta={**v["meta"], **meta, "hub": jid})
+        v = db.get_video(vid)
+        _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
     jobs.enqueue(vid)
-    v = db.get_video(vid)
     cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {**_job_view(v, True), "channel": key, "created": job.get("created") or _ms()})  # keeps its place in the list
-    _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
     return True

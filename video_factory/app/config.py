@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 # Every child process (voice workers, pip, ComfyUI) must read and print UTF-8. On Windows a piped
@@ -166,9 +167,9 @@ def save_settings(patch: dict) -> dict:
 # Values the server handed to this machine (API keys and the like, when it is paired with the portal).
 # They live in memory only: nothing read from the server is written to this machine's settings file.
 OVERLAY: dict = {}
-# Settings the channel of the video being made overrides (its quality, its image model). Set by the job
-# runner for the length of one video; a machine makes one video at a time.
-RUN: dict = {}
+# Settings a channel overrides (its quality, its image model), for the thread working on one of its videos
+# only: the job runner for a whole video, a request thread for one picture or thumbnail of it.
+_run = threading.local()
 QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
 
 
@@ -179,9 +180,25 @@ def channel_overrides(cfg: dict) -> dict:
     return out
 
 
+def use_channel(cfg: dict | None) -> None:
+    """This thread now works for that channel (None: for no channel)."""
+    _run.vals = channel_overrides(cfg) if cfg else {}
+
+
+@contextmanager
+def for_channel(cfg: dict | None):
+    prev = getattr(_run, "vals", {})
+    use_channel(cfg)
+    try:
+        yield
+    finally:
+        _run.vals = prev
+
+
 def get(key: str):
-    if key in RUN:
-        return RUN[key]
+    vals = getattr(_run, "vals", None)
+    if vals and key in vals:
+        return vals[key]
     own = load_settings().get(key, DEFAULTS.get(key))
     if key in OVERLAY:
         if key == "provider_keys":

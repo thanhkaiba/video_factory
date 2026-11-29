@@ -208,7 +208,7 @@
         return;
       }
       st.uid = user.uid; st.token = await user.getIdToken();
-      setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); }, 45 * 60000);  // sign-in tokens last an hour
+      setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
       home().catch((e) => overlay(`<div class="err">${esc(e.message)}</div><p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`));
     });
     document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
