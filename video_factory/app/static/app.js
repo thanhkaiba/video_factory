@@ -1343,6 +1343,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
           <button class="btn fit" id="d-rerender" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
+          <button class="btn fit" id="d-revoice" ${isSub || !sb ? "hidden" : ""} ${["review", "error", "cancelled", "published", "scheduled"].includes(v.status) ? "" : "disabled"} title="Đọc lại toàn bộ lời bằng engine và giọng đang đặt cho kênh; ảnh, nhạc, kịch bản giữ nguyên">Đọc lại giọng</button>
           <button class="btn fit" id="d-music" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Đổi nhạc nền</button>
           <button class="btn fit danger" id="d-rewrite" ${isSub ? "hidden" : ""} ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
           ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
@@ -1405,6 +1406,14 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     if (rows.some((e) => e.value !== e.defaultValue)) await api(`/api/videos/${id}/subs`, "PUT", { lines: rows.map((e) => e.value), burn: false });
   }  // nothing typed in the dialog is lost by an action
   $("#d-rerender").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
+  if ($("#d-revoice")) $("#d-revoice").onclick = () => {
+    const was = v.youtube_id || v.meta.fb;
+    const auto = ch?.config.auto_publish;
+    if (!confirm("Đọc lại toàn bộ giọng của video này bằng engine và giọng đang đặt cho kênh, rồi dựng lại?\nKịch bản, ảnh, nhạc, ảnh bìa giữ nguyên."
+      + (was ? "\n\nVideo này đã đăng. YouTube và Facebook không cho thay file của video đã đăng, nên bản mới sẽ được đăng thành MỘT VIDEO MỚI; bản cũ vẫn còn trên kênh cho tới khi bạn tự xoá." : "")
+      + (auto ? "\nKênh đang bật tự đăng: dựng xong là đăng luôn." : "\nDựng xong video quay về chờ duyệt, bạn bấm Đăng để tải lên."))) return;
+    act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/revoice`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi: đọc lại giọng rồi dựng lại.");
+  };
   $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
   const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
   $("#d-rewrite").onclick = rewrite;

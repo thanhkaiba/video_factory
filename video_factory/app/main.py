@@ -1089,6 +1089,32 @@ def video_action(vid: int, action: str):
         _idle(v)
     if action == "retry":  # resumes: finished stages are kept
         jobs.enqueue(vid)
+    elif action == "revoice":
+        # Read the whole video again (with the channel's voice settings as they are now) and render it again.
+        # The script, the pictures, the music and the thumbnail are kept.
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản và ảnh để đọc lại giọng."))
+        proj = jobs.project_dir(vid)
+        for f in list((proj / "audio").glob("*")) if (proj / "audio").exists() else []:
+            f.unlink(missing_ok=True)
+        for name in ("voice.wav", "mix.wav", "final.mp4", "subs.ass", "subs.srt"):
+            (proj / name).unlink(missing_ok=True)
+        for sc in sb.get("scenes", []):  # what was done to the old recordings does not apply to the new ones
+            sc.pop("paced", None)
+            sc.pop("emoted", None)
+        for k in ("voices", "voices_engine", "pace_guard"):  # the characters are cast again, the pace measured again
+            sb.pop(k, None)
+        jobs.save_storyboard(vid, sb)
+        meta = dict(v["meta"])
+        if meta.get("fb"):  # the old post stays on the Page; the new video is posted as a new one
+            meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+        if v["youtube_id"]:  # YouTube cannot replace the file of a video: the next upload is a new video
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["revoiced"] = int(meta.get("revoiced", 0)) + 1
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên.")
+        jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
         db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
