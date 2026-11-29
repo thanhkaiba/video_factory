@@ -39,6 +39,7 @@ async def same_origin_only(request: Request, call_next):
         # Another program's page on a different localhost port is a different origin too: the port must match.
         if (origin and urlparse(origin).netloc != (request.headers.get("host") or "")) or (site and site not in ("same-origin", "none")):
             return Response("Forbidden", status_code=403)
+        updater.touch()  # someone is using the app: not the moment for an automatic update
     return await call_next(request)
 
 
@@ -47,6 +48,7 @@ def _startup() -> None:
     db.init()
     jobs.start()
     selfheal.start()
+    updater.start_auto()
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
 
@@ -149,6 +151,13 @@ def queue_resume():
     return {"ok": True}
 
 
+@app.post("/api/queue/pause")
+def queue_pause():
+    """Pause by hand: the video being made stops now and waits in the queue; nothing new starts."""
+    jobs.hold()
+    return {"ok": True}
+
+
 @app.get("/api/selfheal")
 def selfheal_state():
     return selfheal.overview()
@@ -211,6 +220,7 @@ def state():
         "thumb_fonts": {k: v[1] for k, v in fonts.THUMB_FONTS.items()},
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
+        "update": updater.found(),
         "ai_fallback": llm.fallback_state(),
         "usage": _usage_summary(),
         "ai_limits": llm.get_limits(),
@@ -329,6 +339,7 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     v["has_video"] = (proj / "final.mp4").exists()
     v["has_thumb"] = (proj / "thumbnail.jpg").exists()
     v["stamp"] = int(v["updated_at"] or 0)
+    v["stopping"] = jobs.stopping(v["id"])  # {"since", "wait"} while a cancel or a pause is taking effect
     if detail:
         sb = jobs.load_storyboard(v["id"])
         if sb:
@@ -868,13 +879,14 @@ def update_check():
 
 @app.post("/api/update/apply")
 def update_apply(body: dict):
-    busy = [v for v in db.list_videos() if v["status"] in ("running", "uploading")]
-    if busy and not body.get("force"):
-        _fail(ValueError(f"Đang làm dở {len(busy)} video. Cập nhật sẽ tắt app giữa chừng, hãy chờ video xong rồi bấm lại."))
+    if any(v["status"] == "uploading" for v in db.list_videos()):
+        _fail(ValueError("Đang đăng một video lên YouTube. Chờ đăng xong rồi cập nhật."))
     found = updater.check()  # never a URL from the browser: only the release the app itself finds
     if not found.get("available") or not updater.trusted(found.get("url", "")):
         _fail(ValueError(found.get("note") or "Không có bản mới để cập nhật."))
-    return updater.apply_async(found["url"])
+    # The video being made is paused first (it goes back to the queue with its finished steps kept) and
+    # carries on by itself once the new version has started.
+    return updater.install(found["url"])
 
 
 @app.get("/api/update/status")

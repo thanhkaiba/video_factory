@@ -117,19 +117,24 @@ def _run_worker(name: str, script: str, job: dict, job_file: Path, tick: Callabl
         raise TTSError(f"Engine '{name}' chưa được cài. Vào trang Hệ thống để cài.")
     job_file.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
     proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    from ... import proc as procs
+
     tail: list[str] = []
     try:
-        for line in proc.stdout:  # the worker prints "DONE <n>" after each item
-            line = line.strip()
-            if line.startswith("DONE "):
-                tick(int(line.split()[1]))  # raises when the video is cancelled
-            elif line:
-                tail = (tail + [line])[-15:]
+        with procs.tracked(proc):  # killed at once when the video is cancelled, even in the middle of a line
+            for line in proc.stdout:  # the worker prints "DONE <n>" after each item
+                line = line.strip()
+                if line.startswith("DONE "):
+                    tick(int(line.split()[1]))  # raises when the video is cancelled
+                elif line:
+                    tail = (tail + [line])[-15:]
     except BaseException:
         proc.kill()
         proc.wait()  # Windows only releases the worker's files once it has really exited
         raise
-    if proc.wait() != 0:
+    proc.wait()
+    procs.check()
+    if proc.returncode != 0:
         raise TTSError(f"Engine '{name}' lỗi:\n" + "\n".join(tail))
 
 

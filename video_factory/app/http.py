@@ -27,9 +27,14 @@ def request(url: str, method: str = "GET", params: dict | None = None, body=None
     elif method == "POST":
         data = b""
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    from . import proc
+
+    proc.check()  # cancelled work does not start another request...
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read()
+            got = resp.read()
+        proc.check()  # ...and does not go on with the answer of the one it was waiting for
+        return got
     except urllib.error.HTTPError as e:
         detail = e.read()[:300].decode("utf-8", "replace")
         raise HttpError(f"{method} {url} -> HTTP {e.code}: {detail}") from e

@@ -277,3 +277,6 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .card { min-width: 0; max-width: 100%; }
 #view > *, #view section > *, .grid > *, .cols > * { min-width: 0; }
 @media (max-width: 720px) { .card { overflow-x: auto; } }
+
+/* pause / resume the queue, at the bottom of the sidebar on every page */
+.side-q { margin: var(--s3) var(--s3) 0; display: flex; gap: 8px; align-items: center; justify-content: center; }

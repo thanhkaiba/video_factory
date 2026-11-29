@@ -9,7 +9,7 @@ import wave
 from pathlib import Path
 
 from .. import config
-from ..proc import ProcError, run
+from ..proc import ProcError, call as _call, run
 
 ZOOM = {"subtle": 0.08, "normal": 0.14, "strong": 0.22}
 # transition style -> xfade transitions, cycled along the video ("mix" keeps plain fades in the majority)
@@ -163,7 +163,7 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
     if labels:
         graph = graph.replace("[pre]", "[base]") + f";[base]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0[pre]"
     target = "I=-14:TP=-1.5:LRA=11"
-    p = subprocess.run([ff, "-hide_banner", "-nostats", *inputs, "-filter_complex", f"{graph};[pre]loudnorm={target}:print_format=json[o]", "-map", "[o]", "-t", f"{total:.3f}", "-f", "null", "-"], cwd=project, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = _call([ff, "-hide_banner", "-nostats", *inputs, "-filter_complex", f"{graph};[pre]loudnorm={target}:print_format=json[o]", "-map", "[o]", "-t", f"{total:.3f}", "-f", "null", "-"], cwd=project)
     norm = f"loudnorm={target}"
     try:
         m = json.loads(p.stderr[p.stderr.rindex("{") : p.stderr.rindex("}") + 1])

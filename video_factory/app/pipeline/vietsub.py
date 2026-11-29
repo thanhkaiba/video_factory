@@ -72,6 +72,23 @@ def title_tag(cfg: dict) -> str:
 ASR_MODELS = {"tiny": "Tiny - nhanh nhất, hay sai", "base": "Base", "small": "Small - cân bằng (nên dùng)", "medium": "Medium - chính xác hơn, chậm", "large-v3": "Large v3 - chính xác nhất, cần GPU"}
 
 
+def _track(p) -> None:
+    """Register a long-running program so that cancelling the video kills it at once."""
+    from .. import proc as procs
+
+    p._tracker = procs.tracked(p)
+    p._tracker.__enter__()
+
+
+def _untrack(p) -> None:
+    from .. import proc as procs
+
+    if getattr(p, "_tracker", None):
+        p._tracker.__exit__(None, None, None)
+    if p.poll() is not None:
+        procs.check()  # it ended because the video was cancelled: say so instead of reporting a failed program
+
+
 class VietsubError(RuntimeError):
     pass
 
@@ -95,6 +112,7 @@ def _worker(job: dict, work: Path, tick: Callable[[int], None] = lambda n: None)
     result.unlink(missing_ok=True)
     job_file.write_text(json.dumps({**job, "result": str(result)}, ensure_ascii=False), encoding="utf-8")
     proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / "vietsub_worker.py"), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    _track(proc)
     tail: list[str] = []
     try:
         for line in proc.stdout:
@@ -110,6 +128,8 @@ def _worker(job: dict, work: Path, tick: Callable[[int], None] = lambda n: None)
         proc.kill()
         proc.wait()
         raise
+    finally:
+        _untrack(proc)
     if proc.wait() != 0 or not result.exists():
         raise VietsubError(_explain("\n".join(tail)))
     return json.loads(result.read_text(encoding="utf-8"))
@@ -331,6 +351,7 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
     cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
     errlog = open(project / "ffmpeg.log", "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errlog, text=True, encoding="utf-8", errors="replace")
+    _track(proc)
     try:
         for line in proc.stdout:
             if line.startswith("out_time_ms=") and dur:
@@ -343,6 +364,7 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
         proc.wait()
         raise
     finally:
+        _untrack(proc)
         errlog.close()
     if proc.wait() != 0 or not tmp.exists():
         raise VietsubError("FFmpeg không ghép được phụ đề: " + (project / "ffmpeg.log").read_text(encoding="utf-8", errors="replace")[-400:])

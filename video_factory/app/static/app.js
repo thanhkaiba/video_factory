@@ -47,6 +47,7 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
   play: '<path d="M6 4l14 8-14 8z"/>',
+  pause: '<path d="M7 4v16M17 4v16"/>',
 };
 const icon = (name, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 const note = (html, kind = "") => `<div class="note ${kind}">${icon(kind === "warn" ? "warn" : "info")}<div>${html}</div></div>`;
@@ -194,6 +195,9 @@ function drawSide() {
     html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
+  html += S.ai_pause?.until
+    ? `<button class="btn small primary side-q" onclick="resumeQueue()">${icon("play")}<span class="label">Chạy tiếp hàng đợi</span></button>`
+    : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
   $("#side").innerHTML = html;
   $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : PAGES[route.page];
   document.title = (need ? `(${need}) ` : "") + "Video Factory";
@@ -568,12 +572,29 @@ async function loadCast(ch) {
   }
 }
 window.resumeQueue = () => act(async () => { await api("/api/queue/resume", "POST"); await loadState(); }, "Hàng đợi chạy tiếp.");
+async function pauseQueue() {
+  const busy = S.videos.filter((v) => v.status === "running").length;
+  if (!confirm(busy ? "Tạm dừng hàng đợi? Video đang làm sẽ dừng ngay và quay lại hàng đợi; phần đã làm xong được giữ, bấm Chạy tiếp là làm tiếp từ đó." : "Tạm dừng hàng đợi? Video mới sẽ chờ tới khi bạn bấm Chạy tiếp.")) return;
+  await act(async () => { await api("/api/queue/pause", "POST"); await loadState(); await pollVideos(); stopTicker(); }, "Đã tạm dừng hàng đợi.");
+}
+async function updateNow() {
+  if (!confirm("Cập nhật ngay? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong), app tự khởi động lại rồi làm tiếp.")) return;
+  await act(async () => {
+    await api("/api/update/apply", "POST", {});
+    const poll = setInterval(async () => {
+      let st; try { st = await api("/api/update/status"); } catch { clearInterval(poll); toast("Đang khởi động lại… chờ vài giây rồi mở lại app (Ctrl+F5).", 0); return; }
+      if (st.error) { clearInterval(poll); toast("Cập nhật lỗi: " + st.error, 0, true); loadState(); } else toast(st.step, 2500);
+    }, 2000);
+  });
+}
 async function loadState() {
   const st = await api("/api/state");
   Object.assign(S, st);
   const notes = [];
   if (S.ai_fallback?.active && !S.ai_pause?.until) notes.push(`<b>Đang dùng AI dự phòng:</b> ${esc(S.ai_fallback.note)} AI chính dùng lại được lúc <b>${whenText(S.ai_fallback.until)}</b>.`);
-  if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} ${S.ai_pause.known ? "AI báo hạn mức phục hồi lúc" : "AI không báo giờ phục hồi; chương trình tự thử lại lúc"} <b>${whenText(S.ai_pause.until)}</b>${S.ai_pause.known ? ", hàng đợi tự chạy tiếp lúc đó" : " (nếu vẫn chưa được thì cứ 30 phút thử lại một lần)"}; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: xử lý xong (nạp tiền, hoặc đổi nhà cung cấp/AI ở <a href="#/settings">Cài đặt</a>) rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
+  if (S.update?.latest) notes.push(`<b>Có bản mới ${esc(S.update.latest)}</b> (đang dùng ${esc(S.update.current)}). ${S.update.mode === "now" ? "Chương trình sẽ tạm dừng hàng đợi và tự cập nhật ngay." : esc(S.update.note || "Sẽ tự cài khi chương trình rảnh.")} <button class="btn small" onclick="updateNow()">Cập nhật ngay</button>`);
+  if (S.ai_pause?.manual) notes.push(`<b>Hàng đợi đang tạm dừng</b> — ${esc(S.ai_pause.reason)} Video đang làm dở đã quay lại hàng đợi, phần đã xong được giữ nguyên. <button class="btn small primary" onclick="resumeQueue()">Chạy tiếp</button>`);
+  else if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} ${S.ai_pause.known ? "AI báo hạn mức phục hồi lúc" : "AI không báo giờ phục hồi; chương trình tự thử lại lúc"} <b>${whenText(S.ai_pause.until)}</b>${S.ai_pause.known ? ", hàng đợi tự chạy tiếp lúc đó" : " (nếu vẫn chưa được thì cứ 30 phút thử lại một lần)"}; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: xử lý xong (nạp tiền, hoặc đổi nhà cung cấp/AI ở <a href="#/settings">Cài đặt</a>) rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
   if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
   if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');
@@ -888,14 +909,14 @@ function drawVideoList() {
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
-        <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
+        <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage) ? "done" : i === orderOf(v).indexOf(v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
         <button class="btn small ${["script_review", "refs"].includes(v.status) ? "primary" : ""}" data-open="${v.id}">${v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : v.status === "refs" ? "Ảnh tham khảo" : "Chi tiết"}</button>
         ${["error", "cancelled"].includes(v.status) ? `<button class="btn small" data-do="retry" data-id="${v.id}">Thử lại</button>` : ""}
-        ${["queued", "running"].includes(v.status) ? `<button class="btn small" data-do="cancel" data-id="${v.id}">Huỷ</button>` : ""}
+        ${["queued", "running"].includes(v.status) ? `<button class="btn small" data-do="cancel" data-id="${v.id}" ${v.stopping ? "disabled" : ""}>${v.stopping ? "Đang dừng…" : "Huỷ"}</button>` : ""}
         ${v.has_thumb ? `<a class="btn small" href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}
         ${["running", "uploading"].includes(v.status) ? "" : `<button class="btn small danger" data-del="${v.id}">Xoá</button>`}
       </div></div>`;
@@ -903,17 +924,36 @@ function drawVideoList() {
   el.onclick = (e) => {
     const d = e.target.dataset;
     if (d.open) openDetail(+d.open);
-    if (d.do) act(async () => { await api(`/api/videos/${d.id}/${d.do}`, "POST"); await pollVideos(); });
+    if (d.do) act(async () => {
+      if (d.do === "cancel") { e.target.textContent = "Đang dừng…"; e.target.disabled = true; }  // answer the click before the server does
+      await api(`/api/videos/${d.id}/${d.do}`, "POST");
+      await pollVideos();
+      if (d.do === "cancel") { stopTicker(); toast("Đã nhận lệnh huỷ. Bước đang chạy được dừng ngay; thường mất vài giây."); }
+    });
     if (d.del && confirm("Xoá video này và toàn bộ file của nó?")) act(async () => { await api(`/api/videos/${d.del}`, "DELETE"); await pollVideos(); });
   };
 }
+// Counts down next to a video that is being stopped. The step in progress is killed, so it is normally a
+// few seconds; only a request already sent to a web service has to answer first.
+let stopTimer = null;
+function stopTicker() {
+  clearInterval(stopTimer);
+  const tick = () => {
+    const els = document.querySelectorAll("[data-stop-until]");
+    if (!els.length) return clearInterval(stopTimer);
+    els.forEach((e) => { const left = Math.round(+e.dataset.stopUntil - Date.now() / 1000); e.textContent = left > 0 ? `Đang dừng… còn khoảng ${left} giây` : "Đang dừng… đang chờ máy chủ AI/ảnh trả lời nốt yêu cầu cuối"; });
+  };
+  tick();
+  stopTimer = setInterval(() => { tick(); pollVideos(); }, 1000);
+}
 async function pollVideos() {
   try {
-    const sig = JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp]));
+    const sig = JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp, !!v.stopping]));
     const res = await api("/api/videos");
     S.videos = res.videos;
     onNotifications(res.notifications || []);
-    if (sig !== JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp]))) refreshLive();
+    if (sig !== JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp, !!v.stopping]))) refreshLive();
+    if (S.videos.some((v) => v.stopping) && !document.querySelector("[data-stop-until]")?.dataset.ticking) { const e = document.querySelector("[data-stop-until]"); if (e) { e.dataset.ticking = 1; stopTicker(); } }
     if (openVideo) refreshDetail();
   } catch {}
 }
@@ -1485,7 +1525,8 @@ async function renderSystem() {
       <span class="muted">${rec.by ? "Đề xuất do AI đưa ra từ thông số máy và danh mục model của chương trình; tốc độ thực tế chưa đo." : "Đây là gợi ý theo mức VRAM và RAM, chưa đo trên máy bạn."} Mỗi máy chạy bản sao riêng nên có cấu hình riêng.</span></div></div>`;
   const updateCard = `<div class="card"><div class="head"><h2>Cập nhật app</h2></div>
     <div class="muted">Tải và cài bản mới nhất bằng một nút — giữ nguyên kênh, cài đặt và model. Chỉ áp dụng cho bản .exe.</div>
-    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="upd-check">Kiểm tra bản mới</button><span class="muted" id="upd-status"></span></div></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="upd-check">Kiểm tra bản mới</button><span class="muted" id="upd-status"></span></div>
+    <div style="margin-top:12px;max-width:520px"><label for="upd-mode">Tự cập nhật</label><select id="upd-mode">${[["idle", "Tự cài khi rảnh (không có video đang làm hay chờ, không ai thao tác 10 phút)"], ["now", "Có bản mới là tạm dừng hàng đợi và cài ngay, xong tự làm tiếp"], ["off", "Tắt, tôi tự bấm cập nhật"]].map(([k, l]) => `<option value="${k}" ${(S.settings.auto_update || "idle") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>`;
   el.innerHTML = updateCard + recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
       <td class="st">${x.ok === true ? icon("ok", "ok") + '<span class="sr-only">Đã có</span>' : x.ok === false && !x.optional ? icon("bad", "bad") + '<span class="sr-only">Còn thiếu</span>' : icon("off", "off") + '<span class="sr-only">Tuỳ chọn</span>'}</td>
@@ -1496,12 +1537,13 @@ async function renderSystem() {
     `<div class="card"><div class="row"><h2 style="margin:0">Tiến trình cài đặt</h2><button class="btn small fit" id="sys-refresh">Kiểm tra lại</button></div><div id="sys-tasks"></div></div>`;
   drawTasks(r.tasks);
   $("#sys-refresh").onclick = renderSystem;
+  $("#upd-mode").onchange = (e) => act(async () => { await api("/api/settings", "POST", { auto_update: e.target.value }); await loadState(); }, "Đã lưu cách cập nhật.");
   $("#upd-check").onclick = () => act(async () => {
     const st = $("#upd-status"); st.textContent = "Đang kiểm tra...";
     const r = await api("/api/update/check");
     if (!r.available) { st.textContent = r.latest === r.current && !/^(Chỉ|Không)/.test(r.note || "") ? `Đã là bản mới nhất (${r.current}).` : r.note || `Đã là bản mới nhất (${r.current}).`; return; }
     st.innerHTML = `Có bản mới <b>${esc(r.latest)}</b> (đang dùng ${esc(r.current)}). <button class="btn small primary" id="upd-go">Cập nhật ngay</button>`;
-    $("#upd-go").onclick = () => { if (!confirm("Tải và cài bản mới? App sẽ tự khởi động lại; kênh và model giữ nguyên.")) return; act(async () => {
+    $("#upd-go").onclick = () => { if (!confirm("Tải và cài bản mới? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Kênh và model giữ nguyên.")) return; act(async () => {
       await api("/api/update/apply", "POST", { url: r.url });
       const poll = setInterval(async () => {
         let s; try { s = await api("/api/update/status"); } catch { clearInterval(poll); st.innerHTML = "<b>Đang khởi động lại…</b> chờ vài giây rồi mở lại app (Ctrl+F5)."; return; }
@@ -1793,3 +1835,4 @@ function renderSettings() {
   onNotifications(res.notifications || []);
   setInterval(pollVideos, 3000);
 })();
+window.pauseQueue = pauseQueue; window.updateNow = updateNow;

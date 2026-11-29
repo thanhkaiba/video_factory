@@ -55,6 +55,84 @@ def check() -> dict:
         return {"available": False, "current": cur, "latest": cur, "url": "", "note": f"Không kiểm tra được bản mới (mạng?): {e}"}
 
 
+_auto = {"found": {}, "checked": 0.0, "touched": time.time(), "note": ""}
+
+
+def touch() -> None:
+    _auto["touched"] = time.time()
+
+
+def found() -> dict:
+    """The newer version the app knows about ({} when none), for the notice on screen."""
+    f = _auto["found"]
+    return {"latest": f.get("latest", ""), "current": f.get("current", ""), "mode": config.get("auto_update") or "idle", "note": _auto["note"]} if f.get("available") else {}
+
+
+def install(url: str) -> dict:
+    """Pause the queue (the video being made goes back to it, finished steps kept), wait for the worker
+    to let go, then download and install. The queue carries on by itself in the new version."""
+    from . import jobs
+
+    if _status.get("running"):
+        return status()
+    _status.update(running=True, done=False, error="", step="Đang tạm dừng hàng đợi...", percent=0)
+
+    def go() -> None:
+        jobs.hold("Đang cập nhật chương trình: hàng đợi tự chạy tiếp sau khi bản mới khởi động.")
+        for _ in range(90):  # the step in progress is killed, so this is normally a few seconds
+            if not jobs.working():
+                break
+            time.sleep(1)
+        _apply(url)
+        if _status.get("error"):  # the update did not happen: do not leave the queue paused
+            jobs.resume_now()
+
+    threading.Thread(target=go, daemon=True).start()
+    return status()
+
+
+def _idle() -> bool:
+    """Nothing is being made, nothing waits, nobody has touched the app for ten minutes."""
+    from . import db, tasks
+
+    if any(v["status"] in ("queued", "running", "uploading") for v in db.list_videos()):
+        return False
+    if any(t["status"] == "running" for t in tasks.all_tasks()):
+        return False
+    return time.time() - _auto["touched"] > 600
+
+
+def _auto_loop() -> None:
+    time.sleep(120)
+    while True:
+        try:
+            mode = config.get("auto_update") or "idle"
+            if mode != "off" and not _status.get("running"):
+                if time.time() - _auto["checked"] > 3 * 3600:
+                    _auto["checked"] = time.time()
+                    f = check()
+                    _auto["found"] = f if f.get("available") and trusted(f.get("url", "")) else {}
+                f = _auto["found"]
+                if f:
+                    from . import db
+
+                    uploading = any(v["status"] == "uploading" for v in db.list_videos())
+                    if mode == "now" and not uploading:
+                        install(f["url"])
+                    elif _idle():
+                        install(f["url"])
+                    else:
+                        _auto["note"] = "Sẽ tự cài khi chương trình rảnh (không có video đang làm hay đang chờ, và không ai thao tác 10 phút)."
+        except Exception:  # noqa: BLE001 - the updater must never take the app down
+            pass
+        time.sleep(60)
+
+
+def start_auto() -> None:
+    if is_frozen():  # only the packaged app updates itself
+        threading.Thread(target=_auto_loop, daemon=True).start()
+
+
 def trusted(url: str) -> bool:
     """Only a release asset of this app's own repository is ever downloaded and installed."""
     return url.startswith(f"https://github.com/{REPO}/releases/download/")

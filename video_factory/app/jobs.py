@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, license, llm
+from . import cast, config, costs, db, license, llm, proc
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube, sfx
 from .proc import media_duration, run
 
@@ -25,8 +25,10 @@ _wake = threading.Event()
 _cancel: set[int] = set()
 
 
-class Cancelled(Exception):
-    pass
+Cancelled = proc.Cancelled  # raised inside the worker when a video is cancelled or the queue is put on hold
+
+_worker = {"ident": 0, "vid": 0}  # the worker thread and the video it is on (0 = idle)
+_stopping: dict[int, dict] = {}  # video id -> {"since", "wait"} while a cancel is taking effect
 
 
 def project_dir(vid: int) -> Path:
@@ -71,11 +73,39 @@ def cancel(vid: int) -> None:
     v = db.get_video(vid)
     if v and v["status"] == "queued":
         db.update_video(vid, status="cancelled")
+    elif _worker["vid"] == vid:
+        _interrupt(vid)
+
+
+def _interrupt(vid: int) -> None:
+    """Stop the step the worker is in right now: the program it waits for (AI CLI, voice engine, FFmpeg)
+    is killed, so the stop takes a few seconds. Only a request to a web API cannot be cut short - then
+    the worker stops as soon as that request answers."""
+    killed = proc.abort(_worker["ident"])
+    _stopping[vid] = {"since": time.time(), "wait": 8 if killed else 45}
+
+
+def stopping(vid: int) -> dict | None:
+    """{"since", "wait"} while this video is being stopped (for the countdown on screen)."""
+    return _stopping.get(vid) if _worker["vid"] == vid else None
+
+
+def working() -> int:
+    return _worker["vid"]
+
+
+def hold(reason: str = "") -> None:
+    """Pause the queue by hand (to update the app, to free the machine): the video being made stops at
+    once and goes back to the queue with everything finished so far kept; nothing new starts until resume."""
+    _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True)
+    if _worker["vid"]:
+        _interrupt(_worker["vid"])
 
 
 def _check(vid: int) -> None:
     if vid in _cancel:
         raise Cancelled()
+    proc.check()
 
 
 def ref_images(vid: int, kind: str = "refs") -> list[Path]:
@@ -1240,7 +1270,7 @@ def pause_state() -> dict:
 
 def resume_now() -> None:
     llm._out.clear()  # try the chosen AI again
-    _pause.update(until=0.0, reason="")
+    _pause.update(until=0.0, reason="", manual=False, known=False)
     _wake.set()
 
 
@@ -1273,6 +1303,8 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
         time.sleep(5)
         return
+    _worker.update(ident=threading.get_ident(), vid=vid)
+    proc.clear(_worker["ident"])
     db.update_video(vid, status="running", error="")
     llm.reset_usage()
     costs.begin()
@@ -1280,13 +1312,17 @@ def _work_once() -> None:
     try:
         run_pipeline(vid)
     except Cancelled:
-        db.update_video(vid, status="cancelled")
-        db.log(vid, "Đã huỷ.")
+        if vid in _cancel:
+            db.update_video(vid, status="cancelled")
+            db.log(vid, "Đã huỷ.")
+        else:  # the queue was put on hold: this video waits, with what it finished kept
+            db.update_video(vid, status="queued", error="")
+            db.log(vid, "Tạm dừng: video quay lại hàng đợi, phần đã làm xong được giữ lại.")
     except llm.QuotaError as e:
         # Not this video's fault: put it back (finished steps are kept) and wait for the quota to return.
         until = e.retry_at or time.time() + 30 * 60
         where = _where(vid)
-        _pause.update(until=until, reason=f"{e} {where}", known=bool(e.retry_at))  # known: the AI itself said when it resets
+        _pause.update(until=until, reason=f"{e} {where}", known=bool(e.retry_at), manual=False)  # known: the AI itself said when it resets
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"{e} {where} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
         db.notify(vid, "error", f"{e} {where} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
@@ -1296,7 +1332,7 @@ def _work_once() -> None:
             until = time.time() + 30 * 60
             reason = "Tài khoản nhà cung cấp API báo không có tiền (credit) để chạy. Kiểm tra số dư và API key đúng tài khoản đã nạp, vừa nạp thì chờ vài phút."
             reason = f"{reason} {_where(vid)}"
-            _pause.update(until=until, reason=reason, known=False)
+            _pause.update(until=until, reason=reason, known=False, manual=False)
             db.update_video(vid, status="queued", error="")
             db.log(vid, f"{reason} Chi tiết: {str(e)[:300]}")
             db.notify(vid, "error", reason)
@@ -1306,6 +1342,9 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
+        _worker["vid"] = 0
+        proc.clear(_worker["ident"])
+        _stopping.pop(vid, None)
         _cancel.discard(vid)
         _record_cost(vid, time.time() - seg_start, llm.get_usage(), costs.end())
 

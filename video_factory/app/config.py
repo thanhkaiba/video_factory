@@ -65,6 +65,7 @@ DEFAULTS: dict = {
     # Images
     "image_backend": "comfyui",  # comfyui | placeholder | <provider id from providers.json>
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
+    "auto_update": "idle",  # off | idle (install a new version when nothing is being made) | now (pause the queue and install at once)
     "sfx_web": True,  # sound effects with no other source are taken from a free public-domain library on the web
     "provider_keys": {},  # {replicate, openai, fal, bfl, elevenlabs: "<api key>"} for API providers
     "comfy_url": "http://127.0.0.1:8188",
