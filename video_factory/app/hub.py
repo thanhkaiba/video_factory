@@ -92,73 +92,113 @@ def caps() -> dict:
 
 def missing(cfg: dict, c: dict | None = None) -> list[str]:
     """What this machine lacks to make a video of a channel with these settings ([] = it can)."""
+    return list(dict.fromkeys(p["text"] for p in problems(cfg, c)))
+
+
+def problems(cfg: dict, c: dict | None = None) -> list[dict]:
+    """What this machine lacks for a channel, each with what would fix it:
+    {"text", "install": installer key or "", "set": {channel setting: value} or {}, "set_label": what that switch means}.
+    "install" is something this machine can install by itself; "set" switches the channel to something it has."""
     from . import llm
 
     c = c or _mem["caps"] or caps()
     cfg = {**db.CHANNEL_DEFAULTS, **cfg}
-    out: list[str] = []
+    out: list[dict] = []
     if cfg.get("content_type") == "vietsub":  # a foreign video with subtitles: no voice, pictures or music are made
         if not c["vietsub"]:
-            out.append("Sub video: chưa cài yt-dlp + faster-whisper")
+            out.append(_p("Sub video: chưa cài yt-dlp + faster-whisper", "vietsub"))
     else:
-        _media_missing(cfg, c, out)
+        _media_problems(cfg, c, out)
     with llm.channel(cfg):
-        for role, what in (("writer", "AI viết"), ("reviewer", "AI duyệt")):
+        usable = [p for p in llm.PROVIDERS if c["llm"].get(p)]
+        for role, what, key in (("writer", "AI viết", "writer_ai"), ("reviewer", "AI duyệt", "reviewer_ai")):
             p = llm.provider_for(role)
             if not c["llm"].get(p):
-                out.append(f"{what}: {llm.PROVIDERS.get(p, p)} chưa dùng được trên máy")
-    return list(dict.fromkeys(out))
+                alt = usable[0] if usable else ""
+                out.append(_p(f"{what}: {llm.PROVIDERS.get(p, p)} chưa dùng được trên máy", "claude_code" if p == "claude_code" else "",
+                              {key: alt} if alt else {}, f"Dùng {llm.PROVIDERS.get(alt, alt).split(' (')[0]} (máy có sẵn)" if alt else ""))
+    seen, uniq = set(), []
+    for p in out:
+        if p["text"] not in seen:
+            seen.add(p["text"])
+            uniq.append(p)
+    return uniq
 
 
-def _media_missing(cfg: dict, c: dict, out: list[str]) -> None:
+def _p(text: str, install: str = "", change: dict | None = None, label: str = "") -> dict:
+    return {"text": text, "install": install, "set": change or {}, "set_label": label if change else ""}
+
+
+def _media_problems(cfg: dict, c: dict, out: list[dict]) -> None:
     """Pictures, faces, voice and music."""
+    from . import languages, providers
     from .pipeline import images, tts
+    from .setup import system
 
     ready = set(c["providers"])
+    api_of = lambda kind: [p for p in providers.catalog(kind) if p["id"] in ready]  # noqa: E731 - providers this machine has a key for
+    owner = {m["workflow"]: k for k, m in system.MODEL_SETS.items() if m.get("workflow")}
 
-    def api(pid: str, what: str) -> None:
-        if pid not in ready:
-            out.append(f"{what}: chưa có API key cho {pid}")
+    def api(pid: str, what: str, key: str, kind: str, extra: list | None = None) -> None:
+        if pid in ready:
+            return
+        alts = (extra or []) + [(p["id"], p["label"]) for p in api_of(kind)]
+        alt = alts[0] if alts else None
+        out.append(_p(f"{what}: chưa có API key cho {pid}", "", {key: alt[0]} if alt else {}, f"Dùng {alt[1]} (máy có sẵn)" if alt else ""))
 
     img = cfg.get("image_provider") or c["defaults"]["image_backend"] or "placeholder"
     wf = cfg.get("image_workflow") or c["defaults"]["image_workflow"]
+    img_api = api_of("image")
     if img == "comfyui":
         if not c["comfy"]:
-            out.append("Ảnh: chưa cài ComfyUI")
+            alt = img_api[0] if img_api else None
+            out.append(_p("Ảnh: chưa cài ComfyUI", "comfyui", {"image_provider": alt["id"]} if alt else {}, f"Vẽ ảnh qua {alt['label']} (máy có key)" if alt else ""))
         elif wf not in c["workflows"]:
-            out.append(f"Ảnh: thiếu model của workflow {wf or '(chưa chọn)'}")
+            have = c["workflows"][0] if c["workflows"] else ""
+            out.append(_p(f"Ảnh: thiếu model của workflow {wf or '(chưa chọn)'}", f"model_{owner[wf]}" if wf in owner else "",
+                          {"image_workflow": have} if have else {}, f"Dùng model ảnh {have} (máy đã có)" if have else ""))
         if cfg.get("quality") == "fhd" and c["vram"] < 24:
-            out.append(f"Chất lượng 1920 px cần card ≥ 24 GB VRAM (máy này {c['vram']:.0f} GB)")
+            out.append(_p(f"Chất lượng 1920 px cần card ≥ 24 GB VRAM (máy này {c['vram']:.0f} GB)", "", {"quality": "hd"}, "Hạ chất lượng kênh xuống HD"))
         if int(cfg.get("ai_clips") or 0) > 0 and not c["models"].get("wan22_i2v"):
-            out.append("Clip AI: thiếu model Wan 2.2")
+            out.append(_p("Clip AI: thiếu model Wan 2.2", "model_wan22_i2v", {"ai_clips": 0}, "Tắt clip AI của kênh"))
     elif img != "placeholder":
-        api(img, "Ảnh")
+        api(img, "Ảnh", "image_provider", "image", [("comfyui", "ComfyUI trên máy")] if c["comfy"] and c["workflows"] else [])
     face = cfg.get("face_provider")
     if face == "comfyui":
         if not (c["comfy"] and wf in images.REF_WORKFLOWS and wf in c["workflows"]):
-            out.append("Giữ mặt nhân vật: cần workflow FLUX 3 Klein và đủ model trên máy")
+            out.append(_p("Giữ mặt nhân vật: cần workflow FLUX 3 Klein và đủ model trên máy", "model_flux3", {"face_provider": ""}, "Tắt giữ mặt nhân vật"))
     elif face:
-        api(face, "Giữ mặt nhân vật")
+        api(face, "Giữ mặt nhân vật", "face_provider", "image", [("", "tắt giữ mặt")])
     try:
         eng = tts.engine_for(cfg)
+        lang_engines = [e for e in languages.get(cfg["language"])["engines"] if c["voices"].get(e)]
     except Exception:  # noqa: BLE001 - a language this version does not know
-        eng = cfg.get("tts_engine") or ""
-        out.append(f"Ngôn ngữ {cfg.get('language')} chưa có trên bản app của máy này")
+        eng, lang_engines = cfg.get("tts_engine") or "", []
+        out.append(_p(f"Ngôn ngữ {cfg.get('language')} chưa có trên bản app của máy này"))
+    voice_alts = [(e, tts.ENGINES.get(e, {}).get("label", e)) for e in lang_engines if e != eng] + [(p["id"], p["label"]) for p in api_of("voice") if p["id"] != eng]
     if eng in c["voices"]:
         if not c["voices"][eng]:
-            out.append(f"Giọng đọc: chưa cài/chưa chạy {eng}")
+            alt = voice_alts[0] if voice_alts else None
+            out.append(_p(f"Giọng đọc: chưa cài/chưa chạy {eng}", f"tts_{eng}" if eng in ("vieneu", "f5vi") else "",
+                          {"tts_engine": alt[0], "tts_voice": ""} if alt else {}, f"Đọc bằng {alt[1]} (máy có sẵn)" if alt else ""))
         ref = cfg.get("tts_ref_audio")
         if ref and eng in ("vieneu", "f5vi") and not (config.DATA / "voices" / ref).exists():
-            out.append(f"Giọng đọc: thiếu file giọng mẫu {ref} trên máy")
-    elif eng and eng != "dummy":
-        api(eng, "Giọng đọc")
+            out.append(_p(f"Giọng đọc: thiếu file giọng mẫu {ref} trên máy", "", {"tts_ref_audio": ""}, "Bỏ giọng mẫu, dùng giọng có sẵn"))
+    elif eng and eng != "dummy" and eng not in ready:
+        alt = voice_alts[0] if voice_alts else None
+        out.append(_p(f"Giọng đọc: chưa có API key cho {eng}", "", {"tts_engine": alt[0], "tts_voice": ""} if alt else {}, f"Đọc bằng {alt[1]} (máy có sẵn)" if alt else ""))
     mus = cfg.get("music_provider") or c["defaults"]["music_backend"] or "none"
+    music_alts = ([("comfyui", "ACE-Step trên máy")] if c["comfy"] and c["models"].get("ace_step") else []) \
+        + ([("local_musicgen", "MusicGen trên máy")] if c["musicgen"] else []) + [(p["id"], p["label"]) for p in api_of("music")] + [("library", "thư mục nhạc data/music của máy")]
+    music_alts = [a for a in music_alts if a[0] != mus]
+    m_alt = music_alts[0] if music_alts else None
+    m_set, m_label = ({"music_provider": m_alt[0]}, f"Dùng {m_alt[1]}") if m_alt else ({}, "")
     if mus == "comfyui" and not (c["comfy"] and c["models"].get("ace_step")):
-        out.append("Nhạc: thiếu model ACE-Step")
+        out.append(_p("Nhạc: thiếu model ACE-Step", "model_ace_step" if c["comfy"] else "comfyui", m_set, m_label))
     elif mus == "local_musicgen" and not c["musicgen"]:
-        out.append("Nhạc: chưa cài MusicGen")
-    elif mus not in ("comfyui", "library", "none", "local_musicgen", ""):
-        api(mus, "Nhạc")
+        out.append(_p("Nhạc: chưa cài MusicGen", "music_local", m_set, m_label))
+    elif mus not in ("comfyui", "library", "none", "local_musicgen", "") and mus not in ready:
+        out.append(_p(f"Nhạc: chưa có API key cho {mus}", "", m_set, m_label))
 
 
 def _setting_up() -> list[str]:
@@ -248,8 +288,8 @@ def _fit(cfg: dict) -> None:
     fit = {}
     for key, e in _mem["channels"].items():
         if isinstance(e, dict) and e.get("name"):
-            m = missing(_cfg_of(e))
-            fit[key] = {"ok": not m, "missing": m}
+            probs = problems(_cfg_of(e))
+            fit[key] = {"ok": not probs, "missing": [x["text"] for x in probs], "fixes": probs}  # (fixes: what to install, or what to switch the channel to)
     if _hash(fit) != _mem["fit_sent"]:
         cloud._put_or_drop(f"{cfg['base']}/fit", {k: {**v, "rev": _mem["rev"] or 0} for k, v in fit.items()})
         _mem["fit_sent"] = _hash(fit)
