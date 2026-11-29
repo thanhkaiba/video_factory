@@ -7,6 +7,7 @@ Any       -> a generic OpenAI-compatible /v1/audio/speech server, or `dummy` for
 from __future__ import annotations
 
 import re
+import time
 import json
 import math
 import struct
@@ -188,6 +189,46 @@ def _dummy_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> N
 
 
 # --- public -------------------------------------------------------------------
+_catalog: dict = {}
+_OPENAI_HINT = {"alloy": ("", "adult"), "echo": ("male", "adult"), "fable": ("male", "adult"), "onyx": ("male", "adult"), "nova": ("female", "young"),
+                "shimmer": ("female", "adult"), "coral": ("female", "young"), "sage": ("female", "adult"), "ash": ("male", "adult"), "ballad": ("male", "young"), "verse": ("male", "adult")}
+
+
+def voice_catalog(cfg: dict) -> list[dict]:
+    """The voices this channel's engine can speak with: [{"id", "name", "gender", "age", "note"}]. Gender and
+    age are filled in where the engine says (ElevenLabs labels its voices); elsewhere only the name is
+    known and the casting works from that."""
+    engine = engine_for(cfg)
+    hit = _catalog.get(engine)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    out: list[dict] = []
+    p = _provider(engine)
+    if p and p.get("driver") == "elevenlabs":
+        from ... import providers
+
+        try:
+            got = json.loads(http.request("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": providers.key_for(p)}, timeout=40))
+            for v in got.get("voices") or []:
+                lab = v.get("labels") or {}
+                age = {"young": "young", "middle_aged": "adult", "middle aged": "adult", "old": "old"}.get(str(lab.get("age") or "").lower(), "")
+                out.append({"id": v["voice_id"], "name": v.get("name", ""), "gender": str(lab.get("gender") or "").lower(), "age": age,
+                            "note": ", ".join(str(lab.get(k)) for k in ("accent", "description", "use_case") if lab.get(k))[:80]})
+        except Exception:  # noqa: BLE001 - fall back to the voices listed for the provider
+            out = []
+    if not out and p:
+        for v in p.get("voices") or []:
+            v = v if isinstance(v, dict) else {"id": v, "name": v}
+            g, a = _OPENAI_HINT.get(str(v["id"]), ("", ""))
+            out.append({"id": str(v["id"]), "name": str(v.get("name") or v["id"]), "gender": g, "age": a, "note": ""})
+    if not out:
+        for v in list_voices(engine):
+            g, a = _OPENAI_HINT.get(str(v["id"]), ("", "")) if engine == "openai" else ("", "")
+            out.append({"id": str(v["id"]), "name": str(v.get("name") or v["id"]), "gender": g, "age": a, "note": ""})
+    _catalog[engine] = (time.time(), out)
+    return out
+
+
 def list_voices(engine: str) -> list[dict]:
     if engine in ("aivis", "voicevox"):
         return _vv_voices(engine)

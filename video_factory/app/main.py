@@ -1407,11 +1407,28 @@ def cast_save(cid: int, body: dict):
             old["voice"] = voice
         for key in ("timbre", "tts_voice"):  # how this character sounds when their lines are read
             if key in body:
-                old[key] = str(body[key] or "").strip()
+                new = str(body[key] or "").strip()
+                if key == "tts_voice" and new != str(old.get("tts_voice") or ""):
+                    # a voice chosen (or cleared) by hand: no longer the casting's, and no age shift of its own
+                    old.update(voice_auto=False, voice_shift=[], voice_name="")
+                old[key] = new
     else:
         items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)
     return {"cast": cast.view(cid)}
+
+
+@app.post("/api/channels/{cid}/cast/recast")
+def cast_recast(cid: int):
+    """Forget the voices the casting chose (hand-picked ones stay): they are chosen again for the next video."""
+    items = cast.load(cid)
+    n = 0
+    for c in items:
+        if c.get("voice_auto"):
+            c.update(tts_voice="", voice_auto=False, voice_shift=[], voice_name="", voice_engine="")
+            n += 1
+    cast.save(cid, items)
+    return {"cleared": n, "cast": cast.view(cid)}
 
 
 @app.post("/api/channels/{cid}/cast/setup")

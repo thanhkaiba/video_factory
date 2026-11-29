@@ -851,6 +851,44 @@ EMOTE = {
     "excited": (2.0, 1.06, 0.5), "angry": (3.5, 1.02, -0.4), "curious": (0.0, 1.0, 0.3),
 }
 
+# A character played by a real voice that is not of their age still gets a little help: (semitones, tempo).
+AGE_SHIFT = {"child": (2.6, 1.04), "young": (0.5, 1.02), "old": (-1.0, 0.93)}
+AGE_OF = {"child": "child", "young_woman": "young", "young_man": "young", "woman": "adult", "man": "adult", "old_woman": "old", "old_man": "old"}
+GENDER_OF = {"child": "", "young_woman": "female", "woman": "female", "old_woman": "female", "young_man": "male", "man": "male", "old_man": "male"}
+
+VOICE_CAST_SCHEMA = {
+    "type": "object",
+    "properties": {"voices": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "voice_id": {"type": "string"}, "why": {"type": "string"},
+    }, "required": ["name", "voice_id", "why"], "additionalProperties": False}}},
+    "required": ["voices"], "additionalProperties": False,
+}
+
+
+def cast_voices(ch: dict, people: list[dict], voices: list[dict], narrator: str, taken: dict) -> dict[str, str]:
+    """The casting director gives each character one of the engine's voices -> {character name: voice id}.
+    `taken`: voices already given to other characters of the channel (kept distinct where the list allows)."""
+    lang = languages.get(ch["config"]["language"])
+    listing = "\n".join(f"- id {v['id']}: {v['name']}" + (f" | {v['gender']}" if v.get("gender") else "") + (f" | {v['age']}" if v.get("age") else "") + (f" | {v['note']}" if v.get("note") else "") for v in voices)
+    who = "\n".join(f"- {c['name']}: {c.get('timbre') or 'unknown'}; {c.get('look', '')[:120]}; talks: {c.get('voice', '')[:120]}" for c in people)
+    out = _ask(
+        f"You are the casting director of a narrated {lang['name']} story channel. Each character must be read by a real voice "
+        "that fits who they are and that they KEEP in every episode. From the voice list choose one voice per character.\n"
+        "Rules, in this order: (1) gender must match - a mother, grandmother or girl gets a female voice, a father or "
+        "grandfather a male one; judge a voice's gender from its label, or from its name when there is no label "
+        "(a given name usually tells). (2) Age next: an old character gets the oldest-sounding voice of that gender, a "
+        "young one the youngest; for a child prefer a young female voice (it is pitched up a little afterwards). "
+        "(3) Every character a different voice while the list allows; characters who talk to each other must not "
+        "share one. (4) Never the narrator's voice. (5) Only ids from the list.\n"
+        "`why`: a few words in the channel's language.",
+        f"NARRATOR'S VOICE (do not use): {narrator or 'the default voice'}\nALREADY TAKEN by other characters: {json.dumps(taken, ensure_ascii=False) if taken else 'none'}\n\nVOICES:\n{listing}\n\nCHARACTERS:\n{who}",
+        VOICE_CAST_SCHEMA, max_tokens=4000,
+    )
+    ids = {str(v["id"]) for v in voices}
+    names = {c["name"] for c in people}
+    return {str(x["name"]): str(x["voice_id"]) for x in out.get("voices") or [] if isinstance(x, dict) and str(x.get("voice_id")) in ids and x.get("name") in names and str(x.get("voice_id")) != str(narrator)}
+
+
 DIRECT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -869,6 +907,7 @@ DIRECT_SCHEMA = {
             "sfx_beat": {"type": "number"},
             "place_sound": {"type": "string"},
             "speakers": {"type": "array", "items": {"type": "string"}},
+            "speech": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "delivery": {"type": "string", "enum": DELIVERIES}}, "required": ["who", "delivery"], "additionalProperties": False}},
             "shot": {"type": "string", "enum": list(SHOTS)},
             "motion": {"type": "string", "enum": list(MOTIONS)},
         }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion"], "additionalProperties": False}},
@@ -960,7 +999,16 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "VOICES. For each scene, `speakers` lists who says each quoted line of that scene's narration, in order - "
         "one name per pair of quotation marks, spelled exactly as in your cast list (use the word narrator for a "
         "quote nobody in the cast says); an empty list when the scene has no quoted speech. For each cast member "
-        "give `timbre`: child, young_woman, woman, old_woman, young_man, man or old_man.\n\n"
+        "give `timbre`: child, young_woman, woman, old_woman, young_man, man or old_man - chosen from who the "
+        "person IS (a grandmother is old_woman, a mother is woman, a seven-year-old is child), because each "
+        "character is given a real voice of that kind and keeps it in every episode.\n"
+        "`speech`: the same quoted lines, one entry per pair of quotation marks in order: `who` (as in `speakers`) "
+        "and `delivery` - how THAT person says THAT line, from what the line means and what is happening to them "
+        "at that moment: a child begging for a toy is not the same as a child frightened in the dark; a mother "
+        "scolding is angry or tense, the same mother comforting is tender; a grandmother remembering is soft or "
+        "sad. Use the list of deliveries above; an empty string only for a line said in a plain, even voice. "
+        "Most spoken lines carry a feeling - give it. The scene's own `delivery` is then for the narrator's words "
+        "around the quotes.\n\n"
         "SOUND, as a film sound editor would lay it. `ambience`: one continuous background bed for the place where "
         "most of the video happens, in English (\"quiet kitchen room tone with a wall clock ticking and distant street "
         "traffic\"), or an empty string for a video that is not a story. For a scene with `sfx`, `sfx_at` is where in "
@@ -1051,6 +1099,10 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         except (TypeError, ValueError):
             sc["sfx_at"] = 0.0
         sc["speakers"] = [str(n).strip() for n in item.get("speakers") or [] if str(n).strip()][:8]
+        lines = [x for x in item.get("speech") or [] if isinstance(x, dict) and str(x.get("who") or "").strip()][:8]
+        if lines:  # the fuller form wins: who says each quote, and how
+            sc["speakers"] = [str(x["who"]).strip() for x in lines]
+        sc["speech"] = [{"who": w, "delivery": (lines[k].get("delivery") if k < len(lines) and lines[k].get("delivery") in DELIVERIES[1:] else "")} for k, w in enumerate(sc["speakers"])]
         if item.get("shot") in SHOTS:
             sc["shot"] = item["shot"]
         if item.get("motion") in MOTIONS:

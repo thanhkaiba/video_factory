@@ -580,29 +580,114 @@ def split_speech(text: str, speakers: list[str]) -> list[tuple[str, str]]:
     return [(who, t) for who, t in parts if re.search(r"\w", t)]
 
 
+def split_lines(text: str, speech: list[dict]) -> list[tuple[str, str, str, bool]]:
+    """[(speaker or "", text, delivery, is_quote)] - narration and each quoted line in reading order, with how
+    the director wants that line said. Nothing is guessed when the quotes and the director's list disagree."""
+    names = [str(x.get("who") or "") for x in speech]
+    segs = split_speech(text, names)
+    if len(_QUOTE.findall(text)) != len(names):
+        return [(who, t, "", False) for who, t in segs]
+    out, k = [], 0
+    for piece in _QUOTE.split(text):
+        if not piece.strip() or not re.search(r"\w", piece):
+            if piece.strip() and _QUOTE.fullmatch(piece):
+                k += 1
+            continue
+        if _QUOTE.fullmatch(piece):
+            who = names[k]
+            out.append(("" if who.lower() in ("narrator", "người kể", "nguoi ke") else who, piece.strip('"“”「」『』'), str(speech[k].get("delivery") or ""), True))
+            k += 1
+        else:
+            out.append(("", piece.strip(), "", False))
+    return out
+
+
+def cast_voices(ch: dict, scenes: list[dict], log) -> None:
+    """Give every character who speaks in this video a real voice of the channel's engine - a woman's voice for
+    the mother, an older one for the grandmother, a young one pitched up for the child - and keep it: the
+    choice is stored with the channel's cast, so the same person sounds the same in every episode. A voice
+    the owner chose by hand is never changed."""
+    cfg, cid = ch["config"], ch.get("id")
+    if not cid or not cfg.get("character_voices", True):
+        return
+    people = cast.load(cid)
+    engine = tts.engine_for(cfg)
+    speaking = {cast.slug(w) for sc in scenes for w in sc.get("speakers") or []}
+    need = [c for c in people if cast.slug(c["name"]) in speaking and (not c.get("tts_voice") or (c.get("voice_auto") and c.get("voice_engine") != engine))]
+    if not need or not script.has_key():
+        return
+    voices = tts.voice_catalog(cfg)
+    narrator = str(cfg.get("tts_voice") or "")
+    if len([v for v in voices if str(v["id"]) != narrator]) < 2:
+        return  # an engine with one voice: characters stay the narrator, coloured by pitch
+    taken = {c["name"]: c["tts_voice"] for c in people if c.get("tts_voice") and c not in need and c.get("voice_engine", engine) == engine}
+    try:
+        picked = script.cast_voices(ch, need, voices, narrator, taken)
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        log(f"Chưa phân vai giọng được ({e}); thoại đọc bằng giọng người kể đổi tông.")
+        return
+    by_id = {str(v["id"]): v for v in voices}
+    told = []
+    for c in need:
+        vid = picked.get(c["name"])
+        if not vid:
+            continue
+        v = by_id[vid]
+        want = script.AGE_OF.get(c.get("timbre") or "", "adult")
+        shift = script.AGE_SHIFT.get(want) if want != "adult" and v.get("age") != want else None
+        c.update(tts_voice=vid, voice_auto=True, voice_engine=engine, voice_name=v["name"], voice_shift=list(shift) if shift else [])
+        told.append(f"{c['name']} → {v['name']}" + (" (chỉnh cho hợp tuổi)" if shift else ""))
+    if told:
+        cast.save(cid, people)
+        log("Phân vai giọng (giữ cho mọi tập sau): " + "; ".join(told) + ".")
+
+
+def _shape(semis: float, tempo: float, gain: float) -> str:
+    """FFmpeg filters for a line: pitch by resampling (then tempo back), tempo, and level with a limiter."""
+    ratio = 2 ** (semis / 12)
+    f = ["aresample=48000"]
+    if abs(semis) > 0.01:
+        f += [f"asetrate={round(48000 * ratio)}", "aresample=48000"]
+    if abs(tempo / ratio - 1) >= 0.012:
+        f.append(f"atempo={max(0.75, min(1.4, tempo / ratio)):.4f}")
+    if abs(gain) > 0.1:
+        f += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
+    return ",".join(f)
+
+
 def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick) -> None:
-    """Read the scenes. With character voices on, every quoted line is read as its speaker: in that
-    character's own engine voice when the owner picked one, otherwise in the narrator's voice shifted a
-    little in pitch and tempo (old woman lower and slower, child higher). Narration stays the narrator."""
+    """Read the scenes. With character voices on, every quoted line is read by its speaker's own voice (cast
+    once per channel, see cast_voices) and with the feeling the director gave that line; a character without
+    a voice of their own is the narrator's voice shifted in pitch. Narration stays the narrator."""
     cfg = ch["config"]
+    directing = cfg.get("voice_direction", True)
     people = {cast.slug(c["name"]): c for c in cast.load(ch.get("id"))}
     by_out = {str(out): text for text, out in todo}
-    plan: dict[str, list[tuple[str, dict | None, Path]]] = {}  # scene wav -> [(text, character, segment wav)]
+    plan: dict[str, list[dict]] = {}  # scene wav -> segments {text, who, wav, delivery, quote}
     if cfg.get("character_voices", True) and people:
         wavs = {int(Path(o).stem): o for _, o in todo if Path(o).stem.isdigit()}
         for i, sc in enumerate(scenes):
             wav = wavs.get(i)
             if wav is None or not sc.get("speakers"):
                 continue
-            segs = split_speech(by_out[str(wav)], sc["speakers"])
-            if len(segs) < 2 or not any(people.get(cast.slug(who)) for who, _ in segs if who):
+            speech = sc.get("speech") or [{"who": w, "delivery": ""} for w in sc["speakers"]]
+            segs = split_lines(by_out[str(wav)], speech)
+            if len(segs) < 2 or not any(people.get(cast.slug(who)) for who, *_ in segs if who):
                 continue
-            plan[str(wav)] = [(t, people.get(cast.slug(who)) if who else None, wav.with_name(f"{wav.stem}_s{k}.wav")) for k, (who, t) in enumerate(segs)]
+            plan[str(wav)] = [{"text": t, "who": people.get(cast.slug(who)) if who else None, "wav": wav.with_name(f"{wav.stem}_s{k}.wav"),
+                               "delivery": (d if q else sc.get("delivery") or "") if directing else "", "quote": q} for k, (who, t, d, q) in enumerate(segs)]
+            sc["emoted"] = True  # each part of this scene gets its own feeling here, not one for the whole scene later
     plain = [(t, o) for t, o in todo if str(o) not in plan]
     groups: dict[str, list[tuple[str, Path]]] = {"": list(plain)}  # engine voice ("" = the channel's narrator) -> items
     for segs in plan.values():
-        for text, who, seg in segs:
-            groups.setdefault((who or {}).get("tts_voice") or "", []).append((text, seg))
+        for g in segs:
+            voice = (g["who"] or {}).get("tts_voice") or ""
+            vcfg = {**cfg, "tts_voice": voice} if voice else cfg
+            # an engine that acts is told how the line is said; the narrator's part already carries the scene's tag
+            text = tts.directed(g["text"], g["delivery"], vcfg) if g["quote"] and g["delivery"] else g["text"]
+            groups.setdefault(voice, []).append((text, g["wav"]))
     done = 0
     total = sum(len(v) for v in groups.values())
     for voice, items in groups.items():
@@ -610,24 +695,31 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
             tts.synthesize(items, {**cfg, "tts_voice": voice} if voice else cfg, lambda k, base=done: tick(min(len(todo), round((base + k) * len(todo) / max(1, total)))))
             done += len(items)
     ff = config.find_tool("ffmpeg")
+    acts = tts.acts(cfg)
     for wav, segs in plan.items():
         cmd, chain = [ff, "-y", "-v", "error"], []
-        for k, (_, who, seg) in enumerate(segs):
-            cmd += ["-i", str(seg)]
-            f = "aresample=48000"
-            shift = script.TIMBRES.get((who or {}).get("timbre") or "") if who and not who.get("tts_voice") else None
-            if shift:  # pitch by resampling, then tempo back to (almost) the original speed
-                ratio = 2 ** (shift[0] / 12)
-                f = f"asetrate={round(48000 * ratio)},aresample=48000,atempo={shift[1] / ratio:.4f}"
+        for k, g in enumerate(segs):
+            cmd += ["-i", str(g["wav"])]
+            who = g["who"]
+            semis, tempo = 0.0, 1.0
+            if who and who.get("tts_voice"):  # a real voice of their own, helped towards their age when it is not of that age
+                if who.get("voice_shift"):
+                    semis, tempo = float(who["voice_shift"][0]), float(who["voice_shift"][1])
+            elif who:  # no voice of their own: the narrator's, shifted
+                semis, tempo = script.TIMBRES.get(who.get("timbre") or "", (0.0, 1.0))
+            gain, quick, bend = script.EMOTE.get(g["delivery"] or "", (0.0, 1.0, 0.0))
+            if acts:  # the engine performs the feeling itself: only the level is helped here
+                gain, quick, bend = gain * 0.6, 1.0, 0.0
+            f = _shape(semis + bend, tempo * quick, gain)
             # a beat of air before a character speaks (after the attribution), a shorter one after their line
-            gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1][1] else 0.14
+            gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1]["who"] else 0.14
             chain.append(f"[{k}:a]{f}" + (f",apad=pad_dur={gap}" if gap else "") + f"[s{k}]")  # no apad with 0: older FFmpeg pads forever
         graph = ";".join(chain) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1[o]"
         tmp = Path(wav).with_suffix(".join.wav")
         run(cmd + ["-filter_complex", graph, "-map", "[o]", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
         tmp.replace(wav)
-        for _, _, seg in segs:
-            seg.unlink(missing_ok=True)
+        for g in segs:
+            g["wav"].unlink(missing_ok=True)
 
 
 # The fastest a narrator should run, in units of the language per second of sound (Vietnamese: syllables,
@@ -877,7 +969,9 @@ def run_pipeline(vid: int) -> None:
             _check(vid)
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
+        cast_voices(ch, scenes, log)
         _voice_scenes(ch, scenes, todo, tick)
+        save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
     # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
     # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;
     # and the director's own slow/fast per scene comes on top.
@@ -892,7 +986,7 @@ def run_pipeline(vid: int) -> None:
             tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
             # loud and soft, frightened and funny: an engine that acts does it itself (it only gets the level);
             # for the others the line is shaped here - volume, a little tempo, a touch of pitch
-            gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing else (0.0, 1.0, 0.0)
+            gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing and not sc.get("emoted") else (0.0, 1.0, 0.0)
             if tts.acts(cfg):
                 gain, quick, semis = gain * 0.6, 1.0, 0.0
             tempo *= quick
