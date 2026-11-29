@@ -78,6 +78,16 @@ async function ytChannel(access) {
   return { title: c.snippet?.title || "", channel_id: c.id, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
     subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: +st.viewCount || 0, videos: +st.videoCount || 0, stats_at: now() };
 }
+// A channel's public face (avatar, name) from its public page, for a channel whose login is not on the server yet
+async function ytPublic(channelId) {
+  const r = await fetch(`https://www.youtube.com/channel/${encodeURIComponent(channelId)}`, { headers: { "Accept-Language": "vi,en;q=0.8", "User-Agent": "Mozilla/5.0" } });
+  if (!r.ok) throw new Error(`YouTube: trang kênh trả về ${r.status}`);
+  const html = await r.text();
+  const meta = (p) => (html.match(new RegExp(`<meta property="${p}" content="([^"]+)"`)) || [])[1] || "";
+  const avatar = meta("og:image").replace(/&amp;/g, "&"), title = meta("og:title").replace(/&amp;/g, "&");
+  if (!avatar) throw new Error("Không đọc được ảnh đại diện từ trang kênh YouTube.");
+  return { avatar, title, public_at: now() };
+}
 async function fbPage(page) {
   const d = await fb(page.page_id, { fields: "name,picture.type(large){url},followers_count,fan_count,link", access_token: page.token });
   return { page_id: page.page_id, name: d.name || page.page_name, avatar: d.picture?.data?.url || "", followers: d.followers_count ?? null, fans: d.fan_count ?? null, link: d.link || "", stats_at: now() };
@@ -166,6 +176,11 @@ exports.linkStats = onCall(async (req) => {
   const cur = await logins(uid, channel), out = {}, errors = [];
   if (cur.youtube) {
     try { out.youtube = await ytChannel(await googleAccess(cur.youtube)); await db().ref(`vf/${uid}/channels/${channel}/youtube`).set(out.youtube); } catch (e) { errors.push(e.message); }
+  } else {  // no login on the server yet: at least the avatar and name, from the channel's public page
+    const known = (await db().ref(`vf/${uid}/channels/${channel}/youtube`).get()).val() || {};
+    if (known.channel_id && /^UC[\w-]{20,}$/.test(known.channel_id)) {
+      try { const pub = await ytPublic(known.channel_id); out.youtube = { ...known, avatar: pub.avatar, title: known.title || pub.title, public_at: pub.public_at }; await db().ref(`vf/${uid}/channels/${channel}/youtube`).update({ avatar: pub.avatar, public_at: pub.public_at, ...(known.title ? {} : { title: pub.title }) }); } catch (e) { errors.push(e.message); }
+    }
   }
   if (cur.facebook?.token) {
     try { out.fb = await fbPage(cur.facebook); await db().ref(`vf/${uid}/channels/${channel}`).update({ fb: out.fb, facebook: out.fb.name }); } catch (e) { errors.push(e.message); }

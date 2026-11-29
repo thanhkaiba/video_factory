@@ -401,40 +401,105 @@
     if (cur && !opts.some(([v]) => v === cur)) opts.push([cur, cur]);
     return opts.map(([v, t]) => `<option value="${e(v)}" ${v === (cur || "") ? "selected" : ""}>${e(t)}</option>`).join("");
   }
+  // The channel's settings: a menu of sections on the left, one card per section, a save bar that wakes up
+  // when something changed. Field definitions (labels, choices, hints) are the app's own (CH_FIELDS, field).
+  const SECTIONS = [
+    ["basic", "Cơ bản", "Tên, ngôn ngữ, loại nội dung và độ dài video."],
+    ["content", "Nội dung", "AI dựa vào đây để chọn chủ đề, tìm hiểu và viết."],
+    ["review", "Các bước duyệt", "Bước nào bạn muốn tự xem; bỏ chọn thì bước đó tự chạy qua."],
+    ["gen", "Chất lượng & nguồn gen", "Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
+    ["voice", "Giọng đọc", "Engine, giọng và cách đọc."],
+    ["look", "Hình ảnh & hiệu ứng", "Phong cách ảnh, chuyển cảnh, tông màu, thumbnail."],
+    ["subs", "Phụ đề & âm thanh", "Phụ đề chèn vào video, nhạc nền, tiếng động."],
+    ["title", "Tiêu đề", "Cách AI đặt tiêu đề video."],
+    ["youtube", "YouTube", "Chế độ đăng, giờ công khai, danh mục."],
+    ["facebook", "Facebook", "Đăng lên Trang và boost quảng cáo."],
+    ["comments", "Bình luận", "AI trả lời bình luận dưới video."],
+    ["source", "Nguồn nội dung", "Kênh Sub video và kênh Chuyển thể sách."],
+  ];
+  const SECTION_OF = {
+    content_type: "basic", niche: "content", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
+    ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review",
+    title_style: "title", title_rules: "title",
+    transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
+    subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
+    character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
+    privacy: "youtube", publish_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
+    auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
+  };
   function channelForm(key) {
     const c = key ? H.channels[key] : { name: "" }, cfg = cfgOf(c), cat = H.cat || {};
     if (!H.cat) { $v().innerHTML = noCat(); return; }
-    const sel = (k, label, opts) => `<div><label>${label}</label><select id="c-${k}">${opts.map(([v, t]) => `<option value="${e(v)}" ${String(v) === String(cfg[k] ?? "") ? "selected" : ""}>${e(t)}</option>`).join("")}</select></div>`;
+    const sel = (k, label, opts, hint = "") => `<div><label for="c-${k}">${label}</label><select id="c-${k}">${opts.map(([v, t]) => `<option value="${e(v)}" ${String(v) === String(cfg[k] ?? "") ? "selected" : ""}>${e(t)}</option>`).join("")}</select>${hint ? `<div class="muted" style="margin-top:3px">${hint}</div>` : ""}</div>`;
     const prov = (kind, ref) => (cat.api_providers?.[kind] || []).filter((p) => !ref || p.ref).map((p) => [p.id, `${p.label} — API`]);
-    $v().innerHTML = `${ownNote(c)}<div class="card"><h2>${key ? "Thiết lập kênh" : "Kênh mới"}</h2>
-      ${key ? "" : note("Chỉ cần điền 3 thứ: <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>① Chủ đề chính</b>. Mọi mục khác đã có mặc định dùng được ngay — chỉnh sau cũng được.")}
-      <div class="grid">
-        <div><label for="c-name">Tên kênh</label><input id="c-name" value="${e(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
-        ${sel("language", "Ngôn ngữ", Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]))}
-        ${sel("format", "Định dạng", [["long", "Video dài 16:9"], ["short", "Short dọc 9:16"]])}
-        <div><label>Thời lượng video dài (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${e(cfg.duration_min)}"></div>
-        <div><label>Thời lượng Short (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div>
-      </div>
-      ${(([, fs]) => `<h3>Nội dung kênh — AI dựa vào đây để nghĩ chủ đề và viết</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`)(CH_FIELDS.find(([t]) => t.startsWith("Nội dung kênh")))}
-      <h3>Chất lượng và nguồn gen <span class="muted" style="font-weight:400">(máy nào làm video của kênh cũng dùng; "theo máy" = cài đặt riêng của máy đó)</span></h3>
-      <div class="grid">
-        ${sel("quality", "Chất lượng", Object.entries(cat.quality || { "": "Theo máy" }))}
-        ${sel("image_provider", "Nguồn ảnh", [["", "Theo máy"], ["comfyui", "ComfyUI trên máy (miễn phí, cần GPU và model)"], ["placeholder", "Giả lập (không GPU)"], ...prov("image")])}
-        ${sel("image_workflow", "Model ảnh (khi dùng ComfyUI)", [["", "Theo máy"], ...(cat.workflows || []).map((w) => [w, `${w}${(Object.values(cat.model_sets || {}).find((m) => m.workflow === w)?.title || "").replace(/^(.+)$/, " — $1")}`])])}
-        ${sel("face_provider", "Giữ mặt nhân vật", [["", "Tắt"], ["comfyui", "ComfyUI (FLUX 3 Klein, card ≥ 20 GB)"], ...prov("image", true)])}
-        ${sel("music_provider", "Nguồn nhạc", [["", "Theo máy"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music của máy"], ["none", "Không nhạc"], ...(cat.api_providers?.music || []).map((p) => [p.id, p.label])])}
-        <div><label>AI viết kịch bản</label><select id="c-writer_ai">${aiOptions(cfg.writer_ai)}</select></div>
-        <div><label>AI duyệt kịch bản</label><select id="c-reviewer_ai">${aiOptions(cfg.reviewer_ai)}</select></div>
-      </div>
-      <h3>Giọng đọc</h3><div class="grid">
-        <div><label>Engine</label><select id="c-tts_engine"></select></div>
-        <div><label>Giọng</label><input id="c-tts_voice" list="c-voices" value="${e(cfg.tts_voice)}" placeholder="(mặc định)"><datalist id="c-voices"></datalist><div class="muted" id="c-vnote"></div></div>
-        <div><label>Tốc độ</label><input id="c-tts_speed" type="number" step="0.05" min="0.5" max="2" value="${e(cfg.tts_speed)}"></div>
-        <div class="wide"><label>Cách đọc riêng (mỗi dòng: từ=cách đọc)</label><textarea id="c-pronunciations" rows="2">${e(cfg.pronunciations)}</textarea></div>
-      </div>
-      ${CH_FIELDS.filter(([t]) => !t.startsWith("Nội dung kênh")).map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
-      <div class="muted" style="margin-top:10px">Nhân vật, ảnh chân dung, sách và giọng mẫu đi cùng kênh khi lấy kênh từ một máy. Sửa chúng: điều khiển một máy, sửa ở đó, rồi đẩy kênh lên server lần nữa.</div>
-      <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="spacer"></span>${key ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div></div>`;
+    const defs = CH_FIELDS.flatMap(([, fs]) => fs), bySection = {};
+    for (const f of defs) (bySection[SECTION_OF[f.key] || (f.key.startsWith("boost") || f.key.startsWith("fb_") ? "facebook" : "source")] ||= []).push(f);
+    const grid = (fs) => {  // checkboxes as a list of switches, the rest in a two-column grid
+      const checks = fs.filter((f) => f.type === "check"), other = fs.filter((f) => f.type !== "check");
+      return `${other.length ? `<div class="grid">${other.map((f) => field(f, cfg[f.key])).join("")}</div>` : ""}${checks.length ? `<div class="vf-checks">${checks.map((f) => field(f, cfg[f.key])).join("")}</div>` : ""}`;
+    };
+    const extra = {
+      basic: `<div class="grid">
+          <div><label for="c-name">Tên kênh</label><input id="c-name" value="${e(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
+          ${sel("language", "Ngôn ngữ", Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]))}
+          ${sel("format", "Định dạng", [["long", "Video dài 16:9"], ["short", "Short dọc 9:16"]])}
+          <div data-when-format="long"><label for="c-duration_min">Thời lượng (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${e(cfg.duration_min)}"></div>
+          <div data-when-format="short"><label for="c-duration_sec">Thời lượng (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div></div>`,
+      gen: `<div class="grid">
+          ${sel("quality", "Chất lượng", Object.entries(cat.quality || { "": "Theo máy" }))}
+          ${sel("image_provider", "Nguồn ảnh", [["", "Theo máy"], ["comfyui", "ComfyUI trên máy (miễn phí, cần GPU và model)"], ["placeholder", "Giả lập (không GPU)"], ...prov("image")])}
+          ${sel("image_workflow", "Model ảnh (khi dùng ComfyUI)", [["", "Theo máy"], ...(cat.workflows || []).map((w) => [w, `${w}${(Object.values(cat.model_sets || {}).find((m) => m.workflow === w)?.title || "").replace(/^(.+)$/, " — $1")}`])])}
+          ${sel("face_provider", "Giữ mặt nhân vật", [["", "Tắt"], ["comfyui", "ComfyUI (FLUX 3 Klein, card ≥ 20 GB)"], ...prov("image", true)])}
+          ${sel("music_provider", "Nguồn nhạc", [["", "Theo máy"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music của máy"], ["none", "Không nhạc"], ...(cat.api_providers?.music || []).map((p) => [p.id, p.label])])}
+          <div><label for="c-writer_ai">AI viết kịch bản</label><select id="c-writer_ai">${aiOptions(cfg.writer_ai)}</select></div>
+          <div><label for="c-reviewer_ai">AI duyệt kịch bản</label><select id="c-reviewer_ai">${aiOptions(cfg.reviewer_ai)}</select></div></div>`,
+      voice: `<div class="grid">
+          <div><label for="c-tts_engine">Engine</label><select id="c-tts_engine"></select></div>
+          <div><label for="c-tts_voice">Giọng</label><input id="c-tts_voice" list="c-voices" value="${e(cfg.tts_voice)}" placeholder="(mặc định)"><datalist id="c-voices"></datalist><div class="muted" id="c-vnote" style="margin-top:3px"></div></div>
+          <div><label for="c-tts_speed">Tốc độ</label><input id="c-tts_speed" type="number" step="0.05" min="0.5" max="2" value="${e(cfg.tts_speed)}"></div>
+          <div class="wide"><label for="c-pronunciations">Cách đọc riêng (mỗi dòng: từ=cách đọc)</label><textarea id="c-pronunciations" rows="2" placeholder="YouTube=diu túp">${e(cfg.pronunciations)}</textarea></div></div>`,
+    };
+    const sections = SECTIONS.filter(([id]) => extra[id] || bySection[id]?.length);
+    $v().innerHTML = `${ownNote(c)}<style>
+        .vf-set{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px;align-items:start}
+        .vf-set nav{position:sticky;top:12px;display:grid;gap:2px}
+        .vf-set nav a{padding:8px 12px;border-radius:8px;color:var(--muted,#9ca3af);text-decoration:none;font-size:14px}
+        .vf-set nav a:hover{background:var(--surface-2,rgba(255,255,255,.04));color:var(--text)}
+        .vf-set nav a.on{background:var(--surface-2,rgba(255,255,255,.06));color:var(--text);font-weight:600;box-shadow:inset 3px 0 0 var(--primary,#3b82f6)}
+        .vf-set section.card{scroll-margin-top:12px}
+        .vf-set section .lead{color:var(--muted,#9ca3af);margin:-4px 0 14px;font-size:14px}
+        .vf-set .grid{gap:14px 18px}
+        .vf-checks{display:grid;gap:10px;margin-top:14px}
+        .vf-checks label.check{padding:10px 12px;border:1px solid var(--border);border-radius:10px;align-items:flex-start;line-height:1.45}
+        .vf-set .savebar{position:sticky;bottom:0;z-index:5}
+        .vf-dirty{color:#f59e0b;font-weight:600}
+        @media (max-width:900px){.vf-set{grid-template-columns:1fr}.vf-set nav{position:static;display:flex;flex-wrap:wrap}}
+      </style>
+      <div class="vf-set"><nav aria-label="Các mục thiết lập">${sections.map(([id, t], i) => `<a href="#" data-sec="${id}" class="${i ? "" : "on"}">${e(t)}</a>`).join("")}</nav>
+      <div><div class="card" style="margin-bottom:14px"><h2 style="margin:0">${key ? `Thiết lập kênh · ${e(c.name)}` : "Kênh mới"}</h2>
+        ${key ? "" : `<div class="muted" style="margin-top:6px">Chỉ cần điền <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>Chủ đề chính</b> (mục Nội dung). Mọi mục khác đã có mặc định dùng được ngay.</div>`}</div>
+        ${sections.map(([id, t, lead]) => `<section class="card" id="sec-${id}"><h2>${e(t)}</h2><div class="lead">${lead}</div>${extra[id] || ""}${bySection[id] ? grid(bySection[id]) : ""}</section>`).join("")}
+        <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
+      </div></div>`;
+    // the section menu follows the reading position; a click scrolls to the section
+    const nav = qa(".vf-set nav a"), view = $v();
+    const mark = (id) => nav.forEach((a) => a.classList.toggle("on", a.dataset.sec === id));
+    nav.forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); q(`#sec-${a.dataset.sec}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); mark(a.dataset.sec); }));
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((ents) => { const vis = ents.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (vis) mark(vis.target.id.slice(4)); }, { rootMargin: "-10% 0px -70% 0px" });
+      qa(".vf-set section").forEach((s) => io.observe(s));
+    }
+    const showFormat = () => qa("[data-when-format]").forEach((d) => (d.style.display = d.dataset.whenFormat === q("#c-format").value ? "" : "none"));
+    const showSource = () => { const t = q("#c-content_type")?.value; const s = q("#sec-source"); if (s) s.style.display = ["vietsub", "book"].includes(t) ? "" : "none"; const n = q('[data-sec="source"]'); if (n) n.style.display = s?.style.display || ""; };
+    // long answers get room: bigger boxes for the long ones, and every box grows with what is typed
+    const ROWS = { topics: 7, characters: 7, script_rules: 5, sources: 5, reply_style: 4, title_rules: 4, pronunciations: 3, style_prompt: 3 };
+    const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 640) + "px"; };
+    qa(".vf-set textarea").forEach((t) => { const k = t.id.replace(/^c-/, ""); if (ROWS[k]) t.rows = ROWS[k]; t.style.resize = "vertical"; t.addEventListener("input", () => grow(t)); if (t.value) grow(t); });
+    q("#c-format").addEventListener("change", showFormat); showFormat();
+    q("#c-content_type")?.addEventListener("change", showSource); showSource();
+    // unsaved changes: the save bar says so
+    let dirty = false;
+    view.oninput = view.onchange = (ev) => { if (!ev.target.closest(".vf-set section, .vf-set .card")) return; if (!dirty) { dirty = true; const d = q("#c-dirty"); if (d) { d.textContent = "● Có thay đổi chưa lưu"; d.className = "vf-dirty"; } } };
     const vprov = (id) => (cat.api_providers?.voice || []).find((p) => p.id === id);
     const voices = async () => {
       const eng = q("#c-tts_engine").value, dl = q("#c-voices"), hint = q("#c-vnote");
@@ -451,28 +516,28 @@
       q("#c-tts_engine").innerHTML = opts.map(([k, t]) => `<option value="${e(k)}" ${k === cur ? "selected" : ""}>${e(t)}</option>`).join("");
       voices();
     };
-    q("#c-language").onchange = () => { cfg.tts_engine = ""; q("#c-tts_voice").value = ""; engines(); };
-    q("#c-tts_engine").onchange = () => { q("#c-tts_voice").value = ""; voices(); };
+    q("#c-language").addEventListener("change", () => { cfg.tts_engine = ""; q("#c-tts_voice").value = ""; engines(); });
+    q("#c-tts_engine").addEventListener("change", () => { q("#c-tts_voice").value = ""; voices(); });
     engines();
     const read = () => {
       const out = { ...cfg };
       for (const k of ["language", "format", "quality", "image_provider", "image_workflow", "face_provider", "music_provider", "writer_ai", "reviewer_ai", "tts_engine", "tts_voice", "pronunciations"]) out[k] = q("#c-" + k)?.value ?? "";
       for (const k of ["duration_min", "duration_sec", "tts_speed"]) out[k] = +q("#c-" + k).value;
-      for (const [, fs] of CH_FIELDS) for (const f of fs) { const el = q("#c-" + f.key); if (el) out[f.key] = f.type === "check" ? el.checked : f.type === "number" ? +el.value : el.value; }
-      for (const k of ["handed_over", "hub_key", "hub_at", "hub_files_at"]) delete out[k];
+      for (const f of defs) { const el = q("#c-" + f.key); if (el) out[f.key] = f.type === "check" ? el.checked : f.type === "number" ? +el.value : el.value; }
+      for (const k of ["handed_over", "hub_key", "hub_at", "hub_files_at", "hub_unlinked"]) delete out[k];
       return out;
     };
     q("#c-delete")?.addEventListener("click", async () => { if (await sure(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`, "Xoá kênh")) run(async () => { await R().rest("DELETE", `channels/${key}`); await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await bump(); await loadChannels(); go(); }, "Đã xoá kênh."); });
     q("#c-save").onclick = () => run(async () => {
       const name = q("#c-name").value.trim();
-      if (!name) throw new Error("Đặt tên kênh.");
+      if (!name) { q("#sec-basic").scrollIntoView({ behavior: "smooth" }); throw new Error("Đặt tên kênh."); }
       const slot = String(q("#c-publish_time")?.value || "").trim();
-      if (slot && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(slot)) throw new Error("Giờ công khai phải có dạng HH:MM, ví dụ 19:30.");
+      if (slot && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(slot)) { q("#sec-youtube")?.scrollIntoView({ behavior: "smooth" }); throw new Error("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."); }
       let k = key;
       if (!k) { k = slug(name); for (let i = 2; H.channels[k]; i++) k = `${slug(name)}-${i}`; }
       await R().rest("PATCH", `channels/${k}`, { name, config: JSON.stringify(read()), at: now(), from: "portal", ...(key ? {} : { owner: "" }) });
       await bump(); await loadChannels();
-      go("c", k, key ? "settings" : "overview");
+      if (key) { dirty = false; const d = q("#c-dirty"); if (d) { d.textContent = "Đã lưu"; d.className = "muted"; } drawSide(); } else go("c", k, "overview");
     }, key ? "Đã lưu. Các máy kiểm tra lại điều kiện trong khoảng 30 giây." : "Đã tạo kênh.");
   }
   // Sign-in in a small window: opened at the click (so no pop-up blocker), pointed to Google / Facebook once the server answers
@@ -493,9 +558,10 @@
     try {
       let changed = false;
       for (const [k, c] of Object.entries(H.channels)) {
-        if (!c?.has_logins) continue;
-        const at = Math.min(...[c.youtube?.stats_at, c.fb?.stats_at].filter(Boolean), Infinity);
-        if (at !== Infinity && now() - at < 6 * 3600000) continue;
+        const publicOnly = !c?.has_logins && c?.youtube?.channel_id;  // no login on the server yet: the public avatar at least
+        if (!c?.has_logins && !publicOnly) continue;
+        const at = publicOnly ? (c.youtube.public_at || 0) : Math.min(...[c.youtube?.stats_at, c.fb?.stats_at].filter(Boolean), Infinity);
+        if (at && at !== Infinity && now() - at < 6 * 3600000) continue;
         await R().fn("linkStats", { channel: k }).then(() => { changed = true; }).catch(() => {});
       }
       if (changed) { await loadChannels(); if (H.active && ["dash", "channel"].includes(H.route.page)) render(); }
