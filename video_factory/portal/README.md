@@ -64,6 +64,8 @@ Máy cũ đang chạy mọi thứ thì làm theo thứ tự:
 2. Cài đặt → Portal trên cloud → **Chuyển kênh giữa các máy** → chọn kênh → *Đẩy cấu hình kênh lên server*.
    Thứ được đưa lên: thiết lập kênh, dàn nhân vật và ảnh chân dung, trí nhớ series, nội dung và kế hoạch sách.
    Tích "Gửi kèm đăng nhập YouTube và Facebook" nếu muốn máy nhận khỏi phải đăng nhập lại.
+   Tích "Gửi kèm API key của máy này và file client_secret của YouTube" để máy nhận khỏi phải nhập lại key
+   (Claude API, Replicate, ElevenLabs, Freesound, Hugging Face, ứng dụng Meta). Máy nhận bấm *Lấy API key về máy này*.
 3. Trên máy mới (đã ghép cùng mã chủ sở hữu): cùng mục đó → *Lấy về máy này*.
 4. Khi máy mới chạy ổn, quay lại máy cũ đẩy lần nữa với ô **"ngừng chạy các kênh đó ở máy này"**, rồi đổi vai
    trò máy cũ thành "Máy AI", hoặc tắt hẳn.
@@ -82,6 +84,9 @@ Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --
   mình (`vf/<uid>`). Người khác đăng nhập vào portal sẽ không thấy máy nào của bạn.
 - Worker chỉ nghe nhánh của mã chủ sở hữu đã ghép, chỉ chuyển các yêu cầu tới API của chính nó, và không cho
   đổi phần ghép nối từ xa.
+- Đăng nhập kênh và API key (khi bạn chọn gửi kèm) nằm ở nhánh `vfs/<uid>` mà luật khoá hoàn toàn: trang portal
+  và mọi tài khoản đăng nhập đều không đọc được, chỉ worker có khoá service account mới lấy được. Phần ghép nối
+  của từng máy (khoá service account, mã chủ sở hữu) không bao giờ được gửi lên.
 - File (ảnh bìa, video) do worker tải lên Storage, mở bằng đường dẫn có mã bí mật; không ai liệt kê được.
 
 ## Giới hạn của giai đoạn này

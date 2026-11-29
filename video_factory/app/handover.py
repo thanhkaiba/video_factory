@@ -11,8 +11,14 @@ archive.
 and stops everything automatic for it (comment replies, boosts, source scans, new videos), so two machines
 never act for the same channel at once.
 
-Logins (the YouTube and Facebook tokens) travel only when asked to: they let the next machine publish
-without signing in again, and they sit in the owner's own part of the database.
+Secrets travel only when asked to, and never in the branch the portal page can read: the channels' YouTube
+and Facebook logins, and the machine's API keys with the YouTube client file, go to
+
+    vfs/<owner uid>/channels/<key>   {logins}
+    vfs/<owner uid>/settings         {data, from, at}
+
+which the database rules close to everyone - only a worker (signed in with the project's service-account
+key) reads or writes it. How a machine is paired with the portal is never sent.
 """
 from __future__ import annotations
 
@@ -32,6 +38,48 @@ TOTAL_CAP = 8_000_000  # all files of one channel
 def _base() -> str:
     cfg = cloud._settings()
     return f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}/channels"
+
+
+def _vault() -> str:
+    """The branch only workers can open."""
+    cfg = cloud._settings()
+    return f"{cfg['url']}/vfs/{urllib.parse.quote(cfg['uid'], safe='')}"
+
+
+# what "API keys" means here: every key the app holds, the YouTube client file and the Meta app
+KEY_SETTINGS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_id", "fb_app_secret", "provider_keys")
+
+
+def push_keys() -> list[str]:
+    """Put this machine's API keys and the YouTube client file in the vault. Returns the names that were sent."""
+    data = {k: config.get(k) for k in KEY_SETTINGS if config.get(k)}
+    cloud._db("PUT", f"{_vault()}/settings", {"data": json.dumps(data, ensure_ascii=False), "from": cloud.worker_id(), "at": int(time.time() * 1000)})
+    cloud._db("PUT", f"{_base().rsplit('/', 1)[0]}/keys", {"from": cloud.worker_id(), "at": int(time.time() * 1000), "names": _names(data)})
+    return _names(data)
+
+
+def _names(data: dict) -> list[str]:
+    return sorted([k for k in data if k != "provider_keys"] + [f"provider:{k}" for k, v in (data.get("provider_keys") or {}).items() if v])
+
+
+def pull_keys() -> list[str]:
+    """Take the keys from the vault onto this machine. A key the server has replaces the local one; a key
+    only this machine has is kept. Returns the names that were set."""
+    e = cloud._db("GET", f"{_vault()}/settings")
+    if not isinstance(e, dict) or not e.get("data"):
+        raise KeyError("Chưa có API key nào trên server")
+    data = json.loads(e["data"])
+    patch = {k: v for k, v in data.items() if k in KEY_SETTINGS and k != "provider_keys" and v}
+    if data.get("provider_keys"):
+        patch["provider_keys"] = {**(config.get("provider_keys") or {}), **{k: v for k, v in data["provider_keys"].items() if v}}
+    config.save_settings(patch)
+    return _names(data)
+
+
+def keys_info() -> dict | None:
+    """Which keys are on the server (names only), for the screen."""
+    e = cloud._db("GET", f"{_base().rsplit('/', 1)[0]}/keys")
+    return e if isinstance(e, dict) else None
 
 
 def _key(name: str) -> str:
@@ -69,11 +117,12 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
         skipped += [f"{ch['name']}: {m}" for m in miss]
         cfg = {k: v for k, v in ch["config"].items() if k != "handed_over"}
         entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": files, "youtube": {"title": ch.get("yt_title") or "", "channel_id": ch.get("yt_channel_id") or ""},
-                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": int(time.time() * 1000), "logins": None}
-        if logins:
-            fb = facebook.page(cid)
-            entry["logins"] = json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": fb or None})
+                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": int(time.time() * 1000), "has_logins": bool(logins)}
         cloud._db("PUT", f"{base}/{_key(ch['name'])}", entry, timeout=180)
+        if logins:
+            cloud._db("PUT", f"{_vault()}/channels/{_key(ch['name'])}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": facebook.page(cid) or None})})
+        else:
+            cloud._db("DELETE", f"{_vault()}/channels/{_key(ch['name'])}")  # an older copy of the logins must not outlive this push
         pushed.append(ch["name"])
         if hand_over:
             db.save_channel(cid, ch["name"], {**ch["config"], "handed_over": True})
@@ -89,7 +138,7 @@ def remote() -> list[dict]:
         if not isinstance(e, dict):
             continue
         local = mine.get(e.get("name"))
-        out.append({"key": key, "name": e.get("name", key), "from": e.get("from", ""), "owner": e.get("owner", ""), "at": e.get("at", 0), "has_logins": bool(e.get("logins")),
+        out.append({"key": key, "name": e.get("name", key), "from": e.get("from", ""), "owner": e.get("owner", ""), "at": e.get("at", 0), "has_logins": bool(e.get("has_logins")),
                     "youtube": (e.get("youtube") or {}).get("title", ""), "facebook": e.get("facebook", ""),
                     "here": bool(local), "running_here": bool(local) and not local["config"].get("handed_over")})
     return sorted(out, key=lambda x: x["name"].lower())
@@ -114,8 +163,9 @@ def pull(key: str) -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(base64.b64decode(blob))
     got = False
-    if e.get("logins"):
-        logins = json.loads(e["logins"])
+    vault = cloud._db("GET", f"{_vault()}/channels/{urllib.parse.quote(key, safe='')}") if e.get("has_logins") else None
+    if isinstance(vault, dict) and vault.get("logins"):
+        logins = json.loads(vault["logins"])
         if logins.get("youtube"):
             db.set_channel_token(cid, logins["youtube"], (e.get("youtube") or {}).get("channel_id") or None, (e.get("youtube") or {}).get("title") or None)
             got = True

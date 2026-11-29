@@ -321,7 +321,7 @@ def boost_refresh(vid: int):
 @app.get("/api/cloud/channels")
 def cloud_channels():
     try:
-        return {"channels": handover.remote(), "worker": cloud.worker_id()}
+        return {"channels": handover.remote(), "worker": cloud.worker_id(), "keys": handover.keys_info()}
     except Exception as e:
         _fail(e)
 
@@ -330,7 +330,21 @@ def cloud_channels():
 def cloud_push(body: dict):
     """Put this machine's channels on the server; with hand_over they also stop running here."""
     try:
-        return handover.push(bool(body.get("logins")), bool(body.get("hand_over")), [int(x) for x in body.get("only") or []] or None)
+        out = handover.push(bool(body.get("logins")), bool(body.get("hand_over")), [int(x) for x in body.get("only") or []] or None) if body.get("only") or not body.get("keys") else {"pushed": [], "skipped_files": []}
+        if body.get("keys"):
+            out["keys"] = handover.push_keys()
+        return out
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/cloud/pull_keys")
+def cloud_pull_keys():
+    """Take the API keys and the YouTube client file from the server onto this machine."""
+    try:
+        return {"keys": handover.pull_keys()}
+    except KeyError as e:
+        _fail(e, 404)
     except Exception as e:
         _fail(e)
 

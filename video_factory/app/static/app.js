@@ -1969,16 +1969,22 @@ async function drawHandover() {
     <div style="margin-top:8px;display:grid;gap:6px">${local.map((c) => `<label class="check"><input type="checkbox" data-push="${c.id}" checked> ${esc(c.name)}${c.config.handed_over ? ' <span class="badge warn">đã chuyển đi, không chạy ở máy này</span> <button class="btn small" data-back="' + c.id + '">Chạy lại ở máy này</button>' : ""}</label>`).join("") || '<span class="muted">Máy này chưa có kênh nào.</span>'}</div>
     <div style="margin-top:8px;display:grid;gap:6px">
       <label class="check"><input type="checkbox" id="ho-stop"> Sau khi đẩy, <b>ngừng chạy các kênh đó ở máy này</b> (không tạo video mới, không tự trả lời bình luận, không tự boost) để máy khác tiếp quản</label>
-      <label class="check"><input type="checkbox" id="ho-logins"> Gửi kèm đăng nhập YouTube và Facebook của kênh, để máy nhận không phải đăng nhập lại (được lưu trong phần dữ liệu riêng của tài khoản bạn trên Firebase)</label></div>
-    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="ho-push" ${local.length ? "" : "disabled"}>Đẩy cấu hình kênh lên server</button><span class="muted" id="ho-msg"></span></div>
+      <label class="check"><input type="checkbox" id="ho-logins"> Gửi kèm đăng nhập YouTube và Facebook của kênh, để máy nhận không phải đăng nhập lại</label>
+      <label class="check"><input type="checkbox" id="ho-keys"> Gửi kèm <b>API key của máy này và file client_secret của YouTube</b> (Claude API, Replicate, ElevenLabs, Freesound, Hugging Face, ứng dụng Meta...)</label>
+      <div class="muted">Đăng nhập và API key được lưu ở một nhánh riêng trên Firebase mà trang portal không đọc được: chỉ máy worker (có khoá service account của dự án) mới lấy được.</div></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="ho-push">Đẩy lên server</button><span class="muted" id="ho-msg"></span></div>
+    <h3>API key trên server</h3>
+    ${d.keys ? `<div>Từ máy <b>${esc(d.keys.from)}</b>, ${ago(d.keys.at / 1000)}: <span class="muted">${d.keys.names.map((n) => esc(n.replace("provider:", "").replace("youtube_client_secret", "file client_secret YouTube").replace(/_/g, " "))).join(" · ") || "trống"}</span></div>
+      <div class="row" style="margin-top:8px"><button class="btn fit" id="ho-keys-pull">Lấy API key về máy này</button><span class="muted">Key có trên server sẽ thay key cùng tên ở máy này; key chỉ máy này có thì giữ nguyên.</span></div>` : '<div class="muted">Chưa có. Tích ô "Gửi kèm API key" ở trên rồi bấm Đẩy lên server.</div>'}
     <h3>Kênh đang có trên server</h3>
     ${d.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Đẩy lên từ</th><th>Đang chạy ở</th><th></th></tr></thead><tbody>${d.channels.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.youtube ? `<div class="muted">YouTube: ${esc(c.youtube)}</div>` : ""}${c.has_logins ? '<div class="muted">có kèm đăng nhập</div>' : ""}</td><td>${esc(c.from)}<div class="muted">${ago(c.at / 1000)}</div></td><td>${c.owner ? esc(c.owner) + (c.owner === d.worker ? " (máy này)" : "") : '<span class="badge warn">chưa máy nào</span>'}</td><td>${c.owner === d.worker && c.running_here ? "" : `<button class="btn small" data-pull="${esc(c.key)}" data-owner="${esc(c.owner)}">Lấy về máy này</button>`}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có kênh nào trên server.</div>'}`;
   $("#ho-push").onclick = () => {
-    const only = [...box.querySelectorAll("[data-push]:checked")].map((e) => +e.dataset.push), stop = $("#ho-stop").checked, logins = $("#ho-logins").checked;
-    if (!only.length) return toast("Chọn ít nhất một kênh.", 0, true);
+    const only = [...box.querySelectorAll("[data-push]:checked")].map((e) => +e.dataset.push), stop = $("#ho-stop").checked, logins = $("#ho-logins").checked, keys = $("#ho-keys").checked;
+    if (!only.length && !keys) return toast("Chọn ít nhất một kênh, hoặc tích gửi API key.", 0, true);
     if (stop && !confirm(`Đẩy ${only.length} kênh lên server và NGỪNG chạy chúng ở máy này?\nVideo đang có vẫn giữ nguyên; máy này sẽ không tạo video mới, không tự trả lời bình luận hay boost cho các kênh đó nữa.`)) return;
-    act(async () => { const r = await api("/api/cloud/push", "POST", { only, hand_over: stop, logins }); await loadState(); await drawHandover(); toast(`Đã đẩy ${r.pushed.length} kênh lên server.` + (r.skipped_files.length ? ` Bỏ qua ${r.skipped_files.length} file quá lớn.` : ""), 7000); });
+    act(async () => { const r = await api("/api/cloud/push", "POST", { only, hand_over: stop, logins, keys }); await loadState(); await drawHandover(); toast(`Đã đẩy ${r.pushed.length} kênh lên server.` + (r.keys ? ` Đã gửi ${r.keys.length} API key/thiết lập đăng nhập.` : "") + (r.skipped_files.length ? ` Bỏ qua ${r.skipped_files.length} file quá lớn.` : ""), 7000); });
   };
+  if ($("#ho-keys-pull")) $("#ho-keys-pull").onclick = () => { if (confirm("Lấy API key và file client_secret YouTube từ server về máy này?")) act(async () => { const r = await api("/api/cloud/pull_keys", "POST"); await loadState(); renderSettings(); toast(`Đã nhận ${r.keys.length} API key/thiết lập.`, 6000); }); };
   box.querySelectorAll("[data-pull]").forEach((b) => { b.onclick = () => {
     const o = b.dataset.owner;
     if (o && o !== d.worker && !confirm(`Kênh này đang chạy ở máy "${o}". Lấy về máy này thì hai máy sẽ cùng chạy một kênh trừ khi bạn ngừng nó ở máy kia trước. Vẫn lấy về?`)) return;
