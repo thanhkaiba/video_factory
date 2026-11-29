@@ -41,7 +41,7 @@ _sem = threading.Semaphore(4)
 
 
 def status() -> dict:
-    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing())}
+    return {**_state, "enabled": bool(config.get("cloud_enabled")) or locked(), "worker": worker_id(), "locked": locked(), "gate": gate(), "paired": bool(pairing()), "must_pair": bool(unpaired())}
 
 
 def pairing() -> dict | None:
@@ -660,10 +660,30 @@ def locked() -> bool:
     return bool(config.get("worker_locked"))
 
 
+def must_pair() -> bool:
+    """The packaged app has no stand-alone mode: it is a worker of a portal or it does nothing. (Run from
+    source, for development, it still works on its own unless VF_REQUIRE_PAIRING=1.)"""
+    import os
+    import sys
+
+    return bool(getattr(sys, "frozen", False)) or os.environ.get("VF_REQUIRE_PAIRING") == "1"
+
+
+def unpaired() -> str:
+    """Why this copy cannot be used yet ("" = it is a paired worker, or pairing is not required)."""
+    if not must_pair() or locked():
+        return ""
+    if not pairing():
+        return "Bản này chỉ chạy như worker của portal. Dán mã ghép nối do portal cấp (portal → Quản lý máy) để bắt đầu."
+    return "Đang chờ server chấp nhận mã ghép nối của máy này." + (f" {_state['error']}" if _state.get("error") else "")
+
+
 def gate() -> str:
-    """Why a locked worker may not make videos right now ("" = it may). A worker works only while the server
+    """Why this machine may not make videos right now ("" = it may). A worker works only while the server
     accepts it: revoked on the portal it stops at once; cut off from the server it stops after half an hour
-    (a short network drop does not interrupt a video)."""
+    (a short network drop does not interrupt a video). A packaged copy that was never paired does not work at all."""
+    if unpaired():
+        return unpaired()
     if not locked():
         return ""
     if _state.get("denied"):
@@ -678,7 +698,7 @@ def gate() -> str:
 
 def start() -> None:
     """Called at startup and whenever the cloud settings change."""
-    if not config.get("cloud_enabled") and not locked():
+    if not config.get("cloud_enabled") and not locked() and not (must_pair() and pairing()):
         _stop.set()
         _state.update(connected=False, error="")
         return

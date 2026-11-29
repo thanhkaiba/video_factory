@@ -600,6 +600,32 @@ async function loadCast(ch) {
   }
 }
 window.resumeQueue = () => act(async () => { await api("/api/queue/resume", "POST"); await loadState(); }, "Hàng đợi chạy tiếp.");
+// A copy that is not paired with a portal yet shows only this: paste the code, wait for the server.
+function pairScreen() {
+  let o = $("#pair-screen");
+  if (!S.cloud?.must_pair || window.VF_REMOTE) return o?.remove();
+  if (!o) {
+    o = document.createElement("div"); o.id = "pair-screen";
+    o.style.cssText = "position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:var(--bg);padding:16px;overflow:auto";
+    document.body.appendChild(o);
+    o.innerHTML = `<div class="card" style="max-width:560px;width:100%"><h2 style="margin-top:0">Ghép máy này với portal</h2>
+      <p>Bản Video Factory này chỉ chạy như <b>worker của portal</b>. Trên portal, vào <b>Quản lý máy</b> → tạo mã ghép nối cho máy này, rồi dán mã vào đây.</p>
+      <label for="pair-code">Mã ghép nối</label><textarea id="pair-code" rows="4" placeholder="Dán nguyên mã do portal cấp" style="font-family:monospace;font-size:12px"></textarea>
+      <div class="muted" style="margin-top:6px">Sau khi ghép, máy là worker vĩnh viễn: API key và đăng nhập lấy từ server, và chủ sở hữu có thể thu hồi máy trên portal. Kênh, video và cài đặt đang có trên máy được giữ nguyên.</div>
+      <div id="pair-msg" class="muted" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary fit" id="pair-go">Ghép máy</button><button class="btn fit" id="pair-upd">Kiểm tra bản mới</button><span></span></div></div>`;
+    $("#pair-go").onclick = () => act(async () => {
+      const code = $("#pair-code").value.trim();
+      if (!code) throw new Error("Dán mã ghép nối trước.");
+      await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true });
+      $("#pair-msg").textContent = "Đang kết nối tới server...";
+      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair) { toast("Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
+      throw new Error(S.cloud?.error || "Server chưa chấp nhận mã. Kiểm tra mạng và mã rồi thử lại.");
+    });
+    $("#pair-upd").onclick = () => act(async () => { const r = await api("/api/update/check"); $("#pair-msg").textContent = r.available ? `Có bản mới ${r.latest}.` : (r.note || "Đã là bản mới nhất."); if (r.available && confirm(`Cập nhật lên ${r.latest}?`)) await api("/api/update/apply", "POST", {}); });
+  }
+  if (S.cloud?.paired && $("#pair-msg") && !$("#pair-msg").textContent) $("#pair-msg").textContent = S.cloud.gate || "";
+}
 async function pauseQueue() {
   const busy = S.videos.filter((v) => v.status === "running").length;
   if (!confirm(busy ? "Tạm dừng hàng đợi? Video đang làm sẽ dừng ngay và quay lại hàng đợi; phần đã làm xong được giữ, bấm Chạy tiếp là làm tiếp từ đó." : "Tạm dừng hàng đợi? Video mới sẽ chờ tới khi bạn bấm Chạy tiếp.")) return;
@@ -618,6 +644,7 @@ async function updateNow() {
 async function loadState() {
   const st = await api("/api/state");
   Object.assign(S, st);
+  pairScreen();
   const notes = [];
   if (S.ai_fallback?.active && !S.ai_pause?.until) notes.push(`<b>Đang dùng AI dự phòng:</b> ${esc(S.ai_fallback.note)} AI chính dùng lại được lúc <b>${whenText(S.ai_fallback.until)}</b>.`);
   if (S.update?.latest) notes.push(`<b>Có bản mới ${esc(S.update.latest)}</b> (đang dùng ${esc(S.update.current)}). ${S.update.mode === "now" ? "Chương trình sẽ tạm dừng hàng đợi và tự cập nhật ngay." : esc(S.update.note || "Sẽ tự cài khi chương trình rảnh.")} <button class="btn small" onclick="updateNow()">Cập nhật ngay</button>`);

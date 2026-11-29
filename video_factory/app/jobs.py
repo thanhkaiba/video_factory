@@ -1306,6 +1306,11 @@ def _facebook_loop() -> None:
     time.sleep(100)
     while True:
         try:
+            from . import cloud
+
+            if cloud.gate():
+                time.sleep(120)
+                continue
             for ch in db.list_channels():
                 if ch["config"].get("handed_over") or not facebook.info(ch["id"])["connected"]:
                     continue
@@ -1331,6 +1336,11 @@ _pause = {"until": 0.0, "reason": ""}
 
 
 def pause_state() -> dict:
+    if _pause.get("gate"):  # paused because the server did not accept this machine: over as soon as it does
+        from . import cloud
+
+        if not cloud.gate():
+            return {"until": 0.0, "reason": ""}
     return dict(_pause) if _pause["until"] > time.time() else {"until": 0.0, "reason": ""}
 
 

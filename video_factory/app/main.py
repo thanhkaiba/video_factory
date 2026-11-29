@@ -40,6 +40,11 @@ async def same_origin_only(request: Request, call_next):
         if (origin and urlparse(origin).netloc != (request.headers.get("host") or "")) or (site and site not in ("same-origin", "none")):
             return Response("Forbidden", status_code=403)
         updater.touch()  # someone is using the app: not the moment for an automatic update
+        # A copy that must be paired and is not yet: nothing can be changed or started except pairing it and
+        # keeping the app itself up to date.
+        path = request.url.path
+        if path.startswith("/api/") and not path.startswith(("/api/settings", "/api/update/", "/api/queue/", "/api/system/", "/api/setup")) and cloud.unpaired():
+            return JSONResponse({"detail": cloud.unpaired()}, status_code=403)
     return await call_next(request)
 
 
@@ -489,16 +494,16 @@ def save_settings(patch: dict):
         for k in ("cloud_enabled", "cloud_service_account", "cloud_db_url", "cloud_owner_uid", "cloud_worker_name", "cloud_roles", "cloud_bucket", "cloud_storage_url"):
             patch.pop(k, None)
         clear.discard("cloud_pairing")
-        if patch.get("cloud_pairing"):
-            import base64 as _b64
+    if patch.get("cloud_pairing"):  # a pairing code is checked before it is stored, so a mistyped one says so at once
+        import base64 as _b64
 
-            try:
-                raw = str(patch["cloud_pairing"]).strip()
-                d = json.loads(_b64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
-                assert isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db")
-                patch["cloud_pairing"] = raw
-            except Exception:
-                _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
+        try:
+            raw = "".join(str(patch["cloud_pairing"]).split())
+            d = json.loads(_b64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+            assert isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db") and d.get("fn")
+            patch["cloud_pairing"] = raw
+        except Exception:
+            _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
     for k in SECRETS:  # an empty secret field means "keep what is stored"
         if k in patch and not patch[k] and k not in clear:
             del patch[k]

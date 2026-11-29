@@ -237,6 +237,11 @@ def _loop() -> None:
     time.sleep(90)
     while True:
         try:
+            from . import cloud
+
+            if cloud.gate():  # not a working worker right now (unpaired, revoked, cut off)
+                time.sleep(120)
+                continue
             for ch in db.list_channels():
                 cfg = ch["config"]
                 if cfg.get("handed_over"):

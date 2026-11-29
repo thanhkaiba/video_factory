@@ -210,6 +210,10 @@ _told: dict[int, float] = {}  # video id -> when its "could not boost" reason wa
 
 def tick() -> None:
     """One round: refresh what running boosts have spent, then boost the videos that earned it."""
+    from . import cloud
+
+    if cloud.gate():  # not a working worker right now: spend nothing, start nothing
+        return
     rows = all_boosts()
     changed = False
     for row in rows:

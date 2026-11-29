@@ -49,8 +49,15 @@ Ngay khi máy kết nối thành công bằng mã ghép nối, nó bị **khoá 
   phút thì tạm ngừng, có mạng lại là tự chạy tiếp;
 - mã ghép nối chỉ thay được bằng một mã hợp lệ khác do portal cấp.
 
-Vì vậy chỉ dán mã vào một máy khi đã quyết định chuyển máy đó sang mô hình worker. Máy chưa dán mã vẫn chạy độc
-lập như trước, kể cả sau khi cập nhật lên bản mới.
+### Bản exe không còn chế độ chạy độc lập
+
+Bản đóng gói (exe) **chỉ chạy như worker**: mở lên mà chưa ghép thì chỉ có màn hình dán mã ghép nối; không tạo, dựng,
+đăng video hay trả lời bình luận được cho tới khi ghép xong. Kênh, video và cài đặt đang có trên máy được giữ
+nguyên và dùng lại ngay sau khi ghép.
+
+**Trước khi phát hành bản exe này:** portal phải đang chạy và bạn phải sẵn sàng cấp mã cho từng máy. Máy nào tự cập
+nhật lên bản này sẽ ngừng làm video cho tới khi được dán mã. Chạy từ mã nguồn (để phát triển) vẫn chạy độc lập
+được.
 
 ### API key, token, file JSON nằm trên server
 
