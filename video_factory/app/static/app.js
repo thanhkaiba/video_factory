@@ -1575,11 +1575,11 @@ function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
   const conn = S.connections || {};
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean)), "freesound"];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
+  const keyNames = [...new Set(["image", "voice", "music", "sfx"].flatMap((k) => P[k] || []).map((p) => p.key).filter(Boolean))];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
   const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
   const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
-  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
+  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${(P[kind] || []).map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   $("#tab-connect").innerHTML = `<div class="card">
     <h2 style="margin-top:0">Kết nối AI viết / duyệt kịch bản</h2>
     <div class="muted" style="margin-bottom:8px">Ba cách dùng AI. Claude API cần API key; Claude Code và Codex dùng tài khoản đã đăng nhập sẵn trong lệnh đó trên máy (cài ở tab <a href="#/system">Hệ thống</a>).</div>
@@ -1590,7 +1590,7 @@ function renderConnections() {
     <h2 style="margin-top:16px">Kết nối nhà cung cấp ảnh · giọng · nhạc (API)</h2>
     <div class="muted" style="margin-bottom:8px">Nhập API key các bên để dùng gen qua API. Chọn dùng bên nào cho từng kênh ở <b>Thiết lập kênh</b>, hoặc đặt mặc định ở <a href="#/settings">Cài đặt</a>. Giá là tham khảo — bấm link xem giá thật.</div>
     <div class="grid">${keyNames.map(keyInput).join("")}</div>
-    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}${priceRow("sfx", "Tiếng động")}</div>
     <h2 style="margin-top:16px">Chi tiêu và ngân sách theo nhà cung cấp</h2>
     <div class="muted" style="margin-bottom:8px">"Đã tiêu" là số chương trình tự cộng từ các lượt gọi (ước tính theo bảng giá), không phải số dư thật trên tài khoản — các bên này không cho xem số dư bằng API key. Nhập số tiền bạn đã nạp vào ô <b>Ngân sách</b> để thấy còn lại bao nhiêu; nạp thêm thì sửa ngân sách hoặc bấm "Đặt lại" để đếm lại từ 0.</div>
     ${spendTable()}
@@ -1697,9 +1697,9 @@ async function renderSelfheal() {
 function renderSettings() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean)), "freesound"];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
+  const keyNames = [...new Set(["image", "voice", "music", "sfx"].flatMap((k) => P[k] || []).map((p) => p.key).filter(Boolean))];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
-  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
+  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${(P[kind] || []).map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;
   const txt = (k, label, type = "text") => `<div><label>${label}</label><input id="s-${k}" type="${type}" value="${esc(s[k])}"></div>`;
   const chk = (k, label) => `<label class="check"><input type="checkbox" id="s-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
@@ -1719,7 +1719,7 @@ function renderSettings() {
     <h4 style="margin:12px 0 4px">Kiểm ảnh</h4>
     <div class="grid">${chk("image_qa", "Cho AI xem từng ảnh và sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
     <div class="muted" style="margin-top:8px">Trạng thái: viết bằng <b>${esc(S.ai.writer.label)}</b> (${esc(S.ai.writer.detail)}) · duyệt bằng <b>${esc(S.ai.reviewer.label)}</b> (${esc(S.ai.reviewer.detail)}).</div>
-    <div class="muted" style="margin:8px 0">Nguồn ảnh/giọng/nhạc dưới đây cũng là <b>mặc định</b>, kênh chọn riêng được. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}</div>
+    <div class="muted" style="margin:8px 0">Nguồn ảnh/giọng/nhạc dưới đây cũng là <b>mặc định</b>, kênh chọn riêng được. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}${priceRow("sfx", "Tiếng động")}</div>
     <h3>Hình ảnh (mặc định)</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div data-only="img"><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>

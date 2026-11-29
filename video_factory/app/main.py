@@ -204,7 +204,7 @@ def state():
         "connections": {p: {"label": llm.PROVIDERS[p], "ready": llm.available(p)[0], "detail": llm.available(p)[1]} for p in llm.PROVIDERS},
         "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
         "license": license.status(),
-        "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
+        "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music", "sfx")},
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
         "vietsub": {"installed": vietsub.installed(), "langs": vietsub.LANGS, "models": vietsub.ASR_MODELS, "targets": {k: v[0] for k, v in vietsub.TARGETS.items()}},

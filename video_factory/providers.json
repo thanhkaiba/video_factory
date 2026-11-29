@@ -255,6 +255,17 @@
       "unit": "tieng dong",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Tieng dong theo mo ta (cua dong, nuoc chay...). Tinh theo credit cua goi ElevenLabs."
+    },
+    {
+      "id": "freesound",
+      "kind": "sfx",
+      "label": "Freesound · thư viện tiếng động miễn phí (CC0)",
+      "driver": "freesound",
+      "key": "freesound",
+      "price": 0,
+      "unit": "luot tim",
+      "pricing_url": "https://freesound.org/apiv2/apply",
+      "note": "Mien phi. Tim tieng dong va nen am co san (chi lay loai CC0), AI bien tap am thanh chon tung tieng. Dang ky tai khoan freesound.org roi xin API key (Client secret) o trang nay."
     }
   ]
 }

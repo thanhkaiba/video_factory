@@ -609,7 +609,7 @@ def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
         if words & set(re.findall(r"[a-z]+", p.stem.lower())):
             return p
     target = proj / "sfx" / f"{name}.mp3"
-    api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
+    api = next((p["id"] for p in providers.catalog("sfx") if p.get("driver") == "elevenlabs_sfx" and providers.key_for(p)), None)  # a generator, not a library
     if not target.exists() and api:
         try:
             target.parent.mkdir(exist_ok=True)
@@ -630,7 +630,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
     if not wanted:
         return {}
     library = [p for p in (config.DATA / "sfx").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a")] if (config.DATA / "sfx").exists() else []
-    api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
+    api = next((p["id"] for p in providers.catalog("sfx") if p.get("driver") == "elevenlabs_sfx" and providers.key_for(p)), None)  # a generator, not a library
     out: dict[int, Path] = {}
     folder = proj / "sfx"
     web: list[int] = []  # cues left for the free library on the web

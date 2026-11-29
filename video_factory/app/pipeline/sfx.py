@@ -17,7 +17,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import config, http, llm
+from .. import config, costs, http, llm, providers
 
 API = "https://api.openverse.org/v1/audio/"
 _STOP = set(
@@ -82,6 +82,7 @@ def _openverse(q: str) -> list[dict]:
 
 def _freesound(q: str, key: str) -> list[dict]:
     """Freesound's own search, for owners who entered a (free) Freesound API key: a far larger daily allowance."""
+    costs.add_api("freesound", 1)
     got = _get("https://freesound.org/apiv2/search/text/", {"query": q, "filter": 'license:"Creative Commons 0"', "fields": "id,name,tags,duration,previews,username,url", "page_size": 20, "token": key})
     return [{"id": f"fs_{r['id']}", "title": str(r.get("name") or "")[:90], "seconds": round(float(r.get("duration") or 0), 1), "url": (r.get("previews") or {}).get("preview-hq-mp3") or "",
              "tags": (r.get("tags") or [])[:10], "creator": r.get("username") or "", "license": "cc0", "page": r.get("url") or "", "source": "freesound"} for r in got.get("results") or []]
@@ -151,11 +152,13 @@ def search(text: str, ambience: bool = False, limit: int = 8) -> list[dict]:
     found: dict[str, dict] = {}
     cache_file = _store() / "search.json"
     cache = _json(cache_file, {})
-    key = (config.get("provider_keys") or {}).get("freesound", "")
+    key = providers.key_for(providers.get("freesound") or {"key": "freesound"})
     for q in dict.fromkeys(" ".join(t) for t in (words[:3], words[:2]) if t):
         got = cache.get(q) or []
         if q not in cache:
-            got = _ask("freesound", _freesound, q, key) if key else _ask("openverse", _openverse, q)
+            got = _ask("freesound", _freesound, q, key) if key else []
+            if not got:  # no Freesound key (or it did not answer): the library that needs no account
+                got = _ask("openverse", _openverse, q)
             if len([x for x in got if fits(x)]) < 3:
                 got = got + _ask("wikimedia", _commons, q)
             if got or all(t <= time.time() for t in _throttled.values()):  # an empty answer caused by a refusal is not remembered
