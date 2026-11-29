@@ -128,6 +128,20 @@ Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --
   của từng máy (khoá service account, mã chủ sở hữu) không bao giờ được gửi lên.
 - File (ảnh bìa, video) do worker tải lên Storage, mở bằng đường dẫn có mã bí mật; không ai liệt kê được.
 
+## Giữ chi phí Firebase ở mức thấp nhất
+
+Cần gói Blaze (vì các hàm cấp khoá), nhưng mức dùng được giữ nhỏ để nằm trong phần miễn phí:
+
+- Portal hỏi lại một danh sách mà không có gì đổi thì worker chỉ trả lời "như cũ" (vài chục byte), không gửi lại
+  cả danh sách. Tab ẩn đi thì không hỏi; không có video đang chạy thì hỏi thưa hơn.
+- Ảnh trong danh sách được gửi ở cỡ nhỏ (khoảng 20 KB thay vì 130 KB mỗi ảnh).
+- Video xem trong portal là bản xem trước nhẹ (480 px), nhỏ hơn bản gốc khoảng mười lần; mở lại cùng video thì dùng
+  lại bản đã có, không tải lên lần nữa. Bản gốc chỉ đi khi bạn bấm link tải.
+- File worker đưa lên Storage cho portal tự xoá sau 36 giờ; file chuyển video giữa hai máy xoá ngay sau khi dùng.
+
+Nên làm thêm trong Google Cloud console: đặt **cảnh báo ngân sách** (ví dụ 5 USD/tháng), và thêm một quy tắc vòng đời
+cho bucket Storage "xoá đối tượng cũ hơn 3 ngày" làm lưới an toàn phòng khi một worker tắt trước khi kịp dọn.
+
 ## Giới hạn của giai đoạn này
 
 - Mỗi worker có kênh và hàng đợi riêng; portal chọn một máy để điều khiển. Chưa có hàng đợi chung chia việc

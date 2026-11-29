@@ -181,28 +181,109 @@ def _local(method: str, path: str, body, files: list | None) -> tuple[int, str, 
         return e.code, e.headers.get("Content-Type", ""), e.read()
 
 
-def _file_answer(cfg: dict, path: str) -> dict:
-    """A picture, sound or video the portal wants to show: inline when small, through Storage when large."""
+PREVIEW_TTL = 36 * 3600  # a video put in Storage for the portal is removed after this long
+
+
+def _shrink_image(raw: bytes, edge: int = 480) -> tuple[bytes, str] | None:
+    """A picture at the size a browser list shows it (the portal never needs the full-size file to look at)."""
+    try:
+        import io
+
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        im.thumbnail((edge, edge))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=78, optimize=True)
+        return buf.getvalue(), "image/jpeg"
+    except Exception:  # noqa: BLE001 - not a picture PIL reads: send it as it is
+        return None
+
+
+def _preview_video(raw: bytes, key: str) -> bytes:
+    """A light copy of a video for watching in the portal (480 px, low bitrate): several times smaller than
+    the finished file, which stays on this machine. Made once per video and kept on disk."""
+    import subprocess
+
+    folder = config.DATA / "tmp" / "previews"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / f"{key}.mp4"
+    if not out.exists() or out.stat().st_size < 1000:
+        src = folder / f"{key}.src.mp4"
+        src.write_bytes(raw)
+        try:
+            subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-vf", "scale=-2:'min(480,ih)'", "-r", "24", "-c:v", "libx264", "-preset", "veryfast", "-crf", "31",
+                            "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-movflags", "+faststart", str(out)], stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, check=True)
+        except Exception:  # noqa: BLE001 - no light copy: the original is sent
+            return raw
+        finally:
+            src.unlink(missing_ok=True)
+        for old in sorted(folder.glob("*.mp4"), key=lambda f: f.stat().st_mtime)[:-40]:  # keep the last 40 on disk
+            old.unlink(missing_ok=True)
+    return out.read_bytes() if out.exists() and 1000 < out.stat().st_size < len(raw) else raw
+
+
+def _stored() -> dict:
+    try:
+        return json.loads((config.DATA / "cloud_files.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _stored_save(d: dict) -> None:
+    (config.DATA / "cloud_files.json").write_text(json.dumps(d), encoding="utf-8")
+
+
+def _file_answer(cfg: dict, path: str, small: bool = False) -> dict:
+    """A picture, sound or video the portal wants to show. To keep what goes through Firebase (and what it
+    costs) small: a picture is sent at list size, a video as a light preview copy, a video already in Storage
+    is not uploaded again, and what was put there is removed after a day and a half."""
     status, ctype, raw = _local("GET", path, None, None)
     if status != 200:
         return {"status": status, "body": json.dumps({"detail": "Không có file này"})}
     ctype = ctype.split(";")[0] or mimetypes.guess_type(path)[0] or "application/octet-stream"
+    mark = hashlib.sha1((path.split("?")[0] + str(len(raw))).encode()).hexdigest()[:16]
+    if small and ctype.startswith("image/"):
+        got = _shrink_image(raw)
+        if got:
+            raw, ctype = got
     if len(raw) <= INLINE_MAX:
         return {"status": 200, "body": json.dumps({"url": f"data:{ctype};base64,{base64.b64encode(raw).decode()}"})}
     if not cfg["bucket"]:
         return {"status": 400, "body": json.dumps({"detail": "File lớn (video) cần Firebase Storage: nhập tên bucket ở Cài đặt của worker."})}
-    name = f"vf/{cfg['uid']}/{worker_id()}/{hashlib.sha1((path + str(len(raw))).encode()).hexdigest()[:16]}_{path.split('?')[0].rsplit('/', 1)[-1]}"
-    token = uuid.uuid4().hex
     host = _storage_host()
+    key = f"{mark}{'s' if small else ''}"
+    index = _stored()
+    kept = index.get(key)
+    if kept and time.time() - float(kept.get("at") or 0) < PREVIEW_TTL - 3600:  # already there: no second upload
+        return {"status": 200, "body": json.dumps({"url": kept["url"]})}
+    if small and ctype.startswith("video/"):
+        raw = _preview_video(raw, mark)
+    name = f"vf/{cfg['uid']}/{worker_id()}/{key}_{path.split('?')[0].rsplit('/', 1)[-1]}"
+    token = uuid.uuid4().hex
     # multipart upload: the metadata carries the download token the portal's link needs
     boundary = uuid.uuid4().hex
-    meta = json.dumps({"name": name, "contentType": ctype, "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
+    meta = json.dumps({"name": name, "contentType": ctype, "cacheControl": "private, max-age=86400", "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: {ctype}\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
     up = _request(f"{host}/v0/b/{cfg['bucket']}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     with urllib.request.urlopen(up, timeout=900) as r:
         got = json.loads(r.read() or b"{}")
     token = str(got.get("downloadTokens") or token).split(",")[0]
-    return {"status": 200, "body": json.dumps({"url": f"{host}/v0/b/{cfg['bucket']}/o/{urllib.parse.quote(name, safe='')}?alt=media&token={token}"})}
+    url = f"{host}/v0/b/{cfg['bucket']}/o/{urllib.parse.quote(name, safe='')}?alt=media&token={token}"
+    index[key] = {"name": name, "url": url, "at": time.time(), "bytes": len(raw)}
+    _stored_save(index)
+    return {"status": 200, "body": json.dumps({"url": url})}
+
+
+def _clean_storage() -> None:
+    """Remove from Storage what this machine put there for the portal more than a day and a half ago."""
+    index = _stored()
+    old = [k for k, v in index.items() if time.time() - float(v.get("at") or 0) > PREVIEW_TTL]
+    for k in old:
+        drop_file(index[k]["name"])
+        index.pop(k, None)
+    if old:
+        _stored_save(index)
 
 
 def _handle(cfg: dict, rid: str, req: dict) -> None:
@@ -214,7 +295,7 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
             elif method not in ("GET", "POST", "PUT", "DELETE") or not path.startswith(("/api/", "/files/")) or ".." in path or "\n" in path:
                 ans = {"status": 400, "body": json.dumps({"detail": "Yêu cầu không hợp lệ."})}
             elif req.get("want") == "file":
-                ans = _file_answer(cfg, path)
+                ans = _file_answer(cfg, path, bool(req.get("small")))
             else:
                 if path.split("?")[0] == "/api/settings" and isinstance(req.get("body"), dict):
                     # how this machine is paired with its owner is changed only at the machine itself
@@ -222,6 +303,11 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
                 status, ctype, raw = _local(method, path, req.get("body"), req.get("files"))
                 text = raw.decode("utf-8", "replace") if "json" in ctype or "text" in ctype else json.dumps({"binary": True})
                 ans = {"status": status, "body": text}
+                if method == "GET" and status == 200:
+                    # The portal asks for the same lists again and again. When nothing changed since the copy
+                    # it holds, a few bytes say so instead of the whole list travelling through Firebase again.
+                    tag = hashlib.sha1(raw).hexdigest()[:16]
+                    ans = {"status": 304, "body": ""} if req.get("etag") == tag else {**ans, "etag": tag}
             if ans is not None:
                 _db("PUT", f"{cfg['base']}/res/{rid}", {**ans, "at": int(time.time() * 1000)})
                 _state["served"] += 1
@@ -255,6 +341,7 @@ def _sweep(cfg: dict) -> None:
     for rid, r in old.items():
         if isinstance(r, dict) and time.time() * 1000 - float(r.get("at") or 0) > 600_000:
             _db("DELETE", f"{cfg['base']}/res/{rid}")
+    _clean_storage()
 
 
 def _listen(cfg: dict) -> None:

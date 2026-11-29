@@ -2042,6 +2042,12 @@ async function drawHandover() {
   render();
   onNotifications(res.notifications || []);
   // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden
-  setInterval(() => { if (!window.VF_REMOTE || !document.hidden) pollVideos(); }, window.VF_REMOTE ? 8000 : 3000);
+  // (unchanged lists cost almost nothing there, but each question is still a round trip: ask less when nothing is running)
+  let lastPoll = 0;
+  setInterval(() => {
+    if (!window.VF_REMOTE) return pollVideos();
+    const busy = S.videos.some((v) => ["queued", "running", "uploading"].includes(v.status));
+    if (!document.hidden && Date.now() - lastPoll >= (busy ? 8000 : 20000)) { lastPoll = Date.now(); pollVideos(); }
+  }, 3000);
 })();
 window.pauseQueue = pauseQueue; window.updateNow = updateNow;

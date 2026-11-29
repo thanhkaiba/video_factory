@@ -3,7 +3,7 @@
 // Loaded before app.js, which calls window.VF_REMOTE.api() instead of its own server when this is present.
 (() => {
   const C = window.VF_PORTAL || {};
-  const st = { token: "", uid: "", worker: "", pending: new Map(), es: null, files: new Map() };
+  const st = { token: "", uid: "", worker: "", pending: new Map(), es: null, files: new Map(), seen: new Map() };
   let readyOk;
   const ready = new Promise((r) => (readyOk = r));
   const $ = (s) => document.querySelector(s);
@@ -64,29 +64,48 @@
         else req.body[k] = v;
       }
     } else if (body !== undefined) req.body = body;
+    // A list asked for again travels only if it changed: the worker answers "same as you have" in a few bytes.
+    const held = method === "GET" ? st.seen.get(path) : null;
+    if (held) req.etag = held.etag;
     const r = await call(req);
+    if (r.status === 304 && held) return JSON.parse(held.body);
+    if (method === "GET" && r.etag) { st.seen.set(path, { etag: r.etag, body: r.body }); if (st.seen.size > 60) st.seen.delete(st.seen.keys().next().value); }
     let data; try { data = JSON.parse(r.body); } catch { data = {}; }
     if (r.status >= 400) { const d = data.detail; throw new Error(typeof d === "string" ? d : d ? JSON.stringify(d).slice(0, 200) : `Lỗi ${r.status}`); }
     return data;
   }
 
   // Pictures, sounds and videos live on the worker: every /files/... address on the page is swapped for one that works here.
-  function fileUrl(path) {
-    if (!st.files.has(path)) st.files.set(path, ready.then(() => call({ method: "GET", path, want: "file" }, 900000)).then((r) => { const d = JSON.parse(r.body); if (r.status >= 400) throw new Error(d.detail); return d.url; }).catch((e) => { st.files.delete(path); throw e; }));
-    return st.files.get(path);
+  function fileUrl(path, small) {
+    const k = (small ? "s:" : "f:") + path;
+    if (!st.files.has(k)) st.files.set(k, ready.then(() => call({ method: "GET", path, want: "file", small: !!small }, 900000)).then((r) => { const d = JSON.parse(r.body); if (r.status >= 400) throw new Error(d.detail); return d.url; }).catch((e) => { st.files.delete(k); throw e; }));
+    return st.files.get(k);
   }
   function swap(el) {
-    for (const attr of ["src", "href", "poster"]) {
+    for (const attr of ["src", "poster"]) {  // links to files are fetched only when clicked (below): a download nobody asks for costs nothing
       const v = el.getAttribute?.(attr);
       if (v && v.startsWith("/files/") && el.dataset.vfFrom !== v) {
         el.dataset.vfFrom = v;
         if (attr === "src" && el.tagName === "VIDEO") el.removeAttribute("src");
-        fileUrl(v).then((u) => { if (el.dataset.vfFrom === v) el.setAttribute(attr, u); }).catch(() => {});
+        // what is only looked at (a picture in a list, a video in the player) comes small
+        const small = true;
+        if (el.tagName === "IMG" && !el.loading) el.loading = "lazy";
+        fileUrl(v, small).then((u) => { if (el.dataset.vfFrom === v) el.setAttribute(attr, u); }).catch(() => {});
       }
     }
   }
-  new MutationObserver((muts) => { for (const m of muts) { if (m.type === "attributes") swap(m.target); m.addedNodes?.forEach((n) => { if (n.nodeType === 1) { swap(n); n.querySelectorAll?.("[src^='/files/'],[href^='/files/'],[poster^='/files/']").forEach(swap); } }); } })
-    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href", "poster"] });
+  // A link to a file on the worker: the real, full-size file is fetched at the moment it is clicked.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[href^='/files/']");
+    if (!a) return;
+    e.preventDefault();
+    const name = a.getAttribute("download") || a.getAttribute("href").split("?")[0].split("/").pop();
+    banner("Đang lấy file từ máy worker…");
+    fileUrl(a.getAttribute("href"), false).then((u) => { banner(""); const x = document.createElement("a"); x.href = u; x.download = name; x.target = "_blank"; x.rel = "noopener"; document.body.appendChild(x); x.click(); x.remove(); })
+      .catch((err) => banner("Không lấy được file: " + err.message));
+  }, true);
+  new MutationObserver((muts) => { for (const m of muts) { if (m.type === "attributes") swap(m.target); m.addedNodes?.forEach((n) => { if (n.nodeType === 1) { swap(n); n.querySelectorAll?.("[src^='/files/'],[poster^='/files/']").forEach(swap); } }); } })
+    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "poster"] });
 
   // ---- sign-in and choosing the worker
   function overlay(html) {
