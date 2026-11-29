@@ -1,0 +1,168 @@
+[
+ {
+  "id": "c15231b0-e528-4695-8803-3e764324e89a",
+  "file": "footsteps_walking_wooden_floor.mp3",
+  "title": "Walking On A Wooden Floor",
+  "tags": [
+   "feet",
+   "floor",
+   "foot",
+   "footstep",
+   "footsteps",
+   "ground",
+   "hardwood",
+   "shoes",
+   "step",
+   "stepping"
+  ],
+  "wants": [
+   "footsteps walking on wooden floor"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "ralph.whitehead",
+  "source": "freesound",
+  "page": "https://freesound.org/people/ralph.whitehead/sounds/331452"
+ },
+ {
+  "id": "4e1f6e1c-d8cb-4e07-9842-4faef9fec494",
+  "file": "footsteps_climbing_wooden_stairs.mp3",
+  "title": "Walking up stairs, from ground floor to top floor",
+  "tags": [
+   "Walking",
+   "feet",
+   "field-recording",
+   "foot",
+   "footsteps",
+   "stair",
+   "staircase",
+   "stairs",
+   "steps",
+   "walk"
+  ],
+  "wants": [
+   "footsteps climbing wooden stairs"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "giddster",
+  "source": "freesound",
+  "page": "https://freesound.org/people/giddster/sounds/437349"
+ },
+ {
+  "id": "09b7acbc-2f9c-477c-84f9-b787b7a15658",
+  "file": "footsteps_gravel_path.mp3",
+  "title": "Walking3_gravel.wav",
+  "tags": [
+   "ambient",
+   "crunch",
+   "feet",
+   "field-recording",
+   "foley",
+   "foot",
+   "foot-steps",
+   "footstep",
+   "footsteps",
+   "gravel"
+  ],
+  "wants": [
+   "footsteps on gravel path"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "tec_studio",
+  "source": "freesound",
+  "page": "https://freesound.org/people/tec_studio/sounds/98493"
+ },
+ {
+  "id": "2d821498-b7ee-4d26-a9a5-e56383f22e07",
+  "file": "running_footsteps_pavement.mp3",
+  "title": "paving_11c_sneakers_run.wav",
+  "tags": [
+   "footstep",
+   "footsteps",
+   "run",
+   "running",
+   "step",
+   "steps"
+  ],
+  "wants": [
+   "running footsteps on pavement"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "sturmankin",
+  "source": "freesound",
+  "page": "https://freesound.org/people/sturmankin/sounds/273115"
+ },
+ {
+  "id": "7579d311-022e-4421-b269-0f582adf1198",
+  "file": "knocking_wooden_door.mp3",
+  "title": "knock.wav",
+  "tags": [
+   "knocking",
+   "wood",
+   "door",
+   "knock"
+  ],
+  "wants": [
+   "knocking on wooden door"
+  ],
+  "seconds": 2.8,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "laura222",
+  "source": "freesound",
+  "page": "https://freesound.org/people/laura222/sounds/260224"
+ },
+ {
+  "id": "83976ac4-3f07-47b5-b4c0-4efc75ebb628",
+  "file": "door_creaking_open.mp3",
+  "title": "Door - Creak 02.wav",
+  "tags": [
+   "Close",
+   "Creak",
+   "Creaking",
+   "Door",
+   "Groan",
+   "Open",
+   "Squeak",
+   "Wooden",
+   "creak"
+  ],
+  "wants": [
+   "door creaking open slowly"
+  ],
+  "seconds": 1.4,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "JarredGibb",
+  "source": "freesound",
+  "page": "https://freesound.org/people/JarredGibb/sounds/219492"
+ },
+ {
+  "id": "03727902-f95d-4547-9d58-3836641e0c75",
+  "file": "door_slam_shut.mp3",
+  "title": "Wood Door Slam.wav",
+  "tags": [
+   "close",
+   "door",
+   "shut",
+   "slam",
+   "wood"
+  ],
+  "wants": [
+   "door slam shut"
+  ],
+  "seconds": 1.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "MootMcnoodles",
+  "source": "freesound",
+  "page": "https://freesound.org/people/MootMcnoodles/sounds/444409"
+ }
+]

@@ -105,16 +105,50 @@ def _commons(q: str) -> list[dict]:
     return out
 
 
+PACK = config.BUNDLE / "sfx_pack"  # a starter library shipped with the app (index.json + files)
+
+
+def _stems(text: str) -> set[str]:
+    """Words reduced to a rough root, so "knocks", "knocking" and "knock" count as the same word."""
+    return {re.sub(r"(ing|ed|es|s)$", "", w) if len(w) > 4 else w for w in _words(text)}
+
+
+def _fits(x: dict, ambience: bool) -> bool:
+    return bool(x.get("url") or x.get("path")) and (8 <= x["seconds"] <= 600 if ambience else 0.4 <= x["seconds"] <= 45)
+
+
+def local(text: str, ambience: bool = False, limit: int = 6) -> list[dict]:
+    """Sounds already on this machine that fit a description: the pack shipped with the app and everything
+    downloaded for earlier videos (each remembers the cues it was chosen for). No network involved."""
+    want = _stems(text)
+    if not want:
+        return []
+    rows = [{**x, "path": str(PACK / x["file"])} for x in _json(PACK / "index.json", []) if x.get("file")] + _json(_store() / "credits.json", [])
+    scored = []
+    for x in rows:
+        if bool(x.get("ambience", ambience)) != ambience or not _fits(x, ambience):
+            continue
+        have = _stems(" ".join([x.get("title", ""), " ".join(x.get("tags") or []), " ".join(x.get("wants") or [])]))
+        n = len(want & have)
+        if n >= min(2, len(want)):
+            scored.append((n / len(want), x))
+    scored.sort(key=lambda t: -t[0])
+    seen, out = set(), []
+    for _, x in scored:
+        if x["id"] not in seen:
+            seen.add(x["id"])
+            out.append(x)
+    return out[:limit]
+
+
 def search(text: str, ambience: bool = False, limit: int = 8) -> list[dict]:
-    """Public-domain sounds for a description, most relevant first: sounds this app already downloaded for
-    an earlier video, then Freesound (with a key) or Openverse, then Wikimedia Commons. Answers are remembered
-    on disk, so the same search is never sent twice."""
+    """Public-domain sounds for a description from the web: Freesound (with a key) or Openverse, then
+    Wikimedia Commons. Answers are remembered on disk, so the same search is never sent twice."""
     words = _words(text)
     if not words:
         return []
-    fits = lambda x: x.get("url") and (8 <= x["seconds"] <= 600 if ambience else 0.4 <= x["seconds"] <= 45)
-    want = set(words)
-    found = {x["id"]: x for x in _json(_store() / "credits.json", []) if fits(x) and len(want & set(_words(x["title"] + " " + " ".join(x.get("tags") or [])))) >= min(2, len(want))}
+    fits = lambda x: _fits(x, ambience)
+    found: dict[str, dict] = {}
     cache_file = _store() / "search.json"
     cache = _json(cache_file, {})
     key = (config.get("provider_keys") or {}).get("freesound", "")
@@ -202,9 +236,11 @@ def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
     """Download the chosen sound (kept in data/sfx/web), cut it to start on the sound itself, bring it to the
     level every effect shares, and write it to `out`."""
     store = _store()
-    ext = Path(cand["url"].split("?")[0]).suffix.lower()
+    ext = Path(str(cand.get("url") or "").split("?")[0]).suffix.lower()
     raw = store / f"{cand['id']}{ext if ext in ('.mp3', '.ogg', '.oga', '.wav', '.flac', '.opus', '.m4a') else '.mp3'}"
-    if not raw.exists() or raw.stat().st_size < 500:
+    if cand.get("path") and Path(cand["path"]).exists():
+        raw = Path(cand["path"])
+    elif not raw.exists() or raw.stat().st_size < 500:
         try:
             data = http.request(cand["url"], headers={"User-Agent": "sfx-client/1.0"}, timeout=90)
         except http.HttpError as e:
@@ -216,7 +252,7 @@ def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
         tmp.replace(raw)
         credits = store / "credits.json"
         rows = [r for r in _json(credits, []) if r.get("id") != cand["id"]]
-        rows.append({k: cand.get(k, "") for k in ("id", "title", "creator", "license", "source", "page", "url", "seconds", "tags")})
+        rows.append({**{k: cand.get(k, "") for k in ("id", "title", "creator", "license", "source", "page", "url", "seconds", "tags")}, "ambience": ambience, "wants": []})
         credits.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     ff = config.find_tool("ffmpeg")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -238,30 +274,55 @@ def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
     return out
 
 
-def find(cues: list[dict], log=print) -> dict[int, Path]:
-    """cues: [{want, line, seconds, ambience, beat, out}] -> {cue number: file ready for the mix}.
-    Never raises for a missing sound: a cue nothing fits simply gets no file."""
+def _remember(cand: dict, want: str) -> None:
+    """Note what a downloaded sound was chosen for, so the same request finds it on this machine next time."""
+    credits = _store() / "credits.json"
+    rows = _json(credits, [])
+    for r in rows:
+        if r.get("id") == cand["id"] and want not in (r.get("wants") or []):
+            r["wants"] = [*(r.get("wants") or []), want][-12:]
+            credits.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+            return
+
+
+def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log) -> None:
+    """One pass of the sound editor over the cues still open, with candidates from `lookup`."""
     todo = []
-    for k, c in enumerate(cues):
-        cands = search(c["want"], c.get("ambience", False))
+    for k in left:
+        c = cues[k]
+        cands = lookup(c["want"], c.get("ambience", False))
         if c.get("beat"):  # heard alone: it must last
-            cands = [x for x in cands if x["seconds"] >= c["seconds"] - 0.5] or []
+            cands = [x for x in cands if x["seconds"] >= c["seconds"] - 0.5]
         if cands:
             todo.append((k, {**c, "candidates": cands}))
     if not todo:
-        if all(t > time.time() for k, t in _throttled.items() if k != "freesound"):
-            log("Thư viện tiếng động miễn phí đang giới hạn lượt tìm; video này dựng không có tiếng động từ mạng (nhập API key Freesound miễn phí ở trang Kết nối để có hạn mức lớn hơn).")
-        return {}
+        return
     picks = choose([c for _, c in todo])
-    out: dict[int, Path] = {}
     for n, (k, c) in enumerate(todo):
         cand = picks.get(n)
         if not cand:
             continue
         try:
             out[k] = fetch(cand, Path(c["out"]), c["seconds"], c.get("ambience", False))
+            _remember(cand, c["want"])
         except SfxError as e:
             log(f"Bỏ qua tiếng \"{c['want'][:50]}\": {e}")
+
+
+def find(cues: list[dict], log=print) -> dict[int, Path]:
+    """cues: [{want, line, seconds, ambience, beat, out}] -> {cue number: file ready for the mix}.
+    The sounds on this machine come first (the pack shipped with the app, and everything downloaded for
+    earlier videos); the web is only asked for what is still missing. Never raises for a missing sound:
+    a cue nothing fits simply gets no file."""
+    out: dict[int, Path] = {}
+    _round(cues, list(range(len(cues))), local, out, log)
+    here = len(out)
+    left = [k for k in range(len(cues)) if k not in out]
+    if left and enabled():
+        _round(cues, left, search, out, log)
+        if len(out) == here and all(t > time.time() for k, t in _throttled.items() if k != "freesound"):
+            log("Thư viện tiếng động miễn phí trên mạng đang giới hạn lượt tìm (nhập API key Freesound miễn phí ở trang Kết nối để có hạn mức lớn hơn).")
     skipped = len(cues) - len(out)
-    log(f"Biên tập âm thanh: lấy {len(out)} tiếng từ thư viện miễn phí (CC0)" + (f", bỏ {skipped} tiếng vì không có bản nào đúng." if skipped else "."))
+    if cues:
+        log(f"Biên tập âm thanh: {here} tiếng có sẵn trên máy, {len(out) - here} tiếng tải mới (CC0)" + (f", bỏ {skipped} tiếng vì không có bản nào đúng." if skipped else "."))
     return out

@@ -616,7 +616,7 @@ def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
             providers.generate_sfx(api, text + ", seamless loop, no voices, no music", 12.0, target)
         except Exception as e:
             log(f"Bỏ qua âm nền không gian ({text}): {e}")
-    if not target.exists() and not api and sfx.enabled():
+    if not target.exists() and not api:
         sfx.find([{"want": text, "line": "", "seconds": 30.0, "ambience": True, "out": str(target)}], log)
     return target if target.exists() else None
 
@@ -652,7 +652,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
             out[i] = target
         elif not api:
             web.append(i)
-    if web and sfx.enabled():
+    if web:  # the sounds on this machine first, then (when allowed) the free library on the web
         cues = [{"want": wanted[i], "line": scenes[i]["narration"], "seconds": max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
                  "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")} for i in web]
         for k, path in sfx.find(cues, log).items():

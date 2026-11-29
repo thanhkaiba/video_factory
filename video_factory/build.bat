@@ -10,11 +10,11 @@ echo === Dong goi ===
 py -3.12 -m PyInstaller --noconfirm --clean --name VideoFactory --onedir ^
   --add-data "app/static;app/static" ^
   --add-data "workflows;workflows" ^
-  --add-data "engine_workers;engine_workers" ^
+  --add-data "engine_workers;engine_workers" --add-data "sfx_pack;sfx_pack" ^
   --add-data "languages.json;." --add-data "providers.json;." ^
   --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic ^
   --hidden-import app.main --hidden-import app._version --hidden-import app.updater ^
-  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "languages.json;." --add-data "providers.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main --hidden-import app._version --hidden-import app.updater launch.py
+  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "sfx_pack;sfx_pack" --add-data "languages.json;." --add-data "providers.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main --hidden-import app._version --hidden-import app.updater launch.py
 echo.
 echo === Dong goi xong ===
 echo App o trong: dist\VideoFactory  (chay bang VideoFactory.exe)
