@@ -57,6 +57,7 @@ MODEL_SETS = {
         "size_gb": 20,
         "title": "FLUX 3 Klein (ảnh, 16 bước, ~20 GB, cần token Hugging Face)",
         "min_vram": 20,
+        "keeps_faces": True,  # reads character portraits (ReferenceLatent): faces stay the same, free
         "gated": "black-forest-labs/flux-3-image-klein-comfy",
         "files": [
             ("black-forest-labs/flux-3-image-klein-comfy", "diffusion_models/flux3-image-klein-bf16.safetensors", "diffusion_models"),
@@ -69,6 +70,8 @@ MODEL_SETS = {
         "size_gb": 11,
         "title": "FLUX 3 Klein Base (50 bước, chậm hơn, thêm ~11 GB, cần token Hugging Face)",
         "min_vram": 20,
+        "keeps_faces": True,
+        "full_gb": 31,  # with the text encoder and VAE when FLUX 3 Klein is not there yet
         "gated": "black-forest-labs/flux-3-image-klein-comfy",
         "files": [
             ("black-forest-labs/flux-3-image-klein-comfy", "diffusion_models/flux3-image-klein-base-bf16.safetensors", "diffusion_models"),
@@ -489,6 +492,8 @@ def recommend() -> dict:
     clips = 0
     if vram < 8:
         tier = "GPU yếu / không có GPU NVIDIA đủ mạnh"
+        for k in ("image_long_edge", "clip_height"):  # nothing drawn here: leave the owner's choice alone
+            settings.pop(k, None)
         notes.append("GPU dưới 8 GB VRAM khó sinh ảnh local đẹp. Cách hợp nhất: dùng NHÀ CUNG CẤP API cho ảnh (trang Kết nối nhập API key, vd Replicate · FLUX schnell ~$0.003/ảnh, rồi chọn nguồn đó ở Cài đặt) — nhanh, đẹp, không lo VRAM.")
         notes.append("Phương án khác: trỏ \"Địa chỉ ComfyUI\" sang một máy có GPU mạnh trong cùng mạng (bật ComfyUI bên đó với --listen). Giọng đọc (VieNeu, chạy CPU) và dựng video (NVENC nếu có card) vẫn chạy tốt ngay trên máy này.")
         notes.append("Nhạc nền cũng lấy qua API (Replicate MusicGen, dùng chung API key với ảnh). Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
@@ -502,26 +507,32 @@ def recommend() -> dict:
         settings.update(image_workflow="z_image_turbo.json", music_backend="comfyui")
         models = ["z_image_turbo", "ace_step"]
         notes.append("Clip video AI (Wan 2.2 14B) quá nặng cho mức VRAM này nên để tắt.")
+        notes.append("Card này chưa đủ chạy model giữ mặt nhân vật trên máy (cần từ 20 GB). Muốn nhân vật giữ đúng mặt giữa các cảnh: nhập API key fal.ai hoặc Replicate ở trang Kết nối rồi chọn model giữ mặt trong Thiết lập kênh.")
     elif vram < 32:
-        tier = "GPU 20-24 GB"
-        settings.update(image_workflow="qwen_image_2_1.json", music_backend="comfyui")
-        models = ["qwen21", "ace_step", "wan22_i2v"]
+        tier = "GPU 20-31 GB"
+        # FLUX 3 Klein reads each character's portrait, so faces, build and clothes stay the same in every
+        # scene; for story channels that matters more than the small extra polish of Qwen-Image 2.1.
+        settings.update(image_workflow="flux3_klein.json", music_backend="comfyui", image_long_edge=1920 if vram >= 24 else 1344)
+        models = ["flux3", "ace_step", "wan22_i2v"]
         clips = 3
+        notes.append(f"Ảnh: FLUX 3 Klein{', 1920 x 1088' if vram >= 24 else ''} — vẽ được theo ảnh chân dung nhân vật nên giữ đúng mặt, dáng, quần áo ở mọi cảnh, miễn phí. Cần token Hugging Face (app hướng dẫn ngay trên trang chủ).")
+        notes.append("Kênh không có nhân vật lặp lại (cảnh vật, tư liệu): Qwen-Image 2.1 cho ảnh chi tiết hơn một chút, chọn ở Cài đặt nếu muốn.")
     else:
         tier = "GPU từ 32 GB"
-        settings.update(image_workflow="qwen_image_2_1_bf16.json", music_backend="comfyui", image_long_edge=1920, clip_height=720)
-        models = ["qwen21_bf16", "ace_step", "wan22_i2v"]
+        settings.update(image_workflow="flux3_klein_base.json", music_backend="comfyui", image_long_edge=1920, clip_height=720)
+        models = ["flux3_base", "ace_step", "wan22_i2v"]
         clips = 5
+        notes.append("Ảnh: FLUX 3 Klein Base (50 bước, 1920 x 1088) — bản đầy đủ, chi tiết nhất, vẫn giữ đúng mặt nhân vật theo ảnh chân dung. Cần token Hugging Face (app hướng dẫn ngay trên trang chủ).")
     if "wan22_i2v" in models and ram and ram < 48:
         models.remove("wan22_i2v")
         clips = 0
         notes.append(f"RAM {ram:.0f} GB hơi ít để hoán đổi hai model Wan 2.2 (nên có từ 48 GB), nên clip video AI để tắt.")
-    if vram >= 20 and ram >= 64:
-        notes.append("Máy đủ RAM để thử bản đầy đủ qwen_image_2_1_bf16 hoặc ảnh 1920 x 1088 nếu muốn nét hơn và chấp nhận chậm hơn.")
+    if 20 <= vram < 32 and ram >= 64:
+        notes.append("Máy nhiều RAM: muốn ảnh chi tiết hơn và chấp nhận chậm gấp khoảng 3 lần thì chọn FLUX 3 Klein Base (50 bước) ở Cài đặt, vẫn giữ mặt nhân vật.")
     if ram and ram < 16:
         notes.append(f"RAM {ram:.0f} GB là thấp; nên có từ 32 GB để ComfyUI chạy ổn.")
     missing = [k for k in models if _models_status(k)["ok"] is not True]
-    need = sum(MODEL_SETS[k]["size_gb"] for k in missing) + (0 if comfy.installed() or not models else 10)
+    need = sum(MODEL_SETS[k].get("full_gb", MODEL_SETS[k]["size_gb"]) for k in missing) + (0 if comfy.installed() or not models else 10)
     if need > free:
         notes.append(f"Ổ đĩa còn {free:.0f} GB, cần khoảng {need:.0f} GB cho các model đề xuất. Hãy dọn ổ đĩa hoặc bỏ bớt model.")
     return {
@@ -533,7 +544,13 @@ def recommend() -> dict:
         "need_gb": round(need),
         "ai_clips": clips,
         "notes": notes,
+        "faces": faces_mode(settings.get("image_workflow")),
     }
+
+
+def faces_mode(workflow: str | None) -> str:
+    """'local' when the recommended image model keeps character faces on this machine, else ''."""
+    return "local" if workflow and any(m.get("workflow") == workflow and m.get("keeps_faces") for m in MODEL_SETS.values()) else ""
 
 
 REC_FILE = config.DATA / "recommendation.json"
@@ -561,7 +578,7 @@ def ai_recommend() -> dict:
         raise RuntimeError("Chưa có Claude Code trên máy (và chưa cấu hình AI nào khác). Cài Claude Code rồi thử lại, hoặc dùng đề xuất theo quy tắc bên dưới.")
     image_wf = images.list_workflows("image")
     catalogue = [
-        {"key": k, "what": m["title"], "download_gb": m["size_gb"], "min_vram_gb": m["min_vram"], "image_workflow": m.get("workflow"), "needs_hugging_face_login": bool(m.get("gated"))}
+        {"key": k, "what": m["title"], "download_gb": m["size_gb"], "min_vram_gb": m["min_vram"], "image_workflow": m.get("workflow"), "needs_hugging_face_login": bool(m.get("gated")), "keeps_character_faces": bool(m.get("keeps_faces"))}
         for k, m in MODEL_SETS.items()
     ]
     schema = {
@@ -590,8 +607,11 @@ def ai_recommend() -> dict:
         "(sum of download_gb plus about 10 GB for ComfyUI and PyTorch if images are generated locally); the chosen "
         "image_workflow must be the image_workflow of one model set you list in `models`; list the music set only "
         "with music_backend=comfyui and the Wan set only when ai_clips > 0 (0-6 clips per video); prefer the "
-        "highest-quality option that leaves headroom rather than one that barely fits; do not pick a set that needs "
-        "a Hugging Face login unless it is clearly the better choice, and say so in warnings; "
+        "highest-quality option that leaves headroom rather than one that barely fits. The app makes story videos "
+        "with recurring characters: when the GPU can run a set with keeps_character_faces=true, choose it for images "
+        "(the same face, build and clothes in every scene matters more to viewers than a small gain in polish), the "
+        "fuller/slower variant only with clear VRAM and RAM headroom; its Hugging Face login is fine (the app guides "
+        "the owner through it) - mention it in warnings. Otherwise do not pick a set that needs a Hugging Face login; "
         "`comfy_extra_args` is normally empty (use --lowvram only below 12 GB VRAM). With a weak GPU (under about "
         "8 GB VRAM) or no usable NVIDIA GPU, return an empty `models` list, leave `image_workflow` out, music_backend=api (never say music comes from the local library in that case), ai_clips=0, and in "
         "warnings recommend generating BOTH images and background music through an API provider instead (music: Replicate MusicGen, same key as images) — the app supports this on "
@@ -628,10 +648,13 @@ def ai_recommend() -> dict:
     settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480}
     if local:
         settings["music_backend"] = music
+    else:
+        for k in ("image_long_edge", "clip_height"):  # images come from an API: leave the owner's choice alone
+            settings.pop(k, None)
     if wf and local:
         settings.update(image_backend="comfyui", image_workflow=wf, comfy_extra_args=str(out.get("comfy_extra_args") or "").strip())
     missing = [k for k in models if _models_status(k)["ok"] is not True]
-    need = sum(MODEL_SETS[k]["size_gb"] for k in missing) + (0 if comfy.installed() or not models else 10)
+    need = sum(MODEL_SETS[k].get("full_gb", MODEL_SETS[k]["size_gb"]) for k in missing) + (0 if comfy.installed() or not models else 10)
     rec = {
         **base,
         "by": llm.PROVIDERS[provider].split(" (")[0],
@@ -643,6 +666,7 @@ def ai_recommend() -> dict:
         "ai_clips": clips,
         "notes": [str(x) for x in (out.get("reasons") or [])] + [str(x) for x in (out.get("warnings") or [])],
         "facts": machine_facts(),
+        "faces": faces_mode(settings.get("image_workflow")),
     }
     REC_FILE.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     return rec
@@ -660,10 +684,12 @@ def current_recommendation() -> dict:
     if REC_FILE.exists():
         try:
             rec = json.loads(REC_FILE.read_text(encoding="utf-8"))
+            if "faces" not in rec:  # saved before the recommendation knew about face keeping
+                raise KeyError("faces")
             for m in rec["models"]:
                 m["installed"] = _models_status(m["key"])["ok"] is True
             rec["missing"] = [m["key"] for m in rec["models"] if not m["installed"]]
-            rec["need_gb"] = round(sum(MODEL_SETS[k]["size_gb"] for k in rec["missing"]) + (0 if comfy.installed() or not rec["models"] else 10))
+            rec["need_gb"] = round(sum(MODEL_SETS[k].get("full_gb", MODEL_SETS[k]["size_gb"]) for k in rec["missing"]) + (0 if comfy.installed() or not rec["models"] else 10))
             rec["machine"]["disk_free_gb"] = round(shutil.disk_usage(config.ROOT).free / 2**30)
             return rec
         except (ValueError, KeyError):
