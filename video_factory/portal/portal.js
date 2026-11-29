@@ -12,6 +12,15 @@
   const root = (p) => `${dbBase()}/${p}.json?${dbQuery()}auth=${encodeURIComponent(st.token)}`;
   const url = (p) => root(`vf/${encodeURIComponent(st.uid)}/${p}`);
   const fnBase = () => (C.functionsURL || `https://us-central1-${C.firebase?.projectId}.cloudfunctions.net`).replace(/\/$/, "");
+  // Every request to the database gives up after a while and says so in plain words: a request that waits for ever
+  // is a blank page. (Reads 8 s; writes 20 s, as a write cut short may or may not have landed.)
+  async function net(u, opt = {}, ms) {
+    const c = new AbortController(), wait = ms || (opt.method && opt.method !== "GET" ? 20000 : 8000);
+    const t = setTimeout(() => c.abort(), wait);
+    try { return await fetch(u, { ...opt, signal: c.signal }); }
+    catch (e) { throw new Error(c.signal.aborted ? `Server chưa trả lời sau ${Math.round(wait / 1000)} giây. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.` : "Không kết nối được tới server. Kiểm tra mạng rồi thử lại."); }
+    finally { clearTimeout(t); }
+  }
   async function fn(name, data) {
     const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data: { ...(data || {}), owner: st.uid } }) });  // a member acts for the owner
     const d = await r.json().catch(() => ({}));
@@ -19,16 +28,23 @@
     return d.result;
   }
   async function rest(method, p, data) {
-    const r = await fetch(url(p), { method, body: data === undefined ? undefined : JSON.stringify(data) });
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Phiên đăng nhập hết hạn hoặc tài khoản này không có quyền." : `Không ghi được yêu cầu (${r.status}).`);
+    const r = await net(url(p), { method, body: data === undefined ? undefined : JSON.stringify(data) });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Phiên đăng nhập hết hạn hoặc tài khoản này không có quyền." : `${method === "GET" ? "Không đọc được dữ liệu" : "Không ghi được yêu cầu"} (${r.status}).`);
     return r.json();
   }
   const base = () => `workers/${st.worker}`;
 
+  // The database answers over HTTP/1.1, where a browser gives ALL its tabs together six connections to one site, and an
+  // open stream keeps one of them: with six tabs each holding a stream, a seventh could not load at all. So a tab that
+  // is not being looked at and waits for no answer gives its stream back, and takes it again when needed.
+  const rest_ = () => { if (document.hidden && !st.pending.size && st.es) { st.es.close(); st.es = null; } };
+  document.addEventListener("visibilitychange", () => { if (!st.worker) return; if (document.hidden) rest_(); else if (!st.es) listen(); });
   function listen() {
-    st.es?.close();
+    st.es?.close(); st.es = null;
+    if (document.hidden && !st.pending.size) return;  // opened at the next request, or when the tab is looked at again
     st.es = new EventSource(url(`${base()}/res`));
-    const take = (id, r) => { const p = st.pending.get(id); if (p && r && r.status) { st.pending.delete(id); p(r); rest("DELETE", `${base()}/res/${id}`).catch(() => {}); } };
+    // a stream that starts sends everything waiting in the answer box first, so an answer that came while it was closed is not lost
+    const take = (id, r) => { const p = st.pending.get(id); if (p && r && r.status) { st.pending.delete(id); p(r); rest("DELETE", `${base()}/res/${id}`).catch(() => {}); rest_(); } };
     const on = (e) => {
       const m = JSON.parse(e.data);
       if (!m || m.data == null) return;
@@ -46,10 +62,11 @@
     // answer before the write call itself returns.
     const name = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     const answer = new Promise((resolve, reject) => {
-      const t = setTimeout(() => { st.pending.delete(name); rest("DELETE", `${base()}/req/${name}`).catch(() => {}); reject(new Error("Worker không trả lời. Kiểm tra máy worker còn bật và còn mạng.")); }, waitMs);
+      const t = setTimeout(() => { st.pending.delete(name); rest_(); rest("DELETE", `${base()}/req/${name}`).catch(() => {}); reject(new Error("Worker không trả lời. Kiểm tra máy worker còn bật và còn mạng.")); }, waitMs);
       st.pending.set(name, (r) => { clearTimeout(t); resolve(r); });
     });
-    try { await rest("PUT", `${base()}/req/${name}`, { ...req, at: Date.now() }); } catch (e) { st.pending.delete(name); throw e; }
+    if (!st.es) listen();  // the stream was given back while the tab was hidden
+    try { await rest("PUT", `${base()}/req/${name}`, { ...req, at: Date.now() }); } catch (e) { st.pending.delete(name); rest_(); throw e; }
     return answer;
   }
 
@@ -138,14 +155,22 @@
   // Machines: the server makes a key for each one; a machine without a valid key gets nothing.
   const ROLE = { both: "Worker đầy đủ", gpu: "Chỉ dựng (GPU)", ai: "Chỉ AI và đăng video" };
   async function machines(fresh) {
-    let reg = {};
-    try { reg = (await (await fetch(root(`vfk/${encodeURIComponent(st.uid)}`))).json()) || {}; } catch {}
-    const live = (await rest("GET", "workers").catch(() => ({}))) || {};
+    let reg = {}, live = {}, bad = "";  // a list that could not be read says so: it is not "no machines"
+    try {
+      const r = await net(root(`vfk/${encodeURIComponent(st.uid)}`));
+      if (!r.ok) throw new Error(`Lỗi ${r.status}`);
+      reg = (await r.json()) || {}; live = (await rest("GET", "workers")) || {};
+    } catch (e) { bad = e.message; }
+    if (bad) {
+      overlay(`<div class="err" role="alert">Chưa tải được danh sách máy. ${esc(bad)}</div><div class="row" style="margin-top:12px"><button class="btn primary small" id="vf-mretry">Thử lại</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
+      $("#vf-portal").onclick = (e) => { if (e.target.id === "vf-mretry") machines(fresh); if (e.target.id === "vf-mback") chooseWorker(); };
+      return;
+    }
     const rows = Object.entries(reg).map(([id, m]) => `<tr><td><b>${esc(m.name || id)}</b><div class="muted">${esc(ROLE[m.roles] || m.roles)}</div></td><td>${m.revoked ? '<span class="badge bad">đã thu hồi</span>' : online(live[id] || {}) ? '<span class="badge ok">đang bật</span>' : `<span class="badge">đang tắt</span>${m.seen ? "" : '<div class="muted">chưa từng kết nối</div>'}`}</td><td>${m.revoked ? "" : `<button class="btn small danger" data-revoke="${esc(id)}">Thu hồi</button>`}</td></tr>`).join("");
     overlay(`${fresh ? `<div class="card" style="border-color:var(--primary,#2563eb)"><b>Mã ghép nối cho máy "${esc(fresh.id)}"</b> — chỉ hiện một lần. Dán vào Video Factory trên máy đó: Cài đặt → Portal trên cloud → Mã ghép nối.<textarea id="vf-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${esc(fresh.code)}</textarea><div class="row" style="margin-top:8px"><button class="btn small primary" id="vf-copy">Chép mã</button><span class="muted">Ai có mã này là điều khiển được như máy đó: đừng gửi qua nơi công khai. Lộ thì bấm Thu hồi.</span></div></div>` : ""}
       <div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">Chưa có máy nào.</td></tr>'}</tbody></table></div>
       <h3>Thêm máy</h3><div><label for="vf-mname">Tên máy</label><input id="vf-mname" placeholder="vd: may-4090"></div><div class="muted" style="margin-top:6px">Mỗi máy là một worker đầy đủ: viết kịch bản, dựng và đăng video. API key, file YouTube, đăng nhập Claude Code / Codex và đăng nhập kênh nó lấy từ server.</div>
-      <div id="vf-merr" class="err"></div><div class="row" style="margin-top:10px"><button class="btn primary small" id="vf-madd">Tạo mã ghép nối</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
+      <div id="vf-merr" class="err"></div><div class="row" style="margin-top:10px"><button class="btn primary small" id="vf-madd">Tạo mã kết nối máy</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
     $("#vf-portal").onclick = async (e) => {
       const t = e.target;
       try {
@@ -168,6 +193,8 @@
   function use(id, name) {
     st.worker = id; localStorage.setItem("vf-worker", id); localStorage.setItem("vf-mode", "remote");
     listen(); overlay(null); document.getElementById("vf-hub")?.remove(); readyOk();
+    const view = $("#view");  // the loading state set at start ends when the app draws its first page
+    if (view?.getAttribute("aria-busy")) { const mo = new MutationObserver(() => { mo.disconnect(); view.removeAttribute("aria-busy"); }); mo.observe(view, { childList: true }); }
     document.title = `${name || id} · Video Factory`;
     // A bar on top, in the middle: this is a machine being controlled live, and the way back to the admin pages
     const bar = document.createElement("div");
@@ -189,9 +216,10 @@
     const at = `workers/${encodeURIComponent(worker)}`;
     await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), at: Date.now() });
     const end = Date.now() + waitMs;
-    for (let wait = 400; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
+    for (let wait = 400, failed = 0; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
       await new Promise((r) => setTimeout(r, wait));
-      const r = await rest("GET", `${at}/res/${id}`);
+      let r;  // one slow or dropped look is not the end of the wait; three in a row is
+      try { r = await rest("GET", `${at}/res/${id}`); failed = 0; } catch (err) { if (++failed >= 3) throw err; continue; }
       if (r && r.status) {
         rest("DELETE", `${at}/res/${id}`).catch(() => {});
         let data; try { data = JSON.parse(r.body); } catch { data = {}; }
@@ -205,29 +233,47 @@
 
   async function start() {
     if (!C.databaseURL) return overlay('<div class="err">Thiếu cấu hình: sửa file portal-config.js (xem hướng dẫn trong portal/README.md).</div>');
-    if (C.test) { st.uid = C.test.uid; st.token = C.test.token; return home(); }  // local testing without Firebase sign-in
+    busy();  // the page's own frame shows it is loading from the first moment, whatever the network does
+    if (C.test) { st.uid = C.test.uid; st.token = C.test.token; return goHome(); }  // local testing without Firebase sign-in
     firebase.initializeApp(C.firebase);
-    firebase.auth().onAuthStateChanged(async (user) => {
+    firebase.auth().onAuthStateChanged((user) => {
       if (!user) {
         overlay('<div class="muted">Đăng nhập để điều khiển các máy worker của bạn.</div><div class="row" style="margin-top:12px"><button class="btn primary" id="vf-login">Đăng nhập bằng Google</button><span></span></div><div id="vf-login-err" class="err"></div>');
         $("#vf-login").onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => { $("#vf-login-err").textContent = e.message; });
         return;
       }
-      st.token = await user.getIdToken();
+      enter(user);
+    });
+    document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
+  }
+  const SKEL = '<div class="ld-tag" role="status">Đang tải…</div><div class="ld-skel skeleton" style="height:120px"></div><div class="ld-skel skeleton" style="height:240px"></div>';
+  function busy() { const v = $("#view"); if (v && !v.children.length) { v.setAttribute("aria-busy", "true"); v.innerHTML = SKEL; } }
+  // Something failed before the first page could be drawn: say what in plain words and offer another try (never a blank page).
+  function failed(msg, again, extra = "") {
+    overlay(`<div class="err" role="alert">${esc(msg || "Không mở được portal.")}</div>${extra}<div class="row" style="margin-top:12px"><button class="btn primary small" id="vf-retry">Thử lại</button>${window.firebase ? '<button class="btn small" id="vf-out">Đăng xuất</button>' : ""}<span></span></div>`);
+    $("#vf-retry").onclick = () => { overlay('<div class="muted" role="status">Đang thử lại…</div>'); again(); };
+    $("#vf-retry").focus();
+  }
+  const goHome = () => home().catch((e) => failed(e.message, goHome));
+  async function enter(user) {
+      let who;
       // Whose portal this is: the owner's own, or (for a member) the owner who added this email. Anyone else: nothing.
-      const who = await access(user).catch(() => null);
+      // A network failure is not "no access": it is said as such, with a way to try again.
+      try { st.token = await user.getIdToken(); who = await access(user); }
+      catch (e) { return failed(e.message, () => enter(user)); }
       if (!who) {
         overlay(`<div class="err" style="font-size:16px">Tài khoản <b>${esc(user.email || user.uid)}</b> chưa được cấp quyền dùng portal này.</div><p class="muted">Nhờ chủ portal thêm email này vào trang <b>Người quản trị</b>, rồi tải lại trang.</p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`);
         return;
       }
       st.uid = who.uid; st.role = who.role; st.email = user.email || "";
-      setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
-      home().catch((e) => overlay(`<div class="err">${esc(e.message)}</div><p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`));
-    });
-    document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
+      clearInterval(enter.timer);
+      enter.timer = setInterval(async () => { try { st.token = await user.getIdToken(true); } catch { return; } if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
+      const open = () => home().catch((e) => failed(e.message, open, `<p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p>`));
+      open();
   }
   async function access(user) {
-    const get = async (path) => { const r = await fetch(root(path)); return r.ok ? r.json() : null; };
+    // "not allowed" (401 / 403) is an answer; anything else that is not a clean answer is a failure to be shown, not a refusal
+    const get = async (path) => { const r = await net(root(path)); if (r.ok) return r.json(); if (r.status === 401 || r.status === 403) return null; throw new Error(`Server trả lời lỗi ${r.status}. Thử lại sau ít phút.`); };
     if ((await get(`vfo/${encodeURIComponent(user.uid)}`)) === true) return { uid: user.uid, role: "owner" };
     const ek = String(user.email || "").toLowerCase().replace(/\./g, ",");
     const owner = ek ? await get(`vfmember/${encodeURIComponent(ek)}`) : null;
@@ -248,7 +294,7 @@
     api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut(),
     takeOpen: () => { const v = +localStorage.getItem("vf-open") || 0; localStorage.removeItem("vf-open"); return v; },
     // for the admin pages (hub.js)
-    rest, db: (method, path, data) => fetch(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
+    rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, banner, role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },

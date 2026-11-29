@@ -44,7 +44,7 @@
   function attachNavigation(layout, content, groups, title) {
     const key = location.hash + '|' + title;
     const nav = document.createElement('nav'); nav.className = 'studio-config-nav'; nav.setAttribute('aria-label', title);
-    nav.innerHTML = `<div class="studio-eyebrow">WORKSPACE SETTINGS</div><h2>${escape(title)}</h2><label>Tìm cấu hình<input type="search" placeholder="Ví dụ: giọng, nhạc, GPU…" autocomplete="off"></label><div class="studio-config-list"></div><button type="button" class="studio-all">Hiện tất cả nhóm</button><p class="studio-search-status" role="status" aria-live="polite"></p>`;
+    nav.innerHTML = `<div class="studio-eyebrow">CÁC NHÓM THIẾT LẬP</div><h2>${escape(title)}</h2><label>Tìm cấu hình<input type="search" placeholder="Ví dụ: giọng, nhạc, GPU…" autocomplete="off"></label><div class="studio-config-list"></div><button type="button" class="studio-all">Hiện tất cả nhóm</button><p class="studio-search-status" role="status" aria-live="polite"></p>`;
     layout.prepend(nav);
     const list = nav.querySelector('.studio-config-list'), search = nav.querySelector('input');
     const all = nav.querySelector('.studio-all'), status = nav.querySelector('[role=status]');
@@ -155,4 +155,15 @@
   window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
   document.addEventListener('DOMContentLoaded', initAppearance);
+  // Phones show a table as a stack of cards, one line per cell: every cell carries its column's name so the stack still reads.
+  const labelTables = (root) => root.querySelectorAll?.('table').forEach(t => {
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) return;
+    t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (!td.dataset.l && heads[i]) td.dataset.l = heads[i]; }));
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    let due = 0; const run = () => { due = 0; labelTables(document.body); };
+    new MutationObserver(() => { if (!due) due = setTimeout(run, 120); }).observe(document.body, { childList: true, subtree: true });
+    run();
+  });
 })();

@@ -52,7 +52,12 @@ const ICONS = {
 };
 const icon = (name, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 const note = (html, kind = "") => `<div class="note ${kind}">${icon(kind === "warn" ? "warn" : "info")}<div>${html}</div></div>`;
-const emptyState = (text, action = "") => `<div class="empty">${icon("inbox")}<p>${text}</p>${action}</div>`;
+// An empty list. With the studio's characters loaded (waifu.js) the chosen one says it, her small portrait beside the
+// line (kind: which line, e.g. "noChannels"); the plain sentence stays underneath, and is what a screen reader reads.
+const emptyState = (text, action = "", kind = "") => {
+  const v = window.VFVoice, line = (kind && v?.say?.(kind, {}, kind + text.length)) || "";
+  return `<div class="empty${v ? " gv-empty" : ""}">${v?.face ? v.face() : icon("inbox")}${line ? `<p class="gv-line" aria-hidden="true">${esc(line)}</p>` : ""}<p>${text}</p>${action}</div>`;
+};
 
 // Toasts live in one polite live region. Success messages leave after a few seconds; errors stay until dismissed.
 function toast(msg, ms = 4000, error = false) {
@@ -92,15 +97,21 @@ const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
 const fmtTokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + " triệu" : n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n || 0));
+// One small fact of a cost: an icon and a number; what it means shows on hover, on keyboard focus, or on a tap.
+const CI = { time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>', tin: '<path d="M12 4v13M6 12l6 6 6-6"/>', tout: '<path d="M12 20V7M6 12l6-6 6 6"/>', calls: '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/>', usd: '<path d="M12 2v20M17 6.5C16 5 14.3 4.5 12 4.5c-2.8 0-4.5 1.3-4.5 3.4 0 5 9.5 2.6 9.5 7.9 0 2.2-2 3.7-5 3.7-2.5 0-4.3-.8-5.5-2.5"/>', sum: '<path d="M17 5H7l6 7-6 7h10"/>' };
+const costChip = (icon, text, tip, cls = "") => `<span class="cost-chip ${cls}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CI[icon]}</svg><b>${text}</b></span>`;
 const costLine = (c) => {
   if (!c || (!c.work_sec && !c.ai_calls)) return "";
-  const parts = [`⏱ Thời gian máy xử lý: <b>${fmtDur(c.work_sec)}</b>`];
+  const chips = [costChip("time", fmtDur(c.work_sec), `Thời gian máy xử lý: ${fmtDur(c.work_sec)}`)];
   if (c.ai_calls) {
     const tok = (c.tokens_in || 0) + (c.tokens_out || 0);
-    parts.push(tok ? `🔤 Token AI: <b>${fmtTokens(tok)}</b> (vào ${fmtTokens(c.tokens_in)}, ra ${fmtTokens(c.tokens_out)}) qua ${c.ai_calls} lượt gọi` : `🔤 ${c.ai_calls} lượt gọi AI`);
-    if (c.ai_cost_usd) parts.push(`≈ $${c.ai_cost_usd.toFixed(3)}`);
+    if (tok) chips.push(costChip("sum", fmtTokens(tok), `Tổng token AI: ${fmtTokens(tok)} (chữ AI đọc vào và viết ra)`),
+      costChip("tin", fmtTokens(c.tokens_in), `Token vào: ${fmtTokens(c.tokens_in)} — phần AI phải đọc`, "in"),
+      costChip("tout", fmtTokens(c.tokens_out), `Token ra: ${fmtTokens(c.tokens_out)} — phần AI viết ra`, "out"));
+    chips.push(costChip("calls", c.ai_calls, `${c.ai_calls} lượt gọi AI`));
+    if (c.ai_cost_usd) chips.push(costChip("usd", c.ai_cost_usd.toFixed(3), `Tiền AI ước tính: $${c.ai_cost_usd.toFixed(3)}`, "money"));
   }
-  return parts.join(" · ");
+  return `<span class="cost-chips">${chips.join("")}</span>`;
 };
 const usd = (n) => (n ? "$" + (n < 0.1 ? n.toFixed(4) : n.toFixed(2)) : "—");
 const provLabel = (pid) => S.spend?.providers.find((p) => p.id === pid)?.label || pid;
@@ -110,12 +121,12 @@ const costTable = (c) => {
   const all = [...new Set([...VORDER.slice(0, 3), ...ORDER])];
   const keys = [...all.filter((k) => steps[k]), ...Object.keys(steps).filter((k) => !all.includes(k))];
   if (!keys.length) return "";
-  const row = (name, s, bold = false) => `<tr${bold ? ' style="font-weight:600"' : ""}><td>${name}</td>
-    <td>${s.ai_calls ? `${fmtTokens((s.tokens_in || 0) + (s.tokens_out || 0))} token <span class="muted">(vào ${fmtTokens(s.tokens_in)}, ra ${fmtTokens(s.tokens_out)} · ${s.ai_calls} lượt)</span>` : "—"}</td><td>${usd(s.ai_usd)}</td>
+  const row = (name, s, bold = false) => `<tr${bold ? ' class="cost-sum" style="font-weight:600"' : ""}><td>${name}</td>
+    <td>${s.ai_calls ? `<span class="cost-chips"><b>${fmtTokens((s.tokens_in || 0) + (s.tokens_out || 0))}</b>${costChip("tin", fmtTokens(s.tokens_in), `Token vào: ${fmtTokens(s.tokens_in)} — phần AI phải đọc`, "in")}${costChip("tout", fmtTokens(s.tokens_out), `Token ra: ${fmtTokens(s.tokens_out)} — phần AI viết ra`, "out")}${costChip("calls", s.ai_calls, `${s.ai_calls} lượt gọi AI`)}</span>` : "—"}</td><td>${usd(s.ai_usd)}</td>
     <td>${Object.entries(s.api || {}).map(([pid, a]) => `${esc(provLabel(pid))} × ${a.calls}`).join("<br>") || "—"}</td><td>${usd(s.api_usd)}</td><td>${usd((s.ai_usd || 0) + (s.api_usd || 0))}</td></tr>`;
   const sum = { ai_calls: 0, tokens_in: 0, tokens_out: 0, ai_usd: 0, api_usd: 0, api: {} };
   for (const k of keys) { for (const f of ["ai_calls", "tokens_in", "tokens_out", "ai_usd", "api_usd"]) sum[f] += steps[k][f] || 0; for (const [pid, a] of Object.entries(steps[k].api || {})) { sum.api[pid] = sum.api[pid] || { calls: 0 }; sum.api[pid].calls += a.calls; } }
-  return `<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Bước</th><th>AI (token)</th><th>Tiền AI</th><th>API ảnh/giọng/nhạc</th><th>Tiền API</th><th>Cộng</th></tr></thead><tbody>
+  return `<div class="table-wrap cost-table" style="margin-top:8px"><table><thead><tr><th>Bước</th><th>AI (token)</th><th>Tiền AI</th><th>API ảnh/giọng/nhạc</th><th>Tiền API</th><th>Cộng</th></tr></thead><tbody>
     ${keys.map((k) => row(esc(STAGE[k] || (k === "other" ? "khác" : k)), steps[k])).join("")}${row("Tổng video", sum, true)}</tbody></table></div>
     <div class="muted" style="margin-top:4px">Tiền là ước tính theo bảng giá (API ảnh/giọng/nhạc, Claude API) hoặc số do Claude Code báo; Claude Code/Codex dùng gói thuê bao thì không bị trừ thêm tiền này. Codex không báo số token.</div>`;
 };
@@ -1721,7 +1732,7 @@ async function drawLocalFaces() {
       <div class="row"><select id="lf-kname" style="${big}">${f.api_names.map((n) => `<option>${esc(n)}</option>`).join("")}</select><input id="lf-key" type="password" placeholder="API key" autocomplete="off" style="flex:1;min-width:240px;${big}"><button class="btn primary fit" id="lf-ksave" style="${big} 22px">Lưu key và làm tiếp</button></div>`) : "";
   // A worker types no key: the token / API key it is waiting for is set on the portal and arrives within 5 minutes
   const onPortal = (what) => box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Đang chờ ${what} từ server</div>
-      <div style="font-size:16px;line-height:1.6">Máy này lấy ${what} từ server. Nhập ở portal ${S.cloud?.portal_url ? `<a href="${esc(S.cloud.portal_url)}" target="_blank" rel="noopener"><b>${esc(S.cloud.portal_url)}</b></a>` : ""} → <b>Key &amp; provider</b>; máy nhận trong vòng 5 phút rồi tự thiết lập tiếp.</div>`);
+      <div style="font-size:16px;line-height:1.6">Máy này lấy ${what} từ server. Nhập ở portal ${S.cloud?.portal_url ? `<a href="${esc(S.cloud.portal_url)}" target="_blank" rel="noopener"><b>${esc(S.cloud.portal_url)}</b></a>` : ""} → <b>Tài khoản &amp; dịch vụ AI</b>; máy nhận trong vòng 5 phút rồi tự thiết lập tiếp.</div>`);
   const other = !tokenNeeded && !keyNeeded && ["disk", "comfy_busy", "comfy_unknown", "error"].includes(f.state) && !f.running
     ? box2("255,90,90", `<div style="font-size:16px"><b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)}</div><div style="margin-top:10px"><button class="btn primary fit" id="lf-go" style="font-size:16px;padding:10px 20px">Làm tiếp</button></div>`) : "";
   const changes = f.changes.length ? `<div class="table-wrap" style="margin-top:14px"><table style="font-size:15px"><thead><tr><th>Cài đặt</th><th>Đang dùng</th><th>Đề xuất</th></tr></thead><tbody>${f.changes.map((c) => `<tr><td>${esc(c.what)}</td><td class="muted">${esc(c.now)}</td><td><b>${esc(c.new)}</b></td></tr>`).join("")}</tbody></table></div>` : "";

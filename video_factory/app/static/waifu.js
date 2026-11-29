@@ -11,46 +11,150 @@
     { id: 'raiden', name: 'Raiden Shogun', jp: '雷電将軍', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Raiden_Shogun', cut: true, fx: true, line: 'Vĩnh hằng là… lịch đăng đều đặn.', color: '#8b5cf6', gif: 'raiden2' },
     { id: 'rosaria', name: 'Rosaria', jp: 'ロサリア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Rosaria', cut: true, fx: true, line: 'Tăng ca à? …Chỉ lần này thôi đấy.', color: '#be123c' },
     { id: 'yae', name: 'Yae Miko', jp: '八重神子', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Yae_Miko', cut: true, fx: true, line: 'Một câu chuyện hay… ta thích lắm đó.', color: '#ec4899', gif: 'yae1' },
-    { id: 'shenhe', name: 'Shenhe', jp: '申鶴', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Shenhe', cut: true, fx: true, line: 'Ta sẽ trông chừng hàng đợi giúp ngươi.', color: '#60a5fa' },
-    { id: 'eula', name: 'Eula', jp: 'エウルア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Eula', cut: true, fx: true, line: 'Mối thù này… ta sẽ ghi nhớ. Làm video đi.', color: '#38bdf8' },
-    { id: 'yelan', name: 'Yelan', jp: '夜蘭', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Yelan', cut: true, fx: true, line: 'Thông tin là vũ khí. Kịch bản đâu?', color: '#3b82f6' },
-    { id: 'clorinde', name: 'Clorinde', jp: 'クロリンデ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Clorinde', cut: true, fx: true, line: 'Một phát, trúng đích. Như tiêu đề hay.', color: '#6366f1' },
-    { id: 'arlecchino', name: 'Arlecchino', jp: 'アルレッキーノ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Arlecchino', cut: true, fx: true, line: 'Đúng hạn. Không ngoại lệ.', color: '#dc2626' },
-    { id: 'navia', name: 'Navia', jp: 'ナヴィア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Navia', cut: true, fx: true, line: 'Lên sóng thật lộng lẫy nào!', color: '#eab308' },
+    { id: 'shenhe', name: 'Shenhe', jp: '申鶴', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Shenhe', cut: true, fx: true, line: 'Ta sẽ trông chừng hàng đợi giúp ngươi.', color: '#60a5fa', gif: 'shenhe1' },
+    { id: 'eula', name: 'Eula', jp: 'エウルア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Eula', cut: true, fx: true, line: 'Mối thù này… ta sẽ ghi nhớ. Làm video đi.', color: '#38bdf8', gif: 'eula1' },
+    { id: 'yelan', name: 'Yelan', jp: '夜蘭', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Yelan', cut: true, fx: true, line: 'Thông tin là vũ khí. Kịch bản đâu?', color: '#3b82f6', gif: 'yelan1' },
+    { id: 'clorinde', name: 'Clorinde', jp: 'クロリンデ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Clorinde', cut: true, fx: true, line: 'Một phát, trúng đích. Như tiêu đề hay.', color: '#6366f1', gif: 'clorinde1' },
+    { id: 'arlecchino', name: 'Arlecchino', jp: 'アルレッキーノ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Arlecchino', cut: true, fx: true, line: 'Đúng hạn. Không ngoại lệ.', color: '#dc2626', gif: 'arlecchino1' },
+    { id: 'navia', name: 'Navia', jp: 'ナヴィア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Navia', cut: true, fx: true, line: 'Lên sóng thật lộng lẫy nào!', color: '#eab308', gif: 'navia1' },
     { id: 'dehya', name: 'Dehya', jp: 'ディシア', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Dehya', cut: true, fx: true, line: 'Việc khó cứ để tôi lo.', color: '#ea580c' },
-    { id: 'mavuika', name: 'Mavuika', jp: 'マーヴィカ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Mavuika', cut: true, fx: true, line: 'Đốt cháy bảng xếp hạng nào!', color: '#f97316' },
+    { id: 'mavuika', name: 'Mavuika', jp: 'マーヴィカ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Mavuika', cut: true, fx: true, line: 'Đốt cháy bảng xếp hạng nào!', color: '#f97316', gif: 'mavuika1' },
     { id: 'xilonen', name: 'Xilonen', jp: 'シロネン', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Xilonen', cut: true, fx: true, line: 'Rèn xong rồi. Bản dựng đẹp chứ?', color: '#f59e0b' },
-    { id: 'jingliu', name: 'Jingliu', jp: '鏡流', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Jingliu', cut: true, fx: true, line: 'Trăng lên rồi. Xuất bản thôi.', color: '#60a5fa' },
+    { id: 'jingliu', name: 'Jingliu', jp: '鏡流', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Jingliu', cut: true, fx: true, line: 'Trăng lên rồi. Xuất bản thôi.', color: '#60a5fa', gif: 'jingliu1' },
     { id: 'acheron', name: 'Acheron', jp: '黄泉', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Acheron', cut: true, wide: true, line: 'Một nhát kiếm, một video hoàn hảo.', color: '#a855f7' },
     { id: 'tifa', name: 'Tifa Lockhart', jp: 'ティファ・ロックハート', series: 'Final Fantasy VII', wiki: 'https://finalfantasy.fandom.com/wiki/Tifa_Lockhart', cut: true, line: 'Sẵn sàng tung cú đấm vào thuật toán chưa?', color: '#c2410c', gif: 'tifa1' },
     { id: '2b', name: '2B', jp: 'ヨルハ二号B型', series: 'NieR:Automata', wiki: 'https://nier.fandom.com/wiki/YoRHa_No.2_Type_B', cut: true, line: 'Nhiệm vụ: xuất bản. Vinh quang cho kênh.', color: '#94a3b8', gif: '2b1' },
     { id: 'lisa', name: 'Lisa Minci', jp: 'リサ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Lisa', cut: true, fx: true, line: 'Tài liệu đủ rồi, cưng ơi. Viết đi.', color: '#9333ea' },
-    { id: 'ningguang', name: 'Ningguang', jp: '凝光', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Ningguang', cut: true, fx: true, line: 'Mỗi lượt xem đều là lợi nhuận.', color: '#ca8a04' },
+    { id: 'ningguang', name: 'Ningguang', jp: '凝光', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Ningguang', cut: true, fx: true, line: 'Mỗi lượt xem đều là lợi nhuận.', color: '#ca8a04', gif: 'ningguang1' },
     { id: 'jean', name: 'Jean', jp: 'ジン', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Jean', cut: true, fx: true, line: 'Việc hôm nay không để ngày mai.', color: '#2dd4bf' },
-    { id: 'beidou', name: 'Beidou', jp: '北斗', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Beidou', cut: true, fx: true, line: 'Giương buồm! Video này ra khơi!', color: '#b91c1c' },
+    { id: 'beidou', name: 'Beidou', jp: '北斗', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Beidou', cut: true, fx: true, line: 'Giương buồm! Video này ra khơi!', color: '#b91c1c', gif: 'beidou1' },
     { id: 'candace', name: 'Candace', jp: 'キャンディス', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Candace', cut: true, fx: true, line: 'Ta sẽ canh giữ kênh này.', color: '#0ea5e9' },
-    { id: 'jade', name: 'Jade', jp: 'ジェイド', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Jade', cut: true, fx: true, line: 'Mọi thứ đều có giá. Kể cả lượt xem.', color: '#a855f7' },
-    { id: 'ruanmei', name: 'Ruan Mei', jp: 'ルアン・メェイ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Ruan_Mei', cut: true, fx: true, line: 'Thử nghiệm thêm một tập nữa nhé.', color: '#14b8a6' },
+    { id: 'jade', name: 'Jade', jp: 'ジェイド', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Jade', cut: true, fx: true, line: 'Mọi thứ đều có giá. Kể cả lượt xem.', color: '#a855f7', gif: 'jade1' },
+    { id: 'ruanmei', name: 'Ruan Mei', jp: 'ルアン・メェイ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Ruan_Mei', cut: true, fx: true, line: 'Thử nghiệm thêm một tập nữa nhé.', color: '#14b8a6', gif: 'ruanmei1' },
     { id: 'aglaea', name: 'Aglaea', jp: 'アグライア', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Aglaea', cut: true, fx: true, line: 'Dệt câu chuyện bằng sợi vàng.', color: '#d4a017' },
     { id: 'yor', name: 'Yor Forger', jp: 'ヨル・フォージャー', series: 'SPY×FAMILY', wiki: 'https://spy-x-family.fandom.com/wiki/Yor_Forger', cut: true, line: 'Hôm nay ta "xử lý" kịch bản nào đây?', color: '#e0354f', gif: 'yor1' },
-    { id: 'albedo', name: 'Albedo', jp: 'アルベド', series: 'Overlord', wiki: 'https://overlordmaruyama.fandom.com/wiki/Albedo', cut: true, line: 'Mọi video đều thuộc về ngài, đạo diễn ♡', color: '#a78bfa' },
+    { id: 'albedo', name: 'Albedo', jp: 'アルベド', series: 'Overlord', wiki: 'https://overlordmaruyama.fandom.com/wiki/Albedo', cut: true, line: 'Mọi video đều thuộc về ngài, đạo diễn ♡', color: '#a78bfa', gif: 'albedo1' },
     { id: 'makima', name: 'Makima', jp: 'マキマ', series: 'Chainsaw Man', wiki: 'https://chainsaw-man.fandom.com/wiki/Makima', cut: true, line: 'Ngoan nào. Bấm Tạo video đi.', color: '#ef4444', gif: 'makima1' },
-    { id: 'aerith', name: 'Aerith Gainsborough', jp: 'エアリス', series: 'Final Fantasy VII', wiki: 'https://finalfantasy.fandom.com/wiki/Aerith_Gainsborough', cut: true, line: 'Ý tưởng nở hoa rồi kìa!', color: '#f472b6' },
-    { id: 'mitsuri', name: 'Mitsuri Kanroji', jp: '甘露寺蜜璃', series: 'Demon Slayer', wiki: 'https://kimetsu-no-yaiba.fandom.com/wiki/Mitsuri_Kanroji', cut: true, line: 'Kênh mới hả? Tim mình đập thình thịch luôn!', color: '#f472b6' },
-    { id: 'kafka', name: 'Kafka', jp: 'カフカ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Kafka', cut: true, wide: true, line: 'Nghe lời tôi nhé… bấm Tạo video.', color: '#be185d' },
-    { id: 'blackswan', name: 'Black Swan', jp: 'ブラックスワン', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Black_Swan', cut: true, wide: true, line: 'Ký ức của khán giả… để tôi giữ giúp.', color: '#7c3aed' },
-    { id: 'himeko', name: 'Himeko', jp: '姫子', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Himeko', cut: true, wide: true, line: 'Cà phê pha rồi. Làm việc thôi!', color: '#dc2626' },
+    { id: 'aerith', name: 'Aerith Gainsborough', jp: 'エアリス', series: 'Final Fantasy VII', wiki: 'https://finalfantasy.fandom.com/wiki/Aerith_Gainsborough', cut: true, line: 'Ý tưởng nở hoa rồi kìa!', color: '#f472b6', gif: 'aerith1' },
+    { id: 'mitsuri', name: 'Mitsuri Kanroji', jp: '甘露寺蜜璃', series: 'Demon Slayer', wiki: 'https://kimetsu-no-yaiba.fandom.com/wiki/Mitsuri_Kanroji', cut: true, line: 'Kênh mới hả? Tim mình đập thình thịch luôn!', color: '#f472b6', gif: 'mitsuri1' },
+    { id: 'kafka', name: 'Kafka', jp: 'カフカ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Kafka', cut: true, wide: true, line: 'Nghe lời tôi nhé… bấm Tạo video.', color: '#be185d', gif: 'kafka1' },
+    { id: 'blackswan', name: 'Black Swan', jp: 'ブラックスワン', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Black_Swan', cut: true, wide: true, line: 'Ký ức của khán giả… để tôi giữ giúp.', color: '#7c3aed', gif: 'blackswan1' },
+    { id: 'himeko', name: 'Himeko', jp: '姫子', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Himeko', cut: true, wide: true, line: 'Cà phê pha rồi. Làm việc thôi!', color: '#dc2626', gif: 'himeko1' },
     { id: 'hancock', name: 'Boa Hancock', jp: 'ボア・ハンコック', series: 'One Piece', wiki: 'https://onepiece.fandom.com/wiki/Boa_Hancock', cut: false, line: 'Video của ta đương nhiên phải triệu view.', color: '#dc2626', gif: 'hancock1' },
     { id: 'robin', name: 'Nico Robin', jp: 'ニコ・ロビン', series: 'One Piece', wiki: 'https://onepiece.fandom.com/wiki/Nico_Robin', cut: false, line: 'Mình đã đọc hết nguồn rồi. Viết thôi.', color: '#6366f1' },
     { id: 'nami', name: 'Nami', jp: 'ナミ', series: 'One Piece', wiki: 'https://onepiece.fandom.com/wiki/Nami', cut: false, line: 'Lượt xem là kho báu. Đi săn thôi!', color: '#fb923c' },
+    { id: 'feixiao', name: 'Feixiao', jp: '飛霄', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Feixiao', cut: true, wide: true, line: 'Săn view nhanh như gió. Theo kịp không?', color: '#38bdf8', gif: 'feixiao1' },
+    { id: 'topaz', name: 'Topaz', jp: 'トパーズ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Topaz_%26_Numby', cut: true, wide: true, line: 'Đầu tư vào video này: lãi chắc.', color: '#ef4444', gif: 'topaz1' },
+    { id: 'lingsha', name: 'Lingsha', jp: '霊砂', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Lingsha', cut: true, wide: true, line: 'Hương thơm này… là mùi video sắp nổi.', color: '#f97316', gif: 'lingsha1' },
+    { id: 'cerydra', name: 'Cerydra', jp: 'ケリュドラ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Cerydra', cut: true, wide: true, line: 'Nước cờ tiếp theo: xuất bản.', color: '#60a5fa' },
+    { id: 'hysilens', name: 'Hysilens', jp: 'ヘレクトラ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Hysilens', cut: true, wide: true, line: 'Nghe tiếng sóng không? Khán giả đang tới.', color: '#a78bfa', gif: 'hysilens1' },
+    { id: 'serval', name: 'Serval', jp: 'セーバル', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Serval', cut: true, wide: true, line: 'Bật loa lên! Tập này phải cháy!', color: '#a855f7', gif: 'serval1' },
+    { id: 'natasha', name: 'Natasha', jp: 'ナターシャ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Natasha', cut: true, wide: true, line: 'Video lỗi à? Để chị chữa.', color: '#3b82f6' },
+    { id: 'yukong', name: 'Yukong', jp: '御空', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Yukong', cut: true, wide: true, line: 'Lịch bay đã định. Cất cánh đúng giờ.', color: '#14b8a6' },
+    { id: 'dahlia', name: 'The Dahlia', jp: 'ダリア', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/The_Dahlia', cut: true, wide: true, line: 'Ký ức đẹp nhất… là tập vừa lên sóng.', color: '#6366f1' },
+    { id: 'miyabi', name: 'Hoshimi Miyabi', jp: '星見雅', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Hoshimi_Miyabi', cut: true, line: 'Rút kiếm một lần. Dựng một lần là xong.', color: '#38bdf8', gif: 'miyabi1' },
+    { id: 'yanagi', name: 'Tsukishiro Yanagi', jp: '月城柳', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Tsukishiro_Yanagi', cut: true, line: 'Báo cáo đã xong. Mời đạo diễn duyệt.', color: '#f472b6', gif: 'yanagi1' },
+    { id: 'evelyn', name: 'Evelyn Chevalier', jp: 'イヴリン', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Evelyn_Chevalier', cut: true, line: 'Lịch trình của ngài, tôi lo hết.', color: '#f59e0b', gif: 'evelyn1' },
+    { id: 'astra', name: 'Astra Yao', jp: 'アストラ・ヤオ', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Astra_Yao', cut: true, line: 'Sân khấu sáng đèn rồi. Lên hình thôi!', color: '#22c55e' },
+    { id: 'jane', name: 'Jane Doe', jp: 'ジェーン・ドゥ', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Jane_Doe', cut: true, line: 'Bí mật của thuật toán? Hỏi tôi nè.', color: '#ef4444' },
+    { id: 'zhuyuan', name: 'Zhu Yuan', jp: '朱鳶', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Zhu_Yuan', cut: true, line: 'Đúng quy trình, đúng giờ, đúng chuẩn.', color: '#3b82f6' },
+    { id: 'rina', name: 'Alexandrina Sebastiane', jp: 'リナ', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Alexandrina_Sebastiane', cut: true, line: 'Trà đã pha. Video cũng sắp xong ạ.', color: '#a3a3a3' },
+    { id: 'burnice', name: 'Burnice White', jp: 'バーニス', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Burnice_White', cut: true, line: 'Thêm lửa nữa đi! Thumbnail phải rực!', color: '#f97316' },
+    { id: 'yixuan', name: 'Yixuan', jp: '儀玄', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Yixuan', cut: true, line: 'Tâm tĩnh thì kịch bản mới sáng.', color: '#eab308' },
+    { id: 'caesar', name: 'Caesar King', jp: 'シーザー', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Caesar_King', cut: true, line: 'Chặn hết lỗi lại! Để ta lo!', color: '#84cc16' },
+    { id: 'trigger', name: 'Trigger', jp: 'トリガー', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Trigger', cut: true, line: 'Đã ngắm xong. Chờ lệnh đăng.', color: '#facc15' },
+    { id: 'yinlin', name: 'Yinlin', jp: '吟霖', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Yinlin', cut: true, wide: true, line: 'Giật dây cả bảng xếp hạng, dễ thôi.', color: '#dc2626', gif: 'yinlin1' },
+    { id: 'changli', name: 'Changli', jp: '長離', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Changli', cut: true, wide: true, line: 'Nước cờ này, ta tính trước mười tập rồi.', color: '#f43f5e', gif: 'changli1' },
+    { id: 'camellya', name: 'Camellya', jp: '椿', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Camellya', cut: true, wide: true, line: 'Hạt giống đẹp đấy. Cho nó nở thành video đi.', color: '#e11d48' },
+    { id: 'carlotta', name: 'Carlotta', jp: 'カルロッタ', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Carlotta', cut: true, wide: true, line: 'Một tác phẩm phải thật lộng lẫy.', color: '#f472b6' },
+    { id: 'cantarella', name: 'Cantarella', jp: 'カンタレラ', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Cantarella', cut: true, wide: true, line: 'Uống một ngụm… rồi xem tập mới nhé.', color: '#6366f1' },
+    { id: 'shorekeeper', name: 'Shorekeeper', jp: 'ショアキーパー', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Shorekeeper', cut: true, wide: true, line: 'Tôi sẽ canh giữ kênh này cho bạn.', color: '#38bdf8' },
+    { id: 'phrolova', name: 'Phrolova', jp: 'フローヴァ', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Phrolova', cut: true, wide: true, line: 'Bản nhạc này… hợp với đoạn kết lắm.', color: '#b91c1c' },
+    { id: 'augusta', name: 'Augusta', jp: 'オーガスタ', series: 'Wuthering Waves', wiki: 'https://wutheringwaves.fandom.com/wiki/Augusta', cut: true, wide: true, line: 'Vinh quang thuộc về người đăng đều.', color: '#f59e0b' },
+    { id: 'chiori', name: 'Chiori', jp: '千織', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Chiori', cut: true, fx: true, line: 'May đo từng khung hình. Đừng cẩu thả.', color: '#d97706' },
+    { id: 'emilie', name: 'Emilie', jp: 'エミリエ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Emilie', cut: true, fx: true, line: 'Mùi hương của một video hay… đây rồi.', color: '#22c55e' },
+    { id: 'skirk', name: 'Skirk', jp: 'スカーク', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Skirk', cut: true, fx: true, line: 'Chém gọn. Không thừa một giây.', color: '#818cf8' },
+    { id: 'sara', name: 'Kujou Sara', jp: '九条裟羅', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Kujou_Sara', cut: true, fx: true, line: 'Mệnh lệnh đã rõ. Lên lịch ngay.', color: '#7c3aed' },
+    { id: 'escoffier', name: 'Escoffier', jp: 'エスコフィエ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Escoffier', cut: true, fx: true, line: 'Món này phải trình bày cho đẹp đã.', color: '#38bdf8' },
+    { id: 'lauma', name: 'Lauma', jp: 'ラウマ', series: 'Genshin Impact', wiki: 'https://genshin-impact.fandom.com/wiki/Lauma', cut: true, fx: true, line: 'Ánh trăng dẫn lối cho tập tiếp theo.', color: '#2dd4bf' },
+    { id: 'al-taihou', name: 'Taihou', jp: '大鳳', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Taihou', cut: false, line: 'Chỉ huy ơi… video này chỉ dành cho ngài thôi.', color: '#dc2626' },
+    { id: 'al-atago', name: 'Atago', jp: '愛宕', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Atago', cut: false, line: 'Chị lo hết cho. Em cứ bấm Tạo video nhé.', color: '#f8fafc' },
+    { id: 'al-takao', name: 'Takao', jp: '高雄', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Takao', cut: false, line: 'Kỷ luật trước, lượt xem sau.', color: '#1e293b' },
+    { id: 'al-bremerton', name: 'Bremerton', jp: 'ブレマートン', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Bremerton', cut: false, line: 'Chụp thumbnail nào, cười lên!', color: '#f472b6' },
+    { id: 'al-stlouis', name: 'St. Louis', jp: 'セントルイス', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/St._Louis', cut: false, line: 'Sang trọng là phải đúng giờ, cưng ạ.', color: '#3b82f6' },
+    { id: 'al-sirius', name: 'Sirius', jp: 'シリアス', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Sirius', cut: false, line: 'Thưa chủ nhân, bản dựng đã sẵn sàng.', color: '#e2e8f0' },
+    { id: 'al-formidable', name: 'Formidable', jp: 'フォーミダブル', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Formidable', cut: false, line: 'Một quý cô thì không bao giờ trễ hạn.', color: '#eab308' },
+    { id: 'al-newjersey', name: 'New Jersey', jp: 'ニュージャージー', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/New_Jersey', cut: false, line: 'Honey, kênh này sẽ số một. Tin chị đi.', color: '#6366f1' },
+    { id: 'al-shinano', name: 'Shinano', jp: '信濃', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Shinano', cut: false, line: 'Thiếp vừa mơ thấy… video triệu view.', color: '#93c5fd' },
+    { id: 'al-prinzeugen', name: 'Prinz Eugen', jp: 'プリンツ・オイゲン', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Prinz_Eugen', cut: false, line: 'Ồ? Lại thêm một tập nữa à, thú vị đấy.', color: '#ef4444' },
+    { id: 'al-baltimore', name: 'Baltimore', jp: 'ボルチモア', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Baltimore', cut: false, line: 'Cứ giao cho tôi, xong ngay.', color: '#2563eb' },
+    { id: 'al-musashi', name: 'Musashi', jp: '武蔵', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Musashi', cut: false, line: 'Lại đây nào. Ta sẽ lo cả kênh này.', color: '#a855f7' },
+    { id: 'al-implacable', name: 'Implacable', jp: 'インプラカブル', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Implacable', cut: false, line: 'Xin hãy xưng tội… rằng chưa đăng video.', color: '#fca5a5' },
+    { id: 'al-agir', name: 'Ägir', jp: 'エーギル', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Ägir', cut: false, line: 'Quỳ xuống trước lịch đăng của ta.', color: '#b91c1c' },
+    { id: 'al-bismarck', name: 'Bismarck', jp: 'ビスマルク', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Bismarck', cut: false, line: 'Kế hoạch rõ ràng thì mới thắng.', color: '#f59e0b' },
+    { id: 'al-friedrichdergrosse', name: 'Friedrich der Große', jp: 'フリードリヒ・デア・グローセ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Friedrich_der_Große', cut: false, line: 'Con ngoan, để ta soạn bản nhạc nền.', color: '#991b1b' },
+    { id: 'al-grafzeppelin', name: 'Graf Zeppelin', jp: 'グラーフ・ツェッペリン', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Graf_Zeppelin', cut: false, line: 'Mọi thứ rồi sẽ tàn… trừ video hay.', color: '#94a3b8' },
+    { id: 'al-enterprise', name: 'Enterprise', jp: 'エンタープライズ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Enterprise', cut: false, line: 'Xuất kích. Mục tiêu: trang xu hướng.', color: '#60a5fa' },
+    { id: 'al-hood', name: 'Hood', jp: 'フッド', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Hood', cut: false, line: 'Thanh lịch trong từng khung hình.', color: '#38bdf8' },
+    { id: 'al-illustrious', name: 'Illustrious', jp: 'イラストリアス', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Illustrious', cut: false, line: 'Mong ánh sáng soi đường cho kênh của ngài.', color: '#e0e7ff' },
+    { id: 'al-kashino', name: 'Kashino', jp: '樫野', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Kashino', cut: false, line: 'Em… em chở hết tài nguyên tới rồi ạ.', color: '#7c3aed' },
+    { id: 'al-noshiro', name: 'Noshiro', jp: '能代', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Noshiro', cut: false, line: 'Lịch trình đã xếp gọn gàng rồi.', color: '#0ea5e9' },
+    { id: 'al-azuma', name: 'Azuma', jp: '吾妻', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Azuma', cut: false, line: 'Từ tốn thôi, chị kiểm tra lại một lượt nhé.', color: '#334155' },
+    { id: 'al-chikuma', name: 'Chikuma', jp: '筑摩', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Chikuma', cut: false, line: 'Đặt cược vào tập này đi, thắng chắc.', color: '#f97316' },
+    { id: 'al-unzen', name: 'Unzen', jp: '雲仙', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Unzen', cut: false, line: 'Nước trong thế này… hợp quay cảnh mở đầu.', color: '#2dd4bf' },
+    { id: 'al-kearsarge', name: 'Kearsarge', jp: 'キアサージ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Kearsarge', cut: false, line: 'Số liệu nói rằng: đăng ngay bây giờ.', color: '#8b5cf6' },
+    { id: 'al-brest', name: 'Brest', jp: 'ブレスト', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Brest', cut: false, line: 'Nghỉ một lát rồi làm tiếp nhé?', color: '#fde047' },
+    { id: 'al-marcopolo', name: 'Marco Polo', jp: 'マルコ・ポーロ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Marco_Polo', cut: false, line: 'Cả thế giới sẽ phải xem kênh này.', color: '#be123c' },
+    { id: 'al-littorio', name: 'Littorio', jp: 'リットリオ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Littorio', cut: false, line: 'Nâng ly nào, vì một tập thật đẹp.', color: '#16a34a' },
+    { id: 'al-dukeofyork', name: 'Duke of York', jp: 'デューク・オブ・ヨーク', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Duke_of_York', cut: false, line: 'Bi kịch hay hài kịch? Kịch bản đâu.', color: '#db2777' },
+    { id: 'al-roon', name: 'Roon', jp: 'ローン', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Roon', cut: false, line: 'Chỉ huy sẽ xem video của em chứ… nhỉ?', color: '#dc2626' },
+    { id: 'al-jeanbart', name: 'Jean Bart', jp: 'ジャン・バール', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Jean_Bart', cut: false, line: 'Nói ít thôi. Đăng đi.', color: '#ea580c' },
+    { id: 'al-richelieu', name: 'Richelieu', jp: 'リシュリュー', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Richelieu', cut: false, line: 'Theo ý trời… và theo lịch đăng.', color: '#fbbf24' },
+    { id: 'al-yorktownii', name: 'Yorktown II', jp: 'ヨークタウンII', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Yorktown_II', cut: false, line: 'Ta trở lại rồi. Kênh này cũng sẽ vậy.', color: '#cbd5e1' },
+    { id: 'al-alabama', name: 'Alabama', jp: 'アラバマ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Alabama', cut: false, line: 'Im lặng mà hiệu quả.', color: '#14b8a6' },
+    { id: 'al-biloxi', name: 'Biloxi', jp: 'ビロクシ', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Biloxi', cut: false, line: 'Lên xe đi, tới buổi ra mắt nào.', color: '#1d4ed8' },
+    { id: 'al-cheshire', name: 'Cheshire', jp: 'チェシャー', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Cheshire', cut: false, line: 'Meo~ tập mới đâu rồi chỉ huy ơi?', color: '#ec4899' },
+    { id: 'al-amagi', name: 'Amagi', jp: '天城', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Amagi', cut: false, line: 'Nước cờ này ta đã tính từ lâu.', color: '#7f1d1d' },
+    { id: 'al-akagi', name: 'Akagi', jp: '赤城', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Akagi', cut: false, line: 'Chỉ huy chỉ được xem kênh của Akagi thôi~', color: '#e11d48' },
+    { id: 'al-kaga', name: 'Kaga', jp: '加賀', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Kaga', cut: false, line: 'Yếu thì bị thuật toán nuốt. Mạnh lên.', color: '#60a5fa' },
+    { id: 'al-hakuryuu', name: 'Hakuryuu', jp: '白龍', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Hakuryuu', cut: false, line: 'Hừ, đấu một trận với bảng xếp hạng nào!', color: '#64748b' },
+    { id: 'al-shimanto', name: 'Shimanto', jp: '四万十', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Shimanto', cut: false, line: 'Mời chỉ huy dùng trà rồi duyệt video nhé.', color: '#f1f5f9' },
+    { id: 'al-regensburg', name: 'Regensburg', jp: 'レーゲンスブルク', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Regensburg', cut: false, line: 'Rồng thì phải giữ kho báu: lượt xem.', color: '#06b6d4' },
+    { id: 'al-owari', name: 'Owari', jp: '尾張', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Owari', cut: false, line: 'Cùng ta bước lên lễ đài trao giải nào.', color: '#fde68a' },
   ];
   // animated pictures (Tenor), shown on the cover's little screen and by the guide
   const GIFS = {
     yor1: 'https://tenor.com/search/yor-forger-gifs', tifa1: 'https://tenor.com/search/tifa-lockhart-gifs', yae1: 'https://tenor.com/search/yae-miko-gifs', yae2: 'https://tenor.com/search/yae-miko-gifs',
     raiden2: 'https://tenor.com/search/raiden-shogun-gifs', hancock1: 'https://tenor.com/search/boa-hancock-gifs', '2b1': 'https://tenor.com/search/2b-nier-gifs', makima1: 'https://tenor.com/search/makima-gifs',
+    kafka1: 'https://tenor.com/search/kafka-honkai-star-rail-gifs', blackswan1: 'https://tenor.com/search/black-swan-honkai-star-rail-gifs', himeko1: 'https://tenor.com/search/himeko-honkai-star-rail-gifs', jingliu1: 'https://tenor.com/search/jingliu-honkai-star-rail-gifs', ruanmei1: 'https://tenor.com/search/ruan-mei-honkai-star-rail-gifs', yelan1: 'https://tenor.com/search/yelan-genshin-gifs', shenhe1: 'https://tenor.com/search/shenhe-genshin-gifs', eula1: 'https://tenor.com/search/eula-genshin-gifs', ningguang1: 'https://tenor.com/search/ningguang-genshin-gifs', beidou1: 'https://tenor.com/search/beidou-genshin-gifs', navia1: 'https://tenor.com/search/navia-genshin-gifs', arlecchino1: 'https://tenor.com/search/arlecchino-genshin-gifs', mavuika1: 'https://tenor.com/search/mavuika-genshin-gifs', albedo1: 'https://tenor.com/search/albedo-overlord-anime-gifs', mitsuri1: 'https://tenor.com/search/mitsuri-kanroji-gifs', aerith1: 'https://tenor.com/search/aerith-final-fantasy-gifs', jade1: 'https://tenor.com/search/jade-honkai-star-rail-gifs', clorinde1: 'https://tenor.com/search/clorinde-genshin-gifs', miyabi1: 'https://tenor.com/search/miyabi-zenless-zone-zero-gifs', evelyn1: 'https://tenor.com/search/evelyn-zenless-zone-zero-gifs', yanagi1: 'https://tenor.com/search/yanagi-zenless-zone-zero-gifs', feixiao1: 'https://tenor.com/search/feixiao-honkai-star-rail-gifs', changli1: 'https://tenor.com/search/changli-wuthering-waves-gifs', yinlin1: 'https://tenor.com/search/yinlin-wuthering-waves-gifs', topaz1: 'https://tenor.com/search/topaz-honkai-star-rail-gifs', lingsha1: 'https://honkai-star-rail.fandom.com/wiki/Lingsha', hysilens1: 'https://honkai-star-rail.fandom.com/wiki/Hysilens', serval1: 'https://honkai-star-rail.fandom.com/wiki/Serval',
   };
   // more than one picture of the same character: the cover shows a different one on each page
-  const ALTS = { yae: ['yae-2'], raiden: ['raiden-2'], shenhe: ['shenhe-2'], ningguang: ['ningguang-2'], lisa: ['lisa-2'], beidou: ['beidou-2'] };
+  const ALTS = { 'al-newjersey': ['al-newjersey-2'], yae: ['yae-2'], raiden: ['raiden-2'], shenhe: ['shenhe-2'], ningguang: ['ningguang-2'], lisa: ['lisa-2'], beidou: ['beidou-2'] };
+  // where the face is in each picture (% from the left, % from the top), the picture's real size in pixels (it is never
+  // shown bigger than that) and how much of its height the figure takes (%): the cover frames every character by her face
+  const FOCUS = {
+    /*al*/ 'al-taihou': [62, 18, 1792, 2048, 60], 'al-atago': [42, 60, 1952, 2048, 40], 'al-takao': [49, 26, 2048, 1439, 60], 'al-bremerton': [45, 22, 1868, 2048, 70], 'al-stlouis': [30, 42, 2048, 1138, 55], 'al-sirius': [40, 30, 2048, 1526, 60], 'al-formidable': [48, 28, 2048, 1153, 60], 'al-newjersey': [56, 45, 2048, 1277, 45], 'al-newjersey-2': [40, 30, 2047, 1533, 60], 'al-shinano': [50, 36, 2048, 1776, 45], 'al-prinzeugen': [45, 48, 2048, 1778, 45], 'al-baltimore': [45, 25, 2048, 1808, 70], 'al-musashi': [38, 28, 2048, 1166, 45], 'al-implacable': [50, 38, 2048, 1406, 40], 'al-agir': [45, 55, 1938, 2048, 50], 'al-bismarck': [55, 38, 2048, 1892, 55], 'al-friedrichdergrosse': [52, 42, 2048, 1189, 55], 'al-grafzeppelin': [58, 28, 2048, 1170, 50], 'al-enterprise': [45, 30, 2048, 1854, 60], 'al-hood': [52, 28, 2048, 1174, 60], 'al-illustrious': [52, 38, 2048, 2004, 50], 'al-kashino': [38, 22, 2047, 1412, 80], 'al-noshiro': [42, 45, 2048, 1132, 40], 'al-azuma': [55, 22, 2048, 1735, 60], 'al-chikuma': [52, 38, 2048, 1302, 45], 'al-unzen': [50, 30, 2048, 1169, 45], 'al-kearsarge': [60, 45, 1952, 2048, 45], 'al-brest': [60, 42, 2048, 1224, 40], 'al-marcopolo': [45, 35, 1750, 2048, 60], 'al-littorio': [38, 15, 2048, 1429, 80], 'al-dukeofyork': [45, 35, 2048, 1125, 55], 'al-roon': [50, 28, 2045, 1630, 60], 'al-jeanbart': [38, 28, 2048, 1135, 45], 'al-richelieu': [55, 40, 2048, 1818, 50], 'al-yorktownii': [32, 32, 2048, 1208, 45], 'al-alabama': [45, 28, 2048, 1984, 60], 'al-biloxi': [38, 38, 2013, 2048, 55], 'al-cheshire': [50, 28, 1872, 2048, 55], 'al-amagi': [38, 28, 2048, 1566, 55], 'al-akagi': [55, 28, 1742, 2048, 60], 'al-kaga': [64, 24, 2048, 1984, 45], 'al-hakuryuu': [52, 40, 2048, 1903, 50], 'al-shimanto': [58, 52, 2048, 1332, 40], 'al-regensburg': [48, 38, 2048, 1232, 45], 'al-owari': [52, 44, 2048, 1364, 45],
+    feixiao: [53, 42, 2048, 2048, 40], topaz: [52, 28, 2048, 2048, 45], lingsha: [48, 42, 2048, 2048, 30], cerydra: [55, 35, 1999, 2025, 45], hysilens: [33, 40, 2026, 2027, 35], serval: [55, 42, 2044, 1606, 50], natasha: [55, 22, 2048, 2048, 60], yukong: [47, 37, 2048, 2048, 40], dahlia: [45, 30, 1995, 1895, 55], miyabi: [50, 14, 1521, 2400, 90], yanagi: [32, 10, 1441, 2048, 92], evelyn: [53, 6, 1429, 2048, 96], astra: [47, 9, 1186, 2048, 95], jane: [47, 8, 1094, 2048, 95], zhuyuan: [45, 12, 905, 2048, 95], rina: [45, 10, 1542, 2012, 92], burnice: [55, 10, 1329, 2048, 92], yixuan: [55, 8, 1481, 2048, 95], caesar: [55, 12, 1414, 1907, 92], trigger: [42, 8, 1390, 2362, 95], yinlin: [43, 32, 2048, 1680, 40], changli: [35, 45, 2048, 2048, 40], camellya: [50, 58, 2016, 2048, 25], carlotta: [58, 45, 2041, 1782, 30], cantarella: [50, 31, 2048, 1646, 40], shorekeeper: [37, 35, 2048, 2030, 45], phrolova: [47, 28, 2200, 2046, 35], augusta: [48, 35, 2048, 1873, 30], chiori: [47, 30, 1220, 1118, 55], emilie: [47, 30, 1264, 1186, 60], skirk: [42, 22, 1735, 1024, 60], sara: [50, 12, 1638, 1379, 80], escoffier: [55, 22, 1338, 1020, 70], lauma: [48, 30, 1299, 1024, 55],
+    '2b': [52, 6, 624, 1200, 95], acheron: [50, 27, 1100, 1237, 50], aerith: [61, 6, 904, 1398, 97], aglaea: [61, 14, 1500, 1361, 48], albedo: [50, 18, 1000, 1200, 85], arlecchino: [47, 34, 1203, 1021, 60],
+    beidou: [52, 23, 850, 701, 70], 'beidou-2': [40, 23, 787, 1400, 80], blackswan: [41, 24, 1100, 887, 55], candace: [52, 31, 1017, 1027, 60], clorinde: [56, 26, 1423, 1220, 52], dehya: [52, 22, 1169, 923, 70],
+    eula: [49, 22, 1500, 1447, 70], hancock: [55, 10, 582, 1200, 100], himeko: [51, 50, 1100, 1231, 50], jade: [54, 31, 1222, 1500, 50], jean: [45, 24, 1500, 1472, 65], jingliu: [49, 23, 1500, 1435, 60],
+    kafka: [47, 29, 1100, 1069, 42], lisa: [50, 18, 1163, 1244, 85], 'lisa-2': [50, 34, 787, 1400, 85], makima: [49, 9, 514, 857, 97], mavuika: [43, 45, 1280, 1201, 42], mitsuri: [50, 13, 840, 1200, 97],
+    nami: [48, 11, 716, 1200, 100], navia: [56, 31, 1500, 1374, 65], ningguang: [56, 18, 1403, 947, 75], 'ningguang-2': [50, 25, 787, 1400, 90], raiden: [48, 25, 1434, 1438, 70], 'raiden-2': [51, 33, 675, 1200, 100],
+    robin: [42, 11, 588, 1055, 100], rosaria: [49, 22, 1377, 1271, 75], ruanmei: [52, 38, 1473, 1500, 60], shenhe: [54, 27, 1500, 1299, 65], 'shenhe-2': [57, 26, 787, 1400, 100], tifa: [50, 10, 510, 1200, 97],
+    xilonen: [52, 19, 1443, 1045, 80], yae: [52, 19, 1354, 1269, 75], 'yae-2': [53, 28, 675, 1200, 90], yelan: [48, 30, 1186, 1172, 70], yor: [68, 12, 853, 1066, 95],
+  };
+  // what each one does around the studio: the short line on her name plate
+  const ROLES = {
+    'al-taihou': 'Chiều chuộng khán giả', 'al-atago': 'Chị cả trường quay', 'al-takao': 'Giữ nề nếp lịch đăng', 'al-bremerton': 'Tạo dáng thumbnail', 'al-stlouis': 'Lái xe sự kiện', 'al-sirius': 'Hầu gái bản dựng', 'al-formidable': 'Quý cô kịch bản', 'al-newjersey': 'Ngôi sao số một', 'al-shinano': 'Mơ ra ý tưởng', 'al-prinzeugen': 'Trêu chọc thuật toán', 'al-baltimore': 'Đội trưởng hậu kỳ', 'al-musashi': 'Bảo trợ cả studio', 'al-implacable': 'Nhắc nhở nhẹ nhàng', 'al-agir': 'Nữ vương hạn chót', 'al-bismarck': 'Chỉ huy kế hoạch', 'al-friedrichdergrosse': 'Soạn nhạc nền', 'al-grafzeppelin': 'Phê bình khó tính', 'al-enterprise': 'Mũi nhọn xuất bản', 'al-hood': 'Giữ sự thanh lịch', 'al-illustrious': 'Chúc phúc cho kênh', 'al-kashino': 'Chở tài nguyên', 'al-noshiro': 'Xếp lịch gọn gàng', 'al-azuma': 'Soát lỗi cuối cùng', 'al-chikuma': 'Chia bài may mắn', 'al-unzen': 'Chọn cảnh quay', 'al-kearsarge': 'Phân tích số liệu', 'al-brest': 'Giữ nhịp thư thả', 'al-marcopolo': 'Mở rộng thị trường', 'al-littorio': 'Nâng ly ăn mừng', 'al-dukeofyork': 'Đạo diễn sân khấu', 'al-roon': 'Canh giữ lượt xem', 'al-jeanbart': 'Nói ít làm nhiều', 'al-richelieu': 'Dẫn dắt đội hình', 'al-yorktownii': 'Hồi sinh kênh cũ', 'al-alabama': 'Làm việc lặng lẽ', 'al-biloxi': 'Hộ tống ra mắt', 'al-cheshire': 'Khuấy động sân khấu', 'al-amagi': 'Quân sư chiến lược', 'al-akagi': 'Giữ chân khán giả', 'al-kaga': 'Rèn chất lượng', 'al-hakuryuu': 'Thách đấu bảng xếp hạng', 'al-shimanto': 'Pha trà chờ duyệt', 'al-regensburg': 'Canh kho lượt xem', 'al-owari': 'Dẫn lễ trao giải',
+    feixiao: 'Săn xu hướng', topaz: 'Tính lời lỗ', lingsha: 'Điều hương cho kịch bản', cerydra: 'Bày binh bố trận', hysilens: 'Lồng nhạc nền', serval: 'Chỉnh âm thanh', natasha: 'Chữa lỗi bản dựng', yukong: 'Điều phối lịch đăng', dahlia: 'Giữ nhịp câu chuyện', miyabi: 'Cắt dựng một đường', yanagi: 'Thư ký trường quay', evelyn: 'Quản lý lịch trình', astra: 'Ngôi sao mở màn', jane: 'Điều tra thuật toán', zhuyuan: 'Kiểm tra chất lượng', rina: 'Chăm trường quay', burnice: 'Đốt nóng thumbnail', yixuan: 'Cố vấn kịch bản', caesar: 'Chắn lỗi cho cả đội', trigger: 'Canh đúng thời điểm', yinlin: 'Giật dây xu hướng', changli: 'Quân sư nội dung', camellya: 'Ươm ý tưởng', carlotta: 'Giám tuyển hình ảnh', cantarella: 'Pha chế cảm xúc', shorekeeper: 'Canh giữ kênh', phrolova: 'Soạn nhạc kết', augusta: 'Dẫn đầu đội hình', chiori: 'May đo khung hình', emilie: 'Điều chế mở đầu', skirk: 'Cắt bỏ phần thừa', sara: 'Thi hành lịch đăng', escoffier: 'Bếp trưởng trình bày', lauma: 'Dẫn lối ý tưởng',
+    raiden: 'Giữ lịch đăng', rosaria: 'Trực ca đêm', yae: 'Biên tập kịch bản', shenhe: 'Canh hàng đợi', eula: 'Đội trưởng dựng phim', yelan: 'Săn tin và nguồn', clorinde: 'Chốt tiêu đề',
+    arlecchino: 'Quản lý hạn chót', navia: 'Chủ trì ra mắt', dehya: 'Lo việc khó', mavuika: 'Đốt bảng xếp hạng', xilonen: 'Thợ rèn bản dựng', jingliu: 'Xuất bản đêm trăng', acheron: 'Một nhát là xong',
+    tifa: 'Đấm bay thuật toán', '2b': 'Đặc vụ xuất bản', lisa: 'Thủ thư tư liệu', ningguang: 'Tính sổ doanh thu', jean: 'Đội trưởng tiến độ', beidou: 'Thuyền trưởng ra khơi', candace: 'Hộ vệ của kênh',
+    jade: 'Định giá lượt xem', ruanmei: 'Thử nghiệm ý tưởng', aglaea: 'Dệt chuyện sợi vàng', yor: 'Xử lý kịch bản', albedo: 'Tổng quản studio', makima: 'Chỉ huy sản xuất', aerith: 'Ươm mầm ý tưởng',
+    mitsuri: 'Cổ vũ kênh mới', kafka: 'Thì thầm kịch bản', blackswan: 'Giữ ký ức khán giả', himeko: 'Pha cà phê, dẫn tàu', hancock: 'Nữ hoàng triệu view', robin: 'Đọc hết mọi nguồn', nami: 'Hoa tiêu lượt xem',
+  };
+  const T = '/static/art/thumb/';  // small pictures for the picker's cards (made from the big ones, cut around the face)
+  const thumbOf = (m) => m.src || `${T}${m.id}.webp`;  // a picture the owner added from a link has no small copy
   let turn = Math.floor(Math.random() * 6);
   addEventListener('hashchange', () => { turn++; });
   const look = (m) => {
@@ -79,14 +183,22 @@
   // colour, her name in giant outline letters behind her, two slashes of colour, a HUD frame; the words sit on
   // the dark left side where they stay readable. Nothing moves.
   function hero(hub = false) {
-    const m = current(), v = look(m);
-    return `<section class="kv ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''}" style="--muse:${m.color}" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
-      <figure class="kv-char"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}"></figure>
+    const m = current(), v = look(m), l = all(), no = String(l.indexOf(m) + 1).padStart(2, '0');
+    const f = FOCUS[v.src.startsWith(W) ? v.src.slice(W.length, -5) : ''] || [50, 18, 0, 0, 85];
+    const art = v.src.replace(/['"()\\\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+    const big = esc(m.jp || m.name), role = ROLES[m.id] || 'Bạn đồng hành';
+    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
+      <div class="kv-bleed" aria-hidden="true"></div>
+      <div class="kv-deco" aria-hidden="true"><i class="kv-sl kv-sl-1"></i><i class="kv-sl kv-sl-2"></i><b class="kv-kana" lang="ja">${big}</b><span class="kv-tate" lang="ja">${big}</span></div>
+      <figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>
+      <div class="kv-tone" aria-hidden="true"></div>
       <div class="kv-copy">
+        <span class="kv-tag"><b lang="ja">本日の撮影</b> NEON IDOL STUDIO</span>
         <h1 id="kv-title">Hôm nay mình<br><em>quay gì đây</em>?</h1>
-        <div class="kv-actions"><a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button></div>
+        <div class="kv-actions">${hub && window.VF_HUB?.cta ? window.VF_HUB.cta() : `<a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a>`}<a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button></div>
       </div>
-      <div class="kv-switch"><button type="button" class="wf-prev" aria-label="Nhân vật trước">‹</button><button type="button" class="wf-pick" aria-label="Chọn nhân vật">✦</button><button type="button" class="wf-next" aria-label="Nhân vật sau">›</button></div>
+      <div class="kv-tape" aria-hidden="true"><span>NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>
+      <div class="kv-switch" role="group" aria-label="Nhân vật đồng hành"><button type="button" class="wf-prev" aria-label="Nhân vật trước" title="Nhân vật trước">‹</button><button type="button" class="wf-pick" aria-label="Đổi nhân vật: mở bảng chọn" title="Đổi nhân vật: mở bảng chọn"><span aria-hidden="true">✦</span><span class="kv-lbl">Đổi nhân vật</span></button><button type="button" class="wf-next" aria-label="Nhân vật sau" title="Nhân vật sau">›</button></div>
     </section>`;
   }
   function brand() {
@@ -119,8 +231,9 @@
     const d = dialog(), cur = current();
     d.innerHTML = `<div class="wf-picker-head"><div><span class="mg-eyebrow">GACHA · 推しを選んで</span><h2>Chọn nhân vật đồng hành</h2></div><button type="button" class="btn icon-only" data-close aria-label="Đóng">×</button></div>
       <div class="wf-grid">${owner() ? '<button type="button" class="wf-add" data-wf-add><span>＋</span><strong>Thêm từ link</strong><small>ảnh hoặc GIF</small></button>' : ''}
-      ${all().map((m) => `<button type="button" data-wf="${esc(m.id)}" aria-pressed="${m.id === cur.id}" style="--muse:${m.color}"><img src="${esc(srcOf(m))}" alt="" loading="lazy">${gifOf(m) ? '<em class="wf-gif">GIF</em>' : ''}<span><strong>${esc(m.name)}</strong><small>${esc(m.series)}</small></span>${m.own && owner() ? `<i data-wf-del="${esc(m.id.slice(2))}" role="button" aria-label="Xoá ${esc(m.name)}" title="Xoá ảnh này">×</i>` : ''}</button>`).join('')}</div>`;
+      ${all().map((m, i) => `<button type="button" data-wf="${esc(m.id)}" aria-pressed="${m.id === cur.id}" style="--muse:${m.color}"><img src="${esc(thumbOf(m))}" alt="" width="270" height="360" loading="lazy" decoding="async">${gifOf(m) ? '<em class="wf-gif">GIF</em>' : ''}<b class="wf-rar" aria-hidden="true">★★★★★<i>${String(i + 1).padStart(2, '0')}</i></b>${m.id === cur.id ? '<em class="wf-on">✓ Đang chọn</em>' : ''}<span><strong>${esc(m.name)}</strong><small>${esc(m.series)}</small></span>${m.own && owner() ? `<i data-wf-del="${esc(m.id.slice(2))}" role="button" aria-label="Xoá ${esc(m.name)}" title="Xoá ảnh này">×</i>` : ''}</button>`).join('')}</div>`;
     if (!d.open) d.showModal();
+    d.querySelector('.wf-grid > [aria-pressed="true"]')?.scrollIntoView({ block: 'center' });
   }
   async function remove(id) {
     const m = custom.find((x) => x.id === 'c_' + id);
@@ -274,19 +387,29 @@
   // a spotlight on the part, her picture (or GIF) beside it pointing, a bubble saying what it is for.
   // It runs by itself the first time; "？ Hướng dẫn" plays it again.
   const TOURS = {
+    home: { when: '.kv', manual: true, steps: [   // only when asked (the ？ on the cover): the opening already greets a newcomer
+      ['.mg-strip', 'Đây là bảng tin nhanh: bao nhiêu kênh, video nào đang làm, video nào <b>chờ bạn duyệt</b>. Bấm vào ô nào là tới đúng chỗ đó.'],
+      ['.mg-chans', 'Các kênh của bạn. Bấm <b>✚ Tạo video</b> ngay trên thẻ kênh để mình bắt tay vào làm, hoặc bấm vào kênh để xem chi tiết.'],
+      ['.mg-machs', 'Máy làm video: đang bật hay tắt, đang làm tới đâu đều hiện ở đây.'],
+      ['#side a[href$="/queue"]', 'Hàng đợi: mọi video đang làm và đang chờ duyệt của tất cả các kênh.'],
+      ['#bell-btn', 'Có video xong hay máy gặp chuyện, mình báo ở cái chuông này ♡'],
+      ['.kv-cta[data-newvideo]', 'Muốn làm video mới thì bấm <b>✚ Tạo video</b> ở đây. Vậy là xong, quay thôi!'],
+      ['.kv-cta:not([data-newvideo])', 'Muốn mở kênh mới thì bấm đây. Có kênh rồi là quay được ngay!'],
+    ] },
     video: { when: '#nv-topics', steps: [
       ['#nv-topics', 'Gõ chủ đề ở đây, <b>mỗi dòng một video</b>. Để trống thì mình tự chọn chủ đề theo thiết lập kênh.'],
       ['#nv-auto', 'Muốn làm mấy video? Gõ số ở đây (khi bạn không gõ chủ đề).'],
       ['#nv-notes', 'Dặn riêng cho lần này: vd "tập này nói về Tết". Không bắt buộc đâu.'],
       ['#nv-go', 'Bấm đây là xong! Máy rảnh sẽ tự nhận và làm ngay.'],
-      ['[data-jobs]', 'Video đang làm, chờ duyệt, đã đăng… đều hiện ở đây. Bấm <b>Mở để duyệt</b> khi mình gọi nhé ♡'],
+      ['[data-jobs]', 'Video đang làm, chờ duyệt, đã đăng… đều hiện ở đây. Bấm <b>Xem &amp; duyệt</b> khi mình gọi nhé ♡'],
     ] },
     channel: { when: '#c-save', steps: [
-      ['#sec-niche', 'Chưa biết làm kênh gì? Bấm <b>Research</b>: mình tìm trên mạng những ngách ít người làm mà dễ thắng.'],
       ['#c-name', 'Đặt tên kênh thật kêu vào nhé.'],
       ['#c-language', 'Ngôn ngữ của video: giọng đọc và chữ đều theo cái này.'],
       ['#c-format', 'Video dài 16:9 hay Short dọc 9:16?'],
-      ['.studio-config-nav, .vf-set nav', 'Các phần thiết lập ở đây. Mục nào cũng có sẵn mặc định, không cần sửa hết đâu.'],
+      ['#c-niche', '<b>Chủ đề chính</b> của kênh: bắt buộc phải có, để mình biết viết về cái gì.'],
+      ['#sec-niche', 'Chưa biết làm kênh gì? Bấm <b>Tìm ý tưởng</b>: mình tìm trên mạng những ngách ít người làm mà dễ thắng.'],
+      ['.studio-config-nav, .vf-set nav', 'Các phần thiết lập khác nằm trong <b>Nâng cao</b>. Mục nào cũng có sẵn mặc định, không cần sửa hết đâu.'],
       ['#c-save', 'Xong thì bấm đây. Thế là có kênh mới!'],
     ] },
   };
@@ -295,6 +418,7 @@
     const t = Object.entries(TOURS).find(([, x]) => document.querySelector(x.when));
     if (!t || tourBusy) return;
     const [id, def] = t, key = `vf-tour-${id}`;
+    if (!force && def.manual) return;
     try { if (!force && localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch {}
     const steps = def.steps.map(([sel, text]) => [document.querySelector(sel), text]).filter(([el]) => el && el.offsetParent !== null);
     if (steps.length) runTour(steps);
@@ -378,15 +502,111 @@
   document.addEventListener('change', (ev) => { if (ev.target.matches?.('#view select')) setTimeout(fitSelects, 30); });
   document.addEventListener('click', (ev) => { if (ev.target.closest('.studio-config-list button, .studio-all')) setTimeout(fitSelects, 60); });
   addEventListener('resize', () => { clearTimeout(fitSelects.t); fitSelects.t = setTimeout(fitSelects, 200); });
+  // ---------------------------------------------------------------- art on the work screens (page banner, card art, portraits)
+  // Where the face is in each built-in picture, measured with Pillow: [face centre across %, face centre down %,
+  // head height % of the picture, picture width / height]. Banners, card slices and round portraits crop on it.
+  const PA_FOCAL = {
+    '2b': [51, 10, 9, .52], acheron: [49, 23.5, 6, .89], aerith: [61, 10, 9, .65], aglaea: [62, 17, 6, 1.1], albedo: [50, 21, 7, .83], arlecchino: [46, 35.5, 6, 1.18],
+    beidou: [54, 22, 9, 1.21], blackswan: [39.5, 29, 10, 1.24], candace: [49.5, 38, 8, .99], clorinde: [56.5, 32, 7, 1.17], dehya: [51, 25.5, 7, 1.27], eula: [50.5, 26, 6, 1.04],
+    hancock: [55.5, 8.5, 9, .49], himeko: [52, 49, 6, .89], jade: [52.3, 29, 6, .81], jean: [46.7, 25.5, 7, 1.02], jingliu: [48, 22.5, 7, 1.05], kafka: [50.5, 31.5, 6, 1.03],
+    lisa: [50, 18.7, 8, .93], makima: [49, 10, 9, .6], mavuika: [45.3, 40, 5, 1.07], mitsuri: [50, 13.5, 10, .7], nami: [50, 15, 16, .6], navia: [56, 28, 7, 1.09],
+    ningguang: [58, 20.5, 9, 1.48], raiden: [51, 23.7, 8, 1], robin: [42, 14, 16, .56], rosaria: [45, 19, 7, 1.08], ruanmei: [51.5, 36.5, 6, .98], shenhe: [55, 26, 7, 1.15],
+    tifa: [50, 7.5, 10, .43], xilonen: [50, 22.5, 9, 1.38], yae: [51.5, 19, 7, 1.07], yelan: [46, 26, 7, 1.01], yor: [68.5, 11.5, 10, .8],
+  };
+  // the owner's own pictures have no measurement: assume a face a little above the middle. A very small face is not
+  // blown up past the picture's own sharpness (head counted as at least 7% of the height).
+  // A built-in picture not measured here yet falls back on the cover's table (FOCUS: face x, y, real size, how much of the
+  // height the figure takes), guessing the head as about a ninth of the figure.
+  const paFocal = (m) => {
+    const c = !PA_FOCAL[m.id] && !m.own && typeof FOCUS !== 'undefined' ? FOCUS[m.id] : null;
+    const f = PA_FOCAL[m.id] || (c ? [c[0], c[1], Math.max(6, Math.min(16, (c[4] || 85) / 9.5)), c[2] && c[3] ? c[2] / c[3] : .8] : [50, 24, 16, .7]);
+    return { x: f[0] / 100, y: f[1] / 100, h: Math.max(f[2], 7) / 100, ar: f[3] };
+  };
+  const paVars = (m) => { const f = paFocal(m); return `--fx:${f.x};--fy:${f.y};--fh:${f.h}`; };
+  // a picture cropped on the face: the frame's own CSS says where the face sits (--px, --py) and how big (--k)
+  // The first time a picture is fetched lazily; once it has loaded, later redraws of the same card (the lists redraw
+  // every few seconds) ask for it at once from memory, so the art does not blink.
+  const paSeen = new Set();
+  document.addEventListener('load', (ev) => { const t = ev.target; if (t?.tagName === 'IMG' && t.closest?.('.mg-host.pa, .pa-portrait, .pa-ban-art')) paSeen.add(t.getAttribute('src')); }, true);
+  const paFace = (m, lazy = true) => { const src = srcOf(m), had = paSeen.has(src) || src === srcOf(current()); return `<img class="${m.cut ? 'cut' : 'framed'}" src="${esc(src)}" alt="" ${lazy && !had ? 'decoding="async" loading="lazy"' : had ? 'decoding="sync"' : 'decoding="async"'} style="${paVars(m)}">`; };
+  // every channel and machine has its own cast member, always the same one (picked from its id among the built-in
+  // cast, so it does not change when the owner adds pictures); a machine never takes the companion's place
+  function paHostOf(key, notCurrent = false) {
+    let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    let m = BUILT[h % BUILT.length];
+    if (notCurrent && m.id === current().id) m = BUILT[(h + 1 + (h >>> 8) % (BUILT.length - 1)) % BUILT.length];
+    return m;
+  }
+  const paHost = (key, machine = false) => { const m = paHostOf(key, machine); return `<span class="mg-host pa" title="${esc(m.name)}" style="--muse:${m.color}">${paFace(m)}</span>`; };
+  // a small framed face for loading / empty states and speech: paPortrait() is the companion, paPortrait(m) anyone
+  const paPortrait = (m = current(), cls = '') => `<span class="pa-portrait ${cls}" style="--muse:${m.color}" aria-hidden="true">${paFace(m)}</span>`;
+  // the same crop for plain CSS (an empty .pa-portrait, the review card's side picture): numbers for the companion
+  function paRoot() {
+    const m = current(), f = paFocal(m), st = document.documentElement.style;
+    const at = (n, wide, px, py) => { const w = n * wide, P = (c, s, a) => (Math.abs(1 - s) < .02 ? 50 : Math.max(-400, Math.min(500, ((c - a * s) / (1 - s)) * 100))); return `${P(px, w, f.x).toFixed(1)}% ${P(py, n, f.y).toFixed(1)}% / auto ${(n * 100).toFixed(0)}%`; };
+    st.setProperty('--pa-face', at(.52 / f.h, f.ar, .5, .5));   // square frame: the head fills half of it
+    st.setProperty('--pa-bust', `${(f.x * 100).toFixed(0)}% ${Math.max(-400, Math.min(500, ((.2 - f.y * (.17 / f.h)) / (1 - .17 / f.h)) * 100)).toFixed(1)}% / auto ${((.17 / f.h) * 100).toFixed(0)}%`);  // tall frame: face in the upper fifth
+    const jp = String(m.jp || '').replace(/["\\]/g, '');   // her name in big outlined letters under short pages
+    st.setProperty('--pa-jp', `"${jp}"`); st.setProperty('--pa-jp-n', String(Math.max(4, jp.length)));
+    document.documentElement.classList.toggle('pa-cut', !!m.cut && !m.fx && !m.wide && !m.own);  // only a clean cut-out makes a good silhouette (not a splash full of effects)
+  }
+  // the strip at the top of every inner page of the portal: the page's name, a manga number, and the character
+  const PA_PAGES = { queue: ['Hàng đợi', 'キュー', '02'], machines: ['Máy làm video', 'マシン', '03'], new: ['Kênh mới', '新チャンネル', '04'], import: ['Lấy kênh từ một máy', 'インポート', '04'], keys: ['Tài khoản & dịch vụ AI', 'キー', '05'], admins: ['Người quản trị', 'スタッフ', '06'] };
+  const PA_TABS = { overview: 'Tổng quan', videos: 'Video', settings: 'Thiết lập kênh', machines: 'Máy chạy kênh' };
+  function paPage() {
+    const p = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
+    if (p[0] !== 'hub' || !p[1]) return null;
+    if (p[1] === 'c' && p[2]) {
+      const link = [...document.querySelectorAll('#side a[href]')].find((a) => { try { return decodeURIComponent(a.getAttribute('href')).startsWith(`#/hub/c/${p[2]}/`) && a.querySelector('img'); } catch { return false; } });
+      const pic = link?.querySelector('img')?.getAttribute('src') || '', name = (document.querySelectorAll('#crumbs a')[1]?.textContent || link?.textContent || 'Kênh').trim();
+      return { chan: true, title: name, jp: 'チャンネル', no: '', sub: PA_TABS[p[3]] || PA_TABS.overview, pic, who: paHostOf(p[2]) };
+    }
+    if (p[1] === 'm' && p[2]) return { title: (document.getElementById('crumbs')?.lastChild?.textContent || '').trim() || 'Máy', jp: 'マシン', no: '03', sub: 'Máy làm video', who: paHostOf('m' + p[2], true) };
+    const x = PA_PAGES[p[1]];
+    return x ? { title: x[0], jp: x[1], no: x[2], sub: '' } : null;
+  }
+  let paBan = null, paKey = '', paWho = '';
+  function pageBanner() {
+    const view = document.getElementById('view'); if (!view) return;
+    const info = R()?.uid?.() ? paPage() : null;
+    const show = !!info && !view.querySelector('.kv') && [...view.children].some((x) => x !== paBan);
+    document.documentElement.classList.toggle('pa-on', show);
+    if (!show) { if (paBan?.parentNode) paBan.remove(); return; }
+    if (!document.getElementById('pa-deco')) { const d = document.createElement('div'); d.id = 'pa-deco'; d.setAttribute('aria-hidden', 'true'); document.body.append(d); }  // fills the empty corner on wide screens
+    const here = location.hash.split('?')[0], m = info.who || current(), key = [here, m.id, info.title, info.sub, info.pic].join('|');
+    if (!paBan) { paBan = document.createElement('header'); paBan.id = 'pa-ban'; }
+    if (key !== paKey) {
+      const fresh = paKey.split('|')[0] !== here; paKey = key;
+      paBan.className = `pa-ban ${info.chan ? 'pa-chan' : ''} ${fresh ? 'pa-in' : ''}`;
+      paBan.style.setProperty('--muse', m.color);
+      paBan.innerHTML = `<span class="pa-ban-art" aria-hidden="true">${paFace(m, false)}</span>${info.no ? `<span class="pa-ban-no" aria-hidden="true">${info.no}</span>` : ''}
+        <span class="pa-ban-copy">${info.chan ? `<span class="pa-ban-ava">${info.pic ? `<img src="${esc(info.pic)}" alt="" onerror="this.remove()">` : ''}<i>${esc(info.title.slice(0, 1).toUpperCase())}</i></span>` : ''}
+          <span class="pa-ban-txt"><small class="pa-ban-jp" aria-hidden="true">${esc(info.jp)}</small><strong role="heading" aria-level="1">${esc(info.title)}</strong>${info.sub ? `<small class="pa-ban-sub">${esc(info.sub)}</small>` : ''}</span></span>
+        <span class="pa-ban-who" aria-hidden="true"><i>${esc(m.jp || '')}</i>${esc(m.name)}</span>`;
+      if (fresh) setTimeout(() => paBan.classList.remove('pa-in'), 600);
+    }
+    if (view.firstElementChild !== paBan) view.prepend(paBan);
+  }
+  // the companion changed (paint() sets --muse on the page): redo the banner and the CSS crop numbers
+  function paWatch() {
+    paWho = current().id + '|' + all().length; paRoot();
+    new MutationObserver(() => { const id = current().id + '|' + all().length; if (id === paWho) return; paWho = id; paRoot(); pageBanner(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    addEventListener('hashchange', () => setTimeout(pageBanner, 0));
+  }
+  window.VFPageArt = { focal: paFocal, vars: paVars, face: paFace, hostOf: paHostOf, host: paHost, portrait: paPortrait };
+
   // a page is drawn: start its guide (once), and offer to play it again
   let tourTimer = 0;
   function watchPages() {
     const view = document.getElementById('view'); if (!view) return;
-    new MutationObserver(() => {
+    paWatch(); pageBanner();
+    new MutationObserver((list) => {
+      if (paBan && list.every((r) => [...r.addedNodes, ...r.removedNodes].every((n) => n === paBan))) return;  // only our own banner moved
+      pageBanner();  // the page was redrawn: put the banner back before the screen paints (same element, no flicker)
       clearTimeout(tourTimer);
       tourTimer = setTimeout(() => {
         fitSelects();
-        const has = Object.values(TOURS).some((x) => document.querySelector(x.when));
+        const has = Object.values(TOURS).some((x) => !x.manual && document.querySelector(x.when));
         let b = document.getElementById('tg-replay');
         if (has && !b) { b = document.createElement('button'); b.id = 'tg-replay'; b.type = 'button'; b.className = 'tg-replay'; b.innerHTML = '？<span>Hướng dẫn</span>'; b.onclick = () => tourHere(true); document.body.append(b); }
         if (!has && b) b.remove();
@@ -417,18 +637,95 @@
     ['[data-open]', 'チェックタイム！', 'Mở phòng duyệt video…', '🎬'],
     ['#md-ai', 'システム解析！', 'Đang soi cấu hình máy…', '🧠'],
   ];
-  function cutIn(jp, text, icon) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.cutin')) return;
+  // So it never tires a daily user: each kind of action shows it once per browser session (o.once), it never plays in
+  // focus mode or for someone who asked for less motion, and a click anywhere or Esc sends it away at once.
+  // o.sub: a line under the text instead of her name; o.cls: an extra class; o.ms: how long it stays.
+  function cutIn(jp, text, icon, o = {}) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.focus === 'true' || document.querySelector('.cutin')) return false;
+    if (o.once) { try { if (sessionStorage.getItem('vf-cut:' + o.once)) return false; sessionStorage.setItem('vf-cut:' + o.once, '1'); } catch {} }
     const m = current(), c = document.createElement('div');
-    c.className = 'cutin'; c.style.setProperty('--muse', m.color); c.setAttribute('aria-hidden', 'true');
-    c.innerHTML = `<div class="cutin-band"><img src="${esc(gifOf(m) || srcOf(m))}" class="${gifOf(m) ? 'gif' : m.cut ? 'cut' : ''}" alt=""><div class="cutin-text"><small lang="ja">${jp}</small><strong>${icon} ${esc(text)}</strong><span>${esc(m.name)}</span></div><i></i></div>`;
+    c.className = 'cutin' + (o.cls ? ' ' + o.cls : ''); c.style.setProperty('--muse', m.color); c.setAttribute('aria-hidden', 'true');
+    c.innerHTML = `<div class="cutin-band"><img src="${esc(gifOf(m) || srcOf(m))}" class="${gifOf(m) ? 'gif' : m.cut ? 'cut' : ''}" alt=""><div class="cutin-text"><small lang="ja">${jp}</small><strong>${icon} ${esc(text)}</strong><span>${esc(o.sub || m.name)}</span></div><i></i></div>`;
     document.body.append(c);
-    setTimeout(() => c.remove(), 1900);
+    const end = () => { c.remove(); removeEventListener('pointerdown', end, true); removeEventListener('keydown', key, true); };
+    const key = (ev) => { if (ev.key === 'Escape') end(); };
+    addEventListener('pointerdown', end, true); addEventListener('keydown', key, true);
+    setTimeout(end, o.ms || 1900);
+    return true;
   }
   document.addEventListener('click', (ev) => {
     const hit = CUTS.find(([sel]) => ev.target.closest(sel));
-    if (hit && !ev.target.closest(hit[0]).disabled) cutIn(hit[1], hit[2], hit[3]);
+    if (hit && !ev.target.closest(hit[0]).disabled) cutIn(hit[1], hit[2], hit[3], { once: hit[0] });
   }, true);
+
+  // ---------------------------------------------------------------- her voice: what she says about real things
+  // Notices, empty lists and machine cards are spoken by the chosen character, always with the fact itself (the
+  // title, the machine's name, the number). {t} a video's title, {c} a channel, {m} a machine, {n} a number.
+  // Screen readers keep the plain sentence: callers show these lines aria-hidden next to it.
+  const SAY = {
+    review: ['Đạo diễn ơi, tập “{t}” xong rồi, vào duyệt nhé ♡', '“{t}” đang chờ đạo diễn gật đầu đó.', 'Bản dựng “{t}” đã lên bàn duyệt — mời đạo diễn xem qua.'],
+    scriptReview: ['Kịch bản “{t}” viết xong rồi, đạo diễn đọc giúp em nhé.', 'Đạo diễn ơi, kịch bản “{t}” đang chờ duyệt.'],
+    refs: ['“{t}” cần ảnh tham khảo — đạo diễn chọn giúp em vài tấm nha.', 'Em đang chờ ảnh tham khảo cho “{t}”, đạo diễn ơi.'],
+    published: ['Lên sóng rồi! “{t}” đã đăng trên kênh {c}.', '“{t}” vừa ra mắt khán giả kênh {c} — chúc mừng đạo diễn!', 'Thêm một tập nữa: “{t}” đã đăng lên {c}.'],
+    scheduled: ['“{t}” đã hẹn giờ lên sóng trên {c}, đạo diễn yên tâm nhé.', 'Đã xếp lịch phát “{t}” cho kênh {c}.'],
+    done: ['“{t}” làm xong rồi, đạo diễn ơi.', 'Hoàn thành “{t}” rồi nha đạo diễn.'],
+    failed: ['Đạo diễn ơi, “{t}” gặp lỗi rồi — xem giúp em với.', 'Tập “{t}” phải dừng vì lỗi. Đạo diễn xem rồi cho làm lại nhé.', 'Em xin lỗi, “{t}” chưa làm xong được — có lỗi cần đạo diễn xem.'],
+    machineOff: ['Máy {m} mất liên lạc rồi — đạo diễn xem giúp mạng nha.', 'Em không gọi được máy {m} nữa. Máy tắt hay rớt mạng rồi đạo diễn ơi.', 'Máy {m} vừa rời studio — kiểm tra điện và mạng giúp em nhé.'],
+    machineBack: ['Máy {m} về lại studio rồi, làm tiếp thôi đạo diễn!', 'Máy {m} đã kết nối lại — em giao việc tiếp nha.'],
+    machineHot: ['Máy {m}: GPU {n}°C, cho em nghỉ một chút.', 'Nóng quá đạo diễn ơi — GPU máy {m} lên {n}°C rồi.', 'GPU máy {m} đang {n}°C. Đạo diễn xem quạt giúp em nha.'],
+    machinePaused: ['Máy {m} đang tạm dừng, chờ đạo diễn xử lý.', 'Máy {m} phải dừng tay — đạo diễn xem lý do bên dưới nhé.'],
+    diskLow: ['Máy {m} chỉ còn {n} GB ổ đĩa — dọn bớt giúp em nha.', 'Ổ đĩa máy {m} sắp đầy, còn {n} GB thôi đạo diễn ơi.'],
+    ramHigh: ['Máy {m} gần hết RAM ({n} GB) — em chạy hơi đuối.', 'RAM máy {m} sắp đầy: {n} GB, đạo diễn ơi.'],
+    queueEmpty: ['Lịch quay đang trống, đạo diễn ơi. Mình làm tập mới nhé?', 'Chưa có video nào trong hàng đợi — giao việc cho em đi đạo diễn.', 'Studio đang rảnh: 0 video trong hàng đợi.'],
+    filterEmpty: ['Mục này chưa có video nào, đạo diễn ơi.', 'Em tìm rồi — 0 video ở mục này.'],
+    noChannels: ['Studio chưa có kênh nào. Đạo diễn mở kênh đầu tiên nhé?', 'Chưa có kênh nào hết — tạo một kênh để em bắt đầu làm việc nha.'],
+    noMachines: ['Chưa có máy nào trong tổ sản xuất. Đạo diễn thêm một máy nhé.', 'Em chưa có máy nào để dựng video — ghép máy đầu tiên đi đạo diễn.'],
+    noReview: ['Không còn video nào chờ duyệt. Đạo diễn nghỉ tay chút nhé ♡', 'Bàn duyệt trống trơn — 0 video đang chờ đạo diễn.'],
+    noNotes: ['Chưa có thông báo nào. Có tin gì em báo đạo diễn ngay.', 'Yên ắng quá — 0 thông báo mới, đạo diễn ơi.'],
+  };
+  // one line under a machine's name, from the state the card already shows
+  const MACHINE_SAY = {
+    work: ['{stage} {n}%'],
+    busy: ['đang nhận việc, còn {n} video chờ'],
+    idle: ['đang rảnh, giao việc đi đạo diễn', 'sẵn sàng rồi, đạo diễn giao việc nhé'],
+    setup: ['đang chuẩn bị đồ nghề'],
+    paused: ['đang tạm dừng, chờ đạo diễn xem'],
+    off: ['đã về — liên lạc cuối {ago}'],
+    never: ['chưa tới studio lần nào'],
+  };
+  const STAGE_SAY = { research: 'đang tìm ý tưởng', script: 'đang viết kịch bản', voice: 'đang thu giọng', images: 'đang vẽ ảnh', clips: 'đang quay clip', thumbnail: 'đang vẽ thumbnail', render: 'đang dựng phim', download: 'đang tải video nguồn', transcribe: 'đang nghe chép lời', translate: 'đang dịch phụ đề' };
+  // the studio's own words for the plain page names; shown as a small second line, never instead of the name
+  const LINGO = { dash: 'Phim trường', queue: 'Lịch quay của studio', machines: 'Tổ sản xuất', review: 'Chờ đạo diễn duyệt', channels: 'Các kênh của studio', keys: 'Tủ chìa khoá', admins: 'Ê-kíp' };
+  const fill = (s, d = {}) => s.replace(/\{(\w+)\}/g, (_, k) => { const v = String(d[k] ?? ''); return k === 't' && v.length > 70 ? v.slice(0, 68) + '…' : v; });
+  // the same thing always gets the same variant (seed: its id), so a list does not change its words on every redraw
+  const variant = (list, seed) => { let h = 7; for (const ch of String(seed ?? Math.random())) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return list[h % list.length]; };
+  const say = (kind, d, seed) => (SAY[kind] ? fill(variant(SAY[kind], seed), d) : '');
+  const machineLine = (state, d = {}, seed) => (MACHINE_SAY[state] ? fill(variant(MACHINE_SAY[state], seed), { ...d, stage: STAGE_SAY[d.stage] || 'đang làm video' }) : '');
+  // her face, small and round, beside what she says
+  const face = (cls = '') => { const m = current(); return m ? `<span class="gv-face ${cls}" aria-hidden="true" style="--muse:${esc(m.color)}"><img src="${esc(srcOf(m))}" alt="" decoding="async"></span>` : ''; };
+  // a notice at the bottom of the screen, in her words; a screen reader hears the plain sentence
+  function toastSay(line, plain, link) {
+    const box = document.getElementById('toasts');
+    if (!box || !line) return;
+    const el = document.createElement(link ? 'a' : 'div');
+    el.className = 'toast gv-toast'; if (link) el.href = link;
+    el.innerHTML = `${face()}<span aria-hidden="true">${esc(line)}</span><span class="sr-only">${esc(plain || line)}</span>`;
+    while (box.children.length > 3) box.firstChild.remove();
+    box.append(el); setTimeout(() => el.remove(), 6000);
+  }
+  // A video went live: one cut-in, once ever for that video on this browser (its id is remembered).
+  const AIRED = 'vf-aired';
+  const aired = () => { try { return JSON.parse(localStorage.getItem(AIRED) || '[]'); } catch { return []; } };
+  function markAired(ids) {  // videos already live when the page opened: never celebrated later
+    try { localStorage.setItem(AIRED, JSON.stringify([...new Set([...aired(), ...ids])].slice(-400))); return true; } catch { return false; }
+  }
+  function celebrate(id, title) {
+    if (aired().includes(id) || !markAired([id]) || document.hidden) return;
+    const go = (left) => { if (document.querySelector('.cutin')) { if (left) setTimeout(() => go(left - 1), 2200); return; } cutIn('放送開始！', 'Lên sóng rồi!', '📡', { sub: title, cls: 'gv-air', ms: 2600 }); };
+    go(2);
+  }
+  window.VFVoice = { say, machineLine, face, toast: toastSay, celebrate, markAired, cutIn, lingo: LINGO };
+  if (window.VFStudio) Object.assign(window.VFStudio, { lingo: LINGO, voice: window.VFVoice });
 
   // ---------------------------------------------------------------- a little life: page turns, sparkles
   function fx() {
@@ -442,10 +739,20 @@
     // the menu is redrawn on every page: keep the thanks item
     const side = document.getElementById('side');
     if (side) new MutationObserver(placeThanks).observe(side, { childList: true });
-    // sparkles follow the mouse (not on touch screens)
+    // work pages (anything with a table or a form, but never the overview) are marked data-dense: no petals, no sparkles there
+    const root = document.documentElement, view = document.getElementById('view');
+    let denseTimer = 0;
+    const markDense = () => {
+      const home = /^#?\/?(hub|home)?\/?(\?.*)?$/.test(location.hash);
+      root.toggleAttribute('data-dense', !home && !!view?.querySelector('table, form, input, select, textarea'));
+    };
+    const markSoon = () => { clearTimeout(denseTimer); denseTimer = setTimeout(markDense, 120); };
+    if (view) new MutationObserver(markSoon).observe(view, { childList: true });
+    addEventListener('hashchange', markSoon); markDense();
+    // sparkles follow the mouse (not on touch screens, not on work pages, not in focus mode)
     let last = 0;
     document.addEventListener('pointermove', (ev) => {
-      if (ev.pointerType !== 'mouse' || still() || ev.timeStamp - last < 45) return;
+      if (ev.pointerType !== 'mouse' || still() || ev.timeStamp - last < 45 || root.hasAttribute('data-dense') || root.dataset.focus === 'true') return;
       last = ev.timeStamp;
       const sp = document.createElement('i'); sp.className = 'mg-spark'; sp.textContent = ['✦', '♡', '✧', '★'][Math.floor(Math.random() * 4)];
       sp.style.cssText = `left:${ev.clientX}px;top:${ev.clientY}px;--dx:${(Math.random() - 0.5) * 40}px;--c:${['#ff4fa3', '#8b5cff', '#3ee6ff', '#ffd36e'][Math.floor(Math.random() * 4)]}`;
@@ -482,7 +789,7 @@
   function petals() {
     if (document.querySelector('.wf-sakura') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const box = document.createElement('div'); box.className = 'wf-sakura'; box.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 8; i++) {  // a few, behind the page (the stylesheet hides them on work pages)
       const p = document.createElement('i');
       p.style.cssText = `left:${Math.random() * 100}%;animation-delay:${-Math.random() * 18}s;animation-duration:${12 + Math.random() * 12}s;--s:${0.5 + Math.random() * 0.8};--x:${-60 + Math.random() * 120}px`;
       box.append(p);
@@ -520,6 +827,8 @@
   window.VFWaifu = { current, pick, picker, srcOf, all };
   document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('--muse-img', `url("${srcOf(current())}")`);
+    const scrolled = () => { const on = (window.scrollY || document.documentElement.scrollTop) > 12; if (on) document.documentElement.dataset.scrolled = '1'; else delete document.documentElement.dataset.scrolled; };
+    window.addEventListener('scroll', scrolled, { passive: true }); scrolled();
     opening(); credits(); petals(); watchPages(); fx(); document.documentElement.style.setProperty('--muse', current().color);
     let tries = 0; const wait = setInterval(() => { if (R()?.uid?.() || ++tries > 40) { clearInterval(wait); loadCustom(); } }, 1500);  // the portal signs in a moment later
   });
