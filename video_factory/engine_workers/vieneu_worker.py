@@ -24,8 +24,17 @@ def main() -> None:
         kwargs["ref_audio"] = job["ref_audio"]
     elif job.get("voice"):
         kwargs["voice"] = job["voice"]
+    try:  # delivery tags ([cười], [thở dài]) are understood from version 3 on; an older model would read them out
+        from importlib.metadata import version
+
+        tags = int(version("vieneu").split(".")[0]) >= 3
+    except Exception:
+        tags = False
+    import re
+
     for i, item in enumerate(job["items"]):
-        audio = tts.infer(item["text"], **kwargs)
+        text = item["text"] if tags else re.sub(r"\[(?:cười|thở dài|hắng giọng)\]\s*", "", item["text"])
+        audio = tts.infer(text, **kwargs)
         tts.save(audio, item["out"])
         print(f"DONE {i + 1}", flush=True)
 

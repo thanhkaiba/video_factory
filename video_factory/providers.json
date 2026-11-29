@@ -129,6 +129,70 @@
       "note": "Giong nguoi that nhat, ho tro tieng Viet/Nhat. Vai giong co san; Voice ID rieng thi them vao providers.json."
     },
     {
+      "id": "elevenlabs_v3",
+      "kind": "voice",
+      "label": "ElevenLabs · v3 (biểu cảm, hiểu chỉ dẫn diễn xuất)",
+      "driver": "elevenlabs",
+      "model": "eleven_v3",
+      "key": "elevenlabs",
+      "voice": "21m00Tcm4TlvDq8ikWAM",
+      "voices": [
+        {
+          "id": "21m00Tcm4TlvDq8ikWAM",
+          "name": "Rachel (nu, mem)"
+        },
+        {
+          "id": "EXAVITQu4vr4xnSDxMaL",
+          "name": "Bella (nu, tre)"
+        },
+        {
+          "id": "pNInz6obpgDQGcFmaJgB",
+          "name": "Adam (nam, tram)"
+        },
+        {
+          "id": "ErXwobaYiN019PkySvjV",
+          "name": "Antoni (nam, am)"
+        }
+      ],
+      "price": 0.15,
+      "unit": "1K ky tu (tuy goi)",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
+      "note": "Doc truyen co cam xuc: thi tham, tho dai, cuoi, buon... theo chi dan cua dao dien. Can goi ElevenLabs co model nay.",
+      "tags": true
+    },
+    {
+      "id": "elevenlabs_v4",
+      "kind": "voice",
+      "label": "ElevenLabs · v4 (biểu cảm nhất, mới nhất)",
+      "driver": "elevenlabs",
+      "model": "eleven_v4",
+      "key": "elevenlabs",
+      "voice": "21m00Tcm4TlvDq8ikWAM",
+      "voices": [
+        {
+          "id": "21m00Tcm4TlvDq8ikWAM",
+          "name": "Rachel (nu, mem)"
+        },
+        {
+          "id": "EXAVITQu4vr4xnSDxMaL",
+          "name": "Bella (nu, tre)"
+        },
+        {
+          "id": "pNInz6obpgDQGcFmaJgB",
+          "name": "Adam (nam, tram)"
+        },
+        {
+          "id": "ErXwobaYiN019PkySvjV",
+          "name": "Antoni (nam, am)"
+        }
+      ],
+      "price": 0.15,
+      "unit": "1K ky tu (tuy goi)",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
+      "note": "Doc truyen co cam xuc: thi tham, tho dai, cuoi, buon... theo chi dan cua dao dien. Can goi ElevenLabs co model nay.",
+      "tags": true
+    },
+    {
       "id": "local_musicgen",
       "kind": "music",
       "label": "MusicGen trên máy (miễn phí)",

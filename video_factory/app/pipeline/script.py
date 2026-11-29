@@ -168,7 +168,12 @@ def _system(ch: dict) -> str:
         "the video promises to answer (not a greeting, not a summary); every later scene adds something new - a "
         "detail, a turn, a reaction; build to ONE strongest moment at about 60-90% of the video; and let the "
         "last scene answer the opening by echoing an image, object or line from it, changed by what happened. "
-        "Write for the ear: short clauses, one idea per sentence. "
+        "Write for the ear: short clauses, one idea per sentence. Vary the length - after two or three flowing "
+        "sentences, a very short one lands (\"Rồi im lặng.\"). Let punctuation carry the reading: a comma where "
+        "the narrator breathes, a full stop where a thought ends, an ellipsis (...) only where a real beat of "
+        "hesitation or suspense belongs, a question mark for a question actually asked of the viewer. Put the "
+        "word that matters at the END of the sentence, where the voice naturally lands. No long chains of "
+        "clauses joined by 'and', no brackets, no lists read in one breath. "
         "Each scene is ONE short sentence or clause of narration (roughly 3-6 seconds read aloud) with exactly one "
         "image, so the picture changes every few seconds; split a long sentence into two scenes. "
         + lang["spoken_rule"]
@@ -833,6 +838,9 @@ TIMBRES = {"child": (3.0, 1.04), "young_woman": (1.4, 1.02), "woman": (0.6, 1.0)
            "young_man": (-1.2, 1.02), "man": (-2.2, 0.99), "old_man": (-3.0, 0.94)}
 
 
+# How a line can be coloured (engines that understand delivery tags get them; the others read it plainly)
+DELIVERIES = ["", "whispers", "sighs", "laughs", "excited", "sad", "angry", "curious", "crying"]
+
 DIRECT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -844,6 +852,7 @@ DIRECT_SCHEMA = {
             "index": {"type": "integer"}, "image_prompt": {"type": "string"},
             "cast": {"type": "array", "items": {"type": "string"}},
             "pace": {"type": "string", "enum": ["slow", "normal", "fast"]},
+            "delivery": {"type": "string", "enum": DELIVERIES},
             "pause": {"type": "number"},
             "sfx": {"type": "string"},
             "sfx_at": {"type": "number"},
@@ -899,8 +908,12 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
         "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
         "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "
-        "`pause` - seconds of silence after the scene, 0 for most, 0.4-1.0 after a reveal, a punchline, a question "
-        "left hanging or before the story turns; `sfx` - ONE short everyday sound that is literally happening in "
+        "`pause` - EXTRA seconds of silence after the scene (a normal breath between sentences is added "
+        "automatically), 0 for most, 0.4-1.0 after a reveal, a punchline, a question left hanging or before the "
+        "story turns - a good narrator lets the big moments ring, so use it at every real turn; `delivery` - the "
+        "colour of the voice for that line when it clearly is not plain narration: whispers (a secret, fear in the "
+        "dark), sighs (resignation, tiredness), laughs (real amusement), excited, sad, angry, curious, crying; an "
+        "empty string for plain narration, which is most scenes - at most one scene in five gets a delivery; `sfx` - ONE short everyday sound that is literally happening in "
         "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
         "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
         "three; an empty string everywhere else. Never music, voices or crowd laughter.\n\n"
@@ -966,6 +979,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             changed += 1
         sc["cast"] = [str(n) for n in item.get("cast") or [] if n][:4]
         sc["pace"] = item.get("pace") if item.get("pace") in ("slow", "fast") else "normal"
+        sc["delivery"] = item.get("delivery") if item.get("delivery") in DELIVERIES[1:] else ""
         try:
             sc["pause"] = round(max(0.0, min(1.2, float(item.get("pause") or 0))), 2)
         except (TypeError, ValueError):

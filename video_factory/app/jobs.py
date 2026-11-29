@@ -555,6 +555,40 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
             seg.unlink(missing_ok=True)
 
 
+# The fastest a narrator should run, in units of the language per second of sound (Vietnamese: syllables,
+# which are its written words). Audiobooks sit near 150-160 English words a minute; this is the ceiling, not the goal.
+PACE_CEILING = {"vi": 4.3, "en": 2.9}
+
+
+def _pace_guard(cfg: dict, items: list[tuple[str, Path]], base: float, log) -> float:
+    """A tempo factor (<= 1) that brings a voice reading faster than the ceiling for its language back under it."""
+    top = PACE_CEILING.get(str(cfg.get("language") or "")[:2])
+    if not top:
+        return 1.0
+    words = seconds = 0.0
+    for text, wav in items:
+        if wav.exists():
+            words += len(tts._plain(text).split())
+            seconds += media_duration(wav)
+    if seconds < 5 or words < 20:
+        return 1.0
+    rate = words / seconds * base
+    if tts.pace_name(cfg) == "brisk" or rate <= top:
+        return 1.0
+    factor = round(max(0.85, top / rate), 3)
+    log(f"Giọng đọc nhanh hơn nhịp kể chuyện ({rate:.1f} tiếng/giây): chậm lại {round((1 - factor) * 100)}%.")
+    return factor
+
+
+def _breath(text: str, new_chapter: bool, pace: str) -> float:
+    """The silence after a line, the way a person reads: a breath after a full stop, longer after a question
+    or a trailing thought, almost none in the middle of a sentence, and a real pause before a new chapter."""
+    end = text.rstrip(' "”’\'»」』)')[-3:]
+    gap = 0.62 if end.endswith(("…", "...")) else 0.52 if end[-1:] in "?!？！" else 0.45 if end[-1:] in ".。" else 0.2 if end[-1:] in ",;:，、；：-–—" else 0.32
+    gap *= {"calm": 1.2, "brisk": 0.85}.get(pace, 1.0)
+    return round(gap + (0.55 if new_chapter else 0), 2)
+
+
 def _ambience(proj: Path, sb: dict, log) -> Path | None:
     """One quiet background bed for the whole story (room tone), from data/sfx or generated once."""
     from . import providers
@@ -750,7 +784,8 @@ def run_pipeline(vid: int) -> None:
 
     # 2. voice ------------------------------------------------------------------
     stage("voice", 0.10)
-    todo = [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
+    directing = cfg.get("voice_direction", True)
+    todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
     if todo:
         log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
 
@@ -759,10 +794,19 @@ def run_pipeline(vid: int) -> None:
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
         _voice_scenes(ch, scenes, todo, tick)
-    if cfg.get("voice_direction", True):  # the director's pace: slow for weight, fast for bickering
+    # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
+    # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;
+    # and the director's own slow/fast per scene comes on top.
+    base = 1.0 if tts.native_speed(cfg) else tts.pace_factor(cfg) * max(0.5, min(2.0, float(cfg.get("tts_speed") or 1.0)))
+    if "pace_guard" not in sb:
+        sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes)], base, log)
+        save_storyboard(vid, sb)
+    base *= sb["pace_guard"]
+    if True:
         changed = False
         for i, sc in enumerate(scenes):
-            tempo = {"slow": 0.92, "fast": 1.08}.get(sc.get("pace"))
+            tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
+            tempo = None if abs(tempo - 1) < 0.015 else round(max(0.8, min(1.25, tempo)), 3)
             wav = scene_files(vid, i)[0]
             # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
             # new one, and a run interrupted half-way leaves the rest to be done on the next pass
@@ -962,7 +1006,8 @@ def run_pipeline(vid: int) -> None:
         pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
         if cfg.get("sfx", True) and sc.get("sfx") and float(sc.get("sfx_at") or 0) >= 0.9:
             pause = max(pause, 0.7)  # the sound lands in the silence after the line
-        dur = math.ceil((VOICE_LEAD + a + SCENE_GAP + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
+        gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
+        dur = math.ceil((VOICE_LEAD + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
         timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
         t += dur
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")

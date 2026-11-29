@@ -121,7 +121,12 @@ def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: li
     run(cmd + [out], cwd=cwd)
 
 
-def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] | None = None, ambience: Path | None = None) -> None:
+# What a sound engineer does to a narration track: rumble out, a little mud out, presence for clarity,
+# gentle compression so quiet word endings stay audible over music, and harsh "s" sounds tamed.
+VOICE_CHAIN = "highpass=f=75,equalizer=f=260:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1.2:g=2,acompressor=threshold=-21dB:ratio=3:attack=6:release=140:makeup=1.5,deesser=i=0.3"
+
+
+def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] | None = None, ambience: Path | None = None, master: bool = True) -> None:
     """voice.wav (+ ducked music, + sound effects at their scene) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
     ff = config.find_tool("ffmpeg")
     inputs = ["-i", "voice.wav"]
@@ -130,13 +135,13 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
         vol = 0.12 if vol in (None, "") else max(0.0, float(vol))
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
-            "[0:a]asplit=2[v1][v2];"
+            f"[0:a]{VOICE_CHAIN + ',' if master else ''}asplit=2[v1][v2];"
             f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={vol},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
-            "[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md];"
+            "[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=650[md];"  # the music comes back slowly, not in every breath
             "[v2][md]amix=inputs=2:duration=first:normalize=0[pre]"
         )
     else:
-        graph = "[0:a]anull[pre]"
+        graph = f"[0:a]{VOICE_CHAIN if master else 'anull'}[pre]"
     first = 2 if music else 1  # index of the next input (after voice and music)
     labels = []
     if ambience:  # a room-tone bed, far under everything, so cuts between pictures feel like one place
@@ -210,7 +215,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5)) for sc in scenes if sc.get("sfx")]
     bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
     try:
-        mix_audio(project, music, total, effects, bed)
+        mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True))
     except Exception as e:  # noqa: BLE001
         if not effects and not bed:
             raise
@@ -218,7 +223,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         for path, *_ in effects:  # a generated effect that is broken is made again next time
             if Path(path).parent == project / "sfx":
                 Path(path).unlink(missing_ok=True)
-        mix_audio(project, music, total)
+        mix_audio(project, music, total, master=(fx or {}).get("voice_master", True))
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"

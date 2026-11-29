@@ -6,6 +6,7 @@ Any       -> a generic OpenAI-compatible /v1/audio/speech server, or `dummy` for
 """
 from __future__ import annotations
 
+import re
 import json
 import math
 import struct
@@ -58,7 +59,7 @@ def _vv_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], N
         voice = voices[0]["id"]
     for i, (text, out) in enumerate(items):
         query = http.post_json(base + "/audio_query", params={"text": text, "speaker": voice}, timeout=120)
-        query["speedScale"] = float(cfg.get("tts_speed") or 1.0)
+        query["speedScale"] = float(cfg.get("tts_speed") or 1.0) * pace_factor(cfg)
         query["outputSamplingRate"] = 48000
         out.write_bytes(http.request(base + "/synthesis", method="POST", params={"speaker": voice}, body=query, timeout=600))
         tick(i + 1)
@@ -97,7 +98,7 @@ def _oa_voices(engine: str) -> list[dict]:
 def _oa_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
     base, headers = _oa_base(engine)
     for i, (text, out) in enumerate(items):
-        body = {"model": "tts-1", "input": text, "response_format": "wav", "speed": float(cfg.get("tts_speed") or 1.0)}
+        body = {"model": "tts-1", "input": text, "response_format": "wav", "speed": float(cfg.get("tts_speed") or 1.0) * pace_factor(cfg)}
         if cfg.get("tts_voice"):
             body["voice"] = cfg["tts_voice"]
         out.write_bytes(http.request(base + "/audio/speech", method="POST", body=body, headers=headers, timeout=900))
@@ -145,7 +146,7 @@ def _f5_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None
         "items": [{"text": t, "out": str(o)} for t, o in items],
         "ref_audio": ref,
         "ref_text": cfg["tts_ref_text"],
-        "speed": float(cfg.get("tts_speed") or 1.0),
+        "speed": float(cfg.get("tts_speed") or 1.0) * pace_factor(cfg),
         "model_dir": str(config.TOOLS / "engines" / "f5vi" / "model"),
     }
     _run_worker("f5vi", "f5_worker.py", job, items[0][1].parent / "tts_job.json", tick)
@@ -224,10 +225,54 @@ def _provider_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[i
     from ... import providers
 
     voice = cfg.get("tts_voice") or ""
-    speed = float(cfg.get("tts_speed") or 1.0)
+    speed = float(cfg.get("tts_speed") or 1.0) * pace_factor(cfg)
     for i, (text, out) in enumerate(items):
-        providers.synthesize_voice(engine, text, voice, speed, out)
+        # the lines around this one, so the engine carries the intonation across the cut between two scenes
+        before = " ".join(_plain(t) for t, _ in items[max(0, i - 2):i])[-400:]
+        after = _plain(items[i + 1][0])[:300] if i + 1 < len(items) else ""
+        providers.synthesize_voice(engine, text, voice, speed, out, before=before, after=after, story=cfg.get("content_type") in ("story", "book"))
         tick(i + 1)
+
+
+PACES = {"calm": 0.93, "natural": 1.0, "brisk": 1.06}
+
+
+def pace_name(cfg: dict) -> str:
+    """The channel's reading pace; stories are told calmly unless the owner says otherwise."""
+    name = cfg.get("voice_pace") or ("calm" if cfg.get("content_type") in ("story", "book") else "natural")
+    return name if name in PACES else "natural"
+
+
+def pace_factor(cfg: dict) -> float:
+    return PACES[pace_name(cfg)]
+
+
+def native_speed(cfg: dict) -> bool:
+    """True when the engine itself reads at the asked speed; for the others the app changes the tempo afterwards."""
+    engine = engine_for(cfg)
+    return engine in ("aivis", "voicevox", "openai", "f5vi") or bool(_provider(engine))
+
+
+_TAG = re.compile(r"\[(?:whispers|sighs|laughs|excited|sad|angry|curious|crying|cười|thở dài|hắng giọng)\]\s*")
+_VIENEU_TAGS = {"sighs": "[thở dài]", "laughs": "[cười]"}
+
+
+def _plain(text: str) -> str:
+    return _TAG.sub("", text)
+
+
+def directed(text: str, delivery: str, cfg: dict) -> str:
+    """The line with the director's delivery written the way this engine understands it - or unchanged when
+    the engine would read the tag out loud."""
+    if not delivery:
+        return text
+    engine = engine_for(cfg)
+    p = _provider(engine)
+    if p and p.get("tags"):
+        return f"[{delivery}] {text}"
+    if engine == "vieneu" and delivery in _VIENEU_TAGS:
+        return f"{_VIENEU_TAGS[delivery]} {text}"
+    return text
 
 
 def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambda n: None) -> None:

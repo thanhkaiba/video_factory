@@ -202,7 +202,7 @@ def generate_image(pid: str, prompt: str, negative: str, width: int, height: int
 
 
 # --- drivers: voice ----------------------------------------------------------
-def synthesize_voice(pid: str, text: str, voice: str, speed: float, out: Path) -> None:
+def synthesize_voice(pid: str, text: str, voice: str, speed: float, out: Path, before: str = "", after: str = "", story: bool = False) -> None:
     p = get(pid) or _unknown(pid)
     key = key_for(p)
     driver = p.get("driver")
@@ -217,10 +217,24 @@ def synthesize_voice(pid: str, text: str, voice: str, speed: float, out: Path) -
         vid = voice or p.get("voice") or ""
         if not vid:
             raise ProviderError("ElevenLabs cần Voice ID (điền vào ô Giọng trong Thiết lập kênh).")
-        audio = http.request(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{vid}?output_format=pcm_24000", method="POST",
-            body={"text": text, "model_id": p["model"]}, headers={"xi-api-key": key}, timeout=300,
-        )
+        url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}?output_format=pcm_24000"
+        # A storyteller, not an announcer: lower stability lets the voice move with the line, a little style
+        # exaggeration gives it colour. The engine reads at the channel's pace itself (0.7-1.2).
+        settings = {"stability": 0.4 if story else 0.5, "similarity_boost": 0.75, "speed": round(max(0.7, min(1.2, speed or 1.0)), 2)}
+        body = {"text": text, "model_id": p["model"], "voice_settings": settings}
+        if not p.get("tags"):  # the v2 family: style, and the neighbouring lines for a continuous intonation
+            settings.update(style=0.3 if story else 0.1, use_speaker_boost=True)
+            if before:
+                body["previous_text"] = before
+            if after:
+                body["next_text"] = after
+        try:
+            audio = http.request(url, method="POST", body=body, headers={"xi-api-key": key}, timeout=300)
+        except http.HttpError as e:
+            if not any(c in str(e) for c in ("400", "422")):
+                raise
+            # a model or plan that refuses one of the extras: the plain request still gives a voice
+            audio = http.request(url, method="POST", body={"text": text, "model_id": p["model"]}, headers={"xi-api-key": key}, timeout=300)
         _pcm_to_wav(audio, 24000, out)
     else:
         raise ProviderError(f"Driver giọng không hỗ trợ: {driver}")

@@ -98,6 +98,8 @@ CHANNEL_DEFAULTS = {
     "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
     "face_provider": "",  # "" = off | an image provider that accepts reference pictures: keeps each character's face the same
     "character_voices": True,  # quoted lines are read as their speaker (own engine voice, or the narrator shifted in pitch)
+    "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise
+    "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
     "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
     "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)

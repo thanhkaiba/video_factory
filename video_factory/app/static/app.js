@@ -1240,7 +1240,9 @@ const CH_FIELDS = [
     F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
     F("marketing", "Đội marketing: viết lại tiêu đề giật tít (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("character_voices", "Lồng tiếng nhân vật: câu thoại được đọc bằng giọng riêng của người nói (hoặc giọng người kể đổi tông)", "check"),
-    F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),
+    F("voice_direction", "Đạo diễn âm thanh: AI chỉnh nhịp nhanh/chậm, quãng nghỉ sau mỗi câu và sắc thái giọng (thì thầm, thở dài...) theo từng cảnh", "check"),
+    F("voice_pace", "Nhịp đọc", "select", ":Tự chọn (truyện thì chậm rãi, còn lại tự nhiên)|calm:Chậm rãi, kể chuyện|natural:Tự nhiên|brisk:Nhanh, dồn dập (tin nhanh, video ngắn)"),
+    F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
     F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
   ["Nguồn nội dung (kênh Sub video và kênh Chuyển thể sách)", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK, Douyin...)", "area"),
@@ -1310,7 +1312,7 @@ function renderChannelForm(el) {
     <div class="grid">
       <div><label>Engine</label><select id="c-tts_engine"></select></div>
       <div><label>Giọng</label><select id="c-tts_voice"></select><div class="muted" id="c-voice-note"></div></div>
-      <div><label>Tốc độ đọc (AivisSpeech/VOICEVOX/F5)</label><input id="c-tts_speed" type="number" step="0.05" min="0.5" max="2" value="${cfg.tts_speed}"></div>
+      <div><label>Tinh chỉnh tốc độ (1 = theo "Nhịp đọc" ở mục Hiệu ứng)</label><input id="c-tts_speed" type="number" step="0.05" min="0.5" max="2" value="${cfg.tts_speed}"></div>
       <div class="wide" id="c-clone">
         <label>Giọng mẫu để nhân bản (5-10 giây, sạch, một người nói). VieNeu: tuỳ chọn, thay cho giọng có sẵn. F5-TTS: bắt buộc.</label>
         <div class="row"><input id="c-ref-file" type="file" accept="audio/*"><span class="muted fit" id="c-ref-name">${esc(cfg.tts_ref_audio || "chưa chọn")}</span><button class="btn small fit" id="c-ref-clear">Bỏ giọng mẫu</button></div>
