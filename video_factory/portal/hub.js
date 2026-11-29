@@ -58,6 +58,7 @@
       else if (parts.length === 1) { if (m.data === null) delete H.jobs[parts[0]]; else H.jobs[parts[0]] = ev.type === "patch" ? { ...(H.jobs[parts[0]] || {}), ...m.data } : m.data; }
       else { const j = (H.jobs[parts[0]] = H.jobs[parts[0]] || {}); if (m.data === null) delete j[parts[1]]; else j[parts[1]] = m.data; }
       for (const k of Object.keys(H.jobs)) if (!H.jobs[k]) delete H.jobs[k];
+      watchJobs();
       jobsChanged();
     };
     H.es.addEventListener("put", on); H.es.addEventListener("patch", on);
@@ -198,15 +199,17 @@
         if (j.kind !== "crawl") acts.push(`<button class="btn small" data-move="${e(id)}">Giao máy khác</button>`);
       }
       if (["running", "waiting", "claimed"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
-      if (j.status !== "queued") acts.push(`<button class="btn small" data-hide="${e(id)}" title="Ẩn khỏi danh sách (video vẫn nằm trên máy)">Ẩn</button>`);
+      if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
+      if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
       return `<tr><td><b>${e(jobName(j))}</b>${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${j.youtube_id ? `<div><a href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">Xem trên YouTube</a></div>` : ""}</td>
         ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${jobLabel(j)}${bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
-      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide, j = H.jobs[id];
+      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.cmt, j = H.jobs[id];
       if (!j) return;
+      if (t.dataset.cmt) return commentsBox(j);
       if (t.dataset.open) { leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
       if (t.dataset.del) return run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ.");
       if (t.dataset.hide) return run(() => R().rest("PATCH", `hub/jobs/${id}`, { hidden: true }));
@@ -438,12 +441,13 @@
   // ---------------------------------------------------------------- machines
   function drawMachines() {
     const ids = machines();
-    $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
+    $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
       const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id), m = w.info?.m, g = (m?.gpus || [])[0];
       const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
       return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b><div class="muted">${e(c.version || w.info?.version || "")}</div></td>
         <td><span class="badge ${cls}">${e(st)}</span>${live(id) && m ? `<div class="muted" style="font-size:12px;margin-top:3px">CPU ${Math.round(m.cpu ?? 0)}% · RAM ${m.ram_used_gb ?? "?"}/${m.ram_total_gb ?? "?"} GB${g ? ` · GPU ${g.util ?? "?"}%${g.temp != null ? ` ${g.temp}°C` : ""}` : ""}</div>` : ""}</td>
         <td>${e(c.gpu || "—")}</td><td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">—</span>'}</td>
+        <td>${H.reg[id]?.admin ? e(H.reg[id].admin) : '<span class="muted">—</span>'}</td>
         <td class="muted">${w.info?.at || H.reg[id]?.seen ? ago(w.info?.at || H.reg[id]?.seen) : "chưa từng kết nối"}</td></tr>`;
     }).join("")}</tbody></table></div>` : emptyState("Chưa có máy nào. Thêm máy bên dưới rồi dán mã vào Video Factory trên máy đó.", "")}</div>
       <div class="card"><h2>Thêm máy</h2><div class="row" style="align-items:end"><div style="max-width:320px"><label for="mk-name">Tên máy</label><input id="mk-name" placeholder="vd: may-4090"></div><button class="btn primary fit" id="mk-add">Tạo mã ghép nối</button></div>
@@ -464,8 +468,9 @@
     const w = H.workers[id] || {}, c = w.caps || {}, on = live(id), [st, cls] = stateOf(id), cat = H.cat || {};
     const yes = (b) => (b ? '<span class="badge ok">Có</span>' : '<span class="badge">Chưa</span>');
     const btn = (key, label = "Cài") => `<button class="btn small" data-install="${e(key)}" ${on ? "" : 'disabled title="Máy đang tắt"'}>${label}</button>`;
-    $v().innerHTML = `<div class="card"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><span class="badge ${cls}" id="md-state">${e(st)}</span></div>
+    $v().innerHTML = `<div class="card"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div>
         <div class="row" style="gap:6px"><button class="btn primary small fit" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button>${H.reg[id] && !H.reg[id].revoked ? '<button class="btn small danger fit" id="md-revoke">Thu hồi</button>' : ""}</div></div>
+      <div class="row" style="margin:6px 0;align-items:center;gap:8px"><label for="md-admin" style="margin:0" class="fit">Người phụ trách</label><select id="md-admin" class="fit" style="max-width:280px">${adminOptions(H.reg[id]?.admin)}</select><span class="muted fit">(chỉ để biết ai lo máy này)</span></div>
       <div class="muted">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${c.version ? ` · bản ${e(c.version)}` : ""}</div>
       <div id="md-live"></div><div id="md-tasks"></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start">
@@ -483,7 +488,7 @@
       <div class="card"><h2>Model ComfyUI</h2><div class="muted">Bấm Cài/Tải: máy chuyển sang <b>đang cài đặt</b> và không nhận video mới cho tới khi xong.</div>
         <div class="table-wrap"><table><thead><tr><th>Model</th><th>Cần VRAM</th><th>Có trên máy</th><th></th></tr></thead><tbody>
         <tr><td>ComfyUI (chương trình chạy model)</td><td></td><td>${yes(c.comfy)}</td><td>${c.comfy ? "" : btn("comfyui")}</td></tr>
-        ${Object.entries(cat.model_sets || {}).map(([k, m]) => `<tr><td>${e(m.title)}</td><td>${m.min_vram ? `${m.min_vram} GB${c.vram && c.vram < m.min_vram ? ' <span class="badge warn">máy yếu hơn</span>' : ""}` : "—"}</td><td>${yes(c.models?.[k])}</td><td>${c.models?.[k] ? "" : btn("model_" + k, "Tải")}</td></tr>`).join("")}
+        ${Object.entries(cat.model_sets || {}).map(([k, m]) => `<tr><td>${e(m.title)}</td><td>${m.min_vram ? `${m.min_vram} GB${c.vram && c.vram < m.min_vram ? ` <span class="badge warn" title="Card của máy có ít VRAM hơn mức model cần: có thể rất chậm hoặc không chạy được">máy chỉ có ${Math.round(c.vram)} GB</span>` : ""}` : "—"}</td><td>${yes(c.models?.[k])}</td><td>${c.models?.[k] ? "" : btn("model_" + k, "Tải")}</td></tr>`).join("")}
         </tbody></table></div></div>
       <div class="card"><h2>Giọng đọc, nhạc, AI, công cụ</h2><div class="table-wrap"><table><tbody>
         ${Object.entries(c.voices || {}).map(([k, ok]) => `<tr><td>Giọng: ${e(cat.engines?.[k]?.label || k)}</td><td>${yes(ok)}</td><td>${!ok && INSTALL["tts_" + k] ? btn("tts_" + k) : ""}</td></tr>`).join("")}
@@ -499,6 +504,15 @@
       <div class="card"><h2>Lịch sử lệnh và việc trên máy</h2><div id="md-audit"></div></div>`;
     drawLive(id); pollLive();
     q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
+    q("#md-rename").onclick = () => {
+      const name = prompt("Tên mới của máy:", wname(id));
+      if (name === null || !name.trim()) return;
+      run(async () => { await R().db("PUT", `vfk/${encodeURIComponent(R().uid())}/${encodeURIComponent(id)}/name`, name.trim().slice(0, 60)); await loadWorkers(); render(); }, "Đã đổi tên.");
+    };
+    q("#md-admin").onchange = (ev) => run(async () => {
+      const v = ev.target.value, path = `vfk/${encodeURIComponent(R().uid())}/${encodeURIComponent(id)}/admin`;
+      await (v ? R().db("PUT", path, v) : R().db("DELETE", path)); await loadWorkers();
+    }, "Đã lưu người phụ trách.");
     q("#md-revoke")?.addEventListener("click", () => { if (confirm(`Thu hồi máy "${wname(id)}"? Nó mất quyền ngay: không nhận việc, không đọc được key nào nữa.`)) run(async () => { await R().fn("revokeWorker", { id }); await loadWorkers(); go("machines"); }, "Đã thu hồi."); });
     q("#md-ai").onclick = (ev) => run(async () => {
       ev.target.disabled = true; q("#md-ai-note").textContent = "AI đang phân tích (khoảng 1 phút)…";
@@ -573,6 +587,104 @@
     } finally { pollTasks.on = ""; }
   }
 
+  function adminOptions(cur) {
+    const people = [["", "— Chưa giao —"], ...(R().role() === "owner" && R().email() ? [[R().email(), `${R().email()} (chủ sở hữu)`]] : []), ...Object.values(H.members || {}).filter((m) => m?.email).map((m) => [m.email, m.email])];
+    if (cur && !people.some(([v]) => v === cur)) people.push([cur, cur]);
+    return people.map(([v, t]) => `<option value="${e(v)}" ${v === (cur || "") ? "selected" : ""}>${e(t)}</option>`).join("");
+  }
+
+  // ---------------------------------------------------------------- comments of one video (read on the machine that made it)
+  async function commentsBox(j) {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
+    box.innerHTML = `<div class="card" style="width:min(760px,100%);max-height:86vh;overflow:auto;margin:0"><div class="head"><h2 style="margin:0">Bình luận · ${e(jobName(j))}</h2><div style="display:flex;gap:6px"><button class="btn small" id="cm-scan">Quét ngay</button><button class="btn small" id="cm-close">Đóng</button></div></div><div id="cm-list" class="muted">Đang lấy bình luận từ máy ${e(wname(j.worker))}…</div></div>`;
+    document.body.appendChild(box);
+    const close = () => box.remove();
+    box.onclick = (ev) => { if (ev.target === box) close(); };
+    box.querySelector("#cm-close").onclick = close;
+    const LABEL = { draft: ["AI đã soạn, chờ bạn duyệt", "warn"], new: ["Mới", "run"], sent: ["Đã trả lời", "ok"], answered: ["Đã trả lời", "ok"], skipped: ["Bỏ qua", ""] };
+    const draw = (d) => {
+      const items = d.items || [];
+      box.querySelector("#cm-list").innerHTML = items.length ? items.map((c) => { const [t, cls] = LABEL[c.status] || [c.status, ""]; return `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+          <div><b>${e(c.author || "")}</b> <span class="badge ${cls}">${e(t)}</span></div><div style="margin:4px 0">${e(c.text || "")}</div>
+          ${c.status === "draft" ? `<textarea rows="2" data-reply="${e(c.id)}">${e(c.reply || "")}</textarea><div class="row" style="margin-top:6px;gap:6px"><button class="btn small primary fit" data-send="${e(c.id)}">Gửi trả lời</button><button class="btn small fit" data-skip="${e(c.id)}">Bỏ qua</button>${c.why ? `<span class="muted fit">${e(c.why)}</span>` : ""}</div>` : c.reply ? `<div class="muted">↳ ${e(c.reply)}</div>` : ""}</div>`; }).join("")
+        : `<div class="muted">Chưa có bình luận${d.scanned ? ` (đọc lần cuối ${ago(d.scanned * 1000)})` : ""}.</div>`;
+    };
+    const api = (path, method = "GET", body) => R().ask(j.worker, `/api/videos/${j.local_id}/comments${path}`, method, body, method === "GET" ? 30000 : 180000);
+    try { draw(await api("")); } catch (err) { box.querySelector("#cm-list").innerHTML = `<span class="err">${e(err.message)}</span>`; }
+    box.querySelector("#cm-scan").onclick = (ev) => run(async () => { ev.target.disabled = true; try { draw(await api("/scan", "POST", {})); } finally { ev.target.disabled = false; } }, "Đã đọc bình luận.");
+    box.querySelector("#cm-list").onclick = (ev) => {
+      const b = ev.target.closest("[data-send],[data-skip]"); if (!b) return;
+      if (b.dataset.send) return run(async () => draw(await api(`/${encodeURIComponent(b.dataset.send)}/send`, "POST", { text: box.querySelector(`[data-reply="${CSS.escape(b.dataset.send)}"]`).value })), "Đã gửi trả lời.");
+      run(async () => draw(await api(`/${encodeURIComponent(b.dataset.skip)}/skip`, "POST", {})));
+    };
+  }
+
+  // ---------------------------------------------------------------- notifications (the bell, top right)
+  const NKEY = () => `vf-alerts-${R().uid()}`;
+  H.alerts = [];
+  function notify(id, text, kind, link) {
+    if (H.alerts.some((a) => a.id === id)) return;
+    H.alerts.unshift({ id, at: now(), text, kind, link, read: false });
+    H.alerts = H.alerts.slice(0, 60);
+    try { localStorage.setItem(NKEY(), JSON.stringify(H.alerts)); } catch {}
+    drawBellHub();
+    if (window.Notification?.permission === "granted" && document.hidden) try { new Notification("Video Factory", { body: text }); } catch {}
+  }
+  function drawBellHub() {
+    const b = q("#bell-btn"); if (!b) return;
+    const unread = H.alerts.filter((a) => !a.read).length;
+    b.innerHTML = icon("bell") + (unread ? `<span class="count" aria-hidden="true">${unread > 9 ? "9+" : unread}</span>` : "");
+    b.setAttribute("aria-label", unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo");
+  }
+  function openBellHub() {
+    const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
+    panel.innerHTML = H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}"><span>${ICON[a.kind] || "•"}</span><span style="flex:1">${e(a.text)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
+      + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : ""}</div>`
+      : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>';
+    panel.hidden = false;
+    q("#bell-btn").setAttribute("aria-expanded", "true");
+    H.alerts.forEach((a) => (a.read = true));
+    try { localStorage.setItem(NKEY(), JSON.stringify(H.alerts)); } catch {}
+    drawBellHub();
+    panel.onclick = (ev) => {
+      ev.stopPropagation();
+      const it = ev.target.closest("[data-i]");
+      if (it) { const a = H.alerts[+it.dataset.i]; panel.hidden = true; if (a?.link) location.hash = a.link; return; }
+      if (ev.target.id === "bn-clear") { H.alerts = []; try { localStorage.removeItem(NKEY()); } catch {} panel.hidden = true; drawBellHub(); }
+      if (ev.target.id === "bn-desk") Notification.requestPermission().then(() => openBellHub());
+    };
+  }
+  const seenStatus = {};
+  let jobsBaseline = false;
+  function watchJobs() {  // a video that finished, waits for the owner, or failed
+    for (const [id, j] of Object.entries(H.jobs)) {
+      const prev = seenStatus[id];
+      seenStatus[id] = j.status;
+      if (!jobsBaseline || prev === j.status || !j.status) continue;
+      const ch = H.channels[j.channel]?.name || "", name = jobName(j), link = href("c", j.channel, "videos");
+      if (isReview(j)) notify(`r:${id}:${j.status}`, `Chờ bạn duyệt: ${name} · ${ch}`, "review", link);
+      else if (["published", "scheduled", "done"].includes(j.status)) notify(`d:${id}:${j.status}`, `${j.status === "scheduled" ? "Đã hẹn giờ đăng" : j.status === "done" ? "Xong" : "Đã đăng"}: ${name} · ${ch}`, "done", link);
+      else if (j.status === "error") notify(`e:${id}:${j.updated}`, `Video lỗi: ${name} · ${ch} — ${(j.error || "").slice(0, 120)}`, "error", link);
+    }
+    jobsBaseline = true;
+  }
+  const wasLive = {};
+  function watchMachines() {  // off, out of AI / credit / refused, hot, short of disk or memory
+    for (const id of machines()) {
+      const w = H.workers[id] || {}, i = w.info || {}, m = i.m || {}, on = live(id), n = wname(id), link = href("m", id);
+      if (wasLive[id] && !on) notify(`off:${id}:${i.at}`, `Máy ${n} mất kết nối (tắt hoặc mất mạng)`, "off", link);
+      wasLive[id] = on;
+      if (!on) continue;
+      if (i.alert) notify(`p:${id}:${i.alert.slice(0, 80)}`, `Máy ${n} tạm dừng: ${i.alert}`, "warn", link);
+      if (i.round_error && /Key|Đăng nhập/.test(i.round_error)) notify(`k:${id}:${i.round_error.slice(0, 60)}`, `Máy ${n} không lấy được key / đăng nhập từ server: ${i.round_error}`, "warn", link);
+      const hour = Math.floor(now() / 3600000);
+      for (const g of m.gpus || []) if (g.temp >= 85) notify(`h:${id}:${hour}`, `Máy ${n} nóng: GPU ${g.temp}°C`, "hot", link);
+      if (m.disk_free_gb != null && m.disk_free_gb < 20) notify(`dk:${id}:${Math.floor(hour / 24)}`, `Máy ${n} sắp đầy ổ đĩa: còn ${m.disk_free_gb} GB`, "warn", link);
+      if (m.ram_total_gb && m.ram_used_gb / m.ram_total_gb > 0.95) notify(`ram:${id}:${hour}`, `Máy ${n} gần hết RAM: ${m.ram_used_gb}/${m.ram_total_gb} GB`, "hot", link);
+    }
+  }
+
   // ---------------------------------------------------------------- keys
   const SECRETS = [
     ["ai", "anthropic_api_key", "Claude API key", "password"], ["ai", "claude_code_token", "Token Claude Code (chạy `claude setup-token` trên một máy có trình duyệt)", "password"],
@@ -644,11 +756,12 @@
     if (document.hidden || !H.active) return;
     await loadWorkers().catch(() => {});
     if (!H.active) return;
+    watchMachines();
     drawSide();
     if (H.route.page === "machines") drawMachines();
     if (H.route.page === "dash") drawDashLive();
   }
-  function leave() { H.active = false; document.body.classList.remove("vf-hub"); const bell = q("#bell-btn")?.closest(".pop"); if (bell) bell.style.display = ""; }
+  function leave() { H.active = false; document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }
   async function open() {
     H.active = true;
     document.body.classList.add("vf-hub");
@@ -656,11 +769,14 @@
     css.textContent = ".vf-hub #view .row>.btn,.vf-hub #view .row>a.btn,.vf-hub #view .head .btn{flex:0 0 auto}.vf-hub #view .head{gap:8px;flex-wrap:wrap}.vf-hub #view tr.click{cursor:pointer}";
     document.head.appendChild(css);
     q("#toasts") && (q("#toasts").style.zIndex = 10000);
-    const bell = q("#bell-btn")?.closest(".pop"); if (bell) bell.style.display = "none";  // the app's notifications belong to one machine
+    try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
+    q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
+    drawBellHub();
     document.addEventListener("click", (ev) => { if (ev.target.id === "vf-out") R().signOut(); });
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
     $v().innerHTML = '<div class="skeleton" style="height:120px"></div><div class="skeleton" style="height:240px"></div>';
-    await Promise.all([loadWorkers(), loadChannels().catch(() => {}), loadCatalog()]);
+    await Promise.all([loadWorkers(), loadChannels().catch(() => {}), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = {}; })]);
+    watchMachines();
     if (!location.hash.startsWith("#/hub")) history.replaceState(null, "", href());
     listenJobs();
     render();

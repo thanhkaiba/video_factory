@@ -24,7 +24,17 @@
     },
     "vfk": {
       "$uid": {
-        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))"
+        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+        "$id": {
+          "name": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+          },
+          "admin": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)"
+          }
+        }
       }
     },
     "vfs": {
