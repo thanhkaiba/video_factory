@@ -259,6 +259,10 @@ def available(provider: str) -> tuple[bool, str]:
 
 
 def ready(role: str = "writer") -> bool:
+    from . import cloud
+
+    if cloud.delegates():  # no AI on this machine by design: ready when an AI machine is
+        return bool(cloud.ai_machines())
     return available(provider_for(role))[0]
 
 
@@ -523,6 +527,10 @@ def fallback_state() -> dict:
 
 def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None, model: str | None = None) -> dict:
     """One structured answer from the provider configured for `role` (or from `provider`/`model` when given)."""
+    from . import cloud
+
+    if cloud.delegates():  # a GPU-only worker: an AI machine writes for it
+        return cloud.remote_llm("ask", system, prompt, schema, role, images, max_tokens)
     provider = provider if provider in PROVIDERS else provider_for(role)
     model = model or model_for(role, provider)
     imgs = list(images or [])
@@ -542,6 +550,10 @@ def _codex_model(model: str) -> str:
 
 
 def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]:
+    from . import cloud
+
+    if cloud.delegates():
+        return cloud.remote_llm("research", system, prompt, None, role)
     provider = provider_for(role)
     return _with_fallback(provider, model_for(role, provider), lambda p, m: _research(system, prompt, p, m))
 

@@ -148,6 +148,16 @@ def _spend_view() -> dict:
     return {"providers": rows, "accounts": accounts}
 
 
+def _ai_view() -> dict:
+    """Who writes and reviews. On a GPU-only worker that is an AI machine reached through the portal's database."""
+    if cloud.delegates():
+        names = cloud.ai_machines()
+        label = "Máy AI: " + ", ".join(names) if names else "Máy AI (chưa có máy nào bật)"
+        detail = "Việc AI được gửi sang máy AI" if names else "Không có máy AI nào đang bật và đã đăng nhập AI"
+        return {role: {"label": label, "ready": bool(names), "detail": detail} for role in ("writer", "reviewer")}
+    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")}
+
+
 @app.post("/api/queue/resume")
 def queue_resume():
     jobs.resume_now()
@@ -367,7 +377,7 @@ def state():
         "providers": llm.PROVIDERS,
         "claude_cli": llm.available("claude_code")[0],
         "connections": {p: {"label": llm.PROVIDERS[p], "ready": llm.available(p)[0], "detail": llm.available(p)[1]} for p in llm.PROVIDERS},
-        "ai": {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")},
+        "ai": _ai_view(),
         "license": license.status(),
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music", "sfx")},
         "comfy_installed": comfy.installed(),

@@ -170,11 +170,12 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
 
 # ---------------------------------------------------------------- the connection
 def _heartbeat(cfg: dict) -> None:
-    from . import _version, db, jobs
+    from . import _version, db, jobs, llm
 
     vids = db.list_videos()
     _db("PATCH", f"{cfg['base']}/info", {
         "name": str(config.get("cloud_worker_name") or worker_id()), "at": int(time.time() * 1000), "version": getattr(_version, "VERSION", ""),
+        "roles": roles(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
     })
 
@@ -231,6 +232,7 @@ def _loop() -> None:
             _stop.wait(30)
 
     threading.Thread(target=beat, daemon=True).start()
+    threading.Thread(target=_ai_loop, daemon=True).start()
     while not _stop.is_set():
         try:
             cfg = _settings()
@@ -242,6 +244,181 @@ def _loop() -> None:
         _state["connected"] = False
         _stop.wait(wait)
     _state["running"] = False
+
+
+# ---------------------------------------------------------------- two kinds of worker
+# A machine takes one role or both. "gpu": it owns channels and makes the videos (voice, pictures, sound,
+# render) but has no AI login - every AI call is handed to an AI machine through the database. "ai": it is
+# logged in to Claude Code / Codex (or holds the API key) and writes for the others. "both": today's
+# single machine, which also writes for other machines when they ask.
+#
+#     vf/<owner uid>/llm/req/<id>   {kind, system, prompt, schema, role, max_tokens, images, from, at, claimed}
+#     vf/<owner uid>/llm/res/<id>   {data | error, quota, usage, by, at}
+def roles() -> list[str]:
+    r = str(config.get("cloud_roles") or "both")
+    return ["gpu", "ai"] if r not in ("gpu", "ai") else [r]
+
+
+def delegates() -> bool:
+    """True when this machine must ask an AI machine instead of calling an AI itself."""
+    return bool(config.get("cloud_enabled")) and roles() == ["gpu"]
+
+
+_ai_seen = {"at": 0.0, "names": []}
+
+
+def ai_machines() -> list[str]:
+    """Names of the AI machines that are on and logged in right now (checked at most every 20 s)."""
+    if time.time() - _ai_seen["at"] > 20:
+        try:
+            cfg = _settings()
+            allw = _db("GET", cfg["base"].rsplit("/", 1)[0]) or {}
+            _ai_seen["names"] = [str((w.get("info") or {}).get("name") or k) for k, w in allw.items() if isinstance(w, dict)
+                                 and "ai" in ((w.get("info") or {}).get("roles") or []) and (w.get("info") or {}).get("ai_ready")
+                                 and time.time() * 1000 - float((w.get("info") or {}).get("at") or 0) < 100_000]
+        except Exception:  # noqa: BLE001
+            _ai_seen["names"] = []
+        _ai_seen["at"] = time.time()
+    return _ai_seen["names"]
+
+
+def _llm_base(cfg: dict) -> str:
+    return f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}/llm"
+
+
+def _pack_images(images) -> list[str]:
+    """Pictures for the AI, shrunk so they fit in a database write."""
+    import io
+
+    from PIL import Image
+
+    out = []
+    for p in list(images or [])[:8]:
+        im = Image.open(p).convert("RGB")
+        im.thumbnail((1280, 1280))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=82)
+        out.append(base64.b64encode(buf.getvalue()).decode())
+    return out
+
+
+def remote_llm(kind: str, system: str, prompt: str, schema: dict | None = None, role: str = "writer", images=None, max_tokens: int = 32000):
+    """Ask an AI machine. Returns what llm.ask / llm.research would; raises llm's own errors (out of quota
+    pauses the queue here exactly as it would on a single machine)."""
+    from . import llm, proc
+
+    cfg = _settings()
+    if not ai_machines():
+        raise llm.QuotaError("Không có máy AI nào đang bật và đã đăng nhập AI. Bật máy AI (hoặc đổi vai trò máy này thành \"cả hai\" ở Cài đặt).", time.time() + 300)
+    rid = f"{worker_id()}-{int(time.time() * 1000):x}-{uuid.uuid4().hex[:6]}"
+    _db("PUT", f"{_llm_base(cfg)}/req/{rid}", {"kind": kind, "system": system, "prompt": prompt, "schema": json.dumps(schema) if schema else "", "role": role,
+                                               "max_tokens": int(max_tokens), "images": _pack_images(images), "from": worker_id(), "at": int(time.time() * 1000)}, timeout=120)
+    started, res = time.time(), None
+    try:
+        while res is None:
+            proc.check()  # the video was cancelled or the queue paused: stop waiting
+            if time.time() - started > llm.CLI_TIMEOUT + 900:
+                raise llm.LLMError("Máy AI không trả lời trong thời gian cho phép.")
+            time.sleep(1.5)
+            try:
+                res = _db("GET", f"{_llm_base(cfg)}/res/{rid}")
+            except Exception:  # noqa: BLE001 - a network blip: keep waiting
+                res = None
+    finally:
+        for part in ("req", "res"):
+            try:
+                _db("DELETE", f"{_llm_base(cfg)}/{part}/{rid}")
+            except Exception:  # noqa: BLE001
+                pass
+    u = res.get("usage") or {}
+    if u.get("calls"):
+        llm._count(u.get("input", 0), u.get("output", 0), u.get("cost_usd", 0.0), provider=u.get("provider") or "claude_code", model=u.get("model") or "")
+    if res.get("error"):
+        if res.get("quota") is not None:
+            raise llm.QuotaError(f"{res['error']} (máy AI: {res.get('by', '?')})", float(res["quota"]) or None)
+        raise llm.LLMError(f"{res['error']} (máy AI: {res.get('by', '?')})")
+    return (res.get("text", ""), bool(res.get("web"))) if kind == "research" else json.loads(res["data"])
+
+
+def _claim(cfg: dict, rid: str) -> bool:
+    """Take a job so that two AI machines never do the same one (a write that only succeeds if nobody claimed it)."""
+    url = f"{_llm_base(cfg)}/req/{rid}/claimed.json"
+    get = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token()}", "X-Firebase-ETag": "true"})
+    with urllib.request.urlopen(get, timeout=30) as r:
+        etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
+    if cur and cur.get("by") != worker_id() and time.time() * 1000 - float(cur.get("at") or 0) < (1800 + 600) * 1000:
+        return False  # another machine is on it (a claim older than a full AI call is taken as abandoned)
+    put = urllib.request.Request(url, data=json.dumps({"by": worker_id(), "at": int(time.time() * 1000)}).encode(), method="PUT",
+                                 headers={"Authorization": f"Bearer {_token()}", "Content-Type": "application/json", "if-match": etag})
+    try:
+        urllib.request.urlopen(put, timeout=30).read()
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 412:  # somebody else was faster
+            return False
+        raise
+
+
+def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
+    """Do one AI call for another machine with this machine's own AI settings and logins."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from . import llm
+
+    if time.time() * 1000 - float(job.get("at") or 0) > (llm.CLI_TIMEOUT + 900) * 1000:
+        _db("DELETE", f"{_llm_base(cfg)}/req/{rid}")  # the asker gave up long ago
+        return
+    if not _claim(cfg, rid):
+        return
+    tmp = Path(tempfile.mkdtemp(prefix="vf_llm_"))
+    before = llm.get_usage()
+    out: dict = {"by": worker_id()}
+    try:
+        imgs = []
+        for i, b in enumerate(job.get("images") or []):
+            f = tmp / f"image_{i + 1}.jpg"
+            f.write_bytes(base64.b64decode(b))
+            imgs.append(f)
+        role = job.get("role") if job.get("role") in ("writer", "reviewer") else "writer"
+        if job.get("kind") == "research":
+            text, web = llm.research(job.get("system", ""), job.get("prompt", ""), role)
+            out.update(text=text, web=bool(web))
+        else:
+            out["data"] = json.dumps(llm.ask(job.get("system", ""), job.get("prompt", ""), json.loads(job.get("schema") or "{}"), role=role, images=imgs, max_tokens=int(job.get("max_tokens") or 32000)), ensure_ascii=False)
+    except llm.QuotaError as e:
+        out.update(error=str(e)[:500], quota=float(e.retry_at or 0))
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)[:500]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    after = llm.get_usage()
+    out["usage"] = {"calls": after["calls"] - before["calls"], "input": after["input"] - before["input"], "output": after["output"] - before["output"],
+                    "cost_usd": round(after["cost_usd"] - before["cost_usd"], 5), "provider": llm.provider_for(role), "model": llm.model_for(role, llm.provider_for(role))}
+    out["at"] = int(time.time() * 1000)
+    _db("PUT", f"{_llm_base(cfg)}/res/{rid}", out, timeout=120)
+    _state["served"] += 1
+
+
+def _ai_loop() -> None:
+    """On an AI machine: take the AI calls other machines ask for, one at a time."""
+    while not _stop.is_set():
+        try:
+            if "ai" not in roles():
+                _stop.wait(15)
+                continue
+            cfg = _settings()
+            jobs = _db("GET", f"{_llm_base(cfg)}/req") or {}
+            todo = sorted(((rid, j) for rid, j in jobs.items() if isinstance(j, dict) and j.get("from") != worker_id()), key=lambda x: x[1].get("at") or 0)
+            for rid, job in todo:
+                if _stop.is_set():
+                    break
+                _serve_llm(cfg, rid, job)
+            _stop.wait(2 if todo else 3)
+        except Exception as e:  # noqa: BLE001
+            _state["error"] = f"AI: {str(e)[:160]}"
+            _stop.wait(10)
 
 
 def start() -> None:

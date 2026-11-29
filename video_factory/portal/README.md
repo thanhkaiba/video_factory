@@ -42,6 +42,20 @@ Trên máy worker, mở Video Factory → Cài đặt → **Portal trên cloud**
 Lưu xong, trạng thái chuyển sang "đã kết nối" và máy xuất hiện trong portal. Ghép thêm máy khác theo cùng cách,
 mỗi máy một tên.
 
+## Hai loại worker
+
+Mỗi máy chọn vai trò ở Cài đặt → Portal trên cloud → "Vai trò của máy này":
+
+- **Máy dựng (GPU):** giữ kênh và hàng đợi, làm giọng, ảnh, tiếng động, dựng video. Không cần đăng nhập
+  Claude Code / Codex: mọi việc AI (viết, duyệt kịch bản, đạo diễn, trả lời bình luận...) được gửi sang máy AI.
+- **Máy AI:** đăng nhập Claude Code / Codex (hoặc nhập API key) một lần, chỉ viết giúp các máy dựng. Không cần
+  card đồ họa. Dùng thiết lập AI của chính nó (model nào, AI dự phòng nào).
+- **Cả hai:** một máy làm hết như trước, và cũng viết giúp máy khác khi được hỏi.
+
+Các máy phải ghép cùng một mã chủ sở hữu. Máy dựng thấy máy AI nào đang bật thì gửi việc; không có máy AI nào
+bật thì hàng đợi tạm dừng và tự thử lại sau 5 phút. Hết hạn mức AI ở máy AI thì hàng đợi ở máy dựng tạm dừng
+đúng như khi chạy một máy.
+
 ## Cập nhật portal
 
 Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --only hosting`.
