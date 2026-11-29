@@ -182,6 +182,59 @@ def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:
     return out
 
 
+def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[dict]:
+    """Top-level comments of a video, newest first: [{id, author, text, likes, at, own, answered}].
+    `own`: written by the channel itself; `answered`: the channel has already replied under it."""
+    from googleapiclient.errors import HttpError
+
+    yt = _service(channel_id)
+    mine = (db.get_channel(channel_id) or {}).get("yt_channel_id") or ""
+    out, token = [], None
+    try:
+        while len(out) < limit:
+            resp = yt.commentThreads().list(part="snippet,replies", videoId=video_id, order="time", maxResults=min(100, limit - len(out)), textFormat="plainText", pageToken=token).execute()
+            for it in resp.get("items", []):
+                top = it["snippet"]["topLevelComment"]
+                sn = top["snippet"]
+                author = (sn.get("authorChannelId") or {}).get("value", "")
+                replies = (it.get("replies") or {}).get("comments") or []
+                answered = any(((r["snippet"].get("authorChannelId") or {}).get("value", "")) == mine for r in replies) if mine else False
+                # more replies than the API returned inline: the channel's own may be among the hidden ones
+                if not answered and mine and it["snippet"].get("totalReplyCount", 0) > len(replies):
+                    more = yt.comments().list(part="snippet", parentId=top["id"], maxResults=100, textFormat="plainText").execute()
+                    answered = any(((r["snippet"].get("authorChannelId") or {}).get("value", "")) == mine for r in more.get("items", []))
+                out.append({"id": top["id"], "author": sn.get("authorDisplayName", ""), "text": sn.get("textDisplay", ""), "likes": sn.get("likeCount", 0),
+                            "at": _epoch(sn.get("publishedAt", "")), "own": bool(mine) and author == mine, "answered": answered})
+            token = resp.get("nextPageToken")
+            if not token:
+                break
+    except HttpError as e:
+        if "commentsDisabled" in str(e.content):
+            return []
+        raise YouTubeError(f"Không đọc được bình luận: {_reason(e)}") from e
+    return out
+
+
+def reply(channel_id: int, parent_id: str, text: str) -> str:
+    """Post a reply under a comment, as the channel. Returns the new comment's id."""
+    from googleapiclient.errors import HttpError
+
+    try:
+        resp = _service(channel_id).comments().insert(part="snippet", body={"snippet": {"parentId": parent_id, "textOriginal": text}}).execute()
+    except HttpError as e:
+        raise YouTubeError(f"YouTube không nhận câu trả lời: {_reason(e)}") from e
+    return resp.get("id", "")
+
+
+def _epoch(stamp: str) -> float:
+    import datetime as dt
+
+    try:
+        return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def _reason(e) -> str:
     try:
         return json.loads(e.content)["error"]["message"]

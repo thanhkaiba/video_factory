@@ -103,6 +103,10 @@ CHANNEL_DEFAULTS = {
     "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise
     "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
+    "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
+    "reply_style": "",  # the owner's notes on how to answer viewers
+    "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)
+    "reply_days": 14,  # comments are followed for this many days after a video is published
     "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
     "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>

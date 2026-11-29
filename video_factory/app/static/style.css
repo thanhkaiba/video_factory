@@ -280,3 +280,14 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 
 /* pause / resume the queue, at the bottom of the sidebar on every page */
 .side-q { margin: var(--s3) var(--s3) 0; display: flex; gap: 8px; align-items: center; justify-content: center; }
+
+/* comments under a published video */
+.cmt { padding: var(--s3) 0; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.cmt:first-child { border-top: 0; }
+.cmt-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmt-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-reply { width: 100%; }
+.cmt-acts { gap: 8px; align-items: center; }
+.cmt-acts .muted { flex: 1; min-width: 0; }
+.cmt-sent { display: flex; gap: 6px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r); background: var(--surface-2); overflow-wrap: anywhere; }
+.cmt-sent svg { flex: none; margin-top: 2px; }

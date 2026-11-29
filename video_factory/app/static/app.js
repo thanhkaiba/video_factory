@@ -1016,6 +1016,41 @@ $("#bell-panel").onclick = (e) => { e.stopPropagation(); const b = e.target.clos
 document.addEventListener("click", () => { if (!$("#bell-panel").hidden) { $("#bell-panel").hidden = true; $("#bell-btn").setAttribute("aria-expanded", "false"); } });
 
 // Subtitle editor of a subtitled video: time, what was heard, the translation (editable).
+// Comments under a published video: what viewers wrote, what the AI drafted, what was sent
+const CMT = { draft: ["Chờ bạn duyệt", "warn"], new: ["Chưa trả lời", ""], sent: ["Đã trả lời", "ok"], answered: ["Đã trả lời trên YouTube", "ok"], skipped: ["Bỏ qua", ""] };
+function drawComments(id, d, ch) {
+  const box = $("#d-cmt-list");
+  if (!box || openVideo !== id) return;
+  const mode = ch?.config.auto_reply || "off";
+  const n = (st) => d.items.filter((c) => c.status === st).length;
+  $("#d-cmt-info").textContent = d.items.length ? `${d.items.length} bình luận · ${n("sent") + n("answered")} đã trả lời · ${n("draft")} chờ duyệt${d.scanned ? ` · đọc lúc ${new Date(d.scanned * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}` : "";
+  const hint = mode === "off" ? note('Kênh đang tắt AI trả lời bình luận. Bật ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục "Trả lời bình luận trên YouTube". Bấm nút trên để đọc bình luận về.') : "";
+  box.innerHTML = hint + (d.items.length ? d.items.map((c) => {
+    const [label, cls] = CMT[c.status] || [c.status, ""];
+    const open = c.status === "draft" || c.status === "new" || c.status === "skipped";
+    return `<div class="cmt" data-cid="${esc(c.id)}"><div class="cmt-head"><b>${esc(c.author)}</b><span class="badge ${cls}">${label}</span>${c.likes ? `<span class="muted">${c.likes} thích</span>` : ""}</div>
+      <div class="cmt-text">${esc(c.text)}</div>
+      ${open ? `<textarea rows="2" class="cmt-reply" aria-label="Câu trả lời cho ${esc(c.author)}" placeholder="Viết câu trả lời...">${esc(c.reply || "")}</textarea>
+        <div class="row cmt-acts">${c.why ? `<span class="muted">AI: ${esc(c.why)}</span>` : "<span></span>"}<button class="btn small primary fit" data-cmt="send">Gửi lên YouTube</button>${c.status !== "skipped" ? '<button class="btn small fit" data-cmt="skip">Bỏ qua</button>' : ""}</div>`
+        : c.reply ? `<div class="cmt-sent">${icon("ok")} ${esc(c.reply)}</div>` : ""}</div>`;
+  }).join("") : hint ? "" : '<div class="muted">Chưa có bình luận nào được đọc về. Bấm nút ở trên để đọc.</div>');
+  box.querySelectorAll("[data-cmt]").forEach((b) => { b.onclick = () => act(async () => {
+    const row = b.closest(".cmt"), cid = encodeURIComponent(row.dataset.cid);
+    const r = b.dataset.cmt === "send" ? await api(`/api/videos/${id}/comments/${cid}/send`, "POST", { text: $(".cmt-reply", row).value }) : await api(`/api/videos/${id}/comments/${cid}/skip`, "POST");
+    drawComments(id, r, ch);
+  }, b.dataset.cmt === "send" ? "Đã gửi câu trả lời." : ""); });
+}
+async function loadComments(id, ch) {
+  let d; try { d = await api(`/api/videos/${id}/comments`); } catch { return; }
+  drawComments(id, d, ch);
+  const scan = $("#d-cmt-scan");
+  if (scan) scan.onclick = () => act(async () => {
+    $("#d-cmt-info").textContent = "Đang đọc bình luận và viết câu trả lời...";
+    const r = await api(`/api/videos/${id}/comments/scan`, "POST");
+    drawComments(id, r, ch);
+    toast(r.new ? `${r.new} bình luận mới: đã trả lời ${r.sent}, chờ bạn duyệt ${r.drafts}, bỏ qua ${r.skipped}.` : "Không có bình luận mới.");
+  });
+}
 async function loadSubs(id) {
   let d;
   try { d = await api(`/api/videos/${id}/subs`); } catch { return; }
@@ -1144,10 +1179,12 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       ${sb.review.fact_checks?.length ? `<h3>Cần bạn kiểm chứng trước khi đăng</h3><ul style="margin:0;padding-left:20px">${sb.review.fact_checks.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>` : ""}
     ${isSub ? `<div class="card" id="d-subs"><div class="head"><h2>Phụ đề</h2><span class="muted" id="d-subs-info"></span></div><div class="muted">Sửa bản dịch từng dòng rồi bấm "Lưu và ghép lại phụ đề". Video nguồn và phần nhận dạng lời nói được giữ, chỉ ghép lại phụ đề.</div><div id="d-subs-list" class="subs-list"><div class="skeleton" style="height:80px"></div></div><div class="row" style="margin-top:10px"><button class="btn primary fit" id="d-subs-save" ${editable ? "" : "disabled"}>Lưu và ghép lại phụ đề</button>${v.meta.source?.url ? `<a class="btn fit" href="${esc(v.meta.source.url)}" target="_blank" rel="noopener">Mở video gốc</a>` : ""}<span></span></div></div><div id="d-scenes" hidden></div>`
       : `<div class="card"><h2>Kịch bản & cảnh ${sb ? `(${sb.scenes.length})` : ""}</h2><div class="muted">Sửa cảnh rồi bấm "Dựng lại": chỉ phần thay đổi được làm lại.</div><div id="d-scenes">${scenes}</div></div>`}
+    ${v.youtube_id ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
     <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>`;
   const id = v.id;
   $("#d-close").onclick = closeModal;
   if (isSub) loadSubs(id);
+  if (v.youtube_id) loadComments(id, ch);
   const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value), ...($("#d-research") ? { research: $("#d-research").value } : {}) });
   $("#d-save").onclick = () => act(saveMeta, "Đã lưu.");
   $("#d-seo").onclick = () => { if (confirm("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?")) act(async () => { toast("AI đang viết lại...", 8000); await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
@@ -1295,6 +1332,11 @@ const CH_FIELDS = [
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
     F("sfx", "Tiếng động và nền âm không gian: tự lấy từ thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; có API key ElevenLabs thì tạo theo mô tả", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
+  ["Trả lời bình luận trên YouTube", [
+    F("auto_reply", "AI trả lời bình luận dưới từng video", "select", "off:Tắt|draft:AI viết sẵn, tôi duyệt rồi mới gửi (nên dùng lúc đầu)|auto:Tự gửi luôn (bình luận nhạy cảm, spam, gây gổ thì AI bỏ qua)"),
+    F("reply_style", "Dặn AI cách trả lời (xưng hô, giọng điệu, điều không được nói...)", "area"),
+    F("reply_daily", "Tối đa bao nhiêu câu trả lời mỗi ngày", "number"),
+    F("reply_days", "Theo dõi bình luận trong bao nhiêu ngày sau khi đăng", "number")]],
   ["Nguồn nội dung (kênh Sub video và kênh Chuyển thể sách)", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK, Douyin...)", "area"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),

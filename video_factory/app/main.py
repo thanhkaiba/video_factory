@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube
 from .setup import comfy, faces, system, tasks
 
@@ -49,6 +49,7 @@ def _startup() -> None:
     jobs.start()
     selfheal.start()
     updater.start_auto()
+    comments.start()
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
 
@@ -149,6 +150,44 @@ def _spend_view() -> dict:
 def queue_resume():
     jobs.resume_now()
     return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/comments")
+def video_comments(vid: int):
+    _video(vid)
+    return comments.view(vid)
+
+
+@app.post("/api/videos/{vid}/comments/scan")
+def video_comments_scan(vid: int):
+    """Read the comments now and let the AI answer (or draft) the new ones."""
+    _video(vid)
+    try:
+        return {**comments.scan(vid, lambda m: db.log(vid, m)), **comments.view(vid)}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/videos/{vid}/comments/{cid}/send")
+def video_comment_send(vid: int, cid: str, body: dict):
+    _video(vid)
+    try:
+        comments.send(vid, cid, str(body.get("text") or ""))
+    except KeyError as e:
+        _fail(e, 404)
+    except Exception as e:
+        _fail(e)
+    return comments.view(vid)
+
+
+@app.post("/api/videos/{vid}/comments/{cid}/skip")
+def video_comment_skip(vid: int, cid: str):
+    _video(vid)
+    try:
+        comments.skip(vid, cid)
+    except KeyError as e:
+        _fail(e, 404)
+    return comments.view(vid)
 
 
 @app.post("/api/queue/pause")

@@ -1,0 +1,238 @@
+"""Replies to the comments under each published video.
+
+Per channel (`auto_reply`): off, draft (the AI writes each reply and the owner sends it from the video's
+page) or auto (replies are posted by themselves). For every video the comments are read from YouTube, the
+ones nobody from the channel has answered yet are shown to the AI together with what the video is about,
+and it writes a short reply in the commenter's language - or decides that this comment should not be
+answered (spam, abuse, a sensitive personal matter, nothing to say).
+
+What was seen, drafted, sent or skipped is kept in data/comments/<video id>.json, so nothing is answered twice.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+from . import config, db, llm
+from .pipeline import youtube
+
+MODES = ("off", "draft", "auto")
+_lock = threading.Lock()
+_last_scan: dict[int, float] = {}
+
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {"replies": {"type": "array", "items": {"type": "object", "properties": {
+        "id": {"type": "string"}, "action": {"type": "string", "enum": ["reply", "skip"]}, "reply": {"type": "string"}, "why": {"type": "string"},
+    }, "required": ["id", "action", "reply", "why"], "additionalProperties": False}}},
+    "required": ["replies"], "additionalProperties": False,
+}
+
+
+def _file(vid: int):
+    d = config.DATA / "comments"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{vid}.json"
+
+
+def load(vid: int) -> dict:
+    try:
+        return json.loads(_file(vid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"items": {}, "scanned": 0}
+
+
+def _save(vid: int, data: dict) -> None:
+    tmp = _file(vid).with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_file(vid))
+
+
+def _sent_today(cid: int, add: int = 0) -> int:
+    """Replies this channel posted today (YouTube's daily allowance is shared with uploads, so it is capped)."""
+    f = config.DATA / "comments" / "_sent.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    day = time.strftime("%Y-%m-%d")
+    row = data.get(str(cid)) or {}
+    n = (row.get("n", 0) if row.get("day") == day else 0) + add
+    if add:
+        data[str(cid)] = {"day": day, "n": n}
+        f.write_text(json.dumps(data), encoding="utf-8")
+    return n
+
+
+def _write(ch: dict, v: dict, items: list[dict]) -> dict[str, dict]:
+    """One AI call for a batch of comments -> {comment id: {"action", "reply", "why"}}."""
+    from . import jobs
+
+    cfg = ch["config"]
+    sb = jobs.load_storyboard(v["id"]) or {}
+    story = " ".join(sc.get("narration", "") for sc in sb.get("scenes", []))[:2500]
+    system = (
+        f"You answer viewers' comments for the YouTube channel \"{ch['name']}\", writing as the channel itself. "
+        f"The channel is about: {cfg.get('niche', '')}.\n"
+        "For every comment decide: reply, or skip.\n"
+        "REPLY in the language the comment is written in, the way a warm, attentive creator would: one or two "
+        "short sentences, specific to what THIS viewer said (pick up their point, their question, their "
+        "feeling), never a template. Answer a question from what the video actually says; when the video does "
+        "not say, say so plainly instead of inventing. Thank praise briefly and add something - a detail, a "
+        "question back, what comes next. Take fair criticism on board without defending. Vary the wording "
+        "from one reply to the next: no two replies may open the same way. At most one emoji, usually none. No "
+        "links, no hashtags, no asking for likes or subscriptions in every reply, no promises about dates or "
+        "future videos unless the owner's notes say so, nothing about how the videos are made.\n"
+        "SKIP (action skip, empty reply) when the comment is spam or an advertisement, contains a link or a "
+        "contact, is abuse, hate or bait for a fight, is about politics, religion or another fight the channel "
+        "should stay out of, touches a serious personal matter (illness, self-harm, a death, legal or money "
+        "trouble) that deserves the owner's own words, is not addressed to the channel (viewers talking to each "
+        "other), or is so empty that a reply would only be noise (a single emoji, \"first\"). When in doubt, skip: "
+        "the owner can still answer by hand.\n"
+        "`why`: a few words, in the channel owner's language, on why you replied that way or skipped."
+        + (f"\nThe owner's own notes on how to answer: {cfg['reply_style']}" if cfg.get("reply_style") else "")
+    )
+    listing = "\n".join(f"[{c['id']}] {c['author']}: {c['text'][:600]}" for c in items)
+    content = f"VIDEO: {v['title']}\nDescription: {str(v['meta'].get('description') or '')[:500]}\nWhat the video says: {story}\n\nCOMMENTS:\n{listing}"
+    with llm.channel(cfg):
+        got = llm.ask(system, content, REPLY_SCHEMA, role="writer", max_tokens=6000)
+    out = {}
+    for r in got.get("replies") or []:
+        if isinstance(r, dict) and r.get("id"):
+            text = str(r.get("reply") or "").strip()[:500]
+            out[str(r["id"])] = {"action": "reply" if r.get("action") == "reply" and text else "skip", "reply": text, "why": str(r.get("why") or "")[:160]}
+    return out
+
+
+def scan(vid: int, log=print) -> dict:
+    """Read the video's comments and handle the new ones according to the channel's mode. Returns counts."""
+    v = db.get_video(vid)
+    ch = db.get_channel(v["channel_id"]) if v else None
+    if not v or not ch or not v["youtube_id"]:
+        raise ValueError("Video này chưa đăng lên YouTube.")
+    mode = ch["config"].get("auto_reply") or "off"
+    with _lock:
+        threads = youtube.comment_threads(ch["id"], v["youtube_id"])
+        data = load(vid)
+        items = data["items"]
+        fresh = []
+        for t in threads:
+            old = items.get(t["id"])
+            if old:
+                old.update(likes=t["likes"], text=t["text"] if old["status"] in ("new", "draft") else old["text"])
+                if t["answered"] and old["status"] in ("new", "draft"):
+                    old["status"] = "answered"  # the owner replied on YouTube meanwhile
+                continue
+            items[t["id"]] = {**t, "status": "answered" if t["answered"] else "new", "reply": "", "why": "", "seen": time.time()}
+            if not t["answered"] and not t["own"]:
+                fresh.append(items[t["id"]])
+            elif t["own"]:
+                items[t["id"]]["status"] = "answered"
+        counts = {"new": len(fresh), "sent": 0, "drafts": 0, "skipped": 0}
+        todo = [c for c in items.values() if c["status"] == "new"][:25] if mode in ("draft", "auto") else []
+        if todo and llm.ready("writer"):
+            written = _write(ch, v, todo)
+            cap = int(ch["config"].get("reply_daily") or 30)
+            for c in todo:
+                w = written.get(c["id"])
+                if not w:
+                    continue
+                c["why"] = w["why"]
+                if w["action"] == "skip":
+                    c["status"] = "skipped"
+                    counts["skipped"] += 1
+                    continue
+                c["reply"] = w["reply"]
+                if mode == "auto" and _sent_today(ch["id"]) < cap:
+                    try:
+                        youtube.reply(ch["id"], c["id"], c["reply"])
+                        c.update(status="sent", sent=time.time())
+                        _sent_today(ch["id"], 1)
+                        counts["sent"] += 1
+                        continue
+                    except youtube.YouTubeError as e:
+                        c["why"] = f"Chưa gửi được: {e}"[:200]
+                c["status"] = "draft"
+                counts["drafts"] += 1
+        data["scanned"] = time.time()
+        _save(vid, data)
+    if counts["new"] or counts["sent"]:
+        log(f"Bình luận: {counts['new']} mới, đã trả lời {counts['sent']}, chờ bạn duyệt {counts['drafts']}, bỏ qua {counts['skipped']}.")
+    if counts["drafts"]:
+        db.notify(vid, "review", f"{counts['drafts']} câu trả lời bình luận chờ duyệt: {v['title']}")
+    return counts
+
+
+def send(vid: int, comment_id: str, text: str) -> None:
+    """The owner sends (an edited) reply."""
+    v = db.get_video(vid)
+    text = text.strip()[:1000]
+    if not text:
+        raise ValueError("Câu trả lời đang trống.")
+    with _lock:
+        data = load(vid)
+        c = data["items"].get(comment_id)
+        if not c:
+            raise KeyError("Không có bình luận này")
+        if c["status"] == "sent":
+            raise ValueError("Bình luận này đã được trả lời.")
+        youtube.reply(v["channel_id"], comment_id, text)
+        c.update(status="sent", reply=text, sent=time.time())
+        _sent_today(v["channel_id"], 1)
+        _save(vid, data)
+
+
+def skip(vid: int, comment_id: str) -> None:
+    with _lock:
+        data = load(vid)
+        c = data["items"].get(comment_id)
+        if not c:
+            raise KeyError("Không có bình luận này")
+        if c["status"] != "sent":
+            c["status"] = "skipped"
+        _save(vid, data)
+
+
+def view(vid: int) -> dict:
+    data = load(vid)
+    order = {"draft": 0, "new": 1, "sent": 2, "answered": 3, "skipped": 4}
+    rows = sorted(data["items"].values(), key=lambda c: (order.get(c["status"], 9), -c.get("at", 0)))
+    return {"scanned": data.get("scanned", 0), "items": rows}
+
+
+def _due(v: dict, days: int) -> bool:
+    """A video is read often while it is new and rarely afterwards; after `days` it is left alone."""
+    at = float(v["meta"].get("published_at") or v.get("updated_at") or 0)
+    age = time.time() - at
+    if age > days * 86400:
+        return False
+    every = 3600 if age < 2 * 86400 else 3 * 3600 if age < 7 * 86400 else 12 * 3600
+    return time.time() - max(_last_scan.get(v["id"], 0), load(v["id"]).get("scanned", 0)) >= every
+
+
+def _loop() -> None:
+    time.sleep(90)
+    while True:
+        try:
+            for ch in db.list_channels():
+                cfg = ch["config"]
+                if (cfg.get("auto_reply") or "off") == "off" or not ch.get("yt_connected"):
+                    continue
+                for v in db.list_videos(ch["id"]):
+                    if v["status"] == "published" and v["youtube_id"] and _due(v, int(cfg.get("reply_days") or 14)):
+                        _last_scan[v["id"]] = time.time()
+                        try:
+                            scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
+                        except llm.QuotaError:
+                            raise  # the AI is out for now: stop this round, try again later
+                        except Exception as e:  # noqa: BLE001 - one video's comments must not stop the others
+                            db.log(v["id"], f"Chưa đọc được bình luận: {str(e)[:200]}")
+        except Exception:  # noqa: BLE001 - never let the loop die
+            pass
+        time.sleep(600)
+
+
+def start() -> None:
+    threading.Thread(target=_loop, daemon=True).start()
