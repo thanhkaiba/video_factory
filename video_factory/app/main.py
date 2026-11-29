@@ -656,6 +656,10 @@ def redo_metadata(vid: int):
                 new["description"] += f"\n\n{vietsub.credit(src, ch['config'].get('credit_text') or '', pack.get('source_label') or '')}\n{pack.get('original_label') or 'Video gốc'}: {src.get('title', '')}\n{src.get('url', '')}\n\n{pack.get('rights_note') or ''}".rstrip()
             else:
                 new = script.remake_meta(ch, sb)
+                if script.title_style(ch["config"]) in script.NUMBERED:  # keep "Tập 12: ..." on the new title
+                    tmp = {"title": new["title"], "title_options": new["title_options"]}
+                    jobs.number_titles(ch, vid, v, tmp)
+                    new.update(tmp)
     except Exception as e:
         _fail(e)
     sb.update(title=new["title"], title_options=new["title_options"], description=new["description"], tags=new["tags"], hashtags=new["hashtags"])
