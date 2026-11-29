@@ -3,30 +3,20 @@
   'use strict';
   const escape = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const remembered = new Map();
-  const muses = {
-    yor: { name: 'Yor Forger', source: 'yor-forger', series: 'SPY × FAMILY' },
-    estelle: { name: 'Estelle Bright', source: 'estelle-bright-the-legend-of-heroes', series: 'Trails in the Sky' }
-  };
-  function museId() { try { const id = localStorage.getItem('vf-muse'); return muses[id] ? id : 'yor'; } catch { return 'yor'; } }
+  const muses = {};  // the characters live in waifu.js
+  function museId() { return ''; }
   function art(id) {
     const m = muses[id];
-    return `<img src="/static/art/${id}.jpg" alt="${m.name}, ${m.series}" width="600" height="600" fetchpriority="high"><figcaption><span>STUDIO MUSE / ${m.series}</span><strong>${m.name}</strong><a href="https://mywaifulist.moe/waifu/${m.source}" target="_blank" rel="noopener">Ảnh · MyWaifuList</a></figcaption><b aria-hidden="true">創作</b>`;
+    return `<img src="/static/art/${id}.jpg" alt="${m.name}, ${m.series}" width="64" height="64"><figcaption><span>STUDIO MUSE</span><strong>${m.name}</strong></figcaption>`;
   }
   const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
   function hero(hub = false) {
-    return `<section class="studio-hero" aria-labelledby="studio-title">
-      <div class="studio-hero-copy"><span class="studio-eyebrow">私のスタジオ / PERSONAL VIDEO STUDIO</span>
-        <h1 id="studio-title">Ý tưởng của bạn.<br><em>Thế giới của riêng bạn.</em></h1>
-        <p>Từ dòng kịch bản đầu tiên đến thước phim hoàn chỉnh.<br>Một góc sáng tạo, mọi thứ trong tầm tay.</p>
-        <div class="studio-actions"><a class="btn primary" href="${hub ? '#/hub/new' : '#/c/new/settings'}">＋ Tạo kênh mới</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Mở hàng đợi</a></div>
-        <div class="studio-workflow"><span>Kịch bản</span><i></i><span>Giọng & hình</span><i></i><span>Dựng phim</span><i></i><span>Xuất bản</span></div>
-      </div>
-      <figure class="studio-art">${art(museId())}</figure>
-    </section>`;
+    return `<section class="studio-welcome" aria-labelledby="studio-title"><div class="welcome-copy"><span class="studio-eyebrow">私のアトリエ / YOUR CREATIVE WORLD</span><h1 id="studio-title">Hôm nay, mình tạo gì nhỉ?</h1><p>Một ý tưởng nhỏ. Một thế giới của riêng bạn.</p></div><div class="studio-actions"><a class="btn primary" href="${hub ? '#/hub/new' : '#/c/new/settings'}">＋ Tạo kênh</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi</a></div></section>`;
   }
   function brand() {
     return '<div class="brand"><span class="logo" aria-hidden="true">✦</span><div>Video Factory<small>わたしの制作室 · MY STUDIO</small></div></div>';
   }
+  function companion() { return ''; }
   // Move existing nodes, never clone/recreate inputs: values, files and listeners survive navigation.
   function organize(container, title = 'Cấu hình studio') {
     if (!container || container.dataset.organized) return;
@@ -162,7 +152,7 @@
     });
     dialog.querySelector('input').onchange = ev => { const value = String(ev.target.checked); document.documentElement.dataset.focus = value; try { localStorage.setItem('vf-focus', value); } catch {} };
   }
-  window.VFStudio = { hero, brand, organize, portalSettings, labels, dirtyStatus, reveal };
+  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
   document.addEventListener('DOMContentLoaded', initAppearance);
 })();

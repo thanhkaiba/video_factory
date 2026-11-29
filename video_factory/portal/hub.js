@@ -64,15 +64,40 @@
   function stateOf(id) {
     if (H.reg[id]?.revoked) return ["Đã thu hồi", "bad"];
     const w = H.workers[id];
-    if (!w || !live(id)) return ["Tắt", ""];
+    if (!w || !live(id)) return [w?.info?.at ? "Offline · mất liên lạc" : "Chưa kết nối", ""];
     const i = w.info || {};
     if (i.state === "setup") return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
-    if (i.state === "busy") return [i.doing ? `Đang làm: ${i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    if (i.alert) return [`Tạm dừng: ${i.alert}`, "warn"];
+    if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
+    if (["busy", "running"].includes(i.state)) return [i.doing ? `Đang làm: ${i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   async function loadWorkers() {
-    const [reg, workers] = await Promise.all([R().db("GET", `vfk/${encodeURIComponent(R().uid())}`).catch(() => ({})), R().rest("GET", "workers").catch(() => ({}))]);
-    H.reg = reg || {}; H.workers = workers || {};
+    try {
+      const [reg, workers] = await Promise.all([R().db("GET", `vfk/${encodeURIComponent(R().uid())}`), R().rest("GET", "workers")]);
+      H.reg = reg || {}; H.workers = workers || {}; H.workerReadError = false;
+    } catch {
+      // Preserve the last snapshot on a failed request; a network error is not an empty fleet.
+      H.workerReadError = true;
+    }
+  }
+  function workerMood(id) {
+    if (H.reg[id]?.revoked || !live(id)) return "offline";
+    const info = H.workers[id]?.info || {};
+    return info.state === "setup" || (!info.alert && !!info.doing && ["busy", "running"].includes(info.state)) ? "running" : "online";
+  }
+  function workerPortrait(id) {
+    const mood = workerMood(id);
+    return mood ? "" : "";  // no picture: the cards say the state in words
+  }
+  function workerCards(ids) {
+    const warning = H.workerReadError ? '<p class="note warn" role="status">Chưa tải được trạng thái mới. Đang giữ thông tin lần gần nhất; hãy kiểm tra kết nối mạng.</p>' : "";
+    return warning + `<div class="worker-cards">${ids.map(id => {
+      const mood = workerMood(id), w = H.workers[id] || {}, info = w.info || {}, [label, cls] = stateOf(id);
+      const doing = info.doing, raw = Number(doing?.progress), progress = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw * 100))) : 0;
+      const caption = info.alert && live(id) ? "Đợi bạn xử lý để tiếp tục nhé." : mood === "offline" ? (info.at ? "Ngủ một chút… chờ tín hiệu trở lại." : "Chờ lần chào đầu tiên của bạn.") : info.state === "setup" ? "Đang chuẩn bị đồ nghề cho studio!" : mood === "running" ? "Đang biến ý tưởng thành thước phim ✦" : "Mình sẵn sàng rồi, cùng sáng tạo nhé!";
+      return `<article class="worker-card" data-worker="${e(id)}" data-mood="${mood}"><div class="worker-card-art">${workerPortrait(id)}<span class="worker-kana" aria-hidden="true">${mood === "offline" ? "おやすみ" : mood === "running" ? "がんばる" : "準備OK"}</span></div><div class="worker-card-copy"><div class="head"><h3><a href="${href("m", id)}">${e(wname(id))}</a></h3><span class="badge ${cls}">${mood === "running" ? info.state === "setup" ? "Đang cài đặt" : "Đang chạy" : mood === "online" ? "Online" : "Offline"}</span></div><p class="worker-caption">${caption}</p><div class="worker-current">${e(label)}</div>${mood === "running" && doing ? `<progress max="100" value="${progress}" aria-label="Tiến độ video">${progress}%</progress>` : ""}<div class="worker-meta">${live(id) ? `${Number(info.queued) || 0} video chờ${info.m?.cpu != null ? ` · CPU ${Math.round(info.m.cpu)}%` : ""}` : info.at ? `Liên lạc cuối: ${ago(info.at)}` : "Chưa từng kết nối"}</div></div></article>`;
+    }).join("")}</div>`;
   }
   async function loadChannels() { H.channels = (await R().rest("GET", "channels")) || {}; }
   async function loadCatalog() {
@@ -152,7 +177,7 @@
       if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Key & provider", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins");
       html += `<div style="margin-top:auto;padding:10px 12px;font-size:12px" class="muted">${e(R().email())}${boss() ? " · Admin tổng" : " · Quản trị kênh"}<br><a href="#" id="vf-out" onclick="return false">Đăng xuất</a></div>`;
     }
-    q("#side").innerHTML = html;
+    q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     const C = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Key & provider", admins: "Người quản trị" };
     q("#crumbs").innerHTML = r.page === "channel"
       ? `<a href="${href()}">Tổng quan</a> <span>/</span> ${e(H.channels[r.key]?.name || r.key)} <span>/</span> ${{ overview: "Tổng quan", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" }[r.tab]}`
@@ -183,39 +208,66 @@
   const noCat = () => (H.cat ? "" : note("Chưa có danh mục lựa chọn (ngôn ngữ, giọng đọc, model…). Danh sách này do máy worker gửi lên khi kết nối: ghép và bật ít nhất một máy (trang <b>Máy</b>), chờ khoảng một phút rồi tải lại trang.", "warn"));
   const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
 
-  // ---------------------------------------------------------------- dashboard
+  // ---------------------------------------------------------------- dashboard: a manga page
+  // The cover (waifu.js), a slanted strip of numbers, then one panel per channel and per machine.
+  const secHead = (n, title, jp, actions = "") => `<header class="mg-sec-h"><span class="mg-num">${n}</span><h2>${title}</h2><span class="mg-jp" aria-hidden="true">${jp}</span><div class="mg-sec-act">${actions}</div></header>`;
+  // every channel and machine has its own host character (the same one each time, picked from its name)
+  const host = (key) => {
+    const l = window.VFWaifu?.all?.() || [];
+    if (!l.length) return "";
+    let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const m = l[h % l.length];
+    return `<span class="mg-host ${m.cut ? "cut" : ""}" title="${e(m.name)}" style="--muse:${m.color}"><img src="${e(window.VFWaifu.srcOf(m))}" alt="" loading="lazy"></span>`;
+  };
+  function chanPanel([k, c], i) {
+    const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), able = runners(k), review = js.filter(isReview).length, active = js.filter((j) => GROUPS.active.includes(j.status)).length;
+    const pic = c?.youtube?.avatar || c?.fb?.avatar;
+    return `<a class="mg-chan" href="${href("c", k, "overview")}" style="--i:${i}">${host(k)}
+      <span class="mg-chan-in">
+        <span class="mg-ava">${pic ? `<img src="${e(pic)}" alt="" onerror="this.remove()">` : e((c.name || "?").slice(0, 1))}</span>
+        <span class="mg-chan-copy"><b>${e(c.name)}</b><small>${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</small></span>
+        <span class="mg-chips">
+          <span><b>${nf(c.youtube?.subs)}</b>người đăng ký</span><span><b>${nf(c.youtube?.views)}</b>lượt xem</span><span><b>${nf(c.youtube?.comments)}</b>bình luận</span>
+          <span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
+        </span>
+        <span class="mg-chan-foot">${able.length ? `▸ ${e(able.map(wname).join(", "))}` : '<span class="badge bad">chưa có máy chạy được</span>'}</span>
+      </span></a>`;
+  }
+  function machinePanel(id, i) {
+    const w = H.workers[id] || {}, info = w.info || {}, [label, cls] = stateOf(id), on = live(id), doing = info.doing;
+    const pct = doing ? Math.max(0, Math.min(100, Math.round((Number(doing.progress) || 0) * 100))) : 0;
+    return `<a class="mg-mach ${on ? "" : "off"}" href="${href("m", id)}" style="--i:${i}">${host("m" + id)}<span class="mg-chan-in">
+      <span class="mg-mach-h"><b>${e(wname(id))}</b><span class="badge ${cls}">${on ? (doing ? "Đang chạy" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span></span>
+      <small class="mg-mach-doing">${e(label)}</small>
+      ${on && doing ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}
+      <span class="mg-mach-foot">${on ? miniLoad(info.m) : `<span class="muted">${info.at ? `Liên lạc cuối ${ago(info.at)}` : "Chưa từng kết nối"}</span>`}</span>
+    </span></a>`;
+  }
   function drawDash() {
     const cs = chans();
     $v().innerHTML = `${VFStudio.hero(true)}${noCat()}
-      <div class="kpis" id="dash-kpi"></div>
+      <div class="mg-strip" id="dash-kpi"></div>
       <div id="dash-review"></div>
-      <div class="card"><div class="head"><h2>Kênh</h2><div style="display:flex;gap:6px;flex-wrap:wrap">${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">${icon("plus")}Kênh mới</a></div></div>
-        ${cs.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Người đăng ký</th><th class="num">Lượt xem</th><th class="num">Đang làm</th><th class="num">Chờ duyệt</th><th class="num">Đã đăng</th><th>Máy chạy được</th></tr></thead><tbody>
-          ${cs.map(([k, c]) => { const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), able = runners(k); return `<tr class="click" data-go="${e(href("c", k, "overview"))}">
-            <td><div style="display:flex;gap:10px;align-items:center">${avatar(c)}<div><b>${e(c.name)}</b><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</div></div></div></td>
-            <td class="num">${nf(c.youtube?.subs)}</td><td class="num">${nf(c.youtube?.views)}</td>
-            <td class="num">${js.filter((j) => GROUPS.active.includes(j.status)).length}</td><td class="num">${(() => { const n = js.filter(isReview).length; return n ? `<span class="badge warn">${n}</span>` : 0; })()}</td><td class="num">${js.filter((j) => GROUPS.done.includes(j.status)).length}</td>
-            <td>${able.length ? e(able.map(wname).join(", ")) : '<span class="badge bad">chưa có máy</span>'}</td></tr>`; }).join("")}</tbody></table></div>`
-          : emptyState("Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server.", `<a class="btn primary" href="${href("new")}">Tạo kênh</a> <a class="btn" href="${href("import")}">Lấy kênh từ một máy</a>`)}</div>
-      <div class="card"><div class="head"><h2>Máy</h2><a class="btn small" href="${href("machines")}">Quản lý máy</a></div><div id="dash-machines"></div></div>`;
-    $v().onclick = (ev) => { const t = ev.target.closest("[data-go]"); if (t && !ev.target.closest("a,button")) location.hash = t.dataset.go; };
+      <section class="mg-sec">${secHead("01", "Kênh của bạn", "チャンネル", `${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
+        ${cs.length ? `<div class="mg-chans">${cs.map(chanPanel).join("")}</div>` : emptyState("Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server.", `<a class="btn primary" href="${href("new")}">Tạo kênh</a>`)}</section>
+      <section class="mg-sec">${secHead("02", "Máy làm video", "マシン", `<a class="btn small" href="${href("machines")}">Quản lý máy ▸</a>`)}<div id="dash-machines"></div></section>`;
     drawDashLive();
   }
   function drawDashLive() {
     const rv = q("#dash-review"), mb = q("#dash-machines"), kp = q("#dash-kpi");
     if (kp) {
       const all = jobsOf(), ids = machines(), count = (g) => all.filter(([, j]) => GROUPS[g].includes(j.status)).length;
-      kp.innerHTML = `${kpi(chans().length, "Kênh")}${kpi(count("active"), "Đang sản xuất", href("queue"))}${kpi(count("review"), "Chờ bạn duyệt", href("queue"))}${kpi(count("done"), "Đã đăng / xong", href("queue"))}${kpi(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", href("machines"))}`;
+      const tile = (n, l, jp, link, hot) => `<${link ? `a href="${link}"` : "div"} class="mg-kpi ${hot ? "hot" : ""}"><span class="mg-chan-in"><b>${n}</b><small>${l}</small><i aria-hidden="true">${jp}</i></span></${link ? "a" : "div"}>`;
+      kp.innerHTML = tile(chans().length, "Kênh", "道") + tile(count("active"), "Đang sản xuất", "作", href("queue")) + tile(count("review"), "Chờ bạn duyệt", "待", href("queue"), count("review") > 0) + tile(count("done"), "Đã đăng / xong", "済", href("queue")) + tile(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", "機", href("machines"));
     }
     if (rv) {
       const need = jobsOf().filter(([, j]) => isReview(j));
-      rv.innerHTML = need.length ? `<div class="card" style="border-color:var(--warn,#d97706)"><div class="head"><h2>Chờ bạn duyệt</h2><span class="muted">bấm Mở để vào màn hình duyệt trên máy đang giữ video</span></div><div data-jobs="review"></div></div>` : "";
+      rv.innerHTML = need.length ? `<section class="mg-sec mg-alert">${secHead("!!", "Chờ bạn duyệt", "チェック", '<span class="muted">bấm Mở để vào màn hình duyệt trên máy giữ video</span>')}<div data-jobs="review"></div></section>` : "";
       if (need.length) drawJobList(rv.querySelector("[data-jobs]"));
     }
     if (mb) {
       const ids = machines();
-      mb.innerHTML = ids.length ? `<div class="table-wrap"><table><tbody>${ids.map((id) => { const [st, cls] = stateOf(id), m = H.workers[id]?.info?.m, g = (m?.gpus || [])[0]; return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b></td><td><span class="badge ${cls}">${e(st)}</span></td><td class="muted">${live(id) && m ? `CPU ${Math.round(m.cpu ?? 0)}% · RAM ${m.ram_used_gb ?? "?"}/${m.ram_total_gb ?? "?"} GB${g ? ` · GPU ${g.util ?? "?"}%${g.temp != null ? ` ${g.temp}°C` : ""}` : ""}` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
-        : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`);
+      mb.innerHTML = ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`);
     }
   }
 
@@ -280,7 +332,7 @@
     $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
-      <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", href("c", key, "videos"))}</div></div>
+      <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.likes), "Lượt thích")}${kpi(nf(yt.comments), "Bình luận")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", href("c", key, "videos"))}</div></div>
       <div class="card"><div class="head"><h2>YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
         <div class="grid">
           <div><label>YouTube</label>${yt.title ? `<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div>` : '<div class="muted">Chưa kết nối</div>'}
@@ -320,7 +372,20 @@
           <span class="muted" id="nv-hint"></span></div>
         <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
         <div class="muted" style="margin-top:8px">${able.length ? `Máy làm được kênh này: ${able.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
-      <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>`;
+      <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
+      <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
+        <div class="muted">Mọi video đang có trên kênh YouTube, kể cả video không làm từ server (ghi "ngoài server").</div><div id="yt-list" style="margin-top:10px"></div></div>`;
+    q("#yt-load").onclick = () => run(async () => {
+      const r = await R().fn("linkVideos", { channel: key }), mine = new Set(jobsOf(key).map(([, j]) => j.youtube_id).filter(Boolean));
+      const dur = (d) => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || "") || []; const h = +m[1] || 0, mi = +m[2] || 0, s = +m[3] || 0; return `${h ? h + ":" : ""}${h ? String(mi).padStart(2, "0") : mi}:${String(s).padStart(2, "0")}`; };
+      const PR = { public: ["Công khai", "ok"], private: ["Riêng tư", ""], unlisted: ["Không công khai", "warn"] };
+      const vs = r.videos || [], tot = vs.reduce((a, v) => ({ views: a.views + v.views, likes: a.likes + v.likes, comments: a.comments + v.comments }), { views: 0, likes: 0, comments: 0 });
+      q("#yt-list").innerHTML = vs.length ? `<div class="muted" style="margin-bottom:8px"><b>${vs.length}</b> video · <b>${nf(tot.views)}</b> lượt xem · <b>${nf(tot.likes)}</b> thích · <b>${nf(tot.comments)}</b> bình luận · ${vs.filter((v) => !mine.has(v.id)).length} video ngoài server</div>
+        <div class="table-wrap"><table><thead><tr><th>Video</th><th>Trạng thái</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Đăng lúc</th></tr></thead><tbody>${vs.map((v) => {
+          const [pl, pc] = v.privacy === "private" && v.publish_at ? [`Hẹn giờ ${new Date(v.publish_at).toLocaleString("vi-VN")}`, "run"] : PR[v.privacy] || [v.privacy, ""];
+          return `<tr><td><div style="display:flex;gap:10px;align-items:center">${v.thumb ? `<img src="${e(v.thumb)}" alt="" loading="lazy" style="width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;flex:0 0 auto">` : ""}<div><a href="https://youtu.be/${e(v.id)}" target="_blank" rel="noopener"><b>${e(v.title)}</b></a><div class="muted" style="font-size:12px">${dur(v.duration)}${mine.has(v.id) ? "" : ' · <span class="badge">ngoài server</span>'}</div></div></div></td>
+            <td><span class="badge ${pc}">${e(pl)}</span></td><td class="num">${nf(v.views)}</td><td class="num">${nf(v.likes)}</td><td class="num">${nf(v.comments)}</td><td class="muted" style="white-space:nowrap">${v.at ? new Date(v.at).toLocaleDateString("vi-VN") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : '<div class="muted">Kênh chưa có video nào trên YouTube.</div>';
+    }, "");
     bindFilter(); drawJobList(q("[data-jobs]"));
     const lines = () => q("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     const sync = () => {
@@ -453,6 +518,33 @@
     privacy: "youtube", publish_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
+  // "Theo máy" says what that is: each machine that may make the channel reports its own defaults
+  function machineDefaults(c) {
+    const cat = H.cat || {}, ids = machines().filter((id) => H.workers[id]?.caps && (!c?.workers || c.workers[id]));
+    if (!ids.length) return;
+    const apiLabel = (kind, id) => (cat.api_providers?.[kind] || []).find((p) => p.id === id)?.label;
+    const wfLabel = (w) => { const m = Object.values(cat.model_sets || {}).find((x) => x.workflow === w); return m ? `${m.title.split(" (")[0]} · ${w}` : w; };
+    const IMG = { comfyui: "ComfyUI trên máy", placeholder: "Giả lập (không GPU)" }, MUS = { comfyui: "ACE-Step (ComfyUI)", local_musicgen: "MusicGen trên máy", library: "Thư mục data/music", none: "Không nhạc" };
+    const what = {
+      quality: (d) => (d.image_long_edge ? (+d.image_long_edge >= 1920 ? `Full HD · ảnh ${d.image_long_edge} px` : `HD · ảnh ${d.image_long_edge} px`) : ""),
+      image_provider: (d) => (d.image_backend ? IMG[d.image_backend] || apiLabel("image", d.image_backend) || d.image_backend : ""),
+      image_workflow: (d) => (d.image_workflow ? wfLabel(d.image_workflow) : ""),
+      music_provider: (d) => (d.music_backend ? MUS[d.music_backend] || apiLabel("music", d.music_backend) || d.music_backend : ""),
+      // a machine on an older app does not say its default AI: the first one it can use, in the app's own order
+      writer_ai: (d, c) => { const p = d.writer || ["claude_code", "codex", "anthropic"].find((k) => c.llm?.[k]); return p ? cat.llm?.[p] || p : ""; },
+      reviewer_ai: (d, c) => { const p = d.reviewer || d.writer || ["claude_code", "codex", "anthropic"].find((k) => c.llm?.[k]); return p ? `${cat.llm?.[p] || p}${d.reviewer ? "" : " (giống AI viết)"}` : ""; },
+    };
+    for (const [k, fn] of Object.entries(what)) {
+      const sel = q("#c-" + k), opt = sel?.querySelector('option[value=""]');
+      if (!sel || !opt) continue;
+      const vals = ids.map((id) => [wname(id), fn(H.workers[id].caps.defaults || {}, H.workers[id].caps), id]).filter(([, v]) => v);
+      if (!vals.length) continue;
+      const kinds = [...new Set(vals.map(([, v]) => v))], base = opt.textContent.split(":")[0].split(" (")[0];
+      opt.textContent = kinds.length === 1 ? `${base}: ${kinds[0]}` : `${base} (mỗi máy một khác)`;
+      sel.parentElement.querySelector(".vf-mdef")?.remove();
+      sel.insertAdjacentHTML("afterend", `<div class="muted vf-mdef" style="font-size:12px;margin-top:4px">${vals.map(([n, v, id]) => `<a href="${href("m", id)}" title="Đổi mặc định của máy này">${e(n)}</a>: <b>${e(v)}</b>`).join(" · ")}</div>`);
+    }
+  }
   // ---------------------------------------------------------------- a new channel: let AI find a niche worth making
   // Claude Opus 5.5 (high effort) on a machine searches the web for what this market watches but few make well, and
   // answers with ideas; one click fills the form. The research runs on the machine; this page asks for it until done.
@@ -622,6 +714,7 @@
     q("#c-tts_engine").addEventListener("change", () => { q("#c-tts_voice").value = ""; voices(); });
     engines();
     if (!key) nicheBox();
+    machineDefaults(c);
     const read = () => {
       const out = { ...cfg };
       for (const k of ["language", "format", "quality", "image_provider", "image_workflow", "face_provider", "music_provider", "writer_ai", "reviewer_ai", "tts_engine", "tts_voice", "pronunciations"]) out[k] = q("#c-" + k)?.value ?? "";
@@ -689,17 +782,27 @@
   }
 
   // ---------------------------------------------------------------- machines
-  function drawMachines() {
+  function machineOverview() {
     const ids = machines();
-    $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Tải máy</th><th>Mạng</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
+    return `<section class="mg-sec">${secHead("01", "Máy làm video", "マシン", `<span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span>`)}${ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : ""}</section>${ids.length ? `<section class="mg-sec">${secHead("02", "Thông số & khả năng chạy kênh", "スペック")}<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Tải máy</th><th>Mạng</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
       const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id), m = w.info?.m;
       const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
       return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b>${w.info?.mode === "sync" ? ' <span class="badge">chỉ đồng bộ kênh</span>' : ""}<div class="muted">${e(c.version || w.info?.version || "")}</div></td>
-        <td><span class="badge ${cls}">${e(st)}</span></td><td>${live(id) ? miniLoad(m) : '<span class="muted">—</span>'}</td><td>${netView(m, true)}</td>
+        <td><span class="badge ${cls}">${e(st)}</span></td><td>${live(id) ? miniLoad(m) : '<span class="muted">—</span>'}</td><td>${live(id) ? netView(m, true) : '<span class="muted">—</span>'}</td>
         <td>${e(c.gpu || "—")}</td><td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">—</span>'}</td>
         <td>${H.reg[id]?.admin ? e(H.reg[id].admin) : '<span class="muted">—</span>'}</td>
         <td class="muted">${w.info?.at || H.reg[id]?.seen ? ago(w.info?.at || H.reg[id]?.seen) : "chưa từng kết nối"}</td></tr>`;
-    }).join("")}</tbody></table></div>` : emptyState("Chưa có máy nào. Thêm máy bên dưới rồi dán mã vào Video Factory trên máy đó.", "")}</div>
+    }).join("")}</tbody></table></div></section>` : emptyState("Chưa có máy nào. Thêm máy bên dưới rồi dán mã vào Video Factory trên máy đó.", "")}</div>`;
+  }
+  function refreshMachineOverview() {
+    const box = q("#worker-overview");
+    if (!box) return;
+    const expanded = box.querySelector("details")?.open;
+    box.innerHTML = machineOverview();
+    if (expanded && box.querySelector("details")) box.querySelector("details").open = true;
+  }
+  function drawMachines() {
+    $v().innerHTML = `<div id="worker-overview">${machineOverview()}</div>
       <div class="card"><h2>Thêm máy</h2><div class="row" style="align-items:end"><div style="max-width:320px"><label for="mk-name">Tên máy</label><input id="mk-name" placeholder="vd: may-4090"></div><button class="btn primary fit" id="mk-add">Tạo mã ghép nối</button></div>
         <div class="muted" style="margin-top:6px">Dán mã vào Video Factory trên máy đó (màn hình đầu tiên của bản exe). Máy tự lấy API key và đăng nhập từ server, tự chạy cùng Windows.</div><div id="mk-out"></div></div>`;
     $v().onclick = (ev) => { const t = ev.target.closest("[data-go]"); if (t) location.hash = t.dataset.go; };
@@ -709,16 +812,44 @@
         const r = await R().pair(q("#mk-name").value);
         q("#mk-out").innerHTML = `<div class="card" style="border-color:var(--primary,#2563eb);margin-top:10px"><b>Mã ghép nối cho máy "${e(r.id)}"</b> — chỉ hiện một lần.<textarea id="mk-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${e(r.code)}</textarea><div class="row" style="margin-top:6px"><button class="btn small primary fit" id="mk-copy">Chép mã</button><span class="muted">Ai có mã này là dùng được như máy đó: đừng gửi qua nơi công khai. Lộ thì Thu hồi máy.</span></div></div>`;
         q("#mk-copy").onclick = () => { navigator.clipboard?.writeText(q("#mk-code").value).catch(() => {}); q("#mk-code").select(); };
-        await loadWorkers(); drawSide();
+        await loadWorkers(); drawSide(); refreshMachineOverview();
       } finally { ev.target.disabled = false; }
     });
   }
   const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", ffmpeg: "FFmpeg" };
+  // What a machine does when a channel says "Theo máy": its own defaults, changed from here
+  function drawMachineDefaults(id) {
+    const box = q("#md-defaults"); if (!box) return;
+    const w = H.workers[id] || {}, d = w.caps?.defaults || {}, cat = H.cat || {}, on = live(id);
+    const opts = (list, cur) => list.map(([v, t]) => `<option value="${e(v)}" ${String(v) === String(cur ?? "") ? "selected" : ""}>${e(t)}</option>`).join("");
+    const api = (kind) => (cat.api_providers?.[kind] || []).map((p) => [p.id, `${p.label} — API`]);
+    const sel = (k, label, list, cur, hint = "") => `<div><label for="md-${k}">${label}</label><select id="md-${k}">${opts(list, cur)}</select>${hint ? `<div class="muted" style="font-size:12px;margin-top:3px">${hint}</div>` : ""}</div>`;
+    const wfs = (cat.workflows || []).map((x) => { const m = Object.values(cat.model_sets || {}).find((y) => y.workflow === x); return [x, m ? `${m.title.split(" (")[0]} · ${x}` : x]; });
+    const users = chans().filter(([k, c]) => (!c.workers || c.workers[id]) && w.fit?.[k]?.ok).map(([, c]) => c.name);
+    box.innerHTML = `<div class="head"><h2 style="margin:0">Mặc định của máy</h2><span class="muted">dùng khi thiết lập kênh để "Theo máy"</span></div>
+      ${w.caps ? `<div class="grid">
+        ${sel("image_long_edge", "Chất lượng", [[1344, "HD · ảnh 1344 px"], [1920, "Full HD · ảnh 1920 px (card ≥ 24 GB)"]], d.image_long_edge || 1344)}
+        ${sel("image_backend", "Nguồn ảnh", [["comfyui", "ComfyUI trên máy"], ["placeholder", "Giả lập (không GPU)"], ...api("image")], d.image_backend || "comfyui")}
+        ${sel("image_workflow", "Model ảnh (ComfyUI)", wfs.length ? wfs : [[d.image_workflow || "", d.image_workflow || "(chưa có danh sách)"]], d.image_workflow)}
+        ${sel("music_backend", "Nguồn nhạc", [["comfyui", "ACE-Step (ComfyUI)"], ["local_musicgen", "MusicGen trên máy"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...(cat.api_providers?.music || []).map((p) => [p.id, p.label])], d.music_backend || "comfyui")}
+        <div><label for="md-writer_ai">AI viết kịch bản</label><select id="md-writer_ai">${aiOptions(d.writer || "")}</select></div>
+        <div><label for="md-reviewer_ai">AI duyệt kịch bản</label><select id="md-reviewer_ai">${aiOptions(d.reviewer || "")}</select></div></div>
+        <div class="row" style="margin-top:12px;align-items:center;gap:10px"><button class="btn primary fit" id="md-def-save" ${on ? "" : 'disabled title="Máy đang tắt"'}>Lưu lên máy</button>
+          <span class="muted">${users.length ? `Ảnh hưởng tới kênh để "Theo máy": ${users.map(e).join(", ")}.` : ""} Máy kiểm tra lại điều kiện các kênh trong khoảng 30 giây.</span></div>`
+      : '<div class="muted">Máy chưa gửi thông tin (tắt hoặc chạy bản cũ).</div>'}`;
+    const save = q("#md-def-save"); if (!save) return;
+    save.onclick = () => run(async () => {
+      const patch = {};
+      for (const k of ["image_long_edge", "image_backend", "image_workflow", "music_backend", "writer_ai", "reviewer_ai"]) { const v = q("#md-" + k)?.value; if (v != null && v !== "") patch[k] = k === "image_long_edge" ? +v : v; }
+      await R().ask(id, "/api/settings", "POST", patch, 60000);
+      w.caps.defaults = { ...d, ...patch, writer: patch.writer_ai?.split("/")[0] || d.writer, reviewer: patch.reviewer_ai?.split("/")[0] || d.reviewer };
+    }, "Đã lưu lên máy.");
+  }
   function machineDetail(id) {
     const w = H.workers[id] || {}, c = w.caps || {}, on = live(id), [st, cls] = stateOf(id), cat = H.cat || {};
     const yes = (b) => (b ? '<span class="badge ok">Có</span>' : '<span class="badge">Chưa</span>');
     const btn = (key, label = "Cài") => `<button class="btn small" data-install="${e(key)}" ${on ? "" : 'disabled title="Máy đang tắt"'}>${label}</button>`;
-    $v().innerHTML = `<div class="card"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div>
+    $v().innerHTML = `<div class="card"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span id="md-character" class="worker-detail-character">${workerPortrait(id)}</span><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div>
         <div class="row" style="gap:6px"><button class="btn primary small fit" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button>${H.reg[id] && !H.reg[id].revoked ? '<button class="btn small danger fit" id="md-revoke">Thu hồi</button>' : ""}</div></div>
       <div class="row" style="margin:6px 0;align-items:center;gap:8px"><label for="md-admin" style="margin:0" class="fit">Người phụ trách</label><select id="md-admin" class="fit" style="max-width:280px">${adminOptions(H.reg[id]?.admin)}</select><span class="muted fit">(chỉ để biết ai lo máy này)</span></div>
       <div class="muted">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${c.version ? ` · bản ${e(c.version)}` : ""}</div>
@@ -730,6 +861,7 @@
           <textarea id="md-prompt" rows="3" style="margin-top:6px" placeholder="Vd: cài custom node ComfyUI-GGUF và tải bản Q8 của Wan 2.2 cho card 16 GB"></textarea>
           <div class="row" style="margin-top:8px"><button class="btn small fit" id="md-agent" ${on ? "" : "disabled"}>Gửi cho AI trên máy</button></div></div>
       </div>
+      <div class="card" id="md-defaults"></div>
       <div class="card"><h2>Tải model / file từ link</h2>
         <div class="grid"><div class="wide"><label>Link tải (Hugging Face, Civitai…)</label><input id="md-url" placeholder="https://huggingface.co/.../resolve/main/model.safetensors"></div>
           <div><label>Thư mục trong ComfyUI</label><select id="md-folder">${["diffusion_models", "checkpoints", "loras", "vae", "text_encoders", "clip", "clip_vision", "unet", "upscale_models", "controlnet", "embeddings", "workflows"].map((f) => `<option value="${f}">${f === "workflows" ? "workflows (workflow .json của app)" : f}</option>`).join("")}</select></div>
@@ -753,6 +885,7 @@
       }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h2>Lịch sử lệnh và việc trên máy</h2><div id="md-audit"></div></div>`;
     drawLive(id); pollLive();
+    drawMachineDefaults(id);
     q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
     q("#md-rename").onclick = () => {
       askText("Tên mới của máy", wname(id)).then((name) => {
@@ -839,8 +972,13 @@
   const KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải / AI", video: "Video" };
   function drawLive(id) {
     const w = H.workers[id] || {}, box = q("#md-live"), au = q("#md-audit"), st = q("#md-state");
+    const portrait = q("#md-character");
+    if (portrait) portrait.innerHTML = workerPortrait(id);
+    const enabled = live(id) && !H.workerReadError && !H.reg[id]?.revoked;
+    ["md-enter", "md-ai", "md-agent", "md-fetch"].forEach(key => { const b = q("#" + key); if (b && !b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
+    qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = t; }
-    if (box) box.innerHTML = live(id) ? loadView(w.info?.m) : "";
+    if (box) box.innerHTML = H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : live(id) ? loadView(w.info?.m) : '<p class="muted">Máy đang mất liên lạc. Số liệu tải cũ được ẩn; điều khiển sẽ mở lại khi máy online.</p>';
     if (au) {
       const list = Array.isArray(w.audit) ? w.audit : Object.values(w.audit || {});
       au.innerHTML = list.length ? `<div class="table-wrap"><table><tbody>${list.map((x) => `<tr><td class="muted" style="white-space:nowrap">${new Date(x.at).toLocaleString("vi-VN")}</td><td style="white-space:nowrap">${e(KIND[x.kind] || x.kind)}</td><td>${e(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${e(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có (máy chạy bản mới mới ghi lịch sử).</div>';
@@ -1104,7 +1242,7 @@
     if (!H.active) return;
     watchMachines();
     drawSide();
-    if (H.route.page === "machines") { drawMachines(); viewOnly(); }
+    if (H.route.page === "machines") { refreshMachineOverview(); viewOnly(); }
     if (H.route.page === "dash") drawDashLive();
   }
   function leave() { H.active = false; document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }

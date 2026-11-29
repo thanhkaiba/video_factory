@@ -13,7 +13,7 @@ OUT = HERE / "public"
 
 def main() -> None:
     (OUT / "static").mkdir(parents=True, exist_ok=True)
-    for name in ("app.js", "style.css", "studio.js", "studio.css"):
+    for name in ("app.js", "style.css", "studio.js", "waifu.js", "waifu.css"):
         shutil.copy2(STATIC / name, OUT / "static" / name)
     shutil.copy2(HERE / "portal.js", OUT / "portal.js")
     shutil.copy2(HERE / "hub.js", OUT / "hub.js")  # the admin pages: after app.js, whose form fields they reuse

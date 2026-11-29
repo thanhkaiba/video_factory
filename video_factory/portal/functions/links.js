@@ -70,14 +70,30 @@ async function googleAccess(token) {
   return d.access_token;
 }
 async function ytChannel(access) {
-  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", { headers: { Authorization: `Bearer ${access}` } });
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true", { headers: { Authorization: `Bearer ${access}` } });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`YouTube: ${d.error?.message || r.status}`);
   const c = (d.items || [])[0];
   if (!c) throw new Error("Tài khoản Google này chưa có kênh YouTube.");
   const st = c.statistics || {}, th = c.snippet?.thumbnails || {};
+  // The channel's own total lags by a day or two: the videos' own counters are fresher, so the views shown are
+  // the larger of the two; comments and likes only exist per video (the latest 200 are added up).
+  const sum = { views: 0, comments: 0, likes: 0, n: 0 };
+  try {
+    const uploads = c.contentDetails?.relatedPlaylists?.uploads, get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); return x.ok ? x.json() : {}; };
+    let page = "";
+    for (let i = 0; uploads && i < 4; i++) {
+      const pl = await get(`https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${uploads}${page ? `&pageToken=${page}` : ""}`);
+      const ids = (pl.items || []).map((x) => x.contentDetails?.videoId).filter(Boolean);
+      if (!ids.length) break;
+      const vs = await get(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ids.join(",")}`);
+      for (const v of vs.items || []) { sum.views += +v.statistics?.viewCount || 0; sum.comments += +v.statistics?.commentCount || 0; sum.likes += +v.statistics?.likeCount || 0; sum.n++; }
+      page = pl.nextPageToken || ""; if (!page) break;
+    }
+  } catch { /* the channel's own numbers still go */ }
   return { title: c.snippet?.title || "", channel_id: c.id, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
-    subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: +st.viewCount || 0, videos: +st.videoCount || 0, stats_at: now() };
+    subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: Math.max(+st.viewCount || 0, sum.views), videos: +st.videoCount || 0,
+    ...(sum.n ? { comments: sum.comments, likes: sum.likes } : {}), stats_at: now() };
 }
 // A channel's public face (avatar, name) from its public page, for a channel whose login is not on the server yet
 async function ytPublic(channelId) {
@@ -168,6 +184,30 @@ exports.linkCallback = onRequest(async (req, res) => {
   } catch (e) {
     return res.status(400).send(page("Chưa kết nối được", `<p>${esc(e.message)}</p><p>Đóng cửa sổ này và thử lại trên portal.</p>`, { vf: "link", ok: false, error: e.message }));
   }
+});
+
+// Every video on the channel's YouTube (newest first, up to 200), with its numbers: also the ones not made here
+exports.linkVideos = onCall(async (req) => {
+  const { channel } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube);
+  const get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || x.status}`); return d; };
+  const ch = await get("https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true");
+  const uploads = ch.items?.[0]?.contentDetails?.relatedPlaylists?.uploads, out = [];
+  let page = "";
+  for (let i = 0; uploads && i < 4; i++) {
+    const pl = await get(`https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${uploads}${page ? `&pageToken=${page}` : ""}`);
+    const ids = (pl.items || []).map((x) => x.contentDetails?.videoId).filter(Boolean);
+    if (!ids.length) break;
+    const vs = await get(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,status,contentDetails&id=${ids.join(",")}`);
+    for (const v of vs.items || []) out.push({ id: v.id, title: v.snippet?.title || "", at: v.snippet?.publishedAt || "", thumb: v.snippet?.thumbnails?.medium?.url || v.snippet?.thumbnails?.default?.url || "",
+      privacy: v.status?.privacyStatus || "", publish_at: v.status?.publishAt || "", duration: v.contentDetails?.duration || "", views: +v.statistics?.viewCount || 0, likes: +v.statistics?.likeCount || 0, comments: +v.statistics?.commentCount || 0 });
+    page = pl.nextPageToken || ""; if (!page) break;
+  }
+  return { videos: out };
 });
 
 exports.linkStats = onCall(async (req) => {

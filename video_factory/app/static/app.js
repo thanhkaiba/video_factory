@@ -209,7 +209,7 @@ function drawSide() {
   html += S.ai_pause?.until
     ? `<button class="btn small primary side-q" onclick="resumeQueue()">${icon("play")}<span class="label">Chạy tiếp hàng đợi</span></button>`
     : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
-  $("#side").innerHTML = html;
+  $("#side").innerHTML = html + (VFStudio.companion?.() || "");
   $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : isWorker() ? WORKER_PAGES[route.page] || "" : PAGES[route.page];
   document.title = (need ? `(${need}) ` : "") + "Video Factory";
 }

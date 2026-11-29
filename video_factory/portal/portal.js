@@ -172,11 +172,11 @@
     // A bar on top, in the middle: this is a machine being controlled live, and the way back to the admin pages
     const bar = document.createElement("div");
     bar.id = "vf-live";
-    bar.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9997;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:rgba(17,17,20,.92);color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35);border:1px solid rgba(239,68,68,.6);font-size:14px;backdrop-filter:blur(6px)";
-    bar.innerHTML = `<style>@keyframes vfpulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}</style>
+    bar.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9997;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:rgba(17,17,20,.92);color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35);border:1px solid rgba(239,68,68,.6);font-size:14px;backdrop-filter:blur(6px);max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap";
+    bar.innerHTML = `<style>@keyframes vfpulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}#vf-live>*{flex:0 0 auto}#vf-live .vf-live-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}@media(max-width:640px){#vf-live .vf-live-pre{display:none}#vf-live .vf-live-long{display:none}#vf-live{gap:8px;font-size:13px}}</style>
       <span style="width:9px;height:9px;border-radius:50%;background:#ef4444;animation:vfpulse 1.6s infinite"></span><b style="letter-spacing:.08em;color:#ef4444">LIVE</b>
-      <span>Đang điều khiển máy <b>${esc(name || id)}</b></span>
-      <button class="btn small primary" style="border-radius:999px">← Về trang quản trị</button>`;
+      <span class="vf-live-name"><span class="vf-live-pre">Đang điều khiển máy </span><b>${esc(name || id)}</b></span>
+      <button class="btn small primary" style="border-radius:999px">← <span class="vf-live-long">Về trang </span>Quản trị</button>`;
     bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
     document.body.appendChild(bar);
     document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar

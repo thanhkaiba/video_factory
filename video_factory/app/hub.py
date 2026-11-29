@@ -86,9 +86,19 @@ def caps() -> dict:
         "comfy": comfy_ok, "models": models, "workflows": workflows, "voices": voices,
         "musicgen": tts.engine_python("musicgen").exists(), "vietsub": bool(vietsub.installed()),
         "llm": {p: bool(llm.available(p)[0]) for p in llm.PROVIDERS}, "providers": ready,
-        "defaults": {k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")},
+        "defaults": {**{k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")}, **_ai_defaults()},
     }
 
+
+
+def _ai_defaults() -> dict:
+    """The AI this machine writes and reviews with when a channel says "the machine's default"."""
+    from . import llm
+
+    try:
+        return {"writer": llm.provider_for("writer"), "reviewer": llm.provider_for("reviewer")}
+    except Exception:  # noqa: BLE001 - an unreadable setting: the portal just does not name it
+        return {}
 
 def missing(cfg: dict, c: dict | None = None) -> list[str]:
     """What this machine lacks to make a video of a channel with these settings ([] = it can)."""

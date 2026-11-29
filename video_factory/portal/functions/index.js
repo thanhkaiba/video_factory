@@ -61,3 +61,6 @@ exports.workerToken = onRequest(async (req, res) => {
 
 // Connecting a channel's YouTube / Facebook from the portal, its avatar and stats (see links.js)
 Object.assign(exports, require("./links"));
+
+// The studio's own character pictures, added by the owner from a link (see art.js)
+Object.assign(exports, require("./art"));
