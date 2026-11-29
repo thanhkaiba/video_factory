@@ -449,7 +449,7 @@ INSTALLERS = {
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
-    "vietsub": ("Cài bộ Vietsub (tải video + nhận dạng lời nói)", install_vietsub),
+    "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
 }
@@ -800,8 +800,8 @@ def status() -> list[dict]:
             }
             for k, m in MODEL_SETS.items()
         ],
-        {"group": "Kênh Vietsub", "key": "vietsub", "title": "Bộ Vietsub: tải video nguồn (yt-dlp) và nhận dạng lời nói (faster-whisper)", "ok": (config.TOOLS / "engines" / "vietsub" / ".venv").exists() or None,
-         "detail": "Đã cài" if (config.TOOLS / "engines" / "vietsub" / ".venv").exists() else "Chưa cài - chỉ cần khi có kênh loại Vietsub", "install": True, "optional": True},
+        {"group": "Kênh sub video", "key": "vietsub", "title": "Tải video nguồn (yt-dlp) và nhận dạng lời nói (faster-whisper)", "ok": (config.TOOLS / "engines" / "vietsub" / ".venv").exists() or None,
+         "detail": "Đã cài" if (config.TOOLS / "engines" / "vietsub" / ".venv").exists() else "Chưa cài - chỉ cần khi có kênh loại Sub video nước ngoài", "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},

@@ -75,9 +75,11 @@ CHANNEL_DEFAULTS = {
     # Vietsub channels
     "sources": "",  # pages to crawl, one URL per line (a channel, a playlist or a single video)
     "source_lang": "",  # language spoken in the source videos ("" = detect)
+    "sub_lang": "",  # language the subtitles are translated into ("" = the channel's language)
+    "title_tag": "",  # put in front of the title ("" = the usual tag for that language, "-" = none)
     "crawl_count": 3,  # how many new videos one scan takes
     "crawl_max_minutes": 20,  # skip source videos longer than this
-    "credit_text": "Nguồn: {uploader} ({platform})",  # shown on the video and in the description
+    "credit_text": "",  # "" = "<Source in the subtitle language>: {uploader} ({platform})"  # shown on the video and in the description
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself

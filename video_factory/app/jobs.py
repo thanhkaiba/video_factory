@@ -176,7 +176,7 @@ def crawl(cid: int, limit: int | None = None) -> dict:
     ch = db.get_channel(cid)
     cfg = ch["config"]
     if not cfg.get("rights_ok"):
-        raise RuntimeError("Kênh chưa xác nhận quyền đăng lại nội dung từ các nguồn này (Thiết lập kênh, mục Vietsub).")
+        raise RuntimeError("Kênh chưa xác nhận quyền đăng lại nội dung từ các nguồn này (Thiết lập kênh, mục Sub video nước ngoài).")
     urls = vietsub.source_urls(cfg)
     if not urls:
         raise RuntimeError("Kênh chưa có nguồn nào để quét. Thêm link kênh hoặc danh sách phát ở Thiết lập kênh.")
@@ -215,12 +215,12 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     """A foreign video -> the same video with Vietnamese subtitles and its source credit."""
     cfg = ch["config"]
     if not cfg.get("rights_ok"):
-        raise RuntimeError("Kênh chưa xác nhận quyền đăng lại nội dung nguồn (Thiết lập kênh, mục Vietsub).")
+        raise RuntimeError("Kênh chưa xác nhận quyền đăng lại nội dung nguồn (Thiết lập kênh, mục Sub video nước ngoài).")
     meta = dict(db.get_video(vid)["meta"])
     source = dict(meta.get("source") or {})
     if not source.get("url"):
         if not re.match(r"https?://", v["topic"].strip()):
-            raise RuntimeError("Video Vietsub cần link video nguồn. Dán link vào ô chủ đề, hoặc dùng nút Quét nguồn.")
+            raise RuntimeError("Video phụ đề cần link video nguồn (bắt đầu bằng http). Dán link ở trang Video của kênh, hoặc dùng nút Quét nguồn.")
         source = {"url": v["topic"].strip()}
     progress = lambda lo, hi: (lambda n: (_check(vid), db.update_video(vid, progress=lo + (hi - lo) * min(100, n) / 100)))  # noqa: E731
 
@@ -255,8 +255,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     stage("translate", 0.55)
     vi_file = proj / "subs_vi.json"
     if not vi_file.exists():
-        log(f"Dịch {len(segments)} câu phụ đề ({llm.describe('writer')})...")
-        lines = vietsub.translate(segments, source, cfg["language"], log, progress(0.55, 0.68))
+        log(f"Dịch {len(segments)} câu phụ đề sang {vietsub.TARGETS[vietsub.target(cfg)][0]} ({llm.describe('writer')})...")
+        lines = vietsub.translate(segments, source, vietsub.target(cfg), log, progress(0.55, 0.68))
         vi_file.write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")
     lines = json.loads(vi_file.read_text(encoding="utf-8"))
     sb = load_storyboard(vid)
@@ -264,17 +264,18 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         pack = vietsub.write_meta(lines, source, ch)
         sb = {**pack, "title": str(pack.get("title") or source.get("title") or "")[:90], "scenes": [], "vietsub": True}
         save_storyboard(vid, sb)
-    credit_line = vietsub.credit(source, cfg.get("credit_text") or "")
+    credit_line = vietsub.credit(source, cfg.get("credit_text") or "", sb.get("source_label") or "")
     if not v["title"] or not meta.get("description"):
         tags_line = " ".join("#" + x.lstrip("#").replace(" ", "") for x in sb.get("hashtags", []) if x.strip())
-        desc = "\n\n".join(p for p in (sb.get("summary", ""), f"{credit_line}\nVideo gốc: {source.get('title', '')}\n{source['url']}",
-                                        "Phụ đề tiếng Việt do kênh thực hiện. Mọi quyền với video gốc thuộc về tác giả.", tags_line) if p)
+        desc = "\n\n".join(p for p in (sb.get("summary", ""), f"{credit_line}\n{sb.get('original_label') or 'Video gốc'}: {source.get('title', '')}\n{source['url']}",
+                                        sb.get("rights_note") or "Phụ đề do kênh thực hiện. Mọi quyền với video gốc thuộc về tác giả.", tags_line) if p)
         meta = {**db.get_video(vid)["meta"], "description": meta.get("description") or desc, "tags": meta.get("tags") or sb.get("tags", [])}
-        db.update_video(vid, title=v["title"] or f"[Vietsub] {sb['title']}"[:100], meta=meta)
+        db.update_video(vid, title=v["title"] or f"{vietsub.title_tag(cfg)} {sb['title']}".strip()[:100], meta=meta)
 
     # 4. thumbnail from a frame of the video
     stage("thumbnail", 0.70)
-    for fname, _, url in fonts.missing_downloads(cfg["language"]):
+    # fonts of the channel's language, and of the script the subtitles are written in (Chinese / Korean use the CJK set)
+    for fname, _, url in fonts.missing_downloads(cfg["language"]) + (fonts.missing_downloads("ja") if vietsub.TARGETS[vietsub.target(cfg)][4] == "ja" and cfg["language"] != "ja" else []):
         try:
             from .setup import tasks
 
@@ -287,7 +288,11 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         if not bg.exists():
             vietsub.frame(src, dur * 0.3, bg)
         sb.setdefault("thumb_layout", "bottom")
-        compose_thumb(sb, {**cfg, "format": "short" if h > w else "long"}, bg, thumb)
+        thumb_lang = vietsub.TARGETS[vietsub.target(cfg)][4]
+        if not thumb_lang:  # no display font for this script: a clean frame beats broken letters
+            sb["thumbnail_lines"] = []
+            save_storyboard(vid, sb)
+        compose_thumb(sb, {**cfg, "language": thumb_lang or cfg["language"], "format": "short" if h > w else "long"}, bg, thumb)
 
     # 5. burn the subtitles in
     stage("render", 0.74)
@@ -299,8 +304,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     meta = dict(db.get_video(vid)["meta"])
     meta.update(duration=round(dur, 1), scenes=len(evs))
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
-    log("Xong. Video Vietsub đang chờ bạn duyệt.")
-    db.notify(vid, "done", f"Vietsub đã xong: {db.get_video(vid)['title']}")
+    log("Xong. Video đã gắn phụ đề, đang chờ bạn duyệt.")
+    db.notify(vid, "done", f"Đã gắn phụ đề xong: {db.get_video(vid)['title']}")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
 

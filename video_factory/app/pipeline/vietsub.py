@@ -22,6 +22,38 @@ from . import render, subtitles
 
 ENGINE = "vietsub"
 LANGS = {"": "Tự nhận dạng", "zh": "Tiếng Trung", "ru": "Tiếng Nga", "en": "Tiếng Anh", "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "th": "Tiếng Thái", "es": "Tiếng Tây Ban Nha", "fr": "Tiếng Pháp", "de": "Tiếng Đức"}
+# Languages the subtitles can be translated INTO: code -> (label in the app, English name for the AI, tag put in
+# front of the title, subtitle font family when the channel's own font lacks the script, language whose display
+# font draws the thumbnail text - None = no text on the thumbnail).
+TARGETS = {
+    "vi": ("Tiếng Việt", "Vietnamese", "[Vietsub]", "", "vi"),
+    "en": ("Tiếng Anh", "English", "[Eng Sub]", "", "vi"),
+    "id": ("Tiếng Indonesia", "Indonesian", "[Sub Indo]", "", "vi"),
+    "es": ("Tiếng Tây Ban Nha", "Spanish", "[Sub Español]", "", "vi"),
+    "pt": ("Tiếng Bồ Đào Nha", "Portuguese", "[Legendado]", "", "vi"),
+    "fr": ("Tiếng Pháp", "French", "[VOSTFR]", "", "vi"),
+    "de": ("Tiếng Đức", "German", "[Deutsche UT]", "", "vi"),
+    "ja": ("Tiếng Nhật", "Japanese", "【日本語字幕】", "Noto Sans CJK JP", "ja"),
+    "zh": ("Tiếng Trung", "Simplified Chinese", "【中文字幕】", "Noto Sans CJK JP", "ja"),
+    "ko": ("Tiếng Hàn", "Korean", "[한글자막]", "Noto Sans CJK JP", "ja"),
+    "ru": ("Tiếng Nga", "Russian", "[Рус. суб]", "Arial", None),
+    "th": ("Tiếng Thái", "Thai", "[ซับไทย]", "Leelawadee UI", None),
+    "ar": ("Tiếng Ả Rập", "Arabic", "[مترجم]", "Arial", None),
+    "hi": ("Tiếng Hindi", "Hindi", "[Hindi Sub]", "Nirmala UI", None),
+}
+
+
+def target(cfg: dict) -> str:
+    """The language this channel's subtitles are translated into."""
+    code = cfg.get("sub_lang") or cfg.get("language") or "vi"
+    return code if code in TARGETS else "vi"
+
+
+def title_tag(cfg: dict) -> str:
+    tag = str(cfg.get("title_tag") or "").strip()
+    return "" if tag == "-" else tag or TARGETS[target(cfg)][2]
+
+
 ASR_MODELS = {"tiny": "Tiny - nhanh nhất, hay sai", "base": "Base", "small": "Small - cân bằng (nên dùng)", "medium": "Medium - chính xác hơn, chậm", "large-v3": "Large v3 - chính xác nhất, cần GPU"}
 
 
@@ -42,7 +74,7 @@ def _worker(job: dict, work: Path, tick: Callable[[int], None] = lambda n: None)
     """Run one job in the engine environment and return its result."""
     py = engine_python()
     if not py.exists():
-        raise VietsubError("Chưa cài bộ Vietsub (tải video + nhận dạng lời nói). Vào trang Hệ thống, mục Vietsub, bấm Cài.")
+        raise VietsubError("Chưa cài bộ tải video và nhận dạng lời nói. Vào trang Hệ thống, mục Kênh sub video, bấm Cài.")
     work.mkdir(parents=True, exist_ok=True)
     job_file, result = work / f"job_{job['mode']}.json", work / f"result_{job['mode']}.json"
     result.unlink(missing_ok=True)
@@ -77,9 +109,12 @@ def _explain(tail: str) -> str:
         return "Trang nguồn yêu cầu đăng nhập hoặc video ở chế độ riêng tư, nên không tải được."
     if "geo" in low or "not available in your country" in low:
         return "Video này bị chặn theo quốc gia, không tải được từ máy này."
-    if "http error 4" in low or "unable to download" in low or "timed out" in low:
-        return "Không tải được từ trang nguồn (mạng chập chờn hoặc trang chặn). Thử lại sau.\n" + tail[-300:]
-    return "Bộ Vietsub lỗi:\n" + tail[-600:]
+    if "http error 404" in low or "not found" in low:
+        return "Không tìm thấy video ở địa chỉ này (link sai hoặc video đã bị gỡ)."
+    if "http error 4" in low or "unable to download" in low or "timed out" in low or "downloaderror" in low:
+        return "Không lấy được video từ địa chỉ này: trang không có video tải được, trang chặn, hoặc mạng chập chờn."
+    last = [ln for ln in tail.splitlines() if ln.strip()][-1:] or [""]
+    return "Bộ tải video / nhận dạng lời nói báo lỗi: " + last[0][-300:]
 
 
 # --- sources ------------------------------------------------------------------
@@ -117,7 +152,7 @@ def transcribe(video: Path, lang: str, work: Path, tick=lambda n: None) -> dict:
 # --- translation --------------------------------------------------------------
 TRANSLATE_SCHEMA = {
     "type": "object",
-    "properties": {"lines": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer"}, "vi": {"type": "string"}}, "required": ["i", "vi"], "additionalProperties": False}}},
+    "properties": {"lines": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer"}, "t": {"type": "string"}}, "required": ["i", "t"], "additionalProperties": False}}},
     "required": ["lines"],
     "additionalProperties": False,
 }
@@ -127,15 +162,16 @@ META_SCHEMA = {
         "title": {"type": "string"}, "title_options": {"type": "array", "items": {"type": "string"}}, "summary": {"type": "string"},
         "tags": {"type": "array", "items": {"type": "string"}}, "hashtags": {"type": "array", "items": {"type": "string"}},
         "thumbnail_lines": {"type": "array", "items": {"type": "string"}}, "thumbnail_highlight": {"type": "string"},
+        "source_label": {"type": "string"}, "original_label": {"type": "string"}, "rights_note": {"type": "string"},
     },
-    "required": ["title", "title_options", "summary", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight"],
+    "required": ["title", "title_options", "summary", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight", "source_label", "original_label", "rights_note"],
     "additionalProperties": False,
 }
 
 
-def translate(segments: list[dict], source: dict, target: str, log=print, tick=lambda n: None) -> list[str]:
+def translate(segments: list[dict], source: dict, lang: str, log=print, tick=lambda n: None) -> list[str]:
     """One translated subtitle per source segment, in order. Batches keep earlier lines as context."""
-    name = languages.get(target)["name"]
+    name = TARGETS[lang][1]
     system = (
         f"You translate video subtitles into natural, native {name} for viewers who do not understand the original. "
         "You get numbered subtitle lines in order, with their times. Translate the MEANING, the way a good human "
@@ -160,7 +196,7 @@ def translate(segments: list[dict], source: dict, target: str, log=print, tick=l
             except (KeyError, TypeError, ValueError):
                 continue
             if a <= i < a + len(block):
-                out[i] = str(item.get("vi") or "").strip()
+                out[i] = str(item.get("t") or item.get("vi") or "").strip()
         missing = [i for i in range(a, a + len(block)) if i not in out]
         if len(missing) > len(block) // 3:
             raise VietsubError(f"AI dịch thiếu {len(missing)}/{len(block)} dòng phụ đề. Bấm Thử lại.")
@@ -171,17 +207,20 @@ def translate(segments: list[dict], source: dict, target: str, log=print, tick=l
 
 
 def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
-    """Vietnamese title, summary, tags and thumbnail text for the translated video."""
-    name = languages.get(ch["config"]["language"])["name"]
+    """Title, summary, tags and thumbnail text for the translated video, in the subtitle language."""
+    name = TARGETS[target(ch["config"])][1]
     sample = " ".join(x for x in lines if x)[:6000]
     return llm.ask(
         f"You package a foreign video that the YouTube channel \"{ch['name']}\" republishes with {name} subtitles. "
         f"Everything you write is in natural {name}. `title`: 30-50 characters (60 at most), the hook in the first "
-        "words, one concrete detail from the video, honest about what is shown; do not add a '[Vietsub]' tag (it is "
+        "words, one concrete detail from the video, honest about what is shown; do not add a subtitle tag in brackets (it is "
         "added automatically). `title_options`: 4 other candidates. `summary`: 2-4 sentences saying what the viewer "
         "will see and why it is worth watching, no links, no hashtags. `tags`: 10-15 search phrases without '#'. "
         "`hashtags`: exactly 3 without '#'. `thumbnail_lines`: a hook of 2-5 words over 1-2 lines that does not repeat "
-        "the title; `thumbnail_highlight`: the word in it that carries the punch.",
+        "the title; `thumbnail_highlight`: the word in it that carries the punch. Three "
+        f"short fixed labels, also in {name}: `source_label` (the word for 'Source'), `original_label` (for 'Original "
+        "video'), `rights_note` (one sentence: subtitles made by this channel; all rights to the original video belong "
+        "to its creator).",
         f"Original title: {source.get('title', '')}\nOriginal channel: {source.get('uploader', '')} ({source.get('platform', '')})\n"
         + (f"Channel niche: {ch['config']['niche']}\n" if ch["config"].get("niche") else "")
         + f"\nTRANSLATED SUBTITLES (start of the video)\n{sample}",
@@ -189,8 +228,11 @@ def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
     )
 
 
-def credit(source: dict, template: str = "") -> str:
-    """The credit line shown on the video and written in the description."""
+def credit(source: dict, template: str = "", label: str = "") -> str:
+    """The credit line shown on the video and written in the description. `label` is the word for
+    "Source" in the subtitle language, used when the channel has no template of its own."""
+    if not template or template.strip() == "Nguồn: {uploader} ({platform})":
+        template = f"{label or 'Nguồn'}: {{uploader}} ({{platform}})"
     from urllib.parse import urlparse
 
     site = re.sub(r"^www\.", "", urlparse(source.get("url") or "").hostname or "")
@@ -246,6 +288,11 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
     w, h = w - w % 2, h - h % 2
     ass = project / "subs.ass"
     sub_cfg = {**cfg, "format": "short" if h > w else "long", "subtitle_style": "page"}
+    family = TARGETS[target(cfg)][3]
+    if family:  # the channel's own subtitle font does not have this script
+        sub_cfg["subtitle_font"] = family
+    if not cfg.get("subtitle_size"):  # translated subtitles sit under someone else's picture: a little smaller than narration subs
+        sub_cfg["subtitle_size"] = int((w * 0.058 if h > w else h * 0.052))
     subtitles.write_ass([(a, b, t) for a, b, t in evs], ass, sub_cfg, w, h)
     if credit_line:  # small, top-left, for the whole video
         size = max(18, int(min(w, h) * 0.032))

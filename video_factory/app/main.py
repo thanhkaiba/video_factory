@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import threading
+import json
 import time
 from pathlib import Path
 
@@ -181,7 +182,7 @@ def state():
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
-        "vietsub": {"installed": vietsub.installed(), "langs": vietsub.LANGS, "models": vietsub.ASR_MODELS},
+        "vietsub": {"installed": vietsub.installed(), "langs": vietsub.LANGS, "models": vietsub.ASR_MODELS, "targets": {k: v[0] for k, v in vietsub.TARGETS.items()}},
         "thumb_fonts": {k: v[1] for k, v in fonts.THUMB_FONTS.items()},
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
@@ -608,7 +609,16 @@ def redo_metadata(vid: int):
     ch = db.get_channel(v["channel_id"]) or _fail(ValueError("Kênh của video này đã bị xoá."))
     try:
         with llm.channel(ch["config"]):
-            new = script.remake_meta(ch, sb)
+            if sb.get("vietsub"):  # a subtitle video has no script: write from the translated subtitles
+                subs = jobs.project_dir(vid) / "subs_vi.json"
+                pack = vietsub.write_meta(json.loads(subs.read_text(encoding="utf-8")) if subs.exists() else [], v["meta"].get("source") or {}, ch)
+                tag = vietsub.title_tag(ch["config"])
+                new = {"title": f"{tag} {pack.get('title', '')}".strip()[:100], "title_options": [f"{tag} {t}".strip() for t in pack.get("title_options") or []],
+                       "description": str(pack.get("summary") or ""), "tags": pack.get("tags") or [], "hashtags": pack.get("hashtags") or []}
+                src = v["meta"].get("source") or {}
+                new["description"] += f"\n\n{vietsub.credit(src, ch['config'].get('credit_text') or '', pack.get('source_label') or '')}\n{pack.get('original_label') or 'Video gốc'}: {src.get('title', '')}\n{src.get('url', '')}\n\n{pack.get('rights_note') or ''}".rstrip()
+            else:
+                new = script.remake_meta(ch, sb)
     except Exception as e:
         _fail(e)
     sb.update(title=new["title"], title_options=new["title_options"], description=new["description"], tags=new["tags"], hashtags=new["hashtags"])
@@ -648,6 +658,36 @@ def push_thumbnail(vid: int):
     return {"ok": True}
 
 
+def _redo_sub_thumbnail(vid: int, v: dict, ch: dict, sb: dict, body: dict) -> dict:
+    import random
+
+    cfg, proj = ch["config"], jobs.project_dir(vid)
+    src, bg = proj / "source.mp4", proj / "thumb_bg.png"
+    try:
+        if body.get("redesign"):  # new hook text from the translated subtitles
+            subs = proj / "subs_vi.json"
+            with llm.channel(cfg):
+                pack = vietsub.write_meta(json.loads(subs.read_text(encoding="utf-8")) if subs.exists() else [], v["meta"].get("source") or {}, ch)
+            sb["thumbnail_lines"], sb["thumbnail_highlight"] = pack.get("thumbnail_lines") or [], pack.get("thumbnail_highlight") or ""
+        if body.get("redesign") or body.get("regen_bg") or not bg.exists():  # another moment of the video
+            if not src.exists():
+                _fail(ValueError("Video nguồn đã được dọn nên không lấy được khung hình khác."))
+            w, h, dur = vietsub.probe(src)
+            vietsub.frame(src, dur * random.uniform(0.08, 0.9), bg)
+        if body.get("layout") in ("left", "right", "bottom", "top"):
+            sb["thumb_layout"] = body["layout"]
+        jobs.save_storyboard(vid, sb)
+        w, h, _ = vietsub.probe(proj / "final.mp4") if (proj / "final.mp4").exists() else vietsub.probe(src)
+        thumb_lang = vietsub.TARGETS[vietsub.target(cfg)][4]
+        jobs.compose_thumb(sb if thumb_lang else {**sb, "thumbnail_lines": []}, {**cfg, "language": thumb_lang or cfg["language"], "format": "short" if h > w else "long"}, bg, proj / "thumbnail.jpg")
+    except HTTPException:
+        raise
+    except Exception as e:
+        _fail(e)
+    db.update_video(vid)
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/thumbnail")
 def redo_thumbnail(vid: int, body: dict):
     v = _video(vid)
@@ -660,6 +700,8 @@ def redo_thumbnail(vid: int, body: dict):
         sb["thumbnail_highlight"] = body.get("highlight", "")
     if body.get("prompt"):
         sb["thumbnail_prompt"] = body["prompt"]
+    if sb.get("vietsub"):  # a subtitled video: the picture is a frame of the source, the text comes from its subtitles
+        return _redo_sub_thumbnail(vid, v, ch, sb, body)
     if body.get("redesign"):  # the marketing team starts over: new hook text, new picture brief, new picture
         title = sb.get("title", "")
         try:
@@ -844,6 +886,39 @@ def yt_stats(cid: int):
         jobs.refresh_stats(cid)
     except Exception as e:
         _fail(e)
+    return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/subs")
+def get_subs(vid: int):
+    """Subtitle videos: every line with its time, what was heard and its translation."""
+    _video(vid)
+    proj = jobs.project_dir(vid)
+    try:
+        heard = json.loads((proj / "source_subs.json").read_text(encoding="utf-8"))
+        lines = json.loads((proj / "subs_vi.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"lines": [], "language": ""}
+    return {"language": heard.get("language", ""), "lines": [{"start": s["start"], "end": s["end"], "src": s["text"], "text": lines[i] if i < len(lines) else ""} for i, s in enumerate(heard["segments"])]}
+
+
+@app.put("/api/videos/{vid}/subs")
+def put_subs(vid: int, body: dict):
+    """Save edited translations and burn the subtitles in again (download and recognition are kept)."""
+    v = _video(vid)
+    if v["status"] in ("running", "uploading", "queued"):
+        _fail(ValueError("Video đang chạy. Chờ xong rồi sửa phụ đề."))
+    proj = jobs.project_dir(vid)
+    f = proj / "subs_vi.json"
+    if not f.exists():
+        _fail(KeyError("Video này chưa có phụ đề"), 404)
+    old = json.loads(f.read_text(encoding="utf-8"))
+    new = [str(x) for x in body.get("lines") or []]
+    if len(new) != len(old):
+        _fail(ValueError("Số dòng phụ đề không khớp. Tải lại trang rồi sửa lại."))
+    f.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+    (proj / "final.mp4").unlink(missing_ok=True)
+    jobs.enqueue(vid)
     return {"ok": True}
 
 
