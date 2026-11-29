@@ -51,7 +51,7 @@ def _vault() -> str:
 #   ai/   what only the AI machine needs (the AI key, YouTube client file, Meta app,
 #         and the channels' YouTube / Facebook logins)                                  -> AI machines only
 GPU_KEYS = ("hf_token", "openai_tts_key", "provider_keys")
-AI_KEYS = ("anthropic_api_key", "youtube_client_secret", "fb_app_id", "fb_app_secret")
+AI_KEYS = ("anthropic_api_key", "claude_code_token", "codex_api_key", "codex_auth_json", "youtube_client_secret", "fb_app_id", "fb_app_secret")
 KEY_SETTINGS = GPU_KEYS + AI_KEYS
 
 
@@ -106,6 +106,15 @@ def fetch_secrets() -> dict:
         except Exception:  # noqa: BLE001
             pass
     return out
+
+
+def save_key(name: str, value: str) -> None:
+    """Replace one value in the vault (a sign-in a tool has just renewed)."""
+    shelf = "gpu" if name in GPU_KEYS else "ai"
+    cur = cloud._db("GET", f"{_vault()}/{shelf}/settings")
+    data = json.loads(cur["data"]) if isinstance(cur, dict) and cur.get("data") else {}
+    data[name] = value
+    cloud._db("PUT", f"{_vault()}/{shelf}/settings", {"data": json.dumps(data, ensure_ascii=False), "from": cloud.worker_id(), "at": int(time.time() * 1000)})
 
 
 def save_login(key: str, **parts) -> None:

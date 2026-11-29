@@ -117,7 +117,7 @@
     $("#vf-portal").onclick = (e) => { const w = e.target.closest("[data-w]"); if (w) use(w.dataset.w, w.textContent); if (e.target.id === "vf-again") chooseWorker(); if (e.target.id === "vf-machines") machines(); };
   }
   // Machines: the server makes a key for each one; a machine without a valid key gets nothing.
-  const ROLE = { both: "Cả hai (viết + dựng)", gpu: "Máy dựng (GPU)", ai: "Máy AI (viết, đăng video, trả lời bình luận)" };
+  const ROLE = { both: "Worker đầy đủ", gpu: "Chỉ dựng (GPU)", ai: "Chỉ AI và đăng video" };
   async function machines(fresh) {
     let reg = {};
     try { reg = (await (await fetch(root(`vfk/${encodeURIComponent(st.uid)}`))).json()) || {}; } catch {}
@@ -125,7 +125,7 @@
     const rows = Object.entries(reg).map(([id, m]) => `<tr><td><b>${esc(m.name || id)}</b><div class="muted">${esc(ROLE[m.roles] || m.roles)}</div></td><td>${m.revoked ? '<span class="badge bad">đã thu hồi</span>' : online(live[id] || {}) ? '<span class="badge ok">đang bật</span>' : `<span class="badge">đang tắt</span>${m.seen ? "" : '<div class="muted">chưa từng kết nối</div>'}`}</td><td>${m.revoked ? "" : `<button class="btn small danger" data-revoke="${esc(id)}">Thu hồi</button>`}</td></tr>`).join("");
     overlay(`${fresh ? `<div class="card" style="border-color:var(--primary,#2563eb)"><b>Mã ghép nối cho máy "${esc(fresh.id)}"</b> — chỉ hiện một lần. Dán vào Video Factory trên máy đó: Cài đặt → Portal trên cloud → Mã ghép nối.<textarea id="vf-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${esc(fresh.code)}</textarea><div class="row" style="margin-top:8px"><button class="btn small primary" id="vf-copy">Chép mã</button><span class="muted">Ai có mã này là điều khiển được như máy đó: đừng gửi qua nơi công khai. Lộ thì bấm Thu hồi.</span></div></div>` : ""}
       <div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">Chưa có máy nào.</td></tr>'}</tbody></table></div>
-      <h3>Thêm máy</h3><div class="grid"><div><label for="vf-mname">Tên máy</label><input id="vf-mname" placeholder="vd: may-4090"></div><div><label for="vf-mrole">Vai trò</label><select id="vf-mrole">${Object.entries(ROLE).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div></div>
+      <h3>Thêm máy</h3><div><label for="vf-mname">Tên máy</label><input id="vf-mname" placeholder="vd: may-4090"></div><div class="muted" style="margin-top:6px">Mỗi máy là một worker đầy đủ: viết kịch bản, dựng và đăng video. API key, file YouTube, đăng nhập Claude Code / Codex và đăng nhập kênh nó lấy từ server.</div>
       <div id="vf-merr" class="err"></div><div class="row" style="margin-top:10px"><button class="btn primary small" id="vf-madd">Tạo mã ghép nối</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
     $("#vf-portal").onclick = async (e) => {
       const t = e.target;
@@ -135,7 +135,7 @@
         if (t.dataset.revoke && confirm(`Thu hồi máy "${t.dataset.revoke}"? Nó mất quyền ngay: không nhận lệnh, không đọc được key nào nữa.`)) { await fn("revokeWorker", { id: t.dataset.revoke }); return machines(); }
         if (t.id === "vf-madd") {
           t.disabled = true;
-          const r = await fn("createWorker", { name: $("#vf-mname").value, roles: $("#vf-mrole").value });
+          const r = await fn("createWorker", { name: $("#vf-mname").value, roles: "both" });
           const code = { db: C.databaseURL, bucket: C.firebase?.storageBucket || "", api_key: C.firebase?.apiKey || "", fn: fnBase(), uid: st.uid, worker: r.id, key: r.key, roles: r.roles, ...(C.pairingExtra || {}) };
           return machines({ id: r.id, code: btoa(unescape(encodeURIComponent(JSON.stringify(code)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
         }

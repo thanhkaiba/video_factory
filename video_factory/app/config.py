@@ -52,6 +52,10 @@ if getattr(sys, "frozen", False):
 DEFAULTS: dict = {
     # Claude
     "anthropic_api_key": "",
+    # Sign-ins for the AI command-line tools on a machine nobody logs in to by hand (normally read from the server):
+    "claude_code_token": "",  # what `claude setup-token` prints: a one-year token for the owner's Claude subscription
+    "codex_api_key": "",  # an API key for Codex (CODEX_API_KEY)
+    "codex_auth_json": "",  # or the contents of ~/.codex/auth.json from a machine signed in with ChatGPT
     "claude_model": "claude-opus-5-5",
     "claude_effort": "medium",
     "writer_ai": "",  # "provider/model" — picks AI and model together ("" = derive from legacy below)

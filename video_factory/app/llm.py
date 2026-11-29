@@ -253,7 +253,8 @@ def available(provider: str) -> tuple[bool, str]:
     name = "claude" if provider == "claude_code" else "codex"
     exe = _exe(name)
     if exe:
-        return True, f"Đã cài lệnh {name}"
+        given = bool(config.get("claude_code_token")) if name == "claude" else bool(config.get("codex_api_key") or config.get("codex_auth_json"))
+        return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else "")
     hint = "npm install -g @anthropic-ai/claude-code rồi chạy `claude` để đăng nhập" if name == "claude" else "npm install -g @openai/codex rồi chạy `codex` để đăng nhập"
     return False, f"Chưa có lệnh {name} trên máy ({hint})"
 
@@ -337,15 +338,72 @@ def _parse(text: str, schema: dict, who: str) -> dict:
     return data
 
 
+def _cli_env(who: str):
+    """(environment, cleanup) for an AI command-line tool, so it runs signed in without anyone logging in on
+    this machine: the sign-in the owner keeps on the server (or typed into Settings) is handed to the tool
+    for this one run. (None, no-op) when there is none - then the tool uses whatever login the machine has."""
+    env = dict(os.environ)
+    if who == "Claude Code":
+        token = str(config.get("claude_code_token") or "").strip()
+        if not token:
+            return None, lambda: None
+        for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):  # either would be used instead of the subscription
+            env.pop(k, None)
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        return env, lambda: None
+    key = str(config.get("codex_api_key") or "").strip()
+    if key:
+        env["CODEX_API_KEY"] = key
+        return env, lambda: None
+    auth = str(config.get("codex_auth_json") or "").strip()
+    if not auth:
+        return None, lambda: None
+    home = config.DATA / "codex_home"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "auth.json").write_text(auth, encoding="utf-8")
+    (home / "config.toml").write_text('cli_auth_credentials_store = "file"\n', encoding="utf-8")
+    env["CODEX_HOME"] = str(home)
+
+    def after() -> None:
+        # Codex renews its sign-in while it works: the renewed file replaces the stored one, so the next run
+        # (here or on another machine) does not start from a stale copy. Nothing is left on this disk.
+        try:
+            now = (home / "auth.json").read_text(encoding="utf-8").strip()
+            if now and now != auth:
+                _store_secret("codex_auth_json", now)
+        except OSError:
+            pass
+        shutil.rmtree(home, ignore_errors=True)
+
+    return env, after
+
+
+def _store_secret(name: str, value: str) -> None:
+    """Keep a renewed sign-in where it came from: the server's vault when this machine reads it from there, else Settings."""
+    if name in config.OVERLAY:
+        try:
+            from . import handover
+
+            handover.save_key(name, value)
+            config.OVERLAY[name] = value
+            return
+        except Exception:  # noqa: BLE001 - fall through: better kept locally than lost
+            pass
+    config.save_settings({name: value})
+
+
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
     from . import proc as procs
 
+    env, after = _cli_env(who)
     try:  # stops at once when the video is cancelled or the queue is put on hold
-        return procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin)
+        return procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=env)
     except FileNotFoundError as e:
         raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
     except subprocess.TimeoutExpired as e:
         raise LLMError(f"{who} chạy quá {CLI_TIMEOUT // 60} phút chưa xong.") from e
+    finally:
+        after()
 
 
 def _count_cli(out: dict) -> None:

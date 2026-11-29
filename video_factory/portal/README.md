@@ -54,26 +54,25 @@ Máy đã ghép bằng mã **đọc key từ server khi cần và chỉ giữ tr
 tích "Gửi kèm API key..." và "Gửi kèm đăng nhập YouTube và Facebook" → Đẩy lên server. Đổi key trên server thì
 các máy nhận key mới trong vòng 5 phút.
 
-## Hai loại worker
+## Mỗi máy là một worker đầy đủ
 
-Mỗi máy chọn vai trò ở Cài đặt → Portal trên cloud → "Vai trò của máy này":
+Mọi máy đều làm trọn việc: viết kịch bản, làm giọng, ảnh, tiếng động, dựng video, đăng lên YouTube / Facebook,
+trả lời bình luận. Không cần đăng nhập gì trên từng máy: nó lấy từ server
 
-- **Máy dựng (GPU):** giữ kênh và hàng đợi, làm giọng, ảnh, tiếng động, dựng video. Không cần đăng nhập
-  Claude Code / Codex: mọi việc AI (viết, duyệt kịch bản, đạo diễn, trả lời bình luận...) được gửi sang máy AI.
-- **Máy AI:** là máy giữ mọi đăng nhập. Đăng nhập Claude Code / Codex (hoặc nhập API key) và kết nối YouTube,
-  Facebook của các kênh ở máy này. Nó viết giúp các máy dựng, **tải video lên YouTube / Facebook, lấy số liệu,
-  đọc và trả lời bình luận, tạo quảng cáo** thay cho chúng. Không cần card đồ họa. Dùng thiết lập AI của chính nó.
-  Video dựng xong đi từ máy dựng sang máy AI qua Firebase Storage (cần nhập tên bucket trên cả hai máy), tải lên
-  xong thì file trung gian bị xoá.
-- **Cả hai:** một máy làm hết như trước, và cũng viết giúp máy khác khi được hỏi.
+- API key các nhà cung cấp, key Claude API, file `client_secret` của YouTube, ứng dụng Meta;
+- đăng nhập YouTube / Facebook của từng kênh;
+- **đăng nhập Claude Code:** trên một máy có trình duyệt chạy `claude setup-token`, dán dòng nó in ra vào Cài đặt →
+  "Token Claude Code". Token dùng được một năm và tính vào gói thuê bao của bạn;
+- **đăng nhập Codex:** API key cho Codex, hoặc nội dung file `~/.codex/auth.json` của một máy đã đăng nhập bằng
+  ChatGPT. Codex tự gia hạn đăng nhập khi chạy; bản đã gia hạn được ghi lại lên server.
 
-Kênh trên máy dựng và kênh trên máy AI được nối với nhau **theo tên kênh**. Cách gọn nhất: máy cũ (đang có đủ
-đăng nhập) đổi vai trò thành Máy AI và đẩy kênh lên server kèm "ngừng chạy ở máy này"; máy 4090 lấy kênh về
-(không cần kèm đăng nhập). Máy dựng sẽ hiện "đăng qua máy AI: tên-máy" ở phần YouTube của kênh.
+Nhập các giá trị này một lần trên máy cũ rồi đưa lên server bằng "Gửi kèm API key" (mục dưới). Máy vẫn phải cài
+sẵn lệnh `claude` / `codex` (trang Bắt đầu của app cài giúp).
 
-Các máy phải ghép cùng một mã chủ sở hữu. Máy dựng thấy máy AI nào đang bật thì gửi việc; không có máy AI nào
-bật thì hàng đợi tạm dừng và tự thử lại sau 5 phút. Hết hạn mức AI ở máy AI thì hàng đợi ở máy dựng tạm dừng
-đúng như khi chạy một máy.
+Lưu ý: nhiều máy dùng chung một gói thuê bao thì dùng chung hạn mức của gói đó. Với Codex đăng nhập bằng ChatGPT,
+hai máy cùng gia hạn một lúc có thể làm bản của nhau hết hiệu lực; nhiều máy thì nên dùng API key cho Codex.
+
+Một kênh chỉ chạy ở một máy (máy đã "Lấy về"). Hai máy làm hai kênh khác nhau thì dựng song song.
 
 ## Chuyển từ máy đang chạy đầy đủ sang mô hình worker
 
@@ -86,8 +85,8 @@ Máy cũ đang chạy mọi thứ thì làm theo thứ tự:
    Tích "Gửi kèm API key của máy này và file client_secret của YouTube" để máy nhận khỏi phải nhập lại key
    (Claude API, Replicate, ElevenLabs, Freesound, Hugging Face, ứng dụng Meta). Máy nhận bấm *Lấy API key về máy này*.
 3. Trên máy mới (đã ghép cùng mã chủ sở hữu): cùng mục đó → *Lấy về máy này*.
-4. Khi máy mới chạy ổn, quay lại máy cũ đẩy lần nữa với ô **"ngừng chạy các kênh đó ở máy này"**, rồi đổi vai
-   trò máy cũ thành "Máy AI", hoặc tắt hẳn.
+4. Khi máy mới chạy ổn, quay lại máy cũ đẩy lần nữa với ô **"ngừng chạy các kênh đó ở máy này"**, rồi tắt máy cũ
+   hoặc để nó chạy các kênh khác.
 
 Video đã làm vẫn nằm ở máy cũ (kênh là phần thiết lập, không phải kho video). Một kênh chỉ nên chạy ở một máy:
 kênh đã ngừng ở máy nào thì máy đó không tạo video mới, không tự trả lời bình luận, không tự boost cho kênh ấy.

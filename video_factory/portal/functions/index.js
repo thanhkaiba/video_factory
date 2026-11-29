@@ -24,6 +24,8 @@ function owner(req) {
 exports.createWorker = onCall(async (req) => {
   const uid = owner(req);
   const name = String(req.data?.name || "").trim().slice(0, 60);
+  // Every machine is a full worker (writes, makes the video, uploads it). The narrower roles stay possible
+  // for a set-up that wants them, but the portal no longer offers the choice.
   const roles = ROLES.includes(req.data?.roles) ? req.data.roles : "both";
   const id = slug(name);
   if (!id) throw new HttpsError("invalid-argument", "Đặt tên cho máy (chữ và số).");

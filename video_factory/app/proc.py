@@ -75,10 +75,10 @@ def check() -> None:
         raise Cancelled()
 
 
-def call(cmd: list[str], cwd=None, timeout: float | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
+def call(cmd: list[str], cwd=None, timeout: float | None = None, stdin: str | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
     """Like subprocess.run(capture_output=True, text=True), but the program stops when the work is cancelled."""
     check()
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
     with tracked(p):
         try:
             out, err = p.communicate(stdin, timeout=timeout)
