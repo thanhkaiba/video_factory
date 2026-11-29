@@ -5,6 +5,11 @@
 //   artSave    {name, series, source, color, cut, data: base64 webp (cropped here) or gif (kept moving)} -> {id, url}: kept in Storage, listed at
 //                                                vf/<uid>/art/<id>, shown in the character picker for everyone on the portal
 //   artDelete  {id}                          -> gone from the list and from Storage
+//
+// The clips of the opening screen (the big moving picture shown while the portal loads), Admin tổng only:
+//   clipSave   {name, data: base64 mp4 or webm, up to 7 MB} -> {id, url}: kept in Storage, listed at vf/<uid>/clip/<id>
+//   clipDelete {id}                          -> gone from the list and from Storage
+//   clipHide   {n, hide}                     -> a clip that comes with the portal (number n) is left out, or shown again
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -83,5 +88,43 @@ exports.artDelete = onCall(async (req) => {
   const ref = admin.database().ref(`vf/${uid}/art/${id}`), cur = (await ref.get()).val();
   if (cur?.path) await admin.storage().bucket().file(cur.path).delete().catch(() => {});
   await ref.remove();
+  return { ok: true };
+});
+
+const CLIP_MAX = 7 * 1024 * 1024;  // a call carries 10 MB at most, and the clip travels as base64
+exports.clipSave = onCall({ memory: "512MiB" }, async (req) => {
+  const uid = await ownerOnly(req);
+  const d = req.data || {};
+  const buf = Buffer.from(String(d.data || ""), "base64");
+  const mp4 = buf.slice(4, 8).toString() === "ftyp", webm = buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3;
+  if (buf.length < 1000 || !(mp4 || webm)) throw new HttpsError("invalid-argument", "Chỉ nhận video MP4 hoặc WebM.");
+  if (buf.length > CLIP_MAX) throw new HttpsError("invalid-argument", "Clip lớn quá (tối đa 7 MB).");
+  const count = (await admin.database().ref(`vf/${uid}/clip`).get()).numChildren();
+  if (count >= 60) throw new HttpsError("resource-exhausted", "Đã có 60 clip. Xoá bớt rồi thêm.");
+  const ext = mp4 ? "mp4" : "webm";
+  const id = crypto.randomBytes(6).toString("hex"), token = crypto.randomUUID();
+  const bucket = admin.storage().bucket(), path = `art/${uid}/clip-${id}.${ext}`;
+  await bucket.file(path).save(buf, { contentType: `video/${ext}`, resumable: false, metadata: { cacheControl: "public, max-age=31536000", metadata: { firebaseStorageDownloadTokens: token } } });
+  const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+  await admin.database().ref(`vf/${uid}/clip/${id}`).set({ name: String(d.name || "").trim().slice(0, 80), url, path, size: buf.length, at: now() });
+  return { id, url };
+});
+
+exports.clipDelete = onCall(async (req) => {
+  const uid = await ownerOnly(req);
+  const id = String(req.data?.id || "");
+  if (!/^[0-9a-f]{12}$/.test(id)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const ref = admin.database().ref(`vf/${uid}/clip/${id}`), cur = (await ref.get()).val();
+  if (cur?.path) await admin.storage().bucket().file(cur.path).delete().catch(() => {});
+  await ref.remove();
+  return { ok: true };
+});
+
+exports.clipHide = onCall(async (req) => {
+  const uid = await ownerOnly(req);
+  const n = Number(req.data?.n);
+  if (!Number.isInteger(n) || n < 1 || n > 500) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const ref = admin.database().ref(`vf/${uid}/cliphide/${n}`);
+  if (req.data?.hide === false) await ref.remove(); else await ref.set(true);
   return { ok: true };
 });

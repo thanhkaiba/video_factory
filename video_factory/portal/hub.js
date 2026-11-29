@@ -222,7 +222,7 @@
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
-    return { page: ["queue", "machines", "new", "import", "keys", "admins"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
+    return { page: ["queue", "machines", "new", "import", "keys", "admins", "opening"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
   }
   const href = (...parts) => "#/" + ["hub", ...parts].map(encodeURIComponent).join("/");
   const go = (...parts) => { location.hash = href(...parts); };
@@ -303,7 +303,7 @@
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${item("Tổng quan kênh", "chart", href("c", k, "overview"), r.tab === "overview") + item("Video", "film", href("c", k, "videos"), r.tab === "videos", n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")
         + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins");
+    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Màn hình mở web", "play", href("opening"), r.page === "opening") : "");
     html += `<div style="margin-top:auto;padding:10px 12px;font-size:12px" class="muted">${e(R().email())}${boss() ? " · Admin tổng" : " · Quản trị kênh"}<br><a href="#" id="vf-out" onclick="return false">Đăng xuất</a></div>`;
     q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     q("#crumbs").innerHTML = r.page === "channel"
@@ -312,7 +312,7 @@
     // the browser tab says which page this is (and how many videos wait for you)
     document.title = `${need ? `(${need}) ` : ""}${pageTitle(r)} · Video Factory`;
   }
-  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", notfound: "Không tìm thấy trang" };
+  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", opening: "Màn hình mở web", notfound: "Không tìm thấy trang" };
   const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
@@ -337,7 +337,7 @@
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     if (r.page === "channel" && !mine(H.channels[r.key])) { v.innerHTML = `<div class="card">${emptyState("Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
-    if (!boss() && ["keys", "admins", "import"].includes(r.page)) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
+    if ((!boss() && ["keys", "admins", "import"].includes(r.page)) || (r.page === "opening" && R().role() !== "owner")) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     // The page before is cleared at once and the loading blocks shown; a page that draws from what is already here
     // replaces them in the same instant, one that must ask the server first (keys, admins) when its answer comes.
     busy(true);
@@ -345,7 +345,7 @@
     const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); };
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
-      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins })[r.page]();
+      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins, opening: drawOpening })[r.page]();
       if (out?.then) out.then(done, fail); else done();
     } catch (err) { console.error(err); fail(err); }
   }
@@ -1653,6 +1653,59 @@
 
   // ---------------------------------------------------------------- people who manage this portal
   const emailKey = (m) => String(m || "").trim().toLowerCase().replace(/\./g, ",");
+  // ---- The opening screen's clips (portal/splash.html). The clips that come with the portal are numbered
+  // files; the owner's own are in Storage, listed at vf/<uid>/clip; numbers left out are at vf/<uid>/cliphide.
+  // The opening screen runs before sign-in, so the list is also kept in this browser (localStorage).
+  const CLIP_MAX = 7 * 1024 * 1024;
+  const clipBuilt = () => +window.VF_SPLASH_CLIPS || 0;
+  async function clipLoad() {
+    const [own, hide] = await Promise.all([R().rest("GET", "clip"), R().rest("GET", "cliphide")]);
+    const list = Object.entries(own || {}).filter(([, c]) => c && /^https:\/\/firebasestorage\.googleapis\.com\//.test(c.url || "")).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+    const hidden = Object.keys(hide || {}).map(Number).filter((n) => n > 0);
+    try { localStorage.setItem("vf-splash-list", JSON.stringify({ own: list.map(([, c]) => c.url), hide: hidden })); } catch {}
+    return { list, hidden };
+  }
+  async function drawOpening() {
+    const tok = H.tok, { list, hidden } = await clipLoad();
+    if (!fresh(tok) || H.route.page !== "opening") return;
+    const n = clipBuilt(), built = Array.from({ length: n }, (_, i) => i + 1).filter((i) => !hidden.includes(i));
+    const card = (src, poster, tag, btn) => `<figure class="op-card"><video src="${e(src)}" ${poster ? `poster="${e(poster)}"` : ""} muted loop playsinline preload="${poster ? "none" : "metadata"}"></video><figcaption><span class="badge">${tag}</span>${btn}</figcaption></figure>`;
+    $v().innerHTML = `<div class="card"><h2>Màn hình mở web</h2>
+      <div class="muted">Mỗi lần mở portal hiện một clip trong danh sách này, to giữa màn hình. Chỉ Admin tổng xem và sửa được danh sách. Rê chuột (hoặc chạm) vào clip để xem nó chạy.</div>
+      <div class="row" style="margin:12px 0;align-items:center;gap:10px;flex-wrap:wrap">
+        <button class="btn primary fit" id="op-add">＋ Thêm clip</button><input type="file" id="op-file" accept="video/mp4,video/webm" hidden>
+        <button class="btn fit" id="op-try">Xem thử màn hình mở web</button>
+        ${hidden.length ? `<button class="btn fit" id="op-back">Hiện lại ${hidden.length} clip có sẵn đã xoá</button>` : ""}
+        <span class="muted">MP4 hoặc WebM, tối đa 7 MB, nên là 1080p, 5–10 giây, không tiếng.</span></div>
+      <div class="op-grid">${list.map(([id, c]) => card(c.url, "", "Của bạn", `<button class="btn small danger" data-del="${e(id)}">Xoá</button>`)).join("")}${built.map((i) => card(`/static/art/clip/c${i}.mp4`, `/static/art/clip/c${i}.jpg`, "Có sẵn", `<button class="btn small danger" data-hide="${i}">Xoá</button>`)).join("")}</div>
+      ${list.length + built.length ? "" : '<div class="muted" style="padding:14px 0">Danh sách trống: màn hình mở web sẽ chỉ hiện ảnh nhân vật.</div>'}</div>
+      <style>.op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.op-card{margin:0;border-radius:12px;overflow:hidden;background:#07040d;border:1px solid var(--line,#ffffff22)}
+      .op-card video{display:block;width:100%;max-width:none;max-height:none;aspect-ratio:16/9;object-fit:cover;border-radius:0;background:#07040d}.op-card figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px}</style>`;
+    pageHead();
+    const v = $v();
+    const vid = (ev) => ev.target.closest?.(".op-card")?.querySelector("video");
+    v.onpointerover = (ev) => { const m = vid(ev); if (m) m.play().catch(() => {}); };
+    v.onpointerout = (ev) => { const m = vid(ev); if (m && !m.parentNode.contains(ev.relatedTarget)) m.pause(); };
+    q("#op-add").onclick = () => q("#op-file").click();
+    q("#op-try").onclick = () => { try { sessionStorage.removeItem("vf-splash-seen"); } catch {} location.reload(); };
+    if (q("#op-back")) q("#op-back").onclick = () => run(async () => { for (const i of hidden) await R().fn("clipHide", { n: i, hide: false }); await drawOpening(); }, "Đã hiện lại.");
+    q("#op-file").onchange = (ev) => {
+      const f = ev.target.files[0]; ev.target.value = "";
+      if (!f) return;
+      run(async () => {
+        if (!/^video\/(mp4|webm)$/.test(f.type)) throw new Error("Chỉ nhận video MP4 hoặc WebM.");
+        if (f.size > CLIP_MAX) throw new Error(`Clip này nặng ${(f.size / 1048576).toFixed(1)} MB; tối đa 7 MB. Hãy cắt ngắn hoặc nén lại.`);
+        const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
+        await R().fn("clipSave", { name: f.name, data });
+        await drawOpening();
+      }, "Đã thêm clip.");
+    };
+    v.onclick = (ev) => {
+      const d = ev.target.closest("[data-del]"), h = ev.target.closest("[data-hide]");
+      if (d) sure("Xoá clip này khỏi màn hình mở web? File cũng bị xoá khỏi kho, không lấy lại được.", "Xoá clip").then((y) => y && run(async () => { await R().fn("clipDelete", { id: d.dataset.del }); await drawOpening(); }, "Đã xoá."));
+      else if (h) run(async () => { await R().fn("clipHide", { n: +h.dataset.hide, hide: true }); await drawOpening(); }, "Đã xoá khỏi danh sách. Clip có sẵn có thể hiện lại bằng nút phía trên.");
+    };
+  }
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
@@ -1729,6 +1782,7 @@
     watchMachines();
     if (!H.started) {
       H.started = true;
+      clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit
       startJobs();
       setInterval(refresh, 20000);
       setInterval(() => { if (!document.hidden && H.active) loadChannels().then(drawSide).catch(() => {}); }, 60000);

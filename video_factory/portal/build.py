@@ -39,7 +39,10 @@ def main() -> None:
     html = html.replace("</title>\n", "</title>\n" + pwa, 1)
     # The opening screen: first thing in the body, all inline, so it is on screen before the stylesheets and scripts come.
     assert "<body>\n" in html
-    html = html.replace("<body>\n", "<body>\n" + (HERE / "splash.html").read_text(encoding="utf-8"), 1)
+    splash = (HERE / "splash.html").read_text(encoding="utf-8")
+    clips = len(list((STATIC / "art" / "clip").glob("c*.mp4")))  # numbered c1.mp4 ... with no gap
+    assert "var CLIPS = 0;" in splash and all((STATIC / "art" / "clip" / f"c{i}.mp4").exists() for i in range(1, clips + 1))
+    html = html.replace("<body>\n", "<body>\n" + splash.replace("var CLIPS = 0;", f"var CLIPS = {clips};"), 1)
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():
         shutil.copy2(HERE / "portal-config.example.js", OUT / "portal-config.js")
