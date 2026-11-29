@@ -507,6 +507,7 @@ function renderChannel(el) {
     <div class="two">
       <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
         <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
+      ${ch.config.handed_over ? `<div class="card">${note('Kênh này đã được <b>chuyển sang máy khác</b>: máy này không tạo video mới, không tự trả lời bình luận hay boost cho kênh nữa. Muốn chạy lại ở đây: <a href="#/settings">Cài đặt</a> → Portal trên cloud → "Chạy lại ở máy này".')}</div>` : ""}
       <div class="card"><h2>Facebook</h2>
         ${ch.fb?.connected ? `<div>Đã kết nối Trang: <b>${esc(ch.fb.page_name)}</b></div>
           <div class="muted">${ch.config.fb_publish !== false ? "Mỗi video đăng lên YouTube cũng được đăng lên Trang này." : "Đang tắt đăng tự động lên Trang (Thiết lập kênh)."} ${ch.fb.ads_ready ? `Quyền chạy quảng cáo còn ${ch.fb.ads_days_left} ngày (hết thì kết nối lại).` : "Chưa có quyền chạy quảng cáo: kết nối bằng cách đăng nhập (không phải dán token của Trang)."}</div>
@@ -1920,7 +1921,8 @@ function renderSettings() {
     <div class="grid" style="margin-top:8px">${chk("cloud_enabled", "Bật kết nối tới portal")}${txt("cloud_worker_name", "Tên máy này trong portal (vd: may-4090)")}<div><label for="s-cloud_roles">Vai trò của máy này</label><select id="s-cloud_roles">${[["both", "Cả hai: tự viết kịch bản và tự dựng (một máy làm hết)"], ["gpu", "Máy dựng (GPU): giọng, ảnh, tiếng động, dựng video — việc AI gửi sang máy AI"], ["ai", "Máy AI: đăng nhập Claude Code/Codex, chỉ viết giúp các máy dựng"]].map(([k, l]) => `<option value="${k}" ${(s.cloud_roles || "both") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>${txt("cloud_db_url", "Địa chỉ Realtime Database (https://...firebasedatabase.app)")}${txt("cloud_owner_uid", "Mã chủ sở hữu (portal hiện mã này sau khi bạn đăng nhập)")}${txt("cloud_bucket", "Bucket của Firebase Storage (để xem video trong portal)")}</div>
     <div><label>Khoá service account của dự án Firebase (nội dung file JSON) ${s.cloud_service_account_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-cloud_service_account" rows="3" placeholder='${s.cloud_service_account_set ? "(để trống = giữ nguyên)" : '{"type": "service_account", ...}'}'></textarea>
-      <div class="muted">Lấy ở Firebase console → Project settings → Service accounts → Generate new private key. Khoá này chỉ lưu trên máy worker.</div></div>`}
+      <div class="muted">Lấy ở Firebase console → Project settings → Service accounts → Generate new private key. Khoá này chỉ lưu trên máy worker.</div></div>
+    <div id="s-handover" style="margin-top:12px"></div>`}
     <h3>Facebook</h3>
     <div class="grid">${txt("fb_app_id", "App ID của ứng dụng Meta")}${secret("fb_app_secret", "App Secret")}</div>
     <div class="muted">Tạo một ứng dụng ở developers.facebook.com (loại Business), để ở chế độ Development, thêm sản phẩm "Facebook Login" và nhập <b>http://localhost:${location.port}/api/facebook/callback</b> vào "Valid OAuth Redirect URIs". Mỗi kênh đăng nhập và chọn Trang ở trang của kênh. Không có ứng dụng thì vẫn kết nối được bằng cách dán token, nhưng không chạy được quảng cáo.</div>
@@ -1938,6 +1940,7 @@ function renderSettings() {
   };
   $("#s-image_backend").onchange = $("#s-music_backend").onchange = syncSources;
   syncSources();
+  drawHandover();
   $("#s-save").onclick = () => act(async () => {
     const patch = { provider_keys: {} };
     document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => {
@@ -1951,6 +1954,37 @@ function renderSettings() {
     dirty = false;
     await loadState(); if (tab === "settings") renderSettings();
   }, "Đã lưu.");
+}
+
+// Moving channels between machines: put this machine's channels on the server, take a channel from it
+async function drawHandover() {
+  const box = $("#s-handover");
+  if (!box) return;
+  if (!S.cloud?.connected) { box.innerHTML = '<div class="muted">Kết nối tới portal xong thì ở đây có phần chuyển kênh giữa các máy.</div>'; return; }
+  let d; try { d = await api("/api/cloud/channels"); } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (!$("#s-handover")) return;
+  const local = S.channels;
+  box.innerHTML = `<h3>Chuyển kênh giữa các máy</h3>
+    <div class="muted">Máy đang chạy đầy đủ có thể đưa cấu hình các kênh lên server (thiết lập, dàn nhân vật, trí nhớ series, nội dung và kế hoạch sách), rồi máy khác nhận về để chạy tiếp. Video đã làm vẫn nằm ở máy cũ.</div>
+    <div style="margin-top:8px;display:grid;gap:6px">${local.map((c) => `<label class="check"><input type="checkbox" data-push="${c.id}" checked> ${esc(c.name)}${c.config.handed_over ? ' <span class="badge warn">đã chuyển đi, không chạy ở máy này</span> <button class="btn small" data-back="' + c.id + '">Chạy lại ở máy này</button>' : ""}</label>`).join("") || '<span class="muted">Máy này chưa có kênh nào.</span>'}</div>
+    <div style="margin-top:8px;display:grid;gap:6px">
+      <label class="check"><input type="checkbox" id="ho-stop"> Sau khi đẩy, <b>ngừng chạy các kênh đó ở máy này</b> (không tạo video mới, không tự trả lời bình luận, không tự boost) để máy khác tiếp quản</label>
+      <label class="check"><input type="checkbox" id="ho-logins"> Gửi kèm đăng nhập YouTube và Facebook của kênh, để máy nhận không phải đăng nhập lại (được lưu trong phần dữ liệu riêng của tài khoản bạn trên Firebase)</label></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary fit" id="ho-push" ${local.length ? "" : "disabled"}>Đẩy cấu hình kênh lên server</button><span class="muted" id="ho-msg"></span></div>
+    <h3>Kênh đang có trên server</h3>
+    ${d.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Đẩy lên từ</th><th>Đang chạy ở</th><th></th></tr></thead><tbody>${d.channels.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.youtube ? `<div class="muted">YouTube: ${esc(c.youtube)}</div>` : ""}${c.has_logins ? '<div class="muted">có kèm đăng nhập</div>' : ""}</td><td>${esc(c.from)}<div class="muted">${ago(c.at / 1000)}</div></td><td>${c.owner ? esc(c.owner) + (c.owner === d.worker ? " (máy này)" : "") : '<span class="badge warn">chưa máy nào</span>'}</td><td>${c.owner === d.worker && c.running_here ? "" : `<button class="btn small" data-pull="${esc(c.key)}" data-owner="${esc(c.owner)}">Lấy về máy này</button>`}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có kênh nào trên server.</div>'}`;
+  $("#ho-push").onclick = () => {
+    const only = [...box.querySelectorAll("[data-push]:checked")].map((e) => +e.dataset.push), stop = $("#ho-stop").checked, logins = $("#ho-logins").checked;
+    if (!only.length) return toast("Chọn ít nhất một kênh.", 0, true);
+    if (stop && !confirm(`Đẩy ${only.length} kênh lên server và NGỪNG chạy chúng ở máy này?\nVideo đang có vẫn giữ nguyên; máy này sẽ không tạo video mới, không tự trả lời bình luận hay boost cho các kênh đó nữa.`)) return;
+    act(async () => { const r = await api("/api/cloud/push", "POST", { only, hand_over: stop, logins }); await loadState(); await drawHandover(); toast(`Đã đẩy ${r.pushed.length} kênh lên server.` + (r.skipped_files.length ? ` Bỏ qua ${r.skipped_files.length} file quá lớn.` : ""), 7000); });
+  };
+  box.querySelectorAll("[data-pull]").forEach((b) => { b.onclick = () => {
+    const o = b.dataset.owner;
+    if (o && o !== d.worker && !confirm(`Kênh này đang chạy ở máy "${o}". Lấy về máy này thì hai máy sẽ cùng chạy một kênh trừ khi bạn ngừng nó ở máy kia trước. Vẫn lấy về?`)) return;
+    act(async () => { const r = await api("/api/cloud/pull", "POST", { key: b.dataset.pull }); await loadState(); await drawHandover(); toast(`Đã nhận kênh "${r.name}" về máy này.` + (r.logins ? " Đăng nhập YouTube/Facebook đã có sẵn." : " Hãy kết nối YouTube/Facebook cho kênh ở trang của kênh."), 8000); });
+  }; });
+  box.querySelectorAll("[data-back]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); if (confirm("Chạy lại kênh này ở máy này? Nếu máy khác cũng đang chạy nó, hãy ngừng ở máy kia trước.")) act(async () => { await api(`/api/channels/${b.dataset.back}/handover`, "POST", { back: true }); await loadState(); await drawHandover(); }, "Kênh chạy lại ở máy này."); }; });
 }
 
 // ---------------------------------------------------------------------- boot

@@ -239,6 +239,8 @@ def _loop() -> None:
         try:
             for ch in db.list_channels():
                 cfg = ch["config"]
+                if cfg.get("handed_over"):
+                    continue  # another machine answers for this channel now
                 if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
                     continue
                 for v in db.list_videos(ch["id"]):

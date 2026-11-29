@@ -259,8 +259,15 @@ def _channel_lock(cid: int) -> threading.Lock:
     return _channel_locks.setdefault(cid, threading.Lock())
 
 
+def _not_handed_over(cid: int) -> None:
+    ch = db.get_channel(cid)
+    if ch and ch["config"].get("handed_over"):
+        raise RuntimeError("Kênh này đã được chuyển sang máy khác nên không tạo video mới ở máy này. Muốn chạy lại ở đây: Cài đặt → Portal trên cloud → \"Chạy lại ở máy này\".")
+
+
 def next_episodes(cid: int, count: int) -> list[int]:
     """Queue the next `count` episodes of the channel's book that have no video yet. Returns the video ids."""
+    _not_handed_over(cid)
     with _channel_lock(cid):
         return _next_episodes(cid, count)
 
@@ -290,6 +297,7 @@ def crawl(cid: int, limit: int | None = None) -> dict:
     lic = license.status()
     if not lic["valid"]:
         raise RuntimeError(lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
+    _not_handed_over(cid)
     with _channel_lock(cid):
         return _crawl(cid, limit)
 
@@ -1299,7 +1307,7 @@ def _facebook_loop() -> None:
     while True:
         try:
             for ch in db.list_channels():
-                if not facebook.info(ch["id"])["connected"]:
+                if ch["config"].get("handed_over") or not facebook.info(ch["id"])["connected"]:
                     continue
                 recent = [v for v in db.list_videos(ch["id"]) if (v["meta"].get("fb") or {}).get("video_id") and time.time() - float(v["meta"]["fb"].get("at") or 0) < 14 * 86400]
                 if recent and time.time() - max(float((v["meta"]["fb"].get("stats") or {}).get("at") or 0) for v in recent) > 2 * 3600:

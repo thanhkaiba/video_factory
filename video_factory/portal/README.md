@@ -56,6 +56,22 @@ Các máy phải ghép cùng một mã chủ sở hữu. Máy dựng thấy máy
 bật thì hàng đợi tạm dừng và tự thử lại sau 5 phút. Hết hạn mức AI ở máy AI thì hàng đợi ở máy dựng tạm dừng
 đúng như khi chạy một máy.
 
+## Chuyển từ máy đang chạy đầy đủ sang mô hình worker
+
+Máy cũ đang chạy mọi thứ thì làm theo thứ tự:
+
+1. Ghép máy cũ với portal (mục trên), vai trò để "Cả hai".
+2. Cài đặt → Portal trên cloud → **Chuyển kênh giữa các máy** → chọn kênh → *Đẩy cấu hình kênh lên server*.
+   Thứ được đưa lên: thiết lập kênh, dàn nhân vật và ảnh chân dung, trí nhớ series, nội dung và kế hoạch sách.
+   Tích "Gửi kèm đăng nhập YouTube và Facebook" nếu muốn máy nhận khỏi phải đăng nhập lại.
+3. Trên máy mới (đã ghép cùng mã chủ sở hữu): cùng mục đó → *Lấy về máy này*.
+4. Khi máy mới chạy ổn, quay lại máy cũ đẩy lần nữa với ô **"ngừng chạy các kênh đó ở máy này"**, rồi đổi vai
+   trò máy cũ thành "Máy AI", hoặc tắt hẳn.
+
+Video đã làm vẫn nằm ở máy cũ (kênh là phần thiết lập, không phải kho video). Một kênh chỉ nên chạy ở một máy:
+kênh đã ngừng ở máy nào thì máy đó không tạo video mới, không tự trả lời bình luận, không tự boost cho kênh ấy.
+Muốn chạy lại: bấm "Chạy lại ở máy này".
+
 ## Cập nhật portal
 
 Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --only hosting`.

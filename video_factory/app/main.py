@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -317,6 +317,44 @@ def boost_refresh(vid: int):
     return {"boost": row}
 
 
+# --- moving channels between machines through the portal's database ---------------------------
+@app.get("/api/cloud/channels")
+def cloud_channels():
+    try:
+        return {"channels": handover.remote(), "worker": cloud.worker_id()}
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/cloud/push")
+def cloud_push(body: dict):
+    """Put this machine's channels on the server; with hand_over they also stop running here."""
+    try:
+        return handover.push(bool(body.get("logins")), bool(body.get("hand_over")), [int(x) for x in body.get("only") or []] or None)
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/cloud/pull")
+def cloud_pull(body: dict):
+    try:
+        return handover.pull(str(body.get("key") or ""))
+    except KeyError as e:
+        _fail(e, 404)
+    except Exception as e:
+        _fail(e)
+
+
+@app.post("/api/channels/{cid}/handover")
+def channel_handover(cid: int, body: dict):
+    """Stop running a channel on this machine (back=true: run it here again)."""
+    try:
+        handover.release(cid, bool(body.get("back")))
+    except KeyError as e:
+        _fail(e, 404)
+    return {"ok": True}
+
+
 @app.post("/api/queue/pause")
 def queue_pause():
     """Pause by hand: the video being made stops now and waits in the queue; nothing new starts."""
@@ -451,6 +489,8 @@ def save_channel(body: ChannelIn):
     body.config["publish_time"] = slot
     if body.id and not db.get_channel(body.id):
         _fail(KeyError("Không có kênh này"), 404)
+    if body.id:  # the settings form does not carry this switch: saving the form must not undo a hand-over
+        body.config["handed_over"] = bool(db.get_channel(body.id)["config"].get("handed_over"))
     cid = db.save_channel(body.id, body.name.strip(), body.config)
     return db.get_channel(cid)
 
@@ -637,6 +677,10 @@ def create_videos(body: VideosIn):
         _fail(RuntimeError(lic["reason"] + " Liên hệ người cung cấp để gia hạn."), 403)
     if not db.get_channel(body.channel_id):
         _fail(KeyError("Không có kênh này"), 404)
+    try:
+        jobs._not_handed_over(body.channel_id)
+    except RuntimeError as e:
+        _fail(e)
     ids = []
     for topic in (t.strip() for t in body.topics):
         if topic:

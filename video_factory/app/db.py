@@ -103,6 +103,7 @@ CHANNEL_DEFAULTS = {
     "voice_pace": "",  # reading pace: calm | natural | brisk; empty = calm for stories, natural otherwise
     "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
+    "handed_over": False,  # this channel now runs on another machine: nothing automatic happens for it here
     "fb_publish": True,  # also post each video to the connected Facebook Page
     "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
     "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)

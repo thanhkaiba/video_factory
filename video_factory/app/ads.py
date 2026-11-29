@@ -225,6 +225,8 @@ def tick() -> None:
             _save([fresh.get(b["campaign_id"], b) for b in all_boosts()])
     for ch in db.list_channels():
         cfg = ch["config"]
+        if cfg.get("handed_over"):
+            continue  # another machine runs this channel now
         if (cfg.get("fb_boost") or "off") != "auto" or not facebook.info(ch["id"])["connected"]:
             continue
         for v in _auto_candidates(ch):
