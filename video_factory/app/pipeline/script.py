@@ -15,6 +15,7 @@ from pathlib import Path
 from .. import cast as castlib
 from .. import config, db, languages, llm
 
+STORY_KINDS = ("story", "book")  # channels that tell stories: invented ones, or a book adapted episode by episode
 MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
 
 SCENE_SCHEMA = {
@@ -200,6 +201,13 @@ def _system(ch: dict) -> str:
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",
     ]
+    if cfg.get("content_type") == "book":
+        parts.append(
+            "This channel ADAPTS A BOOK as a series, one stretch of the book per episode. Where the story rules below "
+            "speak of inventing a situation or of a self-contained episode, the book decides instead: the events, "
+            "people and outcomes come from the source text you are given, and an episode ends where its plan says, "
+            "which is often an open moment that leads into the next one. The rules on HOW to tell it all apply."
+        )
     if cfg.get("content_type") == "news":
         parts.append(
             "This is a NEWS video. Open with the news itself in one sentence - what happened, where, when - before any "
@@ -210,7 +218,7 @@ def _system(ch: dict) -> str:
             "and what happens next. In `image_prompt` never depict a real, named person: show the place, the object, "
             "the crowd, a symbolic scene. The title states the fact; it must not promise more than the story holds."
         )
-    if cfg.get("content_type") == "story":
+    if cfg.get("content_type") in STORY_KINDS:
         parts.append(
             "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
             "episode with the channel's recurring characters: open inside a concrete everyday situation, build the "
@@ -279,6 +287,39 @@ def _budget(cfg: dict) -> tuple[int, float]:
     return int(seconds * lang["units_per_sec"]), float(seconds)
 
 
+def length_of(cfg: dict, sb: dict) -> tuple[int, int]:
+    """(units of narration in this script, units the channel's length allows) - words, or characters for Japanese."""
+    lang = languages.get(cfg["language"])
+    text = " ".join(sc.get("narration", "") for sc in sb.get("scenes", []))
+    used = len(re.sub(r"\s+", "", text)) if lang["unit"] == "characters" else len(text.split())
+    return used, _budget(cfg)[0]
+
+
+def fit_length(ch: dict, sb: dict, log=print, research_text: str = "") -> dict:
+    """Cut a script that runs well past the channel's length back to it (adaptations of a long source
+    tend to keep too much). Tries twice; returns the shortest version it got."""
+    cfg = ch["config"]
+    lang = languages.get(cfg["language"])
+    for _ in range(2):
+        used, allowed = length_of(cfg, sb)
+        if used <= allowed * 1.3:
+            break
+        log(f"Kịch bản dài {used} {lang['unit']}, kênh đặt khoảng {allowed}: cắt gọn lại...")
+        shorter = rewrite(
+            ch, sb,
+            f"This script is {used} {lang['unit']} of narration but the video must be about {allowed} (never more than "
+            f"{int(allowed * 1.2)}). Cut it down to that: drop whole scenes that do not turn the story, merge scenes "
+            "that do the same job, shorten what stays. Keep the opening hook, every turning point, the best lines of "
+            "dialogue and the planned last beat. Do not summarise in the abstract - what remains is still told as "
+            "scenes. Fewer scenes, not thinner ones.",
+            [], lambda m: None, research_text,
+        )
+        if length_of(cfg, shorter)[0] >= used:
+            break
+        sb = {**sb, **shorter}
+    return sb
+
+
 def _clean_scenes(scenes) -> list[dict]:
     """CLI providers are not schema-enforced: keep usable scenes and fill in what is safe to default."""
     out = []
@@ -305,7 +346,7 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
     about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
-    if cfg.get("content_type") == "story":
+    if cfg.get("content_type") in STORY_KINDS:
         return _story_premise(ch, topic, notes, existing, about, log)
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
     system = (
@@ -432,6 +473,19 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
 
 
 def _research_block(research_text: str) -> str:
+    if research_text.startswith("CHUYỂN THỂ SÁCH"):
+        return (
+            "\nADAPTATION BRIEF. This episode adapts the stretch of a book given below (\"NGUYÊN TÁC\"). Follow the "
+            "plan for THIS episode (what to keep, what to drop, where it ends) and stay faithful to the source: its "
+            "events, their order, the names, who says and does what, and how it turns out. Do not invent plot, "
+            "characters or facts, and do not run past the episode's planned ending into the next episode. Compress "
+            "hard - this is a few minutes, not a reading: keep the scenes that turn the story, merge the ones that "
+            "repeat, drop description and digressions. Turn inner thoughts into what the person does, chooses or "
+            "says; keep the book's best lines of dialogue close to the original, shortened; a letter, message or sign "
+            "is read out with a lead-in (\"Bức thư viết:\"). Unless this is the opening episode, start with one or two "
+            "sentences that remind the viewer where things stood, then go straight into the scene. End on the "
+            "planned last beat; no 'to be continued' speech.\n" + research_text.strip() + "\n"
+        )
     if research_text.startswith("DÀN Ý"):
         return f"\nEPISODE OUTLINE (agreed for this episode, possibly edited by the channel owner; follow it):\n{research_text.strip()}\n"
     if not research_text.strip():
@@ -577,7 +631,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
            "never pays off or a payoff nothing set up; feelings announced instead of shown; dialogue that only passes "
            "information or says exactly what the speaker means; two characters who sound alike (cover the names: could "
            "you tell who is speaking?); an ending that explains the moral or changes nothing between the people; "
-           "anything that contradicts what earlier episodes established; (2) the hook" if cfg.get("content_type") == "story" else
+           "anything that contradicts what earlier episodes established; (2) the hook" if cfg.get("content_type") in STORY_KINDS else
            "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
            "confident; (2) the hook")
         + ": do the first two sentences earn the next thirty seconds; (3) substance: filler, "
@@ -594,10 +648,14 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
-    if cfg.get("content_type") == "story" and castlib.bible(ch.get("id")):
+    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id")):
         extra += "\n\n" + castlib.bible(ch.get("id"))
     facts = ""
-    if research_text.startswith("DÀN Ý"):
+    if research_text.startswith("CHUYỂN THỂ SÁCH"):
+        facts = ("\nADAPTATION BRIEF AND SOURCE TEXT the writer worked from. Besides the story checks, flag anything that "
+                 "departs from the source (invented events or characters, a changed outcome, wrong names), anything from "
+                 "the plan's 'keep' list that is missing, and an episode that runs past its planned ending:\n" + research_text.strip()[:45000] + "\n")
+    elif research_text.startswith("DÀN Ý"):
         facts = f"\nEPISODE OUTLINE the writer was given:\n{research_text.strip()}\n"
     elif research_text.strip():
         facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n"
@@ -929,8 +987,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         sb["thumbnail_prompt"] = str(out["thumbnail_prompt"]).strip()
     sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", "")), "voice": str(c.get("voice", "")).strip()[:300],
                    "timbre": c.get("timbre") if c.get("timbre") in TIMBRES else ""} for c in out.get("cast") or [] if isinstance(c, dict)]
-    sb["ambience"] = str(out.get("ambience") or "").strip()[:200] if cfg.get("content_type") == "story" else ""
-    sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") == "story" else []
+    sb["ambience"] = str(out.get("ambience") or "").strip()[:200] if cfg.get("content_type") in STORY_KINDS else ""
+    sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))

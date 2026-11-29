@@ -16,7 +16,7 @@ import traceback
 from pathlib import Path
 
 from . import cast, config, costs, db, license, llm
-from .pipeline import fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube
+from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube
 from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
@@ -168,6 +168,25 @@ def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
             break
         left += _stage_seconds(later, scenes, cfg, pace)
     return {"sec": round(left), "until": until, "rough": not pace}
+
+
+# --- book channels ---------------------------------------------------------------------
+def next_episodes(cid: int, count: int) -> list[int]:
+    """Queue the next `count` episodes of the channel's book that have no video yet. Returns the video ids."""
+    plan_ = book.get_plan(cid)
+    if not plan_:
+        raise RuntimeError("Chưa có kế hoạch chuyển thể. Tải sách lên rồi bấm \"Lập kế hoạch chuyển thể\".")
+    made = {int(v["meta"].get("episode") or 0) for v in db.list_videos(cid)}
+    todo = [n for n in range(1, len(plan_["episodes"]) + 1) if n not in made][: max(1, min(20, count))]
+    if not todo:
+        raise RuntimeError("Tất cả các tập trong kế hoạch đã có video.")
+    ids = []
+    for n in todo:
+        vid = db.create_video(cid, f"Tập {n}: {plan_['episodes'][n - 1]['title']}")
+        db.update_video(vid, meta={"episode": n})
+        enqueue(vid)
+        ids.append(vid)
+    return ids
 
 
 # --- Vietsub channels --------------------------------------------------------------
@@ -575,6 +594,22 @@ def run_pipeline(vid: int) -> None:
     if not sb:
         _fresh_stats(ch, log)
     research_file = proj / "research.txt"
+    if not sb and not research_file.exists() and cfg.get("content_type") == "book":
+        # 0. a book channel: this episode's part of the plan and the source text it adapts
+        if not cfg.get("rights_ok"):
+            raise RuntimeError("Kênh chưa xác nhận quyền chuyển thể cuốn sách này (Thiết lập kênh).")
+        stage("research", 0.01)
+        number = int(v["meta"].get("episode") or 0)
+        if not number:
+            raise RuntimeError("Video này không gắn với tập nào của sách. Dùng nút \"Làm tập tiếp theo\" ở trang Video của kênh.")
+        try:
+            topic, brief = book.brief(ch, number)
+        except book.BookError as e:
+            raise RuntimeError(str(e)) from e
+        research_file.write_text(brief, encoding="utf-8")
+        v["topic"] = topic
+        db.update_video(vid, topic=topic)
+        log(f"Chuyển thể {topic} từ sách.")
     if not sb and not research_file.exists():
         # 0. research: the AI picks the topic when none was given, and looks the subject up before writing
         auto = not v["topic"].strip()
@@ -602,6 +637,13 @@ def run_pipeline(vid: int) -> None:
     stage("script", 0.04)
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
+        if cfg.get("content_type") == "book" and script.has_key():
+            try:  # an adaptation of a long stretch of book tends to keep too much: hold it to the channel's length
+                sb = script.fit_length(ch, sb, log, research_text)
+            except llm.QuotaError:
+                raise
+            except Exception as e:
+                log(f"Bỏ qua bước cắt gọn độ dài: {e}")
         save_storyboard(vid, sb)  # keep the draft even if the review below fails
         if cfg.get("ai_review", True) and script.has_key():
             try:
@@ -648,6 +690,14 @@ def run_pipeline(vid: int) -> None:
             urls = list(dict.fromkeys(u.rstrip(").,;") for u in re.findall(r"https?://[^\s)\]>\"']+", research_text)))[:6]
             if urls:
                 desc += "\n\nNguồn tham khảo:\n" + "\n".join(f"- {u}" for u in urls)
+        if cfg.get("content_type") == "book":  # say what is being adapted, and which part this is
+            plan_ = book.get_plan(ch["id"]) or {}
+            number, total = int(v["meta"].get("episode") or 0), len(plan_.get("episodes") or [])
+            if plan_.get("title"):
+                desc += f"\n\nChuyển thể từ \"{plan_['title']}\"" + (f" của {plan_['author']}" if plan_.get("author") else "") + (f" · Tập {number}/{total}" if number else "") + "."
+                if number and not v["title"]:
+                    sb["title"] = f"Tập {number}: {sb['title']} | {plan_['title']}"[:100]
+                    save_storyboard(vid, sb)
         desc += f"\n\n{tags_line}" if tags_line else ""
         v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", [])}
         db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])

@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
-from .pipeline import fonts, images, script, thumbnail, tts, vietsub, youtube
+from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
@@ -431,6 +431,11 @@ def create_videos(body: VideosIn):
             vid = db.create_video(body.channel_id, topic, body.notes)
             jobs.enqueue(vid)
             ids.append(vid)
+    if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "book":
+        try:  # a book channel: "more videos" means the next episodes of the plan
+            return {"ids": ids + jobs.next_episodes(body.channel_id, body.auto)}
+        except Exception as e:
+            _fail(e)
     if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "vietsub":
         try:  # a Vietsub channel has no topics to invent: "more videos" means the newest ones from its sources
             jobs.crawl(body.channel_id, body.auto)
@@ -920,6 +925,103 @@ def put_subs(vid: int, body: dict):
     (proj / "final.mp4").unlink(missing_ok=True)
     jobs.enqueue(vid)
     return {"ok": True}
+
+
+# --- book channels: upload -> convert -> plan -> episodes ------------------------
+def _book_state(cid: int) -> dict:
+    st = book.state(cid)
+    made = {int(v["meta"].get("episode") or 0): {"id": v["id"], "status": v["status"]} for v in db.list_videos(cid) if v["meta"].get("episode")}
+    st["made"] = made
+    st["task"] = next((t for t in tasks.all_tasks() if t["key"] in (f"book_{cid}", f"bookplan_{cid}")), None)
+    return st
+
+
+@app.get("/api/channels/{cid}/book")
+def book_get(cid: int):
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    return _book_state(cid)
+
+
+@app.get("/api/channels/{cid}/book/text")
+def book_text(cid: int):
+    f = book.folder(cid) / "book.txt"
+    if not f.exists():
+        _fail(KeyError("Sách chưa được chuyển thành chữ"), 404)
+    return Response(f.read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
+
+
+@app.post("/api/channels/{cid}/book/upload")
+def book_upload(cid: int, files: list[UploadFile] = File(...), replace: str = Form("")):
+    """Add the book's files (text, PDF, page photos) and convert them to text in the background."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    if not ch["config"].get("rights_ok"):
+        _fail(ValueError("Kênh chưa xác nhận quyền chuyển thể cuốn sách này. Tích ô xác nhận ở Thiết lập kênh trước."))
+    up = book.folder(cid) / "uploads"
+    if replace:  # a different book: forget the old one
+        shutil.rmtree(book.folder(cid), ignore_errors=True)
+    up.mkdir(parents=True, exist_ok=True)
+    ok = book.TEXT_EXT | book.IMAGE_EXT | {".pdf"}
+    saved = 0
+    for f in files:
+        name = Path(f.filename or "").name
+        if Path(name).suffix.lower() not in ok:
+            continue
+        with open(up / name, "wb") as out:
+            shutil.copyfileobj(f.file, out)
+        saved += 1
+    if not saved:
+        _fail(ValueError("Không có file nào dùng được. Chỉ nhận .txt, .md, .pdf và ảnh (.jpg, .png, .webp)."))
+    _convert_book(cid)
+    return _book_state(cid)
+
+
+def _convert_book(cid: int) -> None:
+    ch = db.get_channel(cid)
+
+    def work(log):
+        with llm.channel(ch["config"]):
+            book.convert(cid, log)
+
+    tasks.start(f"book_{cid}", f"Chuyển sách thành chữ - kênh {ch['name']}", work)
+
+
+@app.post("/api/channels/{cid}/book/convert")
+def book_convert(cid: int):
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    _convert_book(cid)
+    return _book_state(cid)
+
+
+@app.post("/api/channels/{cid}/book/plan")
+def book_plan(cid: int, body: dict | None = None):
+    """The AI lays the book out as episodes (in the background) and fixes the cast."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    if not book.state(cid)["info"]:
+        _fail(ValueError("Sách chưa được chuyển thành chữ xong."))
+    count = max(0, min(200, int((body or {}).get("episodes") or ch["config"].get("book_episodes") or 0)))
+
+    def work(log):
+        with llm.channel(ch["config"]):
+            plan_ = book.plan(ch, count, log)
+        cast.merge(cid, [{"name": c["name"], "look": c["look"], "voice": c.get("voice", ""), "timbre": c.get("timbre", "")} for c in plan_["cast"]])
+
+    tasks.start(f"bookplan_{cid}", f"Lập kế hoạch chuyển thể - kênh {ch['name']}", work)
+    return _book_state(cid)
+
+
+@app.put("/api/channels/{cid}/book/plan")
+def book_plan_save(cid: int, body: dict):
+    """The owner's edits to episode titles and notes (the block ranges stay as planned)."""
+    plan_ = book.get_plan(cid) or _fail(KeyError("Chưa có kế hoạch"), 404)
+    edits = body.get("episodes") or []
+    for e, new in zip(plan_["episodes"], edits):
+        for k in ("title", "summary", "keep", "cut", "ending"):
+            if isinstance(new.get(k), str):
+                e[k] = new[k].strip()
+    book.save_plan(cid, plan_)
+    return _book_state(cid)
 
 
 @app.post("/api/channels/{cid}/crawl")

@@ -80,6 +80,7 @@ CHANNEL_DEFAULTS = {
     "crawl_count": 3,  # how many new videos one scan takes
     "crawl_max_minutes": 20,  # skip source videos longer than this
     "credit_text": "",  # "" = "<Source in the subtitle language>: {uploader} ({platform})"  # shown on the video and in the description
+    "book_episodes": 0,  # book channels: how many episodes to plan (0 = the AI decides)
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself
