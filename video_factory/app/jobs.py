@@ -1388,12 +1388,63 @@ def publish(vid: int) -> None:
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
             if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
                 publish_facebook(vid, publish_at)
+            _drop_old_uploads(vid, yid)
         except Exception as e:
             db.log(vid, f"Upload lỗi: {e}")
-            db.update_video(vid, status="review", error=f"Upload lỗi: {e}")
+            meta = dict(db.get_video(vid)["meta"])
+            back = meta.pop("was", "") or "review"  # a re-upload that failed: the earlier copy is still the live one
+            meta.pop("delete_old", None)
+            _keep_old_facebook(meta)
+            db.update_video(vid, status=back, error=f"Upload lỗi: {e}", meta=meta)
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
+
+
+def _drop_old_uploads(vid: int, new_youtube_id: str) -> None:
+    """After a re-upload the owner asked to replace: delete the earlier copies - only now that the new one is
+    up, and only the ones this video itself was published as. What could not be deleted stays listed."""
+    v = db.get_video(vid)
+    meta = dict(v["meta"])
+    meta.pop("was", None)
+    if _keep_old_facebook(meta) | (not meta.pop("delete_old", False)):
+        db.update_video(vid, meta=meta)
+        if not v["meta"].get("delete_old"):
+            return
+    cid, left_yt, left_fb = v["channel_id"], [], []
+    for old in meta.get("youtube_before") or []:
+        if not old or old == new_youtube_id:
+            continue
+        try:
+            youtube.delete(cid, old)
+            db.log(vid, f"Đã xoá bản cũ trên YouTube ({old}).")
+        except Exception as e:  # noqa: BLE001
+            left_yt.append(old)
+            db.log(vid, f"Chưa xoá được bản cũ trên YouTube ({old}): {e}")
+    posted_fb = bool((meta.get("fb") or {}).get("video_id"))
+    for old in meta.get("fb_before") or []:
+        if not posted_fb:  # the new copy did not reach the Page: the old one is all there is, keep it
+            left_fb.append(old)
+            continue
+        try:
+            facebook.delete(cid, str(old.get("video_id")))
+            db.log(vid, f"Đã xoá bản cũ trên Facebook ({old.get('video_id')}).")
+        except Exception as e:  # noqa: BLE001
+            left_fb.append(old)
+            db.log(vid, f"Chưa xoá được bản cũ trên Facebook ({old.get('video_id')}): {e}")
+    meta["youtube_before"], meta["fb_before"] = left_yt, left_fb
+    db.update_video(vid, meta=meta)
+    if left_yt or left_fb:
+        db.notify(vid, "error", f"Đã đăng lại nhưng chưa xoá được bản cũ: {v['title']}")
+
+
+def _keep_old_facebook(meta: dict) -> bool:
+    """No new post reached the Page: the last earlier one is still this video's post (comments, numbers)."""
+    if (meta.get("fb") or {}).get("video_id") or not meta.get("fb_before"):
+        return False
+    meta["fb"] = meta["fb_before"][-1]
+    meta["fb_before"] = meta["fb_before"][:-1]
+    return True
 
 
 def publish_facebook(vid: int, publish_at: str | None = None) -> None:

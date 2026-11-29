@@ -1141,6 +1141,26 @@ def video_action(vid: int, action: str):
         jobs.enqueue(vid)
     elif action == "cancel":
         jobs.cancel(vid)
+    elif action in ("republish", "republish_replace"):
+        # Upload this video again as a new one. "replace" also deletes the copies it was published as before,
+        # once the new upload has succeeded.
+        ch = db.get_channel(v["channel_id"])
+        if not ch or not ch["yt_connected"]:
+            _fail(ValueError("Kênh chưa kết nối YouTube."))
+        if v["status"] not in ("review", "published", "scheduled") or not (jobs.project_dir(vid) / "final.mp4").exists():
+            _fail(ValueError("Video chưa có bản dựng xong để đăng lại."))
+        meta = dict(v["meta"])
+        if v["status"] in ("published", "scheduled"):  # the copy that is up now becomes "the earlier one"
+            if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+                meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+            if meta.get("fb"):
+                meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+        meta["delete_old"] = action == "republish_replace"
+        if v["status"] in ("published", "scheduled"):
+            meta["was"] = v["status"]
+        db.update_video(vid, status="uploading", progress=0, error="", publish_at=None, meta=meta)
+        db.log(vid, "Đăng lại thành video mới" + (", xoá bản cũ sau khi bản mới lên xong." if meta["delete_old"] else "; bản cũ được giữ."))
+        jobs.publish(vid)
     elif action == "publish":
         ch = db.get_channel(v["channel_id"])
         if not ch or not ch["yt_connected"]:

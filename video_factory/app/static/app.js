@@ -1343,6 +1343,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
           <button class="btn fit" id="d-rerender" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
+          ${v.youtube_id || v.meta.fb || v.meta.youtube_before?.length || v.meta.fb_before?.length ? `<button class="btn fit" id="d-reup" ${["review", "published", "scheduled"].includes(v.status) && v.has_video ? "" : "disabled"} title="Tải bản dựng hiện tại lên thành video mới; có thể xoá bản cũ">Đăng lại</button>` : ""}
           <button class="btn fit" id="d-revoice" ${isSub || !sb ? "hidden" : ""} ${["review", "error", "cancelled", "published", "scheduled"].includes(v.status) ? "" : "disabled"} title="Đọc lại toàn bộ lời bằng engine và giọng đang đặt cho kênh; ảnh, nhạc, kịch bản giữ nguyên">Đọc lại giọng</button>
           <button class="btn fit" id="d-music" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Đổi nhạc nền</button>
           <button class="btn fit danger" id="d-rewrite" ${isSub ? "hidden" : ""} ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
@@ -1406,6 +1407,14 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     if (rows.some((e) => e.value !== e.defaultValue)) await api(`/api/videos/${id}/subs`, "PUT", { lines: rows.map((e) => e.value), burn: false });
   }  // nothing typed in the dialog is lost by an action
   $("#d-rerender").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
+  if ($("#d-reup")) $("#d-reup").onclick = () => {
+    const olds = [...new Set([...(v.meta.youtube_before || []), ...(["published", "scheduled"].includes(v.status) && v.youtube_id ? [v.youtube_id] : [])])];
+    const fbOld = (v.meta.fb_before || []).length + (["published", "scheduled"].includes(v.status) && v.meta.fb ? 1 : 0);
+    if (!confirm("Đăng lại bản dựng hiện tại thành MỘT VIDEO MỚI trên YouTube" + (ch?.fb?.connected && ch.config.fb_publish !== false ? " và Facebook" : "") + "?")) return;
+    const wipe = (olds.length || fbOld) ? confirm(`Có XOÁ bản cũ không?\n\nOK = xoá ${olds.length} video cũ trên YouTube${fbOld ? ` và ${fbOld} bài cũ trên Facebook` : ""} SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn, không khôi phục được.\nCancel = giữ bản cũ, chỉ đăng thêm bản mới.`) : false;
+    if (wipe && !confirm("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi đăng lại?")) return;
+    act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/${wipe ? "republish_replace" : "republish"}`, "POST"); await pollVideos(); await drawDetail(); }, wipe ? "Đang đăng lại; bản cũ sẽ bị xoá khi bản mới lên xong." : "Đang đăng lại; bản cũ được giữ.");
+  };
   if ($("#d-revoice")) $("#d-revoice").onclick = () => {
     const was = v.youtube_id || v.meta.fb;
     const auto = ch?.config.auto_publish;
