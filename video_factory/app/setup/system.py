@@ -492,6 +492,8 @@ def recommend() -> dict:
     clips = 0
     if vram < 8:
         tier = "GPU yếu / không có GPU NVIDIA đủ mạnh"
+        for k in ("image_long_edge", "clip_height"):  # nothing drawn here: leave the owner's choice alone
+            settings.pop(k, None)
         notes.append("GPU dưới 8 GB VRAM khó sinh ảnh local đẹp. Cách hợp nhất: dùng NHÀ CUNG CẤP API cho ảnh (trang Kết nối nhập API key, vd Replicate · FLUX schnell ~$0.003/ảnh, rồi chọn nguồn đó ở Cài đặt) — nhanh, đẹp, không lo VRAM.")
         notes.append("Phương án khác: trỏ \"Địa chỉ ComfyUI\" sang một máy có GPU mạnh trong cùng mạng (bật ComfyUI bên đó với --listen). Giọng đọc (VieNeu, chạy CPU) và dựng video (NVENC nếu có card) vẫn chạy tốt ngay trên máy này.")
         notes.append("Nhạc nền cũng lấy qua API (Replicate MusicGen, dùng chung API key với ảnh). Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
@@ -646,6 +648,9 @@ def ai_recommend() -> dict:
     settings = {"video_encoder": "auto", "image_long_edge": 1920 if out.get("image_long_edge") == 1920 else 1344, "clip_height": 720 if out.get("clip_height") == 720 else 480}
     if local:
         settings["music_backend"] = music
+    else:
+        for k in ("image_long_edge", "clip_height"):  # images come from an API: leave the owner's choice alone
+            settings.pop(k, None)
     if wf and local:
         settings.update(image_backend="comfyui", image_workflow=wf, comfy_extra_args=str(out.get("comfy_extra_args") or "").strip())
     missing = [k for k in models if _models_status(k)["ok"] is not True]

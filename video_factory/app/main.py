@@ -222,8 +222,9 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
-    if patch.get("hf_token") and str(config.get("local_faces_state") or "").startswith("token") and faces.eligible():
-        faces.start()  # the token the local face setup was waiting for
+    waiting = str(config.get("local_faces_state") or "")
+    if (patch.get("hf_token") and waiting.startswith("token")) or (patch.get("provider_keys") and waiting == "apikey"):
+        faces.start()  # the token / API key the recommended setup was waiting for
     return _public_settings()
 
 
@@ -925,7 +926,11 @@ def setup_apikey(body: dict):
     if not name or not key:
         raise HTTPException(400, "Thiếu API key")
     config.save_settings({"provider_keys": {**(config.get("provider_keys") or {}), name: key}})
-    return system.use_api_sources()
+    out = system.use_api_sources()
+    if config.get("local_faces_state") == "apikey":
+        faces.plan(fresh=True)
+        faces.start()  # the recommended setup was waiting for this key
+    return out
 
 
 @app.post("/api/setup/claude/{action}")
@@ -981,9 +986,8 @@ def faces_status():
 
 @app.post("/api/faces/start")
 def faces_start():
-    if not faces.eligible():
-        raise HTTPException(400, "Đề xuất cho máy này không có model giữ mặt nhân vật chạy trên máy (cần card từ 20 GB VRAM).")
-    config.save_settings({"local_faces_auto": True})
+    config.save_settings({"local_faces_auto": True, "local_faces_state": ""})
+    faces.plan(fresh=True)
     return faces.start()
 
 
