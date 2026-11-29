@@ -332,7 +332,7 @@
       <select id="c-wmode" style="max-width:640px"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây</option></select>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
         const f = fitOf(id, key), [st, cls] = stateOf(id);
-        const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f);
+        const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : staleFit(f, key) ? fixList(id, f, key) : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f, key);
         return `<tr><td><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""}></td><td style="white-space:nowrap"><a href="${href("m", id)}"><b>${e(wname(id))}</b></a></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
       }).join("") || `<tr><td colspan="4">${emptyState("Chưa có máy nào.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`)}</td></tr>`}</tbody></table></div>
       <div class="savebar"><button class="btn primary" id="cm-save">Lưu</button></div></div>`;
@@ -347,8 +347,19 @@
   // What a machine lacks for a channel, each with its fixes: install it on that machine, or switch the channel
   // to something the machine already has. (A machine on an older app sends only the text.)
   const installLabel = (k) => (k.startsWith("model_") ? (H.cat?.model_sets?.[k.slice(6)]?.title || k).split(" (")[0] : INSTALL[k] || k);
-  function fixList(wid, f) {
-    const items = f.fixes?.length ? f.fixes : (f.missing || []).map((text) => ({ text }));
+  // A machine on an older app sends only the text: the channel switches that answer it, worked out here
+  const OLD_FIX = [
+    [/^Giữ mặt nhân vật/, { face_provider: "" }, "Tắt giữ mặt nhân vật"],
+    [/^Clip AI/, { ai_clips: 0 }, "Tắt clip AI"],
+    [/^Chất lượng 1920/, { quality: "hd" }, "Hạ xuống 1280 px"],
+    [/^Nhạc:/, { music_provider: "library" }, "Dùng nhạc trong thư mục data/music của máy"],
+  ];
+  const oldFix = (text) => { const m = OLD_FIX.find(([re]) => re.test(text)); return m ? { text, set: m[1], set_label: m[2] } : { text }; };
+  // the machine's answer predates the channel's last change: it is checking again
+  const staleFit = (f, key) => f && key && (f.rev || 0) < (H.channels[key]?.at || 0);
+  function fixList(wid, f, key) {
+    if (staleFit(f, key)) return '<span class="badge run">Đang kiểm tra lại…</span> <span class="muted">máy trả lời trong khoảng 30 giây</span>';
+    const items = f.fixes?.length ? f.fixes : (f.missing || []).map(oldFix);
     return `<div style="display:grid;gap:6px">${items.map((x, i) => `<div><span class="badge bad">Thiếu</span> ${e(x.text)}
       ${x.install || x.set_label ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${x.install ? `<button class="btn small" data-fix-install="${e(x.install)}" data-wid="${e(wid)}" ${live(wid) ? "" : 'disabled title="Máy đang tắt"'}>Cài ${e(installLabel(x.install))} trên máy</button>` : ""}${x.set_label ? `<button class="btn small" data-fix-set="${e(JSON.stringify(x.set))}" data-label="${e(x.set_label)}">${e(x.set_label)}</button>` : ""}</div>` : ""}</div>`).join("")}</div>`;
   }
@@ -644,7 +655,7 @@
       </tbody></table></div></div>
       <div class="card"><h2>Kênh</h2><div class="table-wrap"><table><tbody>${chans().map(([k, ch]) => {
         const f = w.fit?.[k], allowed = !ch.workers || ch.workers[id];
-        return `<tr><td><a href="${href("c", k, "machines")}">${e(ch.name)}</a></td><td>${!allowed ? '<span class="badge">Không được chọn cho kênh</span>' : !f ? '<span class="muted">Chưa kiểm tra</span>' : f.ok ? '<span class="badge ok">Chạy được</span>' : `<span class="badge bad">Thiếu</span> <span class="muted">${e((f.missing || []).join("; "))}</span>`}</td></tr>`;
+        return `<tr><td><a href="${href("c", k, "machines")}">${e(ch.name)}</a></td><td data-fix-ch="${e(k)}">${!allowed ? '<span class="badge">Không được chọn cho kênh</span>' : !f ? '<span class="muted">Chưa kiểm tra</span>' : staleFit(f, k) ? fixList(id, f, k) : f.ok ? '<span class="badge ok">Chạy được</span>' : fixList(id, f, k)}</td></tr>`;
       }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></div>
       <div class="card"><h2>Lịch sử lệnh và việc trên máy</h2><div id="md-audit"></div></div>`;
     drawLive(id); pollLive();
@@ -683,6 +694,7 @@
       q("#md-prompt").value = ""; H.tasks[id] = now(); pollTasks(id);
     }, "Đã gửi, AI trên máy bắt đầu làm.");
     $v().onclick = (ev) => {
+      const ch = ev.target.closest("[data-fix-ch]"); if (ch) return onFix(ev, ch.dataset.fixCh);
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;
       (async () => {
