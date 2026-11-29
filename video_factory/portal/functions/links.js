@@ -1,9 +1,9 @@
 // Connecting a channel's YouTube / Facebook from the portal, and reading its avatar and stats.
 //
-//   linkStart     (owner)            -> the Google / Facebook sign-in address for one channel
+//   linkStart     (owner / channel's manager)            -> the Google / Facebook sign-in address for one channel
 //   linkCallback  (the browser)      -> where Google / Facebook send the sign-in back; the token goes to the vault
-//   linkStats     (owner)            -> the channel's avatar, subscribers / followers, views, videos, read now
-//   linkRemove    (owner)            -> forget the channel's YouTube or Facebook sign-in
+//   linkStats     (owner / channel's manager)            -> the channel's avatar, subscribers / followers, views, videos, read now
+//   linkRemove    (owner / channel's manager)            -> forget the channel's YouTube or Facebook sign-in
 //
 // The tokens and the app secrets never reach the portal page: they are read and written here, in the vault
 //   vfs/<uid>/ai/settings  {data: "<json>"} (+ vfs/<uid>/ai/set/<name> {v} typed on the portal)
@@ -20,7 +20,7 @@ const db = () => admin.database();
 const now = () => Date.now();
 const callbackUrl = () => `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/linkCallback`;
 
-const { actingOwner } = require("./access");  // the owner, or a member acting for the owner
+const { channelOwner } = require("./access");  // the owner, or a member who manages the channel
 const keyOk = (k) => typeof k === "string" && /^[a-z0-9-]{1,60}$/.test(k);
 
 // A value of the vault's AI shelf: the portal's own entry wins over the machines' copy ("" = removed there).
@@ -95,7 +95,7 @@ async function fbPage(page) {
 }
 
 exports.linkStart = onCall(async (req) => {
-  const uid = await actingOwner(req);
+  const uid = await channelOwner(req, String(req.data?.channel || "").replace(/[.#$/\[\]]/g, "") || "-");
   const { channel, provider } = req.data || {};
   if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   if (!(await db().ref(`vf/${uid}/channels/${channel}/name`).get()).exists()) throw new HttpsError("not-found", "Không có kênh này trên server.");
@@ -171,7 +171,7 @@ exports.linkCallback = onRequest(async (req, res) => {
 });
 
 exports.linkStats = onCall(async (req) => {
-  const uid = await actingOwner(req);
+  const uid = await channelOwner(req, String(req.data?.channel || "").replace(/[.#$/\[\]]/g, "") || "-");
   const { channel } = req.data || {};
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel), out = {}, errors = [];
@@ -190,7 +190,7 @@ exports.linkStats = onCall(async (req) => {
 });
 
 exports.linkRemove = onCall(async (req) => {
-  const uid = await actingOwner(req);
+  const uid = await channelOwner(req, String(req.data?.channel || "").replace(/[.#$/\[\]]/g, "") || "-");
   const { channel, provider } = req.data || {};
   if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);

@@ -1,7 +1,8 @@
 // Who may use the portal's server functions, and for whose data.
 //
 //   owner   a portal account registered by the project's admin: vfo/<uid> = true (set from the CLI / console)
-//   member  a Google account (verified email) the owner added: vfm/<owner uid>/<email key>
+//   member  a Google account (verified email) the owner added: vfm/<owner uid>/<email key>; it manages only the
+//           channels that list it, and leaves machines, keys and people to the owner
 //
 // A member's calls carry the owner's uid ({owner: ...}); they act on the owner's data. Anyone else is refused.
 const { HttpsError } = require("firebase-functions/v2/https");
@@ -24,4 +25,20 @@ async function actingOwner(req) {
   return asked;
 }
 
-module.exports = { actingOwner, emailKey };
+// Only the owner itself (the main admin): machines, keys, people
+async function ownerOnly(req) {
+  const uid = await actingOwner(req);
+  if (req.auth.uid !== uid) throw new HttpsError("permission-denied", "Chỉ Admin tổng làm được việc này.");
+  return uid;
+}
+
+// The owner, or a member who manages this channel (channels/<key>/managers/<email key>)
+async function channelOwner(req, channel) {
+  const uid = await actingOwner(req);
+  if (req.auth.uid === uid) return uid;
+  const ok = (await admin.database().ref(`vf/${uid}/channels/${channel}/managers/${emailKey(req.auth.token.email)}`).get()).exists();
+  if (!ok) throw new HttpsError("permission-denied", "Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.");
+  return uid;
+}
+
+module.exports = { actingOwner, ownerOnly, channelOwner, emailKey };
