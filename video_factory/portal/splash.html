@@ -153,7 +153,7 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   img.onload = function () { if (!d.k && img.naturalWidth < img.naturalHeight * 1.2) el.classList.add("tall"); el.classList.add("art"); };
   img.src = d.s;
   // the clip: a different one each time; it fills the screen when it has the screen's shape, else stands tall in the middle
-  var clips = 9, last = 0; try { last = +localStorage.getItem("vf-splash-clip") || 0; } catch (e) {}
+  var clips = 24, last = 0; try { last = +localStorage.getItem("vf-splash-clip") || 0; } catch (e) {}
   var n = 1 + Math.floor(Math.random() * clips); if (n === last) n = 1 + (n % clips);
   try { localStorage.setItem("vf-splash-clip", n); } catch (e) {}
   var mv = el.querySelector(".sp-gif video");
