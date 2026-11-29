@@ -3,7 +3,7 @@
 // Loaded before app.js, which calls window.VF_REMOTE.api() instead of its own server when this is present.
 (() => {
   const C = window.VF_PORTAL || {};
-  const st = { token: "", uid: "", worker: "", pending: new Map(), es: null, files: new Map(), seen: new Map() };
+  const st = { token: "", uid: "", worker: "", pending: new Map(), es: null, files: new Map(), seen: new Map(), skew: 0 };
   let readyOk;
   const ready = new Promise((r) => (readyOk = r));
   const $ = (s) => document.querySelector(s);
@@ -33,6 +33,23 @@
     return r.json();
   }
   const base = () => `workers/${st.worker}`;
+  // The clock of this phone or computer can be minutes off, and so can a machine's. So every time that two sides compare
+  // is the server's: a request and a machine's heartbeat are stamped by the database itself ({".sv": "timestamp"}), and
+  // "now" here is counted from the server's clock. To learn it the page has the server write its time at vf/<uid>/clock
+  // (the database answers with what it wrote). No answer, or rules that do not allow it yet: this device's own clock, as before.
+  const SERVER_TIME = { ".sv": "timestamp" };
+  const now = () => Date.now() + st.skew;
+  async function syncClock() {
+    try {
+      const sent = Date.now();
+      const r = await net(url("clock"), { method: "PUT", body: JSON.stringify(SERVER_TIME) }, 5000);
+      if (!r.ok) return;
+      let t = await r.json();
+      if (typeof t === "number") { st.skew = Math.round(t - (sent + Date.now()) / 2); return; }
+      t = await (await net(url("clock"), {}, 5000)).json();  // a server that answers with the request as it was sent: read what it wrote
+      if (typeof t === "number") st.skew = t - Date.now();
+    } catch {}
+  }
 
   // The database answers over HTTP/1.1, where a browser gives ALL its tabs together six connections to one site, and an
   // open stream keeps one of them: with six tabs each holding a stream, a seventh could not load at all. So a tab that
@@ -66,7 +83,7 @@
       st.pending.set(name, (r) => { clearTimeout(t); resolve(r); });
     });
     if (!st.es) listen();  // the stream was given back while the tab was hidden
-    try { await rest("PUT", `${base()}/req/${name}`, { ...req, at: Date.now() }); } catch (e) { st.pending.delete(name); rest_(); throw e; }
+    try { await rest("PUT", `${base()}/req/${name}`, { ...req, at: SERVER_TIME }); } catch (e) { st.pending.delete(name); rest_(); throw e; }
     return answer;
   }
 
@@ -139,7 +156,7 @@
     b.textContent = text;
   }
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const online = (w) => Date.now() - ((w.info || {}).at || 0) < 100000;
+  const online = (w) => now() - ((w.info || {}).at || 0) < 100000;  // heard from within 100 s (a heartbeat comes every 30 s), by the server's clock
 
   async function chooseWorker() {
     const all = (await rest("GET", "workers")) || {};
@@ -207,14 +224,14 @@
     bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
     document.body.appendChild(bar);
     document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar
-    setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && Date.now() - (w.at || 0) < 100000 ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);
+    setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && online({ info: w }) ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);
   }
   // Ask one machine's own API (any machine, not only the one being controlled): the request goes into its
   // inbox and the answer is read back. Used by the admin pages for installs and a machine's task log.
   async function ask(worker, path, method = "GET", body, waitMs = 60000) {
     const id = "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const at = `workers/${encodeURIComponent(worker)}`;
-    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), at: Date.now() });
+    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), at: SERVER_TIME });
     const end = Date.now() + waitMs;
     for (let wait = 400, failed = 0; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
       await new Promise((r) => setTimeout(r, wait));
@@ -267,7 +284,7 @@
       }
       st.uid = who.uid; st.role = who.role; st.email = user.email || "";
       clearInterval(enter.timer);
-      enter.timer = setInterval(async () => { try { st.token = await user.getIdToken(true); } catch { return; } if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
+      enter.timer = setInterval(async () => { try { st.token = await user.getIdToken(true); } catch { return; } if (st.worker) listen(); window.VF_HUB?.retoken?.(); syncClock(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
       const open = () => home().catch((e) => failed(e.message, open, `<p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p>`));
       open();
   }
@@ -281,10 +298,11 @@
   }
   // Where a signed-in owner lands: back on the machine they were controlling (if it is still on), else the admin pages.
   async function home() {
+    await syncClock();  // before the first "is this machine on?"
     const saved = localStorage.getItem("vf-worker");
     if (localStorage.getItem("vf-mode") === "remote" && saved) {
       const w = await rest("GET", `workers/${encodeURIComponent(saved)}/info`).catch(() => null);
-      if (w && Date.now() - (w.at || 0) < 100000) return use(saved, w.name);
+      if (w && online({ info: w })) return use(saved, w.name);
     }
     overlay(null);
     if (window.VF_HUB) return window.VF_HUB.open();
@@ -296,7 +314,7 @@
     // for the admin pages (hub.js)
     rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
-    fn, fnBase, pair, ask, online, banner, role: () => st.role || "owner", email: () => st.email || "",
+    fn, fnBase, pair, ask, online, now, banner, role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
     test: !!C.test,
   };

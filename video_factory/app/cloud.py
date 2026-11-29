@@ -156,13 +156,48 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
     return urllib.request.Request(url, data=data, method=method, headers=headers)
 
 
-def _db(method: str, url: str, data=None, timeout: float = 30, params: dict | None = None):
-    """One REST call. `params` are query options such as {"orderBy": '"status"', "equalTo": '"queued"'}."""
+def _db(method: str, url: str, data=None, timeout: float = 30, params: dict | None = None, seen: dict | None = None):
+    """One REST call. `params` are query options such as {"orderBy": '"status"', "equalTo": '"queued"'}.
+    `seen`, when given, receives the answer's "Date" header (the server's own time, see _set_clock)."""
     body = None if data is None else json.dumps(data).encode()
     query = ("?" + urllib.parse.urlencode(params)) if params else ""
     req = _request(url + ".json" + query, method, body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
+        if seen is not None:
+            seen["date"] = r.headers.get("Date", "")
         return json.loads(r.read() or b"null")
+
+
+# ---------------------------------------------------------------- one clock for everybody: the server's
+# This machine's clock, another machine's and the browser's can each be minutes off, and every "is it still
+# on?" / "is this request too old?" compares a time written by one with the clock of another. So what is
+# written is the server's time: a browser and the heartbeat write {".sv": "timestamp"} (the database fills
+# it in), and this machine counts its own times from the server's clock, which it learns at each heartbeat.
+SERVER_TIME = {".sv": "timestamp"}
+_clock = {"off": 0.0}  # the server's clock minus this machine's, in ms
+
+
+def now_ms() -> int:
+    """The time as the server counts it (this machine's own clock until the first heartbeat got through)."""
+    return int(time.time() * 1000 + _clock["off"])
+
+
+def _set_clock(at, date: str, sent: float, got: float) -> None:
+    """Learn how far this machine's clock is from the server's, from a write made between `sent` and `got`:
+    `at` is the time the server filled in (it answers with what it wrote); without it, the answer's Date
+    header (whole seconds) does."""
+    if got - sent > 10:
+        return  # too slow an answer to tell when in between the server looked at its clock
+    if isinstance(at, (int, float)) and not isinstance(at, bool) and at > 0:
+        server = float(at)
+    else:
+        try:
+            from email.utils import parsedate_to_datetime
+
+            server = parsedate_to_datetime(date).timestamp() * 1000 + 500
+        except Exception:  # noqa: BLE001 - nothing to learn from: the offset known so far stays
+            return
+    _clock["off"] = server - (sent + got) / 2 * 1000
 
 
 # ---------------------------------------------------------------- answering one request
@@ -297,12 +332,59 @@ def _clean_storage() -> None:
         _stored_save(index)
 
 
+STALE_REQ = 180  # a request older than this is not run: whoever asked has stopped waiting
+SEEN_KEEP = 600  # a finished request's id is remembered this long (it leaves the inbox at once; this covers a removal that failed)
+_seen: dict[str, float | None] = {}  # request id -> None while it is being answered, else when it was (time.monotonic)
+_seen_lock = threading.Lock()
+
+
+def _admit(rid: str) -> str:
+    """"" = answer this request; "running" / "done" = it is being answered already, or was a moment ago.
+    The stream starts again every 50 minutes and after every network drop, and each start delivers all that
+    is still in the inbox: without this a long command still running (a push, an AI call) would run twice."""
+    with _seen_lock:
+        if rid in _seen:
+            return "running" if _seen[rid] is None else "done"
+        _seen[rid] = None
+        return ""
+
+
+def _finished(rid: str) -> None:
+    with _seen_lock:
+        now = time.monotonic()
+        _seen[rid] = now
+        for k in [k for k, t in _seen.items() if t is not None and now - t > SEEN_KEEP]:
+            del _seen[k]
+        done = sorted((t, k) for k, t in _seen.items() if t is not None)
+        for _, k in done[:max(0, len(done) - 500)]:  # never more than 500 finished ids kept, whatever arrives
+            del _seen[k]
+
+
 def _handle(cfg: dict, rid: str, req: dict) -> None:
+    """Answer one request, once, however many times the stream delivers it."""
+    state = _admit(rid)
+    if state:
+        if state == "done":  # answered, yet still in the inbox: removing it failed then, so again now
+            try:
+                _db("DELETE", f"{cfg['base']}/req/{rid}")
+            except Exception:  # noqa: BLE001
+                pass
+        return
+    try:
+        _answer(cfg, rid, req)
+    finally:
+        _finished(rid)
+
+
+def _answer(cfg: dict, rid: str, req: dict) -> None:
     with _sem:
         try:
             method, path = str(req.get("method") or "GET").upper(), str(req.get("path") or "")
-            if time.time() - float(req.get("at") or 0) / 1000 > 180:
-                ans = None  # asked long ago (the worker was off): the portal stopped waiting, do not run it now
+            age = (now_ms() - float(req.get("at") or 0)) / 1000  # both by the server's clock (a portal page not yet reloaded still writes the browser's)
+            if age > STALE_REQ:
+                # Asked long ago (the worker was off, or busy): it is not run now. Said in an answer, not by
+                # silence: a portal that is still waiting learns why, and one that left never reads it.
+                ans = {"status": 408, "body": json.dumps({"detail": f"Yêu cầu này gửi từ {int(age)} giây trước nên máy không thực hiện nữa (máy vừa bật lại hoặc đang bận; nếu bạn vừa bấm xong thì đồng hồ của thiết bị đang lệch). Hãy thử lại."})}
             elif method not in ("GET", "POST", "PUT", "DELETE") or not path.startswith(("/api/", "/files/")) or ".." in path or "\n" in path:
                 ans = {"status": 400, "body": json.dumps({"detail": "Yêu cầu không hợp lệ."})}
             elif req.get("want") == "file":
@@ -319,16 +401,15 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
                     # it holds, a few bytes say so instead of the whole list travelling through Firebase again.
                     tag = hashlib.sha1(raw).hexdigest()[:16]
                     ans = {"status": 304, "body": ""} if req.get("etag") == tag else {**ans, "etag": tag}
-            if ans is not None:
-                _db("PUT", f"{cfg['base']}/res/{rid}", {**ans, "at": int(time.time() * 1000)})
-                _state["served"] += 1
-                if method != "GET":  # what the owner made this machine do from the portal
-                    from . import remote
+            _db("PUT", f"{cfg['base']}/res/{rid}", {**ans, "at": now_ms()})
+            _state["served"] += 1
+            if method != "GET":  # what the owner made this machine do from the portal
+                from . import remote
 
-                    remote.audit("command", f"{method} {path.split('?')[0]}", "ok" if int(ans.get("status") or 0) < 400 else f"lỗi {ans.get('status')}", "portal")
+                remote.audit("command", f"{method} {path.split('?')[0]}", "ok" if int(ans.get("status") or 0) < 400 else f"lỗi {ans.get('status')}", "portal")
         except Exception as e:  # noqa: BLE001 - the portal must get an answer, not wait for nothing
             try:
-                _db("PUT", f"{cfg['base']}/res/{rid}", {"status": 500, "body": json.dumps({"detail": f"Worker lỗi: {str(e)[:200]}"}), "at": int(time.time() * 1000)})
+                _db("PUT", f"{cfg['base']}/res/{rid}", {"status": 500, "body": json.dumps({"detail": f"Worker lỗi: {str(e)[:200]}"}), "at": now_ms()})
             except Exception:  # noqa: BLE001
                 pass
         finally:
@@ -343,12 +424,15 @@ def _heartbeat(cfg: dict) -> None:
     from . import _version, db, hub, jobs, llm
 
     vids = db.list_videos()
-    _db("PATCH", f"{cfg['base']}/info", {
-        "name": str(config.get("cloud_worker_name") or worker_id()), "at": int(time.time() * 1000), "version": getattr(_version, "VERSION", ""),
+    seen: dict = {}
+    sent = time.time()
+    got = _db("PATCH", f"{cfg['base']}/info", {
+        "name": str(config.get("cloud_worker_name") or worker_id()), "at": SERVER_TIME, "version": getattr(_version, "VERSION", ""),
         "roles": roles(), "mode": mode(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
         **hub.state(vids),  # setup / busy / available, and what it is doing
-    })
+    }, seen=seen)
+    _set_clock(got.get("at") if isinstance(got, dict) else None, seen.get("date", ""), sent, time.time())
 
 
 def _put_or_drop(url: str, data) -> None:
@@ -360,7 +444,7 @@ def _sweep(cfg: dict) -> None:
     """Answers nobody collected (the portal tab was closed) are removed after ten minutes."""
     old = _db("GET", f"{cfg['base']}/res") or {}
     for rid, r in old.items():
-        if isinstance(r, dict) and time.time() * 1000 - float(r.get("at") or 0) > 600_000:
+        if isinstance(r, dict) and now_ms() - float(r.get("at") or 0) > 600_000:
             _db("DELETE", f"{cfg['base']}/res/{rid}")
     _clean_storage()
 
@@ -504,7 +588,7 @@ def ai_machines() -> list[str]:
             allw = _db("GET", cfg["base"].rsplit("/", 1)[0]) or {}
             _ai_seen["names"] = [str((w.get("info") or {}).get("name") or k) for k, w in allw.items() if isinstance(w, dict)
                                  and "ai" in ((w.get("info") or {}).get("roles") or []) and (w.get("info") or {}).get("ai_ready")
-                                 and time.time() * 1000 - float((w.get("info") or {}).get("at") or 0) < 100_000]
+                                 and now_ms() - float((w.get("info") or {}).get("at") or 0) < 100_000]
         except Exception:  # noqa: BLE001
             _ai_seen["names"] = []
         _ai_seen["at"] = time.time()
@@ -540,7 +624,7 @@ def _ask_ai_machine(job: dict, wait: float) -> dict:
     if not ai_machines():
         raise llm.QuotaError("Không có máy AI nào đang bật và đã đăng nhập AI. Bật máy AI (hoặc đổi vai trò máy này thành \"cả hai\" ở Cài đặt).", time.time() + 300)
     rid = f"{worker_id()}-{int(time.time() * 1000):x}-{uuid.uuid4().hex[:6]}"
-    _db("PUT", f"{_llm_base(cfg)}/req/{rid}", {**job, "from": worker_id(), "at": int(time.time() * 1000), "wait": int(wait)}, timeout=120)
+    _db("PUT", f"{_llm_base(cfg)}/req/{rid}", {**job, "from": worker_id(), "at": now_ms(), "wait": int(wait)}, timeout=120)
     started, res = time.time(), None
     try:
         while res is None:
@@ -602,7 +686,7 @@ def remote_logins() -> dict:
             merged: dict = {}
             for wid, w in allw.items():
                 info = (w or {}).get("info") or {}
-                if wid == worker_id() or "ai" not in (info.get("roles") or []) or time.time() * 1000 - float(info.get("at") or 0) > 100_000:
+                if wid == worker_id() or "ai" not in (info.get("roles") or []) or now_ms() - float(info.get("at") or 0) > 100_000:
                     continue
                 for key, e in ((w or {}).get("logins") or {}).items():
                     cur = merged.setdefault(key, {"by": info.get("name") or wid})
@@ -666,9 +750,9 @@ def _claim(cfg: dict, rid: str) -> bool:
     get = _request(url, headers={"X-Firebase-ETag": "true"})
     with urllib.request.urlopen(get, timeout=30) as r:
         etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
-    if cur and cur.get("by") != worker_id() and time.time() * 1000 - float(cur.get("at") or 0) < (1800 + 600) * 1000:
+    if cur and cur.get("by") != worker_id() and now_ms() - float(cur.get("at") or 0) < (1800 + 600) * 1000:
         return False  # another machine is on it (a claim older than a full AI call is taken as abandoned)
-    put = _request(url, "PUT", json.dumps({"by": worker_id(), "at": int(time.time() * 1000)}).encode(), {"Content-Type": "application/json", "if-match": etag})
+    put = _request(url, "PUT", json.dumps({"by": worker_id(), "at": now_ms()}).encode(), {"Content-Type": "application/json", "if-match": etag})
     try:
         urllib.request.urlopen(put, timeout=30).read()
         return True
@@ -686,7 +770,7 @@ def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
 
     from . import llm
 
-    if time.time() * 1000 - float(job.get("at") or 0) > (float(job.get("wait") or llm.CLI_TIMEOUT + 900)) * 1000:
+    if now_ms() - float(job.get("at") or 0) > (float(job.get("wait") or llm.CLI_TIMEOUT + 900)) * 1000:
         _db("DELETE", f"{_llm_base(cfg)}/req/{rid}")  # the asker gave up long ago
         return
     if not _claim(cfg, rid):
@@ -717,7 +801,7 @@ def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
     after = llm.get_usage()
     out["usage"] = {"calls": after["calls"] - before["calls"], "input": after["input"] - before["input"], "output": after["output"] - before["output"],
                     "cost_usd": round(after["cost_usd"] - before["cost_usd"], 5), "provider": llm.provider_for(role), "model": llm.model_for(role, llm.provider_for(role))}
-    out["at"] = int(time.time() * 1000)
+    out["at"] = now_ms()
     _db("PUT", f"{_llm_base(cfg)}/res/{rid}", out, timeout=120)
     _state["served"] += 1
 
@@ -737,7 +821,7 @@ def _serve_service(cfg: dict, rid: str, job: dict) -> None:
         out["data"] = json.dumps(fn(**json.loads(job.get("args") or "{}")), ensure_ascii=False)
     except Exception as e:  # noqa: BLE001
         out["error"] = str(e)[:500]
-    out["at"] = int(time.time() * 1000)
+    out["at"] = now_ms()
     _db("PUT", f"{_llm_base(cfg)}/res/{rid}", out, timeout=120)
     _state["served"] += 1
 

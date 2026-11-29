@@ -70,6 +70,10 @@
     "vf": {
       "$uid": {
         ".read": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
+        "clock": {
+          ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+          ".validate": "newData.val() === now"
+        },
         "workers": {
           "$worker": {
             ".write": "auth != null && auth.token.owner === $uid && auth.token.worker === $worker && root.child('vfk').child($uid).child($worker).child('revoked').val() === false",

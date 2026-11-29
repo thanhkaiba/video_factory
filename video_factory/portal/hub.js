@@ -14,7 +14,7 @@
   const q = (s) => document.querySelector(s);
   const qa = (s) => [...document.querySelectorAll(s)];
   const e = (s) => esc(s);
-  const now = () => Date.now();
+  const now = () => R()?.now?.() ?? Date.now();  // by the server's clock (portal.js): the machines' times are compared with it
   const ago = (t) => { if (!t) return ""; const s = Math.max(0, Math.round((now() - t) / 1000)); return s < 5 ? "vừa xong" : s < 60 ? `${s} giây trước` : s < 3600 ? `${Math.round(s / 60)} phút trước` : s < 86400 ? `${Math.round(s / 3600)} giờ trước` : new Date(t).toLocaleDateString("vi-VN"); };
   const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "kenh";
   const say = (msg, bad) => toast(msg, bad ? 8000 : 4000, bad);

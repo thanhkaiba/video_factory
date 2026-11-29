@@ -5,7 +5,7 @@ free makes the next video.
     vf/<uid>/hub/rev                   changes whenever a channel changes
     vf/<uid>/hub/catalog               {data, hash, version, by, at}: the choices the portal's forms offer
     vf/<uid>/hub/jobs/<id>             one video: {channel, topic, notes, kind, count, status, worker, local_id,
-                                       stage, progress, title, error, youtube_id, created, updated}
+                                       stage, progress, title, error, youtube_id, publish_at, created, updated}
     vf/<uid>/workers/<wid>/caps        what this machine has (GPU, models, voices, AI, API keys)
     vf/<uid>/workers/<wid>/fit/<key>   {ok, missing, rev}: whether this machine can make that channel's videos
 
@@ -38,7 +38,8 @@ _lock = threading.Lock()
 
 
 def _ms() -> int:
-    return int(time.time() * 1000)
+    """Now, by the server's clock: these times are compared by other machines and by the portal."""
+    return cloud.now_ms()
 
 
 def _base(cfg: dict) -> str:
@@ -364,7 +365,11 @@ def _catalog(base: str) -> None:
 # ------------------------------------------------------------------ copying progress back to the server
 def _job_view(v: dict, full: bool) -> dict:
     out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2),
-           "title": v.get("title") or "", "topic": v.get("topic") or "", "error": (v.get("error") or "")[:500],  # (the topic the AI picked, as soon as it does) "youtube_id": v.get("youtube_id") or "", "publish_at": v.get("publish_at") or "",
+           "title": v.get("title") or "", "topic": v.get("topic") or "", "error": (v.get("error") or "")[:500],  # (the topic the AI picked, as soon as it does)
+           # where it went on YouTube and when it is due: the portal tells its own videos from the channel's others by
+           # youtube_id. Without a value they are null, which the database does not store (and which takes away a
+           # value that is no longer true: a schedule cancelled, an upload removed).
+           "youtube_id": v.get("youtube_id") or None, "publish_at": v.get("publish_at") or None,
            "worker": cloud.worker_id(), "local_id": v["id"], "updated": _ms()}
     if full:
         out.update(notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
@@ -457,14 +462,35 @@ def reserver(cid: int):
 
 
 # ------------------------------------------------------------------ taking the next video from the server
-def _take(base: str, jid: str) -> dict | None:
-    """Claim a job: the write succeeds only if nobody changed the job since it was read (ETag)."""
+STALE_BEAT = 180  # a machine heard from within this time (it reports every 30 s) is on
+
+
+def _abandoned(base: str, j: dict) -> bool:
+    """True for a job another machine took long ago and never started, when that machine no longer reports:
+    it was switched off (or lost its network) between taking the job and starting it, and only it would give
+    the job back. A machine that still reports is left alone: it gives back what it cannot start by itself."""
+    who = str(j.get("worker") or "")
+    if j.get("status") != "claimed" or j.get("moved") or j.get("local_id") or not who or who == cloud.worker_id():
+        return False
+    if _ms() - int(j.get("claimed") or j.get("updated") or 0) <= STALE_CLAIM * 1000:
+        return False
+    beat = cloud._db("GET", f"{base}/workers/{urllib.parse.quote(who, safe='')}/info/at")
+    return _ms() - float(beat or 0) > STALE_BEAT * 1000
+
+
+def _take(base: str, jid: str, abandoned: bool = False) -> dict | None:
+    """Claim a job: the write succeeds only if nobody changed the job since it was read (ETag). With
+    `abandoned`, a job another machine left behind may be taken too (see _abandoned): by the same conditional
+    write, so of two machines that try only one gets it, and not at all if its first machine just started it."""
     url = f"{base}/hub/jobs/{jid}.json"
     get = cloud._request(url, headers={"X-Firebase-ETag": "true"})
     with urllib.request.urlopen(get, timeout=30) as r:
         etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
-    if not isinstance(cur, dict) or cur.get("status") != "queued" or cur.get("worker") or cur.get("moved"):
+    if not isinstance(cur, dict) or cur.get("moved"):
         return None
+    if cur.get("status") != "queued" or cur.get("worker"):
+        if not (abandoned and _abandoned(base, cur)):
+            return None
     new = {**cur, "status": "claimed", "worker": cloud.worker_id(), "claimed": _ms(), "updated": _ms()}
     new.pop("q", None)  # out of the waiting list
     put = cloud._request(url, "PUT", json.dumps(new).encode(), {"Content-Type": "application/json", "if-match": etag})
@@ -495,7 +521,7 @@ def claim_next() -> bool:
     me = cloud.worker_id()
     # Only the channels this machine may and can run are asked about: a long queue of another channel's
     # videos never hides the ones it could make. Waiting jobs carry q = their channel (cleared once taken).
-    todo = []
+    todo, mine = [], {}
     for key, e in chans.items():
         if not isinstance(e, dict) or not e.get("name"):
             continue
@@ -505,10 +531,17 @@ def claim_next() -> bool:
             continue
         if (allowed and not allowed.get(me)) or missing(_cfg_of(e)):
             continue
+        mine[key] = e
         got = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"q"', "equalTo": json.dumps(key), "limitToFirst": 5}) or {}
-        todo += [(jid, j, key, e) for jid, j in got.items() if isinstance(j, dict)]
-    for jid, j, key, e in sorted(todo, key=lambda x: x[1].get("created") or 0):
-        job = _take(base, jid)
+        todo += [(jid, j, key, e, False) for jid, j in got.items() if isinstance(j, dict)]
+    if mine:
+        # Jobs a machine took and never started are no longer in the waiting list (no q). When that machine
+        # went silent they would wait for somebody to press "Giao máy khác": this machine takes them instead.
+        held = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"claimed"', "limitToFirst": 20}) or {}
+        todo += [(jid, j, j.get("channel"), mine[j.get("channel")], True) for jid, j in held.items()
+                 if isinstance(j, dict) and j.get("channel") in mine and j.get("worker") != me and _ms() - int(j.get("claimed") or j.get("updated") or 0) > STALE_CLAIM * 1000]
+    for jid, j, key, e, left in sorted(todo, key=lambda x: x[1].get("created") or 0):
+        job = _take(base, jid, abandoned=left)
         if not job:
             continue
         try:
