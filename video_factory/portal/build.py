@@ -37,6 +37,9 @@ def main() -> None:
            '<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Video Factory">\n')
     assert "</title>\n" in html
     html = html.replace("</title>\n", "</title>\n" + pwa, 1)
+    # The opening screen: first thing in the body, all inline, so it is on screen before the stylesheets and scripts come.
+    assert "<body>\n" in html
+    html = html.replace("<body>\n", "<body>\n" + (HERE / "splash.html").read_text(encoding="utf-8"), 1)
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():
         shutil.copy2(HERE / "portal-config.example.js", OUT / "portal-config.js")

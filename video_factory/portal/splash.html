@@ -1,0 +1,160 @@
+<!-- The opening screen: drawn before any stylesheet or script has come, so it is all inline. It shows the companion
+     last on the cover (waifu.js keeps her in localStorage "vf-splash"), and leaves when the first page is drawn. -->
+<style>
+#vf-splash{position:fixed;inset:0;z-index:10000;overflow:hidden;background:#07040d;color:#fff;--muse:#dc2626;--fx:50%;--fy:30%;
+  --ff:'Barlow Condensed','Arial Narrow','Roboto Condensed',Impact,system-ui,sans-serif;font-family:var(--ff);contain:strict;
+  clip-path:polygon(0 0,100% 0,100% 100%,0 100%);transition:clip-path .62s cubic-bezier(.7,0,.2,1),opacity .5s ease}
+#vf-splash *{box-sizing:border-box}
+#vf-splash .sp-art{position:absolute;inset:0;opacity:0;transition:opacity .7s ease}
+#vf-splash.art .sp-art{opacity:1}
+#vf-splash .sp-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--fx) var(--fy);
+  transform-origin:var(--fx) var(--fy);animation:sp-zoom 9s cubic-bezier(.2,.6,.2,1) both;filter:saturate(1.12) contrast(1.04)}
+#vf-splash.cut .sp-art img{inset:auto 0 0 auto;width:auto;height:112%;max-width:none;right:-4%;bottom:-14%;object-fit:contain;
+  filter:drop-shadow(0 0 46px color-mix(in srgb,var(--muse) 70%,transparent)) saturate(1.1);transform-origin:60% 30%}
+#vf-splash .sp-burst{position:absolute;inset:-30%;opacity:.5;mix-blend-mode:screen;
+  background:repeating-conic-gradient(from 0deg at 68% 42%,transparent 0 5deg,color-mix(in srgb,var(--muse) 55%,transparent) 5deg 5.6deg,transparent 5.6deg 11deg);
+  -webkit-mask:radial-gradient(circle at 68% 42%,transparent 0 22%,#000 60%);mask:radial-gradient(circle at 68% 42%,transparent 0 22%,#000 60%);
+  animation:sp-spin 40s linear infinite}
+#vf-splash .sp-tone{position:absolute;inset:0;background:
+  repeating-linear-gradient(0deg,transparent 0 2px,#0000001f 2px 3px),
+  linear-gradient(100deg,#07040df2 0%,#07040dcc 26%,#07040d55 48%,transparent 66%),
+  linear-gradient(0deg,#07040df0 0%,transparent 34%),
+  radial-gradient(120% 120% at 70% 40%,transparent 50%,#07040dc0 100%)}
+#vf-splash .sp-tone::after{content:'';position:absolute;inset:0;opacity:.22;mix-blend-mode:overlay;
+  background:radial-gradient(circle,#fff 1px,transparent 1.4px) 0 0/7px 7px}
+/* the two blades that cut the screen open */
+#vf-splash .sp-blade{position:absolute;top:-10%;bottom:-10%;width:70%;transform:skewX(-14deg);z-index:5;will-change:transform}
+#vf-splash .sp-blade.a{left:-12%;background:linear-gradient(90deg,#07040d 0 92%,var(--muse) 92% 97%,#fff 97% 100%);animation:sp-a .85s .12s cubic-bezier(.8,0,.15,1) both}
+#vf-splash .sp-blade.b{right:-12%;background:linear-gradient(270deg,#07040d 0 92%,var(--muse) 92% 97%,#fff 97% 100%);animation:sp-b .85s .12s cubic-bezier(.8,0,.15,1) both}
+#vf-splash .sp-stripe{position:absolute;left:-10%;right:-10%;height:34px;z-index:2;transform:rotate(-7deg);opacity:.9;
+  background:var(--muse);box-shadow:0 0 0 2px #07040d,0 0 28px color-mix(in srgb,var(--muse) 60%,transparent);overflow:hidden;white-space:nowrap;
+  font:italic 900 15px/34px 'Barlow Condensed','Arial Narrow',Impact,sans-serif;letter-spacing:.5em;color:#07040d;text-shadow:none}
+#vf-splash .sp-stripe span{display:inline-block;padding-left:100%;animation:sp-run 18s linear infinite}
+#vf-splash .sp-stripe.t{top:9%}
+#vf-splash .sp-stripe.d{bottom:-2%;left:40%;transform:rotate(-7deg) scaleX(-1);opacity:.28}
+#vf-splash .sp-corner{position:absolute;width:54px;height:54px;border:3px solid #fff;z-index:3;opacity:.9;animation:sp-in .5s .7s both}
+#vf-splash .sp-corner.tl{left:18px;top:18px;border-right:0;border-bottom:0}
+#vf-splash .sp-corner.br{right:18px;bottom:18px;border-left:0;border-top:0;border-color:var(--muse)}
+#vf-splash .sp-kana{position:absolute;right:22px;top:50%;z-index:3;writing-mode:vertical-rl;transform:translateY(-50%);
+  font:900 clamp(34px,7vh,72px)/1 'Zen Maru Gothic','Yu Gothic','Hiragino Sans',sans-serif;letter-spacing:.12em;color:transparent;
+  -webkit-text-stroke:1.5px #ffffffb0;animation:sp-in .7s .75s both}
+#vf-splash .sp-copy{position:absolute;left:clamp(20px,6vw,90px);bottom:clamp(64px,15vh,150px);z-index:4;max-width:min(92vw,900px)}
+#vf-splash .sp-eye{display:inline-block;padding:3px 14px 3px 10px;background:var(--muse);color:#fff;font:italic 800 clamp(12px,1.5vw,16px)/1.5 var(--ff);
+  letter-spacing:.34em;text-transform:uppercase;transform:skewX(-12deg);animation:sp-slide .5s .72s cubic-bezier(.2,.9,.2,1) both}
+#vf-splash h1{margin:10px 0 0;font:italic 900 clamp(58px,13.5vw,190px)/.8 var(--ff);letter-spacing:-.02em;text-transform:uppercase;
+  transform:skewX(-8deg);transform-origin:left bottom;text-shadow:5px 5px 0 var(--muse),10px 10px 0 #07040d}
+#vf-splash h1 b{display:block;overflow:hidden;font-weight:inherit;padding:.06em .12em .1em 0}
+#vf-splash h1 b i{display:block;font-style:inherit;animation:sp-up .62s cubic-bezier(.2,.9,.2,1) both}
+#vf-splash h1 b:nth-child(1) i{animation-delay:.78s}
+#vf-splash h1 b:nth-child(2) i{animation-delay:.9s;color:transparent;-webkit-text-stroke:2px #fff;text-shadow:5px 5px 0 var(--muse)}
+#vf-splash .sp-who{margin-top:14px;font:italic 700 clamp(14px,1.7vw,19px)/1.3 var(--ff);letter-spacing:.2em;text-transform:uppercase;
+  color:#ffffffc8;animation:sp-in .6s 1.1s both}
+#vf-splash .sp-who em{font-style:inherit;color:var(--muse);filter:brightness(1.5)}
+#vf-splash .sp-load{position:absolute;left:clamp(20px,6vw,90px);right:clamp(20px,6vw,90px);bottom:clamp(20px,5vh,46px);z-index:4;
+  display:grid;grid-template-columns:1fr auto;gap:6px 16px;align-items:end;animation:sp-in .5s .9s both}
+#vf-splash .sp-step{font:italic 800 clamp(12px,1.4vw,15px)/1 var(--ff);letter-spacing:.34em;text-transform:uppercase;color:#ffffffd0}
+#vf-splash .sp-step::after{content:'';display:inline-block;width:.5em;height:.9em;margin-left:.4em;background:var(--muse);vertical-align:-.08em;animation:sp-blink .8s steps(2) infinite}
+#vf-splash .sp-pct{font:italic 900 clamp(34px,5vw,62px)/.8 var(--ff);font-variant-numeric:tabular-nums;text-shadow:3px 3px 0 var(--muse)}
+#vf-splash .sp-pct small{font-size:.42em;margin-left:2px;opacity:.8}
+#vf-splash .sp-bar{grid-column:1/-1;height:8px;transform:skewX(-30deg);background:#ffffff24;overflow:hidden}
+#vf-splash .sp-bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(var(--p,0));transition:transform .35s ease-out;
+  background:linear-gradient(90deg,var(--muse),#fff);box-shadow:0 0 18px var(--muse)}
+#vf-splash .sp-bar i::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(110deg,transparent 0 10px,#ffffff66 10px 14px);animation:sp-run2 .7s linear infinite}
+/* leaving: cut away on the slant */
+#vf-splash.out{clip-path:polygon(110% 0,110% 0,100% 100%,100% 100%);pointer-events:none}
+#vf-splash.out .sp-copy,#vf-splash.out .sp-load{transition:transform .5s ease,opacity .4s;transform:translateX(-40px);opacity:0}
+/* waiting behind the sign-in card: only the picture stays */
+#vf-splash.hold{z-index:9990}
+#vf-splash.hold .sp-load,#vf-splash.hold .sp-stripe.t{display:none}
+#vf-splash.hold .sp-copy{bottom:auto;top:clamp(18px,5vh,60px)}
+#vf-splash.hold h1{font-size:clamp(40px,7vw,96px)}
+#vf-splash.hold~#vf-portal,html.vf-sp-hold #vf-portal{background:transparent!important;place-items:end center!important;padding-bottom:max(24px,9vh)!important}
+html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px solid color-mix(in srgb,var(--muse,#dc2626) 60%,transparent);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 20px 60px #000a,8px 8px 0 color-mix(in srgb,var(--muse,#dc2626) 70%,transparent)}
+@keyframes sp-zoom{from{transform:scale(1.22)}to{transform:scale(1.04)}}
+@keyframes sp-spin{to{transform:rotate(360deg)}}
+@keyframes sp-a{from{transform:translateX(0) skewX(-14deg)}to{transform:translateX(-115%) skewX(-14deg)}}
+@keyframes sp-b{from{transform:translateX(0) skewX(-14deg)}to{transform:translateX(115%) skewX(-14deg)}}
+@keyframes sp-in{from{opacity:0}to{opacity:.95}}
+@keyframes sp-slide{from{opacity:0;transform:translateX(-40px) skewX(-12deg)}to{opacity:1;transform:skewX(-12deg)}}
+@keyframes sp-up{from{transform:translateY(110%)}to{transform:none}}
+@keyframes sp-blink{50%{opacity:0}}
+@keyframes sp-run{to{transform:translateX(-100%)}}
+@keyframes sp-run2{to{transform:translateX(14px)}}
+/* an upright picture on a wide screen: a slanted panel on the right instead of a crop of her face alone */
+@media (min-width:761px) and (min-aspect-ratio:5/4){
+  #vf-splash.tall .sp-art{left:auto;width:max(46%,82vh);clip-path:polygon(17% 0,100% 0,100% 100%,0 100%)}
+  #vf-splash.tall .sp-art::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,var(--muse) 0,transparent 16%);opacity:.5;mix-blend-mode:screen}
+}
+@media (max-width:760px){
+  #vf-splash .sp-tone{background:repeating-linear-gradient(0deg,transparent 0 2px,#0000001f 2px 3px),linear-gradient(0deg,#07040df5 0%,#07040dd0 30%,#07040d40 52%,transparent 68%)}
+  #vf-splash.cut .sp-art img{right:50%;transform:translateX(50%);height:92%;bottom:6%;animation:none}
+  #vf-splash .sp-kana{right:10px;top:38%;font-size:clamp(28px,5vh,46px)}
+  #vf-splash .sp-stripe.d{display:none}
+  #vf-splash .sp-corner{width:34px;height:34px}
+}
+@media (prefers-reduced-motion:reduce){
+  #vf-splash *,#vf-splash{animation:none!important}
+  #vf-splash .sp-blade,#vf-splash .sp-burst{display:none}
+  #vf-splash{transition:opacity .3s}
+  #vf-splash.out{clip-path:none;opacity:0}
+}
+</style>
+<div id="vf-splash" role="status" aria-label="Đang mở Video Factory">
+  <div class="sp-art"><img alt="" decoding="async"></div>
+  <div class="sp-burst"></div>
+  <div class="sp-tone"></div>
+  <div class="sp-stripe t" aria-hidden="true"><span>NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦</span></div>
+  <div class="sp-stripe d" aria-hidden="true"><span>NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦</span></div>
+  <i class="sp-corner tl"></i><i class="sp-corner br"></i>
+  <div class="sp-kana" aria-hidden="true"></div>
+  <div class="sp-copy">
+    <span class="sp-eye">Now loading</span>
+    <h1><b><i>Video</i></b><b><i>Factory</i></b></h1>
+    <div class="sp-who"></div>
+  </div>
+  <div class="sp-load"><span class="sp-step">Đang nạp giao diện</span><span class="sp-pct"><span>00</span><small>%</small></span><div class="sp-bar"><i></i></div></div>
+  <i class="sp-blade a"></i><i class="sp-blade b"></i>
+</div>
+<script>
+(function () {
+  var el = document.getElementById("vf-splash"), root = document.documentElement, t0 = Date.now();
+  if (!el) return;
+  // her picture: the one last on the cover; the first visit has the default
+  var d = { s: "/static/art/waifu/raiden.webp", c: "#8b5cf6", x: 50, y: 20, k: 1, n: "雷電将軍" };
+  try { var j = JSON.parse(localStorage.getItem("vf-splash") || "null"); if (j && typeof j.s === "string" && /^\/static\/art\/[\w./-]+$/.test(j.s)) d = j; } catch (e) {}
+  var hex = /^#[0-9a-f]{3,8}$/i.test(d.c) ? d.c : "#dc2626";
+  el.style.setProperty("--muse", hex); el.style.setProperty("--fx", (+d.x || 50) + "%"); el.style.setProperty("--fy", (+d.y || 25) + "%");
+  if (d.k) el.classList.add("cut");
+  el.querySelector(".sp-kana").textContent = String(d.n || "").slice(0, 14);
+  var who = el.querySelector(".sp-who"); who.textContent = "Studio đang mở cửa"; if (d.n) { who.textContent = "Trực ca hôm nay · "; var em = document.createElement("em"); em.textContent = String(d.n).slice(0, 24); who.appendChild(em); }
+  var img = el.querySelector(".sp-art img");
+  img.onload = function () { if (!d.k && img.naturalWidth < img.naturalHeight * 1.2) el.classList.add("tall"); el.classList.add("art"); };
+  img.src = d.s;
+
+  var pct = el.querySelector(".sp-pct span"), bar = el.querySelector(".sp-bar i"), step = el.querySelector(".sp-step");
+  var p = 0, floor = 0, done = false, gone = false, held = false;
+  function show(v) { p = Math.max(p, Math.min(100, v)); pct.textContent = (p < 10 ? "0" : "") + Math.floor(p); bar.style.setProperty("--p", (p / 100).toFixed(3)); }
+  // the number creeps toward 92 on its own and jumps when a real step is reached
+  var tick = setInterval(function () { if (done) return; var cap = Math.max(floor, 92); show(p + Math.max(.25, (cap - p) * .07)); if (p > 92) p = 92; }, 90);
+  function stage(text, at) { if (done) return; step.textContent = text; floor = at; show(at); }
+  document.addEventListener("DOMContentLoaded", function () { stage("Đang kết nối máy chủ", 55); });
+
+  function drawn() { var v = document.getElementById("view"); if (!v) return false; for (var c = v.firstElementChild; c; c = c.nextElementSibling) if (!/\bld-(tag|skel)\b/.test(c.className || "")) return true; return false; }
+  function leave() {
+    if (gone) return; gone = true; done = true; clearInterval(tick); mo.disconnect(); root.classList.remove("vf-sp-hold");
+    step.textContent = "Sẵn sàng"; show(100);
+    setTimeout(function () { el.classList.add("out"); setTimeout(function () { el.remove(); }, 720); }, 260);
+  }
+  function look() {
+    if (gone) return;
+    var card = document.getElementById("vf-portal");
+    if (card && !held) { held = true; el.classList.add("hold"); root.classList.add("vf-sp-hold"); root.style.setProperty("--muse", hex); }  // sign-in: she stays behind the card
+    if (!card && held) { held = false; el.classList.remove("hold"); root.classList.remove("vf-sp-hold"); stage("Đang lấy dữ liệu", 78); }
+    if (!card && drawn()) { var wait = 1500 - (Date.now() - t0); wait > 0 ? setTimeout(leave, wait) : leave(); }
+  }
+  var mo = new MutationObserver(look);
+  mo.observe(root, { childList: true, subtree: true });
+  setTimeout(function () { if (!held) leave(); }, 12000);  // never in the way for long, whatever went wrong
+})();
+</script>
