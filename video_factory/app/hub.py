@@ -285,10 +285,10 @@ def _catalog(base: str) -> None:
 # ------------------------------------------------------------------ copying progress back to the server
 def _job_view(v: dict, full: bool) -> dict:
     out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2),
-           "title": v.get("title") or "", "error": (v.get("error") or "")[:500], "youtube_id": v.get("youtube_id") or "", "publish_at": v.get("publish_at") or "",
+           "title": v.get("title") or "", "topic": v.get("topic") or "", "error": (v.get("error") or "")[:500],  # (the topic the AI picked, as soon as it does) "youtube_id": v.get("youtube_id") or "", "publish_at": v.get("publish_at") or "",
            "worker": cloud.worker_id(), "local_id": v["id"], "updated": _ms()}
     if full:
-        out.update(topic=v.get("topic") or "", notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
+        out.update(notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
         # what makes the video this video, so that another machine can make it again ("Giao máy khác")
         if v["meta"].get("episode"):
             out["episode"] = int(v["meta"]["episode"])
