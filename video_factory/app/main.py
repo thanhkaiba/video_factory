@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -582,6 +582,17 @@ async def upload_voice(file: UploadFile):
         _fail(ValueError("Chỉ nhận file âm thanh (.wav, .mp3, .m4a, .flac, .ogg)."))
     (config.VOICES / name).write_bytes(await file.read())
     return {"name": name}
+
+
+# --- finding a niche for a new channel (Opus 5.5 searching the web; started from the portal, asked until done)
+@app.post("/api/research/niche")
+def research_niche(body: dict):
+    return niche.start(body or {})
+
+
+@app.get("/api/research/niche/{tid}")
+def research_niche_state(tid: str):
+    return niche.state(tid)
 
 
 @app.post("/api/voices/preview")
