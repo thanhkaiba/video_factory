@@ -176,11 +176,11 @@
       <div id="dash-review"></div>
       <div class="card"><div class="head"><h2>Kênh</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a><a class="btn primary small" href="${href("new")}">${icon("plus")}Kênh mới</a></div></div>
         ${cs.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Người đăng ký</th><th class="num">Lượt xem</th><th class="num">Đang làm</th><th class="num">Chờ duyệt</th><th class="num">Đã đăng</th><th>Máy chạy được</th></tr></thead><tbody>
-          ${cs.map(([k, c]) => { const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), run = runners(k); return `<tr class="click" data-go="${e(href("c", k, "overview"))}">
+          ${cs.map(([k, c]) => { const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), able = runners(k); return `<tr class="click" data-go="${e(href("c", k, "overview"))}">
             <td><div style="display:flex;gap:10px;align-items:center">${avatar(c)}<div><b>${e(c.name)}</b><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</div></div></div></td>
             <td class="num">${nf(c.youtube?.subs)}</td><td class="num">${nf(c.youtube?.views)}</td>
             <td class="num">${js.filter((j) => GROUPS.active.includes(j.status)).length}</td><td class="num">${(() => { const n = js.filter(isReview).length; return n ? `<span class="badge warn">${n}</span>` : 0; })()}</td><td class="num">${js.filter((j) => GROUPS.done.includes(j.status)).length}</td>
-            <td>${run.length ? e(run.map(wname).join(", ")) : '<span class="badge bad">chưa có máy</span>'}</td></tr>`; }).join("")}</tbody></table></div>`
+            <td>${able.length ? e(able.map(wname).join(", ")) : '<span class="badge bad">chưa có máy</span>'}</td></tr>`; }).join("")}</tbody></table></div>`
           : emptyState("Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server.", `<a class="btn primary" href="${href("new")}">Tạo kênh</a> <a class="btn" href="${href("import")}">Lấy kênh từ một máy</a>`)}</div>
       <div class="card"><div class="head"><h2>Máy</h2><a class="btn small" href="${href("machines")}">Quản lý máy</a></div><div id="dash-machines"></div></div>`;
     $v().onclick = (ev) => { const t = ev.target.closest("[data-go]"); if (t && !ev.target.closest("a,button")) location.hash = t.dataset.go; };
@@ -261,7 +261,7 @@
     ({ overview: chanOverview, videos: chanVideos, settings: () => channelForm(r.key), machines: chanMachines })[r.tab](r.key);
   }
   function chanOverview(key) {
-    const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), run = runners(key);
+    const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), able = runners(key);
     $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
@@ -275,7 +275,7 @@
         </div>
         <div class="muted" style="margin-top:8px">${yt.stats_at || f.stats_at ? `Số liệu lúc ${new Date(Math.max(yt.stats_at || 0, f.stats_at || 0)).toLocaleString("vi-VN")} · ` : ""}Đăng nhập lưu trên server; máy nhận khi làm video của kênh. Lần đầu cần OAuth client loại Web của Google (trang <a href="${href("keys")}">Key &amp; provider</a>).</div></div>
       <div class="card"><div class="head"><h2>Máy chạy kênh</h2><a class="btn small" href="${href("c", key, "machines")}">Chọn máy</a></div>
-        ${run.length ? `<div>${run.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " (tắt)"}</span>`).join(" ")}</div>` : note("Chưa có máy nào đủ điều kiện chạy kênh này. Xem trang <b>Máy chạy kênh</b> để biết máy thiếu gì.", "warn")}</div>
+        ${able.length ? `<div>${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " (tắt)"}</span>`).join(" ")}</div>` : note("Chưa có máy nào đủ điều kiện chạy kênh này. Xem trang <b>Máy chạy kênh</b> để biết máy thiếu gì.", "warn")}</div>
       <div class="card"><div class="head"><h2>Video gần đây</h2><a class="btn small" href="${href("c", key, "videos")}">Tất cả video</a></div><div data-jobs="recent" data-key="${e(key)}"></div></div>`;
     const box = q("[data-jobs]");
     drawJobList(box);
@@ -289,7 +289,7 @@
   }
   function chanVideos(key) {
     const c = H.channels[key], cfg = cfgOf(c), type = cfg.content_type, story = type === "story";
-    const pillars = String(cfg.topics || "").split("\n").map((t) => t.trim()).filter(Boolean), run = runners(key);
+    const pillars = String(cfg.topics || "").split("\n").map((t) => t.trim()).filter(Boolean), able = runners(key);
     const ph = type === "vietsub" ? "Dán link video nguồn, mỗi dòng một video.\nĐể trống: quét các nguồn của kênh để lấy video mới."
       : type === "book" ? "Để trống: làm các tập tiếp theo trong kế hoạch chuyển thể.\nHoặc gõ chủ đề, mỗi dòng một video."
       : (pillars.length ? `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn một chủ đề"} trong các tuyến của kênh (${pillars.slice(0, 4).join(", ")}${pillars.length > 4 ? "..." : ""}).`
@@ -304,7 +304,7 @@
           <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
           <span class="muted" id="nv-hint"></span></div>
         <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
-        <div class="muted" style="margin-top:8px">${run.length ? `Máy làm được kênh này: ${run.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
+        <div class="muted" style="margin-top:8px">${able.length ? `Máy làm được kênh này: ${able.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]"));
     const lines = () => q("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
@@ -768,42 +768,96 @@
     }
   }
 
-  // ---------------------------------------------------------------- keys
-  const SECRETS = [
-    ["ai", "anthropic_api_key", "Claude API key", "password"], ["ai", "claude_code_token", "Token Claude Code (chạy `claude setup-token` trên một máy có trình duyệt)", "password"],
-    ["ai", "codex_api_key", "API key cho Codex", "password"], ["ai", "codex_auth_json", "Nội dung ~/.codex/auth.json (Codex đăng nhập bằng ChatGPT)", "area"],
-    ["ai", "youtube_client_secret", "File client_secret.json của YouTube (dán nội dung)", "area"], ["ai", "fb_app_id", "Facebook App ID", "text"], ["ai", "fb_app_secret", "Facebook App Secret", "password"],
-    ["gpu", "hf_token", "Hugging Face token (tải model)", "password"], ["gpu", "openai_tts_key", "Key cho máy chủ TTS kiểu OpenAI", "password"],
-  ];
+  // ---------------------------------------------------------------- keys, by what they are for and who provides them
+  const BRAND = {
+    anthropic: { name: "Anthropic · Claude API", domain: "anthropic.com", color: "#d97757", get: "https://console.anthropic.com/settings/keys" },
+    claude: { name: "Claude Code", domain: "claude.ai", color: "#d97757", get: "https://docs.claude.com/en/docs/claude-code/setup" },
+    openai: { name: "OpenAI", domain: "openai.com", color: "#10a37f", get: "https://platform.openai.com/api-keys" },
+    replicate: { name: "Replicate", domain: "replicate.com", color: "#ea2804", get: "https://replicate.com/account/api-tokens" },
+    fal: { name: "fal.ai", domain: "fal.ai", color: "#7c3aed", get: "https://fal.ai/dashboard/keys" },
+    bfl: { name: "Black Forest Labs", domain: "bfl.ai", color: "#111827", get: "https://api.bfl.ai/" },
+    elevenlabs: { name: "ElevenLabs", domain: "elevenlabs.io", color: "#000000", get: "https://elevenlabs.io/app/settings/api-keys" },
+    freesound: { name: "Freesound", domain: "freesound.org", color: "#ff6600", get: "https://freesound.org/apiv2/apply" },
+    google: { name: "Google Cloud · YouTube Data API", domain: "youtube.com", color: "#ff0000", get: "https://console.cloud.google.com/apis/credentials" },
+    meta: { name: "Meta for Developers", domain: "facebook.com", color: "#1877f2", get: "https://developers.facebook.com/apps" },
+    huggingface: { name: "Hugging Face", domain: "huggingface.co", color: "#ffcc4d", get: "https://huggingface.co/settings/tokens" },
+    selfhost: { name: "Máy chủ TTS tự dựng", domain: "", color: "#64748b", get: "" },
+  };
+  const brandIcon = (b) => {
+    const B = BRAND[b] || { name: b, color: "#64748b" }, letter = e((B.name || "?").slice(0, 1).toUpperCase());
+    const mono = `<span style="width:36px;height:36px;border-radius:9px;display:grid;place-items:center;font-weight:800;color:#fff;background:${B.color}">${letter}</span>`;
+    return B.domain ? `<span style="width:36px;height:36px;border-radius:9px;display:grid;place-items:center;background:#fff;flex:0 0 auto;overflow:hidden"><img src="https://www.google.com/s2/favicons?domain=${B.domain}&sz=64" alt="" width="24" height="24" onerror="this.parentNode.outerHTML='${mono.replace(/'/g, "&#39;").replace(/"/g, "&quot;")}'"></span>` : mono;
+  };
+  // the settings each provider needs, and which shelf of the vault holds them (ai: only machines that write; gpu: every machine)
+  function keyFields() {
+    const cat = H.cat || {}, kinds = cat.api_providers || {};
+    const byKey = {};  // provider key name -> {brand, uses: {kind: [labels]}}
+    for (const [kind, list] of Object.entries(kinds)) for (const p of list || []) if (p.key) {
+      const k = (byKey[p.key] = byKey[p.key] || { uses: {} });
+      (k.uses[kind] = k.uses[kind] || []).push(String(p.label || p.id).split(" · ").slice(1).join(" · ") || p.label);
+    }
+    const prov = (key, kind) => ({ id: `provider:${key}`, shelf: "gpu", brand: BRAND[key] ? key : "", label: "API key", type: "password", uses: byKey[key]?.uses || {}, kind });
+    const groups = [
+      { id: "ai", title: "AI viết và duyệt kịch bản", note: "Dùng một trong ba cách. Claude Code / Codex chạy bằng gói thuê bao (không tính tiền theo lượt); Claude API tính tiền theo token.", fields: [
+        { id: "claude_code_token", shelf: "ai", brand: "claude", label: "Token Claude Code", type: "password", help: "Chạy <code>claude setup-token</code> trên một máy có trình duyệt, dán dòng nó in ra (dùng được một năm)." },
+        { id: "anthropic_api_key", shelf: "ai", brand: "anthropic", label: "API key", type: "password" },
+        { id: "codex_api_key", shelf: "ai", brand: "openai", label: "Codex · API key", type: "password" },
+        { id: "codex_auth_json", shelf: "ai", brand: "openai", label: "Codex · đăng nhập ChatGPT (nội dung ~/.codex/auth.json)", type: "area" },
+      ] },
+      { id: "image", title: "Ảnh", note: "Cho máy không đủ VRAM vẽ ảnh bằng ComfyUI, hoặc để giữ mặt nhân vật qua API.", fields: Object.keys(byKey).filter((k) => byKey[k].uses.image).map((k) => prov(k, "image")) },
+      { id: "voice", title: "Giọng đọc", fields: [...Object.keys(byKey).filter((k) => byKey[k].uses.voice).map((k) => prov(k, "voice")),
+        { id: "openai_tts_key", shelf: "gpu", brand: "selfhost", label: "Key của máy chủ TTS kiểu OpenAI (nếu có)", type: "password", help: "Chỉ khi bạn tự dựng máy chủ đọc giọng theo chuẩn OpenAI." }] },
+      { id: "music", title: "Nhạc nền", fields: Object.keys(byKey).filter((k) => byKey[k].uses.music).map((k) => prov(k, "music")) },
+      { id: "sfx", title: "Tiếng động", fields: Object.keys(byKey).filter((k) => byKey[k].uses.sfx).map((k) => prov(k, "sfx")) },
+      { id: "youtube", title: "YouTube", note: `Đăng video và đọc số liệu kênh. Để bấm <b>Kết nối YouTube</b> ngay trên portal: OAuth client loại <b>Web application</b>, Authorized redirect URI <code style="user-select:all">${e(R().fnBase())}/linkCallback</code>, trong dự án đã bật YouTube Data API v3.`, fields: [
+        { id: "youtube_client_secret", shelf: "ai", brand: "google", label: "File client_secret.json (dán nội dung)", type: "area" }] },
+      { id: "facebook", title: "Facebook", note: `Đăng lên Trang và boost. Để kết nối Trang từ portal: thêm <code style="user-select:all">${e(R().fnBase())}/linkCallback</code> vào Valid OAuth Redirect URIs của ứng dụng.`, fields: [
+        { id: "fb_app_id", shelf: "ai", brand: "meta", label: "App ID", type: "text" }, { id: "fb_app_secret", shelf: "ai", brand: "meta", label: "App Secret", type: "password" }] },
+      { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." }] },
+    ];
+    return groups.filter((g) => g.fields.length);
+  }
+  const USE = { image: "Ảnh", voice: "Giọng", music: "Nhạc", sfx: "Tiếng động" };
   async function drawKeys() {
     const keys = (await R().rest("GET", "keys").catch(() => ({}))) || {}, names = new Set(keys.names || []), mine = keys.portal || {};
     const has = (n) => (mine[n] ? !mine[n].cleared : names.has(n));
-    const pkeys = {};
-    for (const kind of ["image", "voice", "music", "sfx"]) for (const p of H.cat?.api_providers?.[kind] || []) if (p.key) (pkeys[p.key] = pkeys[p.key] || []).push(p.label);
-    const row = (shelf, name, label, type) => {
-      const id = "k-" + name.replace(/[^a-z0-9]/gi, "_");
-      return `<tr><td style="width:38%"><b>${e(label)}</b><div class="muted">${e(name)}</div></td><td style="white-space:nowrap">${has(name) ? '<span class="badge ok">Đã có trên server</span>' : '<span class="badge">Chưa có</span>'}${mine[name]?.at ? `<div class="muted">sửa ${ago(mine[name].at)}</div>` : ""}</td>
-        <td>${type === "area" ? `<textarea id="${id}" rows="2" placeholder="Dán để thay"></textarea>` : `<input id="${id}" type="${type}" placeholder="${has(name) ? "Gõ để thay" : "Gõ để thêm"}" autocomplete="off">`}</td>
-        <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn small primary fit" data-save="${e(name)}" data-shelf="${shelf}" data-id="${id}">Lưu</button>${has(name) ? `<button class="btn small fit" data-clear="${e(name)}" data-shelf="${shelf}">Xoá</button>` : ""}</div></td></tr>`;
+    const groups = keyFields(), shown = new Set();
+    const all = groups.flatMap((g) => g.fields).filter((f, i, a) => a.findIndex((x) => x.id === f.id) === i), set = all.filter((f) => has(f.id)).length;
+    const row = (f) => {
+      const B = BRAND[f.brand] || {}, id = "k-" + f.id.replace(/[^a-z0-9]/gi, "_"), ok = has(f.id);
+      if (shown.has(f.id)) {  // the same key, already shown in an earlier group
+        return `<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--border)">${brandIcon(f.brand)}<div style="flex:1"><b>${e(B.name || f.id)}</b> <span class="muted">— dùng chung key đã nhập ở trên</span></div>${ok ? '<span class="badge ok">Đã có</span>' : '<span class="badge">Chưa có</span>'}</div>`;
+      }
+      shown.add(f.id);
+      const uses = Object.entries(f.uses || {}).map(([k, l]) => `<span class="badge" title="${e(l.join(", "))}">${USE[k] || k}: ${e(l.join(", "))}</span>`).join(" ");
+      return `<div style="display:grid;grid-template-columns:36px minmax(220px,1.2fr) minmax(260px,1.4fr);gap:14px;align-items:start;padding:12px 0;border-top:1px solid var(--border)">
+        ${brandIcon(f.brand)}
+        <div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${e(B.name || f.id)}</b>${ok ? '<span class="badge ok">Đã có trên server</span>' : '<span class="badge">Chưa có</span>'}</div>
+          <div class="muted" style="margin-top:2px">${e(f.label)}${mine[f.id]?.at ? ` · sửa ${ago(mine[f.id].at)}` : ""}</div>
+          ${uses ? `<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${uses}</div>` : ""}
+          ${f.help ? `<div class="muted" style="margin-top:6px;font-size:12px">${f.help}</div>` : ""}
+          ${B.get ? `<a href="${e(B.get)}" target="_blank" rel="noopener" style="font-size:13px;display:inline-block;margin-top:6px">Lấy key ở ${e(B.name.split(" · ")[0])} ↗</a>` : ""}</div>
+        <div>${f.type === "area" ? `<textarea id="${id}" rows="3" placeholder="${ok ? "Dán để thay" : "Dán vào đây"}" style="font-family:monospace;font-size:12px"></textarea>` : `<input id="${id}" type="${f.type}" placeholder="${ok ? "Gõ để thay key đang có" : "Dán key vào đây"}" autocomplete="off">`}
+          <div style="display:flex;gap:6px;margin-top:6px"><button class="btn small primary" data-save="${e(f.id)}" data-shelf="${f.shelf}" data-id="${id}">Lưu</button>${ok ? `<button class="btn small" data-clear="${e(f.id)}" data-shelf="${f.shelf}">Xoá</button>` : ""}</div></div></div>`;
     };
-    $v().innerHTML = `${noCat()}<div class="card"><h2>Key &amp; provider</h2>
-      <div class="muted">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi được, không đọc lại giá trị key.</div>
-      <h3>Nhà cung cấp ảnh, giọng, nhạc, tiếng động</h3><div class="table-wrap"><table><tbody>${Object.entries(pkeys).map(([k, labels]) => row("gpu", "provider:" + k, `${k} — ${labels.join(", ")}`, "password")).join("") || '<tr><td class="muted">Chưa có danh mục provider (cần một máy kết nối).</td></tr>'}</tbody></table></div>
-      <h3>AI, YouTube, Facebook, công cụ</h3>
-      ${note(`<b>Kết nối YouTube / Facebook từ portal</b> cần một lần thiết lập: Google Cloud console → Credentials → tạo <b>OAuth client loại Web application</b> (dự án đã bật YouTube Data API v3) với Authorized redirect URI <code style="user-select:all">${e(R().fnBase())}/linkCallback</code>, rồi dán file JSON của client đó vào ô "File client_secret.json" bên dưới. Ứng dụng Meta → Facebook Login → Settings: thêm cùng địa chỉ vào Valid OAuth Redirect URIs.`)}
-      <div class="table-wrap"><table><tbody>${SECRETS.map(([s, n, l, t]) => row(s, n, l, t)).join("")}</tbody></table></div></div>`;
+    $v().innerHTML = `${noCat()}<div class="card"><div class="head"><h2>Key &amp; provider</h2><span class="badge ${set ? "ok" : ""}">${set}/${all.length} đã có</span></div>
+        <div class="muted">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi, không đọc lại được giá trị key.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${groups.map((g) => `<a class="btn small" href="#" data-jump="${g.id}">${e(g.title)}</a>`).join("")}</div></div>
+      ${groups.map((g) => `<div class="card" id="kg-${g.id}"><h2>${e(g.title)}</h2>${g.note ? `<div class="muted" style="margin-bottom:4px">${g.note}</div>` : ""}${g.fields.map(row).join("")}</div>`).join("")}`;
     $v().onclick = (ev) => {
+      const j = ev.target.closest("[data-jump]");
+      if (j) { ev.preventDefault(); q(`#kg-${j.dataset.jump}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const b = ev.target.closest("[data-save],[data-clear]"); if (!b) return;
       const name = b.dataset.save || b.dataset.clear, shelf = b.dataset.shelf, v = b.dataset.save ? q("#" + b.dataset.id).value.trim() : "";
-      if (b.dataset.save && !v) return say("Gõ giá trị trước khi lưu.", true);
+      if (b.dataset.save && !v) return say("Dán key trước khi lưu.", true);
       (async () => {
-      if (b.dataset.clear && !(await sure(`Xoá ${name} khỏi server? Các máy sẽ không dùng được key này nữa.`, "Xoá key"))) return;
-      b.focus();
-      run(async () => {
-        await R().db("PUT", `vfs/${encodeURIComponent(R().uid())}/${shelf}/set/${encodeURIComponent(name)}`, { v, at: now() });
-        await R().rest("PATCH", "keys/portal", { [name]: { at: now(), cleared: !v } });
-        drawKeys();
-      }, v ? "Đã lưu lên server." : "Đã xoá.");
+        if (b.dataset.clear && !(await sure(`Xoá key này khỏi server? Các máy sẽ không dùng được nó nữa.`, "Xoá key"))) return;
+        b.focus();
+        run(async () => {
+          await R().db("PUT", `vfs/${encodeURIComponent(R().uid())}/${shelf}/set/${encodeURIComponent(name)}`, { v, at: now() });
+          await R().rest("PATCH", "keys/portal", { [name]: { at: now(), cleared: !v } });
+          drawKeys();
+        }, v ? "Đã lưu lên server. Các máy nhận trong vòng 5 phút." : "Đã xoá.");
       })();
     };
   }
