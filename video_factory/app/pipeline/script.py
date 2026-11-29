@@ -873,8 +873,10 @@ DIRECT_SCHEMA = {
         }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
         "hook_text": {"type": "string"},
+        "period_look": {"type": "string"},
+        "anachronisms": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text"],
+    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms"],
     "additionalProperties": False,
 }
 
@@ -916,6 +918,21 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "watermarks. Do not mention art style or rendering - it is appended automatically. Keep a current prompt's "
         "idea when it already fits the narration; replace it when it is vague, generic or shows something else. "
         "`thumbnail_prompt` follows the same rules for the single most gripping moment of the video.\n\n"
+        "PERIOD AND PLACE. Image models draw the present day by default - new clean buildings, smooth tiles, turned "
+        "wooden balusters, glossy pots, glass windows, plastic and stainless steel, tidy gardens - and they do not know "
+        "local vernacular. When the story is set in the past, or in a poor or rural place, `setting` and every prompt "
+        "must name that place and decade's own material culture concretely: the kind of house and its roof material, "
+        "walls, floors, furniture, cookware, lighting, tools, vehicles and clothes, worn as real use leaves them (soot, "
+        "moss, damp stains, dents, patches, faded paint, bare earth). Example for a northern Vietnamese village in the "
+        "1980s-90s: low houses with old mossy small clay roof tiles or thick rice-straw thatch, yellow lime-washed walls "
+        "stained by damp, a separate thatched kitchen with a clay hearth blackened by smoke and dented soot-blackened "
+        "aluminium pots, packed-earth or worn red-brick yards, bamboo hedges, a round haystack built up around a bamboo "
+        "pole, kerosene lamps, enamel mugs, bamboo beds and woven baskets. Put the specific period objects of each "
+        "scene into its prompt. `period_look`: at most 40 words of English that anchor EVERY picture in that time and "
+        "place (architecture, materials, wear, the colours of the era); it is appended to every prompt automatically, "
+        "so do not repeat it word for word. `anachronisms`: up to 10 short English phrases naming things an image "
+        "model is likely to add that would be wrong here ('stainless steel pot', 'turned wooden balusters', 'glass "
+        "windows', 'plastic chairs', 'paved road'). For a present-day setting both are empty.\n\n"
         "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
         "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
         "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "
@@ -987,6 +1004,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     )
     prompt = (
         f"Video title: {sb.get('title', '')}\n"
+        + "".join(f"{label}: {str(cfg[k]).strip()[:600]}\n" for k, label in (("niche", "Channel niche (owner's words)"), ("audience", "Audience"), ("script_rules", "Channel rules")) if str(cfg.get(k) or "").strip())
         + (f"Channel's recurring characters (owner's description - follow it):\n{cfg['characters']}\n" if cfg.get("characters") else "")
         + ("Looks already fixed for this channel in earlier videos - reuse these names and looks word for word for the same people:\n"
            + "\n".join(f"- {c['name']}: {c['look']}" for c in known_cast) + "\n" if known_cast else "")
@@ -1043,6 +1061,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["ambience"] = str(out.get("ambience") or "").strip()[:200] if cfg.get("content_type") in STORY_KINDS else ""
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
+    sb["period_look"] = " ".join(str(out.get("period_look") or "").split()[:45])
+    sb["anachronisms"] = [str(x).strip()[:60] for x in out.get("anachronisms") or [] if str(x).strip()][:10]
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
     log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, sắc thái giọng {sum(1 for sc in scenes if sc.get('delivery'))} cảnh, {sum(1 for sc in scenes if sc.get('sfx_beat'))} quãng lặng chỉ có tiếng động, đặt tiếng động {sounds} cảnh.")
@@ -1358,7 +1378,15 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     return bool(out["ok"]), out.get("problem", "")
 
 
-def check_image_scored(image_path: Path, scene: dict) -> tuple[bool, str, int]:
+def period_note(sb: dict) -> str:
+    """The era a video's pictures must stay in, for the image checks; empty for present-day stories."""
+    if not (sb.get("period_look") or sb.get("anachronisms")):
+        return ""
+    return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
+            + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else ""))
+
+
+def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
     """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails)."""
     out = _ask(
         "You review AI-generated illustrations for a narrated video. Look HARD at any people: count the fingers on "
@@ -1367,9 +1395,10 @@ def check_image_scored(image_path: Path, scene: dict) -> tuple[bool, str, int]:
         "duplicated or bent the wrong way, if a face is distorted, or if there is garbled text or a watermark. Also "
         "reject it when it tells a different story from the intended image: the wrong number of people, a person of "
         "clearly the wrong gender, age group or build (a boy described as chubby drawn thin), the wrong kind of place, "
-        "or the key action or object of the scene missing. Minor stylistic, colour, clothing-detail or framing "
-        "differences are fine.",
-        f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
+        "or the key action or object of the scene missing, or - when a period is given - a building, object or "
+        "material that is plainly from the wrong era (modern villa, shiny new tiles, stainless steel, plastic where "
+        "the period had none). Minor stylistic, colour, clothing-detail or framing differences are fine.",
+        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
         "Is this image usable? If not, say what is wrong in one sentence. Give `score` 0-10 (10 perfect, 5 noticeable flaw, 0 unusable).",
         QA_SCHEMA,
         max_tokens=2000,
@@ -1391,7 +1420,7 @@ SHEET_SCHEMA = {
 }
 
 
-def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], limit: int = 8) -> list[tuple[int, str]]:
+def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], limit: int = 8, period: str = "") -> list[tuple[int, str]]:
     """A second look at ALL the pictures together, which a one-image check cannot do: the same character drawn
     differently from scene to scene (build, age, face, hair, clothes), the wrong headcount, a shot that breaks
     the setting. Returns up to `limit` (scene index, problem), worst first."""
@@ -1402,9 +1431,9 @@ def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], li
         "contact sheets (the yellow number on each tile is the scene index). Default to finding problems. Flag only "
         "real ones a viewer would notice: a recurring character whose build, apparent age, face, hair or outfit does "
         "not match the fixed look or the other scenes; the wrong number of people for the scene; a person who should "
-        "not be there; a picture that contradicts the setting or era. Ignore style, colour grade and small clothing "
-        "details. Worst first.",
-        f"Fixed character looks:\n{looks}\n\nScenes (index, who should be visible, intended picture):\n{listing}\n\n"
+        "not be there; a picture that contradicts the setting or era (a modern-looking house, object or material in "
+        "a past-era story). Ignore style, colour grade and small clothing details. Worst first.",
+        period + f"Fixed character looks:\n{looks}\n\nScenes (index, who should be visible, intended picture):\n{listing}\n\n"
         f"Look at the attached contact sheets. Return at most {limit} scenes to redraw, worst first, each with the problem in one short sentence.",
         SHEET_SCHEMA,
         max_tokens=4000,

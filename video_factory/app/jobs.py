@@ -85,9 +85,17 @@ def ref_images(vid: int, kind: str = "refs") -> list[Path]:
 
 
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
+    if sb and sb.get("period_look"):  # the time and place every picture stays in (image models default to today)
+        prompt = f"{prompt.rstrip('. ')}. {sb['period_look']}"
     if sb and sb.get("ref_style"):
         prompt = f"{prompt.rstrip('. ')}. {sb['ref_style']}"
     return f"{prompt.rstrip('. ')}. {cfg['style_prompt']}" if cfg.get("style_prompt") else prompt
+
+
+def _negative(cfg: dict, sb: dict | None = None) -> str:
+    """The channel's negative prompt plus what would be out of period for this story (backends that take one)."""
+    parts = [str(cfg.get("negative_prompt") or "").strip(" ,"), *((sb or {}).get("anachronisms") or [])]
+    return ", ".join(p for p in parts if p)
 
 
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
@@ -449,9 +457,9 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
     faces = _portraits(ch, sb, [{"cast": sb.get("thumbnail_cast") or []}], img_backend, log) if sb.get("thumbnail_cast") else {}
     who = [n for n in sb.get("thumbnail_cast") or [] if n in faces]
     if who:
-        images.generate(_with_faces(prompt, who, ch), cfg.get("negative_prompt", ""), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
+        images.generate(_with_faces(prompt, who, ch), _negative(cfg, sb), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
     else:
-        images.generate(prompt, cfg.get("negative_prompt", ""), tw, th, bg, backend=img_backend)
+        images.generate(prompt, _negative(cfg, sb), tw, th, bg, backend=img_backend)
 
 
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
@@ -885,12 +893,12 @@ def run_pipeline(vid: int) -> None:
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
         tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
         for attempt in range(tries):
-            images.generate(prompt, cfg.get("negative_prompt", ""), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
+            images.generate(prompt, _negative(cfg, sb), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
             if not qa:
                 accepted = True
                 break
             try:
-                ok, problem, score = script.check_image_scored(tmp, sc)
+                ok, problem, score = script.check_image_scored(tmp, sc, script.period_note(sb))
             except llm.QuotaError:
                 raise
             except script.ScriptError as e:
@@ -923,7 +931,7 @@ def run_pipeline(vid: int) -> None:
     if qa and img_backend != "placeholder" and not sb.get("continuity_checked") and n > 3:
         try:
             sheets = images.contact_sheets([scene_files(vid, i)[1] for i in range(n)], proj / "sheets")
-            redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0))
+            redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0), period=script.period_note(sb))
         except llm.QuotaError:
             raise
         except script.ScriptError as e:
