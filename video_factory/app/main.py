@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
-from .pipeline import fonts, images, script, thumbnail, tts, youtube
+from .pipeline import fonts, images, script, thumbnail, tts, vietsub, youtube
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
@@ -181,6 +181,7 @@ def state():
         "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music")},
         "comfy_installed": comfy.installed(),
         "codex_models": llm.codex_models(),
+        "vietsub": {"installed": vietsub.installed(), "langs": vietsub.LANGS, "models": vietsub.ASR_MODELS},
         "thumb_fonts": {k: v[1] for k, v in fonts.THUMB_FONTS.items()},
         "spend": _spend_view(),
         "ai_pause": jobs.pause_state(),
@@ -429,6 +430,12 @@ def create_videos(body: VideosIn):
             vid = db.create_video(body.channel_id, topic, body.notes)
             jobs.enqueue(vid)
             ids.append(vid)
+    if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "vietsub":
+        try:  # a Vietsub channel has no topics to invent: "more videos" means the newest ones from its sources
+            jobs.crawl(body.channel_id, body.auto)
+        except Exception as e:
+            _fail(e)
+        return {"ids": ids}
     for _ in range(max(0, min(20, body.auto))):
         vid = db.create_video(body.channel_id, "", body.notes)  # empty topic: chosen by the AI in the research stage
         jobs.enqueue(vid)
@@ -840,6 +847,17 @@ def yt_stats(cid: int):
     return {"ok": True}
 
 
+@app.post("/api/channels/{cid}/crawl")
+def crawl_channel(cid: int, body: dict | None = None):
+    """Vietsub channels: look at the source pages and queue the newest videos not taken yet."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    try:
+        return jobs.crawl(cid, (body or {}).get("limit"))
+    except Exception as e:
+        _fail(e)
+
+
 # --- cast: the fixed look and portrait of each recurring character ----------
 @app.get("/api/channels/{cid}/cast")
 def cast_list(cid: int):
@@ -882,6 +900,33 @@ def cast_save(cid: int, body: dict):
     else:
         items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)
+    return {"cast": cast.view(cid)}
+
+
+@app.post("/api/channels/{cid}/cast/setup")
+def cast_setup(cid: int, body: dict):
+    """Channel set-up: turn the owner's notes about the characters into fixed looks and voices, and
+    (optionally) draw their portraits in the background."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    people = [{"name": str(p.get("name") or "").strip(), "about": str(p.get("about") or "").strip()} for p in body.get("people") or [] if str(p.get("name") or "").strip()][:8]
+    if not people:
+        return {"cast": cast.view(cid)}
+    try:
+        with llm.channel(ch["config"]):
+            fixed = script.describe_cast(ch, people)
+    except Exception as e:
+        _fail(e)
+    cast.merge(cid, fixed)
+    if body.get("portraits"):
+        def draw(log):
+            for who in cast.load(cid):
+                if not cast.portrait(cid, who["name"]).exists():
+                    log(f"Vẽ chân dung {who['name']}...")
+                    try:
+                        jobs.make_portrait(db.get_channel(cid), who)
+                    except Exception as e:  # one failed portrait must not stop the others
+                        log(f"Chưa vẽ được {who['name']}: {e}")
+        tasks.start(f"cast_{cid}", f"Vẽ chân dung nhân vật kênh {ch['name']}", draw)
     return {"cast": cast.view(cid)}
 
 

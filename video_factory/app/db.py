@@ -71,7 +71,14 @@ CHANNEL_DEFAULTS = {
     "format": "long",  # long (16:9) | short (9:16)
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
     "duration_sec": 50,
-    "content_type": "facts",  # facts (informational, researched on the web) | story (fictional episodes)
+    "content_type": "facts",  # facts (researched on the web) | story (fictional episodes) | news (recent events, with sources) | vietsub (a foreign video + Vietnamese subtitles)
+    # Vietsub channels
+    "sources": "",  # pages to crawl, one URL per line (a channel, a playlist or a single video)
+    "source_lang": "",  # language spoken in the source videos ("" = detect)
+    "crawl_count": 3,  # how many new videos one scan takes
+    "crawl_max_minutes": 20,  # skip source videos longer than this
+    "credit_text": "Nguồn: {uploader} ({platform})",  # shown on the video and in the description
+    "rights_ok": False,  # the owner confirms they may republish the videos of these sources
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself
     "research": True,  # look the subject up on the web before writing

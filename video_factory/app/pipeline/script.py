@@ -200,6 +200,16 @@ def _system(ch: dict) -> str:
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",
     ]
+    if cfg.get("content_type") == "news":
+        parts.append(
+            "This is a NEWS video. Open with the news itself in one sentence - what happened, where, when - before any "
+            "background. Say when each thing happened, and attribute every claim to its source in the narration "
+            "(\"theo Reuters\", \"theo thông báo của Bộ Y tế\"). Use only what the research brief supports; keep "
+            "confirmed facts apart from what is alleged or expected, and say so in plain words. Neutral tone: no "
+            "opinion, no adjectives that judge, no speculation dressed as fact. Then why it matters to the viewer, "
+            "and what happens next. In `image_prompt` never depict a real, named person: show the place, the object, "
+            "the crowd, a symbolic scene. The title states the fact; it must not promise more than the story holds."
+        )
     if cfg.get("content_type") == "story":
         parts.append(
             "This channel tells FICTIONAL stories; it is not an informational channel. Each video is one self-contained "
@@ -305,6 +315,16 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
         "reputable sources, cross-check surprising numbers, and note the year of time-sensitive facts. Never present "
         "a guess as a fact: if you could not confirm something, say so."
     )
+    news = cfg.get("content_type") == "news"
+    if news:
+        import datetime as _dt
+
+        system += (
+            f"\n\nThis is a NEWS channel and today is {_dt.date.today().isoformat()}. Report only what happened in the "
+            "last three days (older facts only as background, marked as such). Every bullet says WHEN it happened and "
+            "WHICH outlet or official body reported it; the main claim needs at least two independent sources. Keep "
+            "what is confirmed apart from what is alleged, expected or rumoured, and drop anything you cannot date."
+        )
     if topic:
         task = f"Research this video topic: {topic}"
     else:
@@ -314,6 +334,12 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
             "with a concrete angle that makes it worth watching, and not overlapping with videos the channel already "
             f"made:\n{done}\nUse the web to see what is current or little-known in these pillars, then research the topic you chose."
         )
+        if news:
+            task = (
+                "First search the web for what happened in this channel's niche in the last 48 hours and choose the ONE "
+                "story that matters most to its audience (or is most talked about), not overlapping with videos the "
+                f"channel already made:\n{done}\nThen research that story."
+            )
     prompt = (
         f"CHANNEL\n{about or '(no details given)'}\n\n{task}\n"
         + (f"Notes from the channel owner: {notes}\n" if notes else "")
@@ -910,6 +936,37 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
     log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, đặt tiếng động {sounds} cảnh.")
     return changed
+
+
+CAST_SCHEMA = {
+    "type": "object",
+    "properties": {"cast": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}, "timbre": {"type": "string", "enum": list(TIMBRES)},
+    }, "required": ["name", "look", "voice", "timbre"], "additionalProperties": False}}},
+    "required": ["cast"],
+    "additionalProperties": False,
+}
+
+
+def describe_cast(ch: dict, people: list[dict]) -> list[dict]:
+    """The owner's short notes about each character -> a fixed look an image model can draw, how they talk, and
+    their voice type. Used when a channel is set up, so the cast is fixed before the first episode."""
+    lang = languages.get(ch["config"]["language"])["name"]
+    listing = "\n".join(f"- {p['name']}: {p.get('about') or '(no description - invent one that fits the channel)'}" for p in people)
+    out = _ask(
+        "You are the casting and costume lead of a narrated YouTube story channel illustrated with AI images. For each "
+        "character the owner lists, fix: `look` - ONE reusable English phrase an image model can draw the same way "
+        "every time, build first (age and build, face, hair, top, bottom, footwear; nationality stated; exact colours), "
+        f"30-50 words, no name in it; `voice` - one line in {lang} on how this person talks (sentence length, a pet "
+        "phrase, what they talk about when cornered, what they never say out loud); `timbre` - child, young_woman, "
+        "woman, old_woman, young_man, man or old_man. Keep each `name` exactly as given. Make the characters easy to "
+        "tell apart at a glance (different silhouettes, hair, colours).",
+        f"Channel: {ch['name']}\nNiche: {ch['config'].get('niche', '')}\nVisual style: {ch['config'].get('style_prompt', '')}\n\nCHARACTERS\n{listing}",
+        CAST_SCHEMA, max_tokens=4000,
+    )
+    names = {p["name"] for p in people}
+    return [{"name": str(c["name"]), "look": str(c.get("look", "")).strip(), "voice": str(c.get("voice", "")).strip()[:300],
+             "timbre": c.get("timbre") if c.get("timbre") in TIMBRES else ""} for c in out.get("cast") or [] if isinstance(c, dict) and c.get("name") in names and c.get("look")]
 
 
 MARKET_SCHEMA = {

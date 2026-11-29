@@ -86,6 +86,7 @@ DEFAULTS: dict = {
     "continuity_redraws": 8,  # scenes the whole-video continuity check may redraw, once each
     "torch_index": "cu128",
     "hf_token": "",
+    "asr_model": "small",  # faster-whisper model that recognises speech in Vietsub source videos
     # Voice engines (HTTP)
     "aivis_url": "http://127.0.0.1:10101",
     "voicevox_url": "http://127.0.0.1:50021",

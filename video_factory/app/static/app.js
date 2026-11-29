@@ -74,7 +74,9 @@ const STATUS = {
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
 const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
-const STAGE = { research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
+const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
+const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
+const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
@@ -94,7 +96,8 @@ const provLabel = (pid) => S.spend?.providers.find((p) => p.id === pid)?.label |
 // Cost of one video, step by step: AI tokens and money, API units and money.
 const costTable = (c) => {
   const steps = c?.steps || {};
-  const keys = [...ORDER.filter((k) => steps[k]), ...Object.keys(steps).filter((k) => !ORDER.includes(k))];
+  const all = [...new Set([...VORDER.slice(0, 3), ...ORDER])];
+  const keys = [...all.filter((k) => steps[k]), ...Object.keys(steps).filter((k) => !all.includes(k))];
   if (!keys.length) return "";
   const row = (name, s, bold = false) => `<tr${bold ? ' style="font-weight:600"' : ""}><td>${name}</td>
     <td>${s.ai_calls ? `${fmtTokens((s.tokens_in || 0) + (s.tokens_out || 0))} token <span class="muted">(vào ${fmtTokens(s.tokens_in)}, ra ${fmtTokens(s.tokens_out)} · ${s.ai_calls} lượt)</span>` : "—"}</td><td>${usd(s.ai_usd)}</td>
@@ -452,7 +455,9 @@ function renderChannel(el) {
   const ch = curChannel();
   if (!ch) {  // new channel, or one that no longer exists
     if (route.cid !== null) return go("home");
-    editChannel = { id: null, name: "", config: { ...S.channel_defaults } };
+    editChannel = { id: null, name: "", config: { ...S.channel_defaults, ...(wizardDraft || {}) } };
+    if (!wizardDraft && route.sub !== "form") { el.innerHTML = '<div class="card"><h2>Kênh mới</h2><div class="muted">Trả lời vài câu hỏi để chương trình thiết lập kênh cho bạn.</div><div class="row" style="margin-top:10px"><button class="btn primary fit" id="wz-open">Bắt đầu thiết lập</button><button class="btn fit" id="wz-form">Tự điền form đầy đủ</button><span></span></div></div>'; $("#wz-open").onclick = () => channelWizard(); $("#wz-form").onclick = () => { wizardDraft = {}; render(); }; if (!$("#wizard")) channelWizard(); return; }
+    wizardDraft = null;
     return renderChannelForm(el);
   }
   const mine = vidsOf(ch.id);
@@ -554,6 +559,152 @@ async function loadState() {
   $("#banner").innerHTML = notes.map((n) => note(n, "warn")).join("");
 }
 
+
+// ------------------------------------------------------- new channel wizard
+// A few questions instead of the long form: what kind of channel, the basics, how it looks, how it
+// sounds, who is in it (stories) or where the videos come from (Vietsub). Everything stays editable later.
+let wizardDraft = null;
+const WZ_TYPES = [
+  ["story", "Truyện kể", "Mỗi video là một câu chuyện hư cấu với nhân vật quen thuộc của kênh. AI tự nghĩ tình huống, viết thoại, vẽ cảnh.", "Mẹ chồng nàng dâu, chuyện công sở, truyện cổ tích..."],
+  ["news", "Tin tức", "AI tìm tin mới nhất trong 2-3 ngày qua về lĩnh vực của kênh, viết bản tin có ngày tháng và ghi nguồn.", "Tin công nghệ, bóng đá, kinh tế, showbiz..."],
+  ["facts", "Kiến thức", "AI tra cứu trên web rồi viết video giải thích, có nguồn cho từng số liệu.", "Sức khoẻ, lịch sử, khoa học, mẹo vặt..."],
+  ["vietsub", "Vietsub", "Lấy video hay từ nền tảng nước ngoài (Bilibili, Rutube, VK...), nhận dạng lời, dịch và gắn phụ đề tiếng Việt, ghi rõ nguồn.", "Phim tài liệu Nga, vlog Trung Quốc, bài giảng..."],
+];
+const WZ_STYLES = [
+  ["cinematic photo, realistic, natural light, shallow depth of field, subtle film grain", "Ảnh chân thực kiểu điện ảnh"],
+  ["cinematic digital painting, dramatic lighting, rich colors, highly detailed", "Tranh kỹ thuật số"],
+  ["3D animated film still, soft global illumination, expressive characters, vibrant colors", "Hoạt hình 3D"],
+  ["anime illustration, clean line art, soft cel shading, detailed background", "Anime"],
+  ["warm watercolor illustration, soft light, gentle colors, paper texture", "Màu nước ấm áp"],
+  ["comic book illustration, bold ink lines, flat vivid colors, halftone shading", "Truyện tranh"],
+];
+function channelWizard() {
+  const D = S.channel_defaults;
+  const W = { step: 0, type: "", name: "", language: D.language, format: "long", duration_min: 5, duration_sec: 50, niche: "", topics: "",
+    style_prompt: WZ_STYLES[1][0], look: "none", transition: "mix", tts_engine: "", tts_voice: "", character_voices: true, voice_direction: true, sfx: true, music: "",
+    people: [{ name: "", about: "" }, { name: "", about: "" }], portraits: true,
+    sources: "", source_lang: "", crawl_count: 3, crawl_max_minutes: 20, credit_text: D.credit_text, rights_ok: false };
+  let box = $("#wizard");
+  if (!box) { box = document.createElement("div"); box.id = "wizard"; box.style.cssText = "position:fixed;inset:0;background:rgba(8,12,20,.6);z-index:1200;overflow:auto;padding:24px 12px"; document.body.appendChild(box); }
+  const stepsFor = () => W.type === "vietsub" ? ["type", "basic", "sources", "review"] : W.type === "story" ? ["type", "basic", "look", "sound", "people", "review"] : ["type", "basic", "look", "sound", "review"];
+  const TITLES = { type: "Kênh của bạn thuộc loại nào?", basic: "Thông tin cơ bản", look: "Hình ảnh và cảnh quay", sound: "Giọng đọc và âm thanh", people: "Nhân vật của kênh", sources: "Nguồn video cần lấy", review: "Xem lại rồi tạo kênh" };
+  const inp = (key, label, attrs = "", hint = "") => `<div><label>${label}</label><input data-w="${key}" value="${esc(W[key])}" ${attrs}>${hint ? `<div class="muted">${hint}</div>` : ""}</div>`;
+  const area = (key, label, rows, ph, hint = "") => `<div><label>${label}</label><textarea data-w="${key}" rows="${rows}" placeholder="${esc(ph)}">${esc(W[key])}</textarea>${hint ? `<div class="muted">${hint}</div>` : ""}</div>`;
+  const sel = (key, label, opts) => `<div><label>${label}</label><select data-w="${key}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(W[key]) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
+  const chk = (key, label) => `<label class="check"><input type="checkbox" data-w="${key}" ${W[key] ? "checked" : ""}> ${label}</label>`;
+  const cardPick = (key, items, cols = 2) => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(${cols === 2 ? 260 : 190}px,1fr));gap:10px">${items.map(([v, t, d, eg]) => `<button type="button" class="card" data-pick="${key}" data-val="${esc(v)}" style="text-align:left;cursor:pointer;margin:0;border:2px solid ${W[key] === v ? "var(--primary)" : "var(--border)"}"><b>${esc(t)}</b>${d ? `<div class="muted" style="margin-top:4px">${esc(d)}</div>` : ""}${eg ? `<div class="muted" style="margin-top:4px;font-style:italic">Vd: ${esc(eg)}</div>` : ""}</button>`).join("")}</div>`;
+  const engines = () => { const lang = S.languages[W.language]; const local = lang.engines.filter((k) => S.engines[k]).map((k) => [k, S.engines[k].label]); const apis = (S.api_providers?.voice || []).map((p) => [p.id, p.label + " (API)"]); return [["", `Mặc định cho ${lang.label}`], ...local, ...apis]; };
+  const body = {
+    type: () => cardPick("type", WZ_TYPES),
+    basic: () => `<div class="grid">${inp("name", "Tên kênh", 'placeholder="Vd: Chuyện Nhà Mình"')}${sel("language", W.type === "vietsub" ? "Phụ đề dịch sang" : "Ngôn ngữ của video", Object.entries(S.languages).map(([k, l]) => [k, l.label]))}
+        ${W.type === "vietsub" ? "" : sel("format", "Định dạng", [["long", "Video dài, ngang 16:9"], ["short", "Short dọc 9:16"]]) + (W.format === "short" ? inp("duration_sec", "Thời lượng (giây)", 'type="number" min="15" max="180"') : inp("duration_min", "Thời lượng (phút)", 'type="number" min="1" max="30"'))}</div>
+      ${area("niche", W.type === "vietsub" ? "Kênh chuyên về mảng gì? (để AI đặt tiêu đề, mô tả cho hợp)" : "Kênh nói về gì? (một hai câu, càng cụ thể càng tốt)", 2, { story: "Vd: chuyện mẹ chồng nàng dâu ở một gia đình ba thế hệ tại Hà Nội, hài mà ấm", news: "Vd: tin công nghệ và AI mỗi ngày cho người Việt", facts: "Vd: kiến thức sức khoẻ dễ hiểu cho người trung niên", vietsub: "Vd: phim tài liệu thiên nhiên và du lịch Nga" }[W.type] || "")}
+      ${W.type === "vietsub" ? "" : area("topics", "Các mảng nội dung con (mỗi dòng một mảng, không bắt buộc)", 3, { story: "Chuyện bếp núc\nChuyện tiền bạc\nChuyện nuôi dạy cháu", news: "Sản phẩm mới\nChính sách\nPhỏng vấn", facts: "Dinh dưỡng\nGiấc ngủ\nVận động" }[W.type] || "", "AI chọn chủ đề trong các mảng này khi bạn để nó tự nghĩ.")}`,
+    look: () => `<label>Phong cách hình ảnh</label>${cardPick("style_prompt", WZ_STYLES.map(([v, t]) => [v, t, v]), 3)}
+      <div class="grid" style="margin-top:10px">${sel("look", "Tông màu toàn video", [["none", "Giữ nguyên"], ["cinematic", "Điện ảnh (tương phản, hạt phim)"], ["warm", "Ấm"], ["cool", "Lạnh"], ["vintage", "Hoài cổ"], ["bw", "Đen trắng"]])}${sel("transition", "Chuyển cảnh", [["mix", "Pha trộn nhiều kiểu"], ["fade", "Chỉ mờ dần"], ["slide", "Trượt ngang"], ["zoom", "Zoom vào"], ["cut", "Cắt thẳng"]])}</div>
+      ${W.type === "news" ? note("Kênh tin tức không vẽ người thật có tên: ảnh sẽ là địa điểm, đồ vật, cảnh minh hoạ.") : ""}`,
+    sound: () => `<div class="grid">${sel("tts_engine", "Giọng đọc (engine)", engines())}<div><label>Giọng</label><select data-w="tts_voice" id="wz-voice"><option value="">Mặc định</option></select><div class="muted" id="wz-voice-note"></div></div>
+        ${sel("music", "Nhạc nền", [["", "Theo Cài đặt chung"], ["none", "Không nhạc"], ["library", "Thư mục data/music"], ...(S.api_providers?.music || []).map((m) => [m.id, m.label])])}</div>
+      <div style="margin-top:8px;display:grid;gap:6px">${W.type === "story" ? chk("character_voices", "Lồng tiếng nhân vật: mỗi câu thoại đọc bằng giọng/tông riêng của người nói") : ""}${chk("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh chậm và quãng nghỉ theo từng cảnh")}${chk("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)")}</div>`,
+    people: () => `<div class="muted">Kể tên và vài nét về từng nhân vật xuất hiện thường xuyên (tối đa 6). AI sẽ chốt ngoại hình, cách nói và tông giọng cho từng người và giữ nguyên qua các tập. Bỏ trống cũng được: AI tự tạo nhân vật ở tập đầu.</div>
+      ${W.people.map((q, i) => `<div class="row" style="margin-top:8px;align-items:end"><div style="max-width:190px"><label>Tên</label><input data-p="${i}" data-f="name" value="${esc(q.name)}" placeholder="Vd: Bà Tư"></div><div><label>Vài nét (tuổi, tính cách, quan hệ, ngoại hình nếu muốn)</label><input data-p="${i}" data-f="about" value="${esc(q.about)}" placeholder="Vd: mẹ chồng 65 tuổi, khó tính nhưng thương con, tóc bạc búi cao, hay mặc áo bà ba nâu"></div></div>`).join("")}
+      <div class="row" style="margin-top:8px">${W.people.length < 6 ? '<button type="button" class="btn small fit" id="wz-addp">Thêm nhân vật</button>' : ""}<span></span></div>
+      <div style="margin-top:8px">${chk("portraits", "Vẽ luôn ảnh chân dung cho từng nhân vật sau khi tạo kênh (dùng nguồn ảnh đang chọn)")}</div>`,
+    sources: () => `${S.vietsub?.installed ? "" : note('Kênh Vietsub cần <b>bộ Vietsub</b> (tải video + nhận dạng lời nói, khoảng 300 MB). Chương trình sẽ tự cài sau khi bạn tạo kênh; theo dõi ở trang <a href="#/system">Hệ thống</a>.')}
+      ${area("sources", "Link cần quét: mỗi dòng một kênh, danh sách phát hoặc video", 4, "https://rutube.ru/channel/123456/\nhttps://space.bilibili.com/123456/video\nhttps://vk.com/video/@tenkenh", "Chương trình lấy video mới nhất của từng nguồn, bỏ qua video đã làm. Hỗ trợ các trang mà yt-dlp tải được (Bilibili, Rutube, VK, OK.ru, Douyin, Weibo...). Sửa danh sách bất cứ lúc nào trong Thiết lập kênh.")}
+      <div class="grid" style="margin-top:8px">${sel("source_lang", "Ngôn ngữ của video nguồn", Object.entries(S.vietsub?.langs || { "": "Tự nhận dạng" }))}${inp("crawl_count", "Số video mới mỗi lần quét", 'type="number" min="1" max="20"')}${inp("crawl_max_minutes", "Bỏ qua video dài hơn (phút)", 'type="number" min="1" max="180"')}</div>
+      ${inp("credit_text", "Dòng ghi nguồn (hiện ở góc video và trong mô tả)", "", "Dùng được {uploader} (tên kênh gốc), {platform}, {url}, {title}. Link video gốc luôn được ghi trong mô tả.")}
+      <div style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:8px">${chk("rights_ok", "<b>Tôi xác nhận có quyền đăng lại video từ các nguồn này</b> (video của tôi, có giấy phép dùng lại, hoặc chủ kênh gốc đồng ý).")}
+        <div class="muted" style="margin-top:4px">Ghi nguồn không thay cho quyền đăng lại. Đăng lại video của người khác khi chưa được phép có thể bị gỡ, bị gậy bản quyền hoặc tắt kiếm tiền vì "nội dung dùng lại". Chương trình chỉ quét nguồn khi bạn đã tích ô này.</div></div>`,
+    review: () => `<div class="table-wrap"><table><tbody>
+        <tr><td>Loại kênh</td><td><b>${esc(WZ_TYPES.find(([k]) => k === W.type)?.[1] || "")}</b></td></tr><tr><td>Tên</td><td>${esc(W.name)}</td></tr><tr><td>Ngôn ngữ</td><td>${esc(S.languages[W.language].label)}</td></tr>
+        ${W.type === "vietsub" ? `<tr><td>Nguồn</td><td>${W.sources.split("\n").filter((x) => x.trim()).map(esc).join("<br>") || '<span class="muted">chưa có - thêm sau trong Thiết lập kênh</span>'}</td></tr><tr><td>Quyền đăng lại</td><td>${W.rights_ok ? "đã xác nhận" : '<b style="color:var(--bad)">chưa xác nhận - kênh sẽ chưa quét được nguồn</b>'}</td></tr>`
+          : `<tr><td>Định dạng</td><td>${W.format === "short" ? `Short dọc ${W.duration_sec} giây` : `Video dài ${W.duration_min} phút`}</td></tr><tr><td>Nội dung</td><td>${esc(W.niche)}</td></tr><tr><td>Hình ảnh</td><td>${esc(WZ_STYLES.find(([v]) => v === W.style_prompt)?.[1] || "")}</td></tr>
+             ${W.type === "story" ? `<tr><td>Nhân vật</td><td>${W.people.filter((q) => q.name.trim()).map((q) => esc(q.name)).join(", ") || '<span class="muted">AI tự tạo ở tập đầu</span>'}</td></tr>` : ""}`}
+      </tbody></table></div><div class="muted" style="margin-top:8px">Mọi thứ sửa lại được trong Thiết lập kênh. Kết nối YouTube làm sau, ở trang của kênh.</div>`,
+  };
+  const need = { type: () => (W.type ? "" : "Hãy chọn một loại kênh."), basic: () => (!W.name.trim() ? "Hãy đặt tên kênh." : !W.niche.trim() ? "Hãy viết một hai câu về nội dung kênh." : ""), sources: () => "" };
+  const read = () => {
+    box.querySelectorAll("[data-w]").forEach((e) => { W[e.dataset.w] = e.type === "checkbox" ? e.checked : e.type === "number" ? +e.value : e.value; });
+    box.querySelectorAll("[data-p]").forEach((e) => { W.people[+e.dataset.p][e.dataset.f] = e.value; });
+  };
+  const loadVoices = async () => {
+    const selv = $("#wz-voice"); if (!selv) return;
+    const eng = W.tts_engine || S.languages[W.language].default_engine;
+    try { const r = await api(`/api/voices?engine=${encodeURIComponent(eng)}`); if (!$("#wz-voice")) return;
+      selv.innerHTML = '<option value="">Mặc định</option>' + (r.voices || []).map((v) => `<option value="${esc(v.id)}" ${v.id === W.tts_voice ? "selected" : ""}>${esc(v.name || v.id)}</option>`).join("");
+      $("#wz-voice-note").textContent = r.error ? "Engine này chưa chạy/chưa cài: cài ở trang Hệ thống, rồi chọn giọng trong Thiết lập kênh." : (r.voices || []).length ? "" : "Engine này chưa có danh sách giọng."; } catch { /* the list is optional */ }
+  };
+  const draw = () => {
+    const steps = stepsFor(), key = steps[W.step];
+    box.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="Thiết lập kênh mới" style="max-width:860px;margin:0 auto">
+      <div class="head"><h2>${TITLES[key]}</h2><span class="badge">Bước ${W.step + 1}/${W.type ? steps.length : "?"}</span></div>
+      <div id="wz-body">${body[key]()}</div><div class="muted" id="wz-err" style="color:var(--bad);margin-top:8px"></div>
+      <div class="savebar" style="margin-top:14px"><button class="btn" id="wz-back" ${W.step ? "" : "disabled"}>Quay lại</button><button class="btn primary" id="wz-next">${key === "review" ? "Tạo kênh" : "Tiếp tục"}</button><span class="spacer"></span><button class="btn" id="wz-full">Tự điền form đầy đủ</button><button class="btn" id="wz-close">Đóng</button></div></div>`;
+    box.querySelectorAll("[data-pick]").forEach((b) => { b.onclick = () => { read(); W[b.dataset.pick] = b.dataset.val; if (b.dataset.pick === "type") { W.step = 1; if (W.type === "news" || W.format === "short") W.duration_min = 3; } draw(); }; });
+    box.querySelectorAll('[data-w="format"], [data-w="language"], [data-w="tts_engine"]').forEach((e) => { e.onchange = () => { read(); if (e.dataset.w !== "format") W.tts_voice = ""; draw(); }; });
+    if ($("#wz-addp")) $("#wz-addp").onclick = () => { read(); W.people.push({ name: "", about: "" }); draw(); };
+    $("#wz-back").onclick = () => { read(); W.step = Math.max(0, W.step - 1); draw(); };
+    $("#wz-close").onclick = () => { box.remove(); if (!S.channels.length) return; go("home"); };
+    $("#wz-full").onclick = () => { read(); wizardDraft = toConfig(); box.remove(); render(); };
+    $("#wz-next").onclick = () => { read(); const msg = (need[key] || (() => ""))(); if (msg) { $("#wz-err").textContent = msg; return; } if (key === "review") return finish(); W.step++; draw(); };
+    if (key === "sound") loadVoices();
+    box.querySelector("input, textarea, select, button[data-pick]")?.focus({ preventScroll: true });
+  };
+  const toConfig = () => {
+    const c = { ...D, content_type: W.type || "facts", language: W.language, niche: W.niche.trim(), research: W.type !== "story" };
+    if (W.type === "vietsub") Object.assign(c, { sources: W.sources.trim(), source_lang: W.source_lang, crawl_count: +W.crawl_count || 3, crawl_max_minutes: +W.crawl_max_minutes || 20, credit_text: W.credit_text.trim() || D.credit_text, rights_ok: !!W.rights_ok, script_review: false, ask_refs: false });
+    else Object.assign(c, { format: W.format, duration_min: +W.duration_min || 5, duration_sec: +W.duration_sec || 50, topics: W.topics.trim(), style_prompt: W.style_prompt, look: W.look, transition: W.transition, tts_engine: W.tts_engine, tts_voice: W.tts_voice,
+      music_provider: W.music, character_voices: !!W.character_voices, voice_direction: !!W.voice_direction, sfx: !!W.sfx,
+      characters: W.people.filter((q) => q.name.trim()).map((q) => `${q.name.trim()}: ${q.about.trim()}`).join("\n") });
+    return c;
+  };
+  const finish = () => act(async () => {
+    const r = await api("/api/channels", "POST", { id: null, name: W.name.trim(), config: toConfig() });
+    const people = W.type === "story" ? W.people.filter((q) => q.name.trim()) : [];
+    box.remove();
+    await loadState();
+    go("channel", r.id);
+    if (people.length && S.ai.writer.ready) { toast("AI đang chốt ngoại hình và giọng cho nhân vật...", 8000); api(`/api/channels/${r.id}/cast/setup`, "POST", { people, portraits: !!W.portraits }).then(() => { if (route.cid === r.id) loadCast(curChannel()); }).catch((e) => toast("Chưa thiết lập được nhân vật: " + e.message, 8000)); }
+    if (W.type === "vietsub" && !S.vietsub?.installed) api("/api/system/install/vietsub", "POST").catch(() => {});
+  }, "Đã tạo kênh.");
+  draw();
+}
+
+// ----------------------------------------------------------- Vietsub channel
+function renderVietsub(el, ch) {
+  const c = ch.config, srcs = (c.sources || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  el.innerHTML = `<div class="card"><h2>Lấy video để làm Vietsub</h2>
+      ${S.vietsub?.installed ? "" : note('Chưa cài <b>bộ Vietsub</b> (tải video + nhận dạng lời nói). <button class="btn small" id="vs-install">Cài ngay</button> rồi theo dõi ở trang <a href="#/system">Hệ thống</a>.')}
+      ${c.rights_ok ? "" : note('Kênh chưa xác nhận quyền đăng lại nội dung nguồn nên chưa lấy video được. Tích ô xác nhận ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục Vietsub.')}
+      <div class="muted">Nguồn đang theo dõi (${srcs.length}): ${srcs.length ? srcs.map((u) => `<br>· ${esc(u)}`).join("") : 'chưa có - thêm ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>'}</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="vs-crawl" ${srcs.length && c.rights_ok ? "" : "disabled"}>Quét nguồn, lấy video mới</button>
+        <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="vs-n" style="margin:0;white-space:nowrap">Số video:</label><input id="vs-n" type="number" min="1" max="20" value="${c.crawl_count || 3}" style="width:72px"></span><span class="muted" id="vs-msg"></span></div>
+      <label for="vs-links" style="margin-top:12px">Hoặc dán link video cụ thể (mỗi dòng một video)</label>
+      <textarea id="vs-links" rows="3" placeholder="https://rutube.ru/video/...&#10;https://www.bilibili.com/video/BV..."></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn fit" id="vs-add" ${c.rights_ok ? "" : "disabled"}>Làm Vietsub các link này</button><span></span></div>
+      <div class="muted" style="margin-top:8px">Mỗi video: tải về → nhận dạng lời nói (${esc(S.vietsub?.langs?.[c.source_lang || ""] || "tự nhận dạng")}) → AI dịch sang ${esc(langLabel(c.language))} → gắn phụ đề và dòng nguồn → chờ bạn duyệt rồi mới đăng. Link video gốc luôn nằm trong mô tả.</div></div>
+    <div class="card"><h2>Video của kênh</h2>${filterBar()}<div id="vlist"></div></div>`;
+  listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" };
+  bindFilter();
+  if ($("#vs-install")) $("#vs-install").onclick = () => act(async () => { await api("/api/system/install/vietsub", "POST"); }, "Đang cài bộ Vietsub. Xem tiến độ ở trang Hệ thống.");
+  $("#vs-crawl").onclick = () => act(async () => {
+    $("#vs-msg").textContent = "Đang xem các nguồn...";
+    const r = await api(`/api/channels/${ch.id}/crawl`, "POST", { limit: +$("#vs-n").value || 3 });
+    $("#vs-msg").textContent = r.added.length ? `Đã lấy ${r.added.length} video mới.` : "Không có video mới ở các nguồn." + (r.skipped_long ? ` (${r.skipped_long} video bị bỏ qua vì quá dài)` : "");
+    if (r.errors.length) toast("Có nguồn không đọc được: " + r.errors[0], 9000);
+    await pollVideos();
+  });
+  $("#vs-add").onclick = () => act(async () => {
+    const topics = $("#vs-links").value.split("\n").map((t) => t.trim()).filter((t) => /^https?:\/\//.test(t));
+    if (!topics.length) throw new Error("Hãy dán ít nhất một link video (bắt đầu bằng http).");
+    await api("/api/videos", "POST", { channel_id: ch.id, topics, notes: "", auto: 0 });
+    $("#vs-links").value = "";
+    await pollVideos();
+  }, "Đã đưa vào hàng đợi.");
+  drawVideoList();
+}
+
 // -------------------------------------------------------------------- videos
 function renderVideos(el, ch) {
   const opts = `<option value="${ch.id}">${esc(ch.name)}</option>`;
@@ -563,6 +714,7 @@ function renderVideos(el, ch) {
     ? `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn một chủ đề"} trong các tuyến của kênh (${pillars.slice(0, 4).join(", ")}${pillars.length > 4 ? "..." : ""}).`
     : `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn chủ đề"} theo phần "Kênh nói về gì"${ch.config.niche ? " (" + ch.config.niche + ")" : ""}. Thêm các tuyến chủ đề trong Thiết lập kênh để AI chọn sát hơn.`)
     + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
+  if (ch.config.content_type === "vietsub") return renderVietsub(el, ch);
   el.innerHTML = `
     <div class="card">
       <h2>Tạo video mới</h2>
@@ -625,7 +777,7 @@ function drawVideoList() {
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · <span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
-        ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, ORDER.indexOf(v.stage) + 1)} trên ${ORDER.length}: ${STAGE[v.stage] || ""}">${ORDER.map((st, i) => `<span class="${i < ORDER.indexOf(v.stage) ? "done" : i === ORDER.indexOf(v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
+        ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage) ? "done" : i === orderOf(v).indexOf(v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
@@ -943,7 +1095,7 @@ const CH_FIELDS = [
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
-  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),
+  ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|vietsub:Vietsub (video nước ngoài + phụ đề tiếng Việt, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),
     F("topics", "② Các mảng nội dung con của chủ đề chính (không bắt buộc, mỗi dòng một mảng)", "area"),
     F("script_rules", "③ Yêu cầu riêng cho AI khi viết (không bắt buộc)", "area"),
     F("research", "Kênh kiến thức: AI tự tìm hiểu trên web trước khi viết mỗi video (kèm nguồn, bạn xem và sửa được). Kênh truyện kể không dùng mục này: AI nghĩ dàn ý cho từng tập.", "check"), F("characters", "④ Nhân vật xuất hiện lặp lại (không bắt buộc)", "area")]],
@@ -959,6 +1111,11 @@ const CH_FIELDS = [
     F("voice_direction", "Đạo diễn giọng đọc: AI chỉnh nhịp nhanh/chậm và quãng nghỉ theo từng cảnh", "check"),
     F("sfx", "Tiếng động ở các khoảnh khắc chính (cần API key ElevenLabs hoặc file trong data/sfx)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
+  ["Vietsub (chỉ dùng cho kênh loại Vietsub)", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK, Douyin...)", "area"),
+    F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
+    F("crawl_count", "Số video mới lấy mỗi lần quét", "number"), F("crawl_max_minutes", "Bỏ qua video nguồn dài hơn (phút)", "number"),
+    F("credit_text", "Dòng ghi nguồn trên video và trong mô tả ({uploader}, {platform}, {url}, {title})"),
+    F("rights_ok", "Tôi xác nhận có quyền đăng lại video từ các nguồn này (video của tôi, có giấy phép, hoặc được chủ kênh đồng ý)", "check")]],
   ["Hình ảnh", [F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],

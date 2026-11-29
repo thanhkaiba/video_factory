@@ -1,0 +1,279 @@
+"""Vietsub channels: take a video from another platform, add Vietnamese subtitles and the source credit.
+
+Stages: list the sources -> download one video -> recognise the speech -> translate -> burn the subtitles
+in. Downloading and speech recognition run in their own Python environment (tools/engines/vietsub, with
+yt-dlp and faster-whisper), like the voice engines, so the app itself stays small.
+
+Reposting someone else's video needs the right to do so (your own content, a licence, or the owner's
+permission). A credit line does not replace that. The channel therefore has to confirm it before any
+source is crawled, and every video keeps its source in the description.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Callable
+
+from .. import config, languages, llm
+from ..proc import run
+from . import render, subtitles
+
+ENGINE = "vietsub"
+LANGS = {"": "Tự nhận dạng", "zh": "Tiếng Trung", "ru": "Tiếng Nga", "en": "Tiếng Anh", "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "th": "Tiếng Thái", "es": "Tiếng Tây Ban Nha", "fr": "Tiếng Pháp", "de": "Tiếng Đức"}
+ASR_MODELS = {"tiny": "Tiny - nhanh nhất, hay sai", "base": "Base", "small": "Small - cân bằng (nên dùng)", "medium": "Medium - chính xác hơn, chậm", "large-v3": "Large v3 - chính xác nhất, cần GPU"}
+
+
+class VietsubError(RuntimeError):
+    pass
+
+
+def engine_python() -> Path:
+    venv = config.TOOLS / "engines" / ENGINE / ".venv"
+    return venv / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python")
+
+
+def installed() -> bool:
+    return engine_python().exists()
+
+
+def _worker(job: dict, work: Path, tick: Callable[[int], None] = lambda n: None) -> dict:
+    """Run one job in the engine environment and return its result."""
+    py = engine_python()
+    if not py.exists():
+        raise VietsubError("Chưa cài bộ Vietsub (tải video + nhận dạng lời nói). Vào trang Hệ thống, mục Vietsub, bấm Cài.")
+    work.mkdir(parents=True, exist_ok=True)
+    job_file, result = work / f"job_{job['mode']}.json", work / f"result_{job['mode']}.json"
+    result.unlink(missing_ok=True)
+    job_file.write_text(json.dumps({**job, "result": str(result)}, ensure_ascii=False), encoding="utf-8")
+    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / "vietsub_worker.py"), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    tail: list[str] = []
+    try:
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("DONE "):
+                try:
+                    tick(int(line.split()[1]))  # raises when the video is cancelled
+                except ValueError:
+                    pass
+            elif line:
+                tail = (tail + [line])[-12:]
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    if proc.wait() != 0 or not result.exists():
+        raise VietsubError(_explain("\n".join(tail)))
+    return json.loads(result.read_text(encoding="utf-8"))
+
+
+def _explain(tail: str) -> str:
+    """The worker's last lines, with the common causes said plainly."""
+    low = tail.lower()
+    if "unsupported url" in low:
+        return "Địa chỉ này không phải trang video mà chương trình tải được. Hãy dán link của một video, một kênh hoặc một danh sách phát."
+    if "sign in" in low or "login" in low or "cookies" in low or "private" in low:
+        return "Trang nguồn yêu cầu đăng nhập hoặc video ở chế độ riêng tư, nên không tải được."
+    if "geo" in low or "not available in your country" in low:
+        return "Video này bị chặn theo quốc gia, không tải được từ máy này."
+    if "http error 4" in low or "unable to download" in low or "timed out" in low:
+        return "Không tải được từ trang nguồn (mạng chập chờn hoặc trang chặn). Thử lại sau.\n" + tail[-300:]
+    return "Bộ Vietsub lỗi:\n" + tail[-600:]
+
+
+# --- sources ------------------------------------------------------------------
+def source_urls(cfg: dict) -> list[str]:
+    return [u.strip() for u in str(cfg.get("sources") or "").splitlines() if re.match(r"https?://", u.strip())]
+
+
+def list_source(url: str, limit: int, work: Path) -> list[dict]:
+    """Newest videos of a channel / playlist page (or the single video behind the URL)."""
+    return _worker({"mode": "list", "url": url, "limit": limit}, work).get("entries", [])
+
+
+def download(url: str, out: Path, tick=lambda n: None) -> dict:
+    ff = config.find_tool("ffmpeg")
+    info = _worker({"mode": "download", "url": url, "out": str(out), "max_height": 1080, "ffmpeg": str(Path(ff).parent) if ff else ""}, out.parent, tick)
+    if not out.exists():  # yt-dlp may have kept another container
+        other = next((p for p in out.parent.glob(out.stem + ".*") if p.suffix.lower() in (".mkv", ".webm", ".mov", ".flv")), None)
+        if not other:
+            raise VietsubError("Tải xong nhưng không thấy file video.")
+        run([ff, "-y", "-v", "error", "-i", str(other), "-c", "copy", str(out)])
+        other.unlink(missing_ok=True)
+    return info
+
+
+def transcribe(video: Path, lang: str, work: Path, tick=lambda n: None) -> dict:
+    """Speech -> [{start, end, text}] in the source language."""
+    audio = work / "speech.wav"
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio)])
+    try:
+        return _worker({"mode": "transcribe", "audio": str(audio), "lang": lang or "", "model": config.get("asr_model") or "small", "models": str(config.TOOLS / "engines" / ENGINE / "models")}, work, tick)
+    finally:
+        audio.unlink(missing_ok=True)
+
+
+# --- translation --------------------------------------------------------------
+TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {"lines": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer"}, "vi": {"type": "string"}}, "required": ["i", "vi"], "additionalProperties": False}}},
+    "required": ["lines"],
+    "additionalProperties": False,
+}
+META_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"}, "title_options": {"type": "array", "items": {"type": "string"}}, "summary": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}}, "hashtags": {"type": "array", "items": {"type": "string"}},
+        "thumbnail_lines": {"type": "array", "items": {"type": "string"}}, "thumbnail_highlight": {"type": "string"},
+    },
+    "required": ["title", "title_options", "summary", "tags", "hashtags", "thumbnail_lines", "thumbnail_highlight"],
+    "additionalProperties": False,
+}
+
+
+def translate(segments: list[dict], source: dict, target: str, log=print, tick=lambda n: None) -> list[str]:
+    """One translated subtitle per source segment, in order. Batches keep earlier lines as context."""
+    name = languages.get(target)["name"]
+    system = (
+        f"You translate video subtitles into natural, native {name} for viewers who do not understand the original. "
+        "You get numbered subtitle lines in order, with their times. Translate the MEANING, the way a good human "
+        "subtitler would: short, spoken, easy to read in the time shown - one line of about 40 characters where "
+        f"possible, two at most. Keep names, numbers and units exact; write names of people and places the way {name} "
+        "media writes them; keep a term consistent once you have chosen it. Speech recognition makes mistakes: when a "
+        "line is garbled, use the lines around it to give what was most likely said, and never invent content. "
+        "Return exactly one item per input line with the same number `i`; an empty string only for noise that is not speech."
+    )
+    out: dict[int, str] = {}
+    size = 60
+    for a in range(0, len(segments), size):
+        block = segments[a : a + size]
+        before = "\n".join(f"{segments[k]['text']} => {out.get(k, '')}" for k in range(max(0, a - 6), a))
+        listing = "\n".join(f"{a + k} [{s['start']:.1f}-{s['end']:.1f}s] {s['text']}" for k, s in enumerate(block))
+        res = llm.ask(system, f"Video: {source.get('title', '')}\nChannel: {source.get('uploader', '')}\n"
+                      + (f"\nThe lines just before (already translated, for context):\n{before}\n" if before else "")
+                      + f"\nTRANSLATE THESE LINES\n{listing}", TRANSLATE_SCHEMA, max_tokens=16000)
+        for item in res.get("lines") or []:
+            try:
+                i = int(item["i"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if a <= i < a + len(block):
+                out[i] = str(item.get("vi") or "").strip()
+        missing = [i for i in range(a, a + len(block)) if i not in out]
+        if len(missing) > len(block) // 3:
+            raise VietsubError(f"AI dịch thiếu {len(missing)}/{len(block)} dòng phụ đề. Bấm Thử lại.")
+        for i in missing:
+            out[i] = ""
+        tick(min(100, int(100 * (a + len(block)) / len(segments))))
+    return [out.get(i, "") for i in range(len(segments))]
+
+
+def write_meta(lines: list[str], source: dict, ch: dict) -> dict:
+    """Vietnamese title, summary, tags and thumbnail text for the translated video."""
+    name = languages.get(ch["config"]["language"])["name"]
+    sample = " ".join(x for x in lines if x)[:6000]
+    return llm.ask(
+        f"You package a foreign video that the YouTube channel \"{ch['name']}\" republishes with {name} subtitles. "
+        f"Everything you write is in natural {name}. `title`: 30-50 characters (60 at most), the hook in the first "
+        "words, one concrete detail from the video, honest about what is shown; do not add a '[Vietsub]' tag (it is "
+        "added automatically). `title_options`: 4 other candidates. `summary`: 2-4 sentences saying what the viewer "
+        "will see and why it is worth watching, no links, no hashtags. `tags`: 10-15 search phrases without '#'. "
+        "`hashtags`: exactly 3 without '#'. `thumbnail_lines`: a hook of 2-5 words over 1-2 lines that does not repeat "
+        "the title; `thumbnail_highlight`: the word in it that carries the punch.",
+        f"Original title: {source.get('title', '')}\nOriginal channel: {source.get('uploader', '')} ({source.get('platform', '')})\n"
+        + (f"Channel niche: {ch['config']['niche']}\n" if ch["config"].get("niche") else "")
+        + f"\nTRANSLATED SUBTITLES (start of the video)\n{sample}",
+        META_SCHEMA, max_tokens=4000,
+    )
+
+
+def credit(source: dict, template: str = "") -> str:
+    """The credit line shown on the video and written in the description."""
+    from urllib.parse import urlparse
+
+    site = re.sub(r"^www\.", "", urlparse(source.get("url") or "").hostname or "")
+    platform = source.get("platform") or ""
+    if platform.lower() in ("generic", "html5", ""):  # a plain page: the site name says more than the extractor's
+        platform = site
+    who = source.get("uploader") or platform or "kênh gốc"
+    if who == platform:
+        platform = ""
+    text = (template or "Nguồn: {uploader} ({platform})").replace("{uploader}", who).replace("{platform}", platform).replace("{url}", source.get("url") or "").replace("{title}", source.get("title") or "")
+    return re.sub(r"\s*\(\s*\)", "", text).strip()
+
+
+# --- subtitles and render -----------------------------------------------------
+def events(segments: list[dict], lines: list[str]) -> list[tuple[float, float, str]]:
+    """(start, end, text) for every translated line; a line stays up long enough to be read."""
+    out = []
+    for k, (seg, text) in enumerate(zip(segments, lines)):
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            continue
+        end = max(float(seg["end"]), float(seg["start"]) + min(6.0, max(1.2, len(text) / 16)))
+        if k + 1 < len(segments):
+            end = min(end, max(float(seg["start"]) + 0.6, float(segments[k + 1]["start"]) - 0.04))
+        out.append((float(seg["start"]), end, _wrap(text)))
+    return out
+
+
+def _wrap(text: str, width: int = 42) -> str:
+    if len(text) <= width:
+        return text
+    words, best = text.split(" "), None
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        score = abs(len(a) - len(b)) + (40 if max(len(a), len(b)) > width + 8 else 0)
+        if best is None or score < best[0]:
+            best = (score, a, b)
+    return f"{best[1]}\\N{best[2]}" if best else text
+
+
+def probe(video: Path) -> tuple[int, int, float]:
+    out = run([config.find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", str(video)])
+    data = json.loads(out)
+    st = data["streams"][0]
+    return int(st["width"]), int(st["height"]), float(data["format"].get("duration") or 0)
+
+
+def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: dict, credit_line: str, tick=lambda f: None) -> tuple[Path, float]:
+    """source video + Vietnamese subtitles + the credit in a corner -> final.mp4 (original sound kept)."""
+    w, h, dur = probe(video)
+    if h > 1080:  # keep uploads light: nothing above 1080p
+        w, h = round(w * 1080 / h / 2) * 2, 1080
+    w, h = w - w % 2, h - h % 2
+    ass = project / "subs.ass"
+    sub_cfg = {**cfg, "format": "short" if h > w else "long", "subtitle_style": "page"}
+    subtitles.write_ass([(a, b, t) for a, b, t in evs], ass, sub_cfg, w, h)
+    if credit_line:  # small, top-left, for the whole video
+        size = max(18, int(min(w, h) * 0.032))
+        safe = credit_line.replace("{", "(").replace("}", ")")
+        with open(ass, "a", encoding="utf-8") as f:
+            f.write(f"Dialogue: 2,0:00:00.00,{subtitles._ts(dur + 1)},Sub,,0,0,0,,{{\\an7\\pos({int(w * 0.025)},{int(h * 0.03)})\\fs{size}\\b0\\bord{max(1, size // 14)}\\shad0\\1a&H30&\\3a&H60&}}{safe}\n")
+    subtitles.write_srt([(a, b, t.replace("\\N", "\n")) for a, b, t in evs], project / "subs.srt")
+    out = project / "final.mp4"
+    tmp = project / "final.tmp.mp4"
+    ff = config.find_tool("ffmpeg")
+    cmd = [ff, "-y", "-v", "error", "-progress", "pipe:1", "-i", str(video), "-vf", f"scale={w}:{h},ass=subs.ass:fontsdir=../../fonts", *render._venc(20), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "final.tmp.mp4"]
+    proc = subprocess.Popen(cmd, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    try:
+        for line in proc.stdout:
+            if line.startswith("out_time_ms=") and dur:
+                try:
+                    tick(min(1.0, int(line.split("=")[1]) / 1e6 / dur))
+                except ValueError:
+                    pass
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    if proc.wait() != 0 or not tmp.exists():
+        raise VietsubError("FFmpeg không ghép được phụ đề: " + (proc.stderr.read() or "")[-400:])
+    tmp.replace(out)
+    return out, dur
+
+
+def frame(video: Path, at: float, out: Path) -> None:
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{max(0.0, at):.2f}", "-i", str(video), "-frames:v", "1", str(out)])
