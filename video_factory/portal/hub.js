@@ -942,8 +942,8 @@
     if (short) return `<div style="font-size:12px;line-height:1.5;min-width:210px;white-space:nowrap"><div><b>${e(m.public_ip || "?")}</b>${m.lan_ip ? ` <span class="muted">· LAN ${e(m.lan_ip)}</span>` : ""}</div><div class="muted">${e(m.location || "")}</div><div>${speed}</div>${now ? `<div class="muted">${now}</div>` : ""}</div>`;
     const row = (k, v) => (v ? `<div><div class="muted" style="font-size:12px">${k}</div><div>${v}</div></div>` : "");
     return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin:10px 0 4px;padding-top:10px;border-top:1px solid var(--border)">
-      ${row("IP công cộng", e(m.public_ip || ""))}${row("IP trong mạng (LAN)", e(m.lan_ip || ""))}${row("Vị trí", e(m.location || ""))}${row("Nhà mạng", e(m.isp || ""))}
-      ${row(`Tốc độ mạng${m.net_at ? ` <span style="font-size:11px">(đo ${ago(m.net_at)})</span>` : ""}`, speed)}${row("Đang dùng", now.replace("đang dùng ", ""))}</div>`;
+      ${row("🌐 IP công cộng", e(m.public_ip || ""))}${row("🏠 IP trong mạng (LAN)", e(m.lan_ip || ""))}${row("📍 Vị trí", e(m.location || ""))}${row("📡 Nhà mạng", e(m.isp || ""))}
+      ${row(`🚀 Tốc độ mạng${m.net_at ? ` <span style="font-size:11px">(đo ${ago(m.net_at)})</span>` : ""}`, speed)}${row("📶 Đang dùng", now.replace("đang dùng ", ""))}</div>`;
   }
   // the list's view of a machine's load: small bars, one per resource
   function miniLoad(m) {
@@ -960,12 +960,12 @@
   function loadView(m) {
     if (!m) return '<div class="muted" style="margin-top:8px">Chưa có số liệu tải máy (máy tắt hoặc chạy bản cũ).</div>';
     const parts = [];
-    if (m.cpu != null) parts.push(bar("CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
-    if (m.ram_total_gb) parts.push(bar("RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb} / ${m.ram_total_gb} GB`));
-    if (m.disk_total_gb) parts.push(bar("Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} / ${m.disk_total_gb} GB`, m.disk_free_gb < 20));
+    if (m.cpu != null) parts.push(bar("🧠 CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
+    if (m.ram_total_gb) parts.push(bar("🧩 RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb} / ${m.ram_total_gb} GB`));
+    if (m.disk_total_gb) parts.push(bar("💾 Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} / ${m.disk_total_gb} GB`, m.disk_free_gb < 20));
     for (const g of m.gpus || []) {
-      parts.push(bar(`GPU ${e(g.name.replace(/NVIDIA GeForce /, ""))}`, g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`, g.temp >= 85));
-      if (g.mem_total_gb) parts.push(bar("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb} / ${g.mem_total_gb} GB`));
+      parts.push(bar(`🎮 GPU ${e(g.name.replace(/NVIDIA GeForce /, ""))}`, g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`, g.temp >= 85));
+      if (g.mem_total_gb) parts.push(bar("⚡ VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb} / ${g.mem_total_gb} GB`));
     }
     return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px">${parts.join("")}</div>${netView(m)}`;
   }

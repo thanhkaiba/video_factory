@@ -49,6 +49,14 @@
     yor1: 'https://tenor.com/search/yor-forger-gifs', tifa1: 'https://tenor.com/search/tifa-lockhart-gifs', yae1: 'https://tenor.com/search/yae-miko-gifs', yae2: 'https://tenor.com/search/yae-miko-gifs',
     raiden2: 'https://tenor.com/search/raiden-shogun-gifs', hancock1: 'https://tenor.com/search/boa-hancock-gifs', '2b1': 'https://tenor.com/search/2b-nier-gifs', makima1: 'https://tenor.com/search/makima-gifs',
   };
+  // more than one picture of the same character: the cover shows a different one on each page
+  const ALTS = { yae: ['yae-2'], raiden: ['raiden-2'], shenhe: ['shenhe-2'], ningguang: ['ningguang-2'], lisa: ['lisa-2'], beidou: ['beidou-2'] };
+  let turn = Math.floor(Math.random() * 6);
+  addEventListener('hashchange', () => { turn++; });
+  const look = (m) => {
+    const alts = ALTS[m.id] || [], i = turn % (alts.length + 1);
+    return i ? { src: `${W}${alts[i - 1]}.webp`, cut: false, fx: false, wide: false } : { src: srcOf(m), cut: m.cut, fx: m.fx, wide: m.wide };
+  };
   const gifOf = (m) => (m.gif ? `${G}${m.gif}.webp` : m.kind === 'gif' ? m.src : '');
   const LINES = ['Hôm nay mình làm gì đây?', 'Một video nữa nhé, đạo diễn ♡', 'Mình sẵn sàng rồi!', 'Lên sóng thôi!'];
   let custom = [];  // the owner's own pictures, from the portal (vf/<uid>/art)
@@ -71,9 +79,9 @@
   // colour, her name in giant outline letters behind her, two slashes of colour, a HUD frame; the words sit on
   // the dark left side where they stay readable. Nothing moves.
   function hero(hub = false) {
-    const m = current();
-    return `<section class="kv ${m.cut ? 'cut' : 'framed'} ${m.wide ? 'wide' : ''} ${m.fx ? 'fx' : ''}" style="--muse:${m.color}" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
-      <figure class="kv-char"><img src="${esc(srcOf(m))}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}"></figure>
+    const m = current(), v = look(m);
+    return `<section class="kv ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''}" style="--muse:${m.color}" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
+      <figure class="kv-char"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}"></figure>
       <div class="kv-copy">
         <h1 id="kv-title">Hôm nay mình<br><em>quay gì đây</em>?</h1>
         <div class="kv-actions"><a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button></div>
