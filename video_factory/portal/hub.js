@@ -184,7 +184,7 @@
         const cfg = cfgOf(c), allowed = c.workers ? Object.keys(c.workers) : null;
         const ok = machines().filter((id) => (!allowed || allowed.includes(id)) && fitOf(id, k)?.ok);
         const ct = CH_FIELDS.flatMap(([, fs]) => fs).find((f) => f.key === "content_type");
-        return `<tr><td><b>${e(c.name)}</b>${c.youtube?.title ? `<div class="muted">YouTube: ${e(c.youtube.title)}</div>` : ""}</td>
+        return `<tr><td>${chanHead(c)}</td>
           <td>${e(label(ct?.extra || "", cfg.content_type).split("(")[0])} · ${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}</td>
           <td>${e(H.cat?.quality?.[cfg.quality || ""]?.split(" —")[0] || "Theo máy")} · ${e(cfg.image_provider || "theo máy")}${cfg.image_workflow ? ` (${e(cfg.image_workflow)})` : ""}</td>
           <td>${allowed ? `${allowed.length} máy được chọn` : "Mọi máy đủ điều kiện"}<div class="${ok.length ? "muted" : "err"}">${ok.length ? `Chạy được: ${ok.map((id) => e(wname(id))).join(", ")}` : "Chưa máy nào đủ điều kiện"}</div></td>
@@ -193,7 +193,46 @@
     q("#ch-new").onclick = () => go("channels", "");
     main().onclick = (ev) => { const b = ev.target.closest("[data-edit]"); if (b) go("channels", b.dataset.edit); };
     q("#ch-import").onclick = () => importFrom();
+    freshStats();
   }
+  const nf = (n) => (n == null ? "—" : (+n).toLocaleString("vi-VN"));
+  // A channel's face: its YouTube avatar (or Facebook Page picture), name, and what each side counts
+  function chanHead(c) {
+    const yt = c.youtube || {}, f = c.fb || {}, pic = yt.avatar || f.avatar;
+    return `<div style="display:flex;gap:10px;align-items:center">${pic ? `<img src="${e(pic)}" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover">` : `<span class="avatar">${e((c.name || "?").slice(0, 1).toUpperCase())}</span>`}
+      <div><b>${e(c.name)}</b>${yt.title ? `<div class="muted">YouTube: ${e(yt.title)}${yt.subs != null || yt.views ? ` · ${nf(yt.subs)} người đăng ký · ${nf(yt.views)} lượt xem · ${nf(yt.videos)} video` : ""}</div>` : '<div class="muted">YouTube: chưa kết nối</div>'}
+      ${c.facebook ? `<div class="muted">Facebook: ${e(c.facebook)}${f.followers != null ? ` · ${nf(f.followers)} người theo dõi` : ""}</div>` : ""}</div></div>`;
+  }
+  // Read every connected channel's numbers again when they are older than 6 hours (one call per channel)
+  async function freshStats() {
+    if (freshStats.busy) return;
+    freshStats.busy = true;
+    try {
+      let changed = false;
+      for (const [k, c] of Object.entries(H.channels)) {
+        if (!c?.has_logins) continue;
+        const at = Math.min(...[c.youtube?.stats_at, c.fb?.stats_at].filter(Boolean), Infinity);
+        if (at !== Infinity && now() - at < 6 * 3600000) continue;
+        await R().fn("linkStats", { channel: k }).then(() => { changed = true; }).catch(() => {});
+      }
+      if (changed) { await loadChannels(); if (H.page === "channels" && H.edit === null) drawChannels(); }
+    } finally { freshStats.busy = false; }
+  }
+  // Sign-in in a small window: opened at the click (so no pop-up blocker), pointed to Google / Facebook once the server answers
+  function link(key, provider) {
+    const w = window.open("about:blank", "vf-link", "width=560,height=720");
+    run(async () => {
+      try {
+        const r = await R().fn("linkStart", { channel: key, provider });
+        if (w) w.location = r.url; else location.href = r.url;
+      } catch (err) { w?.close(); throw err; }
+    });
+  }
+  window.addEventListener("message", (ev) => {
+    if (ev.data?.vf !== "link") return;
+    if (ev.data.ok) say(ev.data.provider === "youtube" ? "Đã kết nối YouTube." : "Đã kết nối Facebook.");
+    loadChannels().then(() => { if (H.page === "channels") draw(); });
+  });
   function importFrom() {
     const on = machines().filter(live);
     main().innerHTML = `<div class="card"><h3 style="margin-top:0">Lấy kênh từ một máy</h3>
@@ -246,6 +285,16 @@
         <div><label>Tốc độ</label><input id="c-tts_speed" type="number" step="0.05" min="0.5" max="2" value="${e(cfg.tts_speed)}"></div>
         <div class="wide"><label>Cách đọc riêng (mỗi dòng: từ=cách đọc)</label><textarea id="c-pronunciations" rows="2">${e(cfg.pronunciations)}</textarea></div>
       </div>
+      ${key ? (() => {
+        const yt = c.youtube || {}, f = c.fb || {};
+        return `<h3>YouTube &amp; Facebook</h3><div class="grid">
+          <div><div style="margin-bottom:6px">${chanHead(c)}</div>${yt.stats_at || f.stats_at ? `<div class="muted">Số liệu lúc ${new Date(Math.max(yt.stats_at || 0, f.stats_at || 0)).toLocaleString("vi-VN")}</div>` : ""}</div>
+          <div><div class="row" style="gap:6px;flex-wrap:wrap">
+            <button class="btn small ${yt.title ? "" : "primary"}" data-link="youtube">${yt.title ? "Đổi tài khoản YouTube" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt YouTube</button>' : ""}
+            <button class="btn small ${c.facebook ? "" : "primary"}" data-link="facebook">${c.facebook ? "Đổi Trang Facebook" : "Kết nối Facebook"}</button>${c.facebook ? '<button class="btn small" data-unlink="facebook">Ngắt Facebook</button>' : ""}
+            ${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
+            <div class="muted" style="margin-top:6px">Đăng nhập lưu trên server; máy worker nhận khi làm video của kênh. Lần đầu cần OAuth client loại Web của Google và địa chỉ chuyển hướng (trang Key &amp; provider).</div></div></div>`;
+      })() : ""}
       <h3>Máy được chạy kênh này</h3>
       <div class="grid"><div class="wide"><select id="c-wmode"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện (tự lọc theo model, giọng, API key, AI có trên máy)</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây (trong số đó, máy thiếu điều kiện vẫn không nhận)</option></select></div></div>
       <div class="table-wrap" style="margin-top:6px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
@@ -286,6 +335,13 @@
       return out;
     };
     q("#c-cancel").onclick = () => go("channels");
+    main().onclick = (ev) => {
+      const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
+      if (!b || !key) return;
+      if (b.dataset.link) return link(key, b.dataset.link);
+      if (b.dataset.unlink) { if (confirm(`Ngắt ${b.dataset.unlink === "youtube" ? "YouTube" : "Facebook"} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa.`)) run(async () => { await R().fn("linkRemove", { channel: key, provider: b.dataset.unlink }); await loadChannels(); go("channels", key); }, "Đã ngắt."); return; }
+      run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); go("channels", key); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số.");
+    };
     q("#c-delete")?.addEventListener("click", () => { if (confirm(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`)) run(async () => { await R().rest("DELETE", `channels/${key}`); await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await bump(); await loadChannels(); go("channels"); }, "Đã xoá kênh."); });
     q("#c-save").onclick = () => run(async () => {
       const name = q("#c-name").value.trim();
@@ -311,7 +367,7 @@
     main().innerHTML = `<div class="card"><h3 style="margin-top:0">Máy (worker)</h3>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Liên lạc</th><th></th></tr></thead><tbody>${ids.map((id) => {
       const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id);
       const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
-      return `<tr class="click" data-m="${e(id)}"><td><b>${e(wname(id))}</b><div class="muted">${e(c.version || w.info?.version || "")}</div></td><td><span class="badge ${cls}">${e(st)}</span></td>
+      return `<tr class="click" data-m="${e(id)}"><td><b>${e(wname(id))}</b><div class="muted">${e(c.version || w.info?.version || "")}</div></td><td><span class="badge ${cls}">${e(st)}</span>${live(id) && w.info?.m ? (() => { const m = w.info.m, g = (m.gpus || [])[0]; return `<div class="muted" style="font-size:12px;margin-top:3px">CPU ${Math.round(m.cpu ?? 0)}% · RAM ${m.ram_used_gb ?? "?"}/${m.ram_total_gb ?? "?"} GB${g ? ` · GPU ${g.util ?? "?"}%${g.temp != null ? ` ${g.temp}°C` : ""}` : ""}</div>`; })() : ""}</td>
         <td>${e(c.gpu || "—")}${c.disk_free_gb ? `<div class="muted">Ổ đĩa trống ${c.disk_free_gb} GB</div>` : ""}</td><td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">—</span>'}</td>
         <td class="muted">${H.reg[id]?.seen || w.info?.at ? ago(w.info?.at || H.reg[id]?.seen) : "chưa từng kết nối"}</td><td><button class="btn small" data-m="${e(id)}">Chi tiết</button></td></tr>`;
     }).join("")}</tbody></table></div>` : '<p class="muted">Chưa có máy nào. Thêm máy bên dưới.</p>'}</div>
@@ -337,7 +393,19 @@
     main().innerHTML = `<div class="card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><button class="btn small" data-page="machines">← Danh sách máy</button><h2 style="margin:0">${e(wname(id))}</h2><span class="badge ${cls}">${e(st)}</span><span style="flex:1"></span>
         <button class="btn small primary" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button>${H.reg[id] && !H.reg[id].revoked ? '<button class="btn small danger" id="md-revoke">Thu hồi</button>' : ""}</div>
       <p class="muted">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${c.version ? ` · bản ${e(c.version)}` : ""}${c.at ? ` · cập nhật ${ago(c.at)}` : ""}</p>
-      <div id="md-tasks"></div></div>
+      <div id="md-live"></div><div id="md-tasks"></div></div>
+      <div class="card"><h3 style="margin-top:0">AI phân tích máy này</h3>
+        <div class="muted">AI trên máy đọc phần cứng, model đã có và lịch sử làm video (bước nào chậm, lỗi gì) rồi đề xuất cấu hình nên dùng.</div>
+        <div class="row" style="margin-top:8px"><button class="btn primary small" id="md-ai" ${on ? "" : "disabled"}>AI phân tích</button><span class="muted" id="md-ai-note"></span></div><div id="md-ai-out"></div></div>
+      <div class="card"><h3 style="margin-top:0">Tải model / file từ link</h3>
+        <div class="grid"><div class="wide"><label>Link tải (Hugging Face, Civitai…)</label><input id="md-url" placeholder="https://huggingface.co/.../resolve/main/model.safetensors"></div>
+          <div><label>Thư mục trong ComfyUI</label><select id="md-folder">${["diffusion_models", "checkpoints", "loras", "vae", "text_encoders", "clip", "clip_vision", "unet", "upscale_models", "controlnet", "embeddings", "workflows"].map((f) => `<option value="${f}">${f === "workflows" ? "workflows (workflow .json của app)" : f}</option>`).join("")}</select></div>
+          <div><label>Tên file (để trống = lấy từ link)</label><input id="md-fname"></div></div>
+        <div class="row" style="margin-top:8px"><button class="btn small" id="md-fetch" ${on ? "" : "disabled"}>Tải về máy</button></div></div>
+      <div class="card"><h3 style="margin-top:0">Yêu cầu AI trên máy</h3>
+        <div class="muted">Viết việc cần làm, Claude Code / Codex trên máy tự đọc và làm (cài thư viện, tải model, sửa cấu hình ComfyUI…). AI có quyền chạy lệnh trên máy này; mọi bước hiện trong nhật ký bên trên.</div>
+        <textarea id="md-prompt" rows="3" style="margin-top:6px" placeholder="Vd: cài custom node ComfyUI-GGUF và tải bản Q8 của Wan 2.2 cho card 16 GB"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn small" id="md-agent" ${on ? "" : "disabled"}>Gửi cho AI trên máy</button></div></div>
       <div class="card"><h3 style="margin-top:0">Model ComfyUI</h3><div class="muted">Bấm Cài: máy chuyển sang trạng thái <b>đang cài đặt</b> và không nhận video mới cho tới khi cài xong.</div>
         <div class="table-wrap"><table><thead><tr><th>Model</th><th>Cần VRAM</th><th>Có trên máy</th><th></th></tr></thead><tbody>
         <tr><td>ComfyUI (chương trình chạy model)</td><td></td><td>${yes(c.comfy)}</td><td>${c.comfy ? "" : btn("comfyui")}</td></tr>
@@ -354,7 +422,32 @@
         const f = w.fit?.[k], allowed = !ch.workers || ch.workers[id];
         return `<tr><td>${e(ch.name)}</td><td>${!allowed ? '<span class="badge">Không được chọn cho kênh</span>' : !f ? '<span class="muted">Chưa kiểm tra</span>' : f.ok ? '<span class="badge ok">Chạy được</span>' : `<span class="badge bad">Thiếu</span> <span class="muted">${e((f.missing || []).join("; "))}</span>`}</td></tr>`;
       }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></div>`;
+    main().insertAdjacentHTML("beforeend", '<div class="card"><h3 style="margin-top:0">Lịch sử lệnh và việc trên máy</h3><div id="md-audit"></div></div>');
+    drawLive(id);
     q("#md-enter").onclick = () => R().enter(id, wname(id));
+    q("#md-ai").onclick = (ev) => run(async () => {
+      ev.target.disabled = true; q("#md-ai-note").textContent = "AI đang phân tích (khoảng 1 phút)…";
+      try {
+        const r = await R().ask(id, "/api/system/recommend/ai", "POST", {}, 300000);
+        q("#md-ai-out").innerHTML = `<div style="margin-top:10px"><b>${e(r.summary || "")}</b>${r.by ? ` <span class="muted">(${e(r.by)})</span>` : ""}
+          <ul style="margin:6px 0 0 18px">${(r.notes || []).map((n) => `<li>${e(n)}</li>`).join("")}</ul>
+          ${(r.models || []).length ? `<div style="margin-top:6px">Model: ${r.models.map((m) => `${e(m.title.split(" (")[0])} ${m.installed ? '<span class="badge ok">có</span>' : `<span class="badge warn">cần tải ${m.size_gb} GB</span>`}`).join(" · ")}</div>` : '<div style="margin-top:6px">Không dùng model trên máy (ảnh qua API).</div>'}
+          ${r.need_gb ? `<div class="muted">Cần tải khoảng ${r.need_gb} GB.</div>` : ""}
+          <div class="row" style="margin-top:8px"><button class="btn primary small" id="md-apply">Áp dụng${(r.missing || []).length ? " và tải model còn thiếu" : ""}</button></div></div>`;
+        q("#md-apply").onclick = () => run(async () => { await R().ask(id, "/api/system/recommend/apply", "POST", { download: true }, 120000); H.tasks[id] = now(); pollTasks(id); }, "Máy áp dụng cấu hình đề xuất.");
+      } finally { ev.target.disabled = false; q("#md-ai-note").textContent = ""; }
+    });
+    q("#md-fetch").onclick = () => run(async () => {
+      await R().ask(id, "/api/system/fetch", "POST", { url: q("#md-url").value.trim(), folder: q("#md-folder").value, name: q("#md-fname").value.trim() });
+      q("#md-url").value = ""; q("#md-fname").value = ""; H.tasks[id] = now(); pollTasks(id);
+    }, "Máy bắt đầu tải.");
+    q("#md-agent").onclick = () => run(async () => {
+      const p = q("#md-prompt").value.trim();
+      if (!p) throw new Error("Viết yêu cầu trước.");
+      if (!confirm("AI trên máy sẽ được chạy lệnh trên máy này để làm yêu cầu. Gửi?")) return;
+      await R().ask(id, "/api/system/agent", "POST", { prompt: p });
+      q("#md-prompt").value = ""; H.tasks[id] = now(); pollTasks(id);
+    }, "Đã gửi, AI trên máy bắt đầu làm.");
     q("#md-revoke")?.addEventListener("click", () => { if (confirm(`Thu hồi máy "${wname(id)}"? Nó mất quyền ngay: không nhận việc, không đọc được key nào nữa.`)) run(async () => { await R().fn("revokeWorker", { id }); await loadWorkers(); go("machines"); }, "Đã thu hồi."); });
     main().onclick = (ev) => {
       const b = ev.target.closest("[data-install]"); if (!b) return;
@@ -363,6 +456,29 @@
       run(async () => { b.disabled = true; await R().ask(id, `/api/system/install/${encodeURIComponent(k)}`, "POST", {}); H.tasks[id] = now(); pollTasks(id); }, "Máy bắt đầu cài đặt.");
     };
     if (on && (w.info?.state === "setup" || H.tasks[id])) pollTasks(id);
+  }
+  // The parts of a machine's page that change on their own: its load and temperatures, and its history
+  const bar = (label, pct, text, hot) => `<div style="min-width:150px;flex:1"><div class="muted" style="font-size:12px">${label}</div><div style="height:8px;border-radius:99px;background:var(--border,#333);overflow:hidden;margin:3px 0"><div style="height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot ? "var(--danger,#e5484d)" : (pct || 0) > 85 ? "#d97706" : "var(--primary,#3b82f6)"}"></div></div><div style="font-size:13px">${text}</div></div>`;
+  function loadView(m) {
+    if (!m) return '<span class="muted">Chưa có số liệu (máy tắt hoặc chạy bản cũ).</span>';
+    const parts = [];
+    if (m.cpu != null) parts.push(bar("CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
+    if (m.ram_total_gb) parts.push(bar("RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb} / ${m.ram_total_gb} GB`));
+    if (m.disk_total_gb) parts.push(bar("Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} GB / ${m.disk_total_gb} GB`, m.disk_free_gb < 20));
+    for (const g of m.gpus || []) {
+      parts.push(bar(`GPU ${e(g.name.replace(/NVIDIA GeForce /, ""))}`, g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`, g.temp >= 85));
+      if (g.mem_total_gb) parts.push(bar("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb} / ${g.mem_total_gb} GB`));
+    }
+    return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:8px 0">${parts.join("")}</div>`;
+  }
+  const KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải / AI", video: "Video" };
+  function drawLive(id) {
+    const w = H.workers[id] || {}, box = q("#md-live"), au = q("#md-audit");
+    if (box) box.innerHTML = live(id) ? loadView(w.info?.m) : "";
+    if (au) {
+      const list = Array.isArray(w.audit) ? w.audit : Object.values(w.audit || {});
+      au.innerHTML = list.length ? `<div class="table-wrap"><table><tbody>${list.map((x) => `<tr><td class="muted" style="white-space:nowrap">${new Date(x.at).toLocaleString("vi-VN")}</td><td style="white-space:nowrap">${e(KIND[x.kind] || x.kind)}</td><td>${e(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${e(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có (máy chạy bản mới mới ghi lịch sử).</div>';
+    }
   }
   async function pollTasks(id) {
     if (H.page !== "machines" || H.detail !== id || pollTasks.on === id) return;
@@ -401,7 +517,10 @@
     main().innerHTML = `${noCat()}<div class="card"><h3 style="margin-top:0">Key & provider trên server</h3>
       <p class="muted">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ. Sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi được, không đọc lại giá trị key.</p>
       <h3>API nhà cung cấp ảnh, giọng, nhạc, tiếng động</h3><div class="table-wrap"><table><tbody>${Object.entries(pkeys).map(([k, labels]) => row("gpu", "provider:" + k, `${k} — dùng cho ${labels.join(", ")}`, "password")).join("") || '<tr><td class="muted">Chưa có danh mục provider (cần một máy kết nối).</td></tr>'}</tbody></table></div>
-      <h3>AI, YouTube, Facebook, công cụ</h3><div class="table-wrap"><table><tbody>${SECRETS.map(([s, n, l, t]) => row(s, n, l, t)).join("")}</tbody></table></div></div>`;
+      <h3>AI, YouTube, Facebook, công cụ</h3>
+      <div class="card" style="margin:6px 0"><b>Kết nối YouTube / Facebook từ portal</b> cần một lần thiết lập:
+        <ul style="margin:6px 0 0 18px"><li>Google Cloud console → APIs &amp; Services → Credentials: tạo <b>OAuth client ID loại Web application</b> (cùng dự án đã bật YouTube Data API v3), thêm <b>Authorized redirect URI</b>:<br><code style="user-select:all">${e(R().fnBase())}/linkCallback</code><br>rồi tải file JSON của client đó, dán vào ô <b>File client_secret.json của YouTube</b> bên dưới.</li>
+        <li>Ứng dụng Meta → Facebook Login → Settings: thêm cùng địa chỉ trên vào <b>Valid OAuth Redirect URIs</b>.</li></ul></div><div class="table-wrap"><table><tbody>${SECRETS.map(([s, n, l, t]) => row(s, n, l, t)).join("")}</tbody></table></div></div>`;
     main().onclick = (ev) => {
       const b = ev.target.closest("[data-save],[data-clear]"); if (!b) return;
       const name = b.dataset.save || b.dataset.clear, shelf = b.dataset.shelf, v = b.dataset.save ? q("#" + b.dataset.id).value.trim() : "";
@@ -420,7 +539,7 @@
     if (document.hidden || !document.getElementById("vf-hub")) return;
     await loadWorkers();
     summary();
-    if (H.page === "machines") { if (!H.detail) drawMachines(); else if (!pollTasks.on) machineDetail(H.detail); }
+    if (H.page === "machines") { if (!H.detail) drawMachines(); else drawLive(H.detail); }  // a machine's page: only its live parts (forms being typed stay)
     if (H.page === "videos") { drawJobs(); const s = q("#nv-ch"); s?.onchange?.(); }
   }
   async function open() {

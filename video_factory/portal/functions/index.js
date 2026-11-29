@@ -61,3 +61,6 @@ exports.workerToken = onRequest(async (req, res) => {
   await ref.update({ seen: Date.now() });
   res.json({ token, roles: rec.roles, name: rec.name });
 });
+
+// Connecting a channel's YouTube / Facebook from the portal, its avatar and stats (see links.js)
+Object.assign(exports, require("./links"));

@@ -1,0 +1,188 @@
+// Connecting a channel's YouTube / Facebook from the portal, and reading its avatar and stats.
+//
+//   linkStart     (owner)            -> the Google / Facebook sign-in address for one channel
+//   linkCallback  (the browser)      -> where Google / Facebook send the sign-in back; the token goes to the vault
+//   linkStats     (owner)            -> the channel's avatar, subscribers / followers, views, videos, read now
+//   linkRemove    (owner)            -> forget the channel's YouTube or Facebook sign-in
+//
+// The tokens and the app secrets never reach the portal page: they are read and written here, in the vault
+//   vfs/<uid>/ai/settings  {data: "<json>"} (+ vfs/<uid>/ai/set/<name> {v} typed on the portal)
+//   vfs/<uid>/ai/channels/<key>  {logins: "<json {youtube: '<google authorized-user json>', facebook: {...}}>"}
+// in the same shape the machines use, so a worker reads them exactly as before.
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const admin = require("firebase-admin");
+const crypto = require("crypto");
+
+const YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/youtube.force-ssl"];
+const FB_VERSION = "v27.0";
+const FB_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_read_user_content", "pages_manage_engagement", "business_management", "ads_management", "ads_read"];
+const db = () => admin.database();
+const now = () => Date.now();
+const callbackUrl = () => `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/linkCallback`;
+
+function owner(req) {
+  if (!req.auth || req.auth.token.worker) throw new HttpsError("unauthenticated", "Đăng nhập portal bằng tài khoản chủ sở hữu.");
+  return req.auth.uid;
+}
+const keyOk = (k) => typeof k === "string" && /^[a-z0-9-]{1,60}$/.test(k);
+
+// A value of the vault's AI shelf: the portal's own entry wins over the machines' copy ("" = removed there).
+async function secret(uid, name) {
+  const set = (await db().ref(`vfs/${uid}/ai/set/${name}`).get()).val();
+  if (set && typeof set === "object" && "v" in set) return String(set.v || "");
+  const s = (await db().ref(`vfs/${uid}/ai/settings/data`).get()).val();
+  try { return String(JSON.parse(s || "{}")[name] || ""); } catch { return ""; }
+}
+async function logins(uid, key) {
+  const v = (await db().ref(`vfs/${uid}/ai/channels/${key}/logins`).get()).val();
+  try { return JSON.parse(v || "{}") || {}; } catch { return {}; }
+}
+async function saveLogins(uid, key, data) {
+  const has = !!(data.youtube || data.facebook);
+  await db().ref(`vfs/${uid}/ai/channels/${key}`).set(has ? { logins: JSON.stringify(data) } : null);
+  // machines take the channel's copy again (with the new sign-in) when the channel and the revision change
+  await db().ref(`vf/${uid}/channels/${key}`).update({ has_logins: has, at: now() });
+  await db().ref(`vf/${uid}/hub/rev`).set(now());
+}
+async function googleClient(uid) {
+  const raw = await secret(uid, "youtube_client_secret");
+  if (!raw) throw new Error("Chưa có file client_secret.json của Google. Dán nội dung file ở trang Key & provider.");
+  let c;
+  try { c = JSON.parse(raw); } catch { throw new Error("client_secret.json không phải JSON hợp lệ."); }
+  const web = c.web;
+  if (!web) throw new Error(`File client_secret.json là loại "${Object.keys(c)[0] || "?"}". Kết nối từ portal cần OAuth client loại Web application, có Authorized redirect URI: ${callbackUrl()}`);
+  return web;
+}
+async function fbApp(uid) {
+  const id = await secret(uid, "fb_app_id"), sec = await secret(uid, "fb_app_secret");
+  if (!id || !sec) throw new Error("Chưa có Facebook App ID / App Secret. Nhập ở trang Key & provider.");
+  return { id, secret: sec };
+}
+async function fb(path, params) {
+  const r = await fetch(`https://graph.facebook.com/${FB_VERSION}/${path}?${new URLSearchParams(params)}`);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error(`Facebook: ${d.error?.message || r.status}`);
+  return d;
+}
+async function googleAccess(token) {
+  const t = JSON.parse(token);
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: t.client_id, client_secret: t.client_secret, refresh_token: t.refresh_token, grant_type: "refresh_token" }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Google: ${d.error_description || d.error || r.status} (kết nối lại YouTube cho kênh)`);
+  return d.access_token;
+}
+async function ytChannel(access) {
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", { headers: { Authorization: `Bearer ${access}` } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`YouTube: ${d.error?.message || r.status}`);
+  const c = (d.items || [])[0];
+  if (!c) throw new Error("Tài khoản Google này chưa có kênh YouTube.");
+  const st = c.statistics || {}, th = c.snippet?.thumbnails || {};
+  return { title: c.snippet?.title || "", channel_id: c.id, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
+    subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: +st.viewCount || 0, videos: +st.videoCount || 0, stats_at: now() };
+}
+async function fbPage(page) {
+  const d = await fb(page.page_id, { fields: "name,picture.type(large){url},followers_count,fan_count,link", access_token: page.token });
+  return { page_id: page.page_id, name: d.name || page.page_name, avatar: d.picture?.data?.url || "", followers: d.followers_count ?? null, fans: d.fan_count ?? null, link: d.link || "", stats_at: now() };
+}
+
+exports.linkStart = onCall(async (req) => {
+  const uid = owner(req);
+  const { channel, provider } = req.data || {};
+  if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  if (!(await db().ref(`vf/${uid}/channels/${channel}/name`).get()).exists()) throw new HttpsError("not-found", "Không có kênh này trên server.");
+  const state = crypto.randomBytes(24).toString("base64url");
+  try {
+    let url;
+    if (provider === "youtube") {
+      const c = await googleClient(uid);
+      url = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: c.client_id, redirect_uri: callbackUrl(), response_type: "code", scope: YT_SCOPES.join(" "), access_type: "offline", prompt: "consent select_account", include_granted_scopes: "true", state });
+    } else {
+      const a = await fbApp(uid);
+      url = `https://www.facebook.com/${FB_VERSION}/dialog/oauth?` + new URLSearchParams({ client_id: a.id, redirect_uri: callbackUrl(), state, scope: FB_SCOPES.join(","), response_type: "code" });
+    }
+    await db().ref(`oauth/${state}`).set({ uid, channel, provider, at: now() });  // closed to every client by the rules
+    return { url, redirect: callbackUrl() };
+  } catch (e) { throw new HttpsError("failed-precondition", e.message); }
+});
+
+const page = (title, body, msg) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.5}a.b{display:block;padding:12px;margin:8px 0;border:1px solid #ccc;border-radius:8px;text-decoration:none;color:inherit}</style></head>
+<body><h2>${title}</h2>${body}<script>try{window.opener&&window.opener.postMessage(${JSON.stringify(msg || null)},"*")}catch(e){}</script></body></html>`;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+exports.linkCallback = onRequest(async (req, res) => {
+  const { state, code, error, page: pick } = req.query;
+  const ref = db().ref(`oauth/${String(state || "").replace(/[^A-Za-z0-9_-]/g, "")}`);
+  const st = state ? (await ref.get()).val() : null;
+  res.set("Cache-Control", "no-store");
+  if (!st || now() - st.at > 30 * 60000) return res.status(400).send(page("Phiên kết nối đã hết hạn", "<p>Đóng cửa sổ này và bấm Kết nối lại trên portal.</p>"));
+  if (error) { await ref.remove(); return res.send(page("Đã huỷ kết nối", `<p>${esc(req.query.error_description || error)}</p><p>Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: false })); }
+  try {
+    const { uid, channel } = st;
+    const cur = await logins(uid, channel);
+    if (st.provider === "youtube") {
+      const c = await googleClient(uid);
+      const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ code, client_id: c.client_id, client_secret: c.client_secret, redirect_uri: callbackUrl(), grant_type: "authorization_code" }) });
+      const t = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`Google: ${t.error_description || t.error || r.status}`);
+      if (!t.refresh_token) throw new Error("Google không trả refresh token. Vào myaccount.google.com/permissions gỡ quyền của ứng dụng rồi kết nối lại.");
+      const yt = await ytChannel(t.access_token);
+      // the same JSON google-auth writes (Credentials.to_json): a worker refreshes and uses it as is
+      cur.youtube = JSON.stringify({ token: t.access_token, refresh_token: t.refresh_token, token_uri: "https://oauth2.googleapis.com/token", client_id: c.client_id, client_secret: c.client_secret, scopes: YT_SCOPES });
+      await saveLogins(uid, channel, cur);
+      await db().ref(`vf/${uid}/channels/${channel}/youtube`).set(yt);
+      await ref.remove();
+      return res.send(page("Đã kết nối YouTube", `<p>Kênh <b>${esc(yt.title)}</b> đã gắn với kênh trên portal. Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: true, provider: "youtube", channel }));
+    }
+    // Facebook: the sign-in, a long-lived token, then the Page (asked when the account has several)
+    const a = await fbApp(uid);
+    if (!pick) {
+      const t = await fb("oauth/access_token", { client_id: a.id, client_secret: a.secret, redirect_uri: callbackUrl(), code });
+      const long = await fb("oauth/access_token", { grant_type: "fb_exchange_token", client_id: a.id, client_secret: a.secret, fb_exchange_token: t.access_token });
+      const pages = ((await fb("me/accounts", { fields: "id,name,access_token", limit: 100, access_token: long.access_token })).data || []).filter((p) => p.access_token);
+      if (!pages.length) throw new Error("Tài khoản này không quản lý Trang nào (hoặc chưa chọn Trang ở bước cấp quyền).");
+      await ref.update({ user_token: long.access_token, user_expires: Math.floor(now() / 1000) + (+long.expires_in || 60 * 86400), pages: pages.map((p) => ({ id: p.id, name: p.name, token: p.access_token })) });
+      if (pages.length > 1) {
+        const self = `${callbackUrl()}?state=${encodeURIComponent(state)}&page=`;
+        return res.send(page("Chọn Trang Facebook cho kênh", pages.map((p) => `<a class="b" href="${self}${encodeURIComponent(p.id)}">${esc(p.name)}</a>`).join("")));
+      }
+    }
+    const fresh = (await ref.get()).val() || {};
+    const p = (fresh.pages || []).find((x) => !pick || x.id === pick);
+    if (!p) throw new Error("Không tìm thấy Trang đã chọn, hãy kết nối lại.");
+    cur.facebook = { page_id: p.id, page_name: p.name, token: p.token, user_token: fresh.user_token, user_expires: fresh.user_expires };
+    await saveLogins(uid, channel, cur);
+    const info = await fbPage(cur.facebook).catch(() => ({ page_id: p.id, name: p.name, stats_at: now() }));
+    await db().ref(`vf/${uid}/channels/${channel}`).update({ facebook: p.name, fb: info });
+    await ref.remove();
+    return res.send(page("Đã kết nối Facebook", `<p>Trang <b>${esc(p.name)}</b> đã gắn với kênh trên portal. Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: true, provider: "facebook", channel }));
+  } catch (e) {
+    return res.status(400).send(page("Chưa kết nối được", `<p>${esc(e.message)}</p><p>Đóng cửa sổ này và thử lại trên portal.</p>`, { vf: "link", ok: false, error: e.message }));
+  }
+});
+
+exports.linkStats = onCall(async (req) => {
+  const uid = owner(req);
+  const { channel } = req.data || {};
+  if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel), out = {}, errors = [];
+  if (cur.youtube) {
+    try { out.youtube = await ytChannel(await googleAccess(cur.youtube)); await db().ref(`vf/${uid}/channels/${channel}/youtube`).set(out.youtube); } catch (e) { errors.push(e.message); }
+  }
+  if (cur.facebook?.token) {
+    try { out.fb = await fbPage(cur.facebook); await db().ref(`vf/${uid}/channels/${channel}`).update({ fb: out.fb, facebook: out.fb.name }); } catch (e) { errors.push(e.message); }
+  }
+  return { ...out, errors };
+});
+
+exports.linkRemove = onCall(async (req) => {
+  const uid = owner(req);
+  const { channel, provider } = req.data || {};
+  if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  delete cur[provider];
+  await saveLogins(uid, channel, cur);
+  await db().ref(`vf/${uid}/channels/${channel}`).update(provider === "youtube" ? { youtube: null } : { facebook: "", fb: null });
+  return { ok: true };
+});

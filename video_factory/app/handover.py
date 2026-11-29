@@ -307,6 +307,12 @@ def pull(key: str, entry: dict | None = None, hub: bool = False) -> dict:
         if logins.get("facebook"):
             facebook._store(cid, logins["facebook"])
             got = True
+    if hub and "ai" in cloud.roles():  # the server is where a server channel's logins live: one removed there goes here too
+        kept = json.loads(vault["logins"]) if isinstance(vault, dict) and vault.get("logins") else {}
+        if not kept.get("youtube") and db.get_channel_token(cid):
+            db.set_channel_token(cid, None, None, None)
+        if not kept.get("facebook") and facebook._all().get(str(cid)):
+            facebook._store(cid, None)
     if not hub:
         cloud._db("PATCH", f"{base}/{urllib.parse.quote(key, safe='')}", {"owner": cloud.worker_id(), "taken_at": int(time.time() * 1000)})
     return {"id": cid, "name": e["name"], "logins": got}

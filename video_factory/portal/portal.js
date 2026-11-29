@@ -169,11 +169,17 @@
     st.worker = id; localStorage.setItem("vf-worker", id); localStorage.setItem("vf-mode", "remote");
     listen(); overlay(null); document.getElementById("vf-hub")?.remove(); readyOk();
     document.title = `${name || id} · Video Factory`;
-    const back = document.createElement("button");  // the way back to the admin pages (the app's own screens stay as they are)
-    back.className = "btn small primary"; back.textContent = `← Quản trị · đang điều khiển ${name || id}`;
-    back.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:9997;box-shadow:0 2px 8px rgba(0,0,0,.25)";
-    back.onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
-    document.body.appendChild(back);
+    // A bar on top, in the middle: this is a machine being controlled live, and the way back to the admin pages
+    const bar = document.createElement("div");
+    bar.id = "vf-live";
+    bar.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9997;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:rgba(17,17,20,.92);color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35);border:1px solid rgba(239,68,68,.6);font-size:14px;backdrop-filter:blur(6px)";
+    bar.innerHTML = `<style>@keyframes vfpulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}</style>
+      <span style="width:9px;height:9px;border-radius:50%;background:#ef4444;animation:vfpulse 1.6s infinite"></span><b style="letter-spacing:.08em;color:#ef4444">LIVE</b>
+      <span>Đang điều khiển máy <b>${esc(name || id)}</b></span>
+      <button class="btn small primary" style="border-radius:999px">← Về trang quản trị</button>`;
+    bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
+    document.body.appendChild(bar);
+    document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar
     setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && Date.now() - (w.at || 0) < 100000 ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);
   }
   // Ask one machine's own API (any machine, not only the one being controlled): the request goes into its
@@ -230,7 +236,7 @@
     // for the admin pages (hub.js)
     rest, db: (method, path, data) => fetch(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
-    fn, pair, ask, online, banner,
+    fn, fnBase, pair, ask, online, banner,
     enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
     test: !!C.test,
   };
