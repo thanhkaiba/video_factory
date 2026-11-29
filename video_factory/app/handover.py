@@ -231,7 +231,41 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
 
 
 # Keys of a channel that describe this machine's copy, not the channel: never sent, never taken.
-LOCAL_KEYS = ("handed_over", "hub_key", "hub_at", "hub_files_at")
+LOCAL_KEYS = ("handed_over", "hub_key", "hub_at", "hub_files_at", "hub_unlinked")
+
+
+def push_logins(entries: dict) -> list[str]:
+    """Send up the YouTube / Facebook logins this machine holds for server channels the server has none for
+    (a channel moved up without them). Not one the owner disconnected on the portal. Returns the channel names."""
+    if "ai" not in cloud.roles():
+        return []
+    sent = []
+    for ch in db.list_channels():
+        key = ch["config"].get("hub_key")
+        e = entries.get(key) if key and ch["config"].get("handed_over") else None
+        if not isinstance(e, dict):
+            continue
+        cur = cloud._db("GET", f"{_vault()}/ai/channels/{key}")
+        have = json.loads(cur["logins"]) if isinstance(cur, dict) and cur.get("logins") else {}
+        gone = e.get("unlinked") or {}
+        add = {}
+        yt = db.get_channel_token(ch["id"])
+        if yt and not have.get("youtube") and not gone.get("youtube"):
+            add["youtube"] = yt
+        fb = facebook._all().get(str(ch["id"]))
+        if fb and not have.get("facebook") and not gone.get("facebook"):
+            add["facebook"] = fb
+        if not add:
+            continue
+        cloud._db("PUT", f"{_vault()}/ai/channels/{key}", {"logins": json.dumps({**have, **add})})
+        patch = {"has_logins": True}
+        if add.get("youtube") and ch.get("yt_title"):
+            patch.update({"youtube/title": ch.get("yt_title") or "", "youtube/channel_id": ch.get("yt_channel_id") or ""})
+        if add.get("facebook"):
+            patch["facebook"] = facebook.info(ch["id"]).get("page_name", "")
+        cloud._db("PATCH", f"{_base()}/{key}", patch)
+        sent.append(ch["name"])
+    return sent
 
 
 def taken_id(raw: str) -> str:
@@ -307,12 +341,22 @@ def pull(key: str, entry: dict | None = None, hub: bool = False) -> dict:
         if logins.get("facebook"):
             facebook._store(cid, logins["facebook"])
             got = True
-    if hub and "ai" in cloud.roles():  # the server is where a server channel's logins live: one removed there goes here too
+    if hub and "ai" in cloud.roles():
+        # A login is dropped here only when the owner pressed "Ngắt" on the portal after this machine took it
+        # (channels/<key>/unlinked/<what> = when). A login the server simply does not have yet is kept, and
+        # sent up (push_logins), never thrown away: it may be the only copy.
         kept = json.loads(vault["logins"]) if isinstance(vault, dict) and vault.get("logins") else {}
-        if not kept.get("youtube") and db.get_channel_token(cid):
-            db.set_channel_token(cid, None, None, None)
-        if not kept.get("facebook") and facebook._all().get(str(cid)):
-            facebook._store(cid, None)
+        gone = e.get("unlinked") or {}
+        seen = dict(local["config"].get("hub_unlinked") or {}) if local else {}
+        for what, has, drop in (("youtube", lambda: db.get_channel_token(cid), lambda: db.set_channel_token(cid, None, None, None)),
+                                ("facebook", lambda: facebook._all().get(str(cid)), lambda: facebook._store(cid, None))):
+            when = int(gone.get(what) or 0)
+            if when and not kept.get(what) and when > int(seen.get(what) or 0) and has():
+                drop()
+            if when:
+                seen[what] = when
+        if seen:
+            db.save_channel(cid, e["name"], {**db.get_channel(cid)["config"], "hub_unlinked": seen})
     if not hub:
         cloud._db("PATCH", f"{base}/{urllib.parse.quote(key, safe='')}", {"owner": cloud.worker_id(), "taken_at": int(time.time() * 1000)})
     return {"id": cid, "name": e["name"], "logins": got}

@@ -108,6 +108,7 @@ CHANNEL_DEFAULTS = {
     "hub_key": "",  # the channel's key on the server ("" = a channel of this machine only)
     "hub_at": 0,  # version of the server's copy this machine last took
     "hub_files_at": 0,  # version of the channel's files (cast, book plan) this machine last took
+    "hub_unlinked": {},  # {youtube|facebook: when} disconnections on the portal this machine has applied
     # Output quality of the channel, whichever machine makes the video ("" = that machine's own settings)
     "quality": "",  # "" | hd (1344 x 768, clips 480p) | fhd (1920 x 1088, clips 720p)
     "image_workflow": "",  # ComfyUI image workflow file ("" = the machine's own); needs its models on the machine

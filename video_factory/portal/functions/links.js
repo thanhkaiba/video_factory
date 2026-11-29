@@ -128,7 +128,7 @@ exports.linkCallback = onRequest(async (req, res) => {
       // the same JSON google-auth writes (Credentials.to_json): a worker refreshes and uses it as is
       cur.youtube = JSON.stringify({ token: t.access_token, refresh_token: t.refresh_token, token_uri: "https://oauth2.googleapis.com/token", client_id: c.client_id, client_secret: c.client_secret, scopes: YT_SCOPES });
       await saveLogins(uid, channel, cur);
-      await db().ref(`vf/${uid}/channels/${channel}/youtube`).set(yt);
+      await db().ref(`vf/${uid}/channels/${channel}`).update({ youtube: yt, "unlinked/youtube": null });
       await ref.remove();
       return res.send(page("Đã kết nối YouTube", `<p>Kênh <b>${esc(yt.title)}</b> đã gắn với kênh trên portal. Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: true, provider: "youtube", channel }));
     }
@@ -151,7 +151,7 @@ exports.linkCallback = onRequest(async (req, res) => {
     cur.facebook = { page_id: p.id, page_name: p.name, token: p.token, user_token: fresh.user_token, user_expires: fresh.user_expires };
     await saveLogins(uid, channel, cur);
     const info = await fbPage(cur.facebook).catch(() => ({ page_id: p.id, name: p.name, stats_at: now() }));
-    await db().ref(`vf/${uid}/channels/${channel}`).update({ facebook: p.name, fb: info });
+    await db().ref(`vf/${uid}/channels/${channel}`).update({ facebook: p.name, fb: info, "unlinked/facebook": null });
     await ref.remove();
     return res.send(page("Đã kết nối Facebook", `<p>Trang <b>${esc(p.name)}</b> đã gắn với kênh trên portal. Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: true, provider: "facebook", channel }));
   } catch (e) {
@@ -180,6 +180,7 @@ exports.linkRemove = onCall(async (req) => {
   const cur = await logins(uid, channel);
   delete cur[provider];
   await saveLogins(uid, channel, cur);
-  await db().ref(`vf/${uid}/channels/${channel}`).update(provider === "youtube" ? { youtube: null } : { facebook: "", fb: null });
+  // machines holding this login drop it when they see this (a login the server just lacks is never dropped)
+  await db().ref(`vf/${uid}/channels/${channel}`).update({ ...(provider === "youtube" ? { youtube: null } : { facebook: "", fb: null }), [`unlinked/${provider}`]: now() });
   return { ok: true };
 });

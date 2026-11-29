@@ -206,6 +206,9 @@ def beat(cfg: dict) -> None:
             _mem["cat_at"] = time.time()
             _catalog(base)
             _release_stale(base)
+            from . import handover
+
+            handover.push_logins(_mem["channels"])  # logins the server lacks for its channels: sent up from here
         _sync(base)
         from . import remote
 
