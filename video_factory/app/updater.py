@@ -93,7 +93,8 @@ def install(url: str) -> dict:
 
 def _idle() -> bool:
     """Nothing is being made, nothing waits, nobody has touched the app for ten minutes."""
-    from . import db, tasks
+    from . import db
+    from .setup import tasks
 
     if any(v["status"] in ("queued", "running", "uploading") for v in db.list_videos()):
         return False
