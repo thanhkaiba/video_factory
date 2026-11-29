@@ -806,13 +806,23 @@ def run_pipeline(vid: int) -> None:
         changed = False
         for i, sc in enumerate(scenes):
             tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
-            tempo = None if abs(tempo - 1) < 0.015 else round(max(0.8, min(1.25, tempo)), 3)
+            # loud and soft, frightened and funny: an engine that acts does it itself (it only gets the level);
+            # for the others the line is shaped here - volume, a little tempo, a touch of pitch
+            gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing else (0.0, 1.0, 0.0)
+            if tts.acts(cfg):
+                gain, quick, semis = gain * 0.6, 1.0, 0.0
+            tempo *= quick
+            ratio = 2 ** (semis / 12)
+            filters = ([f"asetrate={round(48000 * ratio)}", "aresample=48000"] if semis else []) + ([f"atempo={max(0.8, min(1.25, tempo / ratio)):.4f}"] if abs(tempo / ratio - 1) >= 0.015 else [])
+            if gain:
+                filters += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
+            tempo = ",".join(filters)
             wav = scene_files(vid, i)[0]
             # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
             # new one, and a run interrupted half-way leaves the rest to be done on the next pass
             if tempo and wav.exists() and abs(wav.stat().st_mtime - float(sc.get("paced") or 0)) > 1:
                 tmp = wav.with_suffix(".pace.wav")
-                run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", f"atempo={tempo}", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+                run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", "aresample=48000," + tempo, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
                 tmp.replace(wav)
                 sc["paced"] = wav.stat().st_mtime
                 changed = True

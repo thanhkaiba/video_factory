@@ -839,7 +839,16 @@ TIMBRES = {"child": (3.0, 1.04), "young_woman": (1.4, 1.02), "woman": (0.6, 1.0)
 
 
 # How a line can be coloured (engines that understand delivery tags get them; the others read it plainly)
-DELIVERIES = ["", "whispers", "sighs", "laughs", "excited", "sad", "angry", "curious", "crying"]
+DELIVERIES = ["", "whispers", "soft", "loud", "shouts", "scared", "tense", "sad", "crying", "sighs", "tender", "playful", "laughs", "excited", "angry", "curious"]
+# The same deliveries for engines that cannot act: (volume in dB, tempo, pitch in semitones) applied to the
+# finished line. Small on purpose - loud and soft, quick and slow, a touch higher or lower is what an
+# audiobook narrator really varies; anything bigger sounds processed.
+EMOTE = {
+    "whispers": (-6.0, 0.95, 0.0), "soft": (-4.0, 0.97, 0.0), "loud": (3.0, 1.0, 0.0), "shouts": (4.5, 1.04, 0.5),
+    "scared": (-1.5, 1.06, 0.6), "tense": (-2.5, 0.94, -0.3), "sad": (-2.5, 0.93, -0.5), "crying": (-2.5, 0.93, 0.2),
+    "sighs": (-2.5, 0.95, -0.3), "tender": (-3.0, 0.95, 0.0), "playful": (1.0, 1.05, 0.5), "laughs": (1.0, 1.03, 0.4),
+    "excited": (2.0, 1.06, 0.5), "angry": (3.5, 1.02, -0.4), "curious": (0.0, 1.0, 0.3),
+}
 
 DIRECT_SCHEMA = {
     "type": "object",
@@ -911,9 +920,15 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "`pause` - EXTRA seconds of silence after the scene (a normal breath between sentences is added "
         "automatically), 0 for most, 0.4-1.0 after a reveal, a punchline, a question left hanging or before the "
         "story turns - a good narrator lets the big moments ring, so use it at every real turn; `delivery` - the "
-        "colour of the voice for that line when it clearly is not plain narration: whispers (a secret, fear in the "
-        "dark), sighs (resignation, tiredness), laughs (real amusement), excited, sad, angry, curious, crying; an "
-        "empty string for plain narration, which is most scenes - at most one scene in five gets a delivery; `sfx` - ONE short everyday sound that is literally happening in "
+        "colour and LOUDNESS of the voice for that line, the way a storyteller acts a story out: whispers (a "
+        "secret, someone hiding), soft (intimate, a memory, night), loud (a declaration, a crowd, a warning), "
+        "shouts (a scream, an order, a quarrel at its peak), scared (fear, something is behind the door), tense "
+        "(dread building, a held breath), sad, crying, sighs (resignation), tender (love, comfort, a child "
+        "asleep), playful (a joke, teasing, comic timing - use it for the funny lines), laughs (real amusement), "
+        "excited, angry, curious; an empty string for plain narration. A story told at one level is flat: "
+        "roughly one scene in three or four gets a delivery, and the levels must CONTRAST - soft before loud, "
+        "tense before the shout, playful before the turn to serious. Never the same delivery more than three "
+        "scenes in a row, and choose it from what happens in the line, not from the genre; `sfx` - ONE short everyday sound that is literally happening in "
         "the picture and would make the moment land (\"door slams shut\", \"phone notification chime\", \"water "
         "running from a tap\", \"porcelain bowl shatters on tile floor\"), in English, for at most one scene in "
         "three; an empty string everywhere else. Never music, voices or crowd laughter.\n\n"
@@ -1008,7 +1023,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["setting"] = str(out.get("setting") or "")
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
-    log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, đặt tiếng động {sounds} cảnh.")
+    log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, sắc thái giọng {sum(1 for sc in scenes if sc.get('delivery'))} cảnh, đặt tiếng động {sounds} cảnh.")
     return changed
 
 

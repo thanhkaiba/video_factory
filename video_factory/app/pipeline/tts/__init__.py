@@ -253,7 +253,16 @@ def native_speed(cfg: dict) -> bool:
     return engine in ("aivis", "voicevox", "openai", "f5vi") or bool(_provider(engine))
 
 
-_TAG = re.compile(r"\[(?:whispers|sighs|laughs|excited|sad|angry|curious|crying|cười|thở dài|hắng giọng)\]\s*")
+# how each delivery is asked of an engine that acts from tags
+_ACT = {"whispers": "whispers", "soft": "quietly", "loud": "loudly", "shouts": "shouts", "scared": "scared", "tense": "nervous", "sad": "sad", "crying": "crying",
+        "sighs": "sighs", "tender": "gently", "playful": "mischievously", "laughs": "laughs", "excited": "excited", "angry": "angry", "curious": "curious"}
+_TAG = re.compile(r"\[(?:" + "|".join(sorted(set(_ACT.values()))) + r"|cười|thở dài|hắng giọng)\]\s*")
+
+
+def acts(cfg: dict) -> bool:
+    """True when the engine performs the delivery itself; otherwise the app shapes the finished line."""
+    p = _provider(engine_for(cfg))
+    return bool(p and p.get("tags"))
 _VIENEU_TAGS = {"sighs": "[thở dài]", "laughs": "[cười]"}
 
 
@@ -269,7 +278,7 @@ def directed(text: str, delivery: str, cfg: dict) -> str:
     engine = engine_for(cfg)
     p = _provider(engine)
     if p and p.get("tags"):
-        return f"[{delivery}] {text}"
+        return f"[{_ACT.get(delivery, delivery)}] {text}"
     if engine == "vieneu" and delivery in _VIENEU_TAGS:
         return f"{_VIENEU_TAGS[delivery]} {text}"
     return text
