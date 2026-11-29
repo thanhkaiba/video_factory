@@ -8,3 +8,4 @@ budoux>=0.6
 google-api-python-client>=2.130
 google-auth-oauthlib>=1.2
 uv>=0.5
+psutil>=5.9

@@ -322,6 +322,10 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
             if ans is not None:
                 _db("PUT", f"{cfg['base']}/res/{rid}", {**ans, "at": int(time.time() * 1000)})
                 _state["served"] += 1
+                if method != "GET":  # what the owner made this machine do from the portal
+                    from . import remote
+
+                    remote.audit("command", f"{method} {path.split('?')[0]}", "ok" if int(ans.get("status") or 0) < 400 else f"lỗi {ans.get('status')}", "portal")
         except Exception as e:  # noqa: BLE001 - the portal must get an answer, not wait for nothing
             try:
                 _db("PUT", f"{cfg['base']}/res/{rid}", {"status": 500, "body": json.dumps({"detail": f"Worker lỗi: {str(e)[:200]}"}), "at": int(time.time() * 1000)})
@@ -347,6 +351,11 @@ def _heartbeat(cfg: dict) -> None:
     })
 
 
+def _put_or_drop(url: str, data) -> None:
+    """Write data there, or remove what is there when there is nothing (a write without a body is refused)."""
+    _db("PUT", url, data) if data else _db("DELETE", url)
+
+
 def _sweep(cfg: dict) -> None:
     """Answers nobody collected (the portal tab was closed) are removed after ten minutes."""
     old = _db("GET", f"{cfg['base']}/res") or {}
@@ -365,6 +374,9 @@ def _listen(cfg: dict) -> None:
             # The first time the server accepts this machine it becomes a worker for good: the link can no
             # longer be switched off here, and without the server's consent it makes no videos.
             config.save_settings({"worker_locked": True, "cloud_enabled": True})
+            from . import remote
+
+            remote.ensure_autostart()  # a worker starts with Windows from now on
         event, started = "", time.time()
         for raw in r:
             if _stop.is_set() or time.time() - started > 3000:  # reconnect before the access token expires
@@ -391,29 +403,33 @@ def _loop() -> None:
     wait, last_beat, last_sweep = 2.0, 0.0, 0.0
 
     def beat() -> None:
+        nonlocal last_sweep
         while not _stop.is_set():
             try:
                 cfg = _settings()
                 _heartbeat(cfg)
                 _state.update(ok_at=time.time(), denied=False)
-                if time.time() - SECRETS["at"] > 300:
-                    refresh_secrets()
-                if "ai" in roles():
-                    from . import social
+            except Exception:  # noqa: BLE001 - not reaching the server: the connection loop says why
+                _stop.wait(30)
+                continue
+            from . import hub, social
 
-                    _db("PUT", f"{cfg['base']}/logins", social.local_logins() or None)
-                from . import hub
-
+            # Each step on its own: one that fails (a key the vault refuses, a slow query) must not stop the others.
+            steps = [("Key", (lambda: refresh_secrets()) if time.time() - SECRETS["at"] > 300 else None),
+                     ("Đăng nhập", (lambda: _put_or_drop(f"{cfg['base']}/logins", social.local_logins())) if "ai" in roles() else None),
+                     ("Hub", lambda: hub.beat(cfg)),  # what this machine can do, which server channels it fits, its videos' progress
+                     ("Dọn", (lambda: _sweep(cfg)) if time.time() - last_sweep > 600 else None)]
+            errors = []
+            for name, step in steps:
+                if step is None:
+                    continue
                 try:
-                    hub.beat(cfg)  # what this machine can do, which server channels it fits, its videos' progress
+                    step()
                 except Exception as e:  # noqa: BLE001
-                    _state["error"] = f"Hub: {str(e)[:160]}"
-                nonlocal last_sweep
-                if time.time() - last_sweep > 600:
-                    last_sweep = time.time()
-                    _sweep(cfg)
-            except Exception:  # noqa: BLE001
-                pass
+                    errors.append(f"{name}: {str(e)[:160]}")
+            if time.time() - last_sweep > 600:
+                last_sweep = time.time()
+            _state["round_error"] = "; ".join(errors)
             _stop.wait(30)
 
     threading.Thread(target=beat, daemon=True).start()

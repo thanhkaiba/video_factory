@@ -33,13 +33,18 @@ def start(key: str, title: str, fn) -> dict:
         del task["log"][:-400]
 
     def work():
+        from .. import remote
+
+        remote.audit("task", title, "running")
         try:
             fn(log)
             task["status"] = "done"
             log("Hoàn tất.")
+            remote.audit("task", title, "done")
         except Exception as e:
             task["status"] = "error"
             log(f"LỖI: {e}")
+            remote.audit("task", f"{title}: {e}", "error")
 
     threading.Thread(target=work, daemon=True).start()
     return task

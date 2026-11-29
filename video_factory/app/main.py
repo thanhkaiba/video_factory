@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -1540,6 +1540,30 @@ def system_recommend_apply(body: dict):
 @app.get("/api/system/tasks")
 def system_tasks():
     return {"tasks": tasks.all_tasks()}
+
+
+@app.get("/api/worker/activity")
+def worker_activity():
+    """What this machine is doing now (videos, installs, downloads, AI tasks) and its recent history."""
+    return remote.activity()
+
+
+@app.post("/api/system/fetch")
+def system_fetch(body: dict):
+    """Download a model or file from a link into ComfyUI's models folder (asked from the portal)."""
+    try:
+        return remote.fetch(body.get("url", ""), body.get("folder", ""), body.get("name", ""))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.post("/api/system/agent")
+def system_agent(body: dict):
+    """Carry out the owner's request with this machine's own AI (asked from the portal)."""
+    try:
+        return remote.agent(body.get("prompt", ""))
+    except Exception as e:
+        _fail(e)
 
 
 @app.post("/api/system/install/{key}")

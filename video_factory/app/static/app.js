@@ -453,14 +453,31 @@ function renderWorkerHome(el) {
   const own = S.channels.filter((c) => !c.config.hub_key && !c.config.handed_over);
   const run = all.find((v) => v.status === "running");
   const portal = C.portal_url ? `<a href="${esc(C.portal_url)}" target="_blank" rel="noopener"><b>${esc(C.portal_url)}</b></a>` : "portal";
-  el.innerHTML = `<div class="card"><div class="head"><h2>${esc(C.worker || "Máy này")}</h2><span class="badge ${C.connected ? "ok" : "bad"}">${C.connected ? "Đã kết nối server" : "Chưa kết nối server"}</span></div>
-      <div style="font-size:15px">${run ? `Đang làm: <b>${esc(run.title || run.topic || "video")}</b> — ${esc(STAGE[run.stage] || run.stage || "bắt đầu")} ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div>
-      ${C.error && !C.connected ? `<div class="err" style="margin-top:6px">${esc(C.error)}</div>` : ""}
-      <div class="muted" style="margin-top:8px">Kênh, video, duyệt video và API key: quản lý trên portal ${portal}. Model của máy: trang <a href="#/system">Model &amp; công cụ</a>.</div></div>
+  const tone = !C.connected ? ["#ef4444", "MẤT KẾT NỐI"] : run ? ["#3b82f6", "ĐANG LÀM VIDEO"] : count(all, "queued") ? ["#f59e0b", "CÓ VIỆC ĐANG CHỜ"] : ["#22c55e", "SẴN SÀNG"];
+  el.innerHTML = `<style>@keyframes wkpulse{0%{box-shadow:0 0 0 0 ${tone[0]}aa}70%{box-shadow:0 0 0 14px ${tone[0]}00}100%{box-shadow:0 0 0 0 ${tone[0]}00}}
+      .wk-hero{position:relative;overflow:hidden;border-radius:18px;padding:26px 28px;margin-bottom:16px;color:#e5e7eb;background:radial-gradient(1200px 300px at 0% 0%,${tone[0]}33,transparent 60%),linear-gradient(135deg,#0b1020,#111827 55%,#0f172a);border:1px solid ${tone[0]}55;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+      .wk-hero a{color:#93c5fd}.wk-dot{width:14px;height:14px;border-radius:50%;background:${tone[0]};animation:wkpulse 1.8s infinite;flex:0 0 auto}
+      .wk-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:18px}
+      .wk-tile{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
+      .wk-tile .l{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.65}.wk-tile .v{font-size:22px;font-weight:800;margin:2px 0}
+      .wk-bar{height:5px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}.wk-bar i{display:block;height:100%;border-radius:9px}</style>
+    <div class="wk-hero">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <span class="wk-dot"></span><div style="flex:1;min-width:220px">
+          <div style="font-size:12px;letter-spacing:.14em;opacity:.7">VIDEO FACTORY · WORKER</div>
+          <div style="font-size:30px;font-weight:800;line-height:1.15">${esc(C.worker || "Máy này")}</div></div>
+        <div style="text-align:right"><div style="font-weight:800;letter-spacing:.1em;color:${tone[0]}">${tone[1]}</div><div style="font-size:13px;opacity:.7">${C.connected ? "đã kết nối server" : "đang thử kết nối lại"}</div></div>
+      </div>
+      <div style="font-size:16px;margin-top:14px">${run ? `▶ <b>${esc(run.title || run.topic || "video")}</b> — ${esc(STAGE[run.stage] || run.stage || "bắt đầu")} ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div>
+      ${run ? `<div class="wk-bar" style="margin-top:8px;height:7px"><i style="width:${Math.round((run.progress || 0) * 100)}%;background:${tone[0]}"></i></div>` : ""}
+      ${C.error && !C.connected ? `<div style="margin-top:8px;color:#fca5a5">${esc(C.error)}</div>` : ""}${C.round_error ? `<div style="margin-top:6px;font-size:13px;color:#fcd34d">${esc(C.round_error)}</div>` : ""}
+      <div id="wk-tiles" class="wk-tiles"></div>
+      <div style="margin-top:14px;font-size:13px;opacity:.75">Kênh, video, duyệt video và API key: quản lý trên portal ${portal}. Model của máy: trang <a href="#/system">Model &amp; công cụ</a>.</div></div>
     ${own.length ? `<div class="card" style="border-color:var(--warn,#d97706)"><h2>Còn ${own.length} kênh chỉ nằm trên máy này</h2>
       <div class="muted"><b>${own.map((c) => esc(c.name)).join(", ")}</b>. Đưa lên server để quản lý trên portal; máy nào rảnh cũng làm được video cho kênh.
       Đi kèm: thiết lập kênh, nhân vật và ảnh chân dung, trí nhớ series, kế hoạch sách, đăng nhập YouTube / Facebook của kênh, API key và đăng nhập Claude Code / Codex của máy này. Video đã làm vẫn ở máy này.</div>
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="wk-push">Đưa ${own.length} kênh lên server</button></div></div>` : ""}
+    <div id="wk-act"></div>
     <details class="card"><summary class="muted" style="cursor:pointer">Đổi mã ghép nối</summary>
       <div class="muted" style="margin:8px 0">Chỉ khi máy bị thu hồi hoặc chuyển sang portal khác: dán mã mới do portal cấp (trang Máy → Thêm máy).</div>
       <div class="row"><input id="wk-code" placeholder="Mã ghép nối mới" autocomplete="off"><button class="btn fit" id="wk-pair">Lưu mã</button></div></details>`;
@@ -470,6 +487,7 @@ function renderWorkerHome(el) {
     await loadState(); render();
     toast(`Đã đưa lên server: ${(r.pushed || []).join(", ") || "không có kênh nào"}${(k.keys || []).length ? ` · ${k.keys.length} key` : ""}${(r.skipped_files || []).length ? ` · file quá lớn không gửi: ${r.skipped_files.join(", ")}` : ""}`, 8000);
   });
+  drawActivity();
   $("#wk-pair").onclick = () => act(async () => {
     const code = $("#wk-code").value.trim();
     if (!code) throw new Error("Dán mã ghép nối trước.");
@@ -477,6 +495,40 @@ function renderWorkerHome(el) {
     $("#wk-code").value = "";
     setTimeout(async () => { await loadState(); render(); }, 4000);
   }, "Đã lưu mã ghép nối. Máy đang kết nối lại.");
+}
+
+// The worker's activity: videos in its queue, installs / downloads / AI tasks, and what happened lately
+// (commands from the portal included). Refreshed every 5 s while "Máy này" is open.
+const AUDIT_KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải", video: "Video" };
+async function drawActivity() {
+  clearTimeout(drawActivity.t);
+  const box = $("#wk-act");
+  if (!box || !isWorker()) return;
+  let a;
+  try { a = await api("/api/worker/activity"); } catch { drawActivity.t = setTimeout(drawActivity, 10000); return; }
+  if (!$("#wk-act")) return;
+  const when = (ms) => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  const tiles = $("#wk-tiles"), m = a.m || {};
+  if (tiles) {  // live load of the machine, coloured by how hard it is working
+    const col = (p, hot) => (hot || p > 90 ? "#ef4444" : p > 70 ? "#f59e0b" : "#22c55e");
+    const tile = (l, v, p, sub = "", hot = false) => `<div class="wk-tile"><div class="l">${l}</div><div class="v">${v}</div><div class="wk-bar"><i style="width:${Math.max(0, Math.min(100, p || 0))}%;background:${col(p || 0, hot)}"></i></div><div style="font-size:12px;opacity:.65;margin-top:4px">${sub}</div></div>`;
+    const t = [];
+    if (m.cpu != null) t.push(tile("CPU", `${Math.round(m.cpu)}%`, m.cpu, m.cpu_temp ? `${m.cpu_temp}°C` : "", m.cpu_temp >= 90));
+    if (m.ram_total_gb) t.push(tile("RAM", `${Math.round((100 * m.ram_used_gb) / m.ram_total_gb)}%`, (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb} / ${m.ram_total_gb} GB`));
+    for (const g of m.gpus || []) {
+      t.push(tile("GPU", `${g.util ?? "?"}%`, g.util, `${esc(g.name.replace("NVIDIA GeForce ", ""))}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}`));
+      if (g.temp != null) t.push(tile("Nhiệt độ GPU", `${g.temp}°C`, g.temp, g.fan != null ? `quạt ${g.fan}%` : "", g.temp >= 85));
+      if (g.mem_total_gb) t.push(tile("VRAM", `${g.mem_used_gb} GB`, (100 * g.mem_used_gb) / g.mem_total_gb, `trên ${g.mem_total_gb} GB`));
+    }
+    if (m.disk_total_gb) t.push(tile("Ổ đĩa trống", `${Math.round(m.disk_free_gb)} GB`, (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trên ${Math.round(m.disk_total_gb)} GB`, m.disk_free_gb < 20));
+    tiles.innerHTML = t.join("");
+  }
+  const running = a.tasks.filter((t) => t.status === "running");
+  box.innerHTML = `<div class="card"><h2>Đang chạy</h2>
+      ${a.videos.length ? `<div class="table-wrap"><table><tbody>${a.videos.map((v) => `<tr><td>${v.now ? '<span class="badge run">đang làm</span>' : `<span class="badge">${esc(STATUS[v.status]?.[0] || v.status)}</span>`}</td><td><b>${esc(v.title)}</b>${v.hub ? ' <span class="muted">(từ server)</span>' : ""}</td><td class="muted">${v.now || v.status === "running" ? `${esc(STAGE[v.stage] || v.stage || "bắt đầu")} ${Math.round(v.progress * 100)}%` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Không có video nào trong hàng đợi của máy.</div>'}
+      ${running.length ? `<h3>Cài đặt, tải về, AI trên máy</h3>${running.map((t) => `<div style="margin-bottom:6px"><b>${esc(t.title)}</b> <span class="badge run">đang chạy</span><div class="muted" style="font-family:monospace;font-size:12px">${esc(t.last)}</div></div>`).join("")}` : ""}</div>
+    <div class="card"><h2>Lịch sử</h2>${a.audit.length ? `<div class="table-wrap"><table><tbody>${a.audit.map((x) => `<tr><td class="muted" style="white-space:nowrap">${when(x.at)}</td><td style="white-space:nowrap">${esc(AUDIT_KIND[x.kind] || x.kind)}</td><td>${esc(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${esc(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có gì.</div>'}</div>`;
+  drawActivity.t = setTimeout(drawActivity, 5000);
 }
 
 // ------------------------------------------------------------- AI usage meter

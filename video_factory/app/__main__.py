@@ -29,6 +29,12 @@ def _is_us(port: int) -> bool:
 
 
 def main() -> None:
+    from . import remote
+
+    quiet = remote.background()  # started with Windows / by an update: no window, no browser tab
+    if quiet:
+        remote.hide_console()
+    remote.ensure_autostart()
     wanted = port = int(config.get("port") or 8765)
     # The port may be taken. By a running copy of this app (double-clicked again): just open it.
     # By some other program: move to the next free port instead of showing an error page.
@@ -36,6 +42,10 @@ def main() -> None:
         if _is_us(port):
             url = f"http://127.0.0.1:{port}"
             print(f"\n  Video Factory da chay san tai {url} - mo trinh duyet.\n")
+            if quiet:
+                return
+            if config.get("worker_locked") and remote.already_running_box(port):  # say so, and open its page only if asked
+                return
             webbrowser.open(url)
             return
         if port >= wanted + 20:
@@ -55,7 +65,8 @@ def main() -> None:
                 time.sleep(0.5)
         webbrowser.open(url)
 
-    threading.Thread(target=open_when_ready, daemon=True).start()
+    if not quiet:
+        threading.Thread(target=open_when_ready, daemon=True).start()
     # Pass the app object, not the "app.main:app" import string: the string form fails to import
     # inside a PyInstaller .exe. (No reload/workers here, so the object form is fine.)
     from .main import app as asgi_app

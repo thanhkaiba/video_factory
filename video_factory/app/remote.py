@@ -1,0 +1,310 @@
+"""What the portal can see and do on one machine from afar, beyond the app's own screens.
+
+    metrics()        CPU / RAM / disk / GPU load and temperatures, sent with every heartbeat
+    fetch(...)       download a model or file from a link into the right ComfyUI folder (a setup task)
+    agent(prompt)    the owner's request in plain words, carried out by this machine's own AI (Claude Code or
+                     Codex) with permission to run commands here; its steps stream into a setup task's log
+
+Only the owner can ask (the database lets only them write a machine's inbox); everything runs as a setup task,
+so the machine shows as "installing" and takes no new video meanwhile.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import urllib.parse
+from pathlib import Path
+
+from . import config
+
+# ------------------------------------------------------------------ starting with Windows, out of sight
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def background() -> bool:
+    """Started by Windows at sign-in (or relaunched by an update) rather than by a double-click."""
+    import sys
+
+    return "--background" in sys.argv
+
+
+def ensure_autostart() -> None:
+    """A packaged worker starts with Windows, hidden: it takes its work from the portal, nobody needs its window."""
+    import sys
+
+    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS and config.get("worker_locked")):
+        return
+    try:
+        import winreg
+
+        want = f'"{sys.executable}" --background'
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            try:
+                cur = winreg.QueryValueEx(k, "VideoFactory")[0]
+            except OSError:
+                cur = ""
+            if cur != want:  # (the app folder may have moved)
+                winreg.SetValueEx(k, "VideoFactory", 0, winreg.REG_SZ, want)
+                audit("task", "Đặt Video Factory tự chạy ngầm khi bật máy", "done")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def already_running_box(port: int) -> bool:
+    """The exe was opened while the worker already runs in the background: say so in a Windows dialog, and open
+    the machine's page only if asked. Returns True when it handled it (False: no dialog here, let the caller open)."""
+    if not config.IS_WINDOWS:
+        return False
+    try:
+        import ctypes
+        import webbrowser
+
+        hide_console()
+        ans = ctypes.windll.user32.MessageBoxW(
+            0, "Video Factory worker đang chạy ngầm trên máy này và nhận việc từ portal.\n\nMở trang trạng thái của máy?",
+            "Video Factory — Worker đang chạy", 0x4 | 0x40 | 0x40000)  # Yes/No, information icon, on top
+        if ans == 6:  # Yes
+            webbrowser.open(f"http://127.0.0.1:{port}")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def hide_console() -> None:
+    if not config.IS_WINDOWS:
+        return
+    try:
+        import ctypes
+
+        hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ------------------------------------------------------------------ what happened on this machine
+# Every command from the portal, every install / download / AI task (start and end), every video taken from
+# the server: kept here (data/audit.jsonl, last 500) and the newest ones copied to the server for the portal.
+AUDIT_KEEP = 500
+_audit_rev = {"n": 0}
+_recent: dict = {}
+
+
+def _audit_file() -> Path:
+    return config.DATA / "audit.jsonl"
+
+
+def audit(kind: str, text: str, status: str = "", by: str = "") -> None:
+    """kind: command | task | video. by: "portal" for what the owner asked from afar."""
+    sig = (kind, str(text)[:300], status)
+    if _recent.get(sig, 0) > time.time() - 1800 and by != "portal":
+        return  # the same thing again within half an hour (a check that repeats by itself): once is enough
+    _recent[sig] = time.time()
+    try:
+        f = _audit_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": int(time.time() * 1000), "kind": kind, "text": str(text)[:300], "status": status, "by": by}, ensure_ascii=False) + "\n")
+        _audit_rev["n"] += 1
+        if _audit_rev["n"] % 50 == 0:  # keep the file short
+            lines = f.read_text(encoding="utf-8").splitlines()[-AUDIT_KEEP:]
+            f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001 - the log must never break what it records
+        pass
+
+
+def audit_tail(n: int = 50) -> list[dict]:
+    try:
+        lines = _audit_file().read_text(encoding="utf-8").splitlines()[-n:]
+    except OSError:
+        return []
+    out = []
+    for line in reversed(lines):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def activity() -> dict:
+    """What this machine is doing now and did lately, for its own screen."""
+    from . import db, jobs
+    from .setup import tasks
+
+    vids = [v for v in db.list_videos() if v["status"] in ("queued", "running", "uploading")]
+    cur = int(jobs._worker.get("vid") or 0)
+    return {
+        "videos": [{"id": v["id"], "title": v.get("title") or v.get("topic") or "(AI tự chọn chủ đề)", "status": v["status"], "stage": v.get("stage") or "",
+                    "progress": round(float(v.get("progress") or 0), 2), "now": v["id"] == cur, "hub": bool(v["meta"].get("hub"))} for v in sorted(vids, key=lambda x: x["id"])],
+        "tasks": [{"title": t["title"], "status": t["status"], "started": t["started"], "last": (t["log"] or [""])[-1][:200]} for t in tasks.all_tasks()],
+        "audit": audit_tail(40),
+        "m": metrics(),
+    }
+
+
+# ------------------------------------------------------------------ live load
+_gpu_cache: dict = {"at": 0.0, "rows": []}
+
+
+def _gpus() -> list[dict]:
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return []
+    if time.time() - _gpu_cache["at"] < 10:
+        return _gpu_cache["rows"]
+    rows = []
+    try:
+        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed", "--format=csv,noheader,nounits"],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10).stdout
+        for line in out.strip().splitlines():
+            p = [x.strip() for x in line.split(",")]
+            num = lambda s: float(s) if re.fullmatch(r"[\d.]+", s or "") else None  # noqa: E731 - "[N/A]" on some cards
+            rows.append({"name": p[0], "util": num(p[1]), "mem_used_gb": round((num(p[2]) or 0) / 1024, 1), "mem_total_gb": round((num(p[3]) or 0) / 1024, 1),
+                         "temp": num(p[4]), "power_w": num(p[5]), "fan": num(p[6]) if len(p) > 6 else None})
+    except Exception:  # noqa: BLE001
+        rows = []
+    _gpu_cache.update(at=time.time(), rows=rows)
+    return rows
+
+
+def metrics() -> dict:
+    """{cpu, ram_used_gb, ram_total_gb, disk_free_gb, disk_total_gb, cpu_temp, gpus: [...]} - whatever this machine can tell."""
+    out: dict = {"gpus": _gpus()}
+    try:
+        d = shutil.disk_usage(config.DATA)
+        out.update(disk_free_gb=round(d.free / 1e9, 1), disk_total_gb=round(d.total / 1e9, 1))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import psutil
+
+        out["cpu"] = psutil.cpu_percent(interval=None)  # since the last call (the heartbeat, 30 s ago)
+        vm = psutil.virtual_memory()
+        out.update(ram_used_gb=round((vm.total - vm.available) / 1e9, 1), ram_total_gb=round(vm.total / 1e9, 1))
+        temps = getattr(psutil, "sensors_temperatures", lambda: {})() or {}  # Linux; Windows does not tell without admin tools
+        cpu_t = [t.current for k, v in temps.items() if k in ("coretemp", "k10temp", "cpu_thermal", "zenpower") for t in v if t.current]
+        if cpu_t:
+            out["cpu_temp"] = round(max(cpu_t))
+    except Exception:  # noqa: BLE001 - psutil missing: the rest still goes
+        pass
+    return out
+
+
+# ------------------------------------------------------------------ a model or file from a link
+FOLDERS = ("checkpoints", "diffusion_models", "unet", "loras", "vae", "text_encoders", "clip", "clip_vision", "upscale_models", "controlnet", "embeddings", "workflows")
+
+
+def fetch(url: str, folder: str, name: str = "") -> dict:
+    """Download url into ComfyUI's models/<folder> (or the app's workflows folder). Returns the task."""
+    from .setup import comfy, tasks
+
+    url = str(url or "").strip()
+    if not re.match(r"https?://", url):
+        raise ValueError("Link phải bắt đầu bằng http:// hoặc https://")
+    if folder not in FOLDERS:
+        raise ValueError("Thư mục không hợp lệ.")
+    name = Path(str(name or "").strip() or urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])).name
+    name = re.sub(r"[^\w.\-+]", "_", name)
+    if not name or name.startswith("."):
+        raise ValueError("Không đoán được tên file: điền tên file.")
+    dest = (config.WORKFLOWS if folder == "workflows" else comfy.models_dir() / folder) / name
+    headers = {}
+    if "huggingface.co" in url and config.get("hf_token"):
+        headers["Authorization"] = f"Bearer {config.get('hf_token')}"
+    return tasks.start(f"fetch_{name}", f"Tải {name} về {folder}", lambda log: tasks.download(url, dest, log, headers))
+
+
+# ------------------------------------------------------------------ the owner's request, done by this machine's AI
+AGENT_TIMEOUT = 60 * 60
+
+
+def _context() -> str:
+    from .setup import comfy, system
+
+    facts = system.machine_facts()
+    return (
+        "You are the setup assistant running ON a Windows/Linux worker machine of a video-production app (Video Factory). "
+        "The owner sends you a request from the web portal; carry it out on this machine, then say briefly in Vietnamese what you did.\n"
+        f"Machine: {json.dumps(facts, ensure_ascii=False)}\n"
+        f"App folder: {config.ROOT}\nApp data folder: {config.DATA}\nTools folder: {config.TOOLS}\n"
+        f"ComfyUI folder: {config.comfy_dir()} (models in {comfy.models_dir()}, its Python: {comfy.python_exe() or 'not installed yet'})\n"
+        f"App workflows folder: {config.WORKFLOWS}\n"
+        "Rules: work only inside these folders unless the request says otherwise; never touch the app's settings.json pairing values "
+        "(cloud_*), never print or send API keys or tokens; prefer resumable downloads; do not reboot the machine. "
+        "If something needs the owner (a licence to accept, a login in a browser), stop and say exactly what they must do."
+    )
+
+
+def agent(prompt: str) -> dict:
+    """Start the owner's request as a setup task carried out by Claude Code (or Codex). Returns the task."""
+    from . import llm
+    from .setup import tasks
+
+    prompt = str(prompt or "").strip()
+    if len(prompt) < 5:
+        raise ValueError("Viết yêu cầu cho AI trên máy.")
+    claude, codex = llm._exe("claude"), llm._exe("codex")
+    if not claude and not codex:
+        raise RuntimeError("Máy chưa có Claude Code hay Codex. Cài Claude Code ở trang Model & công cụ trước.")
+
+    def work(log) -> None:
+        full = f"{_context()}\n\nOWNER'S REQUEST:\n{prompt}"
+        if claude:
+            cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--no-session-persistence"]
+            who = "Claude Code"
+        else:
+            cmd = [codex, "exec", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-"]
+            who = "Codex"
+        env, after = llm._cli_env(who)
+        log(f"AI trên máy ({who}) bắt đầu: {prompt[:200]}")
+        p = subprocess.Popen(cmd, cwd=str(config.ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                             env=env or dict(os.environ), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            p.stdin.write(full)
+            p.stdin.close()
+            start = time.time()
+            for line in p.stdout:
+                if time.time() - start > AGENT_TIMEOUT:
+                    p.kill()
+                    raise RuntimeError(f"Quá {AGENT_TIMEOUT // 60} phút, đã dừng.")
+                line = line.strip()
+                if not line:
+                    continue
+                if who == "Claude Code":
+                    shown = _step(line)
+                    if shown:  # tool results and bookkeeping lines are left out of the log
+                        log(shown)
+                else:
+                    log(line[:300])
+            if p.wait() != 0:
+                raise RuntimeError(f"{who} dừng với mã {p.returncode}")
+        finally:
+            after()
+
+    return tasks.start("agent", f"AI trên máy: {prompt[:60]}", work)
+
+
+def _step(line: str) -> str:
+    """One line of Claude Code's stream as something readable in the task log."""
+    try:
+        m = json.loads(line)
+    except ValueError:
+        return line[:300]
+    if m.get("type") == "assistant":
+        parts = []
+        for c in (m.get("message") or {}).get("content") or []:
+            if c.get("type") == "text" and c.get("text", "").strip():
+                parts.append(c["text"].strip()[:600])
+            elif c.get("type") == "tool_use":
+                i = c.get("input") or {}
+                parts.append(f"→ {c.get('name')}: " + str(i.get("command") or i.get("file_path") or i.get("url") or i.get("pattern") or "")[:200])
+        return "\n".join(parts)
+    if m.get("type") == "result":
+        return f"== Xong: {str(m.get('result') or m.get('subtype') or '')[:800]}"
+    return ""

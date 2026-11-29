@@ -176,7 +176,9 @@ def state(vids: list[dict] | None = None) -> dict:
     cur = int(jobs._worker.get("vid") or 0)
     v = next((x for x in vids if x["id"] == cur), None) if cur else None
     st = "setup" if setup else "busy" if cur or any(x["status"] == "queued" for x in vids) else "available"
-    return {"state": st, "task": setup[0] if setup else "",
+    from . import remote
+
+    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(),
             "doing": {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None}
 
 
@@ -205,6 +207,11 @@ def beat(cfg: dict) -> None:
             _catalog(base)
             _release_stale(base)
         _sync(base)
+        from . import remote
+
+        if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
+            cloud._put_or_drop(f"{cfg['base']}/audit", remote.audit_tail(30))
+            _mem["audit_sent"] = remote._audit_rev["n"]
 
 
 def _cfg_of(entry: dict) -> dict:
@@ -221,7 +228,7 @@ def _fit(cfg: dict) -> None:
             m = missing(_cfg_of(e))
             fit[key] = {"ok": not m, "missing": m}
     if _hash(fit) != _mem["fit_sent"]:
-        cloud._db("PUT", f"{cfg['base']}/fit", {k: {**v, "rev": _mem["rev"] or 0} for k, v in fit.items()} or None)
+        cloud._put_or_drop(f"{cfg['base']}/fit", {k: {**v, "rev": _mem["rev"] or 0} for k, v in fit.items()})
         _mem["fit_sent"] = _hash(fit)
 
 
@@ -464,4 +471,7 @@ def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
         _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
     jobs.enqueue(vid)
     cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {**_job_view(v, True), "channel": key, "created": job.get("created") or _ms()})  # keeps its place in the list
+    from . import remote
+
+    remote.audit("video", f"Nhận video từ server: {v.get('topic') or '(AI tự chọn chủ đề)'} · kênh {entry.get('name', key)}", "ok")
     return True

@@ -579,6 +579,19 @@ def machine_facts() -> dict:
     }
 
 
+def generation_history(limit: int = 15) -> list[dict]:
+    """The last videos this machine worked on: how long each stage took, how it ended, what went wrong."""
+    out = []
+    for v in db.list_videos()[:limit]:
+        cost = v["meta"].get("cost") or {}
+        steps = {k: round(float(s.get("sec") or 0)) for k, s in (cost.get("steps") or {}).items() if s.get("sec")}
+        if not steps and v["status"] != "error":
+            continue
+        out.append({"status": v["status"], "work_sec": round(float(cost.get("work_sec") or 0)), "stage_sec": steps,
+                    "duration_sec": round(float(v["meta"].get("duration") or 0)), "error": (v.get("error") or "")[:200]})
+    return out
+
+
 def ai_recommend() -> dict:
     """Ask Claude Code (or the configured AI) to pick models for this machine from the app's own catalogue."""
     provider = "claude_code" if llm.available("claude_code")[0] else llm.provider_for("writer") if llm.ready("writer") else None
@@ -632,6 +645,9 @@ def ai_recommend() -> dict:
     )
     prompt = (
         f"MACHINE\n{json.dumps(machine_facts(), ensure_ascii=False, indent=1)}\n\n"
+        f"WHAT THIS MACHINE HAS MADE (newest first; seconds per stage, errors)\n{json.dumps(generation_history(), ensure_ascii=False, indent=1)}\n"
+        "Use this history: a stage that is very slow, or errors such as out of memory (OOM, CUDA), mean the current set-up is too heavy "
+        "for this machine; long successful runs with headroom mean it can take more. Say so in `reasons`.\n\n"
         f"CATALOGUE OF MODEL SETS\n{json.dumps(catalogue, ensure_ascii=False, indent=1)}\n\n"
         f"The app's built-in rule of thumb would choose: workflow {base['settings'].get('image_workflow')}, models {[m['key'] for m in base['models']]}, "
         f"{base['ai_clips']} AI clips. Agree or improve on it for this specific machine."
