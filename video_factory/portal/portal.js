@@ -13,7 +13,7 @@
   const url = (p) => root(`vf/${encodeURIComponent(st.uid)}/${p}`);
   const fnBase = () => (C.functionsURL || `https://us-central1-${C.firebase?.projectId}.cloudfunctions.net`).replace(/\/$/, "");
   async function fn(name, data) {
-    const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data }) });
+    const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data: { ...(data || {}), owner: st.uid } }) });  // a member acts for the owner
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
     return d.result;
@@ -213,11 +213,25 @@
         $("#vf-login").onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => { $("#vf-login-err").textContent = e.message; });
         return;
       }
-      st.uid = user.uid; st.token = await user.getIdToken();
+      st.token = await user.getIdToken();
+      // Whose portal this is: the owner's own, or (for a member) the owner who added this email. Anyone else: nothing.
+      const who = await access(user).catch(() => null);
+      if (!who) {
+        overlay(`<div class="err" style="font-size:16px">Tài khoản <b>${esc(user.email || user.uid)}</b> chưa được cấp quyền dùng portal này.</div><p class="muted">Nhờ chủ portal thêm email này vào trang <b>Người quản trị</b>, rồi tải lại trang.</p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`);
+        return;
+      }
+      st.uid = who.uid; st.role = who.role; st.email = user.email || "";
       setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
       home().catch((e) => overlay(`<div class="err">${esc(e.message)}</div><p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`));
     });
     document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
+  }
+  async function access(user) {
+    const get = async (path) => { const r = await fetch(root(path)); return r.ok ? r.json() : null; };
+    if ((await get(`vfo/${encodeURIComponent(user.uid)}`)) === true) return { uid: user.uid, role: "owner" };
+    const ek = String(user.email || "").toLowerCase().replace(/\./g, ",");
+    const owner = ek ? await get(`vfmember/${encodeURIComponent(ek)}`) : null;
+    return typeof owner === "string" && owner ? { uid: owner, role: "member" } : null;
   }
   // Where a signed-in owner lands: back on the machine they were controlling (if it is still on), else the admin pages.
   async function home() {
@@ -236,7 +250,7 @@
     // for the admin pages (hub.js)
     rest, db: (method, path, data) => fetch(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
-    fn, fnBase, pair, ask, online, banner,
+    fn, fnBase, pair, ask, online, banner, role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
     test: !!C.test,
   };

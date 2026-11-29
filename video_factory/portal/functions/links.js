@@ -20,10 +20,7 @@ const db = () => admin.database();
 const now = () => Date.now();
 const callbackUrl = () => `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/linkCallback`;
 
-function owner(req) {
-  if (!req.auth || req.auth.token.worker) throw new HttpsError("unauthenticated", "Đăng nhập portal bằng tài khoản chủ sở hữu.");
-  return req.auth.uid;
-}
+const { actingOwner } = require("./access");  // the owner, or a member acting for the owner
 const keyOk = (k) => typeof k === "string" && /^[a-z0-9-]{1,60}$/.test(k);
 
 // A value of the vault's AI shelf: the portal's own entry wins over the machines' copy ("" = removed there).
@@ -87,7 +84,7 @@ async function fbPage(page) {
 }
 
 exports.linkStart = onCall(async (req) => {
-  const uid = owner(req);
+  const uid = await actingOwner(req);
   const { channel, provider } = req.data || {};
   if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   if (!(await db().ref(`vf/${uid}/channels/${channel}/name`).get()).exists()) throw new HttpsError("not-found", "Không có kênh này trên server.");
@@ -163,7 +160,7 @@ exports.linkCallback = onRequest(async (req, res) => {
 });
 
 exports.linkStats = onCall(async (req) => {
-  const uid = owner(req);
+  const uid = await actingOwner(req);
   const { channel } = req.data || {};
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel), out = {}, errors = [];
@@ -177,7 +174,7 @@ exports.linkStats = onCall(async (req) => {
 });
 
 exports.linkRemove = onCall(async (req) => {
-  const uid = owner(req);
+  const uid = await actingOwner(req);
   const { channel, provider } = req.data || {};
   if (!keyOk(channel) || !["youtube", "facebook"].includes(provider)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);

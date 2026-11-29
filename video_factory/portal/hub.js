@@ -62,7 +62,7 @@
   }
 
   // ---------------------------------------------------------------- frame
-  const PAGES = { videos: "Video", channels: "Kênh", machines: "Máy", keys: "Key & provider" };
+  const PAGES = { videos: "Video", channels: "Kênh", machines: "Máy", keys: "Key & provider", admins: "Người quản trị" };
   function frame() {
     let box = document.getElementById("vf-hub");
     if (!box) {
@@ -76,7 +76,7 @@
     box.innerHTML = `<div style="max-width:1200px;margin:0 auto;padding:14px 16px 60px">
       <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0 12px 0 0">Video Factory · Quản trị</h2>
         ${Object.entries(PAGES).map(([k, t]) => `<button class="btn small ${H.page === k ? "primary" : ""}" data-page="${k}">${t}</button>`).join("")}
-        <span class="spacer" style="flex:1"></span><span class="muted" id="hub-sum"></span><button class="btn small" id="vf-out">Đăng xuất</button></div>
+        <span class="spacer" style="flex:1"></span><span class="muted" id="hub-sum"></span><span class="muted" title="Tài khoản đang đăng nhập">${e(R().email())}${R().role() === "member" ? ' <span class="badge">người quản trị</span>' : ""}</span><button class="btn small" id="vf-out">Đăng xuất</button></div>
       <div id="hub-main"></div></div>`;
     box.onclick = (ev) => { const p = ev.target.closest("[data-page]"); if (p) go(p.dataset.page); };
     summary();
@@ -86,7 +86,7 @@
     const el = q("#hub-sum"); if (el) el.textContent = `${on.length}/${ids.length} máy đang bật · ${on.filter((id) => H.workers[id]?.info?.state === "available").length} rảnh`;
   }
   function go(page, arg) { H.page = page; H.detail = page === "machines" ? arg || "" : ""; H.edit = page === "channels" ? arg ?? null : null; frame(); draw(); }
-  function draw() { ({ videos: drawVideos, channels: drawChannels, machines: drawMachines, keys: drawKeys })[H.page](); }
+  function draw() { ({ videos: drawVideos, channels: drawChannels, machines: drawMachines, keys: drawKeys, admins: drawAdmins })[H.page](); }
   const main = () => q("#hub-main");
   const noCat = () => (H.cat ? "" : `<div class="card"><b>Chưa có danh mục lựa chọn.</b> <span class="muted">Danh sách ngôn ngữ, giọng đọc, model ảnh... do máy worker gửi lên lần đầu nó kết nối. Ghép và bật ít nhất một máy (trang Máy), chờ khoảng một phút rồi tải lại.</span></div>`);
 
@@ -531,6 +531,35 @@
         await R().rest("PATCH", "keys/portal", { [name]: { at: now(), cleared: !v } });
         drawKeys();
       }, v ? "Đã lưu lên server." : "Đã xoá.");
+    };
+  }
+
+  // ---------------------------------------------------------------- people who manage this portal
+  const emailKey = (m) => String(m || "").trim().toLowerCase().replace(/\./g, ",");
+  async function drawAdmins() {
+    const owner = R().role() === "owner", uid = encodeURIComponent(R().uid());
+    const list = Object.entries((await R().db("GET", `vfm/${uid}`).catch(() => ({}))) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+    main().innerHTML = `<div class="card"><h3 style="margin-top:0">Người quản trị</h3>
+      <p class="muted">Người quản trị đăng nhập portal bằng tài khoản Google của họ và thấy, điều khiển đúng các máy, kênh, video và key như chủ sở hữu. Chỉ chủ sở hữu thêm hoặc gỡ được người quản trị. Tài khoản không có trong danh sách sẽ không vào được portal.</p>
+      <div class="table-wrap"><table><thead><tr><th>Email</th><th>Thêm lúc</th><th></th></tr></thead><tbody>
+        ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b></td><td class="muted">${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</td><td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài chủ sở hữu.</td></tr>'}
+      </tbody></table></div>
+      ${owner ? `<div class="row" style="margin-top:10px"><input id="ad-email" type="email" placeholder="email@gmail.com" style="max-width:320px"><button class="btn primary small" id="ad-add">Thêm người quản trị</button></div>` : '<p class="muted" style="margin-top:8px">Bạn là người quản trị; chỉ chủ sở hữu sửa được danh sách này.</p>'}</div>`;
+    if (!owner) return;
+    q("#ad-add").onclick = () => run(async () => {
+      const email = q("#ad-email").value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email không đúng dạng.");
+      if (email === R().email().toLowerCase()) throw new Error("Đây là tài khoản chủ sở hữu.");
+      const k = encodeURIComponent(emailKey(email));
+      await R().db("PUT", `vfm/${uid}/${k}`, { email, at: Date.now() });
+      await R().db("PUT", `vfmember/${k}`, R().uid()).catch(async (err) => { await R().db("DELETE", `vfm/${uid}/${k}`); throw new Error("Email này đã là người quản trị của một portal khác."); });
+      drawAdmins();
+    }, "Đã thêm. Người đó đăng nhập portal bằng email này là dùng được.");
+    main().onclick = (ev) => {
+      const b = ev.target.closest("[data-rm]"); if (!b) return;
+      const m = list.find(([k]) => k === b.dataset.rm)?.[1];
+      if (!confirm(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`)) return;
+      run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); drawAdmins(); }, "Đã gỡ.");
     };
   }
 

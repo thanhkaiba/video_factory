@@ -2,53 +2,84 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "vfo": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "vfm": {
+      "$uid": {
+        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+        "$ek": {
+          ".write": "auth != null && (auth.uid === $uid && root.child('vfo').child($uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.child('email').isString() && newData.child('at').isNumber())"
+        }
+      }
+    },
+    "vfmember": {
+      "$ek": {
+        ".read": "auth != null && auth.token.email != null && auth.token.email_verified === true && auth.token.email.toLowerCase().replace('.', ',') === $ek",
+        ".write": "auth != null && root.child('vfo').child(auth.uid).val() === true && (!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)"
+      }
+    },
     "vfk": {
-      "$uid": { ".read": "auth != null && auth.uid === $uid" }
+      "$uid": {
+        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))"
+      }
     },
     "vfs": {
       "$uid": {
         "gpu": {
-          ".read": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false",
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+          ".read": "auth != null && (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false)",
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         },
         "ai": {
-          ".read": "auth != null && auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false",
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+          ".read": "auth != null && (auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false)",
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && auth.token.ai === true && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         }
       }
     },
     "vf": {
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
+        ".read": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
         "workers": {
           "$worker": {
             ".write": "auth != null && auth.token.owner === $uid && auth.token.worker === $worker && root.child('vfk').child($uid).child($worker).child('revoked').val() === false",
             "req": {
               "$id": {
-                ".write": "auth != null && auth.uid === $uid",
+                ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
                 ".validate": "!newData.exists() || (newData.child('path').isString() && newData.child('path').val().length < 2000 && newData.child('method').isString())"
               }
             },
             "res": {
-              "$id": { ".write": "auth != null && auth.uid === $uid && !newData.exists()" }
+              "$id": {
+                ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) && !newData.exists()"
+              }
             }
           }
         },
         "llm": {
-          ".write": "auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false"
+          ".write": "auth != null && (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false)"
         },
         "channels": {
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         },
         "chfiles": {
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         },
         "hub": {
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
-          "jobs": { ".indexOn": ["status", "channel", "q", "worker"] }
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
+          "jobs": {
+            ".indexOn": [
+              "status",
+              "channel",
+              "q",
+              "worker"
+            ]
+          }
         },
         "keys": {
-          ".write": "auth != null && (auth.uid === $uid || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
+          ".write": "auth != null && (((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists())) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         }
       }
     }
