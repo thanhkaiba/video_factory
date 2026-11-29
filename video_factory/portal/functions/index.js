@@ -16,13 +16,10 @@ const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const ROLES = ["both", "gpu", "ai"];
 
-function owner(req) {
-  if (!req.auth || req.auth.token.worker) throw new HttpsError("unauthenticated", "Đăng nhập portal bằng tài khoản chủ sở hữu.");
-  return req.auth.uid;
-}
+const { ownerOnly } = require("./access");  // machines are the owner's alone
 
 exports.createWorker = onCall(async (req) => {
-  const uid = owner(req);
+  const uid = await ownerOnly(req);
   const name = String(req.data?.name || "").trim().slice(0, 60);
   // Every machine is a full worker (writes, makes the video, uploads it). The narrower roles stay possible
   // for a set-up that wants them, but the portal no longer offers the choice.
@@ -38,7 +35,7 @@ exports.createWorker = onCall(async (req) => {
 });
 
 exports.revokeWorker = onCall(async (req) => {
-  const uid = owner(req);
+  const uid = await ownerOnly(req);
   const id = slug(req.data?.id);
   const ref = admin.database().ref(`vfk/${uid}/${id}`);
   if (!(await ref.get()).exists()) throw new HttpsError("not-found", "Không có máy này.");
@@ -61,3 +58,9 @@ exports.workerToken = onRequest(async (req, res) => {
   await ref.update({ seen: Date.now() });
   res.json({ token, roles: rec.roles, name: rec.name });
 });
+
+// Connecting a channel's YouTube / Facebook from the portal, its avatar and stats (see links.js)
+Object.assign(exports, require("./links"));
+
+// The studio's own character pictures, added by the owner from a link (see art.js)
+Object.assign(exports, require("./art"));

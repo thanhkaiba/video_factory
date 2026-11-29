@@ -223,13 +223,14 @@ def view(vid: int) -> dict:
     return {"scanned": data.get("scanned", 0), "items": rows}
 
 
-def _due(v: dict, days: int) -> bool:
-    """A video is read often while it is new and rarely afterwards; after `days` it is left alone."""
+def _due(v: dict, days: int, every_min: int = 0) -> bool:
+    """A video is read often while it is new and rarely afterwards; after `days` it is left alone.
+    every_min > 0: the channel's own pace (minutes between two reads), whatever the video's age."""
     at = float(v["meta"].get("published_at") or v.get("updated_at") or 0)
     age = time.time() - at
     if age > days * 86400:
         return False
-    every = 3600 if age < 2 * 86400 else 3 * 3600 if age < 7 * 86400 else 12 * 3600
+    every = max(5, every_min) * 60 if every_min else 3600 if age < 2 * 86400 else 3 * 3600 if age < 7 * 86400 else 12 * 3600
     return time.time() - max(_last_scan.get(v["id"], 0), load(v["id"]).get("scanned", 0)) >= every
 
 
@@ -244,12 +245,13 @@ def _loop() -> None:
                 continue
             for ch in db.list_channels():
                 cfg = ch["config"]
-                if cfg.get("handed_over"):
+                if cfg.get("handed_over") and not cfg.get("hub_key"):
                     continue  # another machine answers for this channel now
+                # (a channel kept on the server: every machine answers on the videos it made itself, which no other machine has)
                 if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
                     continue
                 for v in db.list_videos(ch["id"]):
-                    if v["status"] == "published" and (v["youtube_id"] or (v["meta"].get("fb") or {}).get("video_id")) and _due(v, int(cfg.get("reply_days") or 14)):
+                    if v["status"] == "published" and (v["youtube_id"] or (v["meta"].get("fb") or {}).get("video_id")) and _due(v, int(cfg.get("reply_days") or 14), int(cfg.get("comment_every") or 0)):
                         _last_scan[v["id"]] = time.time()
                         try:
                             scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
@@ -259,7 +261,7 @@ def _loop() -> None:
                             db.log(v["id"], f"Chưa đọc được bình luận: {str(e)[:200]}")
         except Exception:  # noqa: BLE001 - never let the loop die
             pass
-        time.sleep(600)
+        time.sleep(60 if any(int(c["config"].get("comment_every") or 0) for c in db.list_channels()) else 600)  # a channel with its own pace is looked at every minute
 
 
 def start() -> None:

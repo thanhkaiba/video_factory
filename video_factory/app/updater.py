@@ -219,7 +219,7 @@ def _spawn_swapper(new_root: Path) -> None:
         "goto wait\r\n"
         ":copy\r\n"
         f'robocopy "{new_root}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
-        f'start "" "{app_dir}\\VideoFactory.exe"\r\n',
+        f'start "" "{app_dir}\\VideoFactory.exe"' + (" --background" if config.get("worker_locked") else "") + "\r\n",  # a worker comes back hidden
         encoding="utf-8",
     )
     # One hidden console for the whole script. A fully detached cmd has none, so every command it

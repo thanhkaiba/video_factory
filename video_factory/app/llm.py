@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import json
 import re
 import os
@@ -392,12 +393,44 @@ def _store_secret(name: str, value: str) -> None:
     config.save_settings({name: value})
 
 
+# A sign-in that was refused (expired, revoked, logged out), matched on the end of the tool's output only.
+_AUTH = re.compile(r"\b401\b|unauthori[sz]ed|invalid (?:api[ _]key|bearer|token|authentication|x-api-key)|oauth token|authentication[ _](?:error|failed)|"
+                   r"not logged in|please run /login|log ?in again|login required|token (?:has )?expired|refresh[ _]token|invalid_grant", re.I)
+_refused_given: dict[str, tuple[str, float]] = {}  # tool -> (which sign-in, until when it is skipped)
+SKIP_REFUSED = 1800
+
+
+def _given(who: str) -> str:
+    """Which sign-in the server (or Settings) hands the tool now: a fingerprint, "" when none."""
+    raw = str(config.get("claude_code_token") or "") if who == "Claude Code" else str(config.get("codex_api_key") or "") + "|" + str(config.get("codex_auth_json") or "")
+    return hashlib.sha1(raw.encode()).hexdigest() if raw.strip("| ") else ""
+
+
+def _refused(p: subprocess.CompletedProcess) -> bool:
+    tail = ((p.stdout or "") + "\n" + (p.stderr or ""))[-700:]
+    failed = p.returncode != 0 or re.search(r'"is_error"\s*:\s*true', p.stdout or "")
+    return bool(failed and _AUTH.search(tail) and not _quota(tail))
+
+
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
+    """Run the tool with the sign-in the server hands out; if that sign-in is missing or refused, with the
+    machine's own login instead (whatever `claude` / `codex` was logged in with on this machine)."""
     from . import proc as procs
 
-    env, after = _cli_env(who)
+    given = _given(who)
+    skip = _refused_given.get(who)
+    if given and skip and skip[0] == given and time.time() < skip[1]:
+        env, after = None, (lambda: None)  # that sign-in was refused a moment ago: straight to this machine's own
+    else:
+        env, after = _cli_env(who)
     try:  # stops at once when the video is cancelled or the queue is put on hold
-        return procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=env)
+        p = procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=env)
+        if env is not None and _refused(p):
+            _refused_given[who] = (given, time.time() + SKIP_REFUSED)  # a new sign-in on the server is tried at once
+            after()
+            after = lambda: None  # noqa: E731
+            p = procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=None)
+        return p
     except FileNotFoundError as e:
         raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
     except subprocess.TimeoutExpired as e:

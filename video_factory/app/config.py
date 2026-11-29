@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 # Every child process (voice workers, pip, ComfyUI) must read and print UTF-8. On Windows a piped
@@ -73,6 +74,7 @@ DEFAULTS: dict = {
     "cloud_enabled": False,
     "worker_locked": False,  # set once this machine has paired with the portal by code: from then on it only works as a worker
     "cloud_pairing": "",  # the pairing code the portal issued for this machine (holds its own key)
+    "cloud_mode": "",  # "" = a worker of the portal | "sync" = runs by itself and only puts its channels on the server
     "cloud_db_url": "",  # the project's Realtime Database address
     "cloud_owner_uid": "",  # the owner's user id, shown by the portal after signing in
     "cloud_worker_name": "",  # how this machine is called in the portal
@@ -166,9 +168,38 @@ def save_settings(patch: dict) -> dict:
 # Values the server handed to this machine (API keys and the like, when it is paired with the portal).
 # They live in memory only: nothing read from the server is written to this machine's settings file.
 OVERLAY: dict = {}
+# Settings a channel overrides (its quality, its image model), for the thread working on one of its videos
+# only: the job runner for a whole video, a request thread for one picture or thumbnail of it.
+_run = threading.local()
+QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
+
+
+def channel_overrides(cfg: dict) -> dict:
+    out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
+    if cfg.get("image_workflow"):
+        out["image_workflow"] = cfg["image_workflow"]
+    return out
+
+
+def use_channel(cfg: dict | None) -> None:
+    """This thread now works for that channel (None: for no channel)."""
+    _run.vals = channel_overrides(cfg) if cfg else {}
+
+
+@contextmanager
+def for_channel(cfg: dict | None):
+    prev = getattr(_run, "vals", {})
+    use_channel(cfg)
+    try:
+        yield
+    finally:
+        _run.vals = prev
 
 
 def get(key: str):
+    vals = getattr(_run, "vals", None)
+    if vals and key in vals:
+        return vals[key]
     own = load_settings().get(key, DEFAULTS.get(key))
     if key in OVERLAY:
         if key == "provider_keys":

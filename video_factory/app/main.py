@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -157,12 +157,13 @@ def _channels() -> list[dict]:
     return db.list_channels()
 
 
-def _remote_youtube(name: str):
-    if cloud.server_login(handover._key(name), "youtube"):  # an AI machine: the login is kept on the server
+def _remote_youtube(name: str, hub_key: str = ""):
+    key = hub_key or handover._key(name)  # a channel kept on the server goes by its key there
+    if cloud.server_login(key, "youtube"):  # an AI machine: the login is kept on the server
         return {"youtube": "đã kết nối", "by": "server"}
     if not cloud.delegates():
         return None
-    e = cloud.remote_logins().get(handover._key(name))
+    e = cloud.remote_logins().get(key)
     return e if e and e.get("youtube") else None
 
 
@@ -581,6 +582,17 @@ async def upload_voice(file: UploadFile):
         _fail(ValueError("Chỉ nhận file âm thanh (.wav, .mp3, .m4a, .flac, .ogg)."))
     (config.VOICES / name).write_bytes(await file.read())
     return {"name": name}
+
+
+# --- finding a niche for a new channel (Opus 5.5 searching the web; started from the portal, asked until done)
+@app.post("/api/research/niche")
+def research_niche(body: dict):
+    return niche.start(body or {})
+
+
+@app.get("/api/research/niche/{tid}")
+def research_niche_state(tid: str):
+    return niche.state(tid)
 
 
 @app.post("/api/voices/preview")
@@ -1038,7 +1050,8 @@ def redo_thumbnail(vid: int, body: dict):
         if body.get("regen_bg") or not bg.exists():
             if config.get("image_backend") == "comfyui":
                 comfy.ensure_running()
-            jobs.make_thumb_bg(ch, sb, bg)
+            with config.for_channel(cfg):  # the channel's own image model and quality
+                jobs.make_thumb_bg(ch, sb, bg)
         if body.get("layout") in ("left", "right", "bottom", "top"):
             sb["thumb_layout"] = body["layout"]
             jobs.save_storyboard(vid, sb)
@@ -1451,7 +1464,8 @@ def cast_setup(cid: int, body: dict):
                 if not cast.portrait(cid, who["name"]).exists():
                     log(f"Vẽ chân dung {who['name']}...")
                     try:
-                        jobs.make_portrait(db.get_channel(cid), who)
+                        with config.for_channel(ch["config"]):
+                            jobs.make_portrait(db.get_channel(cid), who)
                     except Exception as e:  # one failed portrait must not stop the others
                         log(f"Chưa vẽ được {who['name']}: {e}")
         tasks.start(f"cast_{cid}", f"Vẽ chân dung nhân vật kênh {ch['name']}", draw)
@@ -1465,7 +1479,8 @@ def cast_make(cid: int, slug: str):
     if not ch or not who:
         raise HTTPException(404)
     try:
-        jobs.make_portrait(ch, who)
+        with config.for_channel(ch["config"]):
+            jobs.make_portrait(ch, who)
     except Exception as e:
         _fail(e)
     return {"cast": cast.view(cid)}
@@ -1553,6 +1568,30 @@ def system_recommend_apply(body: dict):
 @app.get("/api/system/tasks")
 def system_tasks():
     return {"tasks": tasks.all_tasks()}
+
+
+@app.get("/api/worker/activity")
+def worker_activity():
+    """What this machine is doing now (videos, installs, downloads, AI tasks) and its recent history."""
+    return remote.activity()
+
+
+@app.post("/api/system/fetch")
+def system_fetch(body: dict):
+    """Download a model or file from a link into ComfyUI's models folder (asked from the portal)."""
+    try:
+        return remote.fetch(body.get("url", ""), body.get("folder", ""), body.get("name", ""))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.post("/api/system/agent")
+def system_agent(body: dict):
+    """Carry out the owner's request with this machine's own AI (asked from the portal)."""
+    try:
+        return remote.agent(body.get("prompt", ""))
+    except Exception as e:
+        _fail(e)
 
 
 @app.post("/api/system/install/{key}")

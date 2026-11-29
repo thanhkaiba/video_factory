@@ -148,6 +148,13 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
+// A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
+// machine's own screens show what it is doing (the videos it makes can still be opened to review them).
+const isWorker = () => !!S.cloud?.locked;
+const homeLabel = () => (isWorker() ? "Máy này" : PAGES.home);
+// A worker's own screens: its state and its models. Everything else (channels, videos, keys, settings) is on
+// the portal; a video to review is opened from the portal's video list ("Mở"), straight into its detail.
+const WORKER_PAGES = { home: "Máy này", system: "Model & công cụ" };
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
 const count = (list, ...st) => list.filter((v) => st.includes(v.status)).length;
 const statSum = (list, key) => list.reduce((n, v) => n + (+v.meta?.stats?.[key] || 0), 0);
@@ -181,7 +188,7 @@ const SUB_ICONS = { overview: "chart", videos: "film", schedule: "calendar", set
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs"), busy = count(S.videos, "queued", "running");
   const item = (label, ic, href, on, badge = "") => `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
-  let html = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
+  let html = VFStudio.brand();
   const ch = route.page === "channel" ? curChannel() : null;
   if (route.page === "channel") {
     html += item("Tất cả kênh", "back", "#/home", false);
@@ -191,16 +198,19 @@ function drawSide() {
       html += Object.entries(SUBS).map(([k, label]) => item(label, SUB_ICONS[k], hashOf("channel", ch.id, k), route.sub === k, k === "videos" && n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")).join("");
     }
   } else {
-    html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
+    if (isWorker()) html += item(WORKER_PAGES.home, "grid", "#/home", route.page === "home") + item(WORKER_PAGES.system, "cpu", "#/system", route.page === "system");
+    else {
+    html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
+    }
   }
   html += S.ai_pause?.until
     ? `<button class="btn small primary side-q" onclick="resumeQueue()">${icon("play")}<span class="label">Chạy tiếp hàng đợi</span></button>`
     : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
-  $("#side").innerHTML = html;
-  $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : PAGES[route.page];
+  $("#side").innerHTML = html + (VFStudio.companion?.() || "");
+  $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : isWorker() ? WORKER_PAGES[route.page] || "" : PAGES[route.page];
   document.title = (need ? `(${need}) ` : "") + "Video Factory";
 }
 $("#side").onclick = (e) => { if (e.target.closest("a")) document.body.classList.remove("menu"); };
@@ -230,6 +240,7 @@ document.addEventListener("keydown", (e) => {
 
 function render() {
   if (!S.languages) return;  // state not loaded yet (a link opened before the first load finishes); loadState renders
+  if (isWorker() && !WORKER_PAGES[route.page]) { route = { page: "home", cid: null, sub: "overview" }; history.replaceState(null, "", "#/home"); }  // the rest lives on the portal
   tab = route.page;
   if (!(route.page === "channel" && route.cid === null)) $("#wizard")?.remove();  // Back in the browser left the new-channel questions on top of another page
   editChannel = null;
@@ -247,10 +258,12 @@ function render() {
   else renderChannel(el);
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
-  el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text")) dirty = true; } : null;
+  el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text, .studio-config-nav")) dirty = true; } : null;
   drawLicenseBanner();
-  el.insertAdjacentHTML("afterbegin", '<div id="lf-card"></div>');  // the recommended-setup banner, on every page
-  drawLocalFaces();
+  if (!isWorker() || route.page === "system") {  // the recommended-setup banner: on every page; on a worker, with its models
+    el.insertAdjacentHTML("afterbegin", '<div id="lf-card"></div>');
+    drawLocalFaces();
+  }
 }
 // A banner when the app has a time limit: a warning near the end, a block once expired.
 function drawLicenseBanner() {
@@ -397,15 +410,18 @@ async function renderSetup(force = false) {
 
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
+  if (isWorker()) return renderWorkerHome(el);
   const all = S.videos;
+  const awaiting = all.filter(v => ["review", "script_review", "refs", "error"].includes(v.status));
+  const reviewCard = awaiting.length ? `<section class="card studio-review"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${awaiting.length} video</span></div>${awaiting.slice(0, 3).map(v => `<div class="studio-review-item"><div><strong>${esc(v.title || v.topic || "Video đang sản xuất")}</strong><span class="muted">${esc((STATUS[v.status] || [v.status])[0])} · ${esc(S.channels.find(c => c.id === v.channel_id)?.name || "")}</span></div><button class="btn small primary" data-studio-review="${v.id}">Mở xử lý</button></div>`).join("")}${awaiting.length > 3 ? '<a class="btn small" href="#/queue">Xem toàn bộ hàng đợi</a>' : ""}</section>` : "";
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const onboard = !S.settings.onboard_done && !S.channels.length ? `<div class="card"><h2>Bạn đã có bản cũ?</h2>
     <div class="muted">Nếu trước đây bạn đã dùng bản Python (hoặc một bản khác), nhập đường dẫn thư mục đó để chép <b>dữ liệu (kênh, cài đặt) và model</b> sang — khỏi tải lại vài GB. Nếu đây là máy mới hoàn toàn thì bấm "Bắt đầu mới".</div>
     <div class="row" style="margin-top:10px"><input id="ob-path" placeholder="Vd: D:\\video_factory" style="flex:1;min-width:240px"><button class="btn primary fit" id="ob-import">Chép sang</button><button class="btn fit" id="ob-skip">Bắt đầu mới</button></div>
     <div class="muted" id="ob-status" style="margin-top:6px"></div></div>` : "";
-  el.innerHTML = `${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  el.innerHTML = `${VFStudio.hero()}${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
-    <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
+    ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
     ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs"); return `<tr class="click" data-cid="${c.id}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
@@ -414,6 +430,7 @@ function renderHome(el) {
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
+  el.querySelectorAll("[data-studio-review]").forEach(b => { b.onclick = () => openDetail(+b.dataset.studioReview); });
   if ($("#cleanup-pub")) $("#cleanup-pub").onclick = () => { if (confirm("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
   if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
   if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
@@ -430,6 +447,91 @@ function renderHome(el) {
   });
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
+}
+
+// What a worker shows on its own screen: where it is managed, what it is doing, and the channels still kept
+// only here (moved to the server in one click: channels, their logins, this machine's keys and AI sign-ins).
+function renderWorkerHome(el) {
+  const all = S.videos, C = S.cloud || {};
+  const own = S.channels.filter((c) => !c.config.hub_key && !c.config.handed_over);
+  const run = all.find((v) => v.status === "running");
+  const portal = C.portal_url ? `<a href="${esc(C.portal_url)}" target="_blank" rel="noopener"><b>${esc(C.portal_url)}</b></a>` : "portal";
+  const tone = !C.connected ? ["#ef4444", "MẤT KẾT NỐI"] : run ? ["#3b82f6", "ĐANG LÀM VIDEO"] : count(all, "queued") ? ["#f59e0b", "CÓ VIỆC ĐANG CHỜ"] : ["#22c55e", "SẴN SÀNG"];
+  el.innerHTML = `<style>@keyframes wkpulse{0%{box-shadow:0 0 0 0 ${tone[0]}aa}70%{box-shadow:0 0 0 14px ${tone[0]}00}100%{box-shadow:0 0 0 0 ${tone[0]}00}}
+      .wk-hero{position:relative;overflow:hidden;border-radius:18px;padding:26px 28px;margin-bottom:16px;color:#e5e7eb;background:radial-gradient(1200px 300px at 0% 0%,${tone[0]}33,transparent 60%),linear-gradient(135deg,#0b1020,#111827 55%,#0f172a);border:1px solid ${tone[0]}55;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+      .wk-hero a{color:#93c5fd}.wk-dot{width:14px;height:14px;border-radius:50%;background:${tone[0]};animation:wkpulse 1.8s infinite;flex:0 0 auto}
+      .wk-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:18px}
+      .wk-tile{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
+      .wk-tile .l{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.65}.wk-tile .v{font-size:22px;font-weight:800;margin:2px 0}
+      .wk-bar{height:5px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}.wk-bar i{display:block;height:100%;border-radius:9px}</style>
+    <div class="wk-hero">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <span class="wk-dot"></span><div style="flex:1;min-width:220px">
+          <div style="font-size:12px;letter-spacing:.14em;opacity:.7">VIDEO FACTORY · WORKER</div>
+          <div style="font-size:30px;font-weight:800;line-height:1.15">${esc(C.worker || "Máy này")}</div></div>
+        <div style="text-align:right"><div style="font-weight:800;letter-spacing:.1em;color:${tone[0]}">${tone[1]}</div><div style="font-size:13px;opacity:.7">${C.connected ? "đã kết nối server" : "đang thử kết nối lại"}</div></div>
+      </div>
+      <div style="font-size:16px;margin-top:14px">${run ? `▶ <b>${esc(run.title || run.topic || "video")}</b> — ${esc(STAGE[run.stage] || run.stage || "bắt đầu")} ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div>
+      ${run ? `<div class="wk-bar" style="margin-top:8px;height:7px"><i style="width:${Math.round((run.progress || 0) * 100)}%;background:${tone[0]}"></i></div>` : ""}
+      ${C.error && !C.connected ? `<div style="margin-top:8px;color:#fca5a5">${esc(C.error)}</div>` : ""}${C.round_error ? `<div style="margin-top:6px;font-size:13px;color:#fcd34d">${esc(C.round_error)}</div>` : ""}
+      <div id="wk-tiles" class="wk-tiles"></div>
+      <div style="margin-top:14px;font-size:13px;opacity:.75">Kênh, video, duyệt video và API key: quản lý trên portal ${portal}. Model của máy: trang <a href="#/system">Model &amp; công cụ</a>.</div></div>
+    ${own.length ? `<div class="card" style="border-color:var(--warn,#d97706)"><h2>Còn ${own.length} kênh chỉ nằm trên máy này</h2>
+      <div class="muted"><b>${own.map((c) => esc(c.name)).join(", ")}</b>. Đưa lên server để quản lý trên portal; máy nào rảnh cũng làm được video cho kênh.
+      Đi kèm: thiết lập kênh, nhân vật và ảnh chân dung, trí nhớ series, kế hoạch sách, đăng nhập YouTube / Facebook của kênh, API key và đăng nhập Claude Code / Codex của máy này. Video đã làm vẫn ở máy này.</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="wk-push">Đưa ${own.length} kênh lên server</button></div></div>` : ""}
+    <div id="wk-act"></div>
+    <details class="card"><summary class="muted" style="cursor:pointer">Đổi mã ghép nối</summary>
+      <div class="muted" style="margin:8px 0">Chỉ khi máy bị thu hồi hoặc chuyển sang portal khác: dán mã mới do portal cấp (trang Máy → Thêm máy).</div>
+      <div class="row"><input id="wk-code" placeholder="Mã ghép nối mới" autocomplete="off"><button class="btn fit" id="wk-pair">Lưu mã</button></div></details>`;
+  if ($("#wk-push")) $("#wk-push").onclick = () => act(async () => {
+    const r = await api("/api/cloud/push", "POST", { logins: true, hand_over: true });
+    const k = await api("/api/cloud/push", "POST", { keys: true }).catch(() => ({}));
+    await loadState(); render();
+    toast(`Đã đưa lên server: ${(r.pushed || []).join(", ") || "không có kênh nào"}${(k.keys || []).length ? ` · ${k.keys.length} key` : ""}${(r.skipped_files || []).length ? ` · file quá lớn không gửi: ${r.skipped_files.join(", ")}` : ""}`, 8000);
+  });
+  drawActivity();
+  $("#wk-pair").onclick = () => act(async () => {
+    const code = $("#wk-code").value.trim();
+    if (!code) throw new Error("Dán mã ghép nối trước.");
+    await api("/api/settings", "POST", { cloud_pairing: code });
+    $("#wk-code").value = "";
+    setTimeout(async () => { await loadState(); render(); }, 4000);
+  }, "Đã lưu mã ghép nối. Máy đang kết nối lại.");
+}
+
+// The worker's activity: videos in its queue, installs / downloads / AI tasks, and what happened lately
+// (commands from the portal included). Refreshed every 5 s while "Máy này" is open.
+const AUDIT_KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải", video: "Video" };
+async function drawActivity() {
+  clearTimeout(drawActivity.t);
+  const box = $("#wk-act");
+  if (!box || !isWorker()) return;
+  let a;
+  try { a = await api("/api/worker/activity"); } catch { drawActivity.t = setTimeout(drawActivity, 10000); return; }
+  if (!$("#wk-act")) return;
+  const when = (ms) => new Date(ms).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  const tiles = $("#wk-tiles"), m = a.m || {};
+  if (tiles) {  // live load of the machine, coloured by how hard it is working
+    const col = (p, hot) => (hot || p > 90 ? "#ef4444" : p > 70 ? "#f59e0b" : "#22c55e");
+    const tile = (l, v, p, sub = "", hot = false) => `<div class="wk-tile"><div class="l">${l}</div><div class="v">${v}</div><div class="wk-bar"><i style="width:${Math.max(0, Math.min(100, p || 0))}%;background:${col(p || 0, hot)}"></i></div><div style="font-size:12px;opacity:.65;margin-top:4px">${sub}</div></div>`;
+    const t = [];
+    if (m.cpu != null) t.push(tile("CPU", `${Math.round(m.cpu)}%`, m.cpu, m.cpu_temp ? `${m.cpu_temp}°C` : "", m.cpu_temp >= 90));
+    if (m.ram_total_gb) t.push(tile("RAM", `${Math.round((100 * m.ram_used_gb) / m.ram_total_gb)}%`, (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb} / ${m.ram_total_gb} GB`));
+    for (const g of m.gpus || []) {
+      t.push(tile("GPU", `${g.util ?? "?"}%`, g.util, `${esc(g.name.replace("NVIDIA GeForce ", ""))}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}`));
+      if (g.temp != null) t.push(tile("Nhiệt độ GPU", `${g.temp}°C`, g.temp, g.fan != null ? `quạt ${g.fan}%` : "", g.temp >= 85));
+      if (g.mem_total_gb) t.push(tile("VRAM", `${g.mem_used_gb} GB`, (100 * g.mem_used_gb) / g.mem_total_gb, `trên ${g.mem_total_gb} GB`));
+    }
+    if (m.disk_total_gb) t.push(tile("Ổ đĩa trống", `${Math.round(m.disk_free_gb)} GB`, (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trên ${Math.round(m.disk_total_gb)} GB`, m.disk_free_gb < 20));
+    tiles.innerHTML = t.join("");
+  }
+  const running = a.tasks.filter((t) => t.status === "running");
+  box.innerHTML = `<div class="card"><h2>Đang chạy</h2>
+      ${a.videos.length ? `<div class="table-wrap"><table><tbody>${a.videos.map((v) => `<tr><td>${v.now ? '<span class="badge run">đang làm</span>' : `<span class="badge">${esc(STATUS[v.status]?.[0] || v.status)}</span>`}</td><td><b>${esc(v.title)}</b>${v.hub ? ' <span class="muted">(từ server)</span>' : ""}</td><td class="muted">${v.now || v.status === "running" ? `${esc(STAGE[v.stage] || v.stage || "bắt đầu")} ${Math.round(v.progress * 100)}%` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Không có video nào trong hàng đợi của máy.</div>'}
+      ${running.length ? `<h3>Cài đặt, tải về, AI trên máy</h3>${running.map((t) => `<div style="margin-bottom:6px"><b>${esc(t.title)}</b> <span class="badge run">đang chạy</span><div class="muted" style="font-family:monospace;font-size:12px">${esc(t.last)}</div></div>`).join("")}` : ""}</div>
+    <div class="card"><h2>Lịch sử</h2>${a.audit.length ? `<div class="table-wrap"><table><tbody>${a.audit.map((x) => `<tr><td class="muted" style="white-space:nowrap">${when(x.at)}</td><td style="white-space:nowrap">${esc(AUDIT_KIND[x.kind] || x.kind)}</td><td>${esc(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${esc(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có gì.</div>'}</div>`;
+  drawActivity.t = setTimeout(drawActivity, 5000);
 }
 
 // ------------------------------------------------------------- AI usage meter
@@ -462,7 +564,7 @@ const FILTERS = [["", "Tất cả"], ["active", "Đang chạy"], ["need", "Chờ
 function filterBar() { return `<div class="tabs" id="vfilter">${FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${listFilter.status === k}">${l}</button>`).join("")}</div>`; }
 function bindFilter() { $("#vfilter").onclick = (e) => { if (e.target.dataset.f !== undefined) { listFilter.status = e.target.dataset.f; document.querySelectorAll("#vfilter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === listFilter.status)); drawVideoList(); } }; }
 function renderQueue(el) {
-  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. Tạo video mới trong trang của từng kênh.</div>${filterBar()}<div id="vlist"></div></div>`;
+  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. ${isWorker() ? "Thêm video mới ở portal; máy tự nhận." : "Tạo video mới trong trang của từng kênh."}</div>${filterBar()}<div id="vlist"></div></div>`;
   bindFilter();
   drawVideoList();
 }
@@ -614,15 +716,18 @@ function pairScreen() {
     o.innerHTML = `<div class="card" style="max-width:560px;width:100%"><h2 style="margin-top:0">Ghép máy này với portal</h2>
       <p>Bản Video Factory này chỉ chạy như <b>worker của portal</b>. Trên portal, vào <b>Quản lý máy</b> → tạo mã ghép nối cho máy này, rồi dán mã vào đây.</p>
       <label for="pair-code">Mã ghép nối</label><textarea id="pair-code" rows="4" placeholder="Dán nguyên mã do portal cấp" style="font-family:monospace;font-size:12px"></textarea>
-      <div class="muted" style="margin-top:6px">Sau khi ghép, máy là worker vĩnh viễn: API key và đăng nhập lấy từ server, và chủ sở hữu có thể thu hồi máy trên portal. Kênh, video và cài đặt đang có trên máy được giữ nguyên.</div>
+      <label style="margin-top:12px">Máy này sẽ</label>
+      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="" checked style="margin-top:4px"> <span><b>Làm worker của portal</b> — nhận video của mọi kênh nó được phép làm; kênh, key và đăng nhập quản lý trên portal. Máy thành worker vĩnh viễn, tự chạy ngầm cùng Windows.</span></label>
+      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="sync" style="margin-top:4px"> <span><b>Chỉ đồng bộ kênh lên server</b> — máy vẫn chạy độc lập như trước (giữ giao diện đầy đủ, tự làm video cho các kênh của nó); kênh và video của nó hiện trên portal. Không nhận việc của kênh khác. Sau này vẫn ghép lại làm worker được.</span></label>
+      <div class="muted" style="margin-top:6px">Kênh, video và cài đặt đang có trên máy được giữ nguyên trong cả hai cách.</div>
       <div id="pair-msg" class="muted" style="margin-top:8px"></div>
       <div class="row" style="margin-top:12px"><button class="btn primary fit" id="pair-go">Ghép máy</button><button class="btn fit" id="pair-upd">Kiểm tra bản mới</button><span></span></div></div>`;
     $("#pair-go").onclick = () => act(async () => {
-      const code = $("#pair-code").value.trim();
+      const code = $("#pair-code").value.trim(), mode = document.querySelector('input[name="pair-mode"]:checked')?.value || "";
       if (!code) throw new Error("Dán mã ghép nối trước.");
-      await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true });
+      await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true, cloud_mode: mode });
       $("#pair-msg").textContent = "Đang kết nối tới server...";
-      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair) { toast("Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
+      for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair && (mode !== "sync" || S.cloud?.connected)) { toast(mode === "sync" ? "Đã ghép. Kênh của máy này sẽ được đồng bộ lên server." : "Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
       throw new Error(S.cloud?.error || "Server chưa chấp nhận mã. Kiểm tra mạng và mã rồi thử lại.");
     });
     $("#pair-upd").onclick = () => act(async () => { const r = await api("/api/update/check"); $("#pair-msg").textContent = r.available ? `Có bản mới ${r.latest}.` : (r.note || "Đã là bản mới nhất."); if (r.available && confirm(`Cập nhật lên ${r.latest}?`)) await api("/api/update/apply", "POST", {}); });
@@ -654,9 +759,11 @@ async function loadState() {
   if (S.ai_pause?.gate) notes.push(`<b>Worker đang ngừng làm video:</b> ${esc(S.ai_pause.reason)}`);
   else if (S.ai_pause?.manual) notes.push(`<b>Hàng đợi đang tạm dừng</b> — ${esc(S.ai_pause.reason)} Video đang làm dở đã quay lại hàng đợi, phần đã xong được giữ nguyên. <button class="btn small primary" onclick="resumeQueue()">Chạy tiếp</button>`);
   else if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} ${S.ai_pause.known ? "AI báo hạn mức phục hồi lúc" : "AI không báo giờ phục hồi; chương trình tự thử lại lúc"} <b>${whenText(S.ai_pause.until)}</b>${S.ai_pause.known ? ", hàng đợi tự chạy tiếp lúc đó" : " (nếu vẫn chưa được thì cứ 30 phút thử lại một lần)"}; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: xử lý xong (nạp tiền, hoặc đổi nhà cung cấp/AI ở <a href="#/settings">Cài đặt</a>) rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
+  if (!isWorker()) {  // a worker gets its AI and keys from the server; what it lacks per channel is shown on the portal
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
   if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
   if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');
+  }
   $("#banner").innerHTML = notes.map((n) => note(n, "warn")).join("");
 }
 
@@ -1447,7 +1554,8 @@ const CH_FIELDS = [
     F("auto_reply", "AI trả lời bình luận dưới từng video", "select", "off:Tắt|draft:AI viết sẵn, tôi duyệt rồi mới gửi (nên dùng lúc đầu)|auto:Tự gửi luôn (bình luận nhạy cảm, spam, gây gổ thì AI bỏ qua)"),
     F("reply_style", "Dặn AI cách trả lời (xưng hô, giọng điệu, điều không được nói...)", "area"),
     F("reply_daily", "Tối đa bao nhiêu câu trả lời mỗi ngày", "number"),
-    F("reply_days", "Theo dõi bình luận trong bao nhiêu ngày sau khi đăng", "number")]],
+    F("reply_days", "Theo dõi bình luận trong bao nhiêu ngày sau khi đăng", "number"),
+    F("comment_every", "Đọc bình luận mỗi bao nhiêu phút (0 = tự động: video mới mỗi giờ, cũ thưa dần)", "number")]],
   ["Nguồn nội dung (kênh Sub video và kênh Chuyển thể sách)", [F("sources", "Nguồn cần quét: mỗi dòng một link kênh, danh sách phát hoặc video (Bilibili, Rutube, VK, Douyin...)", "area"),
     F("source_lang", "Ngôn ngữ của video nguồn", "select", ":Tự nhận dạng|zh:Tiếng Trung|ru:Tiếng Nga|en:Tiếng Anh|ja:Tiếng Nhật|ko:Tiếng Hàn|th:Tiếng Thái|es:Tiếng Tây Ban Nha|fr:Tiếng Pháp|de:Tiếng Đức"),
     F("sub_lang", "Phụ đề dịch sang", "select", ":Theo ngôn ngữ của kênh|vi:Tiếng Việt|en:Tiếng Anh|id:Tiếng Indonesia|es:Tiếng Tây Ban Nha|pt:Tiếng Bồ Đào Nha|fr:Tiếng Pháp|de:Tiếng Đức|ja:Tiếng Nhật|zh:Tiếng Trung|ko:Tiếng Hàn|ru:Tiếng Nga|th:Tiếng Thái|ar:Tiếng Ả Rập|hi:Tiếng Hindi"),
@@ -1528,6 +1636,8 @@ function renderChannelForm(el) {
     </div>
     ${CH_FIELDS.filter(([t]) => !t.startsWith("Nội dung kênh")).map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
+  VFStudio.organize(el.querySelector(":scope > .card"), "Thiết lập kênh");
+  VFStudio.dirtyStatus(el);
   const read = () => {
     const out = { ...cfg };
     for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider", "face_provider"]) out[k] = $("#c-" + k)?.value ?? "";
@@ -1612,6 +1722,9 @@ async function drawLocalFaces() {
   const keyForm = keyNeeded && f.api_names.length ? box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Việc bạn cần làm: nhập API key để tạo ảnh</div>
       <div style="font-size:16px;line-height:1.6;margin-bottom:10px">Card đồ họa máy này không đủ vẽ ảnh trên máy, nên ảnh (và nhạc) lấy qua nhà cung cấp API. Tạo API key ở trang của nhà cung cấp (vd <a href="https://replicate.com/account/api-tokens" target="_blank">Replicate</a>, ảnh FLUX schnell khoảng $0.003/ảnh), dán vào đây. Key chỉ lưu trên máy này.</div>
       <div class="row"><select id="lf-kname" style="${big}">${f.api_names.map((n) => `<option>${esc(n)}</option>`).join("")}</select><input id="lf-key" type="password" placeholder="API key" autocomplete="off" style="flex:1;min-width:240px;${big}"><button class="btn primary fit" id="lf-ksave" style="${big} 22px">Lưu key và làm tiếp</button></div>`) : "";
+  // A worker types no key: the token / API key it is waiting for is set on the portal and arrives within 5 minutes
+  const onPortal = (what) => box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Đang chờ ${what} từ server</div>
+      <div style="font-size:16px;line-height:1.6">Máy này lấy ${what} từ server. Nhập ở portal ${S.cloud?.portal_url ? `<a href="${esc(S.cloud.portal_url)}" target="_blank" rel="noopener"><b>${esc(S.cloud.portal_url)}</b></a>` : ""} → <b>Key &amp; provider</b>; máy nhận trong vòng 5 phút rồi tự thiết lập tiếp.</div>`);
   const other = !tokenNeeded && !keyNeeded && ["disk", "comfy_busy", "comfy_unknown", "error"].includes(f.state) && !f.running
     ? box2("255,90,90", `<div style="font-size:16px"><b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)}</div><div style="margin-top:10px"><button class="btn primary fit" id="lf-go" style="font-size:16px;padding:10px 20px">Làm tiếp</button></div>`) : "";
   const changes = f.changes.length ? `<div class="table-wrap" style="margin-top:14px"><table style="font-size:15px"><thead><tr><th>Cài đặt</th><th>Đang dùng</th><th>Đề xuất</th></tr></thead><tbody>${f.changes.map((c) => `<tr><td>${esc(c.what)}</td><td class="muted">${esc(c.now)}</td><td><b>${esc(c.new)}</b></td></tr>`).join("")}</tbody></table></div>` : "";
@@ -1631,7 +1744,7 @@ async function drawLocalFaces() {
         <div style="margin-top:6px;font-weight:700">${f.running ? "Đang tự thiết lập..." : tokenNeeded ? "Đang chờ token" : keyNeeded ? "Đang chờ API key" : "Chưa xong"}</div></div>
     </div>
     <div class="bar" style="margin:16px 0 6px;height:10px"><i style="width:${Math.round(100 * done / total)}%"></i></div>
-    ${guide}${keyForm}${other}${changes}
+    ${isWorker() ? (tokenNeeded ? onPortal("token Hugging Face") : keyNeeded ? onPortal("API key nhà cung cấp ảnh") : "") : guide + keyForm}${other}${changes}
     <table style="margin-top:10px;font-size:15px">${f.steps.map((s) => `<tr><td class="st">${ico(s.ok)}</td><td><b>${esc(s.title)}</b><div class="muted">${esc(s.detail || "")}</div></td></tr>`).join("")}</table>
     ${imgs}
     ${f.log.length ? `<details ${f.running ? "open" : ""} style="margin-top:12px"><summary class="muted">Nhật ký thiết lập</summary><pre class="log" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(f.log.join("\n"))}</pre></details>` : ""}
@@ -1972,6 +2085,8 @@ function renderSettings() {
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
       <div class="muted">Dùng một project Google Cloud duy nhất cho mọi kênh; mỗi kênh đăng nhập riêng ở tab Kênh. Hạn mức mặc định khoảng 100 lượt upload mỗi ngày cho cả project.</div></div>
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
+  VFStudio.organize($("#tab-settings > .card"), "Cấu hình studio");
+  VFStudio.dirtyStatus($("#tab-settings"));
   // Show ComfyUI-only fields only when something actually runs through ComfyUI.
   const syncSources = () => {
     if (!$("#s-image_backend")) return;
@@ -1984,7 +2099,7 @@ function renderSettings() {
   drawHandover();
   $("#s-save").onclick = () => act(async () => {
     const patch = { provider_keys: {} };
-    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => {
+    document.querySelectorAll("#tab-settings input[id^=s-], #tab-settings select[id^=s-], #tab-settings textarea[id^=s-]").forEach((e) => {
       const k = e.id.slice(2);
       if (k === "save") return;
       if (k.startsWith("pk-")) { const v = e.value.trim(); if (v) patch.provider_keys[k.slice(3)] = v; return; }
@@ -2043,6 +2158,8 @@ async function drawHandover() {
   route = parseHash();
   if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
+  const asked = window.VF_REMOTE?.takeOpen?.();  // the portal's video list sent us here to look at one video
+  if (asked && S.videos.some((v) => v.id === asked)) openDetail(asked);
   onNotifications(res.notifications || []);
   // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden
   // (unchanged lists cost almost nothing there, but each question is still a round trip: ask less when nothing is running)

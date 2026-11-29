@@ -104,6 +104,14 @@ CHANNEL_DEFAULTS = {
     "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
     "handed_over": False,  # this channel now runs on another machine: nothing automatic happens for it here
+    # Channels kept on the portal's server (the hub): any worker allowed for the channel may make its videos.
+    "hub_key": "",  # the channel's key on the server ("" = a channel of this machine only)
+    "hub_at": 0,  # version of the server's copy this machine last took
+    "hub_files_at": 0,  # version of the channel's files (cast, book plan) this machine last took
+    "hub_unlinked": {},  # {youtube|facebook: when} disconnections on the portal this machine has applied
+    # Output quality of the channel, whichever machine makes the video ("" = that machine's own settings)
+    "quality": "",  # "" | hd (1344 x 768, clips 480p) | fhd (1920 x 1088, clips 720p)
+    "image_workflow": "",  # ComfyUI image workflow file ("" = the machine's own); needs its models on the machine
     "fb_publish": True,  # also post each video to the connected Facebook Page
     "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
     "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)
@@ -120,6 +128,7 @@ CHANNEL_DEFAULTS = {
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)
     "reply_days": 14,  # comments are followed for this many days after a video is published
+    "comment_every": 0,  # minutes between two reads of a video's comments (0 = by age: hourly while new, then rarer)
     "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
     "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>
@@ -179,7 +188,7 @@ def _channel(row) -> dict:
     d["config"] = cfg
     d["yt_connected"] = bool(d.pop("yt_token"))
     if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login
-        r = remote_youtube(d["name"])
+        r = remote_youtube(d["name"], cfg.get("hub_key") or "")
         if r:
             d.update(yt_connected=True, yt_title="Đăng nhập lấy từ server" if r.get("by") == "server" else f"{r.get('youtube')} (đăng qua máy AI: {r.get('by')})", yt_remote=True)
     return d

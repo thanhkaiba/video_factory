@@ -261,25 +261,34 @@ def _channel_lock(cid: int) -> threading.Lock:
 
 def _not_handed_over(cid: int) -> None:
     ch = db.get_channel(cid)
-    if ch and ch["config"].get("handed_over"):
+    if ch and ch["config"].get("handed_over") and not ch["config"].get("hub_key"):  # a server channel's videos are shared out by the server
         raise RuntimeError("Kênh này đã được chuyển sang máy khác nên không tạo video mới ở máy này. Muốn chạy lại ở đây: Cài đặt → Portal trên cloud → \"Chạy lại ở máy này\".")
 
 
 def next_episodes(cid: int, count: int) -> list[int]:
     """Queue the next `count` episodes of the channel's book that have no video yet. Returns the video ids."""
+    from . import hub
+
     _not_handed_over(cid)
     with _channel_lock(cid):
-        return _next_episodes(cid, count)
+        return _next_episodes(cid, count, hub.reserver(cid))
 
 
-def _next_episodes(cid: int, count: int) -> list[int]:
+def _next_episodes(cid: int, count: int, reserve=None) -> list[int]:
+    """reserve(name) -> bool: for a channel kept on the server, claims an episode there so that no other
+    machine makes it too (None = this machine alone decides)."""
     if count < 1:
         return []
     plan_ = book.get_plan(cid)
     if not plan_:
         raise RuntimeError("Chưa có kế hoạch chuyển thể. Tải sách lên rồi bấm \"Lập kế hoạch chuyển thể\".")
     made = {int(v["meta"].get("episode") or 0) for v in db.list_videos(cid)}
-    todo = [n for n in range(1, len(plan_["episodes"]) + 1) if n not in made][: max(1, min(20, count))]
+    todo, want = [], max(1, min(20, count))
+    for n in range(1, len(plan_["episodes"]) + 1):
+        if len(todo) >= want:
+            break
+        if n not in made and (reserve is None or reserve(f"ep{n}")):
+            todo.append(n)
     if not todo:
         raise RuntimeError("Tất cả các tập trong kế hoạch đã có video.")
     ids = []
@@ -297,12 +306,14 @@ def crawl(cid: int, limit: int | None = None) -> dict:
     lic = license.status()
     if not lic["valid"]:
         raise RuntimeError(lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
+    from . import hub
+
     _not_handed_over(cid)
     with _channel_lock(cid):
-        return _crawl(cid, limit)
+        return _crawl(cid, limit, hub.reserver(cid))
 
 
-def _crawl(cid: int, limit: int | None = None) -> dict:
+def _crawl(cid: int, limit: int | None = None, reserve=None) -> dict:
     ch = db.get_channel(cid)
     cfg = ch["config"]
     if not cfg.get("rights_ok"):
@@ -329,6 +340,9 @@ def _crawl(cid: int, limit: int | None = None) -> dict:
                 continue
             if max_sec and e.get("duration") and float(e["duration"]) > max_sec:
                 skipped += 1
+                continue
+            if reserve is not None and not reserve(key):
+                taken.add(key)  # another machine has (or is making) this one
                 continue
             vid = db.create_video(cid, e.get("title") or e["url"])
             db.update_video(vid, meta={"source": {**e, "key": key}})
@@ -830,6 +844,7 @@ def run_pipeline(vid: int) -> None:
         raise RuntimeError("Kênh của video này đã bị xoá.")
     cfg = ch["config"]
     llm.use_channel(cfg)  # this channel's provider choices apply to every AI call in the pipeline
+    config.use_channel(cfg)  # the channel's quality and image model, in this thread, for this video only
     proj = project_dir(vid)
     # tasks.download reports progress with replace=True: skip those so the video log is not flooded
     log = lambda m, replace=False: None if replace else db.log(vid, m)  # noqa: E731
@@ -1471,6 +1486,13 @@ def _work_once() -> None:
         return
     v = db.next_queued()
     if not v:
+        from . import hub
+
+        try:
+            if hub.claim_next():  # nothing of its own to do: take a video the server has for a channel this machine may run
+                return
+        except Exception:  # noqa: BLE001 - the server's queue is a bonus; the local one must keep running
+            traceback.print_exc()
         _wake.wait(timeout=3)
         _wake.clear()
         return
@@ -1520,6 +1542,7 @@ def _work_once() -> None:
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
         _worker["vid"] = 0
+        config.use_channel(None)
         proc.clear(_worker["ident"])
         _stopping.pop(vid, None)
         _cancel.discard(vid)

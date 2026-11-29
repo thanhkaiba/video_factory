@@ -13,7 +13,7 @@
   const url = (p) => root(`vf/${encodeURIComponent(st.uid)}/${p}`);
   const fnBase = () => (C.functionsURL || `https://us-central1-${C.firebase?.projectId}.cloudfunctions.net`).replace(/\/$/, "");
   async function fn(name, data) {
-    const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data }) });
+    const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data: { ...(data || {}), owner: st.uid } }) });  // a member acts for the owner
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
     return d.result;
@@ -154,23 +154,58 @@
         if (t.dataset.revoke && confirm(`Thu hồi máy "${t.dataset.revoke}"? Nó mất quyền ngay: không nhận lệnh, không đọc được key nào nữa.`)) { await fn("revokeWorker", { id: t.dataset.revoke }); return machines(); }
         if (t.id === "vf-madd") {
           t.disabled = true;
-          const r = await fn("createWorker", { name: $("#vf-mname").value, roles: "both" });
-          const code = { db: C.databaseURL, bucket: C.firebase?.storageBucket || "", api_key: C.firebase?.apiKey || "", fn: fnBase(), uid: st.uid, worker: r.id, key: r.key, roles: r.roles, ...(C.pairingExtra || {}) };
-          return machines({ id: r.id, code: btoa(unescape(encodeURIComponent(JSON.stringify(code)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
+          return machines(await pair($("#vf-mname").value));
         }
       } catch (err) { if ($("#vf-merr")) $("#vf-merr").textContent = err.message; t.disabled = false; }
     };
   }
+  // A new machine: the server makes its key; the pairing code (shown once) carries everything the machine needs.
+  async function pair(name) {
+    const r = await fn("createWorker", { name, roles: "both" });
+    const code = { db: C.databaseURL, bucket: C.firebase?.storageBucket || "", api_key: C.firebase?.apiKey || "", fn: fnBase(), uid: st.uid, worker: r.id, key: r.key, roles: r.roles, ...(C.pairingExtra || {}) };
+    return { id: r.id, code: btoa(unescape(encodeURIComponent(JSON.stringify(code)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+  }
   function use(id, name) {
-    st.worker = id; localStorage.setItem("vf-worker", id);
-    listen(); overlay(null); readyOk();
+    st.worker = id; localStorage.setItem("vf-worker", id); localStorage.setItem("vf-mode", "remote");
+    listen(); overlay(null); document.getElementById("vf-hub")?.remove(); readyOk();
     document.title = `${name || id} · Video Factory`;
+    // A bar on top, in the middle: this is a machine being controlled live, and the way back to the admin pages
+    const bar = document.createElement("div");
+    bar.id = "vf-live";
+    bar.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9997;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:rgba(17,17,20,.92);color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35);border:1px solid rgba(239,68,68,.6);font-size:14px;backdrop-filter:blur(6px);max-width:calc(100vw - 16px);box-sizing:border-box;white-space:nowrap";
+    bar.innerHTML = `<style>@keyframes vfpulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}#vf-live>*{flex:0 0 auto}#vf-live .vf-live-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}@media(max-width:640px){#vf-live .vf-live-pre{display:none}#vf-live .vf-live-long{display:none}#vf-live{gap:8px;font-size:13px}}</style>
+      <span style="width:9px;height:9px;border-radius:50%;background:#ef4444;animation:vfpulse 1.6s infinite"></span><b style="letter-spacing:.08em;color:#ef4444">LIVE</b>
+      <span class="vf-live-name"><span class="vf-live-pre">Đang điều khiển máy </span><b>${esc(name || id)}</b></span>
+      <button class="btn small primary" style="border-radius:999px">← <span class="vf-live-long">Về trang </span>Quản trị</button>`;
+    bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
+    document.body.appendChild(bar);
+    document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar
     setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && Date.now() - (w.at || 0) < 100000 ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);
+  }
+  // Ask one machine's own API (any machine, not only the one being controlled): the request goes into its
+  // inbox and the answer is read back. Used by the admin pages for installs and a machine's task log.
+  async function ask(worker, path, method = "GET", body, waitMs = 60000) {
+    const id = "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const at = `workers/${encodeURIComponent(worker)}`;
+    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), at: Date.now() });
+    const end = Date.now() + waitMs;
+    for (let wait = 400; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
+      await new Promise((r) => setTimeout(r, wait));
+      const r = await rest("GET", `${at}/res/${id}`);
+      if (r && r.status) {
+        rest("DELETE", `${at}/res/${id}`).catch(() => {});
+        let data; try { data = JSON.parse(r.body); } catch { data = {}; }
+        if (r.status >= 400) throw new Error(typeof data.detail === "string" ? data.detail : `Lỗi ${r.status}`);
+        return data;
+      }
+    }
+    rest("DELETE", `${at}/req/${id}`).catch(() => {});
+    throw new Error("Máy không trả lời. Kiểm tra máy còn bật và còn mạng.");
   }
 
   async function start() {
     if (!C.databaseURL) return overlay('<div class="err">Thiếu cấu hình: sửa file portal-config.js (xem hướng dẫn trong portal/README.md).</div>');
-    if (C.test) { st.uid = C.test.uid; st.token = C.test.token; return chooseWorker(); }  // local testing without Firebase sign-in
+    if (C.test) { st.uid = C.test.uid; st.token = C.test.token; return home(); }  // local testing without Firebase sign-in
     firebase.initializeApp(C.firebase);
     firebase.auth().onAuthStateChanged(async (user) => {
       if (!user) {
@@ -178,12 +213,46 @@
         $("#vf-login").onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => { $("#vf-login-err").textContent = e.message; });
         return;
       }
-      st.uid = user.uid; st.token = await user.getIdToken();
-      setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); }, 45 * 60000);  // sign-in tokens last an hour
-      chooseWorker().catch((e) => overlay(`<div class="err">${esc(e.message)}</div><p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`));
+      st.token = await user.getIdToken();
+      // Whose portal this is: the owner's own, or (for a member) the owner who added this email. Anyone else: nothing.
+      const who = await access(user).catch(() => null);
+      if (!who) {
+        overlay(`<div class="err" style="font-size:16px">Tài khoản <b>${esc(user.email || user.uid)}</b> chưa được cấp quyền dùng portal này.</div><p class="muted">Nhờ chủ portal thêm email này vào trang <b>Người quản trị</b>, rồi tải lại trang.</p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`);
+        return;
+      }
+      st.uid = who.uid; st.role = who.role; st.email = user.email || "";
+      setInterval(async () => { st.token = await user.getIdToken(true); if (st.worker) listen(); window.VF_HUB?.retoken?.(); }, 45 * 60000);  // sign-in tokens last an hour: open streams start again with the new one
+      home().catch((e) => overlay(`<div class="err">${esc(e.message)}</div><p class="muted">Mã chủ sở hữu của bạn: <span style="user-select:all">${esc(user.uid)}</span></p><div class="row"><button class="btn small" id="vf-out">Đăng xuất</button><span></span></div>`));
     });
     document.addEventListener("click", (e) => { if (e.target.id === "vf-out") firebase.auth().signOut(); });
   }
-  window.VF_REMOTE = { api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut() };
+  async function access(user) {
+    const get = async (path) => { const r = await fetch(root(path)); return r.ok ? r.json() : null; };
+    if ((await get(`vfo/${encodeURIComponent(user.uid)}`)) === true) return { uid: user.uid, role: "owner" };
+    const ek = String(user.email || "").toLowerCase().replace(/\./g, ",");
+    const owner = ek ? await get(`vfmember/${encodeURIComponent(ek)}`) : null;
+    return typeof owner === "string" && owner ? { uid: owner, role: "member" } : null;
+  }
+  // Where a signed-in owner lands: back on the machine they were controlling (if it is still on), else the admin pages.
+  async function home() {
+    const saved = localStorage.getItem("vf-worker");
+    if (localStorage.getItem("vf-mode") === "remote" && saved) {
+      const w = await rest("GET", `workers/${encodeURIComponent(saved)}/info`).catch(() => null);
+      if (w && Date.now() - (w.at || 0) < 100000) return use(saved, w.name);
+    }
+    overlay(null);
+    if (window.VF_HUB) return window.VF_HUB.open();
+    return chooseWorker();
+  }
+  window.VF_REMOTE = {
+    api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut(),
+    takeOpen: () => { const v = +localStorage.getItem("vf-open") || 0; localStorage.removeItem("vf-open"); return v; },
+    // for the admin pages (hub.js)
+    rest, db: (method, path, data) => fetch(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
+    stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
+    fn, fnBase, pair, ask, online, banner, role: () => st.role || "owner", email: () => st.email || "",
+    enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
+    test: !!C.test,
+  };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();

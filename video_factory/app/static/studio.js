@@ -1,0 +1,158 @@
+/* Studio presentation shared by the local app and the Firebase portal. */
+(() => {
+  'use strict';
+  const escape = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const remembered = new Map();
+  const muses = {};  // the characters live in waifu.js
+  function museId() { return ''; }
+  function art(id) {
+    const m = muses[id];
+    return `<img src="/static/art/${id}.jpg" alt="${m.name}, ${m.series}" width="64" height="64"><figcaption><span>STUDIO MUSE</span><strong>${m.name}</strong></figcaption>`;
+  }
+  const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+  function hero(hub = false) {
+    return `<section class="studio-welcome" aria-labelledby="studio-title"><div class="welcome-copy"><span class="studio-eyebrow">私のアトリエ / YOUR CREATIVE WORLD</span><h1 id="studio-title">Hôm nay, mình tạo gì nhỉ?</h1><p>Một ý tưởng nhỏ. Một thế giới của riêng bạn.</p></div><div class="studio-actions"><a class="btn primary" href="${hub ? '#/hub/new' : '#/c/new/settings'}">＋ Tạo kênh</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi</a></div></section>`;
+  }
+  function brand() {
+    return '<div class="brand"><span class="logo" aria-hidden="true">✦</span><div>Video Factory<small>わたしの制作室 · MY STUDIO</small></div></div>';
+  }
+  function companion() { return ''; }
+  // Move existing nodes, never clone/recreate inputs: values, files and listeners survive navigation.
+  function organize(container, title = 'Cấu hình studio') {
+    if (!container || container.dataset.organized) return;
+    const children = [...container.children];
+    if (children.filter(n => n.matches('h3')).length < 2) return;
+    container.dataset.organized = 'true';
+    const groups = [];
+    let group;
+    for (const node of children) {
+      if (!group || node.matches('h3')) {
+        const label = node.matches('h3') ? node.textContent : 'Thông tin cơ bản';
+        group = document.createElement('section'); group.className = 'studio-section';
+        group.dataset.title = label;
+        groups.push(group);
+      }
+      group.append(node);
+    }
+    const layout = document.createElement('div'); layout.className = 'studio-settings';
+    const content = document.createElement('div'); content.className = 'studio-settings-content';
+    groups.forEach(g => content.append(g));
+    container.append(layout); layout.append(content);
+    attachNavigation(layout, content, groups, title);
+    labels(container);
+  }
+  function attachNavigation(layout, content, groups, title) {
+    const key = location.hash + '|' + title;
+    const nav = document.createElement('nav'); nav.className = 'studio-config-nav'; nav.setAttribute('aria-label', title);
+    nav.innerHTML = `<div class="studio-eyebrow">WORKSPACE SETTINGS</div><h2>${escape(title)}</h2><label>Tìm cấu hình<input type="search" placeholder="Ví dụ: giọng, nhạc, GPU…" autocomplete="off"></label><div class="studio-config-list"></div><button type="button" class="studio-all">Hiện tất cả nhóm</button><p class="studio-search-status" role="status" aria-live="polite"></p>`;
+    layout.prepend(nav);
+    const list = nav.querySelector('.studio-config-list'), search = nav.querySelector('input');
+    const all = nav.querySelector('.studio-all'), status = nav.querySelector('[role=status]');
+    let selected = Math.min(remembered.get(key) || 0, groups.length - 1), showAll = false;
+    const buttons = groups.map((g, i) => {
+      g.id ||= 'studio-group-' + i;
+      const title = (g.dataset.title || g.querySelector('h2,h3')?.textContent || 'Cấu hình').trim();
+      const button = document.createElement('button'); button.type = 'button';
+      button.setAttribute('aria-controls', g.id); button.title = title;
+      if (g.id.startsWith('sec-')) button.dataset.sec = g.id.slice(4);
+      const short = title.replace(/\s*[—(].*$/, '').replace('AI viết & duyệt kịch bản', 'AI & kịch bản').replace('Đăng nhập AI cho máy không ai ngồi đăng nhập', 'Đăng nhập AI').replace('Portal trên cloud', 'Kết nối máy & cloud');
+      button.innerHTML = `<span>${escape(short)}</span><small>${g.querySelectorAll('input,select,textarea').length}</small>`;
+      button.onclick = () => {
+        selected = i; showAll = false; search.value = ''; remembered.set(key, i); update();
+        if (matchMedia('(max-width:900px)').matches || content.getBoundingClientRect().top < 76) content.scrollIntoView({ block: 'start', behavior: 'auto' });
+      };
+      list.append(button); return button;
+    });
+    function update() {
+      const query = normalize(search.value.trim());
+      if (groups[selected].style.display === 'none') selected = Math.max(0, groups.findIndex(g => g.style.display !== 'none'));
+      let visible = 0;
+      groups.forEach((g, i) => {
+        // Search labels/help, not user values (especially passwords and API tokens).
+        const match = g.style.display !== 'none' && (!query || normalize(g.textContent).includes(query));
+        g.hidden = query ? !match : !showAll && i !== selected;
+        buttons[i].hidden = !match;
+        buttons[i].setAttribute('aria-pressed', String(!query && !showAll && i === selected));
+        if (!g.hidden) visible++;
+        if (!g.hidden) g.querySelectorAll('textarea').forEach(t => { if (t.style.height && t.value) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 640) + 'px'; } });
+      });
+      all.textContent = showAll ? 'Trở về từng nhóm' : 'Hiện tất cả nhóm';
+      all.setAttribute('aria-pressed', String(showAll));
+      status.textContent = query ? (visible ? `${visible} nhóm phù hợp` : 'Không tìm thấy. Thử từ khoá khác.') : `${groups.length} nhóm · Chuyển nhóm vẫn giữ thay đổi`;
+      let empty = content.querySelector('.studio-no-results');
+      if (!empty) { empty = document.createElement('p'); empty.className = 'studio-no-results empty'; empty.textContent = 'Chưa tìm thấy cấu hình. Hãy thử từ khoá khác hoặc xoá tìm kiếm.'; content.append(empty); }
+      empty.hidden = visible > 0;
+    }
+    search.oninput = ev => { ev.stopPropagation(); update(); };
+    layout.addEventListener('change', update);
+    all.onclick = () => { showAll = !showAll; search.value = ''; update(); };
+    update();
+  }
+  function portalSettings(layout) {
+    if (!layout || layout.dataset.organized) return;
+    layout.dataset.organized = 'true';
+    const content = layout.lastElementChild;
+    const groups = [...content.querySelectorAll(':scope > section.card')];
+    if (!groups.length) return;
+    layout.querySelector(':scope > nav')?.remove();
+    layout.classList.add('studio-settings'); content.classList.add('studio-settings-content');
+    attachNavigation(layout, content, groups, 'Thiết lập kênh'); labels(layout);
+  }
+  function labels(root) {
+    root.querySelectorAll('label:not([for])').forEach(label => {
+      if (label.querySelector('input,select,textarea')) return;
+      const input = label.nextElementSibling;
+      if (input?.matches('input[id],select[id],textarea[id]')) label.htmlFor = input.id;
+    });
+  }
+  function reveal(element) {
+    if (!element) return;
+    const section = element.closest('.studio-section, .vf-set section.card');
+    if (section?.hidden) document.querySelector(`.studio-config-list button[aria-controls="${section.id}"]`)?.click();
+    element.scrollIntoView({ block: 'center', behavior: 'auto' });
+  }
+  function dirtyStatus(root) {
+    const bar = root.querySelector('.savebar');
+    if (!bar || bar.querySelector('.studio-unsaved')) return;
+    const label = document.createElement('span'); label.className = 'studio-unsaved'; label.role = 'status'; label.textContent = 'Đã đồng bộ cấu hình'; bar.append(label);
+    if (!root.dataset.studioDirtyBound) {
+      root.dataset.studioDirtyBound = 'true';
+      root.addEventListener('input', ev => { const current = root.querySelector('.studio-unsaved'); if (current && !ev.target.closest('.studio-config-nav') && ev.target.id !== 'c-preview-text') { current.textContent = 'Có thay đổi chưa lưu'; current.classList.add('changed'); } });
+    }
+  }
+  function initAppearance() {
+    const button = document.querySelector('#theme-btn');
+    if (!button) return;
+    button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
+    const dialog = document.createElement('dialog'); dialog.className = 'studio-appearance';
+    dialog.innerHTML = `<div class="head"><div><span class="studio-eyebrow">MAKE IT YOURS</span><h2>Góc sáng tạo của bạn</h2></div><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div><p class="muted">Chọn cảm hứng cho hôm nay. Tuỳ chọn được nhớ trên trình duyệt này.</p><div class="studio-themes">${[['dark','Midnight','Đêm tím · dịu mắt'],['light','Sakura','Hồng sáng · trong trẻo'],['miku','Miku','Xanh ngọc · tươi mát']].map(([id,name,desc]) => `<button type="button" data-look="${id}" aria-pressed="false"><span class="studio-swatch ${id}"><i></i><i></i><i></i></span><strong>${name}</strong><small>${desc}</small></button>`).join('')}</div><label class="studio-focus"><input type="checkbox"><span><strong>Chế độ tập trung</strong><small>Thu gọn banner, ẩn ảnh trang trí để dành chỗ cho công việc.</small></span></label>`;
+    document.body.append(dialog);
+    const musePicker = document.createElement('div'); musePicker.className = 'studio-muses';
+    musePicker.innerHTML = `<h3>Nhân vật truyền cảm hứng</h3><div>${Object.entries(muses).map(([id, m]) => `<button type="button" data-muse="${id}" aria-pressed="false"><img src="/static/art/${id}.jpg" alt="" width="48" height="48"><span><strong>${m.name}</strong><small>${m.series}</small></span></button>`).join('')}</div>`;
+    dialog.querySelector('.studio-focus').before(musePicker);
+    musePicker.querySelectorAll('button').forEach(b => b.onclick = () => {
+      try { localStorage.setItem('vf-muse', b.dataset.muse); } catch {}
+      document.querySelectorAll('.studio-art').forEach(el => { el.innerHTML = art(b.dataset.muse); });
+      musePicker.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    });
+    function sync() {
+      const look = document.documentElement.dataset.palette === 'miku' ? 'miku' : document.documentElement.dataset.theme || 'dark';
+      dialog.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.look === look)));
+      dialog.querySelector('input').checked = document.documentElement.dataset.focus === 'true';
+      musePicker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.muse === museId())));
+    }
+    button.onclick = () => { sync(); dialog.showModal(); };
+    dialog.querySelector('.icon-only').onclick = () => dialog.close();
+    dialog.addEventListener('click', ev => { if (ev.target === dialog) { const r = dialog.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dialog.close(); } });
+    dialog.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
+      const look = b.dataset.look, theme = look === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = theme; document.documentElement.dataset.palette = look;
+      try { localStorage.setItem('vf-theme', theme); localStorage.setItem('vf-palette', look); } catch {}
+      sync();
+    });
+    dialog.querySelector('input').onchange = ev => { const value = String(ev.target.checked); document.documentElement.dataset.focus = value; try { localStorage.setItem('vf-focus', value); } catch {} };
+  }
+  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal };
+  document.addEventListener('invalid', ev => reveal(ev.target), true);
+  document.addEventListener('DOMContentLoaded', initAppearance);
+})();
