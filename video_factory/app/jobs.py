@@ -446,7 +446,7 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
         path = cast.portrait(ch["id"], name)
         if not path.exists():
             try:
-                make_portrait(ch, who, img_backend)
+                make_portrait(ch, who, img_backend, sb)
                 log(f"Tạo ảnh chân dung chuẩn cho nhân vật: {name}.")
             except Exception as e:  # a missing portrait only means this character is drawn from text
                 log(f"Chưa tạo được chân dung {name}: {e}")
@@ -455,15 +455,19 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
     return out
 
 
-def make_portrait(ch: dict, who: dict, backend: str | None = None) -> Path:
-    """The reference picture of one character: head and shoulders, facing the camera, plain background."""
+def make_portrait(ch: dict, who: dict, backend: str | None = None, sb: dict | None = None) -> Path:
+    """The reference picture of one character: head and shoulders, facing the camera, plain background.
+    In a story set in the past the clothes, hair and skin follow that time and place (the portrait is reused
+    in every scene that shows the face, so a modern-looking portrait would pull every one of them to today)."""
     from PIL import Image
 
     cfg = ch["config"]
     path = cast.portrait(ch["id"], who["name"])
     tmp = path.with_suffix(".tmp.png")
-    prompt = f"Portrait of {who['look']}, head and shoulders, facing the camera, neutral relaxed expression, plain light grey studio background, soft even lighting, sharp focus on the face"
-    images.generate(_full_prompt(cfg, prompt), cfg.get("negative_prompt", ""), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
+    era = (sb or {}).get("period_look") or ""
+    dressed = f", dressed, groomed and weathered as people really were in this time and place ({era}), clothes worn and faded by use" if era else ""
+    prompt = f"Portrait of {who['look']}{dressed}, head and shoulders, facing the camera, neutral relaxed expression, plain light grey studio background, soft even lighting, sharp focus on the face"
+    images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
     return path
