@@ -997,7 +997,7 @@ function renderChannelForm(el) {
           `<div><label>AI viết kịch bản (chọn kèm model)</label>${aiSelect("c-writer_ai", cfg.writer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           `<div><label>AI duyệt kịch bản</label>${aiSelect("c-reviewer_ai", cfg.reviewer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           sel("image_provider", "Nguồn ảnh", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ComfyUI (local)"], ["placeholder", "Giả lập (không GPU)"], ...imgP], cfg.image_provider),
-          sel("face_provider", "Giữ mặt nhân vật (vẽ từ ảnh chân dung)", [["", "Tắt (vẽ theo mô tả chữ, rẻ nhất)"], ...(S.api_providers?.image || []).filter((p) => p.ref).map((p) => [p.id, `${p.label} — ${ptag(p)}`])], cfg.face_provider),
+          sel("face_provider", "Giữ mặt nhân vật (vẽ từ ảnh chân dung)", [["", "Tắt (vẽ theo mô tả chữ, rẻ nhất)"], ["comfyui", "ComfyUI trên máy (miễn phí; cần workflow FLUX 3 Klein, card ≥ 20 GB)"], ...(S.api_providers?.image || []).filter((p) => p.ref).map((p) => [p.id, `${p.label} — ${ptag(p)}`])], cfg.face_provider),
           sel("music_provider", "Nguồn nhạc", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...musP], cfg.music_provider),
         ].join("");
       })()}

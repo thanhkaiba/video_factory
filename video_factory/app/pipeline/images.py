@@ -145,9 +145,63 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
 ANATOMY_NEG = "extra fingers, missing fingers, fused fingers, too many fingers, extra hands, extra arms, extra limbs, malformed hands, deformed hands, mutated hands, bad anatomy, disfigured, extra legs"
 
 
-def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+# Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
+# family): with them the characters' portraits keep faces the same on this machine, at no cost.
+REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json")
+
+
+def comfy_takes_refs(name: str | None = None) -> bool:
+    return (name or config.get("image_workflow") or "") in REF_WORKFLOWS
+
+
+def add_references(wf: dict, image_names: list[str]) -> dict:
+    """Chain each uploaded picture into the positive conditioning: LoadImage -> ~1 MP -> VAEEncode ->
+    ReferenceLatent. Works on the sampler (KSampler...) or guider (CFGGuider / BasicGuider) of the workflow."""
+    target, key = None, None
+    for node in wf.values():
+        inputs = node.get("inputs", {})
+        for k in ("positive", "conditioning"):
+            if isinstance(inputs.get(k), list) and ("Sampler" in node.get("class_type", "") or "Guider" in node.get("class_type", "")):
+                target, key = inputs, k
+                break
+        if target is not None:
+            break
+    vae = next((n["inputs"]["vae"] for n in wf.values() if n.get("class_type") == "VAEDecode" and isinstance(n.get("inputs", {}).get("vae"), list)), None)
+    if target is None or vae is None:
+        raise ImageError("Workflow ảnh không có chỗ gắn ảnh tham chiếu (cần một sampler và VAEDecode).")
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+    cond = target[key]
+    for name in image_names:
+        load, scale, enc, ref = (str(nxt + i) for i in range(4))
+        wf[load] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        wf[scale] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [load, 0], "upscale_method": "lanczos", "megapixels": 1.0, "resolution_steps": 16}}  # sides on the 16-px latent grid; older ComfyUI ignores the key
+        wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [scale, 0], "vae": vae}}
+        wf[ref] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [enc, 0]}}
+        cond, nxt = [ref, 0], nxt + 4
+    target[key] = cond
+    return wf
+
+
+def _upload_refs(refs: list[Path]) -> list[str]:
+    base = config.get("comfy_url").rstrip("/")
+    names = []
+    for p in refs:
+        name = "vf_ref_" + hashlib.md5(p.read_bytes()).hexdigest()[:12] + ".png"  # same portrait, same name: uploaded once
+        try:
+            up = http.upload_file(base + "/upload/image", "image", name, p.read_bytes(), {"overwrite": "true"})
+        except http.HttpError as e:
+            raise ImageError(f"Không gửi được ảnh chân dung sang ComfyUI: {e}") from e
+        names.append(up.get("name", name))
+    return names
+
+
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
     negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}" if negative.strip() else ANATOMY_NEG
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
+    if refs:
+        if not comfy_takes_refs():
+            raise ImageError(f"Workflow {config.get('image_workflow')} không đọc được ảnh chân dung; chọn FLUX 3 Klein để giữ mặt nhân vật trên máy.")
+        wf = add_references(wf, _upload_refs(refs))
     tmp = out.with_name(out.stem + ".part.png")
     tmp.write_bytes(comfy_run(wf, "images"))
     try:
@@ -236,7 +290,7 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         return
     if backend == "comfyui":
         try:
-            _comfy_generate(prompt, negative, width, height, out, seed)
+            _comfy_generate(prompt, negative, width, height, out, seed, refs)
         except http.HttpError as e:
             raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
         return

@@ -201,9 +201,13 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
     from . import providers
 
     face = ch["config"].get("face_provider")
-    if not face or not ch.get("id") or not providers.takes_refs(face):
+    if face == "comfyui":  # this machine's ComfyUI: the image workflow itself must read reference pictures
+        if not images.comfy_takes_refs():
+            log(f"Workflow ảnh {config.get('image_workflow')} không đọc được ảnh chân dung (cần FLUX 3 Klein): vẽ theo mô tả chữ.")
+            return {}
+    elif not face or not ch.get("id") or not providers.takes_refs(face):
         return {}
-    if not providers.ready(face)[0]:
+    elif not providers.ready(face)[0]:
         log(f"Chưa có API key cho model giữ mặt nhân vật ({face}): vẽ theo mô tả chữ.")
         return {}
     out: dict[str, Path] = {}
@@ -478,10 +482,12 @@ def run_pipeline(vid: int) -> None:
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
     planned = any(sc.get("shot") for sc in scenes)
-    ref_budget = int(config.get("face_max_shots") or 0)
+    local_faces = cfg.get("face_provider") == "comfyui"  # free on this machine: every shot that shows faces
+    ref_budget = 10 ** 6 if local_faces else int(config.get("face_max_shots") or 0)
+    face_shots = ("close", "medium") if local_faces else ("close",)
     ref_scenes: set[int] = set()
     for i, sc in enumerate(scenes):
-        if any(name in faces for name in sc.get("cast") or []) and (not planned or sc.get("shot") == "close"):
+        if any(name in faces for name in sc.get("cast") or []) and (not planned or sc.get("shot") in face_shots):
             if planned and len(ref_scenes) >= ref_budget:
                 continue
             ref_scenes.add(i)
