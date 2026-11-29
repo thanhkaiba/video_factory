@@ -589,11 +589,10 @@ def _breath(text: str, new_chapter: bool, pace: str) -> float:
     return round(gap + (0.55 if new_chapter else 0), 2)
 
 
-def _ambience(proj: Path, sb: dict, log) -> Path | None:
-    """One quiet background bed for the whole story (room tone), from data/sfx or generated once."""
+def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
+    """A quiet background bed for one place (room tone, night crickets), from data/sfx or generated once."""
     from . import providers
 
-    text = sb.get("ambience") or ""
     if not text:
         return None
     words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
@@ -601,7 +600,7 @@ def _ambience(proj: Path, sb: dict, log) -> Path | None:
     for p in sorted(folder.glob("ambience*")) + sorted(folder.glob("amb_*")) if folder.exists() else []:
         if words & set(re.findall(r"[a-z]+", p.stem.lower())):
             return p
-    target = proj / "sfx" / "ambience.mp3"
+    target = proj / "sfx" / f"{name}.mp3"
     api = next((p["id"] for p in providers.catalog("sfx") if providers.key_for(p)), None)
     if not target.exists() and api:
         try:
@@ -634,7 +633,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
         if not target.exists() and api:
             try:
                 folder.mkdir(exist_ok=True)
-                providers.generate_sfx(api, text, 3.0, target)
+                providers.generate_sfx(api, text, max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8), target)
             except Exception as e:  # sound effects are a garnish: never fail the video over one
                 log(f"Bỏ qua tiếng động cảnh {i + 1} ({text}): {e}")
                 continue
@@ -1016,9 +1015,14 @@ def run_pipeline(vid: int) -> None:
         pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
         if cfg.get("sfx", True) and sc.get("sfx") and float(sc.get("sfx_at") or 0) >= 0.9:
             pause = max(pause, 0.7)  # the sound lands in the silence after the line
+        beat = float(sc.get("sfx_beat") or 0) if cfg.get("sfx", True) and cfg.get("voice_direction", True) and sc.get("sfx") else 0.0
+        opens = beat and float(sc.get("sfx_at") or 0) <= 0.1  # the sound first, then the line
+        lead = VOICE_LEAD + (beat if opens else 0)
+        if beat and not opens:
+            pause = max(pause, beat)  # the line ends and the sound is left alone
         gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
-        dur = math.ceil((VOICE_LEAD + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
-        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": VOICE_LEAD, "dur": dur, "start": t})
+        dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
+        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
         t += dur
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=sb.get("hook_text"))
@@ -1030,15 +1034,23 @@ def run_pipeline(vid: int) -> None:
             # on the word that names the action, not at the cut (the director gives the position inside the narration)
             at = float(scenes[i].get("sfx_at") or 0)
             tl = timeline[i]
+            beat = tl.get("beat") or 0
+            tl["sfx_len"] = beat + 0.6 if beat else 3.5  # a beat is heard for as long as the narrator waits
             if at >= 0.9:  # in the silence after the line: full level
-                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + VOICE_LEAD + tl["audio_dur"] + 0.05, 0.6
-            elif at <= 0.1:  # opens the scene, just ahead of the first word
-                tl["sfx_at"], tl["sfx_vol"] = max(0.0, tl["start"] - 0.15), 0.5
+                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + tl["audio_dur"] + (0.25 if beat else 0.05), 0.7 if beat else 0.6
+            elif at <= 0.1:  # opens the scene, ahead of the first word (alone, when the director asked for a beat)
+                tl["sfx_at"], tl["sfx_vol"] = (tl["start"] + 0.1, 0.7) if beat else (max(0.0, tl["start"] - 0.15), 0.5)
             else:  # runs under the narration: kept low so it never fights the voice
-                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + VOICE_LEAD + at * tl["audio_dur"], 0.28
-        bed = _ambience(proj, sb, log)
-        if bed:
-            timeline[0]["ambience"] = bed
+                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + at * tl["audio_dur"], 0.28
+        # the air of each place: the story's main bed, replaced wherever the director moved to another place or time
+        marks = [(0, sb.get("ambience") or "")] + [(i, sc["place_sound"]) for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:3]
+        beds = []
+        for k, (i, text) in enumerate(marks):
+            path = _ambience(proj, text, f"ambience{k or ''}", log)
+            if path:
+                beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
+        if beds:
+            timeline[0]["ambience"] = beds
     render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)

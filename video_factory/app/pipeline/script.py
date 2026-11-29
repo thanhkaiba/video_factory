@@ -865,6 +865,8 @@ DIRECT_SCHEMA = {
             "pause": {"type": "number"},
             "sfx": {"type": "string"},
             "sfx_at": {"type": "number"},
+            "sfx_beat": {"type": "number"},
+            "place_sound": {"type": "string"},
             "speakers": {"type": "array", "items": {"type": "string"}},
             "shot": {"type": "string", "enum": list(SHOTS)},
             "motion": {"type": "string", "enum": list(MOTIONS)},
@@ -946,7 +948,20 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "more: only sounds a listener would hear in their head from the words alone, and only ones that identify "
         "themselves without explanation (a door, a phone, glass breaking - not an ambiguous thud). Never more than "
         "one effect in a scene, never one in every scene. Keep the ambience bed sparse - two or three elements, not "
-        "everything a real room would have. Leave the scene of the turn itself silent: silence is the loudest effect.\n\n"
+        "everything a real room would have. Leave the scene of the turn itself silent: silence is the loudest effect.\n"
+        "SOUND-ONLY BEATS. A film lets a sound play alone while nobody speaks: footsteps coming up the stairs "
+        "before we learn who it is, three knocks on the door, a clock ticking in a room where nobody answers. For "
+        "such a moment give `sfx_beat` - the seconds (1.5 to 3) the narrator stays SILENT while only that scene's "
+        "`sfx` is heard: with `sfx_at` 0 the sound plays first and the line follows, with `sfx_at` 1 the line "
+        "ends and the sound is left alone. Write the `sfx` for a beat as something that lasts that long "
+        "(\"slow heavy footsteps climbing a wooden staircase\", \"three firm knocks on a wooden door, then "
+        "silence\"). Use two to four beats in a story, at the moments of waiting, arrival, dread or aftermath; 0 "
+        "everywhere else, and 0 for a video that is not a story.\n"
+        "`place_sound`: when the story moves to a different place or time of day whose air sounds different, "
+        "describe the new background there, in English, on the FIRST scene of that stretch (\"summer night in the "
+        "countryside, crickets and distant frogs\", \"busy morning market, distant chatter\", \"heavy rain on a "
+        "tin roof\"); it stays until the next one. An empty string on every other scene; at most three in a "
+        "video.\n\n"
         f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
         "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
@@ -989,12 +1004,19 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         if not (0 <= i < len(scenes)):
             continue
         sc = scenes[i]
+        story = cfg.get("content_type") in STORY_KINDS
         if len(text) > 20 and text != sc["image_prompt"]:
             sc["image_prompt"] = text
             changed += 1
         sc["cast"] = [str(n) for n in item.get("cast") or [] if n][:4]
         sc["pace"] = item.get("pace") if item.get("pace") in ("slow", "fast") else "normal"
         sc["delivery"] = item.get("delivery") if item.get("delivery") in DELIVERIES[1:] else ""
+        try:
+            beat = float(item.get("sfx_beat") or 0)
+        except (TypeError, ValueError):
+            beat = 0.0
+        sc["sfx_beat"] = round(max(1.2, min(3.0, beat)), 1) if beat >= 0.5 and str(item.get("sfx") or "").strip() and story else 0.0
+        sc["place_sound"] = str(item.get("place_sound") or "").strip()[:200] if story else ""
         try:
             sc["pause"] = round(max(0.0, min(1.2, float(item.get("pause") or 0))), 2)
         except (TypeError, ValueError):
@@ -1023,7 +1045,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["setting"] = str(out.get("setting") or "")
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
-    log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, sắc thái giọng {sum(1 for sc in scenes if sc.get('delivery'))} cảnh, đặt tiếng động {sounds} cảnh.")
+    log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, sắc thái giọng {sum(1 for sc in scenes if sc.get('delivery'))} cảnh, {sum(1 for sc in scenes if sc.get('sfx_beat'))} quãng lặng chỉ có tiếng động, đặt tiếng động {sounds} cảnh.")
     return changed
 
 

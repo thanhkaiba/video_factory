@@ -144,17 +144,21 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
         graph = f"[0:a]{VOICE_CHAIN if master else 'anull'}[pre]"
     first = 2 if music else 1  # index of the next input (after voice and music)
     labels = []
-    if ambience:  # a room-tone bed, far under everything, so cuts between pictures feel like one place
-        inputs += ["-stream_loop", "-1", "-i", str(ambience)]
-        graph += f";[{first}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.07,afade=t=in:d=1.5,afade=t=out:st={max(0, total - 2):.2f}:d=2,atrim=0:{total:.2f}[amb]"
-        labels.append("[amb]")
+    # room-tone beds, far under everything, so cuts between pictures feel like one place; each bed covers
+    # its stretch of the video and fades into the next
+    for k, (path, a, b) in enumerate(ambience if isinstance(ambience, list) else [(ambience, 0.0, total)] if ambience else []):
+        length, ms = max(0.5, b - a), int(max(0.0, a) * 1000)
+        inputs += ["-stream_loop", "-1", "-i", str(path)]
+        graph += f";[{first}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.07,atrim=0:{length + 1:.2f},afade=t=in:d=1.2,afade=t=out:st={max(0, length - 0.5):.2f}:d=1.5,adelay={ms}|{ms}[amb{k}]"
+        labels.append(f"[amb{k}]")
         first += 1
     if sfx:  # each effect: at most 3.5 s, under the voice, on the moment the director placed it
         for k, (path, at, *rest) in enumerate(sfx):
             vol = rest[0] if rest else 0.5
+            keep = float(rest[1]) if len(rest) > 1 and rest[1] else 3.5
             inputs += ["-i", str(path)]
             ms = int(max(0.0, at) * 1000)
-            graph += f";[{first + k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:3.5,afade=t=out:st=2.9:d=0.6,volume={vol},adelay={ms}|{ms}[fx{k}]"
+            graph += f";[{first + k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{keep:.2f},afade=t=out:st={max(0.1, keep - 0.6):.2f}:d=0.6,volume={vol},adelay={ms}|{ms}[fx{k}]"
             labels.append(f"[fx{k}]")
     if labels:
         graph = graph.replace("[pre]", "[base]") + f";[base]{''.join(labels)}amix=inputs={len(labels) + 1}:duration=first:normalize=0[pre]"
@@ -212,7 +216,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         clips = merged
     tick(0.7)
 
-    effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5)) for sc in scenes if sc.get("sfx")]
+    effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5), sc.get("sfx_len", 3.5)) for sc in scenes if sc.get("sfx")]
     bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
     try:
         mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True))
