@@ -42,12 +42,13 @@ async function saveLogins(uid, key, data) {
   await db().ref(`vf/${uid}/hub/rev`).set(now());
 }
 async function googleClient(uid) {
-  const raw = await secret(uid, "youtube_client_secret");
-  if (!raw) throw new Error("Chưa có file client_secret.json của Google. Dán nội dung file ở trang Key & provider.");
+  // the portal's own Web client (machines keep their Desktop client in youtube_client_secret)
+  const raw = (await secret(uid, "youtube_web_client")) || (await secret(uid, "youtube_client_secret"));
+  if (!raw) throw new Error("Chưa có OAuth client loại Web application của Google. Dán file JSON của nó ở trang Key & provider → YouTube.");
   let c;
   try { c = JSON.parse(raw); } catch { throw new Error("client_secret.json không phải JSON hợp lệ."); }
   const web = c.web;
-  if (!web) throw new Error(`File client_secret.json là loại "${Object.keys(c)[0] || "?"}". Kết nối từ portal cần OAuth client loại Web application, có Authorized redirect URI: ${callbackUrl()}`);
+  if (!web) throw new Error(`Chưa có OAuth client loại Web application (file đang có là loại "${Object.keys(c)[0] || "?"}", dành cho các máy). Tạo thêm một client loại Web application với Authorized redirect URI ${callbackUrl()}, rồi dán file JSON của nó vào ô "OAuth client Web" ở trang Key & provider → YouTube.`);
   return web;
 }
 async function fbApp(uid) {

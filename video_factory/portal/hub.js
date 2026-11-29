@@ -876,7 +876,9 @@
       { id: "music", title: "Nhạc nền", fields: Object.keys(byKey).filter((k) => byKey[k].uses.music).map((k) => prov(k, "music")) },
       { id: "sfx", title: "Tiếng động", fields: Object.keys(byKey).filter((k) => byKey[k].uses.sfx).map((k) => prov(k, "sfx")) },
       { id: "youtube", title: "YouTube", note: `Đăng video và đọc số liệu kênh. Để bấm <b>Kết nối YouTube</b> ngay trên portal: OAuth client loại <b>Web application</b>, Authorized redirect URI <code style="user-select:all">${e(R().fnBase())}/linkCallback</code>, trong dự án đã bật YouTube Data API v3.`, fields: [
-        { id: "youtube_client_secret", shelf: "ai", brand: "google", label: "File client_secret.json (dán nội dung)", type: "area" }] },
+        { id: "youtube_web_client", shelf: "ai", brand: "google", label: "OAuth client Web — cho nút Kết nối YouTube trên portal (dán nội dung file JSON)", type: "area",
+          help: `Loại <b>Web application</b>, Authorized redirect URI <code style="user-select:all">${e(R().fnBase())}/linkCallback</code>.` },
+        { id: "youtube_client_secret", shelf: "ai", brand: "google", label: "OAuth client Desktop — file client_secret.json cho các máy (dán nội dung)", type: "area", help: "Các máy dùng khi đăng nhập YouTube ngay trên máy." }] },
       { id: "facebook", title: "Facebook", note: `Đăng lên Trang và boost. Để kết nối Trang từ portal: thêm <code style="user-select:all">${e(R().fnBase())}/linkCallback</code> vào Valid OAuth Redirect URIs của ứng dụng.`, fields: [
         { id: "fb_app_id", shelf: "ai", brand: "meta", label: "App ID", type: "text" }, { id: "fb_app_secret", shelf: "ai", brand: "meta", label: "App Secret", type: "password" }] },
       { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." }] },
