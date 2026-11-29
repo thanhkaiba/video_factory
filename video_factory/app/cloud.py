@@ -147,9 +147,11 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
     return urllib.request.Request(url, data=data, method=method, headers=headers)
 
 
-def _db(method: str, url: str, data=None, timeout: float = 30):
+def _db(method: str, url: str, data=None, timeout: float = 30, params: dict | None = None):
+    """One REST call. `params` are query options such as {"orderBy": '"status"', "equalTo": '"queued"'}."""
     body = None if data is None else json.dumps(data).encode()
-    req = _request(url + ".json", method, body, {"Content-Type": "application/json"})
+    query = ("?" + urllib.parse.urlencode(params)) if params else ""
+    req = _request(url + ".json" + query, method, body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"null")
 
@@ -325,13 +327,14 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
 
 # ---------------------------------------------------------------- the connection
 def _heartbeat(cfg: dict) -> None:
-    from . import _version, db, jobs, llm
+    from . import _version, db, hub, jobs, llm
 
     vids = db.list_videos()
     _db("PATCH", f"{cfg['base']}/info", {
         "name": str(config.get("cloud_worker_name") or worker_id()), "at": int(time.time() * 1000), "version": getattr(_version, "VERSION", ""),
         "roles": roles(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
+        **hub.state(vids),  # setup / busy / available, and what it is doing
     })
 
 
@@ -390,6 +393,12 @@ def _loop() -> None:
                     from . import social
 
                     _db("PUT", f"{cfg['base']}/logins", social.local_logins() or None)
+                from . import hub
+
+                try:
+                    hub.beat(cfg)  # what this machine can do, which server channels it fits, its videos' progress
+                except Exception as e:  # noqa: BLE001
+                    _state["error"] = f"Hub: {str(e)[:160]}"
                 nonlocal last_sweep
                 if time.time() - last_sweep > 600:
                     last_sweep = time.time()

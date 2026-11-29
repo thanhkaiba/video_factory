@@ -1,10 +1,35 @@
 # Portal trên Firebase
 
-Trang quản trị chạy trên Firebase Hosting, điều khiển các máy worker (máy có card đồ họa chạy Video Factory)
-từ bất kỳ đâu. Worker tự kết nối ra Firebase để nhận lệnh, nên không cần mở cổng hay IP tĩnh.
+Trang quản trị chạy trên Firebase Hosting. **Kênh, hàng đợi video và API key nằm trên server**; các máy worker
+(máy chạy Video Factory) chỉ nhận việc. Worker tự kết nối ra Firebase, nên không cần mở cổng hay IP tĩnh.
 
-API key, đăng nhập Claude Code / Codex, token YouTube và Facebook **vẫn nằm trên máy worker**. Portal chỉ
-thấy những gì màn hình của app hiển thị.
+## Trang quản trị (không cần máy nào bật)
+
+Đăng nhập là vào thẳng trang quản trị, gồm 4 trang:
+
+- **Video**: thêm video vào hàng đợi chung (gõ chủ đề, hoặc để AI tự chọn; kênh chuyển thể sách thì lấy tập tiếp
+  theo; kênh Sub video thì quét nguồn). Danh sách cho biết video nào đang chờ máy, máy nào đang làm, tới bước nào.
+  Video chờ duyệt kịch bản / chờ duyệt video: bấm **Mở** để vào thẳng màn hình của máy đang giữ video đó.
+- **Kênh**: tạo, sửa kênh trên server. Mỗi kênh có cấu hình mặc định: chất lượng (HD / Full HD), nguồn ảnh,
+  model ảnh ComfyUI, giữ mặt nhân vật, nhạc, giọng đọc, AI viết/duyệt, cùng mọi thiết lập nội dung, hiệu ứng,
+  YouTube, Facebook như trong app. Mục **Máy được chạy kênh này**: "Mọi máy đủ điều kiện" (tự lọc) hoặc chỉ các
+  máy bạn tích. Bảng bên dưới cho biết từng máy đủ hay thiếu gì (thiếu model, chưa có API key, card yếu...).
+  *Lấy kênh từ một máy*: một máy đang bật đưa mọi kênh của nó lên server (kèm nhân vật, sách, đăng nhập kênh).
+- **Máy**: mọi máy và trạng thái: **Sẵn sàng**, **Đang làm** (video nào, bước nào), **Đang cài đặt**, **Tắt**.
+  Bấm vào một máy: phần cứng, model/giọng/công cụ đã có, kênh chạy được. Bấm **Cài / Tải** để máy tải model hay
+  cài công cụ (máy chuyển sang "Đang cài đặt" và không nhận video mới cho tới khi xong; xem log ngay trên trang).
+  *Điều khiển máy này* mở giao diện đầy đủ của máy đó (nút "← Quản trị" ở góc dưới để quay lại).
+- **Key & provider**: nhập/thay/xoá API key các nhà cung cấp, key Claude, token Claude Code, Codex, file YouTube,
+  ứng dụng Meta, token Hugging Face. Chỉ ghi được, không đọc lại; các máy nhận key mới trong vòng 5 phút.
+
+### Máy nhận việc thế nào
+
+Máy rảnh (không còn video nào của riêng nó trong hàng đợi, không đang cài đặt) cứ 20 giây xem hàng đợi chung và nhận
+video cũ nhất của một kênh mà nó **được phép** và **đủ điều kiện** chạy. Hai máy không bao giờ nhận cùng một video.
+Nhận xong, máy lấy bản sao kênh về (thiết lập, nhân vật, kế hoạch sách, đăng nhập kênh) rồi làm như video của chính
+nó; tiến độ được ghi ngược lên server. File video nằm lại trên máy đã dựng (portal xem bản xem trước nhẹ khi cần).
+
+Chất lượng và model ảnh của kênh thắng cài đặt riêng của máy, chỉ trong lúc làm video của kênh đó.
 
 ## Cài đặt một lần
 
@@ -27,6 +52,12 @@ thấy những gì màn hình của app hiển thị.
    python build.py               # chép giao diện của app vào portal/public
    firebase deploy --only hosting,database,storage,functions
    ```
+
+   Project mới: hàm `workerToken` cần quyền ký token, nếu không máy worker nhận lỗi 500 và log ghi
+   `iam.serviceAccounts.signBlob denied`. Cấp một lần cho tài khoản dịch vụ của Functions
+   (`<số-dự-án>-compute@developer.gserviceaccount.com`) vai trò **Service Account Token Creator** trên chính nó:
+   Google Cloud console → IAM & Admin → Service Accounts → tài khoản đó → Permissions → Grant access. Thay đổi
+   có hiệu lực sau 1–2 phút.
 
 4. Mở địa chỉ Hosting vừa triển khai, đăng nhập Google.
 
@@ -91,7 +122,8 @@ sẵn lệnh `claude` / `codex` (trang Bắt đầu của app cài giúp).
 Lưu ý: nhiều máy dùng chung một gói thuê bao thì dùng chung hạn mức của gói đó. Với Codex đăng nhập bằng ChatGPT,
 hai máy cùng gia hạn một lúc có thể làm bản của nhau hết hiệu lực; nhiều máy thì nên dùng API key cho Codex.
 
-Một kênh chỉ chạy ở một máy (máy đã "Lấy về"). Hai máy làm hai kênh khác nhau thì dựng song song.
+Kênh trên server thì máy nào được phép và rảnh cũng làm được video của kênh: nhiều máy dựng song song cùng một kênh.
+Kênh chỉ có trên một máy (chưa đưa lên server) thì chỉ máy đó chạy.
 
 ## Chuyển từ máy đang chạy đầy đủ sang mô hình worker
 
@@ -113,7 +145,10 @@ Muốn chạy lại: bấm "Chạy lại ở máy này".
 
 ## Cập nhật portal
 
-Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --only hosting`.
+Sau mỗi lần app có bản mới: `python build.py` rồi `firebase deploy --only hosting,database`.
+
+Hàng đợi chung, trạng thái và khả năng của máy cần **bản app mới trên máy worker**: máy chạy bản cũ vẫn điều khiển
+được từ trang Máy nhưng không nhận video từ hàng đợi chung và không báo mình có model gì.
 
 ## Ai được làm gì
 
@@ -144,8 +179,10 @@ cho bucket Storage "xoá đối tượng cũ hơn 3 ngày" làm lưới an toàn
 
 ## Giới hạn của giai đoạn này
 
-- Mỗi worker có kênh và hàng đợi riêng; portal chọn một máy để điều khiển. Chưa có hàng đợi chung chia việc
-  giữa nhiều máy.
+- Kênh trên server không tự trả lời bình luận và không tự boost Facebook (mỗi máy giữ bản sao kênh nên việc tự động
+  bị tắt để không làm trùng). Trả lời / boost thủ công vẫn làm được trong màn hình của máy giữ video.
+- Nhân vật, ảnh chân dung, sách, giọng mẫu sửa trên một máy (Điều khiển máy này), rồi đẩy kênh đó lên server lần nữa.
+- Kênh Sub video: hai máy quét nguồn cùng lúc có thể lấy trùng một video nguồn.
 - Kết nối YouTube / Facebook bằng đăng nhập phải làm tại máy worker (trang đăng nhập quay về `localhost`).
 - Gửi file từ portal lên worker giới hạn khoảng 6 MB (giọng mẫu, ảnh tham khảo); sách lớn thì nạp tại máy.
 - Tắt worker thì portal vẫn mở được nhưng không thao tác được cho tới khi máy bật lại.

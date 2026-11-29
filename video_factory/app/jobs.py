@@ -261,7 +261,7 @@ def _channel_lock(cid: int) -> threading.Lock:
 
 def _not_handed_over(cid: int) -> None:
     ch = db.get_channel(cid)
-    if ch and ch["config"].get("handed_over"):
+    if ch and ch["config"].get("handed_over") and not ch["config"].get("hub_key"):  # a server channel's videos are shared out by the server
         raise RuntimeError("Kênh này đã được chuyển sang máy khác nên không tạo video mới ở máy này. Muốn chạy lại ở đây: Cài đặt → Portal trên cloud → \"Chạy lại ở máy này\".")
 
 
@@ -738,6 +738,8 @@ def run_pipeline(vid: int) -> None:
         raise RuntimeError("Kênh của video này đã bị xoá.")
     cfg = ch["config"]
     llm.use_channel(cfg)  # this channel's provider choices apply to every AI call in the pipeline
+    config.RUN.clear()
+    config.RUN.update(config.channel_overrides(cfg))  # the channel's quality and image model, for this video only
     proj = project_dir(vid)
     # tasks.download reports progress with replace=True: skip those so the video log is not flooded
     log = lambda m, replace=False: None if replace else db.log(vid, m)  # noqa: E731
@@ -1377,6 +1379,13 @@ def _work_once() -> None:
         return
     v = db.next_queued()
     if not v:
+        from . import hub
+
+        try:
+            if hub.claim_next():  # nothing of its own to do: take a video the server has for a channel this machine may run
+                return
+        except Exception:  # noqa: BLE001 - the server's queue is a bonus; the local one must keep running
+            traceback.print_exc()
         _wake.wait(timeout=3)
         _wake.clear()
         return
@@ -1426,6 +1435,7 @@ def _work_once() -> None:
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
         _worker["vid"] = 0
+        config.RUN.clear()
         proc.clear(_worker["ident"])
         _stopping.pop(vid, None)
         _cancel.discard(vid)

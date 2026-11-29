@@ -166,9 +166,22 @@ def save_settings(patch: dict) -> dict:
 # Values the server handed to this machine (API keys and the like, when it is paired with the portal).
 # They live in memory only: nothing read from the server is written to this machine's settings file.
 OVERLAY: dict = {}
+# Settings the channel of the video being made overrides (its quality, its image model). Set by the job
+# runner for the length of one video; a machine makes one video at a time.
+RUN: dict = {}
+QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
+
+
+def channel_overrides(cfg: dict) -> dict:
+    out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
+    if cfg.get("image_workflow"):
+        out["image_workflow"] = cfg["image_workflow"]
+    return out
 
 
 def get(key: str):
+    if key in RUN:
+        return RUN[key]
     own = load_settings().get(key, DEFAULTS.get(key))
     if key in OVERLAY:
         if key == "provider_keys":

@@ -1,0 +1,400 @@
+"""Shared work kept on the portal's server: channels and videos live there, and whichever allowed machine is
+free makes the next video.
+
+    vf/<uid>/channels/<key>            a channel (see handover.py); `workers` = machines the portal allowed for it
+    vf/<uid>/hub/rev                   changes whenever a channel changes
+    vf/<uid>/hub/catalog               {data, hash, version, by, at}: the choices the portal's forms offer
+    vf/<uid>/hub/jobs/<id>             one video: {channel, topic, notes, kind, count, status, worker, local_id,
+                                       stage, progress, title, error, youtube_id, created, updated}
+    vf/<uid>/workers/<wid>/caps        what this machine has (GPU, models, voices, AI, API keys)
+    vf/<uid>/workers/<wid>/fit/<key>   {ok, missing, rev}: whether this machine can make that channel's videos
+
+A job is "queued" until a machine takes it (one conditional write, so two machines never take the same one).
+From then on it lives on that machine like any of its own videos (the review steps happen there, through
+the portal), and this module copies its progress back to the job.
+
+The portal and the machines read little: a machine asks for the channel list only when `hub/rev` changed,
+writes what it can do only when that changed, and copies a video's progress only when it moved.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import cloud, config, db
+
+# local status -> the job's status on the server ("queued" there means: no machine has it yet)
+STATUS = {"queued": "waiting"}
+FINAL = ("published", "cancelled")
+_mem: dict = {"caps": None, "caps_at": 0.0, "caps_sent": "", "tasks": None, "rev": "unset", "channels": {}, "fit_sent": "", "cat_at": 0.0, "synced": {}, "known": set()}
+_claim = {"at": 0.0}
+_lock = threading.Lock()
+
+
+def _ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _base(cfg: dict) -> str:
+    return f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}"
+
+
+def _hash(x) -> str:
+    return hashlib.sha1(json.dumps(x, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def _setting(key: str):
+    """This machine's own setting, not the one a channel is overriding for the video being made."""
+    return config.load_settings().get(key, config.DEFAULTS.get(key))
+
+
+# ------------------------------------------------------------------ what this machine can do
+def caps() -> dict:
+    from . import llm, providers
+    from .pipeline import images, tts, vietsub
+    from .setup import comfy, system
+
+    g = system.gpu()
+    comfy_ok = bool(comfy.installed() or images.comfy_alive())
+    models = {k: bool(comfy_ok and system._models_status(k)["ok"]) for k in system.MODEL_SETS}
+    owner = {m["workflow"]: k for k, m in system.MODEL_SETS.items() if m.get("workflow")}
+    # the image workflows whose models are all here (a list: database keys may not contain ".")
+    workflows = sorted(w for w in images.list_workflows() if (models.get(owner[w], False) if w in owner else comfy_ok))
+    voices = {}
+    for e in tts.ENGINES:
+        if e == "dummy":
+            continue
+        try:
+            voices[e] = bool(tts.health(e)[0])
+        except Exception:  # noqa: BLE001
+            voices[e] = False
+    ready = sorted({p["id"] for kind in ("image", "voice", "music", "sfx") for p in providers.catalog(kind) if providers.ready(p["id"])[0]})
+    try:
+        free = round(shutil.disk_usage(config.DATA).free / 1e9, 1)
+    except Exception:  # noqa: BLE001
+        free = 0.0
+    from . import _version
+
+    return {
+        "gpu": g.get("detail", ""), "vram": float(g.get("vram_gb") or 0), "disk_free_gb": free, "version": getattr(_version, "VERSION", ""),
+        "comfy": comfy_ok, "models": models, "workflows": workflows, "voices": voices,
+        "musicgen": tts.engine_python("musicgen").exists(), "vietsub": bool(vietsub.installed()),
+        "llm": {p: bool(llm.available(p)[0]) for p in llm.PROVIDERS}, "providers": ready,
+        "defaults": {k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")},
+    }
+
+
+def missing(cfg: dict, c: dict | None = None) -> list[str]:
+    """What this machine lacks to make a video of a channel with these settings ([] = it can)."""
+    from . import llm
+
+    c = c or _mem["caps"] or caps()
+    cfg = {**db.CHANNEL_DEFAULTS, **cfg}
+    out: list[str] = []
+    if cfg.get("content_type") == "vietsub":  # a foreign video with subtitles: no voice, pictures or music are made
+        if not c["vietsub"]:
+            out.append("Sub video: chưa cài yt-dlp + faster-whisper")
+    else:
+        _media_missing(cfg, c, out)
+    with llm.channel(cfg):
+        for role, what in (("writer", "AI viết"), ("reviewer", "AI duyệt")):
+            p = llm.provider_for(role)
+            if not c["llm"].get(p):
+                out.append(f"{what}: {llm.PROVIDERS.get(p, p)} chưa dùng được trên máy")
+    return list(dict.fromkeys(out))
+
+
+def _media_missing(cfg: dict, c: dict, out: list[str]) -> None:
+    """Pictures, faces, voice and music."""
+    from .pipeline import images, tts
+
+    ready = set(c["providers"])
+
+    def api(pid: str, what: str) -> None:
+        if pid not in ready:
+            out.append(f"{what}: chưa có API key cho {pid}")
+
+    img = cfg.get("image_provider") or c["defaults"]["image_backend"] or "placeholder"
+    wf = cfg.get("image_workflow") or c["defaults"]["image_workflow"]
+    if img == "comfyui":
+        if not c["comfy"]:
+            out.append("Ảnh: chưa cài ComfyUI")
+        elif wf not in c["workflows"]:
+            out.append(f"Ảnh: thiếu model của workflow {wf or '(chưa chọn)'}")
+        if cfg.get("quality") == "fhd" and c["vram"] < 24:
+            out.append(f"Chất lượng 1920 px cần card ≥ 24 GB VRAM (máy này {c['vram']:.0f} GB)")
+        if int(cfg.get("ai_clips") or 0) > 0 and not c["models"].get("wan22_i2v"):
+            out.append("Clip AI: thiếu model Wan 2.2")
+    elif img != "placeholder":
+        api(img, "Ảnh")
+    face = cfg.get("face_provider")
+    if face == "comfyui":
+        if not (c["comfy"] and wf in images.REF_WORKFLOWS and wf in c["workflows"]):
+            out.append("Giữ mặt nhân vật: cần workflow FLUX 3 Klein và đủ model trên máy")
+    elif face:
+        api(face, "Giữ mặt nhân vật")
+    try:
+        eng = tts.engine_for(cfg)
+    except Exception:  # noqa: BLE001 - a language this version does not know
+        eng = cfg.get("tts_engine") or ""
+        out.append(f"Ngôn ngữ {cfg.get('language')} chưa có trên bản app của máy này")
+    if eng in c["voices"]:
+        if not c["voices"][eng]:
+            out.append(f"Giọng đọc: chưa cài/chưa chạy {eng}")
+        ref = cfg.get("tts_ref_audio")
+        if ref and eng in ("vieneu", "f5vi") and not (config.DATA / "voices" / ref).exists():
+            out.append(f"Giọng đọc: thiếu file giọng mẫu {ref} trên máy")
+    elif eng and eng != "dummy":
+        api(eng, "Giọng đọc")
+    mus = cfg.get("music_provider") or c["defaults"]["music_backend"] or "none"
+    if mus == "comfyui" and not (c["comfy"] and c["models"].get("ace_step")):
+        out.append("Nhạc: thiếu model ACE-Step")
+    elif mus == "local_musicgen" and not c["musicgen"]:
+        out.append("Nhạc: chưa cài MusicGen")
+    elif mus not in ("comfyui", "library", "none", "local_musicgen", ""):
+        api(mus, "Nhạc")
+
+
+def _setting_up() -> list[str]:
+    from .setup import tasks
+
+    return [t["title"] for t in tasks.all_tasks() if t["status"] == "running"]
+
+
+def state(vids: list[dict] | None = None) -> dict:
+    """For the heartbeat: setup (installing), busy (making a video), available (free for the next one)."""
+    from . import jobs
+
+    vids = db.list_videos() if vids is None else vids
+    setup = _setting_up()
+    cur = int(jobs._worker.get("vid") or 0)
+    v = next((x for x in vids if x["id"] == cur), None) if cur else None
+    st = "setup" if setup else "busy" if cur or any(x["status"] == "queued" for x in vids) else "available"
+    return {"state": st, "task": setup[0] if setup else "",
+            "doing": {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None}
+
+
+# ------------------------------------------------------------------ the regular round (every 30 s, from cloud.py)
+def beat(cfg: dict) -> None:
+    from .setup import tasks
+
+    with _lock:
+        base = _base(cfg)
+        sig = [(t["id"], t["status"]) for t in tasks.all_tasks()]
+        if not _mem["caps"] or time.time() - _mem["caps_at"] > 300 or sig != _mem["tasks"]:  # an install just ended: look again
+            c = caps()
+            _mem.update(caps=c, caps_at=time.time(), tasks=sig)
+            if _hash(c) != _mem["caps_sent"]:
+                cloud._db("PUT", f"{cfg['base']}/caps", {**c, "at": _ms()})
+                _mem["caps_sent"], _mem["rev"] = _hash(c), "unset"  # what fits may have changed too
+        rev = cloud._db("GET", f"{base}/hub/rev")
+        if rev != _mem["rev"]:
+            chans = cloud._db("GET", f"{base}/channels") or {}
+            _mem["channels"] = chans if isinstance(chans, dict) else {}
+            _mem["rev"] = rev
+            _fit(cfg)
+            _refresh_copies()
+        if time.time() - _mem["cat_at"] > 600:
+            _mem["cat_at"] = time.time()
+            _catalog(base)
+        _sync(base)
+
+
+def _cfg_of(entry: dict) -> dict:
+    try:
+        return json.loads(entry.get("config") or "{}")
+    except ValueError:
+        return {}
+
+
+def _fit(cfg: dict) -> None:
+    fit = {}
+    for key, e in _mem["channels"].items():
+        if isinstance(e, dict) and e.get("name"):
+            m = missing(_cfg_of(e))
+            fit[key] = {"ok": not m, "missing": m}
+    if _hash(fit) != _mem["fit_sent"]:
+        cloud._db("PUT", f"{cfg['base']}/fit", {k: {**v, "rev": _mem["rev"] or 0} for k, v in fit.items()} or None)
+        _mem["fit_sent"] = _hash(fit)
+
+
+def _refresh_copies() -> None:
+    """A channel changed on the server: the working copy here takes the new settings."""
+    from . import handover
+
+    for ch in db.list_channels():
+        key = ch["config"].get("hub_key")
+        e = _mem["channels"].get(key) if key else None
+        if isinstance(e, dict) and int(e.get("at") or 0) != int(ch["config"].get("hub_at") or 0):
+            try:
+                handover.pull(key, entry=e, hub=True)
+            except Exception:  # noqa: BLE001 - tried again at the next change
+                pass
+
+
+def catalog() -> dict:
+    """The lists the portal's channel form offers, as this machine's app version knows them."""
+    from . import languages, llm, providers
+    from .pipeline import fonts, images, tts
+    from .setup import system
+
+    return {
+        "channel_defaults": db.CHANNEL_DEFAULTS, "engines": tts.ENGINES,
+        "languages": {code: {"label": lang["label"], "engines": [*lang["engines"], *tts.ANY_LANGUAGE], "default_engine": lang["default_engine"]} for code, lang in languages.all().items()},
+        "workflows": images.list_workflows(), "ref_workflows": list(images.REF_WORKFLOWS),
+        "api_providers": {kind: providers.catalog(kind) for kind in ("image", "voice", "music", "sfx")},
+        "llm": llm.PROVIDERS, "codex_models": llm.codex_models(),
+        "model_sets": {k: {"title": m["title"], "min_vram": m["min_vram"], "size_gb": m.get("size_gb"), "workflow": m.get("workflow", ""), "group": m.get("group", "Hình ảnh")} for k, m in system.MODEL_SETS.items()},
+        "installers": list(system.INSTALLERS), "thumb_fonts": {k: v[1] for k, v in fonts.THUMB_FONTS.items()},
+        "quality": {"": "Theo máy", "hd": "HD — ảnh 1344 x 768, clip 480p", "fhd": "Full HD — ảnh 1920 x 1088, clip 720p (card ≥ 24 GB)"},
+    }
+
+
+def _catalog(base: str) -> None:
+    from . import _version
+
+    data = catalog()
+    h = _hash(data)
+    cur = cloud._db("GET", f"{base}/hub/catalog/hash")
+    if cur == h:
+        return
+    mine = getattr(_version, "VERSION", "")
+    try:  # versions are commit ids, not ordered: a newer app is one that knows every channel setting the stored list has
+        have = json.loads((cloud._db("GET", f"{base}/hub/catalog/data", timeout=60) or "{}"))
+    except ValueError:
+        have = {}
+    if not set(have.get("channel_defaults") or {}) <= set(data["channel_defaults"]):
+        return  # written by a newer app; this older one does not take it back
+    cloud._db("PUT", f"{base}/hub/catalog", {"data": json.dumps(data, ensure_ascii=False), "hash": h, "version": mine, "by": cloud.worker_id(), "at": _ms()}, timeout=60)
+
+
+# ------------------------------------------------------------------ copying progress back to the server
+def _job_view(v: dict, full: bool) -> dict:
+    out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2),
+           "title": v.get("title") or "", "error": (v.get("error") or "")[:500], "youtube_id": v.get("youtube_id") or "", "publish_at": v.get("publish_at") or "",
+           "worker": cloud.worker_id(), "local_id": v["id"], "updated": _ms()}
+    if full:
+        out.update(topic=v.get("topic") or "", notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
+    return out
+
+
+def _sync(base: str) -> None:
+    hub_chan = {c["id"]: c["config"].get("hub_key") for c in db.list_channels() if c["config"].get("hub_key")}
+    if not hub_chan:
+        return
+    for v in db.list_videos():
+        key = hub_chan.get(v["channel_id"])
+        if not key:
+            continue
+        jid = v["meta"].get("hub")
+        if not jid:
+            if v["status"] in FINAL or v["status"] == "error":
+                continue  # an old video from before the channel moved to the server: not worth listing
+            r = cloud._db("POST", f"{base}/hub/jobs", {**_job_view(v, True), "channel": key, "kind": "video", "by": cloud.worker_id()})
+            jid = (r or {}).get("name")
+            if jid:  # made on this machine (a scan of the sources, a book episode): now the server lists it too
+                db.update_video(v["id"], meta={**v["meta"], "hub": jid})
+                _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
+            continue
+        snap = _hash(_job_view(v, False) | {"updated": 0})
+        if _mem["synced"].get(jid) == snap:
+            continue
+        if v["status"] in FINAL and jid not in _mem["synced"] and time.time() - float(v.get("updated_at") or 0) > 7 * 86400:
+            _mem["synced"][jid] = snap  # long finished: nothing to tell after a restart
+            continue
+        full = jid not in _mem["synced"]
+        cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {**_job_view(v, full), **({"channel": key} if full else {})})
+        _mem["synced"][jid] = snap
+
+
+# ------------------------------------------------------------------ taking the next video from the server
+def _take(base: str, jid: str) -> dict | None:
+    """Claim a job: the write succeeds only if nobody changed the job since it was read (ETag)."""
+    url = f"{base}/hub/jobs/{jid}.json"
+    get = cloud._request(url, headers={"X-Firebase-ETag": "true"})
+    with urllib.request.urlopen(get, timeout=30) as r:
+        etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
+    if not isinstance(cur, dict) or cur.get("status") != "queued" or cur.get("worker"):
+        return None
+    new = {**cur, "status": "claimed", "worker": cloud.worker_id(), "claimed": _ms(), "updated": _ms()}
+    put = cloud._request(url, "PUT", json.dumps(new).encode(), {"Content-Type": "application/json", "if-match": etag})
+    try:
+        urllib.request.urlopen(put, timeout=30).read()
+        return new
+    except urllib.error.HTTPError as e:
+        if e.code == 412:  # another machine was faster
+            return None
+        raise
+
+
+def claim_next() -> bool:
+    """Called by the job runner when this machine has nothing queued. Returns True if it took a video."""
+    if not cloud.status().get("connected"):
+        return False
+    if time.time() - _claim["at"] < 20:  # ask the server at most every 20 s
+        return False
+    _claim["at"] = time.time()
+    if _setting_up() or cloud.gate():
+        return False  # installing (or not allowed to work): not free for new videos
+    cfg = cloud._settings()
+    base = _base(cfg)
+    todo = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"queued"', "limitToFirst": 50}) or {}
+    if not todo:
+        return False
+    with _lock:
+        if not _mem["channels"]:
+            _mem["channels"] = cloud._db("GET", f"{base}/channels") or {}
+        chans = _mem["channels"]
+    me = cloud.worker_id()
+    for jid, j in sorted(((k, x) for k, x in todo.items() if isinstance(x, dict)), key=lambda x: x[1].get("created") or 0):
+        e = chans.get(j.get("channel"))
+        if not isinstance(e, dict):
+            continue
+        allowed = e.get("workers") or {}
+        if allowed and not allowed.get(me):
+            continue
+        if missing(_cfg_of(e)):
+            continue
+        job = _take(base, jid)
+        if not job:
+            continue
+        try:
+            return _start(base, jid, job, j["channel"], e)
+        except Exception as ex:  # noqa: BLE001
+            cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "error", "error": f"Máy {me} không bắt đầu được: {str(ex)[:300]}", "updated": _ms()})
+            return False
+    return False
+
+
+def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
+    from . import handover, jobs
+
+    local = next((c for c in db.list_channels() if c["config"].get("hub_key") == key), None)
+    if not local or int(local["config"].get("hub_at") or 0) != int(entry.get("at") or 0):
+        cid = handover.pull(key, entry=entry, hub=True)["id"]  # the channel's working copy here (settings, cast, book plan, logins)
+    else:
+        cid = local["id"]
+    ch = db.get_channel(cid)
+    kind = job.get("kind") or "video"
+    with jobs._channel_lock(cid):
+        if kind == "crawl":  # a subtitle channel: look at its sources here; what is found is listed back by _sync
+            found = jobs._crawl(cid, int(job.get("count") or 3))
+            cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "done", "title": f"Quét nguồn: thêm {found.get('added', 0)} video", "error": "; ".join(found.get("errors") or [])[:500], "updated": _ms()})
+            return bool(found.get("ids"))
+        if ch["config"].get("content_type") == "book" and not (job.get("topic") or "").strip():
+            vid = jobs._next_episodes(cid, 1)[0]
+        else:
+            vid = db.create_video(cid, job.get("topic") or "", job.get("notes") or "")
+    v = db.get_video(vid)
+    db.update_video(vid, meta={**v["meta"], "hub": jid})
+    jobs.enqueue(vid)
+    v = db.get_video(vid)
+    cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {**_job_view(v, True), "channel": key, "created": job.get("created") or _ms()})  # keeps its place in the list
+    _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
+    return True

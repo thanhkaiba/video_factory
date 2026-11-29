@@ -5,7 +5,12 @@ series memory, a book's text and plan), after which another machine takes them o
 carries on as a plain worker. Videos already made stay where they are; a channel is its set-up, not its
 archive.
 
-    vf/<owner uid>/channels/<key>   {name, config, files, youtube, logins?, from, owner, at}
+    vf/<owner uid>/channels/<key>   {name, config, youtube, facebook, from, owner, at, workers?, has_logins}
+    vf/<owner uid>/chfiles/<key>    {files: {<encoded path>: <base64>}, at}   (cast, series memory, book plan)
+    vf/<owner uid>/hub/rev          changes whenever a channel on the server changes
+
+The files live apart from the channel so that listing the channels (the portal, every worker) stays small.
+`workers` is set on the portal: the machines allowed to make the channel's videos (see hub.py).
 
 `owner` is the worker that runs the channel now. A machine that hands a channel over marks it so locally
 and stops everything automatic for it (comment replies, boosts, source scans, new videos), so two machines
@@ -93,10 +98,21 @@ def fetch_secrets() -> dict:
             e = cloud._db("GET", f"{_vault()}/{shelf}/settings")
         except Exception:  # noqa: BLE001 - not allowed, or nothing there
             continue
-        if isinstance(e, dict) and e.get("data"):
-            data = json.loads(e["data"])
+        data = json.loads(e["data"]) if isinstance(e, dict) and e.get("data") else {}
+        try:  # keys typed on the portal: one entry each, newer than the machines' copy ("" = removed there)
+            for name, one in (cloud._db("GET", f"{_vault()}/{shelf}/set") or {}).items():
+                val = one.get("v", "") if isinstance(one, dict) else ""
+                if name.startswith("provider:"):
+                    pk = dict(data.get("provider_keys") or {})
+                    pk[name[9:]] = val
+                    data["provider_keys"] = pk
+                elif name in KEY_SETTINGS:
+                    data[name] = val
+        except Exception:  # noqa: BLE001
+            pass
+        if data:
             if data.get("provider_keys"):
-                out["settings"]["provider_keys"] = {**out["settings"].get("provider_keys", {}), **data.pop("provider_keys")}
+                out["settings"]["provider_keys"] = {**out["settings"].get("provider_keys", {}), **{k: v for k, v in data.pop("provider_keys").items() if v}}
             out["settings"].update({k: v for k, v in data.items() if k in KEY_SETTINGS and v})
     if "ai" in cloud.roles():
         try:
@@ -180,22 +196,39 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
     for ch in db.list_channels():
         if only and ch["id"] not in only:
             continue
+        if ch["config"].get("hub_key") and ch["config"].get("handed_over") and not only:
+            continue  # a working copy of a server channel: the server's settings are newer; sent back only when asked by name
         cid = ch["id"]
         files, miss = _files(cid)
         skipped += [f"{ch['name']}: {m}" for m in miss]
-        cfg = {k: v for k, v in ch["config"].items() if k != "handed_over"}
-        entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": files, "youtube": {"title": ch.get("yt_title") or "", "channel_id": ch.get("yt_channel_id") or ""},
-                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": int(time.time() * 1000), "has_logins": bool(logins) and "ai" in cloud.roles()}
-        cloud._db("PUT", f"{base}/{_key(ch['name'])}", entry, timeout=180)
+        cfg = {k: v for k, v in ch["config"].items() if k not in LOCAL_KEYS}
+        key = ch["config"].get("hub_key") or _key(ch["name"])
+        now = int(time.time() * 1000)
+        # PATCH, not PUT: the machines the portal allowed for the channel stay as they are
+        entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": None, "youtube": {"title": ch.get("yt_title") or "", "channel_id": ch.get("yt_channel_id") or ""},
+                 "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": now, "has_logins": bool(logins) and "ai" in cloud.roles()}
+        cloud._db("PUT", f"{base.rsplit('/', 1)[0]}/chfiles/{key}", {"files": files, "at": now}, timeout=180)
+        cloud._db("PATCH", f"{base}/{key}", entry, timeout=60)
         if logins and "ai" in cloud.roles():
             fb = facebook._all().get(str(cid))  # this machine's own login, not one it reaches through another machine
-            cloud._db("PUT", f"{_vault()}/ai/channels/{_key(ch['name'])}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": fb or None})})
+            cloud._db("PUT", f"{_vault()}/ai/channels/{key}", {"logins": json.dumps({"youtube": db.get_channel_token(cid) or "", "facebook": fb or None})})
         elif "ai" in cloud.roles():
-            cloud._db("DELETE", f"{_vault()}/ai/channels/{_key(ch['name'])}")  # an older copy of the logins must not outlive this push
+            cloud._db("DELETE", f"{_vault()}/ai/channels/{key}")  # an older copy of the logins must not outlive this push
         pushed.append(ch["name"])
-        if hand_over:
-            db.save_channel(cid, ch["name"], {**ch["config"], "handed_over": True})
+        if hand_over:  # from now on the channel lives on the server: its videos go to whichever allowed machine is free
+            db.save_channel(cid, ch["name"], {**ch["config"], "handed_over": True, "hub_key": key, "hub_at": now, "hub_files_at": now})
+    if pushed:
+        bump()
     return {"pushed": pushed, "skipped_files": skipped}
+
+
+# Keys of a channel that describe this machine's copy, not the channel: never sent, never taken.
+LOCAL_KEYS = ("handed_over", "hub_key", "hub_at", "hub_files_at")
+
+
+def bump() -> None:
+    """Tell every machine (and the portal) that a channel on the server changed."""
+    cloud._db("PUT", f"{_base().rsplit('/', 1)[0]}/hub/rev", int(time.time() * 1000))
 
 
 def remote() -> list[dict]:
@@ -213,17 +246,35 @@ def remote() -> list[dict]:
     return sorted(out, key=lambda x: x["name"].lower())
 
 
-def pull(key: str) -> dict:
+def pull(key: str, entry: dict | None = None, hub: bool = False) -> dict:
     """Take a channel from the server onto this machine (a new channel here, or its settings refreshed when a
-    channel of that name exists) and become its owner. Returns {"id", "name", "logins"}."""
+    channel of that name exists) and become its owner. Returns {"id", "name", "logins"}.
+
+    hub=True: the channel stays on the server and this machine only keeps a working copy to make the videos
+    the server hands it - it does not become the owner, and nothing automatic runs for it here."""
     base = _base()
-    e = cloud._db("GET", f"{base}/{urllib.parse.quote(key, safe='')}", timeout=180)
+    e = entry or cloud._db("GET", f"{base}/{urllib.parse.quote(key, safe='')}", timeout=60)
     if not isinstance(e, dict) or not e.get("name"):
         raise KeyError("Không có kênh này trên server")
-    cfg = {k: v for k, v in json.loads(e.get("config") or "{}").items() if k != "handed_over"}
-    local = next((c for c in db.list_channels() if c["name"] == e["name"]), None)
+    cfg = {k: v for k, v in json.loads(e.get("config") or "{}").items() if k not in LOCAL_KEYS}
+    chans = db.list_channels()
+    local = next((c for c in chans if c["config"].get("hub_key") == key), None) or next((c for c in chans if c["name"] == e["name"] and not c["config"].get("hub_key")), None)
+    files_url = f"{base.rsplit('/', 1)[0]}/chfiles/{urllib.parse.quote(key, safe='')}"
+    files = e.get("files")
+    files_at = 0
+    if not files:
+        files_at = int(cloud._db("GET", f"{files_url}/at") or 0)
+        if hub and local and files_at and files_at == int(local["config"].get("hub_files_at") or 0):
+            files = {}  # only the settings changed: the cast and book here are already the server's
+        else:
+            stored = cloud._db("GET", files_url, timeout=180)
+            files = (stored or {}).get("files") if isinstance(stored, dict) else None
+    if hub:
+        cfg.update(handed_over=True, hub_key=key, hub_at=int(e.get("at") or 0), hub_files_at=files_at)
+    elif local and local["config"].get("hub_key"):
+        cfg["hub_key"] = local["config"]["hub_key"]
     cid = db.save_channel(local["id"] if local else None, e["name"], cfg)
-    for rel, blob in (e.get("files") or {}).items():
+    for rel, blob in (files or {}).items():
         kind, _, name = base64.urlsafe_b64decode(rel + "=" * (-len(rel) % 4)).decode("utf-8", "replace").partition("/")
         if kind not in ("cast", "books") or "/" in name or ".." in name or not name:
             continue
@@ -242,7 +293,8 @@ def pull(key: str) -> dict:
         if logins.get("facebook"):
             facebook._store(cid, logins["facebook"])
             got = True
-    cloud._db("PATCH", f"{base}/{urllib.parse.quote(key, safe='')}", {"owner": cloud.worker_id(), "taken_at": int(time.time() * 1000)})
+    if not hub:
+        cloud._db("PATCH", f"{base}/{urllib.parse.quote(key, safe='')}", {"owner": cloud.worker_id(), "taken_at": int(time.time() * 1000)})
     return {"id": cid, "name": e["name"], "logins": got}
 
 
@@ -258,6 +310,6 @@ def release(cid: int, back: bool = False) -> None:
         cfg["handed_over"] = True
     db.save_channel(cid, ch["name"], cfg)
     try:  # tell the server who runs it now (best effort: the local switch is what matters)
-        cloud._db("PATCH", f"{_base()}/{_key(ch['name'])}", {"owner": cloud.worker_id() if back else ""})
+        cloud._db("PATCH", f"{_base()}/{ch['config'].get('hub_key') or _key(ch['name'])}", {"owner": cloud.worker_id() if back else ""})
     except Exception:  # noqa: BLE001
         pass

@@ -104,6 +104,13 @@ CHANNEL_DEFAULTS = {
     "voice_master": True,  # the narration is treated like a studio voice (low rumble out, presence, even level)
     "voice_direction": True,  # the director sets reading pace and pauses per scene
     "handed_over": False,  # this channel now runs on another machine: nothing automatic happens for it here
+    # Channels kept on the portal's server (the hub): any worker allowed for the channel may make its videos.
+    "hub_key": "",  # the channel's key on the server ("" = a channel of this machine only)
+    "hub_at": 0,  # version of the server's copy this machine last took
+    "hub_files_at": 0,  # version of the channel's files (cast, book plan) this machine last took
+    # Output quality of the channel, whichever machine makes the video ("" = that machine's own settings)
+    "quality": "",  # "" | hd (1344 x 768, clips 480p) | fhd (1920 x 1088, clips 720p)
+    "image_workflow": "",  # ComfyUI image workflow file ("" = the machine's own); needs its models on the machine
     "fb_publish": True,  # also post each video to the connected Facebook Page
     "fb_ad_account": "",  # the ad account that pays for boosts (digits, with or without act_)
     "fb_boost": "off",  # off | auto (boost by itself a video whose Facebook views pass the threshold)

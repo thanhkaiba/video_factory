@@ -16,6 +16,7 @@ def main() -> None:
     for name in ("app.js", "style.css"):
         shutil.copy2(STATIC / name, OUT / "static" / name)
     shutil.copy2(HERE / "portal.js", OUT / "portal.js")
+    shutil.copy2(HERE / "hub.js", OUT / "hub.js")  # the admin pages: after app.js, whose form fields they reuse
     if (STATIC / "fonts").exists():
         shutil.copytree(STATIC / "fonts", OUT / "static" / "fonts", dirs_exist_ok=True)
     html = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -23,7 +24,7 @@ def main() -> None:
            '<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>\n'
            '<script src="/portal-config.js"></script>\n<script src="/portal.js"></script>\n')
     assert '<script src="/static/app.js"></script>' in html
-    html = html.replace('<script src="/static/app.js"></script>', sdk + '<script src="/static/app.js"></script>')
+    html = html.replace('<script src="/static/app.js"></script>', sdk + '<script src="/static/app.js"></script>\n<script src="/hub.js"></script>')
     html = re.sub(r"<title>[^<]*</title>", "<title>Video Factory · Portal</title>", html, count=1)
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():

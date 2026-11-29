@@ -2040,6 +2040,8 @@ async function drawHandover() {
   route = parseHash();
   if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
+  const asked = window.VF_REMOTE?.takeOpen?.();  // the portal's video list sent us here to look at one video
+  if (asked && S.videos.some((v) => v.id === asked)) openDetail(asked);
   onNotifications(res.notifications || []);
   // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden
   // (unchanged lists cost almost nothing there, but each question is still a round trip: ask less when nothing is running)
