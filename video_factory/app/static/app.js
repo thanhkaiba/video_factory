@@ -1658,6 +1658,9 @@ async function drawLocalFaces() {
   const keyForm = keyNeeded && f.api_names.length ? box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Việc bạn cần làm: nhập API key để tạo ảnh</div>
       <div style="font-size:16px;line-height:1.6;margin-bottom:10px">Card đồ họa máy này không đủ vẽ ảnh trên máy, nên ảnh (và nhạc) lấy qua nhà cung cấp API. Tạo API key ở trang của nhà cung cấp (vd <a href="https://replicate.com/account/api-tokens" target="_blank">Replicate</a>, ảnh FLUX schnell khoảng $0.003/ảnh), dán vào đây. Key chỉ lưu trên máy này.</div>
       <div class="row"><select id="lf-kname" style="${big}">${f.api_names.map((n) => `<option>${esc(n)}</option>`).join("")}</select><input id="lf-key" type="password" placeholder="API key" autocomplete="off" style="flex:1;min-width:240px;${big}"><button class="btn primary fit" id="lf-ksave" style="${big} 22px">Lưu key và làm tiếp</button></div>`) : "";
+  // A worker types no key: the token / API key it is waiting for is set on the portal and arrives within 5 minutes
+  const onPortal = (what) => box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Đang chờ ${what} từ server</div>
+      <div style="font-size:16px;line-height:1.6">Máy này lấy ${what} từ server. Nhập ở portal ${S.cloud?.portal_url ? `<a href="${esc(S.cloud.portal_url)}" target="_blank" rel="noopener"><b>${esc(S.cloud.portal_url)}</b></a>` : ""} → <b>Key &amp; provider</b>; máy nhận trong vòng 5 phút rồi tự thiết lập tiếp.</div>`);
   const other = !tokenNeeded && !keyNeeded && ["disk", "comfy_busy", "comfy_unknown", "error"].includes(f.state) && !f.running
     ? box2("255,90,90", `<div style="font-size:16px"><b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)}</div><div style="margin-top:10px"><button class="btn primary fit" id="lf-go" style="font-size:16px;padding:10px 20px">Làm tiếp</button></div>`) : "";
   const changes = f.changes.length ? `<div class="table-wrap" style="margin-top:14px"><table style="font-size:15px"><thead><tr><th>Cài đặt</th><th>Đang dùng</th><th>Đề xuất</th></tr></thead><tbody>${f.changes.map((c) => `<tr><td>${esc(c.what)}</td><td class="muted">${esc(c.now)}</td><td><b>${esc(c.new)}</b></td></tr>`).join("")}</tbody></table></div>` : "";
@@ -1677,7 +1680,7 @@ async function drawLocalFaces() {
         <div style="margin-top:6px;font-weight:700">${f.running ? "Đang tự thiết lập..." : tokenNeeded ? "Đang chờ token" : keyNeeded ? "Đang chờ API key" : "Chưa xong"}</div></div>
     </div>
     <div class="bar" style="margin:16px 0 6px;height:10px"><i style="width:${Math.round(100 * done / total)}%"></i></div>
-    ${guide}${keyForm}${other}${changes}
+    ${isWorker() ? (tokenNeeded ? onPortal("token Hugging Face") : keyNeeded ? onPortal("API key nhà cung cấp ảnh") : "") : guide + keyForm}${other}${changes}
     <table style="margin-top:10px;font-size:15px">${f.steps.map((s) => `<tr><td class="st">${ico(s.ok)}</td><td><b>${esc(s.title)}</b><div class="muted">${esc(s.detail || "")}</div></td></tr>`).join("")}</table>
     ${imgs}
     ${f.log.length ? `<details ${f.running ? "open" : ""} style="margin-top:12px"><summary class="muted">Nhật ký thiết lập</summary><pre class="log" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(f.log.join("\n"))}</pre></details>` : ""}

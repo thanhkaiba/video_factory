@@ -27,13 +27,15 @@ def service(fn):
 
 def key_of(cid: int) -> str:
     ch = db.get_channel(cid)
-    return handover._key(ch["name"]) if ch else ""
+    if not ch:
+        return ""
+    return ch["config"].get("hub_key") or handover._key(ch["name"])  # a channel kept on the server goes by its key there
 
 
 def _local(key: str) -> int:
     """The channel on THIS (AI) machine that goes by this name."""
     for ch in db.list_channels():
-        if handover._key(ch["name"]) == key:
+        if key_of(ch["id"]) == key:
             return ch["id"]
     raise RuntimeError("Máy AI không có kênh này. Trên máy AI: lấy kênh về (kèm đăng nhập) hoặc kết nối YouTube/Facebook cho kênh cùng tên.")
 
@@ -45,7 +47,7 @@ def local_logins() -> dict:
         fb = facebook.page(ch["id"]) or {}
         if ch.get("yt_connected") or fb.get("token"):
             left = float(fb.get("user_expires") or 0) - time.time()
-            out[handover._key(ch["name"])] = {"youtube": (ch.get("yt_title") or "đã kết nối") if ch.get("yt_connected") else "", "yt_id": ch.get("yt_channel_id") or "",
+            out[key_of(ch["id"])] = {"youtube": (ch.get("yt_title") or "đã kết nối") if ch.get("yt_connected") else "", "yt_id": ch.get("yt_channel_id") or "",
                                               "facebook": fb.get("page_name", "") if fb.get("token") else "", "page_id": fb.get("page_id", ""),
                                               "ads_days": max(0, int(left // 86400)) if fb.get("user_token") else 0}
     return out

@@ -157,12 +157,13 @@ def _channels() -> list[dict]:
     return db.list_channels()
 
 
-def _remote_youtube(name: str):
-    if cloud.server_login(handover._key(name), "youtube"):  # an AI machine: the login is kept on the server
+def _remote_youtube(name: str, hub_key: str = ""):
+    key = hub_key or handover._key(name)  # a channel kept on the server goes by its key there
+    if cloud.server_login(key, "youtube"):  # an AI machine: the login is kept on the server
         return {"youtube": "đã kết nối", "by": "server"}
     if not cloud.delegates():
         return None
-    e = cloud.remote_logins().get(handover._key(name))
+    e = cloud.remote_logins().get(key)
     return e if e and e.get("youtube") else None
 
 

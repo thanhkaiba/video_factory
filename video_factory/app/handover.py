@@ -206,7 +206,7 @@ def push(logins: bool = False, hand_over: bool = False, only: list[int] | None =
         key = ch["config"].get("hub_key") or _key(ch["name"])
         now = int(time.time() * 1000)
         # PATCH, not PUT: the machines the portal allowed for the channel stay as they are
-        entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": None, "youtube": {"title": ch.get("yt_title") or "", "channel_id": ch.get("yt_channel_id") or ""},
+        entry = {"name": ch["name"], "config": json.dumps(cfg, ensure_ascii=False), "files": None, "youtube/title": ch.get("yt_title") or "", "youtube/channel_id": ch.get("yt_channel_id") or "",  # (the avatar and stats the server read stay)
                  "facebook": facebook.info(cid).get("page_name", ""), "from": cloud.worker_id(), "owner": "" if hand_over else cloud.worker_id(), "at": now}
         if logins and "ai" in cloud.roles():
             entry["has_logins"] = True  # without logins, what the server already holds for the channel stays
