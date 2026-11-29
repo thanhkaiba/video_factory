@@ -16,9 +16,9 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, updater
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater
 from .pipeline import fonts, images, script, thumbnail, tts, youtube
-from .setup import comfy, system, tasks
+from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
@@ -44,6 +44,9 @@ async def same_origin_only(request: Request, call_next):
 def _startup() -> None:
     db.init()
     jobs.start()
+    selfheal.start()
+    # machines that can run FLUX 3 Klein set up free local face keeping by themselves
+    threading.Timer(15, faces.auto_start).start()
 
 
 def _fail(e: Exception, code: int = 400):
@@ -117,6 +120,29 @@ def _spend_view() -> dict:
 @app.post("/api/queue/resume")
 def queue_resume():
     jobs.resume_now()
+    return {"ok": True}
+
+
+@app.get("/api/selfheal")
+def selfheal_state():
+    return selfheal.overview()
+
+
+@app.post("/api/selfheal/{iid}/{action}")
+def selfheal_action(iid: int, action: str):
+    try:
+        if action == "ignore":
+            selfheal.set_status(iid, "ignored")
+        elif action == "reopen":
+            selfheal.set_status(iid, "new")
+        elif action == "fix":  # developer machine: run the code fixer on this incident now
+            selfheal.fix_now(iid)
+        elif action == "revert":  # undo the setting changes this incident made
+            return {"ok": True, "reverted": selfheal.revert(iid)}
+        else:
+            raise ValueError("Không có thao tác này.")
+    except (KeyError, ValueError, RuntimeError) as e:
+        _fail(e)
     return {"ok": True}
 
 
@@ -196,6 +222,9 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
+    waiting = str(config.get("local_faces_state") or "")
+    if (patch.get("hf_token") and waiting.startswith("token")) or (patch.get("provider_keys") and waiting == "apikey"):
+        faces.start()  # the token / API key the recommended setup was waiting for
     return _public_settings()
 
 
@@ -905,7 +934,11 @@ def setup_apikey(body: dict):
     if not name or not key:
         raise HTTPException(400, "Thiếu API key")
     config.save_settings({"provider_keys": {**(config.get("provider_keys") or {}), name: key}})
-    return system.use_api_sources()
+    out = system.use_api_sources()
+    if config.get("local_faces_state") == "apikey":
+        faces.plan(fresh=True)
+        faces.start()  # the recommended setup was waiting for this key
+    return out
 
 
 @app.post("/api/setup/claude/{action}")
@@ -952,6 +985,45 @@ def system_install(key: str):
         return system.run_installer(key)
     except KeyError:
         raise HTTPException(404)
+
+
+@app.get("/api/faces")
+def faces_status():
+    return faces.status()
+
+
+@app.post("/api/faces/start")
+def faces_start():
+    config.save_settings({"local_faces_auto": True, "local_faces_state": ""})
+    faces.plan(fresh=True)
+    return faces.start()
+
+
+@app.post("/api/faces/token")
+def faces_token(body: dict):
+    try:
+        return faces.save_token(str(body.get("token") or ""))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.post("/api/faces/skip")
+def faces_skip(body: dict):
+    """Skipping the recommended setup takes the owner typing 'tôi chấp nhận' on the page."""
+    import unicodedata
+
+    if unicodedata.normalize("NFC", str(body.get("confirm") or "")).strip().lower() != unicodedata.normalize("NFC", "tôi chấp nhận"):
+        raise HTTPException(400, 'Cần gõ đúng "tôi chấp nhận" để bỏ qua.')
+    config.save_settings({"local_faces_auto": False, "local_faces_state": "skipped", "local_faces_msg": "Chủ máy đã chọn bỏ qua cấu hình đề xuất."})
+    return {"ok": True}
+
+
+@app.get("/api/faces/test/{name}")
+def faces_test_image(name: str):
+    p = faces.TEST_DIR / name
+    if not re.fullmatch(r"[\w.-]+\.png", name) or not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/system/comfy/{action}")

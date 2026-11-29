@@ -129,6 +129,18 @@
       "note": "Giong nguoi that nhat, ho tro tieng Viet/Nhat. Vai giong co san; Voice ID rieng thi them vao providers.json."
     },
     {
+      "id": "local_musicgen",
+      "kind": "music",
+      "label": "MusicGen trên máy (miễn phí)",
+      "driver": "local_musicgen",
+      "engine": "musicgen",
+      "model": "facebook/musicgen-small",
+      "key": "",
+      "price": 0,
+      "unit": "bai",
+      "note": "Chay tren card NVIDIA cua may (hoac CPU, cham hon): khong ton tien, khong can API. Cai o trang He thong."
+    },
+    {
       "id": "replicate_musicgen",
       "kind": "music",
       "label": "Replicate · MusicGen (Meta)",

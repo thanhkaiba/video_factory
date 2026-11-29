@@ -22,6 +22,7 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  heal: '<path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/><path d="M12 10v5M9.5 12.5h5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   chart: '<path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/>',
@@ -130,7 +131,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt" };
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 const vidsOf = (cid) => S.videos.filter((v) => v.channel_id === cid);
@@ -154,7 +155,7 @@ function parseHash() {
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
-const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear" };
+const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal" };
 const SUB_ICONS = { overview: "chart", videos: "film", schedule: "calendar", settings: "sliders" };
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs"), busy = count(S.videos, "queued", "running");
@@ -171,7 +172,7 @@ function drawSide() {
   } else {
     html += item(PAGES.home, "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
   }
   $("#side").innerHTML = html;
@@ -217,11 +218,14 @@ function render() {
   else if (route.page === "system") { el.innerHTML = '<section id="tab-system"><div class="skeleton" style="height:220px"></div><div class="skeleton"></div><div class="skeleton"></div></section>'; renderSystem(); }
   else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
   else if (route.page === "connect") { el.innerHTML = '<section id="tab-connect"></section>'; renderConnections(); }
+  else if (route.page === "selfheal") { el.innerHTML = '<section id="tab-selfheal"><div class="skeleton" style="height:180px"></div></section>'; renderSelfheal(); }
   else renderChannel(el);
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
   el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text")) dirty = true; } : null;
   drawLicenseBanner();
+  el.insertAdjacentHTML("afterbegin", '<div id="lf-card"></div>');  // the recommended-setup banner, on every page
+  drawLocalFaces();
 }
 // A banner when the app has a time limit: a warning near the end, a block once expired.
 function drawLicenseBanner() {
@@ -265,6 +269,7 @@ function recBody(rec) {
     <div class="kpis"><div class="kpi"><div class="n text">${esc(rec.machine.gpu)}</div><div class="l">GPU</div></div><div class="kpi"><div class="n">${rec.machine.ram_gb} GB</div><div class="l">RAM</div></div><div class="kpi"><div class="n">${rec.machine.disk_free_gb} GB</div><div class="l">Ổ đĩa còn trống</div></div><div class="kpi"><div class="n text">${rec.by ? esc(rec.by) + " phân tích" : esc(rec.tier)}</div><div class="l">${rec.by ? "Nguồn đề xuất" : "Mức cấu hình (theo quy tắc)"}</div></div></div>
     <div class="table-wrap"><table><tbody>
       <tr><td>Ảnh</td><td><b>${want.image_workflow ? esc(want.image_workflow) : 'Dùng nhà cung cấp API</b> — chỉ cần nhập API key ở bước "Nhập API key" bên dưới (vd Replicate · FLUX schnell), chương trình tự chọn nguồn ảnh<b>'}</b>${want.image_workflow ? ` · ${want.image_long_edge === 1920 ? "1920 x 1088" : "1344 x 768"}` : ""}</td></tr>
+      <tr><td>Giữ mặt nhân vật</td><td><b>${rec.faces === "local" ? "Trên máy, miễn phí" : "Không chạy trên máy được"}</b>${rec.faces === "local" ? " · model đọc ảnh chân dung từng nhân vật nên mặt, dáng, quần áo giống nhau ở mọi cảnh; app tự thiết lập (chỉ cần dán token Hugging Face)" : " · muốn giữ mặt thì dùng model qua API (fal.ai, Replicate) trong Thiết lập kênh"}</td></tr>
       <tr><td>Nhạc nền</td><td><b>${want.music_backend === "comfyui" ? "Sinh bằng AI (ACE-Step)" : want.image_workflow ? "Lấy từ thư mục data/music" : "Qua API (Replicate MusicGen, chung API key với ảnh)"}</b></td></tr>
       <tr><td>Clip video AI</td><td><b>${rec.ai_clips ? `Nên đặt ${rec.ai_clips} cảnh mỗi video (trong Thiết lập kênh, mục Hiệu ứng), clip ${want.clip_height}p` : "Tắt"}</b></td></tr>
       <tr><td>Model cần có</td><td>${rec.models.map((m) => `<div style="display:flex;gap:8px;align-items:center">${icon(m.installed ? "ok" : "down", m.installed ? "ok" : "off")}<span>${esc(m.title.split(" (")[0])} (~${m.size_gb} GB) · ${m.installed ? "đã có" : "chưa tải"}</span></div>`).join("") || "Không"}</td></tr></tbody></table></div>
@@ -1001,7 +1006,7 @@ function renderChannelForm(el) {
           `<div><label>AI viết kịch bản (chọn kèm model)</label>${aiSelect("c-writer_ai", cfg.writer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           `<div><label>AI duyệt kịch bản</label>${aiSelect("c-reviewer_ai", cfg.reviewer_ai, [["", "Mặc định (theo Cài đặt)"]])}</div>`,
           sel("image_provider", "Nguồn ảnh", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ComfyUI (local)"], ["placeholder", "Giả lập (không GPU)"], ...imgP], cfg.image_provider),
-          sel("face_provider", "Giữ mặt nhân vật (vẽ từ ảnh chân dung)", [["", "Tắt (vẽ theo mô tả chữ, rẻ nhất)"], ...(S.api_providers?.image || []).filter((p) => p.ref).map((p) => [p.id, `${p.label} — ${ptag(p)}`])], cfg.face_provider),
+          sel("face_provider", "Giữ mặt nhân vật (vẽ từ ảnh chân dung)", [["", "Tắt (vẽ theo mô tả chữ, rẻ nhất)"], ["comfyui", "ComfyUI trên máy (miễn phí; cần workflow FLUX 3 Klein, card ≥ 20 GB)"], ...(S.api_providers?.image || []).filter((p) => p.ref).map((p) => [p.id, `${p.label} — ${ptag(p)}`])], cfg.face_provider),
           sel("music_provider", "Nguồn nhạc", [["", "Mặc định (theo Cài đặt)"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music"], ["none", "Không nhạc"], ...musP], cfg.music_provider),
         ].join("");
       })()}
@@ -1070,6 +1075,93 @@ function renderChannelForm(el) {
 
 // -------------------------------------------------------------------- system
 let sysTimer = null;
+// --- free local face keeping: the app sets it up by itself; the owner only pastes the token ---------
+let lfTimer = null;
+const SKIP_WORDS = "tôi chấp nhận";
+// The configuration recommended for this machine (best quality it runs, faces kept where the card allows,
+// the tokens / keys it needs) is not optional: a big banner on top of every page until the machine is on it.
+// Skipping it takes typing "tôi chấp nhận".
+async function drawLocalFaces() {
+  const box = $("#lf-card");
+  if (!box) return;
+  let f; try { f = await api("/api/faces"); } catch { return; }
+  if (!$("#lf-card")) return;
+  const onSystem = route.page === "system";
+  const banner = f.pending && !f.skipped;
+  if (!banner && !(onSystem && (f.skipped || f.faces))) { box.innerHTML = ""; return; }
+  const ico = (ok) => ok === true ? icon("ok", "ok") : ok === false ? icon("bad", "bad") : icon("off", "off");
+  if (!banner) {  // System page, after it is done or skipped: one quiet card with a way back
+    box.innerHTML = `<div class="card"><div class="head"><h2>Cấu hình đề xuất cho máy này: ${esc(f.plan.label)}</h2><span class="badge ${f.skipped ? "warn" : "ok"}">${f.skipped ? "Đã bỏ qua" : "Đang dùng"}</span></div>
+      <div class="muted">${f.skipped ? "Bạn đã chọn bỏ qua: máy không chạy cấu hình cho chất lượng tốt nhất" + (f.faces ? " và nhân vật không giữ được mặt." : ".") : "Máy đang dùng đúng cấu hình đề xuất" + (f.faces ? ", nhân vật giữ đúng mặt ở mọi cảnh." : ".")}</div>
+      <div class="row" style="margin-top:8px"><button class="btn small fit" id="lf-go">${f.skipped ? "Bật lại và thiết lập ngay" : "Kiểm tra lại"}</button></div></div>`;
+    $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(); }, "Đang kiểm tra...");
+    return;
+  }
+  const tokenNeeded = ["token_none", "token_bad", "token_terms"].includes(f.state);
+  const keyNeeded = f.state === "apikey" || f.plan.api_needed;
+  const done = f.steps.filter((s) => s.ok === true).length, total = f.steps.length;
+  const box2 = (color, inner) => `<div style="margin-top:18px;padding:18px;border-radius:12px;background:rgba(${color},.12);border:1px solid rgba(${color},.5)">${inner}</div>`;
+  const big = "font-size:17px;padding:12px";
+  const guide = tokenNeeded ? box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Việc bạn cần làm: ${esc(f.msg)}</div>
+      <ol style="margin:6px 0 12px 22px;padding:0;font-size:16px;line-height:1.7">
+      <li>Đăng nhập (hoặc đăng ký miễn phí) <a href="https://huggingface.co/join" target="_blank">huggingface.co</a>.</li>
+      ${f.token_link ? `<li>Mở <a href="${f.token_link}" target="_blank"><b>trang model</b></a>, bấm <b>Agree and access repository</b> (đồng ý điều khoản).</li>` : ""}
+      <li>Mở <a href="${f.tokens_link}" target="_blank"><b>trang token</b></a>, bấm <b>Create new token</b>, chọn loại <b>Read</b>, bấm Create, chép token (bắt đầu bằng hf_).</li>
+      <li>Dán vào ô dưới, bấm <b>Lưu token và làm tiếp</b>. Token chỉ lưu trên máy này; đừng gửi cho ai.</li></ol>
+      <div class="row"><input id="lf-token" type="password" placeholder="hf_..." autocomplete="off" style="flex:1;min-width:260px;${big}"><button class="btn primary fit" id="lf-save" style="${big} 22px">Lưu token và làm tiếp</button></div>`) : "";
+  const keyForm = keyNeeded && f.api_names.length ? box2("255,190,60", `<div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Việc bạn cần làm: nhập API key để tạo ảnh</div>
+      <div style="font-size:16px;line-height:1.6;margin-bottom:10px">Card đồ họa máy này không đủ vẽ ảnh trên máy, nên ảnh (và nhạc) lấy qua nhà cung cấp API. Tạo API key ở trang của nhà cung cấp (vd <a href="https://replicate.com/account/api-tokens" target="_blank">Replicate</a>, ảnh FLUX schnell khoảng $0.003/ảnh), dán vào đây. Key chỉ lưu trên máy này.</div>
+      <div class="row"><select id="lf-kname" style="${big}">${f.api_names.map((n) => `<option>${esc(n)}</option>`).join("")}</select><input id="lf-key" type="password" placeholder="API key" autocomplete="off" style="flex:1;min-width:240px;${big}"><button class="btn primary fit" id="lf-ksave" style="${big} 22px">Lưu key và làm tiếp</button></div>`) : "";
+  const other = !tokenNeeded && !keyNeeded && ["disk", "comfy_busy", "comfy_unknown", "error"].includes(f.state) && !f.running
+    ? box2("255,90,90", `<div style="font-size:16px"><b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)}</div><div style="margin-top:10px"><button class="btn primary fit" id="lf-go" style="font-size:16px;padding:10px 20px">Làm tiếp</button></div>`) : "";
+  const changes = f.changes.length ? `<div class="table-wrap" style="margin-top:14px"><table style="font-size:15px"><thead><tr><th>Cài đặt</th><th>Đang dùng</th><th>Đề xuất</th></tr></thead><tbody>${f.changes.map((c) => `<tr><td>${esc(c.what)}</td><td class="muted">${esc(c.now)}</td><td><b>${esc(c.new)}</b></td></tr>`).join("")}</tbody></table></div>` : "";
+  const imgs = f.test_images.length ? `<div class="row" style="margin-top:14px;gap:10px">${f.test_images.map((n) => `<a href="/api/faces/test/${n}" target="_blank"><img src="/api/faces/test/${n}?t=${Date.now()}" alt="${esc(n)}" style="height:140px;border-radius:8px"></a>`).join("")}<span class="muted">Ảnh chạy thử: chân dung, rồi cảnh vẽ theo đúng khuôn mặt đó.</span></div>` : "";
+  const headline = f.faces ? `Cấu hình đề xuất: ${esc(f.plan.label)} + giữ mặt nhân vật` : `Cấu hình đề xuất cho máy này: ${esc(f.plan.label)}`;
+  const why = f.faces
+    ? `Máy <b>${esc(f.plan.gpu)}</b> (RAM ${f.plan.ram_gb} GB) chạy được cấu hình tốt hơn đang dùng. App <b>tự cài đặt, tải model, chạy thử rồi áp dụng</b>: ảnh đẹp nhất máy chạy được, nhân vật giữ đúng khuôn mặt, dáng người, quần áo ở mọi cảnh, không tốn tiền API.`
+    : `Theo cấu hình máy <b>${esc(f.plan.gpu)}</b> (RAM ${f.plan.ram_gb} GB), app <b>tự cài đặt và áp dụng</b> cấu hình cho chất lượng tốt nhất máy này chạy được.`;
+  box.innerHTML = `<section style="margin:0 0 18px;padding:28px 30px;border-radius:16px;border:3px solid var(--primary);background:linear-gradient(135deg, rgba(59,130,246,.22), rgba(168,85,247,.16));box-shadow:0 8px 30px rgba(0,0,0,.25)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:300px">
+        <div style="font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.8">Bắt buộc · cập nhật cấu hình cho máy này</div>
+        <div style="font-size:32px;font-weight:800;line-height:1.2;margin:6px 0 10px">${headline}</div>
+        <div style="font-size:17px;line-height:1.55">${why}${f.plan.need_gb ? ` Cần tải khoảng <b>${f.plan.need_gb} GB</b>.` : ""}</div>
+      </div>
+      <div style="text-align:center;min-width:150px"><div style="font-size:44px;font-weight:800">${done}/${total}</div><div class="muted">bước đã xong</div>
+        <div style="margin-top:6px;font-weight:700">${f.running ? "Đang tự thiết lập..." : tokenNeeded ? "Đang chờ token" : keyNeeded ? "Đang chờ API key" : "Chưa xong"}</div></div>
+    </div>
+    <div class="bar" style="margin:16px 0 6px;height:10px"><i style="width:${Math.round(100 * done / total)}%"></i></div>
+    ${guide}${keyForm}${other}${changes}
+    <table style="margin-top:10px;font-size:15px">${f.steps.map((s) => `<tr><td class="st">${ico(s.ok)}</td><td><b>${esc(s.title)}</b><div class="muted">${esc(s.detail || "")}</div></td></tr>`).join("")}</table>
+    ${imgs}
+    ${f.log.length ? `<details ${f.running ? "open" : ""} style="margin-top:12px"><summary class="muted">Nhật ký thiết lập</summary><pre class="log" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(f.log.join("\n"))}</pre></details>` : ""}
+    <div class="row" style="margin-top:16px;gap:10px;align-items:center">
+      ${!f.running && !tokenNeeded && !keyNeeded && !other ? `<button class="btn primary fit" id="lf-go" style="font-size:18px;padding:12px 26px">Thiết lập ngay</button>` : ""}
+      <span style="flex:1"></span><button class="btn small fit" id="lf-skip" title="Giữ cấu hình hiện tại">Bỏ qua…</button></div>
+  </section>`;
+  if ($("#lf-save")) $("#lf-save").onclick = () => act(async () => {
+    const r = await api("/api/faces/token", "POST", { token: $("#lf-token").value });
+    if (!r.ok) toast(r.msg, 8000, true);
+    drawLocalFaces();
+  });
+  if ($("#lf-ksave")) $("#lf-ksave").onclick = () => act(async () => {
+    const key = $("#lf-key").value.trim();
+    if (!key) { toast("Dán API key vào ô trước.", 5000, true); return; }
+    await api("/api/setup/apikey", "POST", { name: $("#lf-kname").value, key });
+    await api("/api/faces/start", "POST");
+    await loadState();
+    drawLocalFaces();
+  }, "Đã lưu API key, đang thiết lập tiếp.");
+  if ($("#lf-go")) $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(); }, "Đang thiết lập...");
+  $("#lf-skip").onclick = () => {
+    const typed = prompt(`Bỏ qua cấu hình đề xuất nghĩa là:\n- máy không chạy cấu hình cho chất lượng tốt nhất nó chạy được${f.faces ? "\n- nhân vật KHÔNG giữ được mặt, dáng, quần áo giữa các cảnh" : ""}\n\nGõ đúng "${SKIP_WORDS}" để xác nhận bỏ qua:`);
+    if (typed === null) return;
+    if (typed.normalize("NFC").trim().toLowerCase() !== SKIP_WORDS.normalize("NFC")) { toast(`Chưa bỏ qua: cần gõ đúng "${SKIP_WORDS}".`, 6000, true); return; }
+    act(async () => { await api("/api/faces/skip", "POST", { confirm: typed.trim() }); clearTimeout(lfTimer); drawLocalFaces(); }, "Đã bỏ qua. Có thể bật lại ở trang Hệ thống.");
+  };
+  clearTimeout(lfTimer);
+  if (f.running) lfTimer = setTimeout(drawLocalFaces, 3000);
+}
 async function renderSystem() {
   const [r, rec] = await Promise.all([api("/api/system"), api("/api/system/recommend")]);
   if (tab !== "system" || !$("#tab-system")) return;  // the user moved on while this was loading
@@ -1187,7 +1279,7 @@ function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
   const conn = S.connections || {};
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
   const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
   const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
@@ -1222,10 +1314,94 @@ function renderConnections() {
   }, "Đã lưu kết nối.");
   document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = () => { if (confirm(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
 }
+// --------------------------------------------------------------- self-heal
+const HEAL_STATUS = {
+  new: ["Mới", ""], working: ["Đang sửa", "run"], open: ["Chưa sửa được", "warn"], reported: ["Đã gửi báo lỗi", ""], account: ["Cần nạp tiền / kiểm tra key", "warn"],
+  transient: ["Lỗi tạm thời", ""], worked_around: ["Đã khắc phục", "ok"], not_code: ["Không phải lỗi code", ""], pr_open: ["Chờ bạn duyệt PR", "warn"],
+  building: ["Đang build bản sửa", "run"], updating: ["Đang cập nhật", "run"], fixed: ["Đã sửa", "ok"], rejected: ["PR bị đóng", ""], ignored: ["Đã bỏ qua", ""],
+};
+const HEAL_ACT = {
+  seen: (a) => `Gặp ở video #${a.video ?? "?"}`,
+  retry: (a) => `Chạy lại video #${a.video} (${esc(a.why || "")})`,
+  install: (a) => `Cài lại ${esc(a.tool)}: ${a.ok ? "xong" : "lỗi " + esc(a.error || "")}`,
+  ai_decision: (a) => `AI chọn <b>${esc(a.action)}</b>${a.target ? " → " + esc(a.target) : ""}: ${esc(a.reason || "")}${a.code_bug ? " <i>(lỗi trong code)</i>" : ""}`,
+  ai_unavailable: () => "Chưa có AI dùng được để chẩn đoán",
+  ai_error: (a) => `AI lỗi: ${esc(a.error)}`,
+  switch_image_provider: (a) => `Đổi nguồn ảnh của kênh sang ${esc(a.target)}`,
+  setting_changed: (a) => `Đổi cài đặt${a.scope === "channel" ? " của kênh" : " chung"}: <b>${esc(a.label)}</b> <span class="muted">(${esc(a.key)}: ${esc(JSON.stringify(a.old))} → ${esc(JSON.stringify(a.new))})</span>${a.reverted ? " · <i>đã hoàn tác</i>" : ""}`,
+  rule_decision: (a) => `Không có AI chẩn đoán: chọn theo loại lỗi → ${esc(a.target)}`,
+  reverted: (a) => `Đã hoàn tác ${a.count} thay đổi cài đặt`,
+  account: (a) => esc(a.why),
+  reported: () => "Đã gửi email báo lỗi cho nhà phát triển",
+  report_error: (a) => `Gửi email lỗi: ${esc(a.error)}`,
+  fix_started: (a) => `Claude (${esc(a.model)}) đang sửa code trên nhánh ${esc(a.branch)}`,
+  fix_skipped: (a) => `Không sửa code: ${esc(a.why)}`,
+  fix_error: (a) => `Sửa code lỗi: ${esc(a.error)}`,
+  fix_rejected: (a) => `Bỏ bản sửa: ${esc(a.why)}`,
+  no_code_change: (a) => `Claude không sửa gì: ${esc(a.summary || "")}`,
+  pr_opened: (a) => `Đã mở <a href="${esc(a.url)}" target="_blank" rel="noopener">Pull Request</a>`,
+  pr_closed: () => "PR bị đóng không merge",
+  build_started: () => "PR đã merge: đang build bản mới",
+  updating: (a) => `Cập nhật lên ${esc(a.to || "")}`,
+  fixed: (a) => `Đã chạy bản ${esc(a.version || "")}`,
+};
+async function renderSelfheal() {
+  let d;
+  try { d = await api("/api/selfheal"); } catch (e) { $("#tab-selfheal").innerHTML = `<div class="card">Không tải được: ${esc(e.message)}</div>`; return; }
+  const chk = (id, on, label) => `<label class="check"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+  const rows = d.incidents.map((i) => {
+    const [label, cls] = HEAL_STATUS[i.status] || [i.status, ""];
+    const seen = i.actions.filter((a) => a.what === "seen");
+    const steps = i.actions.filter((a) => a.what !== "seen").map((a) => `<li>${(HEAL_ACT[a.what] || ((x) => esc(x.what)))(a)}</li>`).join("");
+    const vids = [...new Set(seen.map((a) => a.video).filter(Boolean))];
+    const canRevert = i.actions.some((a) => a.what === "setting_changed" && !a.reverted);
+    const btns = [
+      canRevert ? `<button class="btn small" data-heal="${i.id}/revert">Hoàn tác cài đặt</button>` : "",
+      i.status !== "ignored" ? `<button class="btn small" data-heal="${i.id}/ignore">Bỏ qua</button>` : `<button class="btn small" data-heal="${i.id}/reopen">Mở lại</button>`,
+      d.dev.ready && !["pr_open", "building", "updating", "working", "fixed", "ignored"].includes(i.status) ? `<button class="btn small" data-heal="${i.id}/fix">Sửa code ngay</button>` : "",
+    ].join(" ");
+    return `<tr><td>#${i.id}<div class="muted">${ago(i.ts)}</div></td>
+      <td><span class="badge ${cls}">${label}</span><div class="muted">${i.kind === "error" ? "Video lỗi" : "Cảnh báo"}${vids.length ? ` · video ${vids.map((v) => "#" + v).join(", ")}` : ""}</div></td>
+      <td><div style="max-width:520px;word-break:break-word">${esc(i.message.slice(0, 300))}</div><ul class="muted" style="margin:6px 0 0 16px;padding:0">${steps}</ul></td><td>${btns}</td></tr>`;
+  }).join("");
+  const devOn = d.dev.detail !== "Chế độ nhà phát triển đang tắt.";
+  $("#tab-selfheal").innerHTML = `<div class="card">
+    <h3 style="margin-top:0">Tự sửa lỗi</h3>
+    <div class="muted" style="margin-bottom:8px">Chương trình theo dõi các video đang làm. Khi một bước lỗi, nó tự khắc phục an toàn: chạy lại khi lỗi mạng, cài lại FFmpeg/font, hoặc chuyển sang phương án dự phòng trong cài đặt: nhà cung cấp ảnh/nhạc/giọng khác đã có API key, AI khác đã đăng nhập, hoặc tắt bước không bắt buộc. AI chỉ được chọn trong các phương án máy này dùng được; mọi thay đổi cài đặt đều hoàn tác được. AI không chạy lệnh tuỳ ý và không đụng tới tiền hay API key. Mỗi video chỉ được chạy lại một lần cho mỗi lỗi.</div>
+    <div class="grid">
+      <div>${chk("h-enabled", d.enabled, "Bật tự sửa lỗi")}</div>
+      <div><label for="h-ai">AI chẩn đoán lỗi</label>${aiSelect("h-ai", d.ai)}${d.ai_ready ? "" : '<div class="muted">AI này chưa dùng được trên máy (chưa cài/đăng nhập hoặc chưa có API key).</div>'}</div>
+      <div>${d.report_available ? chk("h-report", d.report, "Gửi email báo lỗi cho nhà phát triển (đã xoá API key, email và tên người dùng)") : '<span class="muted">Bản này chưa có kênh gửi báo lỗi.</span>'}</div>
+    </div>
+    <details style="margin-top:12px" ${devOn ? "open" : ""}><summary><b>Chế độ nhà phát triển</b>: Claude tự sửa code và mở Pull Request</summary>
+      <div class="muted" style="margin:8px 0">Chỉ dành cho máy của người phát triển: cần bản clone git của mã nguồn, lệnh <code>git</code>, <code>gh</code> (đã đăng nhập GitHub) và <code>claude</code>. Claude chỉ được sửa file trong <code>video_factory/</code> trên một nhánh <code>autofix/…</code>; chương trình kiểm tra code còn biên dịch được rồi mở Pull Request. <b>Không có gì lên main hay tới khách hàng trước khi bạn merge.</b> Merge xong, chương trình tự build, tự cập nhật khi rảnh rồi chạy lại video bị lỗi.</div>
+      <div class="grid">
+        <div>${chk("h-dev", devOn, "Máy này là máy nhà phát triển")}</div>
+        <div><label for="h-repo">Thư mục bản clone git</label><input id="h-repo" value="${esc(d.repo || "")}" placeholder="vd D:\\code\\video_factory"></div>
+        <div><label for="h-max">Số lần sửa code tối đa mỗi ngày</label><input id="h-max" type="number" min="0" value="${esc(d.max_fixes)}"><div class="muted">Hôm nay đã sửa: ${d.fixes_today}</div></div>
+      </div>
+      <div class="muted">Trạng thái: <b>${d.dev.ready ? "sẵn sàng" : esc(d.dev.detail)}</b></div>
+    </details>
+    <div class="row" style="margin-top:12px"><button class="btn" id="h-save">Lưu</button><span></span></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Sự cố gần đây</h3>
+    ${rows ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Trạng thái</th><th>Lỗi và các bước đã làm</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">Chưa có sự cố nào.</div>'}
+  </div>`;
+  $("#h-save").onclick = () => act(async () => {
+    const patch = { selfheal_enabled: $("#h-enabled").checked, selfheal_ai: $("#h-ai").value, selfheal_dev: $("#h-dev").checked, selfheal_repo: $("#h-repo").value.trim(), selfheal_max_fixes: +$("#h-max").value || 0 };
+    if ($("#h-report")) patch.selfheal_report = $("#h-report").checked;
+    await api("/api/settings", "POST", patch);
+    renderSelfheal();
+  }, "Đã lưu");
+  $("#tab-selfheal").onclick = (e) => {
+    const b = e.target.closest("[data-heal]");
+    if (b) act(async () => { await api(`/api/selfheal/${b.dataset.heal}`, "POST"); renderSelfheal(); }, b.dataset.heal.endsWith("/fix") ? "Đã bắt đầu sửa code (vài phút)" : b.dataset.heal.endsWith("/revert") ? "Đã hoàn tác" : "");
+  };
+}
 function renderSettings() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
-  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key))];
+  const keyNames = [...new Set(["image", "voice", "music"].flatMap((k) => P[k]).map((p) => p.key).filter(Boolean))];  // local engines need no key
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
   const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${P[kind].map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   const secret = (k, label, ph = "") => `<div><label>${label} ${s[k + "_set"] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-${k}" type="password" placeholder="${s[k + "_set"] ? "(để trống = giữ nguyên)" : ph}" autocomplete="off"></div>`;

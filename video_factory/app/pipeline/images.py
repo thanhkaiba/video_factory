@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import time
 import uuid
 from pathlib import Path
@@ -144,9 +145,63 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
 ANATOMY_NEG = "extra fingers, missing fingers, fused fingers, too many fingers, extra hands, extra arms, extra limbs, malformed hands, deformed hands, mutated hands, bad anatomy, disfigured, extra legs"
 
 
-def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int) -> None:
+# Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
+# family): with them the characters' portraits keep faces the same on this machine, at no cost.
+REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json")
+
+
+def comfy_takes_refs(name: str | None = None) -> bool:
+    return (name or config.get("image_workflow") or "") in REF_WORKFLOWS
+
+
+def add_references(wf: dict, image_names: list[str]) -> dict:
+    """Chain each uploaded picture into the positive conditioning: LoadImage -> ~1 MP -> VAEEncode ->
+    ReferenceLatent. Works on the sampler (KSampler...) or guider (CFGGuider / BasicGuider) of the workflow."""
+    target, key = None, None
+    for node in wf.values():
+        inputs = node.get("inputs", {})
+        for k in ("positive", "conditioning"):
+            if isinstance(inputs.get(k), list) and ("Sampler" in node.get("class_type", "") or "Guider" in node.get("class_type", "")):
+                target, key = inputs, k
+                break
+        if target is not None:
+            break
+    vae = next((n["inputs"]["vae"] for n in wf.values() if n.get("class_type") == "VAEDecode" and isinstance(n.get("inputs", {}).get("vae"), list)), None)
+    if target is None or vae is None:
+        raise ImageError("Workflow ảnh không có chỗ gắn ảnh tham chiếu (cần một sampler và VAEDecode).")
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+    cond = target[key]
+    for name in image_names:
+        load, scale, enc, ref = (str(nxt + i) for i in range(4))
+        wf[load] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        wf[scale] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [load, 0], "upscale_method": "lanczos", "megapixels": 1.0, "resolution_steps": 16}}  # sides on the 16-px latent grid; older ComfyUI ignores the key
+        wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [scale, 0], "vae": vae}}
+        wf[ref] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [enc, 0]}}
+        cond, nxt = [ref, 0], nxt + 4
+    target[key] = cond
+    return wf
+
+
+def _upload_refs(refs: list[Path]) -> list[str]:
+    base = config.get("comfy_url").rstrip("/")
+    names = []
+    for p in refs:
+        name = "vf_ref_" + hashlib.md5(p.read_bytes()).hexdigest()[:12] + ".png"  # same portrait, same name: uploaded once
+        try:
+            up = http.upload_file(base + "/upload/image", "image", name, p.read_bytes(), {"overwrite": "true"})
+        except http.HttpError as e:
+            raise ImageError(f"Không gửi được ảnh chân dung sang ComfyUI: {e}") from e
+        names.append(up.get("name", name))
+    return names
+
+
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
     negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}" if negative.strip() else ANATOMY_NEG
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
+    if refs:
+        if not comfy_takes_refs():
+            raise ImageError(f"Workflow {config.get('image_workflow')} không đọc được ảnh chân dung; chọn FLUX 3 Klein để giữ mặt nhân vật trên máy.")
+        wf = add_references(wf, _upload_refs(refs))
     tmp = out.with_name(out.stem + ".part.png")
     tmp.write_bytes(comfy_run(wf, "images"))
     try:
@@ -176,6 +231,39 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     out.write_bytes(comfy_run(wf, "images", timeout=3600))
 
 
+def contact_sheets(paths: list[Path], out_dir: Path, cols: int = 6, rows: int = 5, tile_w: int = 320) -> list[Path]:
+    """Numbered contact sheets (tile n = scene index n) so one look can compare every picture of a video."""
+    from PIL import ImageFont
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", 30)
+    except OSError:
+        font = ImageFont.load_default()
+    per = cols * rows
+    sheets = []
+    for start in range(0, len(paths), per):
+        batch = paths[start:start + per]
+        tiles = []
+        for p in batch:
+            im = Image.open(p).convert("RGB")
+            im.thumbnail((tile_w, tile_w * 2))
+            tiles.append(im)
+        tile_h = max(t.height for t in tiles)
+        sheet = Image.new("RGB", (cols * (tile_w + 4), ((len(batch) + cols - 1) // cols) * (tile_h + 4)), (20, 20, 20))
+        d = ImageDraw.Draw(sheet)
+        for k, t in enumerate(tiles):
+            x, y = (k % cols) * (tile_w + 4), (k // cols) * (tile_h + 4)
+            sheet.paste(t, (x, y))
+            label = str(start + k)
+            d.rectangle([x, y, x + 18 * len(label) + 10, y + 36], fill=(0, 0, 0))
+            d.text((x + 5, y + 2), label, fill=(255, 230, 0), font=font)
+        out = out_dir / f"sheet_{start // per + 1}.jpg"
+        sheet.save(out, "JPEG", quality=85)
+        sheets.append(out)
+    return sheets
+
+
 def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> None:
     """Gradient card with the prompt on it. Lets the pipeline run with no GPU."""
     rnd = random.Random(int(hashlib.md5(prompt.encode()).hexdigest(), 16) + seed)
@@ -202,14 +290,63 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         return
     if backend == "comfyui":
         try:
-            _comfy_generate(prompt, negative, width, height, out, seed)
+            _comfy_generate(prompt, negative, width, height, out, seed, refs)
         except http.HttpError as e:
             raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
         return
     # An API provider (providers.json): Replicate, fal.ai, OpenAI, Black Forest Labs...
     from .. import providers
 
+    for attempt in range(1 + SAFETY_REWRITES):
+        try:
+            providers.generate_image(backend, prompt, negative, width, height, out, refs=refs)
+            return
+        except (providers.ProviderError, http.HttpError) as e:
+            # A provider's safety filter can refuse a harmless scene (a child plus clothing detail, for
+            # example): one refused picture must not fail the whole video, so reword it and try again.
+            if attempt < SAFETY_REWRITES and _FILTERED.search(str(e)):
+                prompt = safer_prompt(prompt)
+                continue
+            raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e
+
+
+SAFETY_REWRITES = 2
+# How providers say a prompt or picture was blocked by their content filter (Replicate: "User Input Error").
+_FILTERED = re.compile(r"User Input Error|nsfw|safety|flagged|content[ _-]?(policy|moderation|filter)|moderation|"
+                       r"sensitive|not allowed|violat", re.I)
+# Sentences a strict filter misreads when the scene has a child in it.
+_RISKY = re.compile(r"\b(pocket|shorts|underwear|pants|trousers|shirtless|bare|naked|nude|skin|body|chest|belly|lap|"
+                    r"thigh|leg|bath|bathing|wet|towel|bed|undress|pajama|lips|kiss)\w*", re.I)
+
+
+def safer_prompt(prompt: str) -> str:
+    """The same scene, worded so a content filter accepts it: the writer AI rewrites it; without an AI,
+    sentences with body or clothing detail are dropped and close-ups become medium shots."""
+    from .. import llm
+
     try:
-        providers.generate_image(backend, prompt, negative, width, height, out, refs=refs)
-    except (providers.ProviderError, http.HttpError) as e:
-        raise ImageError(f"Nhà cung cấp ảnh '{backend}' lỗi: {e}") from e
+        ans = llm.ask(
+            "You rewrite prompts for an image generator whose automated safety filter wrongly refused a harmless scene.",
+            "Rewrite this prompt so a strict content filter accepts it. Keep the same scene, place, period, mood, the "
+            "characters' roles and the main action. Leave out close-ups and any detail of a child's body, skin or clothing "
+            "(pockets, shorts, bathing, bed and the like); describe the action from a medium distance instead. Keep the "
+            "style words at the end. English, one paragraph.\n\nPrompt:\n" + prompt,
+            {"type": "object", "additionalProperties": False, "required": ["prompt"], "properties": {"prompt": {"type": "string"}}},
+            max_tokens=2000,
+        )
+        new = str(ans.get("prompt") or "").strip()
+        if len(new) > 20:
+            return new
+    except Exception:  # noqa: BLE001  no AI available: fall back to plain rewording
+        pass
+    text = re.sub(r"(?i)\b(extreme )?close[- ]?up( shot)?\b", "Medium shot", prompt.strip())
+    kept = []
+    for s in re.split(r"(?<=[.!?])\s+", text):
+        if not _RISKY.search(s):
+            kept.append(s)
+            continue
+        # drop only the clauses with body/clothing detail; keep the rest of the sentence (who, where)
+        parts = [p for p in re.split(r",\s*", s.rstrip(".!?")) if not _RISKY.search(p)]
+        if len(" ".join(parts).split()) >= 4:
+            kept.append(", ".join(parts) + ".")
+    return " ".join(kept) or text

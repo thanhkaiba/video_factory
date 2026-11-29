@@ -68,14 +68,25 @@ def _scrim(size: tuple[int, int], layout: str) -> Image.Image:
     return out
 
 
-def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "") -> None:
+def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "", design: dict | None = None) -> None:
     """layout: where the text sits - left | right | bottom ("" = left for 16:9, top for vertical).
-    font: a key of fonts.THUMB_FONTS ("" = the default display font)."""
+    font: a key of fonts.THUMB_FONTS ("" = the default display font).
+    design: the designer's layout for THIS picture (script.design_thumbnail): lines, highlight, box as frame
+    fractions, align, scrim, text_color, accent. It replaces the fixed layouts when given."""
     global _choice
     _choice = font
     size = (720, 1280) if fmt == "short" else (1280, 720)
     w, h = size
-    img = _pop(ImageOps.fit(Image.open(background).convert("RGB"), size, Image.LANCZOS))
+    img = ImageOps.fit(Image.open(background).convert("RGB"), size, Image.LANCZOS)
+    shift = float((design or {}).get("shift") or 0)
+    if abs(shift) >= 0.02:  # slide the subject sideways (zooming in) to open room for big text on the other side
+        z = 1 + abs(shift)
+        big = img.resize((int(w * z), int(h * z)), Image.LANCZOS)
+        x0 = 0 if shift > 0 else big.width - w
+        img = big.crop((x0, (big.height - h) // 2, x0 + w, (big.height - h) // 2 + h))
+    img = _pop(img)
+    if design and design.get("lines") and design.get("box"):
+        lines, highlight, accent = design["lines"], design.get("highlight", ""), design.get("accent") or accent
     lines = [ln.strip() for ln in lines if ln and ln.strip()][:3]
     if not lines:
         img.save(out, "JPEG", quality=92)
@@ -88,7 +99,21 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     elif layout not in ("left", "right", "bottom"):
         layout = "left"
 
-    if layout == "top":  # the original vertical layout: text across the top
+    text_fill = "#FFFFFF"
+    if design and design.get("box"):  # the designer's own box, shade and colours for this picture
+        fx, fy, fw, fh = design["box"]
+        box = (int(w * fx), int(h * fy), int(w * fw), int(h * fh))
+        scrim = design.get("scrim", "none")
+        if scrim == "top":
+            shade = Image.new("L", size, 0)
+            sd = ImageDraw.Draw(shade)
+            for yy in range(h // 2):
+                sd.line([(0, yy), (w, yy)], fill=int(190 * (1 - yy / (h / 2))))
+        else:
+            shade = _scrim(size, scrim) if scrim in ("left", "right", "bottom") else Image.new("L", size, 0)
+        layout = {"center": "bottom", "right": "right"}.get(design.get("align"), "left")  # alignment only, below
+        text_fill = design.get("text_color") or text_fill
+    elif layout == "top":  # the original vertical layout: text across the top
         shade = Image.new("L", size, 0)
         sd = ImageDraw.Draw(shade)
         for y in range(h // 2):
@@ -138,6 +163,7 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
         if boxed:
             draw.text((x, y), text, font=font, fill="#111111")
         else:  # plain words: drop shadow for depth, outline for small sizes
-            draw.text((x + shadow, y + shadow), text, font=font, fill="#000000")
-            draw.text((x, y), text, font=font, fill="#FFFFFF", stroke_width=stroke, stroke_fill="#000000")
+            dark = text_fill.lstrip("#")[:2].upper() < "80"  # dark text gets a light outline and shadow
+            draw.text((x + shadow, y + shadow), text, font=font, fill="#FFFFFF" if dark else "#000000")
+            draw.text((x, y), text, font=font, fill=text_fill, stroke_width=stroke, stroke_fill="#FFFFFF" if dark else "#000000")
     img.save(out, "JPEG", quality=93)

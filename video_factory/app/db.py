@@ -50,6 +50,19 @@ CREATE TABLE IF NOT EXISTS logs (
     ts REAL,
     msg TEXT
 );
+CREATE TABLE IF NOT EXISTS incidents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER,
+    ts REAL,
+    kind TEXT,
+    sig TEXT,
+    message TEXT,
+    detail TEXT DEFAULT '',
+    status TEXT DEFAULT 'new',
+    actions TEXT NOT NULL DEFAULT '[]',
+    pr_url TEXT DEFAULT '',
+    updated_at REAL
+);
 """
 
 # Per-channel defaults. `language` drives voice, subtitles, fonts and prompts.

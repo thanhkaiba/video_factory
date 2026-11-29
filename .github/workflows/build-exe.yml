@@ -48,6 +48,22 @@ jobs:
             Write-Host "Secret baked in."
           }
 
+      - name: Bake the error-report key into the build (optional)
+        shell: pwsh
+        env:
+          # A Web3Forms access key: it can only send mail to the developer's own address.
+          VF_REPORT_KEY: ${{ secrets.VF_REPORT_KEY }}
+        run: |
+          if (-not $env:VF_REPORT_KEY) {
+            Write-Host "VF_REPORT_KEY not set: this build cannot e-mail error reports."
+          } else {
+            $f = "app/selfheal.py"
+            $c = Get-Content -Raw $f
+            if ($c -notmatch '__VF_REPORT_KEY__') { throw "Report key placeholder not found in $f" }
+            ($c -replace '__VF_REPORT_KEY__', $env:VF_REPORT_KEY) | Set-Content -NoNewline $f
+            Write-Host "Report key baked in."
+          }
+
       - name: Build the exe (build.bat)
         shell: pwsh
         run: |
