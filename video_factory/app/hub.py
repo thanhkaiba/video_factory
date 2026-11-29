@@ -269,6 +269,12 @@ def beat(cfg: dict) -> None:
         if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
             cloud._put_or_drop(f"{cfg['base']}/audit", remote.audit_tail(30))
             _mem["audit_sent"] = remote._audit_rev["n"]
+        try:  # the full log as a file: once a day, and soon after something failed
+            from . import logbundle
+
+            logbundle.auto()
+        except Exception:  # noqa: BLE001 - logs are a courtesy, never a reason to drop the link
+            pass
 
 
 def _sync_up() -> None:

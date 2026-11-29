@@ -325,6 +325,74 @@ def install_vieneu(log) -> None:
     tts.vieneu_voices(refresh=True)
 
 
+def install_fish(log) -> None:
+    """Fish Audio S2 Pro, installed the way its project documents (uv sync), on this machine - Windows included,
+    as an experiment: the project itself only lists Linux and WSL, and asks for a 24 GB card. Then its voices:
+    the model has none of its own, so the VieNeu presets are lent to it as reference recordings."""
+    import io
+    import zipfile
+
+    from .. import http
+    from . import fish
+
+    g = gpu()
+    vram = float(g.get("vram_gb") or 0)
+    if not g["ok"]:
+        raise RuntimeError("Fish S2 Pro cần card NVIDIA. Máy này không có.")
+    if vram < 23:
+        log(f"CẢNH BÁO: card của máy này có {vram:.0f} GB, Fish S2 Pro ghi cần ít nhất 24 GB. Vẫn cài để thử; nếu model không nạp được, lỗi sẽ hiện ở bước bật máy chủ.")
+    if config.IS_WINDOWS:
+        log("Lưu ý: dự án Fish chỉ ghi hỗ trợ Linux/WSL. Đây là cài thử trực tiếp trên Windows.")
+    free = shutil.disk_usage(config.TOOLS).free / 1e9
+    if free < 22:
+        raise RuntimeError(f"Cần khoảng 22 GB trống (model 11 GB + thư viện), ổ đĩa còn {free:.0f} GB.")
+    fish.stop()
+    if not (fish.SRC / "tools" / "api_server.py").exists():
+        log("Tải mã nguồn fish-speech...")
+        raw = http.request(f"https://github.com/fishaudio/fish-speech/archive/{fish.COMMIT}.zip", timeout=600)
+        fish.ROOT.mkdir(parents=True, exist_ok=True)
+        tmp = fish.ROOT / "unzip"
+        shutil.rmtree(tmp, ignore_errors=True)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            z.extractall(tmp)
+        inner = next(p for p in tmp.iterdir() if p.is_dir())
+        shutil.rmtree(fish.SRC, ignore_errors=True)
+        inner.rename(fish.SRC)
+        shutil.rmtree(tmp, ignore_errors=True)
+    uv = _uv(log)
+    if not uv:
+        raise RuntimeError("Không có công cụ uv để tạo môi trường Python cho Fish (kiểm tra mạng rồi bấm Cài lại).")
+    idx = str(config.get("torch_index") or "cu128")
+    extra = idx if idx in ("cu126", "cu128", "cu129") else "cu128"
+    log(f"Cài thư viện của Fish (PyTorch {extra} và các gói khác, vài GB)...")
+    tasks.shell([*uv, "sync", "--python", "3.12", "--extra", extra], log, cwd=fish.SRC)
+    if not (fish.WEIGHTS / "codec.pth").exists() or not list(fish.WEIGHTS.glob("model-*.safetensors")):
+        log("Tải model Fish S2 Pro (khoảng 11 GB)...")
+        tasks.shell([fish.python_exe(), "-c", "from huggingface_hub import snapshot_download; snapshot_download('fishaudio/s2-pro', local_dir=r'%s')" % fish.WEIGHTS], log)
+    log("Bật thử máy chủ Fish...")
+    fish.ensure(log)
+    log("Model đã nạp được trên card của máy này.")
+    try:
+        n = tts.fish_import_vieneu(log)
+        log(f"Thêm {n} giọng mẫu từ VieNeu. Fish hiện có {len(tts.fish_voices(refresh=True))} giọng.")
+    except tts.TTSError as e:
+        log(f"Chưa tạo được giọng mẫu: {e}")
+    finally:
+        fish.stop()  # leave the card free; it starts again by itself when a video needs a voice
+
+
+def install_fish_voices(log) -> None:
+    """Fish S2 Pro has no voices of its own: lend it the VieNeu presets as reference recordings."""
+    from . import fish
+
+    fish.ensure(log)
+    try:
+        n = tts.fish_import_vieneu(log)
+        log(f"Xong: thêm {n} giọng mẫu. Máy chủ Fish hiện có {len(tts.fish_voices(refresh=True))} giọng.")
+    finally:
+        fish.stop()
+
+
 def install_vietsub(log) -> None:
     """Downloader (yt-dlp) and speech recognition (faster-whisper) for Vietsub channels, in their own environment."""
     venv = config.TOOLS / "engines" / "vietsub" / ".venv"
@@ -444,6 +512,21 @@ def setup_steps() -> dict:
     return {"steps": steps, "rec": rec, "tasks": tasks.all_tasks(), "setup_done": bool(config.get("setup_done"))}
 
 
+def _fish_row(vram: float) -> dict:
+    """The Fish S2 Pro line of the System page: what is installed, and an honest warning for this machine's card."""
+    from . import fish
+
+    warn = []
+    if vram and vram < 23:
+        warn.append(f"Card máy này {vram:.0f} GB, model ghi cần ít nhất 24 GB: có thể không nạp được. Vẫn cài thử được.")
+    if config.IS_WINDOWS:
+        warn.append("Dự án Fish chỉ ghi hỗ trợ Linux/WSL; đây là cài thử thẳng trên Windows.")
+    ok = fish.installed()
+    return {"group": "Giọng đọc diễn cảm (thử nghiệm)", "key": "tts_fish", "title": "Fish Audio S2 Pro (diễn cảm xúc theo chỉ dẫn; ~22 GB ổ đĩa; chỉ dùng cá nhân, phi thương mại)",
+            "ok": ok or None, "detail": ("Đã cài. Tự bật khi kênh dùng giọng Fish, tự tắt khi đọc xong." if ok else "Chưa cài.") + (" CẢNH BÁO: " + " ".join(warn) if warn else ""),
+            "install": True, "optional": True, "link": "https://huggingface.co/fishaudio/s2-pro", "link_text": "Trang model và giấy phép"}
+
+
 INSTALLERS = {
     "claude_code": ("Cài Claude Code", install_claude_code),
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
@@ -451,6 +534,8 @@ INSTALLERS = {
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
+    "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),
+    "tts_fish_voices": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
 }
 
@@ -821,6 +906,8 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
+        _fish_row(vram),
+        {"group": "Giọng đọc diễn cảm (thử nghiệm)", "key": "tts_fish_voices", "title": "Giọng mẫu cho Fish, mượn từ các giọng VieNeu (Fish không có giọng sẵn)", **engine("fish_voices"), "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "link": "https://aivis-project.com/", "hint": "Tải và mở AivisSpeech; engine tự chạy ở cổng 10101."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "link": "https://voicevox.hiroshiba.jp/", "hint": "Tải và mở VOICEVOX; engine tự chạy ở cổng 50021."},
         *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],

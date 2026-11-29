@@ -293,6 +293,13 @@ def next_queued() -> dict | None:
 
 def notify(video_id: int | None, kind: str, text: str) -> None:
     """kind: done | review | error | published. Shown in the bell menu and as a desktop notification."""
+    if kind in ("error", "published"):  # a video that failed or went out belongs in the machine's history too
+        try:
+            from . import remote
+
+            remote.audit("video", text, kind)
+        except Exception:  # noqa: BLE001
+            pass
     with conn() as c:
         c.execute("INSERT INTO notifications(video_id, ts, kind, text) VALUES(?,?,?,?)", (video_id, time.time(), kind, text))
 

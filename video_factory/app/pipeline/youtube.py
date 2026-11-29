@@ -281,6 +281,21 @@ def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[di
     return out
 
 
+def delete(channel_id: int, video_id: str) -> None:
+    """Remove a video from the channel for good (its views and comments go with it)."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_delete", key=key, video_id=video_id)
+    from googleapiclient.errors import HttpError
+
+    try:
+        _service(channel_id).videos().delete(id=video_id).execute()
+    except HttpError as e:
+        if getattr(e, "status_code", None) == 404 or "videoNotFound" in str(e.content):
+            return  # already gone
+        raise YouTubeError(f"YouTube không xoá được video cũ: {_reason(e)}") from e
+
+
 def reply(channel_id: int, parent_id: str, text: str) -> str:
     """Post a reply under a comment, as the channel. Returns the new comment's id."""
     key = _elsewhere(channel_id)

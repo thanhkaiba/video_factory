@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -389,6 +389,24 @@ def channel_handover(cid: int, body: dict):
     except KeyError as e:
         _fail(e, 404)
     return {"ok": True}
+
+
+# --- the machine's full log as a file --------------------------------------------------------
+@app.get("/api/logs/bundle")
+def logs_bundle():
+    """A zip of the audit log, recent videos with their logs, install tasks, server log tails, machine and settings (no secrets)."""
+    data = logbundle.bundle("tải tay")
+    name = f"videofactory_logs_{cloud.worker_id()}_{time.strftime('%Y%m%d_%H%M')}.zip"
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/logs/send")
+def logs_send():
+    """Send a log bundle to the portal now (the portal asks this when its owner wants a fresh one)."""
+    try:
+        return logbundle.send("theo yêu cầu")
+    except Exception as e:
+        _fail(e)
 
 
 @app.post("/api/queue/pause")
@@ -1071,6 +1089,35 @@ def video_action(vid: int, action: str):
         _idle(v)
     if action == "retry":  # resumes: finished stages are kept
         jobs.enqueue(vid)
+    elif action in ("revoice", "revoice_replace"):
+        # Read the whole video again (with the channel's voice settings as they are now) and render it again.
+        # The script, the pictures, the music and the thumbnail are kept.
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản và ảnh để đọc lại giọng."))
+        proj = jobs.project_dir(vid)
+        for f in list((proj / "audio").glob("*")) if (proj / "audio").exists() else []:
+            f.unlink(missing_ok=True)
+        for name in ("voice.wav", "mix.wav", "final.mp4", "subs.ass", "subs.srt"):
+            (proj / name).unlink(missing_ok=True)
+        for sc in sb.get("scenes", []):  # what was done to the old recordings does not apply to the new ones
+            sc.pop("paced", None)
+            sc.pop("emoted", None)
+        for k in ("voices", "voices_engine", "pace_guard"):  # the characters are cast again, the pace measured again
+            sb.pop(k, None)
+        jobs.save_storyboard(vid, sb)
+        meta = dict(v["meta"])
+        if meta.get("fb"):  # the old post stays on the Page; the new video is posted as a new one
+            meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+        if v["youtube_id"]:  # YouTube cannot replace the file of a video: the next upload is a new video
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["revoiced"] = int(meta.get("revoiced", 0)) + 1
+        # Asked once, here: whichever way the new render gets published (the button, or the channel's
+        # auto-publish), the earlier copies are then kept or deleted as chosen.
+        meta["delete_old"] = action == "revoice_replace" and bool(meta.get("youtube_before") or meta.get("fb_before"))
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên." + (" Khi đăng bản mới xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
+        jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
         db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
@@ -1097,6 +1144,26 @@ def video_action(vid: int, action: str):
         jobs.enqueue(vid)
     elif action == "cancel":
         jobs.cancel(vid)
+    elif action in ("republish", "republish_replace"):
+        # Upload this video again as a new one. "replace" also deletes the copies it was published as before,
+        # once the new upload has succeeded.
+        ch = db.get_channel(v["channel_id"])
+        if not ch or not ch["yt_connected"]:
+            _fail(ValueError("Kênh chưa kết nối YouTube."))
+        if v["status"] not in ("review", "published", "scheduled") or not (jobs.project_dir(vid) / "final.mp4").exists():
+            _fail(ValueError("Video chưa có bản dựng xong để đăng lại."))
+        meta = dict(v["meta"])
+        if v["status"] in ("published", "scheduled"):  # the copy that is up now becomes "the earlier one"
+            if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+                meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+            if meta.get("fb"):
+                meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+        meta["delete_old"] = action == "republish_replace"
+        if v["status"] in ("published", "scheduled"):
+            meta["was"] = v["status"]
+        db.update_video(vid, status="uploading", progress=0, error="", publish_at=None, meta=meta)
+        db.log(vid, "Đăng lại thành video mới" + (", xoá bản cũ sau khi bản mới lên xong." if meta["delete_old"] else "; bản cũ được giữ."))
+        jobs.publish(vid)
     elif action == "publish":
         ch = db.get_channel(v["channel_id"])
         if not ch or not ch["yt_connected"]:
@@ -1420,7 +1487,11 @@ def cast_save(cid: int, body: dict):
             old["voice"] = voice
         for key in ("timbre", "tts_voice"):  # how this character sounds when their lines are read
             if key in body:
-                old[key] = str(body[key] or "").strip()
+                new = str(body[key] or "").strip()
+                if key == "tts_voice" and new != str(old.get("tts_voice") or ""):
+                    # a voice chosen (or cleared) by hand: no longer the casting's, and no age shift of its own
+                    old.update(voice_auto=False, voice_shift=[], voice_name="")
+                old[key] = new
     else:
         items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)

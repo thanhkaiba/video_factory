@@ -7,6 +7,7 @@ Any       -> a generic OpenAI-compatible /v1/audio/speech server, or `dummy` for
 from __future__ import annotations
 
 import re
+import time
 import json
 import math
 import struct
@@ -25,10 +26,11 @@ ENGINES = {
     "voicevox": {"label": "VOICEVOX (tiếng Nhật, giọng nhân vật)"},
     "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)"},
     "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)"},
+    "fish": {"label": "Fish Audio S2 Pro (máy chủ riêng trong WSL/Docker, diễn cảm xúc theo chỉ dẫn; chỉ dùng cá nhân)"},
     "openai": {"label": "Server OpenAI-compatible tuỳ chọn (mọi ngôn ngữ)"},
     "dummy": {"label": "Giả lập (bíp, để chạy thử)"},
 }
-ANY_LANGUAGE = ["openai", "dummy"]  # offered for every language; the rest are listed per language in languages.json
+ANY_LANGUAGE = ["fish", "openai", "dummy"]  # offered for every language; the rest are listed per language in languages.json
 
 
 class TTSError(RuntimeError):
@@ -188,9 +190,51 @@ def _dummy_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> N
 
 
 # --- public -------------------------------------------------------------------
+_catalog: dict = {}
+_OPENAI_HINT = {"alloy": ("", "adult"), "echo": ("male", "adult"), "fable": ("male", "adult"), "onyx": ("male", "adult"), "nova": ("female", "young"),
+                "shimmer": ("female", "adult"), "coral": ("female", "young"), "sage": ("female", "adult"), "ash": ("male", "adult"), "ballad": ("male", "young"), "verse": ("male", "adult")}
+
+
+def voice_catalog(cfg: dict) -> list[dict]:
+    """The voices this channel's engine can speak with: [{"id", "name", "gender", "age", "note"}]. Gender and
+    age are filled in where the engine says (ElevenLabs labels its voices); elsewhere only the name is
+    known and the casting works from that."""
+    engine = engine_for(cfg)
+    hit = _catalog.get(engine)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    out: list[dict] = []
+    p = _provider(engine)
+    if p and p.get("driver") == "elevenlabs":
+        from ... import providers
+
+        try:
+            got = json.loads(http.request("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": providers.key_for(p)}, timeout=40))
+            for v in got.get("voices") or []:
+                lab = v.get("labels") or {}
+                age = {"young": "young", "middle_aged": "adult", "middle aged": "adult", "old": "old"}.get(str(lab.get("age") or "").lower(), "")
+                out.append({"id": v["voice_id"], "name": v.get("name", ""), "gender": str(lab.get("gender") or "").lower(), "age": age,
+                            "note": ", ".join(str(lab.get(k)) for k in ("accent", "description", "use_case") if lab.get(k))[:80]})
+        except Exception:  # noqa: BLE001 - fall back to the voices listed for the provider
+            out = []
+    if not out and p:
+        for v in p.get("voices") or []:
+            v = v if isinstance(v, dict) else {"id": v, "name": v}
+            g, a = _OPENAI_HINT.get(str(v["id"]), ("", ""))
+            out.append({"id": str(v["id"]), "name": str(v.get("name") or v["id"]), "gender": g, "age": a, "note": ""})
+    if not out:
+        for v in list_voices(engine):
+            g, a = _OPENAI_HINT.get(str(v["id"]), ("", "")) if engine == "openai" else ("", "")
+            out.append({"id": str(v["id"]), "name": str(v.get("name") or v["id"]), "gender": g, "age": a, "note": ""})
+    _catalog[engine] = (time.time(), out)
+    return out
+
+
 def list_voices(engine: str) -> list[dict]:
     if engine in ("aivis", "voicevox"):
         return _vv_voices(engine)
+    if engine == "fish":
+        return fish_voices()
     if engine == "openai":
         return _oa_voices(engine)
     if engine == "vieneu":
@@ -206,11 +250,134 @@ def health(engine: str) -> tuple[bool, str]:
         if engine == "openai":
             base, _ = _oa_base(engine)
             return (True, "đang chạy") if http.alive(base + "/models") else (False, "không phản hồi")
+        if engine in ("fish", "fish_voices"):
+            from ...setup import fish
+
+            if not fish.alive():
+                if fish.local() and fish.installed():
+                    n = len(_fish_saved())
+                    if engine == "fish_voices":
+                        return (True, f"{n} giọng mẫu") if n else (False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu")
+                    return True, "đã cài (tự bật khi cần)" + ("" if n else ", CHƯA có giọng mẫu")
+                return False, "chưa cài" if fish.local() else "máy chủ không phản hồi"
+            n = len(fish_voices(refresh=True))
+            return (True, f"đang chạy, {n} giọng mẫu") if n else ((False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu") if engine == "fish_voices" else (True, "đang chạy, CHƯA có giọng mẫu"))
         if engine in ("f5vi", "vieneu"):
             return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài")
         return True, "sẵn sàng"
     except (http.HttpError, TTSError) as e:
         return False, "chưa chạy" if isinstance(e, http.HttpError) else str(e)[:80]
+
+
+# --- Fish Audio S2 Pro: a server of its own (Linux / WSL / Docker, 24 GB card), spoken to over HTTP ------------
+# The model has no voices built in: who speaks is given by a short reference recording with its transcript,
+# saved on the server under a name. Those saved references are this engine's "voices".
+def _fish_url() -> str:
+    return str(config.get("fish_url") or "http://127.0.0.1:8080").rstrip("/")
+
+
+_fish_seen = {"at": 0.0, "ids": []}
+
+
+def _fish_saved() -> list[str]:
+    """The voices saved for this machine's own Fish server, read from its folder (no server needed)."""
+    from ...setup import fish
+
+    d = fish.SRC / "references"
+    return sorted(p.name for p in d.iterdir() if p.is_dir()) if d.exists() else []
+
+
+def fish_voices(refresh: bool = False) -> list[dict]:
+    from ...setup import fish
+
+    if not fish.alive() and fish.local() and fish.installed():  # the server sleeps between videos: its voices are on disk
+        return [{"id": i, "name": i.replace("-", " ").replace("_", " ")} for i in _fish_saved()]
+    if refresh or time.time() - _fish_seen["at"] > 60:
+        try:
+            got = json.loads(http.request(_fish_url() + "/v1/references/list", headers={"Accept": "application/json"}, timeout=8))
+            _fish_seen["ids"] = sorted(str(x) for x in got.get("reference_ids") or [])
+        except (http.HttpError, ValueError):
+            _fish_seen["ids"] = []
+        _fish_seen["at"] = time.time()
+    return [{"id": i, "name": i.replace("-", " ").replace("_", " ")} for i in _fish_seen["ids"]]
+
+
+def fish_add_voice(voice_id: str, wav: Path, transcript: str) -> None:
+    """Save a reference recording on the Fish server as a voice."""
+    import uuid
+
+    boundary = uuid.uuid4().hex
+    parts = b"".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode() for k, v in (("id", voice_id), ("text", transcript)))
+    parts += f"--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\n".encode() + wav.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    got = json.loads(http.request(_fish_url() + "/v1/references/add", method="POST", body=parts, headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/json"}, timeout=120))
+    if not got.get("success") and "already exists" not in str(got.get("message")):
+        raise TTSError(f"Fish không nhận giọng mẫu '{voice_id}': {got.get('message')}")
+    _fish_seen["at"] = 0.0
+
+
+def fish_release() -> None:
+    """Stop this machine's Fish server (when the app started it): the card is needed for pictures next."""
+    from ...setup import fish
+
+    fish.stop()
+
+
+def _fish_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    from ...setup import fish
+
+    try:
+        fish.ensure()
+    except RuntimeError as e:
+        raise TTSError(str(e)) from e
+    voices = [v["id"] for v in fish_voices(refresh=True)]
+    voice = str(cfg.get("tts_voice") or "")
+    if voice not in voices:
+        if not voices:
+            raise TTSError("Máy chủ Fish chưa có giọng mẫu nào nên mỗi câu sẽ ra một giọng ngẫu nhiên. Vào trang Hệ thống bấm \"Tạo giọng mẫu cho Fish\" (mượn giọng VieNeu), hoặc thêm giọng mẫu trên máy chủ Fish.")
+        voice = voices[0]  # a channel that has not chosen: one fixed voice, never a random one per line
+    for i, (text, out) in enumerate(items):
+        body = {"text": text, "format": "wav", "reference_id": voice, "max_new_tokens": 0, "chunk_length": 200, "temperature": 0.7, "top_p": 0.7, "use_memory_cache": "on"}
+        try:
+            audio = http.request(_fish_url() + "/v1/tts", method="POST", body=body, timeout=900)
+        except http.HttpError as e:
+            raise TTSError(f"Máy chủ Fish lỗi khi đọc một câu: {str(e)[:300]}") from e
+        if len(audio) < 1000 or audio[:4] != b"RIFF":
+            raise TTSError("Máy chủ Fish không trả về âm thanh (kiểm tra cửa sổ của máy chủ Fish để xem lỗi).")
+        out.write_bytes(audio)
+        tick(i + 1)
+
+
+def fish_import_vieneu(log=print) -> int:
+    """Give the Fish server Vietnamese voices: each VieNeu preset reads one sentence, and that recording with
+    its text becomes a reference voice on the Fish server (named after the preset). Returns how many were added."""
+    import tempfile
+
+    presets = vieneu_voices()
+    if not presets:
+        raise TTSError("Chưa cài VieNeu-TTS (trang Hệ thống) nên không có giọng để làm mẫu. Hoặc tự thêm giọng mẫu trên máy chủ Fish.")
+    have = {v["id"] for v in fish_voices(refresh=True)}
+    line = "Xin chào, tôi sẽ kể cho bạn nghe một câu chuyện. Có những ngày trời mưa rất to, và cũng có những buổi sáng thật yên bình, khi cả nhà quây quần bên mâm cơm."
+    added = 0
+    with tempfile.TemporaryDirectory(prefix="vf_fish_") as d:
+        for v in presets:
+            vid = "vn-" + "".join(c if c.isalnum() else "-" for c in _ascii(str(v["name"]))).strip("-")[:40]
+            if not vid.strip("vn-") or vid in have:
+                continue
+            wav = Path(d) / f"{vid}.wav"
+            try:
+                _vieneu_synth([(line, wav)], {"tts_voice": v["id"]}, lambda n: None)
+                fish_add_voice(vid, wav, line)
+                added += 1
+                log(f"Đã thêm giọng mẫu {vid}")
+            except Exception as e:  # noqa: BLE001 - one voice failing must not stop the rest
+                log(f"Bỏ qua giọng {v['name']}: {str(e)[:120]}")
+    return added
+
+
+def _ascii(text: str) -> str:
+    import unicodedata
+
+    return unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode()
 
 
 def _provider(engine: str):
@@ -266,13 +433,21 @@ _TAG = re.compile(r"\[(?:" + "|".join(sorted(set(_ACT.values()))) + r"|cười|t
 
 def acts(cfg: dict) -> bool:
     """True when the engine performs the delivery itself; otherwise the app shapes the finished line."""
+    if engine_for(cfg) == "fish":
+        return True
     p = _provider(engine_for(cfg))
     return bool(p and p.get("tags"))
+
+
+# Fish S2 takes free-form directions in square brackets: each delivery as a short description of the voice.
+_FISH_ACT = {"whispers": "whisper", "soft": "low voice, gentle", "loud": "loud", "shouts": "shouting", "scared": "frightened, trembling voice", "tense": "tense, low voice",
+             "sad": "sad", "crying": "crying, sobbing voice", "sighs": "sigh", "tender": "tender, warm soft voice", "playful": "playful, teasing tone", "laughs": "laughing",
+             "excited": "excited", "angry": "angry", "curious": "curious tone"}
 _VIENEU_TAGS = {"sighs": "[thở dài]", "laughs": "[cười]"}
 
 
 def _plain(text: str) -> str:
-    return _TAG.sub("", text)
+    return re.sub(r"\[[^\[\]]{1,40}\]\s*", "", _TAG.sub("", text))  # the known tags, and any other short bracketed direction
 
 
 def directed(text: str, delivery: str, cfg: dict) -> str:
@@ -281,6 +456,8 @@ def directed(text: str, delivery: str, cfg: dict) -> str:
     if not delivery:
         return text
     engine = engine_for(cfg)
+    if engine == "fish":
+        return f"[{_FISH_ACT.get(delivery, delivery)}] {text}"
     p = _provider(engine)
     if p and p.get("tags"):
         return f"[{_ACT.get(delivery, delivery)}] {text}"
@@ -325,6 +502,8 @@ def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambd
             _vieneu_synth(raw, cfg, on_item)
         elif engine == "f5vi":
             _f5_synth(raw, cfg, on_item)
+        elif engine == "fish":
+            _fish_synth(raw, cfg, on_item)
         elif engine == "dummy":
             _dummy_synth(raw, cfg, on_item)
         elif _provider(engine):

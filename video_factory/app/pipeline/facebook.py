@@ -379,6 +379,17 @@ def comment_threads(cid: int, video_id: str, limit: int = 100) -> list[dict]:
     return out
 
 
+def delete(cid: int, video_id: str) -> None:
+    """Remove a video (and its post) from the Page for good."""
+    p = _need(cid)
+    try:
+        call("DELETE", video_id, {}, p["token"])
+    except FacebookError as e:
+        if e.code == 100 and "does not exist" in str(e):
+            return  # already gone
+        raise
+
+
 def reply(cid: int, comment_id: str, text: str) -> str:
     p = _need(cid)
     return str(call("POST", f"{comment_id}/comments", {"message": text}, p["token"]).get("id") or "")

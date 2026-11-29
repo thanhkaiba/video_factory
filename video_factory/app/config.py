@@ -72,7 +72,8 @@ DEFAULTS: dict = {
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
     # The cloud portal: this machine as a worker that the owner drives from a web page on Firebase
     "cloud_enabled": False,
-    "worker_locked": False,  # set once this machine has paired with the portal by code: from then on it only works as a worker
+    "worker_locked": False,
+    "logs_auto_send": True,  # a paired worker sends a full log bundle to the portal once a day and after a failure  # set once this machine has paired with the portal by code: from then on it only works as a worker
     "cloud_pairing": "",  # the pairing code the portal issued for this machine (holds its own key)
     "cloud_mode": "",  # "" = a worker of the portal | "sync" = runs by itself and only puts its channels on the server
     "cloud_db_url": "",  # the project's Realtime Database address
@@ -111,6 +112,7 @@ DEFAULTS: dict = {
     "asr_model": "small",  # faster-whisper model that recognises speech in Vietsub source videos
     # Voice engines (HTTP)
     "aivis_url": "http://127.0.0.1:10101",
+    "fish_url": "http://127.0.0.1:8080",  # a Fish Audio S2 Pro server (fish-speech tools/api_server.py) running in WSL or Docker
     "voicevox_url": "http://127.0.0.1:50021",
     "openai_tts_url": "",
     "openai_tts_key": "",
