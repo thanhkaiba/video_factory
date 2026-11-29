@@ -47,9 +47,6 @@
 #vf-splash h1 b i{display:block;font-style:inherit;animation:sp-up .62s cubic-bezier(.2,.9,.2,1) both}
 #vf-splash h1 b:nth-child(1) i{animation-delay:.78s}
 #vf-splash h1 b:nth-child(2) i{animation-delay:.9s;color:transparent;-webkit-text-stroke:2px #fff;text-shadow:5px 5px 0 var(--muse)}
-#vf-splash .sp-who{margin-top:14px;font:italic 700 clamp(14px,1.7vw,19px)/1.3 var(--ff);letter-spacing:.2em;text-transform:uppercase;
-  color:#ffffffc8;animation:sp-in .6s 1.1s both}
-#vf-splash .sp-who em{font-style:inherit;color:var(--muse);filter:brightness(1.5)}
 #vf-splash .sp-load{position:absolute;left:clamp(20px,6vw,90px);right:clamp(20px,6vw,90px);bottom:clamp(20px,5vh,46px);z-index:4;
   display:grid;grid-template-columns:1fr auto;gap:6px 16px;align-items:end;animation:sp-in .5s .9s both}
 #vf-splash .sp-step{font:italic 800 clamp(12px,1.4vw,15px)/1 var(--ff);letter-spacing:.34em;text-transform:uppercase;color:#ffffffd0}
@@ -60,31 +57,29 @@
 #vf-splash .sp-bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(var(--p,0));transition:transform .35s ease-out;
   background:linear-gradient(90deg,var(--muse),#fff);box-shadow:0 0 18px var(--muse)}
 #vf-splash .sp-bar i::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(110deg,transparent 0 10px,#ffffff66 10px 14px);animation:sp-run2 .7s linear infinite}
-/* the moving picture: big, in the middle of the screen; the still one becomes a soft backdrop behind it */
-#vf-splash .sp-gif{position:absolute;left:50%;top:42%;z-index:3;width:min(90vw,calc(60vh * var(--ar,1)),1400px);aspect-ratio:var(--ar,1);
-  transform:translate(-50%,-50%);display:none;filter:drop-shadow(0 0 44px color-mix(in srgb,var(--muse) 75%,transparent))}
-#vf-splash.gif .sp-gif{display:block;animation:sp-pop .7s .55s cubic-bezier(.2,1.2,.3,1) both}
-#vf-splash .sp-gif figure{position:absolute;inset:0;margin:0;overflow:hidden;background:#07040d;
-  clip-path:polygon(34px 0,100% 0,100% calc(100% - 34px),calc(100% - 34px) 100%,0 100%,0 34px)}
-#vf-splash .sp-gif img{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(1.15) contrast(1.05)}
+/* the clip: her, big. It fills the screen when it has the screen's shape; else it stands as tall as the screen in the middle */
+#vf-splash .sp-gif{position:absolute;left:50%;top:50%;z-index:1;height:min(100vh,calc(100vw / var(--ar,1)));aspect-ratio:var(--ar,1);
+  transform:translate(-50%,-50%);display:none}
+#vf-splash.gif .sp-gif{display:block;animation:sp-pop .8s .35s cubic-bezier(.2,.9,.3,1) both}
+#vf-splash .sp-gif figure{position:absolute;inset:0;margin:0;overflow:hidden;background:#07040d}
+#vf-splash .sp-gif video{width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;object-fit:cover;display:block;filter:saturate(1.18) contrast(1.06)}
 #vf-splash .sp-gif figure::after{content:'';position:absolute;inset:0;pointer-events:none;
-  background:repeating-linear-gradient(0deg,transparent 0 2px,#00000030 2px 3px),radial-gradient(120% 120% at 50% 40%,transparent 55%,#07040d99 100%);
-  box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 7px var(--muse)}
-#vf-splash .sp-gif::before{content:'';position:absolute;inset:0;transform:translate(12px,12px);background:var(--muse);z-index:-1;
-  clip-path:polygon(34px 0,100% 0,100% calc(100% - 34px),calc(100% - 34px) 100%,0 100%,0 34px)}
-#vf-splash .sp-gif b{position:absolute;left:-10px;top:-14px;z-index:2;padding:2px 14px 2px 10px;background:#fff;color:#07040d;transform:skewX(-12deg);
-  font:italic 900 clamp(12px,1.4vw,16px)/1.5 var(--ff);letter-spacing:.3em}
-#vf-splash .sp-gif b::before{content:'';display:inline-block;width:.6em;height:.6em;margin-right:.6em;border-radius:50%;background:#ef4444;animation:sp-blink 1s steps(2) infinite}
-#vf-splash .sp-gif u{position:absolute;right:-8px;bottom:-16px;z-index:2;padding:1px 12px;background:var(--muse);color:#fff;text-decoration:none;transform:skewX(-12deg);
-  font:900 clamp(13px,1.6vw,20px)/1.5 'Zen Maru Gothic','Yu Gothic',sans-serif;letter-spacing:.14em}
+  background:repeating-linear-gradient(0deg,transparent 0 2px,#00000026 2px 3px);box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 8px var(--muse)}
+#vf-splash.gif:not(.fill) .sp-gif{filter:drop-shadow(0 0 60px color-mix(in srgb,var(--muse) 80%,transparent))}
+#vf-splash.gif:not(.fill) .sp-gif figure{clip-path:polygon(9% 0,100% 0,91% 100%,0 100%)}
+#vf-splash.gif:not(.fill) .sp-gif figure::after{box-shadow:none}
+#vf-splash.gif.fill .sp-gif{inset:0;left:0;top:0;width:100%;height:100%;aspect-ratio:auto;transform:none;animation-name:sp-in}
+#vf-splash.gif.fill .sp-gif figure::after{box-shadow:none}
 #vf-splash.gif .sp-art{left:0!important;width:100%!important;clip-path:none!important}
-#vf-splash.gif .sp-art img{inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;transform:none;filter:blur(18px) brightness(.5) saturate(1.3);animation:none;scale:1.12}
-#vf-splash.gif .sp-kana{display:none}
+#vf-splash.gif .sp-art img{inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;transform:none;filter:blur(22px) brightness(.45) saturate(1.3);animation:none;scale:1.12}
+#vf-splash.gif .sp-kana,#vf-splash.gif .sp-burst{display:none}
+#vf-splash.gif .sp-tone{z-index:2;background:repeating-linear-gradient(0deg,transparent 0 2px,#00000014 2px 3px),
+  linear-gradient(0deg,#07040df2 0%,#07040d99 16%,transparent 40%),linear-gradient(180deg,#07040d99 0%,transparent 18%)}
+#vf-splash.gif .sp-stripe{z-index:3}
 #vf-splash.gif .sp-copy{bottom:clamp(58px,12vh,120px)}
-#vf-splash.gif h1{font-size:clamp(30px,5.4vw,70px);text-shadow:3px 3px 0 var(--muse),6px 6px 0 #07040d;margin-top:6px}
+#vf-splash.gif h1{font-size:clamp(34px,6vw,84px);text-shadow:3px 3px 0 var(--muse),6px 6px 0 #07040d;margin-top:6px}
 #vf-splash.gif h1 b{display:inline-block;vertical-align:bottom}
-#vf-splash.gif.hold .sp-gif{top:38%;width:min(84vw,calc(46vh * var(--ar,1)),1100px)}
-@keyframes sp-pop{from{opacity:0;transform:translate(-50%,-46%) scale(.82)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes sp-pop{from{opacity:0;transform:translate(-50%,-50%) scale(1.12)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 /* leaving: cut away on the slant */
 #vf-splash.out{clip-path:polygon(110% 0,110% 0,100% 100%,100% 100%);pointer-events:none}
 #vf-splash.out .sp-gif{transition:opacity .3s;opacity:0}
@@ -134,11 +129,10 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   <div class="sp-stripe d" aria-hidden="true"><span>NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦ NOW LOADING ✦ VIDEO FACTORY ✦</span></div>
   <i class="sp-corner tl"></i><i class="sp-corner br"></i>
   <div class="sp-kana" aria-hidden="true"></div>
-  <div class="sp-gif" aria-hidden="true"><b>ON AIR</b><figure><img alt="" decoding="async"></figure><u></u></div>
+  <div class="sp-gif" aria-hidden="true"><figure><video muted loop playsinline autoplay preload="auto" disablepictureinpicture></video></figure></div>
   <div class="sp-copy">
     <span class="sp-eye">Now loading</span>
     <h1><b><i>Video</i></b><b><i>Factory</i></b></h1>
-    <div class="sp-who"></div>
   </div>
   <div class="sp-load"><span class="sp-step">Đang nạp giao diện</span><span class="sp-pct"><span>00</span><small>%</small></span><div class="sp-bar"><i></i></div></div>
   <i class="sp-blade a"></i><i class="sp-blade b"></i>
@@ -147,25 +141,29 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
 (function () {
   var el = document.getElementById("vf-splash"), root = document.documentElement, t0 = Date.now();
   if (!el) return;
+  // only the first time the page is opened: a reload in the same tab goes straight to the page
+  try { if (sessionStorage.getItem("vf-splash-seen")) { el.remove(); return; } sessionStorage.setItem("vf-splash-seen", "1"); } catch (e) {}
   // her picture: the one last on the cover; the first visit has the default
   var d = { s: "/static/art/waifu/raiden.webp", c: "#8b5cf6", x: 50, y: 20, k: 1, n: "雷電将軍" };
   try { var j = JSON.parse(localStorage.getItem("vf-splash") || "null"); if (j && typeof j.s === "string" && /^\/static\/art\/[\w./-]+$/.test(j.s)) d = j; } catch (e) {}
   var hex = /^#[0-9a-f]{3,8}$/i.test(d.c) ? d.c : "#dc2626";
   el.style.setProperty("--muse", hex); el.style.setProperty("--fx", (+d.x || 50) + "%"); el.style.setProperty("--fy", (+d.y || 25) + "%");
   if (d.k) el.classList.add("cut");
-  el.querySelector(".sp-kana").textContent = String(d.n || "").slice(0, 14);
-  var who = el.querySelector(".sp-who"); who.textContent = "Studio đang mở cửa"; if (d.n) { who.textContent = "Trực ca hôm nay · "; var em = document.createElement("em"); em.textContent = String(d.n).slice(0, 24); who.appendChild(em); }
   var img = el.querySelector(".sp-art img");
   img.onload = function () { if (!d.k && img.naturalWidth < img.naturalHeight * 1.2) el.classList.add("tall"); el.classList.add("art"); };
   img.src = d.s;
-  // the moving picture: hers when she has one, else one of the others in turn
-  var pool = ["raiden2", "yae1", "himeko1", "kafka1", "yelan1"]; if (d.p && d.p.length) pool = d.p;
-  var g = /^[\w-]+$/.test(d.g || "") ? d.g : pool[Math.floor(Math.random() * pool.length)];
-  if (/^[\w-]+$/.test(g || "")) {
-    var mv = el.querySelector(".sp-gif img");
-    mv.onload = function () { el.style.setProperty("--ar", (mv.naturalWidth / mv.naturalHeight).toFixed(3)); el.querySelector(".sp-gif u").textContent = d.g ? String(d.n || "").slice(0, 14) : "ビデオファクトリー"; el.classList.add("gif"); };
-    mv.src = "/static/art/gif/" + g + ".webp";
-  }
+  // the clip: a different one each time; it fills the screen when it has the screen's shape, else stands tall in the middle
+  var clips = 9, last = 0; try { last = +localStorage.getItem("vf-splash-clip") || 0; } catch (e) {}
+  var n = 1 + Math.floor(Math.random() * clips); if (n === last) n = 1 + (n % clips);
+  try { localStorage.setItem("vf-splash-clip", n); } catch (e) {}
+  var mv = el.querySelector(".sp-gif video");
+  mv.addEventListener("loadeddata", function () {
+    var ar = mv.videoWidth / mv.videoHeight;
+    el.style.setProperty("--ar", ar.toFixed(3));
+    if (innerWidth <= innerHeight || ar > 1.15) el.classList.add("fill");  // a phone held upright is always filled
+    el.classList.add("gif"); var pl = mv.play(); if (pl && pl.catch) pl.catch(function () {});
+  });
+  mv.src = "/static/art/clip/c" + n + ".mp4";
 
   var pct = el.querySelector(".sp-pct span"), bar = el.querySelector(".sp-bar i"), step = el.querySelector(".sp-step");
   var p = 0, floor = 0, done = false, gone = false, held = false;
