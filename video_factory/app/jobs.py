@@ -1219,6 +1219,19 @@ def resume_now() -> None:
     _wake.set()
 
 
+STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "thumbnail": "làm thumbnail",
+               "render": "dựng video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
+
+
+def _where(vid: int) -> str:
+    """Where the work stopped, for the pause notice: which video, which step, how far."""
+    v = db.get_video(vid) or {}
+    waiting = len([x for x in db.list_videos() if x["status"] == "queued"])
+    name = (v.get("title") or v.get("topic") or f"video #{vid}")[:60]
+    step = STAGE_NAMES.get(v.get("stage") or "", v.get("stage") or "bắt đầu")
+    return f"Dừng ở video \"{name}\", bước {step} ({round(float(v.get('progress') or 0) * 100)}%)" + (f"; còn {waiting} video khác đang chờ." if waiting else ".")
+
+
 def _work_once() -> None:
     if _pause["until"] > time.time():
         _wake.wait(timeout=5)
@@ -1247,15 +1260,17 @@ def _work_once() -> None:
     except llm.QuotaError as e:
         # Not this video's fault: put it back (finished steps are kept) and wait for the quota to return.
         until = e.retry_at or time.time() + 30 * 60
-        _pause.update(until=until, reason=str(e))
+        where = _where(vid)
+        _pause.update(until=until, reason=f"{e} {where}")
         db.update_video(vid, status="queued", error="")
-        db.log(vid, f"{e} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
-        db.notify(vid, "error", f"{e} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
+        db.log(vid, f"{e} {where} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
+        db.notify(vid, "error", f"{e} {where} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
     except Exception as e:
         if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required", str(e), re.I):
             # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.
             until = time.time() + 30 * 60
             reason = "Tài khoản nhà cung cấp API báo không có tiền (credit) để chạy. Kiểm tra số dư và API key đúng tài khoản đã nạp, vừa nạp thì chờ vài phút."
+            reason = f"{reason} {_where(vid)}"
             _pause.update(until=until, reason=reason)
             db.update_video(vid, status="queued", error="")
             db.log(vid, f"{reason} Chi tiết: {str(e)[:300]}")

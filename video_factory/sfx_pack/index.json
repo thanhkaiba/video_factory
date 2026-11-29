@@ -292,5 +292,136 @@
   "creator": "BenjaminNelan",
   "source": "freesound",
   "page": "https://freesound.org/people/BenjaminNelan/sounds/321084"
+ },
+ {
+  "id": "ab34832f-b3d7-4001-afd5-249c7ec82f72",
+  "file": "heartbeat.mp3",
+  "title": "Human Heartbeat (60 BPM)",
+  "tags": [
+   "heart",
+   "heart-beat",
+   "heartbeat",
+   "human",
+   "stethoscope"
+  ],
+  "wants": [
+   "heartbeat slow"
+  ],
+  "seconds": 5.1,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "FenrirFangs",
+  "source": "freesound",
+  "page": "https://freesound.org/people/FenrirFangs/sounds/213181"
+ },
+ {
+  "id": "19c71e71-d3ec-469d-b454-b24e905c2952",
+  "file": "thunder_clap.mp3",
+  "title": "Thunder Clap",
+  "tags": [
+   "clap",
+   "field-recording",
+   "thunder",
+   "thunderclap",
+   "thunderstorm"
+  ],
+  "wants": [
+   "thunder clap"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "DaniloSFX",
+  "source": "freesound",
+  "page": "https://freesound.org/people/DaniloSFX/sounds/672776"
+ },
+ {
+  "id": "7183a3c4-a0d2-4e84-9290-9b2e717d132e",
+  "file": "wind_howling_gust.mp3",
+  "title": "Howling Wind",
+  "tags": [
+   "blow",
+   "blowing",
+   "chill",
+   "cold",
+   "gale",
+   "gust",
+   "gusts",
+   "howl",
+   "howling",
+   "rattle"
+  ],
+  "wants": [
+   "wind howling gust"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "Kodack",
+  "source": "freesound",
+  "page": "https://freesound.org/people/Kodack/sounds/256862"
+ },
+ {
+  "id": "a94b95a7-fce6-49af-afcc-84c29a60a46e",
+  "file": "match_striking_lighting.mp3",
+  "title": "Match - Strike and Light 02.wav",
+  "tags": [
+   "Match",
+   "fire",
+   "flame",
+   "light",
+   "match",
+   "matchbox",
+   "strike"
+  ],
+  "wants": [
+   "match striking lighting"
+  ],
+  "seconds": 5.5,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "JarredGibb",
+  "source": "freesound",
+  "page": "https://freesound.org/people/JarredGibb/sounds/248236"
+ },
+ {
+  "id": "c9015f45-cb70-4539-be63-cef4c15544c8",
+  "file": "water_pouring_glass.mp3",
+  "title": "Pouring Water",
+  "tags": [
+   "glass",
+   "pouring",
+   "water"
+  ],
+  "wants": [
+   "water pouring into glass"
+  ],
+  "seconds": 7.9,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "runirasmussen",
+  "source": "freesound",
+  "page": "https://freesound.org/people/runirasmussen/sounds/172377"
+ },
+ {
+  "id": "5671cf41-face-47f6-957e-300684199579",
+  "file": "water_dripping_tap.mp3",
+  "title": "tap dripping in sink.wav",
+  "tags": [
+   "basin",
+   "dripping",
+   "sink",
+   "tap",
+   "water"
+  ],
+  "wants": [
+   "water dripping tap"
+  ],
+  "seconds": 8.0,
+  "ambience": false,
+  "license": "cc0",
+  "creator": "odilonmarcenaro",
+  "source": "freesound",
+  "page": "https://freesound.org/people/odilonmarcenaro/sounds/121546"
  }
 ]
