@@ -223,6 +223,10 @@ def _loop() -> None:
             try:
                 cfg = _settings()
                 _heartbeat(cfg)
+                if "ai" in roles():
+                    from . import social
+
+                    _db("PUT", f"{cfg['base']}/logins", social.local_logins() or None)
                 nonlocal last_sweep
                 if time.time() - last_sweep > 600:
                     last_sweep = time.time()
@@ -302,22 +306,21 @@ def _pack_images(images) -> list[str]:
     return out
 
 
-def remote_llm(kind: str, system: str, prompt: str, schema: dict | None = None, role: str = "writer", images=None, max_tokens: int = 32000):
-    """Ask an AI machine. Returns what llm.ask / llm.research would; raises llm's own errors (out of quota
-    pauses the queue here exactly as it would on a single machine)."""
+def _ask_ai_machine(job: dict, wait: float) -> dict:
+    """Put a job for an AI machine in the database and wait for its answer (stops at once when the video is
+    cancelled or the queue is paused)."""
     from . import llm, proc
 
     cfg = _settings()
     if not ai_machines():
         raise llm.QuotaError("Không có máy AI nào đang bật và đã đăng nhập AI. Bật máy AI (hoặc đổi vai trò máy này thành \"cả hai\" ở Cài đặt).", time.time() + 300)
     rid = f"{worker_id()}-{int(time.time() * 1000):x}-{uuid.uuid4().hex[:6]}"
-    _db("PUT", f"{_llm_base(cfg)}/req/{rid}", {"kind": kind, "system": system, "prompt": prompt, "schema": json.dumps(schema) if schema else "", "role": role,
-                                               "max_tokens": int(max_tokens), "images": _pack_images(images), "from": worker_id(), "at": int(time.time() * 1000)}, timeout=120)
+    _db("PUT", f"{_llm_base(cfg)}/req/{rid}", {**job, "from": worker_id(), "at": int(time.time() * 1000), "wait": int(wait)}, timeout=120)
     started, res = time.time(), None
     try:
         while res is None:
-            proc.check()  # the video was cancelled or the queue paused: stop waiting
-            if time.time() - started > llm.CLI_TIMEOUT + 900:
+            proc.check()
+            if time.time() - started > wait:
                 raise llm.LLMError("Máy AI không trả lời trong thời gian cho phép.")
             time.sleep(1.5)
             try:
@@ -330,6 +333,16 @@ def remote_llm(kind: str, system: str, prompt: str, schema: dict | None = None, 
                 _db("DELETE", f"{_llm_base(cfg)}/{part}/{rid}")
             except Exception:  # noqa: BLE001
                 pass
+    return res
+
+
+def remote_llm(kind: str, system: str, prompt: str, schema: dict | None = None, role: str = "writer", images=None, max_tokens: int = 32000):
+    """Ask an AI machine. Returns what llm.ask / llm.research would; raises llm's own errors (out of quota
+    pauses the queue here exactly as it would on a single machine)."""
+    from . import llm
+
+    res = _ask_ai_machine({"kind": kind, "system": system, "prompt": prompt, "schema": json.dumps(schema) if schema else "", "role": role,
+                           "max_tokens": int(max_tokens), "images": _pack_images(images)}, llm.CLI_TIMEOUT + 900)
     u = res.get("usage") or {}
     if u.get("calls"):
         llm._count(u.get("input", 0), u.get("output", 0), u.get("cost_usd", 0.0), provider=u.get("provider") or "claude_code", model=u.get("model") or "")
@@ -338,6 +351,85 @@ def remote_llm(kind: str, system: str, prompt: str, schema: dict | None = None, 
             raise llm.QuotaError(f"{res['error']} (máy AI: {res.get('by', '?')})", float(res["quota"]) or None)
         raise llm.LLMError(f"{res['error']} (máy AI: {res.get('by', '?')})")
     return (res.get("text", ""), bool(res.get("web"))) if kind == "research" else json.loads(res["data"])
+
+
+class ServiceError(RuntimeError):
+    """A publishing / comment call failed on the AI machine (its message says why)."""
+
+
+def remote_service(name: str, args: dict, wait: float = 600):
+    """Have the AI machine do a publishing or comment call (see social.py) and return its result."""
+    res = _ask_ai_machine({"kind": "svc", "name": name, "args": json.dumps(args, ensure_ascii=False)}, wait)
+    if res.get("error"):
+        raise ServiceError(f"{res['error']} (máy AI: {res.get('by', '?')})")
+    return json.loads(res.get("data") or "null")
+
+
+_logins_seen = {"at": 0.0, "data": {}}
+
+
+def remote_logins() -> dict:
+    """{channel key: {"youtube", "facebook", ..., "by"}}: what the AI machines that are on are signed in to."""
+    if time.time() - _logins_seen["at"] > 30:
+        try:
+            cfg = _settings()
+            allw = _db("GET", cfg["base"].rsplit("/", 1)[0]) or {}
+            merged: dict = {}
+            for wid, w in allw.items():
+                info = (w or {}).get("info") or {}
+                if wid == worker_id() or "ai" not in (info.get("roles") or []) or time.time() * 1000 - float(info.get("at") or 0) > 100_000:
+                    continue
+                for key, e in ((w or {}).get("logins") or {}).items():
+                    cur = merged.setdefault(key, {"by": info.get("name") or wid})
+                    cur.update({k: v for k, v in e.items() if v and not cur.get(k)})
+            _logins_seen["data"] = merged
+        except Exception:  # noqa: BLE001
+            _logins_seen["data"] = {}
+        _logins_seen["at"] = time.time()
+    return _logins_seen["data"]
+
+
+def _storage(cfg: dict) -> tuple[str, str]:
+    if not cfg["bucket"]:
+        raise RuntimeError("Cần Firebase Storage để chuyển video giữa các máy: nhập tên bucket ở Cài đặt → Portal trên cloud (trên cả hai máy).")
+    return str(config.get("cloud_storage_url") or "https://firebasestorage.googleapis.com").rstrip("/"), cfg["bucket"]
+
+
+def put_file(path) -> str:
+    """Upload a file for another machine to fetch. Returns its name in Storage."""
+    cfg = _settings()
+    host, bucket = _storage(cfg)
+    name = f"vf/{cfg['uid']}/transfer/{uuid.uuid4().hex[:12]}_{path.name}"
+    boundary = uuid.uuid4().hex
+    meta = json.dumps({"name": name, "contentType": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}).encode()
+    body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode())
+    req = urllib.request.Request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {_token()}", "Content-Type": f"multipart/related; boundary={boundary}"})
+    urllib.request.urlopen(req, timeout=1800).read()
+    return name
+
+
+def get_file(name: str, dest):
+    """Download a transferred file to `dest` and return it."""
+    cfg = _settings()
+    host, bucket = _storage(cfg)
+    req = urllib.request.Request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}?alt=media", headers={"Authorization": f"Bearer {_token()}"})
+    with urllib.request.urlopen(req, timeout=1800) as r, open(dest, "wb") as f:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+    return dest
+
+
+def drop_file(name: str) -> None:
+    try:
+        cfg = _settings()
+        host, bucket = _storage(cfg)
+        urllib.request.urlopen(urllib.request.Request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}", method="DELETE", headers={"Authorization": f"Bearer {_token()}"}), timeout=60).read()
+    except Exception:  # noqa: BLE001 - a leftover file is only clutter
+        pass
 
 
 def _claim(cfg: dict, rid: str) -> bool:
@@ -367,11 +459,13 @@ def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
 
     from . import llm
 
-    if time.time() * 1000 - float(job.get("at") or 0) > (llm.CLI_TIMEOUT + 900) * 1000:
+    if time.time() * 1000 - float(job.get("at") or 0) > (float(job.get("wait") or llm.CLI_TIMEOUT + 900)) * 1000:
         _db("DELETE", f"{_llm_base(cfg)}/req/{rid}")  # the asker gave up long ago
         return
     if not _claim(cfg, rid):
         return
+    if job.get("kind") == "svc":
+        return _serve_service(cfg, rid, job)
     tmp = Path(tempfile.mkdtemp(prefix="vf_llm_"))
     before = llm.get_usage()
     out: dict = {"by": worker_id()}
@@ -401,6 +495,33 @@ def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
     _state["served"] += 1
 
 
+_busy: set[str] = set()
+
+
+def _serve_service(cfg: dict, rid: str, job: dict) -> None:
+    """A publishing or comment call for a GPU worker, done with this machine's logins."""
+    from . import social
+
+    out: dict = {"by": worker_id()}
+    try:
+        fn = social.SERVICES.get(str(job.get("name")))
+        if not fn:
+            raise RuntimeError("Máy AI chạy bản cũ, chưa biết việc này. Cập nhật app trên máy AI.")
+        out["data"] = json.dumps(fn(**json.loads(job.get("args") or "{}")), ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)[:500]
+    out["at"] = int(time.time() * 1000)
+    _db("PUT", f"{_llm_base(cfg)}/res/{rid}", out, timeout=120)
+    _state["served"] += 1
+
+
+def _in_thread(cfg: dict, rid: str, job: dict) -> None:
+    try:
+        _serve_llm(cfg, rid, job)
+    finally:
+        _busy.discard(rid)
+
+
 def _ai_loop() -> None:
     """On an AI machine: take the AI calls other machines ask for, one at a time."""
     while not _stop.is_set():
@@ -414,6 +535,11 @@ def _ai_loop() -> None:
             for rid, job in todo:
                 if _stop.is_set():
                     break
+                if job.get("kind") == "svc":  # uploads and comment calls run beside the writing, a few at a time
+                    if rid not in _busy and len(_busy) < 3:
+                        _busy.add(rid)
+                        threading.Thread(target=_in_thread, args=(cfg, rid, job), daemon=True).start()
+                    continue
                 _serve_llm(cfg, rid, job)
             _stop.wait(2 if todo else 3)
         except Exception as e:  # noqa: BLE001

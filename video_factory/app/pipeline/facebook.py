@@ -40,6 +40,16 @@ def _base(video: bool = False) -> str:
 
 def call(method: str, path: str, params: dict | None = None, token: str = "", files: dict | None = None, video: bool = False, timeout: float = 120) -> dict:
     """One Graph API call -> the decoded answer. `files`: {field: (file name, bytes)} sends multipart."""
+    if token.startswith("@remote:"):  # the login lives on the AI machine: it makes the call
+        from .. import cloud, social
+
+        _, which, key = token.split(":", 2)
+        if files:
+            raise FacebookError("Việc này phải làm trên máy AI (máy giữ đăng nhập Facebook).")
+        try:
+            return social.remote("fb_call", key=key, which=which, method=method, path=path, params=params or {}, video=video)
+        except cloud.ServiceError as e:
+            raise FacebookError(str(e)) from e
     params = {k: (json.dumps(v) if isinstance(v, (dict, list, bool)) else str(v)) for k, v in (params or {}).items() if v is not None}
     if token:
         params["access_token"] = token
@@ -105,7 +115,17 @@ def _all() -> dict:
 
 def page(cid: int) -> dict | None:
     """{"page_id", "page_name", "token", "user_token", "user_expires"} of the Page connected to a channel."""
-    return _all().get(str(cid))
+    p = _all().get(str(cid))
+    if p and p.get("token"):
+        return p
+    from .. import social
+
+    r = social.remote_login(cid, "facebook")  # a GPU-only worker: the AI machine holds the login and makes the calls
+    if r:
+        key = social.key_of(cid)
+        return {"page_id": r.get("page_id", ""), "page_name": r.get("facebook", ""), "token": f"@remote:page:{key}",
+                "user_token": f"@remote:user:{key}" if r.get("ads_days") else "", "user_expires": time.time() + float(r.get("ads_days") or 0) * 86400}
+    return p
 
 
 def info(cid: int) -> dict:
@@ -222,6 +242,19 @@ CHUNK = 8 * 1024 * 1024
 def upload(cid: int, video: Path, title: str, description: str, thumbnail: Path | None = None, publish_at: str | None = None, log=print, tick=lambda f: None) -> dict:
     """Upload a finished video to the Page in pieces. Returns {"video_id", "post_id", "url"}."""
     p = _need(cid)
+    if p["token"].startswith("@remote:"):  # the AI machine holds the Page: the video goes to it through Storage
+        from .. import cloud, social
+
+        log("Chuyển video sang máy AI để đăng lên Facebook...")
+        names = {"video": cloud.put_file(video), "thumb": cloud.put_file(thumbnail) if thumbnail and thumbnail.exists() else "", "srt": ""}
+        try:
+            return social.remote("fb_upload", 3 * 3600, key=social.key_of(cid), files=names, title=title, description=description, publish_at=publish_at)
+        except cloud.ServiceError as e:
+            raise FacebookError(str(e)) from e
+        finally:
+            for n in names.values():
+                if n:
+                    cloud.drop_file(n)
     size = video.stat().st_size
     start = call("POST", f"{p['page_id']}/videos", {"upload_phase": "start", "file_size": size}, p["token"], video=True)
     session, vid = start["upload_session_id"], start.get("video_id", "")

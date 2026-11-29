@@ -48,9 +48,16 @@ Mỗi máy chọn vai trò ở Cài đặt → Portal trên cloud → "Vai trò 
 
 - **Máy dựng (GPU):** giữ kênh và hàng đợi, làm giọng, ảnh, tiếng động, dựng video. Không cần đăng nhập
   Claude Code / Codex: mọi việc AI (viết, duyệt kịch bản, đạo diễn, trả lời bình luận...) được gửi sang máy AI.
-- **Máy AI:** đăng nhập Claude Code / Codex (hoặc nhập API key) một lần, chỉ viết giúp các máy dựng. Không cần
-  card đồ họa. Dùng thiết lập AI của chính nó (model nào, AI dự phòng nào).
+- **Máy AI:** là máy giữ mọi đăng nhập. Đăng nhập Claude Code / Codex (hoặc nhập API key) và kết nối YouTube,
+  Facebook của các kênh ở máy này. Nó viết giúp các máy dựng, **tải video lên YouTube / Facebook, lấy số liệu,
+  đọc và trả lời bình luận, tạo quảng cáo** thay cho chúng. Không cần card đồ họa. Dùng thiết lập AI của chính nó.
+  Video dựng xong đi từ máy dựng sang máy AI qua Firebase Storage (cần nhập tên bucket trên cả hai máy), tải lên
+  xong thì file trung gian bị xoá.
 - **Cả hai:** một máy làm hết như trước, và cũng viết giúp máy khác khi được hỏi.
+
+Kênh trên máy dựng và kênh trên máy AI được nối với nhau **theo tên kênh**. Cách gọn nhất: máy cũ (đang có đủ
+đăng nhập) đổi vai trò thành Máy AI và đẩy kênh lên server kèm "ngừng chạy ở máy này"; máy 4090 lấy kênh về
+(không cần kèm đăng nhập). Máy dựng sẽ hiện "đăng qua máy AI: tên-máy" ở phần YouTube của kênh.
 
 Các máy phải ghép cùng một mã chủ sở hữu. Máy dựng thấy máy AI nào đang bật thì gửi việc; không có máy AI nào
 bật thì hàng đợi tạm dừng và tự thử lại sau 5 phút. Hết hạn mức AI ở máy AI thì hàng đợi ở máy dựng tạm dừng

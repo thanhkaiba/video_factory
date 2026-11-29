@@ -178,7 +178,14 @@ def _channel(row) -> dict:
     cfg.update(json.loads(d.pop("config") or "{}"))
     d["config"] = cfg
     d["yt_connected"] = bool(d.pop("yt_token"))
+    if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login
+        r = remote_youtube(d["name"])
+        if r:
+            d.update(yt_connected=True, yt_title=f"{r.get('youtube')} (đăng qua máy AI: {r.get('by')})", yt_remote=True)
     return d
+
+
+remote_youtube = None  # set by the cloud module: channel name -> the AI machine's login for it, or None
 
 
 def _video(row) -> dict:

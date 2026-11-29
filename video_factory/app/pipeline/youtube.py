@@ -22,6 +22,24 @@ class YouTubeError(RuntimeError):
     pass
 
 
+def _elsewhere(channel_id: int) -> str:
+    """The channel's name key when this machine has no YouTube login for it but an AI machine does."""
+    if db.get_channel_token(channel_id):
+        return ""
+    from .. import social
+
+    return social.key_of(channel_id) if social.remote_login(channel_id, "youtube") else ""
+
+
+def _remote(name: str, wait: float = 600, **args):
+    from .. import cloud, social
+
+    try:
+        return social.remote(name, wait, **args)
+    except cloud.ServiceError as e:
+        raise YouTubeError(str(e)) from e
+
+
 def _client_config() -> dict:
     raw = config.get("youtube_client_secret")
     if not raw:
@@ -84,6 +102,24 @@ def _service(channel_id: int):
 
 
 def upload(channel_id: int, video: Path, title: str, description: str, tags: list[str], cfg: dict, publish_at: str | None, thumbnail: Path | None, srt: Path | None, log=print, tick=lambda f: None, on_warn=lambda m: None) -> str:
+    key = _elsewhere(channel_id)
+    if key:  # the AI machine holds the YouTube login: the video goes to it through Storage and it uploads
+        from .. import cloud
+
+        log("Chuyển video sang máy AI để đăng lên YouTube...")
+        names = {"video": cloud.put_file(video), "thumb": cloud.put_file(thumbnail) if thumbnail and thumbnail.exists() else "", "srt": cloud.put_file(srt) if srt and srt.exists() else ""}
+        tick(0.5)
+        try:
+            got = _remote("yt_upload", wait=3 * 3600, key=key, files=names, title=title, description=description, tags=tags, cfg={k: v for k, v in cfg.items() if isinstance(v, (str, int, float, bool, type(None)))}, publish_at=publish_at)
+        finally:
+            for n in names.values():
+                if n:
+                    cloud.drop_file(n)
+        for w in got.get("warnings") or []:
+            on_warn(w)
+        tick(1.0)
+        log("Máy AI đã đăng video lên YouTube.")
+        return got["id"]
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
@@ -153,6 +189,9 @@ def _fit_tags(tags: list[str]) -> list[str]:
 
 def update_text(channel_id: int, video_id: str, title: str, description: str, tags: list[str]) -> None:
     """Change title, description and tags of a video that is already on YouTube (everything else is kept)."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_update_text", key=key, video_id=video_id, title=title, description=description, tags=tags)
     yt = _service(channel_id)
     items = yt.videos().list(part="snippet", id=video_id).execute().get("items", [])
     if not items:
@@ -164,6 +203,11 @@ def update_text(channel_id: int, video_id: str, title: str, description: str, ta
 
 def set_thumbnail(channel_id: int, video_id: str, thumbnail: Path) -> None:
     """Replace the thumbnail of a video that is already on YouTube."""
+    key = _elsewhere(channel_id)
+    if key:
+        import base64
+
+        return _remote("yt_thumbnail", key=key, video_id=video_id, image=base64.b64encode(thumbnail.read_bytes()).decode())
     from googleapiclient.http import MediaFileUpload
 
     yt = _service(channel_id)
@@ -171,6 +215,9 @@ def set_thumbnail(channel_id: int, video_id: str, thumbnail: Path) -> None:
 
 
 def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_stats", key=key, video_ids=video_ids) if video_ids else {}
     if not video_ids:
         return {}
     yt = _service(channel_id)
@@ -185,6 +232,9 @@ def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:
 def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[dict]:
     """Top-level comments of a video, newest first: [{id, author, text, likes, at, own, answered}].
     `own`: written by the channel itself; `answered`: the channel has already replied under it."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_comments", key=key, video_id=video_id, limit=limit)
     from googleapiclient.errors import HttpError
 
     yt = _service(channel_id)
@@ -217,6 +267,9 @@ def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[di
 
 def reply(channel_id: int, parent_id: str, text: str) -> str:
     """Post a reply under a comment, as the channel. Returns the new comment's id."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_reply", key=key, parent_id=parent_id, text=text)
     from googleapiclient.errors import HttpError
 
     try:

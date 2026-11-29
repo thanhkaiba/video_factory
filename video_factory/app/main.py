@@ -148,6 +148,20 @@ def _spend_view() -> dict:
     return {"providers": rows, "accounts": accounts}
 
 
+def _channels() -> list[dict]:
+    return db.list_channels()
+
+
+def _remote_youtube(name: str):
+    if not cloud.delegates():
+        return None
+    e = cloud.remote_logins().get(handover._key(name))
+    return e if e and e.get("youtube") else None
+
+
+db.remote_youtube = _remote_youtube
+
+
 def _ai_view() -> dict:
     """Who writes and reviews. On a GPU-only worker that is an AI machine reached through the portal's database."""
     if cloud.delegates():
@@ -415,7 +429,7 @@ def _empty_use() -> dict:
 def state():
     return {
         "settings": _public_settings(),
-        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in db.list_channels()],
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels()],
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
         "languages": {
