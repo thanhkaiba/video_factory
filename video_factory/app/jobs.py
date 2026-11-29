@@ -275,7 +275,7 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     # 4. thumbnail from a frame of the video
     stage("thumbnail", 0.70)
     # fonts of the channel's language, and of the script the subtitles are written in (Chinese / Korean use the CJK set)
-    for fname, _, url in fonts.missing_downloads(cfg["language"]) + (fonts.missing_downloads("ja") if vietsub.TARGETS[vietsub.target(cfg)][4] == "ja" and cfg["language"] != "ja" else []):
+    for fname, _, url in fonts.missing_downloads(cfg["language"]) + vietsub.font_downloads(cfg):
         try:
             from .setup import tasks
 
@@ -288,11 +288,8 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
         if not bg.exists():
             vietsub.frame(src, dur * 0.3, bg)
         sb.setdefault("thumb_layout", "bottom")
-        thumb_lang = vietsub.TARGETS[vietsub.target(cfg)][4]
-        if not thumb_lang:  # no display font for this script: a clean frame beats broken letters
-            sb["thumbnail_lines"] = []
-            save_storyboard(vid, sb)
-        compose_thumb(sb, {**cfg, "language": thumb_lang or cfg["language"], "format": "short" if h > w else "long"}, bg, thumb)
+        tcfg = vietsub.thumb_cfg(cfg)  # None: this script cannot be drawn here - a clean frame beats broken letters
+        compose_thumb(sb if tcfg else {**sb, "thumbnail_lines": []}, {**(tcfg or cfg), "format": "short" if h > w else "long"}, bg, thumb)
 
     # 5. burn the subtitles in
     stage("render", 0.74)

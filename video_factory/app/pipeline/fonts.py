@@ -17,6 +17,56 @@ THUMB_FONTS = {
 }
 THUMB_DEFAULT = "anton"
 
+# Fonts for scripts the fonts above do not cover - one for subtitles (bold, built for reading) and one for
+# thumbnail text (the heaviest weight of the same family), each chosen as a face designed for that script
+# rather than a fallback. code -> {"sub": (file, family name for subtitles, url), "thumb": (file, name, url)}.
+SCRIPT_FONTS = {
+    "ru": {"sub": ("FiraSans-ExtraBold.ttf", "Fira Sans ExtraBold", "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-ExtraBold.ttf"), "thumb": ("FiraSans-Black.ttf", "Fira Sans Black", "https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-Black.ttf")},
+    "th": {"sub": ("Kanit-Bold.ttf", "Kanit", "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf"), "thumb": ("Kanit-Black.ttf", "Kanit Black", "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Black.ttf")},
+    "ar": {"sub": ("Tajawal-ExtraBold.ttf", "Tajawal ExtraBold", "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-ExtraBold.ttf"), "thumb": ("Tajawal-Black.ttf", "Tajawal Black", "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Black.ttf")},
+    "hi": {"sub": ("Poppins-Bold.ttf", "Poppins", "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"), "thumb": ("Poppins-Black.ttf", "Poppins Black", "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Black.ttf")},
+    "zh": {"sub": ("NotoSansCJKsc-Bold.otf", "Noto Sans CJK SC", "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf"), "thumb": ("NotoSansCJKsc-Black.otf", "Noto Sans CJK SC Black", "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Black.otf")},
+    "ko": {"sub": ("NotoSansCJKkr-Bold.otf", "Noto Sans CJK KR", "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/Korean/NotoSansCJKkr-Bold.otf"), "thumb": ("NotoSansCJKkr-Black.otf", "Noto Sans CJK KR Black", "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/Korean/NotoSansCJKkr-Black.otf")},
+}
+COMPLEX = {"th", "ar", "hi"}  # scripts whose letters join or stack: drawing them needs the shaping engine
+
+
+def _raw(url: str) -> str:
+    """github.com/<repo>/raw/main/... as the raw host, which serves the file directly (the other form
+    redirects, and the redirect is refused on some networks)."""
+    import re
+
+    return re.sub(r"^https://github\.com/([^/]+/[^/]+)/raw/([^/]+)/", r"https://raw.githubusercontent.com/\1/\2/", url)
+
+
+def script_downloads(code: str) -> list[list[str]]:
+    """Fonts of one script that are not on disk yet, as [file, family, url]."""
+    spec = SCRIPT_FONTS.get(code) or {}
+    return [list(v) for v in spec.values() if not (config.FONTS / v[0]).exists()]
+
+
+def sub_family(code: str) -> str:
+    """Subtitle font family for a script, once its file is there ("" = leave the channel's font)."""
+    spec = SCRIPT_FONTS.get(code)
+    return spec["sub"][1] if spec and (config.FONTS / spec["sub"][0]).exists() else ""
+
+
+def can_shape() -> bool:
+    try:
+        from PIL import features
+
+        return bool(features.check("raqm"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def can_draw(code: str) -> bool:
+    """Can thumbnail text in this script be drawn correctly on this machine?"""
+    spec = SCRIPT_FONTS.get(code)
+    if not spec or not (config.FONTS / spec["thumb"][0]).exists():
+        return False
+    return code not in COMPLEX or can_shape()
+
 
 def latin(lang: str) -> bool:
     return lang != "ja"
@@ -36,7 +86,7 @@ def _all_downloads(lang: str) -> list[list[str]]:
 
 def missing_downloads(lang: str) -> list[list[str]]:
     """[file name in data/fonts, family name for libass, download URL] entries not yet downloaded."""
-    return [d for d in _all_downloads(lang) if not (config.FONTS / d[0]).exists()]
+    return [[d[0], d[1], _raw(d[2])] for d in _all_downloads(lang) if not (config.FONTS / d[0]).exists()]
 
 
 def pick(lang: str, heavy: bool = False) -> tuple[Path | None, str]:
@@ -54,7 +104,10 @@ def pick(lang: str, heavy: bool = False) -> tuple[Path | None, str]:
 
 def thumbnail_pick(lang: str, choice: str = "") -> tuple[Path | None, str]:
     """A bold display font for thumbnail text (heavier than the subtitle font), else the heaviest subtitle font.
-    `choice` is the channel's pick from THUMB_FONTS; the default is used when it is empty or not downloaded yet."""
+    `choice` is the channel's pick from THUMB_FONTS, or a script code of SCRIPT_FONTS (subtitle channels in
+    another script); the default is used when it is empty or not downloaded yet."""
+    if choice in SCRIPT_FONTS and (config.FONTS / SCRIPT_FONTS[choice]["thumb"][0]).exists():
+        return config.FONTS / SCRIPT_FONTS[choice]["thumb"][0], SCRIPT_FONTS[choice]["thumb"][1]
     if latin(lang):
         for key in (choice, THUMB_DEFAULT):
             if key in THUMB_FONTS and (config.FONTS / THUMB_FONTS[key][0]).exists():

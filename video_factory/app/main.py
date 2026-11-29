@@ -678,8 +678,8 @@ def _redo_sub_thumbnail(vid: int, v: dict, ch: dict, sb: dict, body: dict) -> di
             sb["thumb_layout"] = body["layout"]
         jobs.save_storyboard(vid, sb)
         w, h, _ = vietsub.probe(proj / "final.mp4") if (proj / "final.mp4").exists() else vietsub.probe(src)
-        thumb_lang = vietsub.TARGETS[vietsub.target(cfg)][4]
-        jobs.compose_thumb(sb if thumb_lang else {**sb, "thumbnail_lines": []}, {**cfg, "language": thumb_lang or cfg["language"], "format": "short" if h > w else "long"}, bg, proj / "thumbnail.jpg")
+        tcfg = vietsub.thumb_cfg(cfg)
+        jobs.compose_thumb(sb if tcfg else {**sb, "thumbnail_lines": []}, {**(tcfg or cfg), "format": "short" if h > w else "long"}, bg, proj / "thumbnail.jpg")
     except HTTPException:
         raise
     except Exception as e:

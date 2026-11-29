@@ -18,7 +18,7 @@ from typing import Callable
 
 from .. import config, languages, llm
 from ..proc import run
-from . import render, subtitles
+from . import fonts, render, subtitles
 
 ENGINE = "vietsub"
 LANGS = {"": "Tự nhận dạng", "zh": "Tiếng Trung", "ru": "Tiếng Nga", "en": "Tiếng Anh", "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "th": "Tiếng Thái", "es": "Tiếng Tây Ban Nha", "fr": "Tiếng Pháp", "de": "Tiếng Đức"}
@@ -47,6 +47,21 @@ def target(cfg: dict) -> str:
     """The language this channel's subtitles are translated into."""
     code = cfg.get("sub_lang") or cfg.get("language") or "vi"
     return code if code in TARGETS else "vi"
+
+
+def font_downloads(cfg: dict) -> list[list[str]]:
+    """Fonts this channel's subtitle language needs that are not downloaded yet."""
+    code = target(cfg)
+    return fonts.script_downloads(code) + (fonts.missing_downloads("ja") if code == "ja" and cfg.get("language") != "ja" else [])
+
+
+def thumb_cfg(cfg: dict) -> dict | None:
+    """Channel settings for drawing thumbnail text in the subtitle language, or None when this machine
+    cannot draw that script properly (then the thumbnail is a clean frame)."""
+    code = target(cfg)
+    if code in fonts.SCRIPT_FONTS:
+        return {**cfg, "language": "ja" if code in ("zh", "ko") else "vi", "thumb_font": code} if fonts.can_draw(code) else None
+    return {**cfg, "language": "ja"} if code == "ja" else {**cfg, "language": "vi"}
 
 
 def title_tag(cfg: dict) -> str:
@@ -288,9 +303,12 @@ def burn(project: Path, video: Path, evs: list[tuple[float, float, str]], cfg: d
     w, h = w - w % 2, h - h % 2
     ass = project / "subs.ass"
     sub_cfg = {**cfg, "format": "short" if h > w else "long", "subtitle_style": "page"}
-    family = TARGETS[target(cfg)][3]
+    code = target(cfg)
+    family = fonts.sub_family(code) or TARGETS[code][3]  # the font made for this script, else a system font that has it
     if family:  # the channel's own subtitle font does not have this script
         sub_cfg["subtitle_font"] = family
+    if code == "ja" and cfg.get("language") != "ja":
+        sub_cfg["subtitle_font"] = fonts.pick("ja")[1]
     if not cfg.get("subtitle_size"):  # translated subtitles sit under someone else's picture: a little smaller than narration subs
         sub_cfg["subtitle_size"] = int((w * 0.058 if h > w else h * 0.052))
     subtitles.write_ass([(a, b, t) for a, b, t in evs], ass, sub_cfg, w, h)

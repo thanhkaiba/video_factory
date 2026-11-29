@@ -16,6 +16,8 @@ def _font(lang: str, size: int) -> ImageFont.FreeTypeFont:
     path, _ = fonts.thumbnail_pick(lang, _choice)
     if path:
         try:
+            if _choice in fonts.COMPLEX and fonts.can_shape():  # joined / stacked letters need the shaping engine
+                return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.RAQM)
             return ImageFont.truetype(str(path), size)
         except OSError:
             pass
@@ -141,15 +143,21 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     # Lay every piece out first, then paint in two passes: all highlight blocks, then all letters. Painted
     # line by line, the block of one line would cover the marks hanging under the line above (Ẹ, Ụ, Ộ...).
     pieces = []
+    rtl = _choice == "ar"  # right-to-left: a line cut into pieces would be laid out in the wrong order
     for line in lines:
-        line_w = draw.textlength(line, font=font)
-        x = box[0] + (box[2] - line_w) // 2 if centered else box[0] + box[2] - line_w if layout == "right" else box[0]
-        idx = line.find(highlight) if highlight else -1
+        idx = line.find(highlight) if highlight and not rtl else -1
         segments = [(line, False)] if idx < 0 else [(line[:idx], False), (highlight, True), (line[idx + len(highlight):], False)]
-        for text, boxed in segments:
-            if text:
-                pieces.append((x, y, text, boxed))
-                x += draw.textlength(text, font=font)
+        segments = [(t, b) for t, b in segments if t]
+        # In scripts written without spaces (Thai, Chinese, Japanese, Korean) the block would touch its
+        # neighbours: give it the same air a space gives it in Latin text.
+        gaps = [pad if b and k > 0 and not segments[k - 1][0].endswith(" ") else 0 for k, (t, b) in enumerate(segments)]
+        tails = [pad if b and k + 1 < len(segments) and not segments[k + 1][0].startswith(" ") else 0 for k, (t, b) in enumerate(segments)]
+        line_w = sum(draw.textlength(t, font=font) for t, _ in segments) + sum(gaps) + sum(tails)
+        x = box[0] + (box[2] - line_w) // 2 if centered else box[0] + box[2] - line_w if layout == "right" else box[0]
+        for k, (text, boxed) in enumerate(segments):
+            x += gaps[k]
+            pieces.append((x, y, text, boxed))
+            x += draw.textlength(text, font=font) + tails[k]
         y += line_h
     for x, y, text, boxed in pieces:
         if boxed and text.strip():  # the highlighted words sit on a filled accent block (high-CTR look)
