@@ -995,6 +995,17 @@ def faces_token(body: dict):
         _fail(e)
 
 
+@app.post("/api/faces/skip")
+def faces_skip(body: dict):
+    """Skipping the recommended setup takes the owner typing 'tôi chấp nhận' on the page."""
+    import unicodedata
+
+    if unicodedata.normalize("NFC", str(body.get("confirm") or "")).strip().lower() != unicodedata.normalize("NFC", "tôi chấp nhận"):
+        raise HTTPException(400, 'Cần gõ đúng "tôi chấp nhận" để bỏ qua.')
+    config.save_settings({"local_faces_auto": False, "local_faces_state": "skipped", "local_faces_msg": "Chủ máy đã chọn bỏ qua cấu hình đề xuất."})
+    return {"ok": True}
+
+
 @app.get("/api/faces/test/{name}")
 def faces_test_image(name: str):
     p = faces.TEST_DIR / name

@@ -224,6 +224,8 @@ function render() {
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
   el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text")) dirty = true; } : null;
   drawLicenseBanner();
+  el.insertAdjacentHTML("afterbegin", '<div id="lf-card"></div>');  // the recommended-setup banner, on every page
+  drawLocalFaces();
 }
 // A banner when the app has a time limit: a warning near the end, a block once expired.
 function drawLicenseBanner() {
@@ -372,7 +374,7 @@ function renderHome(el) {
     <div class="muted">Nếu trước đây bạn đã dùng bản Python (hoặc một bản khác), nhập đường dẫn thư mục đó để chép <b>dữ liệu (kênh, cài đặt) và model</b> sang — khỏi tải lại vài GB. Nếu đây là máy mới hoàn toàn thì bấm "Bắt đầu mới".</div>
     <div class="row" style="margin-top:10px"><input id="ob-path" placeholder="Vd: D:\\video_factory" style="flex:1;min-width:240px"><button class="btn primary fit" id="ob-import">Chép sang</button><button class="btn fit" id="ob-skip">Bắt đầu mới</button></div>
     <div class="muted" id="ob-status" style="margin-top:6px"></div></div>` : "";
-  el.innerHTML = `<div id="lf-card"></div>${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  el.innerHTML = `${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -398,7 +400,6 @@ function renderHome(el) {
     }, 1200);
   });
   const table = el.querySelector("table");
-  drawLocalFaces("home");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
 }
 
@@ -1070,38 +1071,71 @@ function renderChannelForm(el) {
 let sysTimer = null;
 // --- free local face keeping: the app sets it up by itself; the owner only pastes the token ---------
 let lfTimer = null;
-async function drawLocalFaces(where) {
+const SKIP_WORDS = "tôi chấp nhận";
+// The recommended setup for this machine (best image quality it can run + faces kept) is not optional:
+// a big banner on top of every page until it is done. Skipping it takes typing "tôi chấp nhận".
+async function drawLocalFaces() {
   const box = $("#lf-card");
   if (!box) return;
   let f; try { f = await api("/api/faces"); } catch { return; }
   if (!$("#lf-card")) return;
-  if (!f.eligible || (f.done && where === "home")) { box.innerHTML = ""; return; }
+  const onSystem = route.page === "system";
+  const banner = f.eligible && !f.done && !f.skipped;
+  if (!f.eligible || (!banner && !onSystem)) { box.innerHTML = ""; return; }
   const ico = (ok) => ok === true ? icon("ok", "ok") : ok === false ? icon("bad", "bad") : icon("off", "off");
+  if (!banner) {  // System page, after it is done or skipped: one quiet line with a way back
+    box.innerHTML = `<div class="card"><div class="head"><h2>Cấu hình đề xuất cho máy này: ${esc(f.plan.label)}</h2><span class="badge ${f.done ? "ok" : "warn"}">${f.done ? "Đã áp dụng" : "Đã bỏ qua"}</span></div>
+      <div class="muted">${f.done ? "Ảnh vẽ trên máy theo đề xuất, nhân vật giữ đúng mặt ở mọi cảnh." : "Bạn đã chọn bỏ qua: ảnh không theo chất lượng đề xuất và nhân vật không giữ được mặt."}</div>
+      <div class="row" style="margin-top:8px"><button class="btn small fit" id="lf-go">${f.done ? "Kiểm tra và chạy thử lại" : "Bật lại và thiết lập ngay"}</button></div></div>`;
+    $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(); }, "Đang thiết lập...");
+    return;
+  }
   const tokenNeeded = ["token_none", "token_bad", "token_terms"].includes(f.state);
-  const guide = tokenNeeded ? `<div class="note warn" style="margin-top:10px">${icon("warn")}<div>
-      <b>${esc(f.msg)}</b> Đây là việc duy nhất bạn cần làm, phần còn lại app tự làm:<ol style="margin:6px 0 6px 18px;padding:0">
+  const done = f.steps.filter((s) => s.ok === true).length, total = f.steps.length;
+  const guide = tokenNeeded ? `<div style="margin-top:18px;padding:18px;border-radius:12px;background:rgba(255,190,60,.12);border:1px solid rgba(255,190,60,.5)">
+      <div style="font-size:20px;font-weight:700;margin-bottom:8px">${icon("warn")} Việc duy nhất bạn cần làm: ${esc(f.msg)}</div>
+      <ol style="margin:6px 0 12px 22px;padding:0;font-size:16px;line-height:1.7">
       <li>Đăng nhập (hoặc đăng ký miễn phí) <a href="https://huggingface.co/join" target="_blank">huggingface.co</a>.</li>
-      <li>Mở <a href="${f.token_link}" target="_blank">trang model FLUX 3 Klein</a>, bấm <b>Agree and access repository</b> (đồng ý điều khoản).</li>
-      <li>Mở <a href="${f.tokens_link}" target="_blank">trang token</a>, bấm <b>Create new token</b>, chọn loại <b>Read</b>, bấm Create, chép token (bắt đầu bằng hf_).</li>
+      <li>Mở <a href="${f.token_link}" target="_blank"><b>trang model ${esc(f.plan.title)}</b></a>, bấm <b>Agree and access repository</b> (đồng ý điều khoản).</li>
+      <li>Mở <a href="${f.tokens_link}" target="_blank"><b>trang token</b></a>, bấm <b>Create new token</b>, chọn loại <b>Read</b>, bấm Create, chép token (bắt đầu bằng hf_).</li>
       <li>Dán vào ô dưới, bấm <b>Lưu token và làm tiếp</b>. Token chỉ lưu trên máy này; đừng gửi cho ai.</li></ol>
-      <div class="row"><input id="lf-token" type="password" placeholder="hf_..." autocomplete="off" style="flex:1;min-width:220px"><button class="btn primary fit" id="lf-save">Lưu token và làm tiếp</button></div></div></div>` : "";
+      <div class="row"><input id="lf-token" type="password" placeholder="hf_..." autocomplete="off" style="flex:1;min-width:260px;font-size:17px;padding:12px"><button class="btn primary fit" id="lf-save" style="font-size:17px;padding:12px 22px">Lưu token và làm tiếp</button></div></div>` : "";
   const other = !tokenNeeded && ["disk", "comfy_busy", "comfy_unknown", "error"].includes(f.state) && !f.running
-    ? note(`<b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)} <button class="btn small fit" id="lf-go">Làm tiếp</button>`, "warn") : "";
-  const imgs = f.test_images.length ? `<div class="row" style="margin-top:10px;gap:8px">${f.test_images.map((n) => `<a href="/api/faces/test/${n}" target="_blank"><img src="/api/faces/test/${n}?t=${Date.now()}" alt="${esc(n)}" style="height:110px;border-radius:6px"></a>`).join("")}<span class="muted">Ảnh chạy thử: chân dung, rồi cảnh vẽ theo đúng khuôn mặt đó.</span></div>` : "";
-  box.innerHTML = `<div class="card"><div class="head"><h2>Giữ mặt nhân vật trên máy (miễn phí)</h2><span class="badge ${f.done ? "ok" : f.running ? "" : "warn"}">${f.done ? "Đã bật" : f.running ? "Đang tự thiết lập..." : tokenNeeded ? "Cần token" : "Chưa xong"}</span></div>
-    <div class="muted">Theo cấu hình máy này (${esc(f.plan.gpu)}), app đề xuất vẽ ảnh bằng <b>${esc(f.plan.label)}</b>: chất lượng tốt nhất máy chạy được, và giữ khuôn mặt, dáng người, quần áo của nhân vật giống nhau ở mọi cảnh. App tự cài và bật, không tốn tiền API.</div>
-    <table style="margin-top:8px">${f.steps.map((s) => `<tr><td class="st">${ico(s.ok)}</td><td><b>${esc(s.title)}</b><div class="muted">${esc(s.detail || "")}</div></td></tr>`).join("")}</table>
+    ? `<div style="margin-top:18px;padding:16px;border-radius:12px;background:rgba(255,90,90,.12);border:1px solid rgba(255,90,90,.5);font-size:16px"><b>${f.state === "error" ? "Lỗi" : "Đang chờ bạn"}:</b> ${esc(f.msg)}
+        <div style="margin-top:10px"><button class="btn primary fit" id="lf-go" style="font-size:16px;padding:10px 20px">Làm tiếp</button></div></div>` : "";
+  const imgs = f.test_images.length ? `<div class="row" style="margin-top:14px;gap:10px">${f.test_images.map((n) => `<a href="/api/faces/test/${n}" target="_blank"><img src="/api/faces/test/${n}?t=${Date.now()}" alt="${esc(n)}" style="height:140px;border-radius:8px"></a>`).join("")}<span class="muted">Ảnh chạy thử: chân dung, rồi cảnh vẽ theo đúng khuôn mặt đó.</span></div>` : "";
+  box.innerHTML = `<section style="margin:0 0 18px;padding:28px 30px;border-radius:16px;border:3px solid var(--primary);background:linear-gradient(135deg, rgba(59,130,246,.22), rgba(168,85,247,.16));box-shadow:0 8px 30px rgba(0,0,0,.25)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:300px">
+        <div style="font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.8">Bắt buộc · đề xuất cho máy này</div>
+        <div style="font-size:32px;font-weight:800;line-height:1.2;margin:6px 0 10px">Nâng chất lượng ảnh: ${esc(f.plan.label)} + giữ mặt nhân vật</div>
+        <div style="font-size:17px;line-height:1.55">Máy <b>${esc(f.plan.gpu)}</b> chạy được model tốt hơn cấu hình đang dùng. App <b>tự cài đặt, tải model, chạy thử rồi bật cho mọi kênh</b>: ảnh nét hơn, nhân vật giữ đúng khuôn mặt, dáng người, quần áo ở mọi cảnh, không tốn tiền API.</div>
+      </div>
+      <div style="text-align:center;min-width:150px"><div style="font-size:44px;font-weight:800">${done}/${total}</div><div class="muted">bước đã xong</div>
+        <div style="margin-top:6px;font-weight:700">${f.running ? "Đang tự thiết lập..." : tokenNeeded ? "Đang chờ token" : "Chưa xong"}</div></div>
+    </div>
+    <div class="bar" style="margin:16px 0 6px;height:10px"><i style="width:${Math.round(100 * done / total)}%"></i></div>
+    <table style="margin-top:10px;font-size:15px">${f.steps.map((s) => `<tr><td class="st">${ico(s.ok)}</td><td><b>${esc(s.title)}</b><div class="muted">${esc(s.detail || "")}</div></td></tr>`).join("")}</table>
     ${guide}${other}${imgs}
-    ${f.log.length && (f.running || !f.done) ? `<details ${f.running ? "open" : ""} style="margin-top:8px"><summary class="muted">Nhật ký thiết lập</summary><pre class="log" style="max-height:180px;overflow:auto;white-space:pre-wrap">${esc(f.log.join("\n"))}</pre></details>` : ""}
-    ${!f.running && !tokenNeeded && !other ? `<div class="row" style="margin-top:8px"><button class="btn small fit" id="lf-go">${f.done ? "Kiểm tra và chạy thử lại" : "Thiết lập ngay"}</button></div>` : ""}</div>`;
+    ${f.log.length ? `<details ${f.running ? "open" : ""} style="margin-top:12px"><summary class="muted">Nhật ký thiết lập</summary><pre class="log" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(f.log.join("\n"))}</pre></details>` : ""}
+    <div class="row" style="margin-top:16px;gap:10px;align-items:center">
+      ${!f.running && !tokenNeeded && !other ? `<button class="btn primary fit" id="lf-go" style="font-size:18px;padding:12px 26px">Thiết lập ngay</button>` : ""}
+      <span style="flex:1"></span><button class="btn small fit" id="lf-skip" title="Ảnh kém hơn, nhân vật không giữ được mặt">Bỏ qua…</button></div>
+  </section>`;
   if ($("#lf-save")) $("#lf-save").onclick = () => act(async () => {
     const r = await api("/api/faces/token", "POST", { token: $("#lf-token").value });
     if (!r.ok) toast(r.msg, 8000, true);
-    drawLocalFaces(where);
+    drawLocalFaces();
   });
-  if ($("#lf-go")) $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(where); }, "Đang thiết lập...");
+  if ($("#lf-go")) $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(); }, "Đang thiết lập...");
+  $("#lf-skip").onclick = () => {
+    const typed = prompt(`Bỏ qua cấu hình đề xuất nghĩa là:\n- ảnh không đạt chất lượng tốt nhất máy này chạy được\n- nhân vật KHÔNG giữ được mặt, dáng, quần áo giữa các cảnh\n\nGõ đúng "${SKIP_WORDS}" để xác nhận bỏ qua:`);
+    if (typed === null) return;
+    if (typed.normalize("NFC").trim().toLowerCase() !== SKIP_WORDS.normalize("NFC")) { toast(`Chưa bỏ qua: cần gõ đúng "${SKIP_WORDS}".`, 6000, true); return; }
+    act(async () => { await api("/api/faces/skip", "POST", { confirm: typed.trim() }); clearTimeout(lfTimer); drawLocalFaces(); }, "Đã bỏ qua. Có thể bật lại ở trang Hệ thống.");
+  };
   clearTimeout(lfTimer);
-  if (f.running) lfTimer = setTimeout(() => drawLocalFaces(where), 3000);
+  if (f.running) lfTimer = setTimeout(drawLocalFaces, 3000);
 }
 async function renderSystem() {
   const [r, rec] = await Promise.all([api("/api/system"), api("/api/system/recommend")]);
@@ -1120,7 +1154,7 @@ async function renderSystem() {
   const updateCard = `<div class="card"><div class="head"><h2>Cập nhật app</h2></div>
     <div class="muted">Tải và cài bản mới nhất bằng một nút — giữ nguyên kênh, cài đặt và model. Chỉ áp dụng cho bản .exe.</div>
     <div class="row" style="margin-top:10px"><button class="btn primary fit" id="upd-check">Kiểm tra bản mới</button><span class="muted" id="upd-status"></span></div></div>`;
-  el.innerHTML = '<div id="lf-card"></div>' + updateCard + recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
+  el.innerHTML = updateCard + recCard + note("Bên dưới là từng thành phần máy cần có. Mọi thứ được tải vào thư mục <b>tools/</b> và <b>data/</b> cạnh chương trình.") +
     Object.entries(groups).map(([g, rows]) => `<div class="card"><h2>${g}</h2><table>${rows.map((x) => `<tr>
       <td class="st">${x.ok === true ? icon("ok", "ok") + '<span class="sr-only">Đã có</span>' : x.ok === false && !x.optional ? icon("bad", "bad") + '<span class="sr-only">Còn thiếu</span>' : icon("off", "off") + '<span class="sr-only">Tuỳ chọn</span>'}</td>
       <td><b>${esc(x.title)}</b><div class="muted">${esc(x.detail)}${x.hint ? " · " + esc(x.hint) : ""}</div>${x.guide && x.ok !== true ? `<div style="margin-top:6px">${note(esc(x.guide))}</div>` : ""}</td>
@@ -1129,7 +1163,6 @@ async function renderSystem() {
         ${x.key === "comfyui" && x.ok ? '<button class="btn small" data-comfy="start">Bật</button> <button class="btn small" data-comfy="stop">Tắt</button>' : ""}</td></tr>`).join("")}</table></div>`).join("") +
     `<div class="card"><div class="row"><h2 style="margin:0">Tiến trình cài đặt</h2><button class="btn small fit" id="sys-refresh">Kiểm tra lại</button></div><div id="sys-tasks"></div></div>`;
   drawTasks(r.tasks);
-  drawLocalFaces("system");
   $("#sys-refresh").onclick = renderSystem;
   $("#upd-check").onclick = () => act(async () => {
     const st = $("#upd-status"); st.textContent = "Đang kiểm tra...";

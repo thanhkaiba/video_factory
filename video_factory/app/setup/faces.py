@@ -180,7 +180,7 @@ def status() -> dict:
         {"title": "Bật cho các kênh", "ok": True if done else None, "detail": "Đã bật: ảnh vẽ trên máy, giữ mặt nhân vật bằng ComfyUI" if done else "Tự bật sau khi chạy thử đạt"},
     ]
     return {
-        "eligible": el, "done": done, "running": bool(t and t["status"] == "running"), "state": state,
+        "eligible": el, "done": done, "skipped": state == "skipped" and not done, "running": bool(t and t["status"] == "running"), "state": state,
         "msg": config.get(KEY + "_msg") or "", "steps": steps, "log": (t or {}).get("log", [])[-12:],
         "token_link": f"https://huggingface.co/{pl['gated'] if el else ''}", "plan": pl, "tokens_link": "https://huggingface.co/settings/tokens",
         "test_images": [p.name for p in sorted(TEST_DIR.glob("*.png"))] if TEST_DIR.exists() else [],
