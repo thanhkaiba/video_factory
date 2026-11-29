@@ -2,6 +2,24 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "vfpush": {
+      ".read": false,
+      ".write": false
+    },
+    "vfsub": {
+      "$owner": {
+        "$who": {
+          ".read": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
+          "$dev": {
+            ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
+            ".validate": "$dev.matches(/^[0-9a-f]{32}$/) && newData.hasChildren(['endpoint', 'p256dh', 'auth', 'at']) && newData.child('endpoint').isString() && newData.child('endpoint').val().beginsWith('https://') && newData.child('endpoint').val().length < 1000 && newData.child('p256dh').isString() && newData.child('p256dh').val().length < 200 && newData.child('auth').isString() && newData.child('auth').val().length < 100 && newData.child('at').isNumber() && (!newData.child('ua').exists() || (newData.child('ua').isString() && newData.child('ua').val().length <= 200))",
+            "$field": {
+              ".validate": "$field === 'endpoint' || $field === 'p256dh' || $field === 'auth' || $field === 'at' || $field === 'ua'"
+            }
+          }
+        }
+      }
+    },
     "vfo": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid"

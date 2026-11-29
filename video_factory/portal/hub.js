@@ -1373,7 +1373,7 @@
     drawBellHub();
     // she also says it at the bottom of the screen, but only for news that arrives while the page is open and in view
     if (say && jobsBaseline && H.active && !document.hidden) window.VFVoice?.toast?.(say, text, link);
-    if (window.Notification?.permission === "granted" && document.hidden) try { new Notification("Video Factory", { body: text }); } catch {}
+    if (window.Notification?.permission === "granted" && document.hidden && !pushFlag() /* with push on, the server's notice is the one shown */) try { new Notification("Video Factory", { body: text }); } catch {}
   }
   function drawBellHub() {
     const b = q("#bell-btn"); if (!b) return;
@@ -1387,9 +1387,11 @@
     // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
     const who = (a) => (V?.face && a.say ? `<span class="gv-who">${V.face()}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
     const body = (a) => (V && a.say ? `<span aria-hidden="true">${e(a.say)}</span><span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
-    panel.innerHTML = H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
+    panel.innerHTML = (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
       + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${desk}</div>`
-      : V ? emptyState("Chưa có thông báo.", desk, "noNotes") : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>';
+      : V ? emptyState("Chưa có thông báo.", desk, "noNotes") : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>')
+      + '<div id="bn-push" style="border-top:1px solid var(--border);margin-top:6px;padding:10px 6px 6px"></div>';  // push to this device (drawPush)
+    drawPush();
     panel.hidden = false;
     q("#bell-btn").setAttribute("aria-expanded", "true");
     H.alerts.forEach((a) => (a.read = true));
@@ -1401,8 +1403,109 @@
       if (it) { const a = H.alerts[+it.dataset.i]; panel.hidden = true; if (a?.link) location.hash = a.link; return; }
       if (ev.target.id === "bn-clear") { H.alerts = []; try { localStorage.removeItem(NKEY()); } catch {} panel.hidden = true; drawBellHub(); }
       if (ev.target.id === "bn-desk") Notification.requestPermission().then(() => openBellHub());
+      pushClick(ev.target.closest("button")?.id || "");
     };
   }
+
+  // ---------------------------------------------------------------- push: the news on this device even with the portal closed
+  // Standard Web Push: the service worker (/sw.js) shows what the server sends (functions/push.js). This device's
+  // subscription is kept at vfsub/<owner uid>/<"owner" | my email key>/<hash of its address>, written by its own user.
+  const P = { install: null, busy: false };
+  const PKEY = () => `vf-push-${R().uid()}-${pushWho()}`;  // when this device's subscription was last saved for this account
+  const pushWho = () => (boss() ? "owner" : myKey());
+  // a page opened from a file, a blob: address or plain http has no service worker: say "not supported" and stay quiet
+  const pushCan = () => { try { return !R().test && window.isSecureContext && /^https?:$/.test(location.protocol) && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; } catch { return false; } };
+  const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isApp = () => navigator.standalone === true || !!window.matchMedia?.("(display-mode: standalone)").matches;
+  const pushFlag = () => { try { return +localStorage.getItem(PKEY()) || 0; } catch { return 0; } };
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64uBytes = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  async function pushPath(endpoint) {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+    const hash = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+    return `vfsub/${encodeURIComponent(R().uid())}/${encodeURIComponent(pushWho())}/${hash}`;
+  }
+  async function pushSub() {  // this browser's subscription, if it has one
+    if (!pushCan()) return null;
+    try { const reg = await navigator.serviceWorker.getRegistration("/"); return (reg && (await reg.pushManager.getSubscription())) || null; } catch { return null; }
+  }
+  async function pushSave(sub) {
+    const k = sub.toJSON().keys || {};
+    await R().db("PUT", await pushPath(sub.endpoint), { endpoint: sub.endpoint, p256dh: k.p256dh, auth: k.auth, at: now(), ua: navigator.userAgent.slice(0, 160) });
+    try { localStorage.setItem(PKEY(), String(now())); } catch {}
+  }
+  async function pushSubscribe() {  // permission is already given
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const { key } = await R().fn("pushKey");
+    let sub = await reg.pushManager.getSubscription();
+    // a subscription made for another server key (an older set-up) cannot be used: make a new one
+    if (sub && (!sub.options?.applicationServerKey || b64u(sub.options.applicationServerKey) !== key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    sub = sub || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(key) }));
+    await pushSave(sub);
+  }
+  async function pushOn() {
+    if (!pushCan()) throw new Error("Trình duyệt này chưa hỗ trợ thông báo đẩy.");
+    const perm = await Notification.requestPermission();  // asked first, straight from the click: a browser refuses to ask later
+    if (perm !== "granted") throw new Error(perm === "denied" ? "Trình duyệt đang chặn thông báo của trang này. Cho phép lại trong cài đặt trang rồi bật lần nữa." : "Bạn chưa cho phép thông báo.");
+    await pushSubscribe();
+  }
+  async function pushOff() {
+    const sub = await pushSub();
+    try { localStorage.removeItem(PKEY()); } catch {}
+    if (!sub) return;
+    await R().db("DELETE", await pushPath(sub.endpoint)).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  // Each time the portal opens on a device where push is on: keep the worker and the saved subscription fresh
+  // (a browser may replace a subscription by itself; the server drops one it is told is gone).
+  async function pushKeep() {
+    if (!pushCan() || !pushFlag() || Notification.permission !== "granted") return;
+    try {
+      const sub = await pushSub();
+      if (!sub) await pushSubscribe();
+      else { navigator.serviceWorker.register("/sw.js").catch(() => {}); if (now() - pushFlag() > 86400000) await pushSave(sub); }
+    } catch {}
+  }
+  async function pushState() {
+    if (!pushCan()) return isIOS() && !isApp() ? "ios" : "none";
+    if (Notification.permission === "denied") return "blocked";
+    return (await pushSub()) && pushFlag() ? "on" : "off";
+  }
+  async function drawPush() {
+    if (!q("#bn-push")) return;
+    const st = await pushState(), box = q("#bn-push");
+    if (!box) return;
+    const line = {
+      on: "<b>Thông báo đẩy đang bật</b> trên máy này. Video chờ duyệt, video xong, video lỗi hay máy gặp sự cố là báo ngay, kể cả khi đã đóng portal.",
+      off: "Nhận tin ngay trên máy này, kể cả khi đã đóng portal: video chờ duyệt, video xong, video lỗi, máy gặp sự cố.",
+      blocked: "Thông báo đang <b>bị chặn trong trình duyệt</b>. Mở cài đặt của trang (biểu tượng cạnh ô địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.",
+      ios: "Trên iPhone / iPad, thông báo đẩy chỉ chạy sau khi bấm <b>Chia sẻ → Thêm vào Màn hình chính</b> và mở Video Factory từ biểu tượng đó.",
+      none: "Trình duyệt này <b>chưa hỗ trợ</b> thông báo đẩy.",
+    }[st];
+    const dis = P.busy ? " disabled" : "";
+    const btns = (st === "on" ? `<button class="btn small" id="bn-push-test"${dis}>Gửi thử</button><button class="btn small" id="bn-push-off"${dis}>Tắt trên máy này</button>` : st === "off" ? `<button class="btn small primary" id="bn-push-on"${dis}>Bật thông báo đẩy trên máy này</button>` : "")
+      + (P.install && !isApp() ? '<button class="btn small" id="bn-install">Cài làm ứng dụng</button>' : "");
+    box.innerHTML = `<div class="muted" style="font-size:13px;font-weight:400">${line}</div>${btns ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns}</div>` : ""}`;
+  }
+  function pushClick(id) {
+    if (id === "bn-install" && P.install) { const ev = P.install; P.install = null; Promise.resolve(ev.prompt()).catch(() => {}).finally(drawPush); return; }
+    const act = { "bn-push-on": [pushOn, "Đã bật thông báo đẩy trên máy này. Bấm “Gửi thử” để xem nó tới thế nào."], "bn-push-off": [pushOff, "Đã tắt thông báo đẩy trên máy này."], "bn-push-test": [() => R().fn("pushTest"), "Đã gửi. Thông báo sẽ hiện trong vài giây."] }[id];
+    if (!act || P.busy) return;
+    P.busy = true;
+    const done = act[0]();  // started inside the click itself, so the browser lets it ask for permission
+    drawPush();
+    done.then(() => say(act[1]), (err) => say(err?.message || "Chưa làm được. Thử lại sau ít phút.", true)).finally(() => { P.busy = false; drawPush(); });
+  }
+  window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); P.install = ev; drawPush(); });  // the browser offers to install the portal as an app
+  window.addEventListener("appinstalled", () => { P.install = null; drawPush(); });
+  // A notification was clicked (sw.js): go to the page it speaks of. From a machine's own screens that means back to the admin pages.
+  const pushGo = (url) => { if (H.active) { location.hash = url; return; } try { localStorage.setItem("vf-mode", "hub"); } catch {} location.hash = url; location.reload(); };
+  try {
+    if (/^https?:$/.test(location.protocol) && navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { const m = ev.data || {}; if (m.t === "vf-go" && typeof m.url === "string" && m.url.startsWith("#/hub")) pushGo(m.url); });
+    // opened by a click on a notification while no portal window was open (/?push=1#/hub/…): land on the admin pages
+    if (new URLSearchParams(location.search).has("push") && location.hash.startsWith("#/hub")) { localStorage.setItem("vf-mode", "hub"); history.replaceState(null, "", location.pathname + location.hash); }
+  } catch {}
   const seenStatus = {};
   let jobsBaseline = false;
   function watchJobs() {  // a video that finished, waits for the owner, or failed
@@ -1608,7 +1711,8 @@
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { if (ev.target.id === "vf-out") R().signOut(); });
+    document.addEventListener("click", (ev) => { if (ev.target.id === "vf-out") { pushOff().catch(() => {}); R().signOut(); } });  // signed out: this device stops getting this account's news
+    pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
     if (!location.hash.startsWith("#/hub")) history.replaceState(null, "", href());
     return boot();

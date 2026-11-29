@@ -258,12 +258,21 @@
   // A still, cinematic splash like a game's character screen: she stands large on the right, rim-lit in her
   // colour, her name in giant outline letters behind her, two slashes of colour, a HUD frame; the words sit on
   // the dark left side where they stay readable. Nothing moves.
+  // wide art (a landscape scene) is also the backdrop of every page
+  function backdrop(v = look(current())) {
+    const f = FOCUS[v.src.startsWith(W) ? v.src.slice(W.length, -5) : ''] || [50, 18, 0, 0, 85];
+    const wide = !v.cut && f[2] > 0 && f[2] / f[3] >= 1.25, el = document.documentElement;
+    if (wide) { el.style.setProperty('--bg-art', `url("${v.src}")`); el.style.setProperty('--bg-pos', `${f[0]}% ${f[1]}%`); }
+    el.dataset.bgart = wide ? 'wide' : '';
+    return wide;
+  }
   function hero(hub = false) {
     const m = current(), v = look(m), l = all(), no = String(l.indexOf(m) + 1).padStart(2, '0');
     const f = FOCUS[v.src.startsWith(W) ? v.src.slice(W.length, -5) : ''] || [50, 18, 0, 0, 85];
     const art = v.src.replace(/['"()\\\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
     const big = esc(m.jp || m.name), role = ROLES[m.id] || 'Bạn đồng hành';
-    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
+    const full = backdrop(v) ? `full ${f[0] < 45 ? 'flip' : ''}` : '';
+    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
       <div class="kv-bleed" aria-hidden="true"></div>
       <div class="kv-deco" aria-hidden="true"><i class="kv-sl kv-sl-1"></i><i class="kv-sl kv-sl-2"></i><b class="kv-kana" lang="ja">${big}</b><span class="kv-tate" lang="ja">${big}</span></div>
       <figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>
@@ -904,6 +913,7 @@
   window.VFWaifu = { current, pick, picker, srcOf, all };
   document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('--muse-img', `url("${srcOf(current())}")`);
+    try { backdrop(); } catch {}
     const scrolled = () => { const on = (window.scrollY || document.documentElement.scrollTop) > 12; if (on) document.documentElement.dataset.scrolled = '1'; else delete document.documentElement.dataset.scrolled; };
     window.addEventListener('scroll', scrolled, { passive: true }); scrolled();
     opening(); credits(); petals(); watchPages(); fx(); document.documentElement.style.setProperty('--muse', current().color);

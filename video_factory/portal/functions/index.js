@@ -64,3 +64,7 @@ Object.assign(exports, require("./links"));
 
 // The studio's own character pictures, added by the owner from a link (see art.js)
 Object.assign(exports, require("./art"));
+
+// News pushed to the owner's devices even with the portal closed: a video to review, done, failed; a machine in trouble (see push.js)
+const { _test, ...push } = require("./push");
+Object.assign(exports, push);

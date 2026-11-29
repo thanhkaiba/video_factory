@@ -27,6 +27,16 @@ def main() -> None:
     assert '<script src="/static/app.js"></script>' in html
     html = html.replace('<script src="/static/app.js"></script>', sdk + '<script src="/static/app.js"></script>\n<script src="/hub.js"></script>')
     html = re.sub(r"<title>[^<]*</title>", "<title>Video Factory · Portal</title>", html, count=1)
+    # The portal can be installed as an app and push news to the phone (sw.js shows them; hub.js turns them on).
+    # Added here, not in app/static/index.html, so the local desktop app stays as it is.
+    shutil.copy2(HERE / "sw.js", OUT / "sw.js")
+    shutil.copy2(HERE / "manifest.webmanifest", OUT / "manifest.webmanifest")
+    shutil.copytree(HERE / "icons", OUT / "icons", dirs_exist_ok=True)  # drawn once by make_icons.py
+    pwa = ('<link rel="manifest" href="/manifest.webmanifest">\n<meta name="theme-color" content="#0b0716">\n'
+           '<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">\n<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">\n'
+           '<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Video Factory">\n')
+    assert "</title>\n" in html
+    html = html.replace("</title>\n", "</title>\n" + pwa, 1)
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():
         shutil.copy2(HERE / "portal-config.example.js", OUT / "portal-config.js")
