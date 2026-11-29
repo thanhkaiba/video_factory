@@ -111,6 +111,7 @@ DEFAULTS: dict = {
     "asr_model": "small",  # faster-whisper model that recognises speech in Vietsub source videos
     # Voice engines (HTTP)
     "aivis_url": "http://127.0.0.1:10101",
+    "fish_url": "http://127.0.0.1:8080",  # a Fish Audio S2 Pro server (fish-speech tools/api_server.py) running in WSL or Docker
     "voicevox_url": "http://127.0.0.1:50021",
     "openai_tts_url": "",
     "openai_tts_key": "",

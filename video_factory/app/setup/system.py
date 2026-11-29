@@ -325,6 +325,15 @@ def install_vieneu(log) -> None:
     tts.vieneu_voices(refresh=True)
 
 
+def install_fish_voices(log) -> None:
+    """Fish S2 Pro has no voices of its own: lend it the VieNeu presets as reference recordings."""
+    ok, detail = tts.health("fish")
+    if not ok:
+        raise RuntimeError("Chưa kết nối được máy chủ Fish ở " + tts._fish_url() + ". Hãy chạy máy chủ Fish trước (xem hướng dẫn ở dòng này), rồi bấm lại.")
+    n = tts.fish_import_vieneu(log)
+    log(f"Xong: thêm {n} giọng mẫu. Máy chủ Fish hiện có {len(tts.fish_voices(refresh=True))} giọng.")
+
+
 def install_vietsub(log) -> None:
     """Downloader (yt-dlp) and speech recognition (faster-whisper) for Vietsub channels, in their own environment."""
     venv = config.TOOLS / "engines" / "vietsub" / ".venv"
@@ -451,6 +460,7 @@ INSTALLERS = {
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
+    "tts_fish": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
 }
 
@@ -821,6 +831,9 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
+        {"group": "Giọng đọc diễn cảm (thử nghiệm)", "key": "tts_fish", "title": "Fish Audio S2 Pro (diễn cảm xúc theo chỉ dẫn; máy chủ riêng, card 24 GB)", **engine("fish"), "install": True, "optional": True,
+         "link": "https://speech.fish.audio/install/", "link_text": "Hướng dẫn cài máy chủ Fish",
+         "hint": "Model chỉ chạy trên Linux/WSL hoặc Docker, cần card 24 GB (4090). Chạy máy chủ của nó (tools/api_server.py, hoặc Docker image fishaudio/fish-speech:server-cuda) ở cổng 8080, rồi bấm nút bên cạnh để tạo giọng mẫu từ VieNeu. Giấy phép của model chỉ cho dùng cá nhân/phi thương mại; dùng cho kênh kiếm tiền phải mua giấy phép của Fish Audio."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "link": "https://aivis-project.com/", "hint": "Tải và mở AivisSpeech; engine tự chạy ở cổng 10101."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "link": "https://voicevox.hiroshiba.jp/", "hint": "Tải và mở VOICEVOX; engine tự chạy ở cổng 50021."},
         *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],
