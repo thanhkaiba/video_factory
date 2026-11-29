@@ -616,25 +616,43 @@ def split_lines(text: str, speech: list[dict]) -> list[tuple[str, str, str, bool
     return out
 
 
-def cast_voices(ch: dict, scenes: list[dict], log) -> None:
+def _people(ch: dict, sb: dict | None = None) -> dict:
+    """The channel's cast by name, each with the voice they speak in for THIS video: one the owner chose by
+    hand for the character, else the one the casting gave them for this video (kept in the video's storyboard)."""
+    out = {}
+    for c in cast.load(ch.get("id")):
+        c = dict(c)
+        if c.get("voice_auto"):  # a voice an older version stored for all episodes: casting is per video now
+            c.update(tts_voice="", voice_shift=[], voice_name="")
+        mine = ((sb or {}).get("voices") or {}).get(cast.slug(c["name"]))
+        if mine and not c.get("tts_voice"):
+            c.update(tts_voice=mine["voice"], voice_shift=mine.get("shift") or [], voice_name=mine.get("name", ""))
+        out[cast.slug(c["name"])] = c
+    return out
+
+
+def cast_voices(ch: dict, sb: dict, scenes: list[dict], log) -> None:
     """Give every character who speaks in this video a real voice of the channel's engine - a woman's voice for
-    the mother, an older one for the grandmother, a young one pitched up for the child - and keep it: the
-    choice is stored with the channel's cast, so the same person sounds the same in every episode. A voice
-    the owner chose by hand is never changed."""
+    the mother, an older one for the grandmother, a young one pitched up for the child. The choice holds for
+    the whole video (it is kept in the video's storyboard, so a retry or a re-read scene uses the same voices);
+    another video is cast afresh. A voice the owner chose by hand for a character is always used."""
     cfg, cid = ch["config"], ch.get("id")
     if not cid or not cfg.get("character_voices", True):
         return
-    people = cast.load(cid)
     engine = tts.engine_for(cfg)
+    if (sb.get("voices_engine") or engine) != engine:
+        sb["voices"] = {}  # the channel changed engine: those voices do not exist in the new one
+    sb["voices_engine"] = engine
+    people = _people(ch, sb)
     speaking = {cast.slug(w) for sc in scenes for w in sc.get("speakers") or []}
-    need = [c for c in people if cast.slug(c["name"]) in speaking and (not c.get("tts_voice") or (c.get("voice_auto") and c.get("voice_engine") != engine))]
+    need = [c for k, c in people.items() if k in speaking and not c.get("tts_voice")]
     if not need or not script.has_key():
         return
     voices = tts.voice_catalog(cfg)
     narrator = str(cfg.get("tts_voice") or "")
     if len([v for v in voices if str(v["id"]) != narrator]) < 2:
         return  # an engine with one voice: characters stay the narrator, coloured by pitch
-    taken = {c["name"]: c["tts_voice"] for c in people if c.get("tts_voice") and c not in need and c.get("voice_engine", engine) == engine}
+    taken = {c["name"]: c["tts_voice"] for c in people.values() if c.get("tts_voice")}
     try:
         picked = script.cast_voices(ch, need, voices, narrator, taken)
     except llm.QuotaError:
@@ -651,11 +669,10 @@ def cast_voices(ch: dict, scenes: list[dict], log) -> None:
         v = by_id[vid]
         want = script.AGE_OF.get(c.get("timbre") or "", "adult")
         shift = script.AGE_SHIFT.get(want) if want != "adult" and v.get("age") != want else None
-        c.update(tts_voice=vid, voice_auto=True, voice_engine=engine, voice_name=v["name"], voice_shift=list(shift) if shift else [])
+        sb.setdefault("voices", {})[cast.slug(c["name"])] = {"voice": vid, "name": v["name"], "shift": list(shift) if shift else []}
         told.append(f"{c['name']} → {v['name']}" + (" (chỉnh cho hợp tuổi)" if shift else ""))
     if told:
-        cast.save(cid, people)
-        log("Phân vai giọng (giữ cho mọi tập sau): " + "; ".join(told) + ".")
+        log("Phân vai giọng cho video này: " + "; ".join(told) + ".")
 
 
 def _shape(semis: float, tempo: float, gain: float) -> str:
@@ -671,13 +688,13 @@ def _shape(semis: float, tempo: float, gain: float) -> str:
     return ",".join(f)
 
 
-def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick) -> None:
+def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick, sb: dict | None = None) -> None:
     """Read the scenes. With character voices on, every quoted line is read by its speaker's own voice (cast
     once per channel, see cast_voices) and with the feeling the director gave that line; a character without
     a voice of their own is the narrator's voice shifted in pitch. Narration stays the narrator."""
     cfg = ch["config"]
     directing = cfg.get("voice_direction", True)
-    people = {cast.slug(c["name"]): c for c in cast.load(ch.get("id"))}
+    people = _people(ch, sb)
     by_out = {str(out): text for text, out in todo}
     plan: dict[str, list[dict]] = {}  # scene wav -> segments {text, who, wav, delivery, quote}
     if cfg.get("character_voices", True) and people:
@@ -984,8 +1001,9 @@ def run_pipeline(vid: int) -> None:
             _check(vid)
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
-        cast_voices(ch, scenes, log)
-        _voice_scenes(ch, scenes, todo, tick)
+        cast_voices(ch, sb, scenes, log)
+        save_storyboard(vid, sb)  # the voices of this video, before the first line is read
+        _voice_scenes(ch, scenes, todo, tick, sb)
         save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
     # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
     # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;

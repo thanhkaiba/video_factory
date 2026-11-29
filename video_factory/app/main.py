@@ -1431,19 +1431,6 @@ def cast_save(cid: int, body: dict):
     return {"cast": cast.view(cid)}
 
 
-@app.post("/api/channels/{cid}/cast/recast")
-def cast_recast(cid: int):
-    """Forget the voices the casting chose (hand-picked ones stay): they are chosen again for the next video."""
-    items = cast.load(cid)
-    n = 0
-    for c in items:
-        if c.get("voice_auto"):
-            c.update(tts_voice="", voice_auto=False, voice_shift=[], voice_name="", voice_engine="")
-            n += 1
-    cast.save(cid, items)
-    return {"cleared": n, "cast": cast.view(cid)}
-
-
 @app.post("/api/channels/{cid}/cast/setup")
 def cast_setup(cid: int, body: dict):
     """Channel set-up: turn the owner's notes about the characters into fixed looks and voices, and
