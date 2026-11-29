@@ -1089,7 +1089,7 @@ def video_action(vid: int, action: str):
         _idle(v)
     if action == "retry":  # resumes: finished stages are kept
         jobs.enqueue(vid)
-    elif action == "revoice":
+    elif action in ("revoice", "revoice_replace"):
         # Read the whole video again (with the channel's voice settings as they are now) and render it again.
         # The script, the pictures, the music and the thumbnail are kept.
         sb = jobs.load_storyboard(vid)
@@ -1112,8 +1112,11 @@ def video_action(vid: int, action: str):
         if v["youtube_id"]:  # YouTube cannot replace the file of a video: the next upload is a new video
             meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
         meta["revoiced"] = int(meta.get("revoiced", 0)) + 1
+        # Asked once, here: whichever way the new render gets published (the button, or the channel's
+        # auto-publish), the earlier copies are then kept or deleted as chosen.
+        meta["delete_old"] = action == "revoice_replace" and bool(meta.get("youtube_before") or meta.get("fb_before"))
         db.update_video(vid, meta=meta)
-        db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên.")
+        db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên." + (" Khi đăng bản mới xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
         jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)

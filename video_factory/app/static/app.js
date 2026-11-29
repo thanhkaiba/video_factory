@@ -1349,6 +1349,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           <button class="btn fit danger" id="d-rewrite" ${isSub ? "hidden" : ""} ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
           ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ ${esc(ch.config.privacy)}` : "Kênh chưa kết nối YouTube (tab Kênh). Bạn vẫn có thể tải file final.mp4 về."}
+          ${v.meta.delete_old && (v.meta.youtube_before?.length || v.meta.fb_before?.length) ? ` · <b style="color:var(--danger,#e5484d)">Đăng xong sẽ xoá bản cũ</b> (muốn giữ: bấm "Đăng lại" và chọn giữ)` : ""}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
         ${costTable(v.meta.cost)}
@@ -1419,9 +1420,12 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     const was = v.youtube_id || v.meta.fb;
     const auto = ch?.config.auto_publish;
     if (!confirm("Đọc lại toàn bộ giọng của video này bằng engine và giọng đang đặt cho kênh, rồi dựng lại?\nKịch bản, ảnh, nhạc, ảnh bìa giữ nguyên."
-      + (was ? "\n\nVideo này đã đăng. YouTube và Facebook không cho thay file của video đã đăng, nên bản mới sẽ được đăng thành MỘT VIDEO MỚI; bản cũ vẫn còn trên kênh cho tới khi bạn tự xoá." : "")
+      + (was ? "\n\nVideo này đã đăng. YouTube và Facebook không cho thay file của video đã đăng, nên bản mới sẽ được đăng thành MỘT VIDEO MỚI." : "")
       + (auto ? "\nKênh đang bật tự đăng: dựng xong là đăng luôn." : "\nDựng xong video quay về chờ duyệt, bạn bấm Đăng để tải lên."))) return;
-    act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/revoice`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi: đọc lại giọng rồi dựng lại.");
+    const had = was || v.meta.youtube_before?.length || v.meta.fb_before?.length;
+    const wipe = had ? confirm("Khi bản mới đăng xong, có XOÁ bản cũ không?\n\nOK = xoá bản cũ trên YouTube/Facebook SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn.\nCancel = giữ bản cũ, bản mới đăng thêm bên cạnh.") : false;
+    if (wipe && !confirm("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi bản mới đăng xong?")) return;
+    act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/${wipe ? "revoice_replace" : "revoice"}`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi: đọc lại giọng rồi dựng lại.");
   };
   $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
   const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };

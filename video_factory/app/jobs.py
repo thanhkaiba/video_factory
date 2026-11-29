@@ -1393,8 +1393,7 @@ def publish(vid: int) -> None:
             db.log(vid, f"Upload lỗi: {e}")
             meta = dict(db.get_video(vid)["meta"])
             back = meta.pop("was", "") or "review"  # a re-upload that failed: the earlier copy is still the live one
-            meta.pop("delete_old", None)
-            _keep_old_facebook(meta)
+            _keep_old_facebook(meta)  # (the owner's choice about the old copies stays for the next try)
             db.update_video(vid, status=back, error=f"Upload lỗi: {e}", meta=meta)
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
