@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Factory</title>
-<script>try { const t = localStorage.getItem("vf-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<script>document.documentElement.dataset.theme = "dark"; try { const t = localStorage.getItem("vf-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; document.documentElement.dataset.palette = localStorage.getItem("vf-palette") || ""; document.documentElement.dataset.focus = localStorage.getItem("vf-focus") || "false"; } catch {}</script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
 <a class="skip" href="#view">Bỏ qua tới nội dung</a>
@@ -26,6 +27,7 @@
 </div>
 <div id="modal" hidden><div id="modal-box" role="dialog" aria-modal="true" aria-label="Chi tiết video" tabindex="-1"></div></div>
 <div id="toasts" role="status" aria-live="polite"></div>
+<script src="/static/studio.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

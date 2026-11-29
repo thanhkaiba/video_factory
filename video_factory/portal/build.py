@@ -13,12 +13,13 @@ OUT = HERE / "public"
 
 def main() -> None:
     (OUT / "static").mkdir(parents=True, exist_ok=True)
-    for name in ("app.js", "style.css"):
+    for name in ("app.js", "style.css", "studio.js", "studio.css"):
         shutil.copy2(STATIC / name, OUT / "static" / name)
     shutil.copy2(HERE / "portal.js", OUT / "portal.js")
     shutil.copy2(HERE / "hub.js", OUT / "hub.js")  # the admin pages: after app.js, whose form fields they reuse
     if (STATIC / "fonts").exists():
         shutil.copytree(STATIC / "fonts", OUT / "static" / "fonts", dirs_exist_ok=True)
+    shutil.copytree(STATIC / "art", OUT / "static" / "art", dirs_exist_ok=True)
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     sdk = ('<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>\n'
            '<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>\n'

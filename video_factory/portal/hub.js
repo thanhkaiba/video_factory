@@ -6,6 +6,8 @@
 // Loaded after app.js: it draws into the app's own frame (#side, #crumbs, #view) and reuses its helpers
 // (esc, icon, note, toast), its form fields (CH_FIELDS, field) and its status names (STATUS, STAGE).
 (() => {
+  // the studio look (studio.js); a page cached from before it, or a browser that could not run it, still works
+  const VFStudio = window.VFStudio || { brand: () => '<div class="brand">Video Factory</div>', hero: () => "", portalSettings: () => {}, organize: () => {}, dirtyStatus: () => {} };
   const R = () => window.VF_REMOTE;
   const H = { active: false, route: {}, reg: {}, workers: {}, channels: {}, jobs: {}, cat: null, es: null, tasks: {}, filter: { st: "" } };
   const $v = () => document.getElementById("view");
@@ -45,8 +47,12 @@
   const askText = (text, value) => dialog(e(text), "Lưu", false, true, value);
   const nf = (n) => (n == null ? "—" : (+n).toLocaleString("vi-VN"));
   const cfgOf = (c) => { try { return { ...(H.cat?.channel_defaults || {}), ...JSON.parse(c?.config || "{}") }; } catch { return { ...(H.cat?.channel_defaults || {}) }; } };
-  const chans = () => Object.entries(H.channels).filter(([, c]) => c && c.name).sort((a, b) => a[1].name.localeCompare(b[1].name, "vi"));
-  const jobsOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && (!key || j.channel === key)).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+  // Admin tổng (the owner) sees and runs everything; a channel manager (member) only the channels that list it
+  const boss = () => R().role() !== "member";
+  const myKey = () => String(R().email() || "").trim().toLowerCase().replace(/\./g, ",");
+  const mine = (c) => boss() || !!c?.managers?.[myKey()];
+  const chans = () => Object.entries(H.channels).filter(([, c]) => c && c.name && mine(c)).sort((a, b) => a[1].name.localeCompare(b[1].name, "vi"));
+  const jobsOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
 
   // ---------------------------------------------------------------- data
   const live = (id) => { const w = H.workers[id]; return !!w && R().online(w); };
@@ -129,7 +135,7 @@
   function drawSide() {
     const r = H.route, item = (label, ic, link, on, badge = "") => `<a href="${link}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
     const all = jobsOf(), need = all.filter(([, j]) => isReview(j)).length, busy = all.filter(([, j]) => GROUPS.active.includes(j.status)).length;
-    let html = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
+    let html = VFStudio.brand();
     if (r.page === "channel") {
       const c = H.channels[r.key] || {}, n = jobsOf(r.key).filter(([, j]) => isReview(j)).length;
       html += item("Tất cả kênh", "back", href(), false);
@@ -143,8 +149,8 @@
       html += item("Máy", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`);
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => { const n = jobsOf(k).filter(([, j]) => isReview(j)).length; return `<a href="${href("c", k, "overview")}">${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("")
         + item("Kênh mới", "plus", href("new"), r.page === "new");
-      html += '<div class="sec">Cài đặt</div>' + item("Key & provider", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins");
-      html += `<div style="margin-top:auto;padding:10px 12px;font-size:12px" class="muted">${e(R().email())}${R().role() === "member" ? " · người quản trị" : " · chủ sở hữu"}<br><a href="#" id="vf-out" onclick="return false">Đăng xuất</a></div>`;
+      if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Key & provider", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins");
+      html += `<div style="margin-top:auto;padding:10px 12px;font-size:12px" class="muted">${e(R().email())}${boss() ? " · Admin tổng" : " · Quản trị kênh"}<br><a href="#" id="vf-out" onclick="return false">Đăng xuất</a></div>`;
     }
     q("#side").innerHTML = html;
     const C = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Key & provider", admins: "Người quản trị" };
@@ -162,8 +168,17 @@
     v.onclick = null; v.oninput = null;
     const r = H.route;
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
+    if (r.page === "channel" && !mine(H.channels[r.key])) { v.innerHTML = `<div class="card">${emptyState("Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
+    if (!boss() && ["keys", "admins", "import"].includes(r.page)) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins })[r.page]();
+    if (r.page === "machines" || r.page === "machine") viewOnly();
     v.scrollTop = 0;
+  }
+  // a channel manager looks at the machines but does not control them
+  function viewOnly() {
+    if (boss()) return;
+    qa("#view button, #view input, #view select, #view textarea").forEach((x) => { x.disabled = true; x.title = "Chỉ Admin tổng điều khiển máy"; });
+    if (!q("#view-only")) $v().insertAdjacentHTML("afterbegin", `<div id="view-only">${note("Bạn đang xem với quyền Quản trị kênh: chỉ Admin tổng thêm, đổi tên, cài đặt hay điều khiển máy.")}</div>`);
   }
   const noCat = () => (H.cat ? "" : note("Chưa có danh mục lựa chọn (ngôn ngữ, giọng đọc, model…). Danh sách này do máy worker gửi lên khi kết nối: ghép và bật ít nhất một máy (trang <b>Máy</b>), chờ khoảng một phút rồi tải lại trang.", "warn"));
   const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
@@ -171,10 +186,10 @@
   // ---------------------------------------------------------------- dashboard
   function drawDash() {
     const cs = chans();
-    $v().innerHTML = `${noCat()}
+    $v().innerHTML = `${VFStudio.hero(true)}${noCat()}
       <div class="kpis" id="dash-kpi"></div>
       <div id="dash-review"></div>
-      <div class="card"><div class="head"><h2>Kênh</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a><a class="btn primary small" href="${href("new")}">${icon("plus")}Kênh mới</a></div></div>
+      <div class="card"><div class="head"><h2>Kênh</h2><div style="display:flex;gap:6px;flex-wrap:wrap">${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">${icon("plus")}Kênh mới</a></div></div>
         ${cs.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Người đăng ký</th><th class="num">Lượt xem</th><th class="num">Đang làm</th><th class="num">Chờ duyệt</th><th class="num">Đã đăng</th><th>Máy chạy được</th></tr></thead><tbody>
           ${cs.map(([k, c]) => { const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), able = runners(k); return `<tr class="click" data-go="${e(href("c", k, "overview"))}">
             <td><div style="display:flex;gap:10px;align-items:center">${avatar(c)}<div><b>${e(c.name)}</b><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</div></div></div></td>
@@ -252,7 +267,7 @@
     $v().innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi chung</h2><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div>
       <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận. Thêm video trong trang của từng kênh.</div>${filterTabs()}<div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]"));
-    q("#jf-clean").onclick = () => run(async () => { for (const [id, j] of Object.entries(H.jobs)) if (!j.hidden && ["published", "cancelled", "done"].includes(j.status)) await R().rest("PATCH", `hub/jobs/${id}`, { hidden: true }); });
+    q("#jf-clean").onclick = () => run(async () => { for (const [id, j] of jobsOf()) if (!j.hidden && ["published", "cancelled", "done"].includes(j.status)) await R().rest("PATCH", `hub/jobs/${id}`, { hidden: true }); });
   }
 
   // ---------------------------------------------------------------- a channel's workspace
@@ -361,7 +376,7 @@
     if (staleFit(f, key)) return '<span class="badge run">Đang kiểm tra lại…</span> <span class="muted">máy trả lời trong khoảng 30 giây</span>';
     const items = f.fixes?.length ? f.fixes : (f.missing || []).map(oldFix);
     return `<div style="display:grid;gap:6px">${items.map((x, i) => `<div><span class="badge bad">Thiếu</span> ${e(x.text)}
-      ${x.install || x.set_label ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${x.install ? `<button class="btn small" data-fix-install="${e(x.install)}" data-wid="${e(wid)}" ${live(wid) ? "" : 'disabled title="Máy đang tắt"'}>Cài ${e(installLabel(x.install))} trên máy</button>` : ""}${x.set_label ? `<button class="btn small" data-fix-set="${e(JSON.stringify(x.set))}" data-label="${e(x.set_label)}">${e(x.set_label)}</button>` : ""}</div>` : ""}</div>`).join("")}</div>`;
+      ${x.install || x.set_label ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${x.install && boss() ? `<button class="btn small" data-fix-install="${e(x.install)}" data-wid="${e(wid)}" ${live(wid) ? "" : 'disabled title="Máy đang tắt"'}>Cài ${e(installLabel(x.install))} trên máy</button>` : ""}${x.set_label ? `<button class="btn small" data-fix-set="${e(JSON.stringify(x.set))}" data-label="${e(x.set_label)}">${e(x.set_label)}</button>` : ""}</div>` : ""}</div>`).join("")}</div>`;
   }
   function onFix(ev, key) {
     const inst = ev.target.closest("[data-fix-install]"), set = ev.target.closest("[data-fix-set]");
@@ -438,6 +453,85 @@
     privacy: "youtube", publish_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
+  // ---------------------------------------------------------------- a new channel: let AI find a niche worth making
+  // Claude Opus 5.5 (high effort) on a machine searches the web for what this market watches but few make well, and
+  // answers with ideas; one click fills the form. The research runs on the machine; this page asks for it until done.
+  const NKEY_R = () => `vf-niche-${R().uid()}`;
+  const nicheMachine = () => machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.claude_code) || machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.anthropic);
+  function nicheBox() {
+    const box = q("#niche"); if (!box) return;
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(NKEY_R()) || "{}"); } catch {}
+    const marketOf = (l) => ({ vi: "Việt Nam", ja: "Nhật Bản", en: "Hoa Kỳ", ko: "Hàn Quốc" })[l] || "";
+    box.innerHTML = `<section class="card" id="sec-niche" style="border-color:var(--primary,#7c5cff)"><div class="head"><h2 style="margin:0">✨ Tìm ngách kênh bằng AI</h2><span class="badge">Claude Opus 5.5 · effort high · tìm trên web</span></div>
+      <div class="lead">AI tìm trên YouTube và web: nội dung khán giả ở thị trường này đang xem nhiều nhưng <b>ít kênh làm, hoặc làm chưa tốt</b>, hợp với kênh làm bằng AI. Mỗi ý tưởng có bằng chứng, mức cạnh tranh và điểm khả năng thành công; bấm <b>Dùng ý tưởng này</b> để điền sẵn form. Mất khoảng 5–15 phút.</div>
+      <div class="grid">
+        <div><label for="n-market">Thị trường (quốc gia)</label><input id="n-market" value="${e(saved.market || "")}" placeholder="${e(marketOf(q("#c-language").value) || "Việt Nam")}"></div>
+        <div><label for="n-format">Định dạng</label><select id="n-format"><option value="">AI tự chọn</option><option value="long">Video dài 16:9</option><option value="short">Short dọc 9:16</option></select></div>
+        <div class="wide"><label for="n-hint">Bạn muốn hướng về đâu? (không bắt buộc)</label><textarea id="n-hint" rows="2" placeholder="Vd: chuyện gia đình, lịch sử, tâm linh… hoặc để trống cho AI tự tìm">${e(saved.hint || "")}</textarea></div></div>
+      <div class="row" style="margin-top:10px;align-items:center;gap:10px"><button class="btn primary fit" id="n-go">Research</button><span class="muted" id="n-state"></span></div>
+      <div id="n-out" style="margin-top:12px"></div></section>`;
+    if (saved.format) q("#n-format").value = saved.format;
+    q("#c-language").addEventListener("change", () => { q("#n-market").placeholder = marketOf(q("#c-language").value) || "Việt Nam"; });
+    const state = q("#n-state"), out = q("#n-out"), go = q("#n-go");
+    const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(NKEY_R(), JSON.stringify(saved)); } catch {} };
+    const comp = { "thấp": "ok", "vừa": "warn", "cao": "bad" };
+    const draw = (res) => {
+      const ideas = res.ideas || [];
+      out.innerHTML = `${res.summary ? `<div class="note" style="margin-bottom:10px"><b>${e(res.market || "")}</b> — ${e(res.summary)}</div>` : ""}
+        <div style="display:grid;gap:12px">${ideas.map((x, i) => `<div class="card" style="margin:0">
+          <div class="head"><div><h2 style="margin:0">${i + 1}. ${e(x.name || x.niche || "Ý tưởng")}</h2><div class="muted" style="margin-top:2px">${e(x.niche || "")}</div></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.score != null ? `<span class="badge ${x.score >= 70 ? "ok" : x.score >= 50 ? "warn" : ""}">Khả năng ${e(x.score)}/100</span>` : ""}${x.competition ? `<span class="badge ${comp[x.competition] || ""}">Cạnh tranh ${e(x.competition)}</span>` : ""}<span class="badge">${x.format === "short" ? "Short" : `Video dài${x.duration_min ? ` ~${e(x.duration_min)} phút` : ""}`}</span>
+            <button class="btn primary small" data-use="${i}">Dùng ý tưởng này</button></div></div>
+          <div class="grid" style="margin-top:8px">
+            ${[["Góc riêng", x.angle], ["Khán giả", x.audience], ["Nhu cầu", x.demand], ["Đối thủ", x.competition_note], ["Vì sao kênh mới thắng được", x.why_win], ["Rủi ro", x.risks]].filter(([, v]) => v).map(([t, v]) => `<div><div class="muted" style="font-size:12px">${t}</div><div>${e(v)}</div></div>`).join("")}</div>
+          ${(x.pillars || []).length ? `<div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap">${x.pillars.map((p) => `<span class="badge">${e(p)}</span>`).join("")}</div>` : ""}
+          ${(x.first_videos || []).length ? `<details style="margin-top:8px"><summary>5 video đầu tiên</summary><ol style="margin:6px 0 0 18px">${x.first_videos.map((t) => `<li>${e(t)}</li>`).join("")}</ol></details>` : ""}
+          ${(x.sources || []).length ? `<details style="margin-top:4px"><summary>Nguồn (${x.sources.length})</summary><ul style="margin:6px 0 0 18px">${x.sources.filter((s) => /^https?:\/\//.test(s?.url || "")).map((s) => `<li><a href="${e(s.url)}" target="_blank" rel="noopener noreferrer">${e(s.title || s.url)}</a></li>`).join("")}</ul></details>` : ""}
+        </div>`).join("")}</div>`;
+      out.onclick = (ev) => {
+        const b = ev.target.closest("[data-use]"); if (!b) return;
+        const x = ideas[+b.dataset.use] || {}, set = (id, v) => { const el = q("#c-" + id); if (el && v != null && v !== "") { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); } };
+        set("name", x.name); set("niche", x.niche); set("audience", x.audience); set("tone", x.tone);
+        set("topics", (x.pillars || []).join("\n"));
+        if (x.format === "long" || x.format === "short") set("format", x.format);
+        if (x.format !== "short" && x.duration_min) set("duration_min", Math.max(1, Math.min(30, Math.round(+x.duration_min) || 8)));
+        if (x.angle) { const r = q("#c-script_rules"); if (r && !r.value.trim()) set("script_rules", `Góc riêng của kênh: ${x.angle}`); }
+        VFStudio.reveal(q("#sec-basic"));
+        toast(`Đã điền theo ý tưởng "${x.name || x.niche}". Xem lại rồi bấm Tạo kênh.`);
+      };
+    };
+    const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    let polling = false;
+    const poll = async (wid, id) => {
+      if (polling) return; polling = true; go.disabled = true;
+      try {
+        for (;;) {
+          if (!q("#n-state")) return;  // left the page: the research keeps running, it is picked up on return
+          let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
+          if (!q("#n-state")) return;
+          if (r?.status === "done") { store({ result: r.result, task: null }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)} · ${e(r.by || "")}`; draw(r.result); return; }
+          if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
+          if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Research để chạy lại."; return; }
+          state.innerHTML = `<span class="badge run">Đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
+          await new Promise((ok) => setTimeout(ok, 8000));
+        }
+      } finally { polling = false; if (q("#n-go")) go.disabled = false; }
+    };
+    go.onclick = () => run(async () => {
+      const wid = nicheMachine();
+      if (!wid) throw new Error("Cần một máy đang bật có Claude Code (hoặc Claude API) để nghiên cứu.");
+      const p = { language: q("#c-language").value, market: q("#n-market").value.trim(), format: q("#n-format").value, hint: q("#n-hint").value.trim() };
+      store({ market: p.market, format: p.format, hint: p.hint });
+      out.innerHTML = "";
+      const r = await R().ask(wid, "/api/research/niche", "POST", p, 60000).catch((err) => {
+        throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản cũ, chưa có tính năng này. Máy tự cập nhật khi rảnh (hoặc mở app trên máy và cập nhật).`) : err;
+      });
+      store({ task: { wid, id: r.id } });
+      poll(wid, r.id);
+    });
+    if (saved.task?.wid && saved.task?.id) poll(saved.task.wid, saved.task.id);
+    else if (saved.result) { draw(saved.result); state.innerHTML = '<span class="muted">Kết quả lần trước. Bấm Research để tìm lại.</span>'; }
+  }
   function channelForm(key) {
     const c = key ? H.channels[key] : { name: "" }, cfg = cfgOf(c), cat = H.cat || {};
     if (!H.cat) { $v().innerHTML = noCat(); return; }
@@ -455,7 +549,9 @@
           ${sel("language", "Ngôn ngữ", Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]))}
           ${sel("format", "Định dạng", [["long", "Video dài 16:9"], ["short", "Short dọc 9:16"]])}
           <div data-when-format="long"><label for="c-duration_min">Thời lượng (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${e(cfg.duration_min)}"></div>
-          <div data-when-format="short"><label for="c-duration_sec">Thời lượng (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div></div>`,
+          <div data-when-format="short"><label for="c-duration_sec">Thời lượng (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div></div>
+          ${boss() && Object.values(H.members || {}).some((m) => m?.email) ? `<div style="margin-top:16px"><label>Người quản trị kênh</label><div class="muted" style="margin:-2px 0 4px">Người được tích thấy và quản trị kênh này: video, thiết lập, kết nối YouTube / Facebook. Admin tổng luôn có toàn quyền.</div>
+            <div class="vf-checks">${Object.entries(H.members).filter(([, m]) => m?.email).map(([k, m]) => `<label class="check"><input type="checkbox" data-mgr="${e(k)}" ${c.managers?.[k] ? "checked" : ""}> ${e(m.email)}</label>`).join("")}</div></div>` : ""}`,
       gen: `<div class="grid">
           ${sel("quality", "Chất lượng", Object.entries(cat.quality || { "": "Theo máy" }))}
           ${sel("image_provider", "Nguồn ảnh", [["", "Theo máy"], ["comfyui", "ComfyUI trên máy (miễn phí, cần GPU và model)"], ["placeholder", "Giả lập (không GPU)"], ...prov("image")])}
@@ -489,17 +585,12 @@
       <div class="vf-set"><nav aria-label="Các mục thiết lập">${sections.map(([id, t], i) => `<a href="#" data-sec="${id}" class="${i ? "" : "on"}">${e(t)}</a>`).join("")}</nav>
       <div><div class="card" style="margin-bottom:14px"><h2 style="margin:0">${key ? `Thiết lập kênh · ${e(c.name)}` : "Kênh mới"}</h2>
         ${key ? "" : `<div class="muted" style="margin-top:6px">Chỉ cần điền <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>Chủ đề chính</b> (mục Nội dung). Mọi mục khác đã có mặc định dùng được ngay.</div>`}</div>
+        ${key ? "" : '<div id="niche"></div>'}
         ${sections.map(([id, t, lead]) => `<section class="card" id="sec-${id}"><h2>${e(t)}</h2><div class="lead">${lead}</div>${extra[id] || ""}${bySection[id] ? grid(bySection[id]) : ""}</section>`).join("")}
         <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
       </div></div>`;
-    // the section menu follows the reading position; a click scrolls to the section
-    const nav = qa(".vf-set nav a"), view = $v();
-    const mark = (id) => nav.forEach((a) => a.classList.toggle("on", a.dataset.sec === id));
-    nav.forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); q(`#sec-${a.dataset.sec}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); mark(a.dataset.sec); }));
-    if ("IntersectionObserver" in window) {
-      const io = new IntersectionObserver((ents) => { const vis = ents.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (vis) mark(vis.target.id.slice(4)); }, { rootMargin: "-10% 0px -70% 0px" });
-      qa(".vf-set section").forEach((s) => io.observe(s));
-    }
+    const view = $v();
+    VFStudio.portalSettings(q(".vf-set"));
     const showFormat = () => qa("[data-when-format]").forEach((d) => (d.style.display = d.dataset.whenFormat === q("#c-format").value ? "" : "none"));
     const showSource = () => { const t = q("#c-content_type")?.value; const s = q("#sec-source"); if (s) s.style.display = ["vietsub", "book"].includes(t) ? "" : "none"; const n = q('[data-sec="source"]'); if (n) n.style.display = s?.style.display || ""; };
     // long answers get room: bigger boxes for the long ones, and every box grows with what is typed
@@ -530,6 +621,7 @@
     q("#c-language").addEventListener("change", () => { cfg.tts_engine = ""; q("#c-tts_voice").value = ""; engines(); });
     q("#c-tts_engine").addEventListener("change", () => { q("#c-tts_voice").value = ""; voices(); });
     engines();
+    if (!key) nicheBox();
     const read = () => {
       const out = { ...cfg };
       for (const k of ["language", "format", "quality", "image_provider", "image_workflow", "face_provider", "music_provider", "writer_ai", "reviewer_ai", "tts_engine", "tts_voice", "pronunciations"]) out[k] = q("#c-" + k)?.value ?? "";
@@ -538,15 +630,17 @@
       for (const k of ["handed_over", "hub_key", "hub_at", "hub_files_at", "hub_unlinked"]) delete out[k];
       return out;
     };
-    q("#c-delete")?.addEventListener("click", async () => { if (await sure(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`, "Xoá kênh")) run(async () => { await R().rest("DELETE", `channels/${key}`); await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await bump(); await loadChannels(); go(); }, "Đã xoá kênh."); });
+    q("#c-delete")?.addEventListener("click", async () => { if (await sure(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`, "Xoá kênh")) run(async () => { await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await R().rest("DELETE", `channels/${key}`); await bump(); await loadChannels(); go(); }, "Đã xoá kênh."); });
     q("#c-save").onclick = () => run(async () => {
       const name = q("#c-name").value.trim();
-      if (!name) { q("#sec-basic").scrollIntoView({ behavior: "smooth" }); throw new Error("Đặt tên kênh."); }
+      if (!name) { VFStudio.reveal(q("#c-name")); throw new Error("Đặt tên kênh."); }
       const slot = String(q("#c-publish_time")?.value || "").trim();
-      if (slot && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(slot)) { q("#sec-youtube")?.scrollIntoView({ behavior: "smooth" }); throw new Error("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."); }
+      if (slot && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(slot)) { VFStudio.reveal(q("#sec-youtube")); throw new Error("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."); }
       let k = key;
       if (!k) { k = slug(name); for (let i = 2; H.channels[k]; i++) k = `${slug(name)}-${i}`; }
-      await R().rest("PATCH", `channels/${k}`, { name, config: JSON.stringify(read()), at: now(), from: "portal", ...(key ? {} : { owner: "" }) });
+      const mgr = Object.fromEntries(qa("[data-mgr]").filter((b) => b.checked).map((b) => [b.dataset.mgr, true]));
+      const managers = boss() ? (qa("[data-mgr]").length ? { managers: Object.keys(mgr).length ? mgr : null } : {}) : key ? {} : { managers: { [myKey()]: true } };
+      await R().rest("PATCH", `channels/${k}`, { name, config: JSON.stringify(read()), at: now(), from: "portal", ...(key ? {} : { owner: "" }), ...managers });
       await bump(); await loadChannels();
       if (key) { dirty = false; const d = q("#c-dirty"); if (d) { d.textContent = "Đã lưu"; d.className = "muted"; } drawSide(); } else go("c", k, "overview");
     }, key ? "Đã lưu. Các máy kiểm tra lại điều kiện trong khoảng 30 giây." : "Đã tạo kênh.");
@@ -568,7 +662,7 @@
     freshStats.busy = true;
     try {
       let changed = false;
-      for (const [k, c] of Object.entries(H.channels)) {
+      for (const [k, c] of chans()) {
         const publicOnly = !c?.has_logins && c?.youtube?.channel_id;  // no login on the server yet: the public avatar at least
         if (!c?.has_logins && !publicOnly) continue;
         const at = publicOnly ? (c.youtube.public_at || 0) : Math.min(...[c.youtube?.stats_at, c.fb?.stats_at].filter(Boolean), Infinity);
@@ -597,11 +691,11 @@
   // ---------------------------------------------------------------- machines
   function drawMachines() {
     const ids = machines();
-    $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
-      const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id), m = w.info?.m, g = (m?.gpus || [])[0];
+    $v().innerHTML = `<div class="card"><h2>Máy (worker)</h2>${ids.length ? `<div class="table-wrap"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Tải máy</th><th>Mạng</th><th>Phần cứng</th><th>Kênh chạy được</th><th>Phụ trách</th><th>Liên lạc</th></tr></thead><tbody>${ids.map((id) => {
+      const w = H.workers[id] || {}, c = w.caps || {}, [st, cls] = stateOf(id), m = w.info?.m;
       const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
       return `<tr class="click" data-go="${e(href("m", id))}"><td><b>${e(wname(id))}</b>${w.info?.mode === "sync" ? ' <span class="badge">chỉ đồng bộ kênh</span>' : ""}<div class="muted">${e(c.version || w.info?.version || "")}</div></td>
-        <td><span class="badge ${cls}">${e(st)}</span>${live(id) && m ? `<div class="muted" style="font-size:12px;margin-top:3px">CPU ${Math.round(m.cpu ?? 0)}% · RAM ${m.ram_used_gb ?? "?"}/${m.ram_total_gb ?? "?"} GB${g ? ` · GPU ${g.util ?? "?"}%${g.temp != null ? ` ${g.temp}°C` : ""}` : ""}</div>` : ""}</td>
+        <td><span class="badge ${cls}">${e(st)}</span></td><td>${live(id) ? miniLoad(m) : '<span class="muted">—</span>'}</td><td>${netView(m, true)}</td>
         <td>${e(c.gpu || "—")}</td><td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">—</span>'}</td>
         <td>${H.reg[id]?.admin ? e(H.reg[id].admin) : '<span class="muted">—</span>'}</td>
         <td class="muted">${w.info?.at || H.reg[id]?.seen ? ago(w.info?.at || H.reg[id]?.seen) : "chưa từng kết nối"}</td></tr>`;
@@ -706,6 +800,30 @@
     if (on && (w.info?.state === "setup" || H.tasks[id])) pollTasks(id);
   }
   const bar = (label, pct, text, hot) => `<div style="min-width:150px;flex:1"><div class="muted" style="font-size:12px">${label}</div><div style="height:8px;border-radius:99px;background:var(--border,#333);overflow:hidden;margin:3px 0"><div style="height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot ? "var(--danger,#e5484d)" : (pct || 0) > 85 ? "#d97706" : "var(--primary,#3b82f6)"}"></div></div><div style="font-size:13px">${text}</div></div>`;
+  const mbps = (v) => (v == null ? "?" : v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(0) : (+v).toFixed(1));
+  // where the machine is and how fast its line is (measured by the machine every few hours, plus what it moves now)
+  function netView(m, short = false) {
+    if (!m || !(m.lan_ip || m.public_ip || m.speed_down_mbps != null)) return short ? '<span class="muted">—</span>' : "";
+    const speed = m.speed_down_mbps != null ? `↓ ${mbps(m.speed_down_mbps)} · ↑ ${mbps(m.speed_up_mbps)} Mbps${m.speed_ping_ms != null ? ` · ping ${m.speed_ping_ms} ms` : ""}` : "đang đo…";
+    const now = m.net_down_mbps != null ? `đang dùng ↓ ${mbps(m.net_down_mbps)} · ↑ ${mbps(m.net_up_mbps)} Mbps` : "";
+    if (short) return `<div style="font-size:12px;line-height:1.5;min-width:210px;white-space:nowrap"><div><b>${e(m.public_ip || "?")}</b>${m.lan_ip ? ` <span class="muted">· LAN ${e(m.lan_ip)}</span>` : ""}</div><div class="muted">${e(m.location || "")}</div><div>${speed}</div>${now ? `<div class="muted">${now}</div>` : ""}</div>`;
+    const row = (k, v) => (v ? `<div><div class="muted" style="font-size:12px">${k}</div><div>${v}</div></div>` : "");
+    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin:10px 0 4px;padding-top:10px;border-top:1px solid var(--border)">
+      ${row("IP công cộng", e(m.public_ip || ""))}${row("IP trong mạng (LAN)", e(m.lan_ip || ""))}${row("Vị trí", e(m.location || ""))}${row("Nhà mạng", e(m.isp || ""))}
+      ${row(`Tốc độ mạng${m.net_at ? ` <span style="font-size:11px">(đo ${ago(m.net_at)})</span>` : ""}`, speed)}${row("Đang dùng", now.replace("đang dùng ", ""))}</div>`;
+  }
+  // the list's view of a machine's load: small bars, one per resource
+  function miniLoad(m) {
+    if (!m) return '<span class="muted">—</span>';
+    const g = (m.gpus || [])[0], one = (label, pct, text, hot) => `<div style="display:grid;grid-template-columns:42px 70px auto;gap:6px;align-items:center;font-size:12px;white-space:nowrap"><span class="muted">${label}</span><span style="height:6px;border-radius:99px;background:var(--border,#333);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot || pct >= 90 ? "var(--bad,#dc2626)" : pct >= 70 ? "var(--warn,#d97706)" : "var(--ok,#16a34a)"}"></span></span><span>${text}</span></div>`;
+    const rows = [];
+    if (m.cpu != null) rows.push(one("CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
+    if (m.ram_total_gb) rows.push(one("RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb}/${m.ram_total_gb} GB`));
+    if (g) rows.push(one("GPU", g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}`, g.temp >= 85));
+    if (g?.mem_total_gb) rows.push(one("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb}/${g.mem_total_gb} GB`));
+    if (m.disk_total_gb) rows.push(one("Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} GB`, m.disk_free_gb < 20));
+    return `<div style="display:grid;gap:3px">${rows.join("")}</div>`;
+  }
   function loadView(m) {
     if (!m) return '<div class="muted" style="margin-top:8px">Chưa có số liệu tải máy (máy tắt hoặc chạy bản cũ).</div>';
     const parts = [];
@@ -716,7 +834,7 @@
       parts.push(bar(`GPU ${e(g.name.replace(/NVIDIA GeForce /, ""))}`, g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}${g.power_w != null ? ` · ${Math.round(g.power_w)} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`, g.temp >= 85));
       if (g.mem_total_gb) parts.push(bar("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb} / ${g.mem_total_gb} GB`));
     }
-    return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px">${parts.join("")}</div>`;
+    return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px">${parts.join("")}</div>${netView(m)}`;
   }
   const KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải / AI", video: "Video" };
   function drawLive(id) {
@@ -820,6 +938,7 @@
   let jobsBaseline = false;
   function watchJobs() {  // a video that finished, waits for the owner, or failed
     for (const [id, j] of Object.entries(H.jobs)) {
+      if (!mine(H.channels[j?.channel])) continue;
       const prev = seenStatus[id];
       seenStatus[id] = j.status;
       if (!jobsBaseline || prev === j.status || !j.status) continue;
@@ -948,25 +1067,33 @@
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid());
     const list = Object.entries((await R().db("GET", `vfm/${uid}`).catch(() => ({}))) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
-      <div class="muted">Người quản trị đăng nhập portal bằng tài khoản Google của họ và thấy, điều khiển đúng các máy, kênh, video và key như chủ sở hữu. Chỉ chủ sở hữu thêm hoặc gỡ được người quản trị. Tài khoản không có trong danh sách không vào được portal.</div>
-      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Email</th><th>Thêm lúc</th><th></th></tr></thead><tbody>
-        ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b></td><td class="muted">${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</td><td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài chủ sở hữu.</td></tr>'}
+      <div class="muted"><b>Admin tổng</b> (${e(R().email())}) có toàn quyền: máy, key &amp; provider, người quản trị và mọi kênh.
+        <b>Quản trị kênh</b> đăng nhập bằng tài khoản Google của họ và chỉ thấy, quản trị các kênh được giao dưới đây hoặc kênh họ tự tạo; họ xem được danh sách máy nhưng không điều khiển máy, không sửa key.</div>
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
+        ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></td>
+          <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
+          <td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
       ${owner ? `<div class="row" style="margin-top:10px;align-items:end"><div style="max-width:340px"><label for="ad-email">Thêm email</label><input id="ad-email" type="email" placeholder="email@gmail.com"></div><button class="btn primary fit" id="ad-add">Thêm người quản trị</button></div>` : note("Bạn là người quản trị; chỉ chủ sở hữu sửa được danh sách này.")}</div>`;
     if (!owner) return;
     q("#ad-add").onclick = () => run(async () => {
       const email = q("#ad-email").value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email không đúng dạng.");
-      if (email === R().email().toLowerCase()) throw new Error("Đây là tài khoản chủ sở hữu.");
+      if (email === R().email().toLowerCase()) throw new Error("Đây là tài khoản Admin tổng.");
       const k = encodeURIComponent(emailKey(email));
       await R().db("PUT", `vfm/${uid}/${k}`, { email, at: now() });
       await R().db("PUT", `vfmember/${k}`, R().uid()).catch(async () => { await R().db("DELETE", `vfm/${uid}/${k}`); throw new Error("Email này đã là người quản trị của một portal khác."); });
       drawAdmins();
-    }, "Đã thêm. Người đó đăng nhập portal bằng email này là dùng được.");
+    }, "Đã thêm. Giao kênh cho họ ở bảng trên; họ đăng nhập portal bằng email này.");
+    $v().onchange = (ev) => {  // hand a channel to a manager, or take it back
+      const b = ev.target.closest("[data-assign]"); if (!b) return;
+      const path = `channels/${b.dataset.ch}/managers/${b.dataset.assign}`, on = b.checked;
+      Promise.resolve(run(async () => { await (on ? R().rest("PUT", path, true) : R().rest("DELETE", path)); await loadChannels(); drawSide(); }, on ? "Đã giao kênh." : "Đã thu lại kênh."));
+    };
     $v().onclick = (ev) => {
       const b = ev.target.closest("[data-rm]"); if (!b) return;
       const m = list.find(([k]) => k === b.dataset.rm)?.[1];
-      sure(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`, "Gỡ quyền").then((y) => y && run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); drawAdmins(); }, "Đã gỡ."));
+      sure(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`, "Gỡ quyền").then((y) => y && run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); for (const [ck, c] of chans()) if (c.managers?.[b.dataset.rm]) await R().rest("DELETE", `channels/${ck}/managers/${k}`).catch(() => {}); await loadChannels(); drawAdmins(); }, "Đã gỡ."));
     };
   }
 
@@ -977,7 +1104,7 @@
     if (!H.active) return;
     watchMachines();
     drawSide();
-    if (H.route.page === "machines") drawMachines();
+    if (H.route.page === "machines") { drawMachines(); viewOnly(); }
     if (H.route.page === "dash") drawDashLive();
   }
   function leave() { H.active = false; document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }

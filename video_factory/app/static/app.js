@@ -188,7 +188,7 @@ const SUB_ICONS = { overview: "chart", videos: "film", schedule: "calendar", set
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs"), busy = count(S.videos, "queued", "running");
   const item = (label, ic, href, on, badge = "") => `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
-  let html = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
+  let html = VFStudio.brand();
   const ch = route.page === "channel" ? curChannel() : null;
   if (route.page === "channel") {
     html += item("Tất cả kênh", "back", "#/home", false);
@@ -258,7 +258,7 @@ function render() {
   else renderChannel(el);
   // any edit inside a settings form marks the page as having unsaved changes
   const form = route.page === "settings" || (route.page === "channel" && (route.sub === "settings" || !curChannel()));
-  el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text")) dirty = true; } : null;
+  el.oninput = form ? (e) => { if (!e.target.closest("#c-preview-text, .studio-config-nav")) dirty = true; } : null;
   drawLicenseBanner();
   if (!isWorker() || route.page === "system") {  // the recommended-setup banner: on every page; on a worker, with its models
     el.insertAdjacentHTML("afterbegin", '<div id="lf-card"></div>');
@@ -412,14 +412,16 @@ async function renderSetup(force = false) {
 function renderHome(el) {
   if (isWorker()) return renderWorkerHome(el);
   const all = S.videos;
+  const awaiting = all.filter(v => ["review", "script_review", "refs", "error"].includes(v.status));
+  const reviewCard = awaiting.length ? `<section class="card studio-review"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${awaiting.length} video</span></div>${awaiting.slice(0, 3).map(v => `<div class="studio-review-item"><div><strong>${esc(v.title || v.topic || "Video đang sản xuất")}</strong><span class="muted">${esc((STATUS[v.status] || [v.status])[0])} · ${esc(S.channels.find(c => c.id === v.channel_id)?.name || "")}</span></div><button class="btn small primary" data-studio-review="${v.id}">Mở xử lý</button></div>`).join("")}${awaiting.length > 3 ? '<a class="btn small" href="#/queue">Xem toàn bộ hàng đợi</a>' : ""}</section>` : "";
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const onboard = !S.settings.onboard_done && !S.channels.length ? `<div class="card"><h2>Bạn đã có bản cũ?</h2>
     <div class="muted">Nếu trước đây bạn đã dùng bản Python (hoặc một bản khác), nhập đường dẫn thư mục đó để chép <b>dữ liệu (kênh, cài đặt) và model</b> sang — khỏi tải lại vài GB. Nếu đây là máy mới hoàn toàn thì bấm "Bắt đầu mới".</div>
     <div class="row" style="margin-top:10px"><input id="ob-path" placeholder="Vd: D:\\video_factory" style="flex:1;min-width:240px"><button class="btn primary fit" id="ob-import">Chép sang</button><button class="btn fit" id="ob-skip">Bắt đầu mới</button></div>
     <div class="muted" id="ob-status" style="margin-top:6px"></div></div>` : "";
-  el.innerHTML = `${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  el.innerHTML = `${VFStudio.hero()}${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
-    <div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
+    ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
     ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs"); return `<tr class="click" data-cid="${c.id}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
@@ -428,6 +430,7 @@ function renderHome(el) {
     : emptyState("Chưa có kênh nào. Mỗi kênh có ngôn ngữ, giọng đọc, phong cách và tài khoản YouTube riêng.", "")}</div>
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
+  el.querySelectorAll("[data-studio-review]").forEach(b => { b.onclick = () => openDetail(+b.dataset.studioReview); });
   if ($("#cleanup-pub")) $("#cleanup-pub").onclick = () => { if (confirm("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
   if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
   if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
@@ -1630,6 +1633,8 @@ function renderChannelForm(el) {
     </div>
     ${CH_FIELDS.filter(([t]) => !t.startsWith("Nội dung kênh")).map(([title, fs]) => `<h3>${title}</h3><div class="grid">${fs.map((f) => field(f, cfg[f.key])).join("")}</div>`).join("")}
     </div><div class="savebar"><button class="btn primary" id="c-save">Lưu kênh</button><button class="btn" id="c-cancel">Huỷ</button><span class="spacer"></span>${c.id ? '<button class="btn danger" id="c-delete">Xoá kênh</button>' : ""}</div>`;
+  VFStudio.organize(el.querySelector(":scope > .card"), "Thiết lập kênh");
+  VFStudio.dirtyStatus(el);
   const read = () => {
     const out = { ...cfg };
     for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider", "face_provider"]) out[k] = $("#c-" + k)?.value ?? "";
@@ -2077,6 +2082,8 @@ function renderSettings() {
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
       <div class="muted">Dùng một project Google Cloud duy nhất cho mọi kênh; mỗi kênh đăng nhập riêng ở tab Kênh. Hạn mức mặc định khoảng 100 lượt upload mỗi ngày cho cả project.</div></div>
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
+  VFStudio.organize($("#tab-settings > .card"), "Cấu hình studio");
+  VFStudio.dirtyStatus($("#tab-settings"));
   // Show ComfyUI-only fields only when something actually runs through ComfyUI.
   const syncSources = () => {
     if (!$("#s-image_backend")) return;
@@ -2089,7 +2096,7 @@ function renderSettings() {
   drawHandover();
   $("#s-save").onclick = () => act(async () => {
     const patch = { provider_keys: {} };
-    document.querySelectorAll("#tab-settings [id^=s-]").forEach((e) => {
+    document.querySelectorAll("#tab-settings input[id^=s-], #tab-settings select[id^=s-], #tab-settings textarea[id^=s-]").forEach((e) => {
       const k = e.id.slice(2);
       if (k === "save") return;
       if (k.startsWith("pk-")) { const v = e.value.trim(); if (v) patch.provider_keys[k.slice(3)] = v; return; }
