@@ -72,7 +72,8 @@ DEFAULTS: dict = {
     "provider_budgets": {},  # {provider name: USD the owner loaded}; shown against tracked spend
     # The cloud portal: this machine as a worker that the owner drives from a web page on Firebase
     "cloud_enabled": False,
-    "worker_locked": False,  # set once this machine has paired with the portal by code: from then on it only works as a worker
+    "worker_locked": False,
+    "logs_auto_send": True,  # a paired worker sends a full log bundle to the portal once a day and after a failure  # set once this machine has paired with the portal by code: from then on it only works as a worker
     "cloud_pairing": "",  # the pairing code the portal issued for this machine (holds its own key)
     "cloud_mode": "",  # "" = a worker of the portal | "sync" = runs by itself and only puts its channels on the server
     "cloud_db_url": "",  # the project's Realtime Database address

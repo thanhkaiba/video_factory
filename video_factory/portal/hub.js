@@ -883,8 +883,17 @@
         const f = w.fit?.[k], allowed = !ch.workers || ch.workers[id];
         return `<tr><td><a href="${href("c", k, "machines")}">${e(ch.name)}</a></td><td data-fix-ch="${e(k)}">${!allowed ? '<span class="badge">Không được chọn cho kênh</span>' : !f ? '<span class="muted">Chưa kiểm tra</span>' : staleFit(f, k) ? fixList(id, f, k) : f.ok ? '<span class="badge ok">Chạy được</span>' : fixList(id, f, k)}</td></tr>`;
       }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></div>
-      <div class="card"><h2>Lịch sử lệnh và việc trên máy</h2><div id="md-audit"></div></div>`;
+      <div class="card"><div class="head"><h2>Lịch sử lệnh và việc trên máy</h2><span class="spacer"></span><button class="btn small" id="md-logs">Lấy gói nhật ký mới</button></div>
+        <div class="muted">Gói nhật ký là một file zip đầy đủ: mọi lệnh và việc đã làm, nhật ký và lỗi của các video gần đây, tiến trình cài đặt, vài dòng cuối của ComfyUI và Fish, cấu hình máy. Không chứa API key, token hay đăng nhập. Máy tự gửi một gói mỗi ngày và sau khi có lỗi; các gói đã gửi tải được cả khi máy đang tắt.</div>
+        <div id="md-logfiles" style="margin:8px 0"></div><div id="md-audit"></div></div>`;
     drawLive(id); pollLive();
+    q("#md-logs").onclick = async (ev) => {
+      const b = ev.currentTarget, old = b.textContent;
+      b.disabled = true; b.textContent = "Đang lấy từ máy…";
+      try { const r = await R().ask(id, "/api/logs/send", "POST", {}, 180000); await loadWorkers().catch(() => {}); drawLive(id); if (r?.url) window.open(r.url, "_blank", "noopener"); }
+      catch (err) { const f = q("#md-logfiles"); if (f) f.innerHTML = note("Chưa lấy được gói nhật ký: " + e(err.message) + " Máy phải đang bật; các gói đã gửi trước đó vẫn tải được ở dưới.", "warn"); }
+      b.disabled = false; b.textContent = old;
+    };
     drawMachineDefaults(id);
     q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
     q("#md-rename").onclick = () => {
@@ -979,6 +988,11 @@
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = t; }
     if (box) box.innerHTML = H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : live(id) ? loadView(w.info?.m) : '<p class="muted">Máy đang mất liên lạc. Số liệu tải cũ được ẩn; điều khiển sẽ mở lại khi máy online.</p>';
+    const lf = q("#md-logfiles");
+    if (lf && !lf.querySelector(".note, [role=alert]")) {
+      const files = Object.values(w.logs || {}).sort((a, b) => b.at - a.at);
+      lf.innerHTML = files.length ? `<div class="table-wrap"><table><tbody>${files.map((x) => `<tr><td class="muted" style="white-space:nowrap">${new Date(x.at).toLocaleString("vi-VN")}</td><td>${e(x.reason || "")}</td><td class="muted">${Math.round((x.bytes || 0) / 1024)} KB</td><td><a class="btn small" href="${e(x.url)}" target="_blank" rel="noopener" download>Tải về</a></td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có gói nhật ký nào được gửi lên.</div>';
+    }
     if (au) {
       const list = Array.isArray(w.audit) ? w.audit : Object.values(w.audit || {});
       au.innerHTML = list.length ? `<div class="table-wrap"><table><tbody>${list.map((x) => `<tr><td class="muted" style="white-space:nowrap">${new Date(x.at).toLocaleString("vi-VN")}</td><td style="white-space:nowrap">${e(KIND[x.kind] || x.kind)}</td><td>${e(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${e(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có (máy chạy bản mới mới ghi lịch sử).</div>';

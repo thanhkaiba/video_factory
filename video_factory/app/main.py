@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -389,6 +389,24 @@ def channel_handover(cid: int, body: dict):
     except KeyError as e:
         _fail(e, 404)
     return {"ok": True}
+
+
+# --- the machine's full log as a file --------------------------------------------------------
+@app.get("/api/logs/bundle")
+def logs_bundle():
+    """A zip of the audit log, recent videos with their logs, install tasks, server log tails, machine and settings (no secrets)."""
+    data = logbundle.bundle("tải tay")
+    name = f"videofactory_logs_{cloud.worker_id()}_{time.strftime('%Y%m%d_%H%M')}.zip"
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/logs/send")
+def logs_send():
+    """Send a log bundle to the portal now (the portal asks this when its owner wants a fresh one)."""
+    try:
+        return logbundle.send("theo yêu cầu")
+    except Exception as e:
+        _fail(e)
 
 
 @app.post("/api/queue/pause")
