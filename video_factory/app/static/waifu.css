@@ -1610,3 +1610,13 @@ h1, .pg-h1 { font-size:clamp(1.9rem,2.6vw,2.6rem); line-height:1.05; }
 .cf-muse img { position:absolute; left:50%; top:8px; translate:-50% 0; height:185%; width:auto; max-width:none; max-height:none; border-radius:0; background:none; filter:drop-shadow(0 0 1px #000) drop-shadow(0 10px 26px color-mix(in srgb,var(--muse) 50%,transparent)); }
 @media (max-width:900px) { .cf-muse { display:none; } }
 :root[data-focus="true"] .cf-muse { display:none; }
+
+/* ---- measured pass (contrast, sizes, line length, sideways scroll) */
+#view:has(> .kv2.pop) { overflow-x:clip; }                       /* she may leave the banner, never widen the page */
+.md-spec small, .md-h3, .vf-mgr-n, .md-art-tag, .md-q { font-size:var(--fs-min,.8rem); }
+.md-spec small { letter-spacing:.04em; }
+#view .card > .muted, #view .md-fold > .muted, #view .card > .lead { max-width:var(--measure,72ch); }
+#view h2, #view h3, .pa-ban-txt strong { text-wrap:balance; }
+#view p, #view .muted, #view .lead, #view .note { text-wrap:pretty; }
+#view .lead, #view .lead b { color:var(--text-2); } #view .lead b { color:var(--text); }
+.vf-niche .head h3 { line-height:1.3; }
