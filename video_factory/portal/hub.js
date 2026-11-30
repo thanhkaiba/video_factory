@@ -2549,8 +2549,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const mediaList = (theme, slot) => { const o = mediaOwn(theme, slot), gone = mediaGone(); return (o ? o.items || [] : mediaDefault(theme, slot, H.mediaOld.own, H.mediaOld.hidden)).filter((x) => !gone.has(x.src)); };
   async function mediaLoad() {
     await manifest();
-    const [media, own, hide] = await Promise.all([R().rest("GET", "media").catch(() => null), R().rest("GET", "clip").catch(() => null), R().rest("GET", "cliphide").catch(() => null)]);
-    H.media = media || {};
+    const [media, own, hide, lib] = await Promise.all([R().rest("GET", "media").catch(() => null), R().rest("GET", "clip").catch(() => null), R().rest("GET", "cliphide").catch(() => null),
+      R().role() === "owner" ? R().rest("GET", "medialib").catch(() => null) : null]);
+    H.media = media || {}; H.mediaLib = lib || {};
     H.mediaOld = { own: Object.values(own || {}).filter((c) => c && /^https:\/\/firebasestorage\.googleapis\.com\//.test(c.url || "")).sort((a, b) => (b.at || 0) - (a.at || 0)).map((c) => c.url),
                    hidden: Object.keys(hide || {}).map(Number).filter((n) => n > 0) };
     // what the loading screen needs, for the next visit (it runs before sign-in)
@@ -2564,91 +2565,218 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     H.media[theme] = { ...(H.media[theme] || {}), [slot]: { at: now(), items } };
   }
 
+  // ---- the library: every picture, GIF and clip there is (the ones that come with the portal, and the owner's own), once.
+  // A place of a theme only points at files of the library; a file brought in from the computer or a link joins the library.
+  const LIB_GROUPS = [["own", "Của bạn"], ["waifu", "Nhân vật"], ["funny", "Ảnh hài"], ["gif", "GIF có sẵn"], ["clip", "Clip có sẵn"], ["mood", "Clip ngủ"]];
+  const KIND_NAME = { img: "Ảnh", gif: "GIF", clip: "Video" };
+  const kindOf = (src) => (/\.gif(\?|$)/i.test(src) ? "gif" : /\.(mp4|webm)(\?|$)/i.test(src) ? "clip" : "img");
+  function mediaLibrary() {
+    const m = MANIFEST || { funny: [], gif: [], waifu: [], clips: 0 }, gone = mediaGone(), out = new Map();
+    const names = Object.fromEntries((window.VFWaifu?.all?.() || []).map((x) => [x.id, x.name]));
+    const add = (x, group) => { if (x?.src && !gone.has(x.src) && !out.has(x.src)) out.set(x.src, { kind: kindOf(x.src), ...x, group }); };
+    Object.entries(H.mediaLib || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0)).forEach(([id, x]) => x && add({ src: x.src, kind: x.kind, name: x.name || "", from: x.from, link: x.link, id }, "own"));
+    H.mediaOld.own.forEach((u) => add({ src: u, kind: "clip" }, "own"));   // clips of the old opening-screen list
+    for (const [t, slots] of Object.entries(H.media || {})) if (t !== "_gone" && slots) for (const sl of Object.values(slots)) for (const x of sl?.items || []) if (x?.src && !x.src.startsWith("/static/")) add(x, "own");
+    m.waifu.forEach((f) => add({ src: `/static/art/waifu/${f}`, name: names[f.replace(/\.\w+$/, "")] || "" }, "waifu"));
+    m.funny.forEach((f) => add({ src: `/static/art/funny/${f}` }, "funny"));
+    m.gif.forEach((f) => add({ src: `/static/art/gif/${f}`, kind: "gif" }, "gif"));   // moving WebP: GIFs all the same
+    for (let i = 1; i <= m.clips; i++) add({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }, "clip");
+    for (let i = 1; i <= 4; i++) add({ src: `/static/art/mood/s${i}.mp4`, kind: "clip", poster: `/static/art/mood/s${i}.jpg` }, "mood");
+    return [...out.values()];
+  }
+  const placeName = (t, sl) => `${MEDIA_THEMES.find((z) => z[0] === t)?.[1]} · ${MEDIA_SLOTS.find((z) => z[0] === sl)?.[1]}`;
+  function mediaUsage() {   // src -> the places that show it
+    const use = new Map();
+    for (const [t] of MEDIA_THEMES) for (const [sl] of MEDIA_SLOTS) for (const x of mediaList(t, sl)) { if (!use.has(x.src)) use.set(x.src, []); use.get(x.src).push([t, sl]); }
+    return use;
+  }
+  const thumb = (x, cls = "") => (x.kind === "clip"
+    ? `<video class="${cls}" ${x.poster ? `poster="${e(x.poster)}" preload="none"` : 'preload="metadata"'} src="${e(x.src)}" muted loop playsinline disablepictureinpicture></video><span class="md-play" aria-hidden="true">▶</span>`
+    : `<img class="${cls}" src="${e(x.src)}" alt="" loading="lazy" decoding="async">`);
+  const asItem = (x) => ({ src: x.src, kind: x.kind, ...(x.poster ? { poster: x.poster } : {}), ...(x.name ? { name: x.name } : {}) });
+  const readB64 = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
+  // files from the computer -> the library; each one's new item
+  async function libUpload(files, kinds, tell) {
+    const added = [];
+    for (const [n, f] of files.entries()) {
+      const k = f.type.startsWith("video/") ? "clip" : f.type === "image/gif" ? "gif" : "img";
+      if (kinds && !kinds.includes(k)) throw new Error(`${f.name}: mục này không nhận ${KIND_NAME[k].toLowerCase()}.`);
+      const max = k === "clip" ? 7 : 6;
+      if (f.size > max * 1048576) throw new Error(`${f.name} nặng ${(f.size / 1048576).toFixed(1)} MB; tải từ máy tối đa ${max} MB${k === "clip" ? " (video to hơn: đưa lên mạng rồi dùng “Từ link”, tối đa 30 MB)" : ""}.`);
+      tell?.(`Đang tải lên ${n + 1}/${files.length}: ${f.name}`);
+      const r = await R().fn("mediaUpload", { data: await readB64(f), name: f.name.slice(0, 80) });
+      added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80) });
+    }
+    return added;
+  }
+  async function libFromLink(url, kinds) {
+    const r = await R().fn("mediaFromLink", { url });
+    if (kinds && !kinds.includes(r.kind)) throw new Error(`Đã thêm vào kho, nhưng mục này không nhận ${KIND_NAME[r.kind].toLowerCase()}.`);
+    return { src: r.url, kind: r.kind };
+  }
+
+  // "＋ Thêm": from the library, from the computer, from a link. Whatever is new joins the library; the picked ones join the place.
+  function mediaAdder(theme, slot) {
+    const [, slotName, , kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
+    const have = new Set(mediaList(theme, slot).map((x) => x.src));
+    const pool = mediaLibrary().filter((x) => kinds.includes(x.kind));
+    const groups = LIB_GROUPS.filter(([g]) => pool.some((x) => x.group === g));
+    let tab = "lib", group = groups[0]?.[0] || "own", shown = 120;
+    const picked = new Set();
+    q("#md-modal")?.remove();
+    const box = document.createElement("div");
+    box.id = "md-modal"; box.className = "md-modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-label", `Thêm vào ${placeName(theme, slot)}`);
+    document.body.append(box);
+    const close = () => { box.remove(); removeEventListener("keydown", esc); };
+    function esc(ev) { if (ev.key === "Escape") close(); }
+    addEventListener("keydown", esc);
+    const accept = [kinds.includes("clip") ? "video/mp4,video/webm" : "", kinds.includes("img") ? "image/webp,image/png,image/jpeg,image/avif" : "", kinds.includes("gif") || kinds.includes("img") ? "image/gif" : ""].filter(Boolean).join(",");
+    const finish = async (items, msg) => {
+      const fresh = items.filter((x) => !have.has(x.src));
+      if (fresh.length) await mediaSave(theme, slot, [...fresh.map(asItem), ...mediaList(theme, slot)]);
+      close(); await drawMedia(); say(msg || `Đã thêm ${fresh.length} vào ${placeName(theme, slot)}.`);
+    };
+    const draw = () => {
+      const list = pool.filter((x) => x.group === group);
+      box.innerHTML = `<div class="md-modal-in"><div class="md-modal-head"><div><b>Thêm vào ${e(placeName(theme, slot))}</b><div class="muted">Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}</div></div><button type="button" class="btn small" data-x aria-label="Đóng">✕</button></div>
+        <div class="md-tabs" role="tablist">${[["lib", "Từ kho"], ["pc", "Từ máy tính"], ["link", "Từ link"]].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
+        ${tab === "lib" ? `<div class="md-tabs md-sub">${groups.map(([g, n]) => `<button data-group="${g}" aria-selected="${g === group}">${n} <span class="badge">${pool.filter((x) => x.group === g).length}</span></button>`).join("")}</div>
+          <div class="md-pick md-pick-lg">${list.slice(0, shown).map((x) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e(x.name || "")}${have.has(x.src) ? " (đã có trong mục)" : ""}"><input type="checkbox" value="${e(x.src)}" ${have.has(x.src) ? "checked disabled" : picked.has(x.src) ? "checked" : ""}>${thumb(x)}${x.kind !== "img" ? `<i class="md-kind">${KIND_NAME[x.kind]}</i>` : ""}</label>`).join("") || '<p class="muted">Nhóm này trống.</p>'}</div>
+          ${list.length > shown ? `<button type="button" class="btn small" data-more style="margin-top:8px">Xem thêm (${list.length - shown})</button>` : ""}
+          <div class="md-modal-foot"><button type="button" class="btn primary" data-ok ${picked.size ? "" : "disabled"}>Thêm ${picked.size || ""} mục đã chọn</button></div>`
+        : tab === "pc" ? `<div class="md-drop"><p>Chọn ${kinds.map((k) => KIND_NAME[k].toLowerCase()).join(", ")} trên máy. File sẽ vào kho, rồi vào mục này.</p><button type="button" class="btn primary" data-pc>Chọn file…</button><input type="file" accept="${accept}" multiple hidden data-file>
+            <p class="muted">Ảnh WebP, PNG, JPEG, AVIF, GIF tối đa 6 MB${kinds.includes("clip") ? "; video MP4, WebM tối đa 7 MB, 5–10 giây, không tiếng (to hơn: dùng “Từ link”)" : ""}.</p><p class="muted" data-status role="status"></p></div>`
+        : `<div class="md-drop"><label for="md-url">Link trực tiếp tới file ảnh, GIF hoặc video</label><input id="md-url" type="url" placeholder="https://…/anh.webp" autocomplete="off">
+            <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn primary fit" data-link>Lấy về</button></div>
+            <p class="muted">Cần link tới chính file (giữ tay hoặc bấm chuột phải vào ảnh → “Sao chép địa chỉ hình ảnh”), không phải link trang web. Ảnh tối đa 12 MB, video tối đa 30 MB.</p><p class="muted" data-status role="status"></p></div>`}</div>`;
+      box.querySelector("[data-x]").focus();
+    };
+    const status = (t) => { const el = box.querySelector("[data-status]"); if (el) el.textContent = t; };
+    const busyBox = (on) => box.classList.toggle("busy", on);
+    box.onclick = (ev) => {
+      if (ev.target === box || ev.target.closest("[data-x]")) return void close();
+      const t = ev.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; return void draw(); }
+      const g = ev.target.closest("[data-group]"); if (g) { group = g.dataset.group; shown = 120; return void draw(); }
+      if (ev.target.closest("[data-more]")) { shown += 240; return void draw(); }
+      if (ev.target.closest("[data-pc]")) return void box.querySelector("[data-file]").click();
+      if (ev.target.closest("[data-ok]")) { const items = pool.filter((x) => picked.has(x.src)); busyBox(true); return void finish(items).catch((err) => { busyBox(false); say(err.message, true); }); }
+      if (ev.target.closest("[data-link]")) {
+        const url = box.querySelector("#md-url").value.trim(); if (!url) return say("Dán link vào ô trên.", true);
+        busyBox(true); status("Đang lấy file về kho…");
+        return void libFromLink(url, kinds).then((x) => finish([x], `Đã lấy về kho và thêm vào ${placeName(theme, slot)}.`)).catch((err) => { busyBox(false); status(""); say(err.message, true); H.mediaLib = H.mediaLib || {}; });
+      }
+    };
+    box.onchange = (ev) => {
+      const c = ev.target.closest(".md-pk input");
+      if (c) { c.checked ? picked.add(c.value) : picked.delete(c.value); const ok = box.querySelector("[data-ok]"); if (ok) { ok.disabled = !picked.size; ok.textContent = `Thêm ${picked.size || ""} mục đã chọn`; } return; }
+      const f = ev.target.closest("[data-file]");
+      if (f) { const files = [...f.files]; f.value = ""; if (!files.length) return; busyBox(true);
+        libUpload(files, kinds, status).then((items) => finish(items, `Đã tải ${items.length} file vào kho và thêm vào ${placeName(theme, slot)}.`)).catch((err) => { busyBox(false); status(""); say(err.message, true); }); }
+    };
+    box.onpointerover = (ev) => { const m = ev.target.closest?.(".md-pk")?.querySelector("video"); if (m) m.play().catch(() => {}); };
+    box.onpointerout = (ev) => { const m = ev.target.closest?.(".md-pk")?.querySelector("video"); if (m && !m.parentNode.contains(ev.relatedTarget)) m.pause(); };
+    draw();
+  }
+
+  function drawLibrary(tok) {
+    const use = mediaUsage(), all = mediaLibrary();
+    const f = H.libFilter || (H.libFilter = { kind: "", group: "", shown: 120 });
+    const list = all.filter((x) => (!f.kind || x.kind === f.kind) && (!f.group || x.group === f.group));
+    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([, , , k]) => k.includes(kind)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
+    const chip = (key, val, label, n) => `<button data-lf="${key}" data-lv="${val}" aria-selected="${f[key] === val}">${label}${n != null ? ` <span class="badge">${n}</span>` : ""}</button>`;
+    const card = (x, i) => { const u = use.get(x.src) || [];
+      return `<figure class="md-card lib" data-i="${i}">${thumb(x)}<figcaption>
+        <span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind]}</span><span class="badge">${LIB_GROUPS.find((g) => g[0] === x.group)?.[1]}</span>${x.from === "link" ? '<span class="badge" title="' + e(x.link || "") + '">từ link</span>' : ""}</span>
+        ${x.name ? `<b class="md-name" title="${e(x.name)}">${e(x.name)}</b>` : ""}
+        <span class="muted md-used">${u.length ? `Dùng ở ${u.length} mục: ${u.map(([t, sl]) => e(placeName(t, sl))).join(", ")}` : "Chưa dùng ở mục nào"}</span>
+        <select class="md-to" aria-label="Thêm vào mục"><option value="">Thêm vào mục…</option>${targets(x.kind)}</select>
+        <span class="md-acts"><button class="btn small" data-lib-add="${i}">Thêm vào mục</button><button class="btn small danger" data-lib-del="${i}" title="Xoá vĩnh viễn khỏi kho và mọi mục">Xoá khỏi kho</button></span></figcaption></figure>`; };
+    return { html: `<div class="muted" style="margin:10px 0">Mọi ảnh, GIF và video của portal ở một chỗ. Các theme chỉ dùng lại ảnh trong kho: thêm một ảnh vào mục nào cũng không tạo bản sao, xoá khỏi kho là mất ở mọi mục.</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn primary fit" id="lib-pc">＋ Tải từ máy tính</button><input type="file" id="lib-file" accept="image/webp,image/png,image/jpeg,image/gif,image/avif,video/mp4,video/webm" multiple hidden>
+        <span class="row" style="gap:6px;flex:1;min-width:240px"><input id="lib-url" type="url" placeholder="Dán link ảnh, GIF hoặc video…" autocomplete="off" style="flex:1"><button class="btn fit" id="lib-link">Lấy về kho</button></span></div>
+      <p class="muted" id="lib-status" role="status" style="margin:0"></p>
+      <div class="md-tabs md-sub">${chip("kind", "", "Tất cả", all.length)}${["img", "gif", "clip"].map((k) => chip("kind", k, KIND_NAME[k], all.filter((x) => x.kind === k).length)).join("")}</div>
+      <div class="md-tabs md-sub">${chip("group", "", "Mọi nguồn")}${LIB_GROUPS.map(([g, n]) => chip("group", g, n, all.filter((x) => x.group === g).length)).join("")}</div>
+      <div class="md-grid md-lib" style="margin-top:10px">${list.slice(0, f.shown).map(card).join("") || '<p class="muted">Không có gì ở đây.</p>'}</div>
+      ${list.length > f.shown ? `<button class="btn" id="lib-more" style="margin-top:10px">Xem thêm (${list.length - f.shown})</button>` : ""}`,
+    wire: () => {
+      const v = $v(), st = (t) => { const el = q("#lib-status"); if (el) el.textContent = t; };
+      q("#lib-pc").onclick = () => q("#lib-file").click();
+      q("#lib-file").onchange = (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (files.length) run(async () => { await libUpload(files, null, st); await drawMedia(); }, `Đã thêm ${files.length} file vào kho.`); };
+      q("#lib-link").onclick = () => { const url = q("#lib-url").value.trim(); if (!url) return say("Dán link vào ô bên cạnh.", true); st("Đang lấy file về kho…"); run(async () => { await libFromLink(url); await drawMedia(); }, "Đã lấy về kho."); };
+      if (q("#lib-more")) q("#lib-more").onclick = () => { f.shown += 240; drawMedia(); };
+      v.onclick = (ev) => {
+        const tabB = ev.target.closest("[data-md-top]"); if (tabB) { H.mediaTab = tabB.dataset.mdTop === "lib" ? "lib" : `${tabB.dataset.mdTop}:anh`; return void drawMedia(); }
+        const c = ev.target.closest("[data-lf]"); if (c) { f[c.dataset.lf] = c.dataset.lv; f.shown = 120; return void drawMedia(); }
+        const del = ev.target.closest("[data-lib-del]");
+        if (del) { const x = list[+del.dataset.libDel], u = use.get(x.src) || [];
+          return void sure(`Xoá vĩnh viễn ${KIND_NAME[x.kind].toLowerCase()} này khỏi kho? ${u.length ? `Nó đang dùng ở ${u.length} mục và sẽ bị bỏ khỏi cả ${u.length} mục. ` : ""}${x.group === "own" ? "File cũng bị xoá khỏi kho lưu trữ." : "Ảnh có sẵn này sẽ không hiện lại nữa."} Không lấy lại được.`, "Xoá vĩnh viễn").then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await drawMedia(); }, "Đã xoá khỏi kho.")); }
+        const add = ev.target.closest("[data-lib-add]");
+        if (add) { const x = list[+add.dataset.libAdd], to = add.closest(".md-card").querySelector(".md-to").value;
+          if (!to) return say("Chọn mục ở ô “Thêm vào mục…” trước.", true);
+          const [t2, s2] = to.split(":"), there = mediaList(t2, s2);
+          if (there.some((y) => y.src === x.src)) return say(`Đã có trong ${placeName(t2, s2)}.`);
+          run(async () => { await mediaSave(t2, s2, [asItem(x), ...there]); await drawMedia(); }, `Đã thêm vào ${placeName(t2, s2)}.`); }
+      };
+    } };
+  }
+
   async function drawMedia() {
     const tok = H.tok;
     await mediaLoad();
     if (!fresh(tok) || H.route.page !== "opening") return;
-    let [theme, slot] = (H.mediaTab || "full:anh").split(":");
+    const top = H.mediaTab === "lib" || !H.mediaTab ? "lib" : "";
+    let [theme, slot] = (top ? "full:anh" : H.mediaTab).split(":");
     if (!MEDIA_THEMES.some(([t]) => t === theme)) theme = "full";
     if (!MEDIA_SLOTS.some(([x]) => x === slot)) slot = "anh";
+    const head = `<div class="card"><h2>Kho hình theo theme</h2>
+      <div class="md-tabs" role="tablist"><button role="tab" data-md-top="lib" aria-selected="${!!top}"><b>📦 Kho tài nguyên</b> <span class="badge">${mediaLibrary().length}</span></button>${MEDIA_THEMES.map(([t, jp, vn]) => `<button role="tab" data-md-top="${t}" aria-selected="${!top && t === theme}"><b lang="ja">${jp}</b> ${vn}</button>`).join("")}</div>`;
+    if (top) {
+      const L = drawLibrary(tok);
+      $v().innerHTML = `${head}${L.html}</div>`;
+      pageHead(); L.wire(); hoverPlay(); return;
+    }
     const [, , what, kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
     const list = mediaList(theme, slot), mine = !!mediaOwn(theme, slot);
-    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([s, , , k]) => k.includes(kind) && !(t === theme && s === slot)).map(([s, name]) => `<option value="${t}:${s}">${jp} · ${name}</option>`)).join("");
-    const card = (x, i) => `<figure class="md-card" data-i="${i}">${x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} muted loop playsinline preload="${x.poster ? "none" : "metadata"}"></video>` : `<img src="${e(x.src)}" alt="" loading="lazy" decoding="async">`}
-      <figcaption><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}${x.kind === "gif" ? " · GIF" : ""}</span>
-        <select class="md-to" aria-label="Chép hoặc chuyển ảnh này sang"><option value="">Sang mục khác…</option>${targets(x.kind)}</select>
-        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Thêm bản sao vào mục đã chọn, giữ ở đây">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này, ảnh vẫn ở các mục khác">Bỏ khỏi mục</button><button class="btn small danger" data-del="${i}" title="Xoá vĩnh viễn khỏi mọi theme và mọi mục">Xoá</button></span></figcaption></figure>`;
-    const count = (t, s) => mediaList(t, s).length;
-    $v().innerHTML = `<div class="card"><h2>Kho hình theo theme</h2>
-      <div class="muted">Ảnh, ảnh màn tải, video mở màn và GIF của từng theme (thẻ ra ở màn xác thực robot). Mỗi ảnh chép hoặc chuyển được sang mục khác, kể cả sang theme khác. Theme 集中 (tập trung) không có ảnh nào.</div>
-      <div class="md-tabs" role="tablist">${MEDIA_THEMES.map(([t, jp, vn]) => `<button role="tab" data-md-theme="${t}" aria-selected="${t === theme}"><b lang="ja">${jp}</b> ${vn}</button>`).join("")}</div>
-      <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([s, name]) => `<button role="tab" data-md-slot="${s}" aria-selected="${s === slot}">${name} <span class="badge">${count(theme, s)}</span></button>`).join("")}</div>
-      <div class="muted" style="margin:8px 0">${what}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
+    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([sl, , , k]) => k.includes(kind) && !(t === theme && sl === slot)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
+    const card = (x, i) => `<figure class="md-card" data-i="${i}">${thumb(x)}
+      <figcaption><span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind] || "Ảnh"}</span><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}</span></span>
+        <select class="md-to" aria-label="Chép hoặc chuyển sang"><option value="">Sang mục khác…</option>${targets(x.kind)}</select>
+        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Mục kia cũng dùng ảnh này, ở đây vẫn giữ">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này; ảnh vẫn ở trong kho">Bỏ khỏi mục</button></span></figcaption></figure>`;
+    $v().innerHTML = `${head}
+      <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([sl, name]) => `<button role="tab" data-md-slot="${sl}" aria-selected="${sl === slot}">${name} <span class="badge">${mediaList(theme, sl).length}</span></button>`).join("")}</div>
+      <div class="muted" style="margin:8px 0">${what}. Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
       <div class="row" style="margin:10px 0;gap:10px;flex-wrap:wrap;align-items:center">
-        <button class="btn primary fit" id="md-add">＋ Thêm ${kinds.includes("clip") ? (kinds.includes("img") ? "video / ảnh" : "video") : "ảnh / GIF"}</button><input type="file" id="md-file" accept="${[kinds.includes("clip") ? "video/mp4,video/webm" : "", kinds.includes("img") ? "image/webp,image/png,image/jpeg,image/gif" : ""].filter(Boolean).join(",")}" multiple hidden>
-        ${kinds.includes("img") ? '<button class="btn fit" id="md-pick">＋ Chọn từ kho có sẵn của app</button>' : ""}
+        <button class="btn primary fit" id="md-add">＋ Thêm vào mục này</button>
         ${mine ? '<button class="btn fit" id="md-reset">Về danh sách có sẵn</button>' : ""}
-        ${slot === "opening" || slot === "loading" ? '<button class="btn fit" id="md-try">Xem thử màn hình mở web</button>' : ""}
-        <span class="muted">${[kinds.includes("clip") ? "Video MP4 hoặc WebM, tối đa 7 MB, 5–10 giây, không tiếng." : "", kinds.includes("img") ? "Ảnh WebP, PNG, JPEG hoặc GIF, tối đa 6 MB." : ""].filter(Boolean).join(" ")}</span></div>
-      <div id="md-picker"></div>
+        ${slot === "opening" || slot === "loading" ? '<button class="btn fit" id="md-try">Xem thử màn hình mở web</button>' : ""}</div>
       <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : slot === "nhanvat" ? (theme === "funny" ? "Trống: theme おもしろ dùng ảnh ở mục Ảnh cho mọi nhân vật." : "Trống: dùng dàn nhân vật có sẵn (nút “Đổi nhân vật”). Thêm ảnh vào đây thì mỗi nhân vật nhận một ảnh trong danh sách này.") : "Mục này trống."}</div>`}</div></div>`;
-    pageHead();
-    const v = $v();
-    const vid = (ev) => ev.target.closest?.(".md-card")?.querySelector("video");
-    v.onpointerover = (ev) => { const m = vid(ev); if (m) m.play().catch(() => {}); };
-    v.onpointerout = (ev) => { const m = vid(ev); if (m && !m.parentNode.contains(ev.relatedTarget)) m.pause(); };
-    q("#md-add").onclick = () => q("#md-file").click();
-    // every picture that comes with the app, to tick and add here
-    if (q("#md-pick")) q("#md-pick").onclick = () => {
-      const box = q("#md-picker"), have = new Set(list.map((x) => x.src)), gone = mediaGone(), m = MANIFEST || { waifu: [], funny: [], gif: [] };
-      const group = (title, dir, files) => `<h3 style="margin:14px 0 6px">${title} <span class="muted">(${files.length})</span></h3><div class="md-pick">${files.filter((f) => !gone.has(`/static/art/${dir}/${f}`)).map((f) => { const src = `/static/art/${dir}/${f}`;
-        return `<label class="md-pk ${have.has(src) ? "on" : ""}"><input type="checkbox" value="${e(src)}" ${have.has(src) ? "checked disabled" : ""}><img src="${e(src)}" alt="" loading="lazy" decoding="async"></label>`; }).join("")}</div>`;
-      box.innerHTML = `<div class="card" style="margin:10px 0"><div class="row" style="justify-content:space-between;align-items:center"><b>Chọn ảnh để thêm vào mục này</b><span class="row" style="gap:6px"><button class="btn small primary" id="md-pick-ok">Thêm ảnh đã chọn</button><button class="btn small" id="md-pick-x">Đóng</button></span></div>
-        ${group("Ảnh nhân vật", "waifu", m.waifu)}${group("Ảnh hài", "funny", m.funny)}${group("GIF", "gif", m.gif)}</div>`;
-      q("#md-pick-x").onclick = () => { box.innerHTML = ""; };
-      q("#md-pick-ok").onclick = () => {
-        const picked = [...box.querySelectorAll("input:checked:not(:disabled)")].map((i) => img(i.value));
-        if (!picked.length) return say("Chưa chọn ảnh nào.", true);
-        run(async () => { await mediaSave(theme, slot, [...picked, ...mediaList(theme, slot)]); await drawMedia(); }, `Đã thêm ${picked.length} ảnh.`);
-      };
-    };
+    pageHead(); hoverPlay();
+    q("#md-add").onclick = () => mediaAdder(theme, slot);
     if (q("#md-try")) q("#md-try").onclick = () => { try { sessionStorage.removeItem("vf-splash-seen"); } catch {} location.reload(); };
-    if (q("#md-reset")) q("#md-reset").onclick = () => sure("Bỏ danh sách bạn đã chỉnh ở mục này và dùng lại danh sách có sẵn của portal?", "Về danh sách có sẵn", false).then((y) => y && run(async () => {
+    if (q("#md-reset")) q("#md-reset").onclick = () => sure("Bỏ danh sách bạn đã chỉnh ở mục này và dùng lại danh sách có sẵn của portal? Ảnh vẫn ở trong kho.", "Về danh sách có sẵn", false).then((y) => y && run(async () => {
       await R().fn("mediaSet", { theme, slot, reset: true }); delete (H.media[theme] || {})[slot]; await drawMedia(); }, "Đã về danh sách có sẵn."));
-    q("#md-file").onchange = (ev) => {
-      const files = [...ev.target.files]; ev.target.value = "";
-      if (!files.length) return;
-      run(async () => {
-        const added = [];
-        for (const f of files) {
-          const max = f.type.startsWith("video/") ? 7 : 6;
-          if (f.size > max * 1048576) throw new Error(`${f.name} nặng ${(f.size / 1048576).toFixed(1)} MB; tối đa ${max} MB.`);
-          const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
-          const r = await R().fn("mediaUpload", { data });
-          added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80) });
-        }
-        await mediaSave(theme, slot, [...added, ...mediaList(theme, slot)]);
-        await drawMedia();
-      }, files.length > 1 ? `Đã thêm ${files.length} file.` : "Đã thêm.");
-    };
-    v.onclick = (ev) => {
-      const tab = ev.target.closest("[data-md-theme], [data-md-slot]");   // not data-theme: the page's own light/dark is on <html>
-      if (tab) { H.mediaTab = tab.dataset.mdTheme ? `${tab.dataset.mdTheme}:${slot}` : `${theme}:${tab.dataset.mdSlot}`; return void drawMedia(); }
-      const b = ev.target.closest("[data-copy], [data-move], [data-del], [data-drop]"); if (!b) return;
-      const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.del ?? b.dataset.drop), x = list[i];
-      if (b.dataset.drop !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này.");
-      if (b.dataset.del !== undefined) return void sure(`Xoá vĩnh viễn ${x.kind === "clip" ? "clip" : "ảnh"} này? Nó bị bỏ khỏi mọi theme và mọi mục${x.src.startsWith("/static/") ? ", không hiện lại trong kho có sẵn nữa" : ", file cũng bị xoá khỏi kho lưu trữ"}. Không lấy lại được.`, "Xoá vĩnh viễn").then((y) => y && run(async () => {
-        await R().fn("mediaDelete", { src: x.src }); await drawMedia(); }, "Đã xoá vĩnh viễn."));
+    $v().onclick = (ev) => {
+      const topB = ev.target.closest("[data-md-top]"); if (topB) { H.mediaTab = topB.dataset.mdTop === "lib" ? "lib" : `${topB.dataset.mdTop}:${slot}`; return void drawMedia(); }
+      const tab = ev.target.closest("[data-md-slot]"); if (tab) { H.mediaTab = `${theme}:${tab.dataset.mdSlot}`; return void drawMedia(); }
+      const b = ev.target.closest("[data-copy], [data-move], [data-drop]"); if (!b) return;
+      const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.drop), x = list[i];
+      if (b.dataset.drop !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này (vẫn còn trong kho).");
       const to = b.closest(".md-card").querySelector(".md-to").value;
       if (!to) return say("Chọn mục muốn chép hoặc chuyển sang ở ô bên cạnh.", true);
       const [t2, s2] = to.split(":"), there = mediaList(t2, s2);
-      const label = `${MEDIA_THEMES.find((z) => z[0] === t2)[1]} · ${MEDIA_SLOTS.find((z) => z[0] === s2)[1]}`;
       run(async () => {
         if (!there.some((y) => y.src === x.src)) await mediaSave(t2, s2, [x, ...there]);
         if (b.dataset.move !== undefined) await mediaSave(theme, slot, list.filter((_, k) => k !== i));
         await drawMedia();
-      }, b.dataset.move !== undefined ? `Đã chuyển sang ${label}.` : `Đã chép sang ${label}.`);
+      }, b.dataset.move !== undefined ? `Đã chuyển sang ${placeName(t2, s2)}.` : `Đã chép sang ${placeName(t2, s2)}.`);
     };
+  }
+  function hoverPlay() {   // a clip plays while the pointer is on it
+    const v = $v(), vid = (ev) => ev.target.closest?.(".md-card")?.querySelector("video");
+    v.onpointerover = (ev) => { const m = vid(ev); if (m) m.play().catch(() => {}); };
+    v.onpointerout = (ev) => { const m = vid(ev); if (m && !m.parentNode.contains(ev.relatedTarget)) m.pause(); };
   }
 
   // ---------------------------------------------------------------- each person's picture (functions/people.js avatarSet)
