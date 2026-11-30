@@ -2029,7 +2029,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     while (document.getElementById("vf-splash")) await new Promise((ok) => setTimeout(ok, 400));  // after the opening screen
     H.gateAt = Date.now();
     // the way in, set by Admin tổng on the people page: the robot check (a game), or simply picking the look
-    const pickOnly = ((await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}).mode === "pick";
+    const pickOnly = ((await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}).mode !== "game";   // picking is the default; the game only when Admin tổng chose it
     const owner = R().role() === "owner", game = Math.random() < 0.5 ? "flies" : "birds", mode = pickOnly ? "pick" : game, G = GAME[game];
     const d = document.createElement("dialog");
     d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.dataset.game = game; d.setAttribute("aria-labelledby", "gt-h");
@@ -3071,7 +3071,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     // the robot check at the door (the opening game): wins and losses per account, read by the owner only
     const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
-    const gateMode = owner ? (((await R().db("GET", `vfgatecfg/${uid}`).catch(() => null)) || {}).mode || "game") : "game";
+    const gateMode = owner ? (((await R().db("GET", `vfgatecfg/${uid}`).catch(() => null)) || {}).mode || "pick") : "pick";
     const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
     const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
     const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
@@ -3111,7 +3111,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       ${owner ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0 12px;flex-wrap:wrap"><label for="ad-gate" style="margin:0">Cách vào portal mỗi ngày</label>
-        <select id="ad-gate" style="max-width:360px"><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme luôn, không chơi</option></select>
+        <select id="ad-gate" style="max-width:360px"><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme mỗi ngày (mặc định)</option><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option></select>
         <span class="muted">Áp dụng từ lần vào portal tiếp theo của mỗi người. Mọi lựa chọn theme và nhân vật chính đều được ghi lại bên dưới.</span></div>` : ""}
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
