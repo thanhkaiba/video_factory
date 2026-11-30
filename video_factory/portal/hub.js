@@ -291,7 +291,9 @@
         + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
     if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Màn hình mở web", "play", href("opening"), r.page === "opening") : "");
-    html += `<div style="margin-top:auto;padding:10px 12px;font-size:12px" class="muted">${e(R().email())}${boss() ? " · Admin tổng" : " · Quản trị kênh"}<br><a href="#" id="vf-out" onclick="return false">Đăng xuất</a></div>`;
+    // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
+    html += `<div class="side-me"><div class="side-me-who">${window.VFVoice?.face?.("") || ""}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
+      <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
     q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     q("#crumbs").innerHTML = r.page === "channel"
       ? `<a href="${href()}">Kênh</a> <span>/</span> <a href="${href("c", r.key, "overview")}">${e(H.channels[r.key]?.name || r.key)}</a> <span>/</span> ${CHAN_TAB[r.tab]}`
@@ -505,7 +507,9 @@
     }
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
         box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
-      const where = j.worker ? `${e(wname(j.worker))}${live(j.worker) ? "" : ' <span class="muted">(đang tắt)</span>'}` : '<span class="muted">—</span>';
+      // long words are cut with "…" and read in full on hover, so the row keeps room for its buttons
+      const clip = (n) => `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${n};overflow:hidden;overflow-wrap:anywhere`;
+      const where = j.worker ? `<span title="${e(wname(j.worker))}" style="display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(wname(j.worker))}</span>${live(j.worker) ? "" : '<span class="muted" style="white-space:nowrap">(đang tắt)</span>'}` : '<span class="muted">—</span>';
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
       const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
@@ -529,8 +533,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
       const turn = "";
-      return `<tr><td><b>${e(jobName(j))}</b>${turn}${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
-        ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
+      return `<tr><td style="min-width:180px"><b title="${e(jobName(j))}" style="${clip(2)}">${e(jobName(j))}</b>${turn}${j.title && j.topic && j.title !== j.topic ? `<div class="muted" title="${e(j.topic)}" style="font-size:12px;${clip(1)}">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
+        ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td style="white-space:nowrap"><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
@@ -1824,14 +1828,16 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
   function openBellHub() {
     const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
-    const V = window.VFVoice, desk = window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
+    const V = window.VFVoice, desk = !pushCan() && window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
     // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
     const who = (a) => (V?.face ? `<span class="gv-who">${V.face("", a.who || teller(a.id))}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
     const body = (a) => (V ? `${V.balloon ? V.balloon(a.say || String(a.text || "").replace(/[.…]*$/, "!"), { error: "bad", off: "bad", hot: "bad", warn: "bad", done: "good", review: "ask" }[a.kind]) : `<span class="fuki" aria-hidden="true">${e(a.say || a.text)}</span>`}<span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
-    panel.innerHTML = (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
+    // a device that does not get the news yet is asked at the top of the panel; one that does keeps its switches at the bottom
+    const pushBox = `<div id="bn-push" style="${pushBoxCss(pushTop())}"></div>`, askFirst = pushTop();
+    panel.innerHTML = (askFirst ? pushBox : "") + (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
       + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${desk}</div>`
       : V ? emptyState("Chưa có thông báo.", desk, "noNotes") : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>')
-      + '<div id="bn-push" style="border-top:1px solid var(--border);margin-top:6px;padding:10px 6px 6px"></div>';  // push to this device (drawPush)
+      + (askFirst ? "" : pushBox);  // push to this device (drawPush)
     drawPush();
     panel.hidden = false;
     q("#bell-btn").setAttribute("aria-expanded", "true");
@@ -1913,19 +1919,25 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (Notification.permission === "denied") return "blocked";
     return (await pushSub()) && pushFlag() ? "on" : "off";
   }
+  // where the push box sits in the bell panel: on top, as a question, while this device could get the news but does not yet
+  const pushBoxCss = (top) => (top ? "border-bottom:1px solid var(--border);margin-bottom:6px;padding:6px 6px 10px" : "border-top:1px solid var(--border);margin-top:6px;padding:10px 6px 6px");
+  const pushTop = () => { try { return pushCan() ? Notification.permission !== "granted" || !pushFlag() : isIOS() && !isApp(); } catch { return false; } };  // the guess before pushState answers
   async function drawPush() {
     if (!q("#bn-push")) return;
     const st = await pushState(), box = q("#bn-push");
     if (!box) return;
+    const top = st !== "on" && st !== "none", panel = box.parentNode;
+    box.style.cssText = pushBoxCss(top);
+    if (top ? panel.firstElementChild !== box : panel.lastElementChild !== box) panel[top ? "prepend" : "append"](box);
     const line = {
       on: "<b>Thông báo đẩy đang bật</b> trên máy này. Video chờ duyệt, video xong, video lỗi hay máy gặp sự cố là báo ngay, kể cả khi đã đóng portal.",
-      off: "Nhận tin ngay trên máy này, kể cả khi đã đóng portal: video chờ duyệt, video xong, video lỗi, máy gặp sự cố.",
+      off: "<b>🔔 Bật thông báo trên máy này?</b> Nhận tin ngay, kể cả khi đã đóng portal: video chờ duyệt, video xong, video lỗi, máy gặp sự cố.",
       blocked: "Thông báo đang <b>bị chặn trong trình duyệt</b>. Mở cài đặt của trang (biểu tượng cạnh ô địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.",
       ios: "Trên iPhone / iPad, thông báo đẩy chỉ chạy sau khi bấm <b>Chia sẻ → Thêm vào Màn hình chính</b> và mở Video Factory từ biểu tượng đó.",
       none: "Trình duyệt này <b>chưa hỗ trợ</b> thông báo đẩy.",
     }[st];
     const dis = P.busy ? " disabled" : "";
-    const btns = (st === "on" ? `<button class="btn small" id="bn-push-test"${dis}>Gửi thử</button><button class="btn small" id="bn-push-off"${dis}>Tắt trên máy này</button>` : st === "off" ? `<button class="btn small primary" id="bn-push-on"${dis}>Bật thông báo đẩy trên máy này</button>` : "")
+    const btns = (st === "on" ? `<button class="btn small" id="bn-push-test"${dis}>Gửi thử</button><button class="btn small" id="bn-push-off"${dis}>Tắt trên máy này</button>` : st === "off" ? `<button class="btn small primary" id="bn-push-on"${dis}>Bật thông báo</button>` : "")
       + (st === "blocked" || st === "ios" ? '<button class="btn small primary" id="bn-push-how">Xem cách bật trên máy này</button>' : "")
       + (P.install && !isApp() ? '<button class="btn small" id="bn-install">Cài làm ứng dụng</button>' : "");
     box.innerHTML = `<div class="muted" style="font-size:13px;font-weight:400">${line}</div>${btns ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns}</div>` : ""}`;
@@ -2276,7 +2288,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { if (ev.target.id === "vf-out") { pushOff().catch(() => {}); R().signOut(); } });  // signed out: this device stops getting this account's news
+    document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); R().signOut(); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
     if (!location.hash.startsWith("#/hub")) history.replaceState(null, "", href());

@@ -723,6 +723,27 @@ td.muted { font-size:var(--fs-meta); }
 
 /* ---- menu: the signed-in email stays on one line and trails off instead of wrapping */
 #side > .muted { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.9; flex:0 0 auto; }
+/* ---- menu foot: who is signed in, and "Đăng xuất" as a slanted manga button that lights up and waves またね */
+.side-me { margin-top:auto; flex:0 0 auto; display:grid; gap:10px; padding:14px 8px 0 4px; }
+.side-me-who { display:flex; align-items:center; gap:10px; min-width:0; }
+.side-me-who .gv-face { width:36px; height:36px; }
+.side-me-who > span:last-child { display:grid; min-width:0; line-height:1.35; }
+.side-me-who b { font-size:.8rem; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.side-me-who small { font:800 .62rem var(--font); letter-spacing:.14em; text-transform:uppercase; color:var(--primary); }
+.side-out { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:40px; padding:8px 12px; cursor:pointer;
+  border:2px solid var(--ink); border-radius:8px; background:var(--surface-2); color:var(--text); font:800 .85rem var(--font); box-shadow:3px 3px 0 var(--hard);
+  transform:skewX(-6deg); transition:transform .15s, box-shadow .15s, color .15s; }
+.side-out::before { content:''; position:absolute; inset:0; background:repeating-linear-gradient(-45deg,#ffffff30 0 6px,transparent 6px 12px),var(--neon); transform:translateX(-102%); transition:transform .22s ease-out; }
+.side-out > * { position:relative; transform:skewX(6deg); pointer-events:none; transition:transform .2s; }
+.side-out .icon { width:18px; height:18px; }
+.side-out i { font:900 .62rem var(--font); font-style:normal; letter-spacing:.08em; padding:1px 6px; border:1.5px solid currentColor; border-radius:99px; opacity:.75; }
+.side-out:hover, .side-out:focus-visible { color:var(--on-neon,#fff); text-shadow:var(--on-neon-shadow,0 1px 0 #0003); transform:skewX(-6deg) translate(-2px,-2px); box-shadow:5px 5px 0 var(--ink); }
+.side-out:hover::before, .side-out:focus-visible::before { transform:none; }
+.side-out:hover .icon, .side-out:focus-visible .icon { transform:skewX(6deg) translateX(3px); }
+.side-out:hover i, .side-out:focus-visible i { opacity:1; transform:skewX(6deg) rotate(-6deg) scale(1.08); }
+.side-out:active { transform:skewX(-6deg) translate(2px,2px); box-shadow:1px 1px 0 var(--ink); }
+.side-out:focus-visible { outline:2px solid var(--primary); outline-offset:3px; }
+@media (prefers-reduced-motion:reduce) { .side-out, .side-out::before, .side-out > * { transition:none; } }
 
 /* ---- phones: fields at 16px (no zoom on focus), bigger hit areas, headings step down, nothing clipped */
 @media (max-width:760px) {
