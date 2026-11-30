@@ -50,8 +50,9 @@
   function failView(err, again, what = "trang này", home = true) {
     const v = $v(); if (!v) return;
     v.removeAttribute("aria-busy");
-    v.innerHTML = `<div class="card vf-fail" role="alert"><h2>Chưa tải được ${e(what)}</h2><p>${e(err?.message || String(err || "Có lỗi không rõ."))}</p><div class="row" style="gap:8px"><button class="btn primary fit" id="vf-again">Thử lại</button>${home && H.route.page !== "dash" ? `<a class="btn fit" href="${href()}">Về tổng quan</a>` : ""}</div></div>`;
-    v.onclick = (ev) => { if (ev.target.closest("#vf-again")) again(); };
+    const authBad = /hết hạn|không có quyền|đăng xuất tài khoản này/i.test(err?.message || "");   // a sign-in the server no longer takes: only signing in again helps
+    v.innerHTML = `<div class="card vf-fail" role="alert"><h2>Chưa tải được ${e(what)}</h2><p>${e(err?.message || String(err || "Có lỗi không rõ."))}</p><div class="row" style="gap:8px">${authBad ? '<button class="btn primary fit" id="vf-relogin">Đăng xuất rồi đăng nhập lại</button><button class="btn fit" id="vf-again">Thử lại</button>' : '<button class="btn primary fit" id="vf-again">Thử lại</button>'}${home && H.route.page !== "dash" ? `<a class="btn fit" href="${href()}">Về tổng quan</a>` : ""}</div></div>`;
+    v.onclick = (ev) => { if (ev.target.closest("#vf-again")) again(); if (ev.target.closest("#vf-relogin")) Promise.resolve(R().signOut()).catch(() => {}); };
   }
   const nf = (n) => (n == null ? "—" : (+n).toLocaleString("vi-VN"));
   const cfgOf = (c) => { try { return { ...(H.cat?.channel_defaults || {}), ...JSON.parse(c?.config || "{}") }; } catch { return { ...(H.cat?.channel_defaults || {}) }; } };
@@ -3044,10 +3045,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // come (each request gives up after 8 s) the page says so, with "Thử lại", instead of a portal that looks empty.
   async function boot() {
     busy(true);
+    kicked().catch(() => {});   // signed out by the owner since this sign-in: back to the sign-in screen, whatever else fails
     try {
       await Promise.all([loadWorkers(), loadChannels(), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
       if (H.workerReadError) throw new Error("Chưa đọc được danh sách máy. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.");
-    } catch (err) { if (H.active) failView(err, boot, "dữ liệu của portal", false); return; }
+    } catch (err) {
+      if (!H.active) return;
+      let why = err;
+      if (R().role() === "member" && /hết hạn|không có quyền/i.test(err?.message || "")) {
+        const at = await R().db("GET", `vfkick/${encodeURIComponent(R().uid())}/${encodeURIComponent(myKey())}`).catch(() => null);
+        if (typeof at === "number" && at > signInAt()) why = new Error(`Chủ portal đã đăng xuất tài khoản này khỏi mọi thiết bị lúc ${new Date(at).toLocaleString("vi-VN")}. Bấm “Đăng xuất rồi đăng nhập lại” để vào tiếp.`);
+      }
+      failView(why, boot, "dữ liệu của portal", false); return;
+    }
     if (!H.active) return;
     watchMachines();
     if (!H.started) {
