@@ -127,7 +127,11 @@
   // Kept per device: an office machine and a home machine want different answers.
   const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], funny: ['☺', 'Funny: ảnh anime hài thay cho ảnh nhân vật'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
   const showNow = () => (LEVELS[document.documentElement.dataset.show] ? document.documentElement.dataset.show : 'full');
+  // The app on a machine (http://127.0.0.1:...) is always in focus: no characters, no clips, nothing to switch. Only the
+  // portal (its page carries the build's mark, portal/build.py) has the looks.
+  const LOCAL_APP = !document.querySelector('meta[name="vf-build"]');
   function setShow(level, quiet) {
+    if (LOCAL_APP) level = 'none';
     if (!LEVELS[level]) level = 'full';
     const el = document.documentElement, was = showNow();
     el.dataset.show = level; el.dataset.focus = String(level === 'none');
@@ -140,7 +144,7 @@
   }
   // the "boss key": straight to none, and back to where it was
   document.addEventListener('keydown', (ev) => {
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
+    if (LOCAL_APP || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
     ev.preventDefault();
     let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
     setShow(showNow() === 'none' ? back : 'none');
@@ -187,7 +191,7 @@
     });
     dialog.querySelector('input').onchange = ev => setShow(ev.target.checked ? 'none' : 'full');
   }
-  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow, cycle: cycleShow } };
+  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow } };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
   document.addEventListener('DOMContentLoaded', initAppearance);
   // Phones show a table as a stack of cards, one line per cell: every cell carries its column's name so the stack still reads.
