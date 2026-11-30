@@ -61,7 +61,9 @@ def main() -> None:
     if port != wanted:
         print(f"\n  Cong {wanted} dang bi chuong trinh khac dung, chuyen sang cong {port}.")
     print(f"\n  Video Factory dang chay tai {url}\n  (dong cua so nay de tat)\n")
-    windowless.tray(url)  # the icon by the clock: open, log folder, quit
+    # the icon by the clock: open, log folder, quit. The packaged app no longer opens the browser by itself when it starts:
+    # it says so by the clock, and the icon (or the portal) opens it.
+    windowless.tray(url, hello=not quiet)
     def open_when_ready() -> None:  # a cold first start can take a while; a fixed delay shows "connection refused"
         for _ in range(120):
             try:
@@ -71,7 +73,7 @@ def main() -> None:
                 time.sleep(0.5)
         webbrowser.open(url)
 
-    if not quiet:
+    if not quiet and not windowless.headless():   # run from source with a console: as before
         threading.Thread(target=open_when_ready, daemon=True).start()
     # Pass the app object, not the "app.main:app" import string: the string form fails to import
     # inside a PyInstaller .exe. (No reload/workers here, so the object form is fine.)

@@ -2727,6 +2727,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
               <div style="max-width:340px"><label for="md-ai-model">AI đặt từ khoá</label><select id="md-ai-model">${findChoices().map(([v, n]) => `<option value="${e(v)}" ${F.model === v ? "selected" : ""}>${e(n)}</option>`).join("")}</select></div>
               <button type="button" class="btn primary fit" data-find ${F.busy ? "disabled" : ""}>${F.busy ? "Đang tìm…" : F.asked ? "Tìm lại" : "Tìm"}</button></div>
             <p class="muted" style="margin:0">Ảnh xem trước lấy thẳng từ Danbooru, Safebooru, Wallhaven (chỉ ảnh an toàn; theme セクシー thêm ảnh gợi cảm, không ảnh khoả thân). Chưa có gì vào kho cho tới khi bạn tích chọn và bấm Thêm. AI trên máy (Claude Code / Codex) dùng gói của máy đó, máy phải đang bật; Claude API cần key ở trang Tài khoản & dịch vụ AI.</p>
+            ${F.warn ? `<div class="job-off" role="alert" style="margin:0">${e(F.warn)}</div>` : ""}
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
           <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
@@ -2756,17 +2757,24 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           // a machine's own AI writes the search terms (once; "Tìm thêm" reuses them), else the server's (API key) or none
           const m = /^w:([^:]+):(.+)$/.exec(F.model);
           let extra = {};
+          F.warn = "";
           if (m && !(more && F.planned)) {
+            // the machine could not write the terms (an older app, Claude Code signed out, the machine just went off):
+            // the search still runs, on the words as typed, and the panel says why
             try { F.planned = await R().ask(m[1], "/api/media/plan", "POST", { theme, where: MEDIA_SLOTS.find((x) => x[0] === slot)?.[2] || "", kinds, prompt: F.prompt, ai: m[2] }, 180000); }
-            catch (err) { throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(m[1])} đang chạy bản app cũ, chưa có tính năng này: cập nhật máy (trang Máy) rồi thử lại.`) : err; }
+            catch (err) {
+              F.planned = null;
+              F.warn = /404|not found/i.test(err.message) ? `Máy ${wname(m[1])} đang chạy bản app cũ (${H.workers[m[1]]?.info?.version || "?"}), chưa đặt được từ khoá: vào trang Máy bấm “Cập nhật máy này”. Tạm tìm theo đúng chữ bạn gõ.`
+                : `AI trên máy ${wname(m[1])} chưa trả lời được (${err.message}). Tạm tìm theo đúng chữ bạn gõ.`;
+            }
           }
-          if (m) extra = { queries: F.planned?.queries || [], note: F.planned?.note || "", by: `${wname(m[1])} · ${F.planned?.by || ""}` };
+          if (m && F.planned?.queries?.length) extra = { queries: F.planned.queries, note: F.planned.note || "", by: `${wname(m[1])} · ${F.planned.by || ""}` };
           return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, ...extra });
         })().then((r) => {
           const known = new Set(F.items.map((x) => x.src));
           F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
           F.note = r.note || ""; F.by = r.by || ""; F.failed = r.failed || []; F.queries = r.queries || [];
-        }).catch((err) => say(err.message, true)).finally(() => { F.busy = false; if (box.isConnected) draw(); });
+        }).catch((err) => { F.warn = `Chưa tìm được: ${err.message}`; say(err.message, true); }).finally(() => { F.busy = false; if (box.isConnected) draw(); });
       }
       if (ev.target.closest("[data-fi-ok]")) {
         const list = [...F.picked].map((i) => F.items[i]).filter(Boolean);

@@ -58,7 +58,7 @@ def setup() -> None:
     subprocess.Popen.__init__ = init
 
 
-def tray(url: str) -> None:
+def tray(url: str, hello: bool = False) -> None:
     """The icon by the clock: open the app in the browser, open the log folder, quit."""
     if not headless():
         return
@@ -96,4 +96,15 @@ def tray(url: str) -> None:
         pystray.MenuItem("Thoát Video Factory", quit_app),
     )
     icon = pystray.Icon("VideoFactory", image, "Video Factory", menu)
-    threading.Thread(target=icon.run, daemon=True, name="tray").start()
+
+    def run() -> None:
+        def ready(ic) -> None:
+            ic.visible = True
+            if hello:   # started by hand: a word by the clock instead of a browser tab
+                try:
+                    ic.notify("Đang chạy. Bấm đúp vào icon này để mở.", "Video Factory")
+                except Exception:  # noqa: BLE001
+                    pass
+        icon.run(setup=ready)
+
+    threading.Thread(target=run, daemon=True, name="tray").start()
