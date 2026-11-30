@@ -2018,13 +2018,86 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 .turns { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .turns li { display:flex; align-items:center; gap:10px; min-height:52px; padding:6px 12px 6px 6px; background:var(--surface-2); border:2px solid var(--border); border-left:6px solid var(--border); border-radius:8px; }
 .turns li.hand { border-left-color:var(--primary); }
+/* ---- a picture drawn lying down, cropped by numbers (hub.js LIE): the point --cx/--cy sits in the middle of its frame, --w of the picture's width fills it */
+img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:calc(var(--z,1) / var(--w,.5)); width:calc(var(--kk) * 100%); left:calc((var(--tx,.5) - var(--cx,.5) * var(--kk)) * 100%); top:var(--ty,50%);
+  transform:translateY(calc(var(--cy,.5) * -100%)); filter:contrast(1.1) saturate(1.08); }
+/* ---- the waiting line: the rows on the left, and beside them one manga panel with the character of the channel that is next */
+.turns-wrap { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:18px; align-items:start; }
+.turn-art { position:relative; display:block; width:100%; justify-self:stretch; align-self:stretch; min-height:220px; max-height:340px; overflow:hidden; pointer-events:none; border:2px solid var(--ink); border-radius:8px;
+  box-shadow:5px 5px 0 var(--muse,var(--primary)); background:#0d0a14; }
+.turn-art::after { content:''; position:absolute; inset:0; background:radial-gradient(120% 90% at 50% 45%,transparent 55%,#07040dcc), linear-gradient(0deg,#07040d99,transparent 30%);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--muse,var(--primary)) 60%,transparent), inset 0 0 40px color-mix(in srgb,var(--muse,var(--primary)) 35%,transparent); }
+.turn-chip { position:absolute; left:10px; bottom:10px; z-index:1; font:900 .68rem var(--font); font-style:normal; letter-spacing:.14em; padding:3px 9px; color:#fff; background:var(--muse,var(--primary)); border:2px solid #07040d; transform:skewX(-8deg); text-shadow:0 1px 0 #0006; }
+@media (max-width:1100px) { .turns-wrap { grid-template-columns:minmax(0,1fr); } .turn-art { order:-1; min-height:0; height:150px; --z:.85; } }
+/* ---- a video in hand: its row is its progress (hub.js jobFx). The part done is tinted in her colour and she is in colour there;
+   the part to come is dark and she is faded. Where they meet: a slanted front of fire (a machine is on it) or water (your turn). */
+[data-jobs] tr.job-row { position:relative; z-index:0; }
+[data-jobs] tr.job-row > td { background:none; }
+.job-fx { position:absolute; inset:0; z-index:-1; overflow:hidden; border-radius:inherit; pointer-events:none; contain:paint; --sk:20deg; --mv:.8s cubic-bezier(.2,.8,.2,1); --m:var(--muse,var(--primary)); }
+.job-fx::before { content:''; position:absolute; left:0; bottom:0; z-index:3; height:2px; width:calc(var(--p) * 1%); background:var(--m); box-shadow:0 0 8px var(--m); transition:width var(--mv); }
+.job-fx.idle, .job-fx.done { box-shadow:inset 3px 0 var(--m); }
+.job-fx.done { background:linear-gradient(90deg,color-mix(in srgb,var(--m) 9%,transparent),transparent 60%); }
+.job-fx.done::before { background:var(--gold); opacity:.6; box-shadow:none; }
+[data-jobs] tr.x-row .job-fx:is(.idle,.done) { box-shadow:none; border-left:3px dashed var(--m); }   /* another channel's video: a dashed spine */
+.job-off-all { margin:0 0 10px; padding:8px 12px; border:2px dashed color-mix(in srgb,var(--warning) 55%,transparent); border-radius:8px; background:var(--warning-soft); }
+[data-jobs] tr.job-live > td { padding-block:22px; }
+[data-jobs] tr.job-live :is(.gv-steps, .bar) { display:none; }   /* the row itself says how far it is */
+[data-jobs] tr.job-live > td.muted { color:var(--text-2); }
+[data-jobs] tr.job-live .btn { background:color-mix(in srgb,var(--surface) 90%,transparent); }
+.job-l { position:absolute; inset:0; }
+.job-l.g { background:color-mix(in srgb,var(--text) 5%,var(--bg)); }
+.job-l.g img { filter:saturate(.3) brightness(.62) contrast(1.05); }
+.job-l.g .job-art::after { content:''; position:absolute; inset:0; background:var(--violet); mix-blend-mode:color; opacity:.28; }   /* ink-violet, not flat grey */
+.job-l.g::after { content:''; position:absolute; inset:0; background:radial-gradient(circle,rgb(255 255 255/.06) 1px,transparent 1.6px) 0 0/6px 6px; }   /* manga screentone */
+.job-win { position:absolute; inset:0; overflow:hidden; transition:transform var(--mv); transform:translateX(calc((var(--p) - 100) * 1%)) skewX(calc(var(--sk) * -1)); }
+.job-l.c { transition:transform var(--mv); transform:skewX(var(--sk)) translateX(calc((100 - var(--p)) * 1%));   /* the exact inverse: what is inside stays where it is */
+  background:linear-gradient(90deg,color-mix(in srgb,var(--m) 16%,var(--surface)),color-mix(in srgb,var(--m) 7%,var(--surface))); }
+/* her window: on the right, clear of the buttons, feathered on both sides */
+.job-art { position:absolute; top:0; bottom:0; right:150px; width:min(420px,38%); overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 82%,transparent),linear-gradient(transparent,#000 14%,#000 86%,transparent); -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(90deg,transparent,#000 22%,#000 82%,transparent),linear-gradient(transparent,#000 14%,#000 86%,transparent); mask-composite:intersect; }
+/* a slow gleam over the part done, only while a machine is on it */
+.job-fx.fire .job-l.c::after { content:''; position:absolute; inset:0 auto 0 0; width:30%; background:linear-gradient(100deg,transparent,rgb(255 255 255/.1),transparent); transform:translateX(-120%); animation:job-gleam 6s linear infinite; animation-delay:var(--t,0s); }
+@keyframes job-gleam { 40%, 100% { transform:translateX(420%); } }
+.job-fx.err .job-l.c::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(45deg,transparent 0 9px,color-mix(in srgb,var(--danger) 14%,transparent) 9px 11px); }
+.job-front { position:absolute; inset:-30% 0; z-index:2; transition:transform var(--mv); transform:translateX(calc(var(--p) * 1%)) skewX(calc(var(--sk) * -1)); transform-origin:0 50%; --fc:var(--m); --hot:#fff; }
+.job-front::before { content:''; position:absolute; inset:0 auto 0 -70px; width:74px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--fc) 38%,transparent) 70%,color-mix(in srgb,var(--fc) 80%,transparent)); }
+.job-front::after { content:''; position:absolute; inset:0 auto 0 0; width:2px; background:var(--hot); box-shadow:0 0 6px var(--fc),0 0 16px var(--fc); }
+.job-front i { position:absolute; left:1px; top:0; width:34px; height:200%; mix-blend-mode:screen; background:linear-gradient(90deg,var(--hot),var(--fc) 40%,transparent);
+  -webkit-mask:var(--teeth) 0 0/34px 120px repeat-y; mask:var(--teeth) 0 0/34px 120px repeat-y; animation:job-lick var(--d,1.2s) linear infinite; animation-delay:var(--t,0s); }
+.job-front i + i { --d:2s; width:22px; opacity:.55; }
+@keyframes job-lick { to { transform:translateY(-120px); } }
+.job-fx.fire .job-front { --fc:color-mix(in srgb,var(--m) 30%,#ff5a1f); --hot:#fff3c4;
+  --teeth:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='120'%3E%3Cpath d='M0 0H10C34 6 38 16 14 24C30 30 30 40 12 46C40 54 36 68 14 74C26 80 26 90 10 96C32 102 30 114 10 120H0Z'/%3E%3C/svg%3E"); }
+.job-fx.water .job-front { --fc:var(--cyan,#3ee6ff); --hot:#eaffff;
+  --teeth:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='120'%3E%3Cpath d='M0 0H14Q30 30 14 60T14 120H0Z'/%3E%3C/svg%3E"); }
+.job-fx.water .job-front i { --d:3s; animation-direction:reverse; } .job-fx.water .job-front i + i { --d:4s; }
+.job-fx.err { --m:var(--danger); } .job-fx.err .job-front { --hot:var(--danger); }
+.job-fx.err .job-l.c img { filter:saturate(.3) brightness(.62) contrast(1.05); }
+[data-jobs] tr.job-row:hover .job-fx.live { filter:brightness(1.12); }
+[data-jobs] tr.job-row:focus-within { outline:2px solid var(--primary); outline-offset:-2px; }
+:root[data-theme="light"] .job-l.g img { filter:saturate(.25) brightness(1.02) opacity(.6); }
+:root[data-theme="light"] .job-l.g::after, :root[data-theme="light"] .job-l.g .job-art::after { display:none; }
+:root[data-theme="light"] .job-l.c { background:linear-gradient(90deg,color-mix(in srgb,var(--m) 12%,var(--surface)),color-mix(in srgb,var(--m) 5%,var(--surface))); }
+:root[data-theme="light"] .job-fx.fire .job-front { --fc:color-mix(in srgb,var(--m) 30%,#d9480f); --hot:#ffd08a; }
+:root[data-theme="light"] .job-fx.water .job-front { --hot:#7dd3fc; }
+:root[data-theme="light"] .job-front i { mix-blend-mode:normal; }
+/* cards (phones, small laptops): she lies in a band along the bottom of the card, under the buttons */
+@media (max-width:1100px) {
+  [data-jobs] tr.job-row { overflow:hidden; } [data-jobs] tr.job-live { padding-bottom:128px; } [data-jobs] tr.job-live > td { padding-block:3px; }
+  .job-art { top:auto; right:0; left:0; bottom:0; width:auto; height:120px; --z:.9;
+    -webkit-mask-image:linear-gradient(0deg,#000 70%,transparent); -webkit-mask-composite:source-over; mask-image:linear-gradient(0deg,#000 70%,transparent); mask-composite:add; }
+  .job-fx { --sk:0deg; } .job-front i, .job-front::before { display:none; }   /* a tall card: a straight thin line, no flames across the words */
+}
+@media (prefers-reduced-motion:reduce) { .job-front i, .job-l.c::after { animation:none!important; } .job-win, .job-l.c, .job-front, .job-fx::before { transition:none; } }
+:root[data-show="calm"] :is(.job-front i, .job-l.c::after) { animation:none!important; }
+:root[data-focus="true"] :is(.job-fx.live, .turn-art) { display:none; } :root[data-focus="true"] .turns-wrap { grid-template-columns:minmax(0,1fr); }
 /* another channel's video, as a channel manager sees it: no name, and a masked stranger in black for a face */
 .x-ava { flex:0 0 auto; border-radius:50%; object-fit:cover; object-position:50% 6%; background:#0d0a14; border:2px solid var(--ink); box-shadow:2px 2px 0 var(--muse); vertical-align:middle; }
-.turns li.x-turn { border-style:dashed; background:repeating-linear-gradient(-45deg,transparent 0 10px,color-mix(in srgb,var(--text) 4%,transparent) 10px 20px),var(--surface-2); }
+.turns li.x-turn { border-style:dashed; }
 .turns li.x-turn .turn-t b { color:var(--text-2); font-style:italic; }
 .turn-lock { flex:none; width:44px; height:44px; display:grid; place-items:center; opacity:.4; }
 .x-chan { display:inline-flex; align-items:center; gap:6px; color:var(--text-2); font-style:italic; white-space:nowrap; }
-tr.x-row td { background:repeating-linear-gradient(-45deg,transparent 0 10px,color-mix(in srgb,var(--text) 3%,transparent) 10px 20px); }
 .turns li.drag { position:relative; z-index:2; border-color:var(--ink); box-shadow:6px 6px 0 var(--primary); rotate:-.6deg; background:var(--surface); }
 .turn-grip { flex:none; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--text-2); font-size:1.5rem; line-height:1; cursor:grab; touch-action:none; }
 .turn-grip:hover, .turn-grip:focus-visible { background:var(--primary-soft); color:var(--text); }

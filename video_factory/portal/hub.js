@@ -513,10 +513,12 @@
       return;
     }
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
-        box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
+        const notes = [], note = (h) => (h ? (notes.push(h), `\x01${notes.length - 1}\x01`) : "");
+        const raw = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
       // long words are cut with "…" and read in full on hover, so the row keeps room for its buttons
       const clip = (n) => `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${n};overflow:hidden;overflow-wrap:anywhere`;
-      if (foreign(j)) return `<tr class="x-row"><td style="min-width:180px"><b class="muted">${X_NAME}</b></td>${key ? "" : `<td><span class="x-chan">${xAvatar(22)}Kênh khác</span></td>`}<td>${jobLabel(j)}</td><td>${j.worker ? e(wname(j.worker)) : '<span class="muted">—</span>'}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td></td></tr>`;
+      const [fx, liveRow] = jobFx(j, id);
+      if (foreign(j)) return `<tr class="x-row job-row${liveRow ? " job-live" : ""}"><td style="min-width:180px">${fx}<b class="muted">${X_NAME}</b></td>${key ? "" : `<td><span class="x-chan">${xAvatar(22)}Kênh khác</span></td>`}<td>${jobLabel(j)}</td><td>${j.worker ? e(wname(j.worker)) : '<span class="muted">—</span>'}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td></td></tr>`;
       const where = j.worker ? `<span title="${e(wname(j.worker))}" style="display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(wname(j.worker))}</span>${live(j.worker) ? "" : '<span class="muted" style="white-space:nowrap">(đang tắt)</span>'}` : '<span class="muted">—</span>';
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
@@ -541,9 +543,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
       const turn = "";
-      return `<tr><td style="min-width:180px"><b title="${e(jobName(j))}" style="${clip(2)}">${e(jobName(j))}</b>${turn}${j.title && j.topic && j.title !== j.topic ? `<div class="muted" title="${e(j.topic)}" style="font-size:12px;${clip(1)}">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
+      return `<tr class="job-row${liveRow ? " job-live" : ""}"><td style="min-width:180px">${fx}<b title="${e(jobName(j))}" style="${clip(2)}">${e(jobName(j))}</b>${turn}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}</td>
         ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td style="white-space:nowrap"><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
+    // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
+    const said = {}; notes.forEach((n) => { said[n] = (said[n] || 0) + 1; });
+    const shared = Object.keys(said).filter((n) => said[n] >= 3);
+    const html = shared.map((n) => n.replace('class="job-off"', 'class="job-off job-off-all"').replace(/<\/div>$/, ` <span class="muted">· ${said[n]} video</span></div>`)).join("")
+      + raw.replace(/\x01(\d+)\x01/g, (_, i) => (shared.includes(notes[i]) ? "" : notes[i]));
+    box.style.setProperty("--t", `${(-((Date.now() / 1000) % 3600)).toFixed(2)}s`);
+    if (box._html !== html || !box.querySelector(":scope > .table-wrap")) box.innerHTML = html;
+    box._html = html;
+    const moved = box.querySelectorAll(".job-fx[data-p]");
+    if (moved.length) { void box.offsetWidth; moved.forEach((el) => { el.style.setProperty("--p", el.dataset.p); el.removeAttribute("data-p"); }); }
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
@@ -592,13 +604,47 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     try { for (let i = 0; i < real.length; i += 4) await Promise.all(real.slice(i, i + 4).map(([id, p]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: p, updated: now() }))); say("Đã đổi thứ tự làm."); }
     catch (err) { say(err.message || "Chưa đổi được thứ tự. Thử lại sau ít phút.", true); }
   }
+  // the empty right side of a waiting row: the channel's own character (2B, masked, for another channel's video)
+  // Pictures drawn lying down (from the studio's own set). For each, two crops as parts of the picture: for the panel beside
+  // the waiting line, then for the wide window in a row: [the point kept in the middle x, y, how much of the picture's width fills the frame].
+  const LIE = { "al-amagi": [.52, .41, .55, .47, .45, .45], "al-yorktownii": [.45, .42, .6, .45, .42, .5], "al-friedrichdergrosse-2": [.55, .48, .62, .55, .48, .5],
+    "al-prinzeugen-2": [.43, .47, .7, .45, .45, .5], "al-taihou-3": [.5, .5, .6, .47, .48, .45], "al-grafzeppelin": [.52, .43, .55, .45, .5, .5] };
+  const LIE_POOL = Object.keys(LIE).filter((k) => k !== "al-grafzeppelin");  // she, in black, is kept for another channel's video
+  // every channel has its own picture, always the same one; [the picture's <img>, the channel's colour]
+  const artOf = (j, row = false) => {
+    const x = foreign(j); let h = 7; for (const ch of String(j.channel || "x")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const id = x ? "al-grafzeppelin" : LIE_POOL[h % LIE_POOL.length], [cx, cy, w] = LIE[id].slice(row ? 3 : 0);
+    return [`<img class="lie" src="/static/art/waifu/${id}.webp" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
+  };
+  // one picture in a panel beside the waiting line: the channel of the video that is next
+  const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}">${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
+  // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
+  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3 };
+  const jobPct = (j) => {
+    const s = j.status, at = SB_AT[j.stage] ?? 0, part = Math.max(0, Math.min(1, +j.progress || 0));
+    const n = s === "running" || s === "error" ? at + (s === "running" ? part : 0) : { script_review: 1, refs: 2.5, review: 4.5, uploading: 5.5, scheduled: 6, published: 6, done: 6 }[s] || 0;
+    return Math.round((n / 6) * 100);
+  };
+  // The whole row is the progress bar: the part done in the character's colour with her lying along it in colour, the part
+  // to come dark with her in black and white; where the two meet, a slanted edge of fire (a machine is on it) or water (your turn).
+  // Only a video in hand (being made, waiting for the owner, or stopped by an error) carries the picture and is a taller row;
+  // one that waits or is finished keeps a quiet row: her colour as a spine, and a thin line for how far it got.
+  const lastP = {};  // how far each video was the last time its row was drawn
+  const jobFx = (j, id) => {
+    const [img, col] = artOf(j, true), p = jobPct(j), was = lastP[id] ?? p, st = `--p:${was};${col ? `--muse:${e(col)}` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
+    lastP[id] = p;
+    const kind = p >= 100 ? "done" : j.status === "error" ? "err" : p <= 0 ? "idle" : j.status === "running" || j.status === "uploading" ? "fire" : isReview(j) ? "water" : "still";
+    if (kind === "done" || kind === "idle") return [`<span class="job-fx ${kind}" aria-hidden="true" style="${st}"${dp}></span>`, false];
+    const art = `<span class="job-art">${img}</span>`;
+    return [`<span class="job-fx live ${kind}" aria-hidden="true" style="${st}"${dp}><span class="job-l g">${art}</span><span class="job-win"><span class="job-l c">${art}</span></span><span class="job-front">${kind === "fire" || kind === "water" ? "<i></i><i></i>" : ""}</span></span>`, true];
+  };
   function drawTurns() {
     const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger
     const list = turnOrder(), had = document.activeElement?.closest?.("#turns li")?.dataset.id;
     box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
       <div class="muted" style="margin-bottom:10px">Kéo <b>≡</b> để đổi thứ tự.</div>
-      <ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span></li>`).join("")}</ol>`;
+      <div class="turns-wrap"><ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span></li>`).join("")}</ol>${turnArt(list[0][1])}</div>`;
     const ol = box.querySelector("ol"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
