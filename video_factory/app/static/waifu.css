@@ -2021,3 +2021,12 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 .boss-tag i { font:800 .8rem/1 var(--display,inherit); font-style:normal; letter-spacing:.3em; color:#fb7185; }
 .boss-tag b { font:900 clamp(2.4rem,9vw,4.2rem)/1 var(--display,inherit); font-style:italic; letter-spacing:.02em; text-shadow:4px 4px 0 #e11d48; }
 :root[data-focus="true"] .boss-card { display:none; }
+
+/* ---- the adviser's settings on a phone: long texts, so each one sits under its label over the full width (side by
+   side they became two word-per-line columns, and the card rule for tick-box tables laid the label over the title) */
+@media (max-width:700px) {
+  :root #view table.av-set:not([data-jobs] table) td { display:block; text-align:left; white-space:normal!important; }
+  :root #view table.av-set:not([data-jobs] table) td[data-l]::before { display:block; max-width:none; margin-bottom:2px; }
+  :root #view table.av-set:not([data-jobs] table) td:first-child::before { display:none; }
+  :root #view table.av-set td .btn { margin-top:6px; }
+}

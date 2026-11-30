@@ -721,8 +721,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
 
         <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
-        ${changed.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th>Mục</th><th>Đang đặt</th><th>Claude đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
-            <td class="muted" style="white-space:pre-line">${e(asText(k, cfg[k]) || "(trống)")}</td><td style="white-space:pre-line">${e(asText(k, set[k]))}${why[k] ? `<div class="muted" style="font-size:12px;margin-top:4px">Vì: ${e(why[k])}</div>` : ""}</td>
+        ${changed.length ? `<div class="table-wrap"><table class="av-set"><thead><tr><th>Mục</th><th>Đang đặt</th><th>Claude đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
+            <td class="muted" style="white-space:pre-line">${e(asText(k, cfg[k]) || "(trống)")}</td><td><div style="white-space:pre-line">${e(asText(k, set[k]))}</div>${why[k] ? `<div class="muted" style="font-size:12px;margin-top:4px">Vì: ${e(why[k])}</div>` : ""}</td>
             <td><button class="btn small" data-av-set="${k}" ${lock}>Áp dụng</button></td></tr>`).join("")}</tbody></table></div>
           ${changed.length > 1 ? `<div style="margin-top:8px"><button class="btn small primary" data-av-set="*" ${lock}>Áp dụng cả ${changed.length} mục</button></div>` : ""}`
           : '<div class="muted">Các thiết lập chủ đề, khán giả, giọng kể và tuyến chủ đề đã khớp với đề xuất.</div>'}
