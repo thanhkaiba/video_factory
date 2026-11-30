@@ -2348,4 +2348,5 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-view-nav { position:absolute; top:50%; translate:0 -50%; width:48px; height:64px; border:0; border-radius:10px; background:#0008; color:#fff; font-size:34px; cursor:pointer; }
 .md-view-nav.prev { left:8px; } .md-view-nav.next { right:8px; }
 .md-view-n { position:absolute; bottom:14px; left:50%; translate:-50% 0; padding:2px 10px; border-radius:999px; background:#000a; color:#fff; font:700 13px system-ui,sans-serif; }
+.md-modal-foot { z-index:4; }   /* the ticks of the pictures under it stay under it */
 

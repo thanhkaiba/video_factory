@@ -10,7 +10,8 @@
 //   safebooru.org       anime art, safe only
 //   wallhaven.cc        wallpapers, SFW only
 // Without a key (or with "none") the owner's words and the place's usual terms are searched as they are.
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const crypto = require("crypto");
 const admin = require("firebase-admin");
 const { ownerOnly } = require("./access");
 
@@ -54,7 +55,7 @@ async function danbooru(tags, theme, kinds, page) {
   const rows = await getJson(`https://danbooru.donmai.us/posts.json?limit=80&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
   const ok = theme === "full" ? ["g", "s"] : ["g"];
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `))
-    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size }));
+    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size }));
 }
 async function safebooru(tags, kinds, page) {
   let t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
@@ -107,6 +108,46 @@ function fallback(theme, slot, prompt) {
     ...base.map((b) => ({ site: "danbooru", terms: anim ? `${b.split(" ")[0]} ${anim}` : b })), { site: "wallhaven", terms: `anime ${theme === "funny" ? "funny" : theme === "calm" ? "cozy" : "girl"}` }], note: "" };
 }
 
+const SHUT = /^https:\/\/(cdn\.donmai\.us|danbooru\.donmai\.us|safebooru\.org)\//;
+let peekKey = null;
+async function peekSecret() {
+  if (peekKey) return peekKey;
+  const ref = admin.database().ref("vfpush/peek");
+  let v = (await ref.get()).val();
+  if (!v) v = (await ref.transaction((cur) => cur || crypto.randomBytes(32).toString("hex"))).snapshot.val();
+  return (peekKey = v);
+}
+const sign = (u, key) => crypto.createHmac("sha256", key).update(u).digest("hex").slice(0, 32);
+const peekUrl = (u, key) => `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/mediaPeek?u=${encodeURIComponent(u)}&s=${sign(u, key)}`;
+async function inline(url) {
+  try {
+    const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    const t = (r.headers.get("content-type") || "").split(";")[0];
+    if (!r.ok || !/^image\//.test(t)) return "";
+    const b = Buffer.from(await r.arrayBuffer());
+    return b.length < 200000 ? `data:${t};base64,${b.toString("base64")}` : "";
+  } catch { return ""; }
+}
+async function forBrowser(items) {
+  const key = await peekSecret(), shut = items.filter((x) => SHUT.test(x.preview));
+  for (let i = 0; i < shut.length; i += 16) await Promise.all(shut.slice(i, i + 16).map(async (x) => { x.preview = await inline(x.preview); }));
+  for (const x of items) if (SHUT.test(x.src)) x.view = peekUrl(x.kind === "clip" ? x.src : x.sample || x.src, key);
+  return items.filter((x) => x.preview);
+}
+
+exports.mediaPeek = onRequest({ memory: "256MiB", timeoutSeconds: 60, maxInstances: 4 }, async (req, res) => {
+  const u = String(req.query.u || ""), s = String(req.query.s || "");
+  if (!SHUT.test(u) || u.length > 600 || !s || sign(u, await peekSecret()) !== s) return void res.status(403).send("no");
+  try {
+    const r = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(50000) });
+    const t = (r.headers.get("content-type") || "").split(";")[0];
+    if (!r.ok || !/^(image|video)\//.test(t)) return void res.status(502).send("no");
+    const b = Buffer.from(await r.arrayBuffer());
+    if (b.length > 30 * 1048576) return void res.status(413).send("too big");
+    res.set("Content-Type", t).set("Cache-Control", "public, max-age=86400").send(b);
+  } catch { res.status(504).send("no"); }
+});
+
 exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (req) => {
   const uid = await ownerOnly(req);
   const { theme, slot } = req.data || {};
@@ -131,7 +172,7 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
     seen.add(it.src); items.push(it);
   }
   const failed = runs.map((r, i) => (r.status === "rejected" ? `${p.queries[i].site}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
-  return { items: items.slice(0, 160), queries: p.queries, note: p.note, by: by || "keywords", failed };
+  return { items: await forBrowser(items.slice(0, 160)), queries: p.queries, note: p.note, by: by || "keywords", failed };
 });
 
 exports._find = { danbooru, safebooru, wallhaven, fallback, plan };
