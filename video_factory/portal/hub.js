@@ -178,7 +178,7 @@
   let jobsTimer = 0;
   function jobsChanged() {  // many small changes arrive together: draw once
     clearTimeout(jobsTimer);
-    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); if (H.route.page === "dash") drawDash(); }, 120);
+    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); drawTurns(); if (H.route.page === "dash") drawDash(); }, 120);
   }
 
   // ---------------------------------------------------------------- statuses
@@ -509,11 +509,6 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const acts = [];
       if (j.worker && j.local_id) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) { for (let i = 0; i < acts.length; i++) acts[i] = acts[i].replace(/>Xem<\/button>$/, ">Chi tiết</button>"); acts.unshift(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`); }
-      if (j.status === "queued" && !j.worker) {
-        if (!(j.prio > 0)) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="top" data-sfx="ズイッ" title="Làm video này trước mọi video đang chờ">⚡ Chen lên đầu</button>`);
-        if (!(j.prio < 0)) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="bottom" data-sfx="スッ…" title="Để mọi video khác làm trước">🐢 Nhường xuống cuối</button>`);
-        if (j.prio) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="clear" title="Về lại lượt bình thường của kênh">↺ Về lượt cũ</button>`);
-      }
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
       if (["error", "cancelled"].includes(j.status) || stuck) {
         if (j.worker && j.local_id && !stuck) acts.push(`<button class="btn small" data-retry="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Thử lại trên máy đó</button>`);
@@ -524,20 +519,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
-      const turn = j.status === "queued" && j.prio > 0 ? ' <span class="badge run pq-b" title="Được làm trước mọi video đang chờ">⚡ Ưu tiên</span>' : j.status === "queued" && j.prio < 0 ? ' <span class="badge pq-b" title="Làm sau các video khác">🐢 Nhường</span>' : "";
+      const turn = j.status === "queued" && j.prio > 0 ? ' <span class="badge run pq-b" title="Bạn đã tự xếp chỗ cho video này trong hàng chờ">✋ Xếp tay</span>' : "";
       return `<tr><td><b>${e(jobName(j))}</b>${turn}${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
         ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
-      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.pj, j = H.jobs[id];
+      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt, j = H.jobs[id];
       if (!j) return;
-      if (t.dataset.pj) {
-        const prio = t.dataset.pr === "top" ? now() : t.dataset.pr === "bottom" ? -now() : null;
-        return run(async () => { await R().rest("PATCH", `hub/jobs/${id}`, { prio, updated: now() }); if (prio === null) delete j.prio; else j.prio = prio; jobsChanged(); },
-          prio > 0 ? `“${jobName(j).slice(0, 50)}” được làm trước tiên.` : prio < 0 ? `“${jobName(j).slice(0, 50)}” nhường cho các video khác.` : "Đã về lượt bình thường.");
-      }
       if (t.dataset.cmt) return commentsBox(j);
       if (t.dataset.open) { try { sessionStorage.setItem("vf-back", location.hash); } catch {} leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
@@ -556,11 +546,80 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       }, "Đã đưa lại vào hàng đợi chung."); })();
     };
   }
+  // ---------------------------------------------------------------- the waiting line, put in order by hand
+  // The videos that wait, in the order machines will take them (the same rule as the worker's hub.turn_key: the ones
+  // placed by hand first, then channel by channel in turn). Dragging one to a place fixes it and everything above it
+  // in the order shown; what is below keeps taking turns by itself. Arrow keys on the handle do the same.
+  const DEMO = {};  // made-up waiting videos for a rehearsal (address ends in ?demo=turns): shown, never written
+  const waitJob = (id) => H.jobs[id] || DEMO[id];
+  const turnOrder = () => {
+    const left = new Map([...jobsOf().filter(([, j]) => j.status === "queued" && !j.worker && !j.hidden), ...Object.entries(DEMO)]), served = { ...(H.served || {}) }, out = [];
+    const key = (j) => { const p = +j.prio || 0; return p > 0 ? [0, -p, 0, j.created || 0] : p < 0 ? [2, 0, 0, j.created || 0] : [1, 0, +served[j.channel] || 0, j.created || 0]; };
+    const less = (x, y) => { for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
+    for (let t = now(); left.size; t++) {
+      let best = null, bk = null;
+      for (const [id, j] of left) { const k = key(j); if (best === null || less(k, bk)) { best = id; bk = k; } }
+      out.push([best, left.get(best)]); served[left.get(best).channel] = t; left.delete(best);
+    }
+    return out;
+  };
+  async function setTurns(ids, upto) {  // the first upto+1 videos, in this order, are placed by hand
+    const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id));
+    ch.forEach(([id, p]) => { waitJob(id).prio = p; });
+    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box));
+    const real = ch.filter(([id]) => !id.startsWith("demo-"));
+    try { for (let i = 0; i < real.length; i += 4) await Promise.all(real.slice(i, i + 4).map(([id, p]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: p, updated: now() }))); say("Đã đổi thứ tự làm."); }
+    catch (err) { say(err.message || "Chưa đổi được thứ tự. Thử lại sau ít phút.", true); }
+  }
+  function drawTurns() {
+    const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger
+    const list = turnOrder(), had = document.activeElement?.closest?.("#turns li")?.dataset.id;
+    box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
+      <div class="muted" style="margin-bottom:10px">Giữ <b>≡</b> rồi kéo để đổi chỗ (bàn phím: chọn ≡ rồi bấm ↑ ↓). Video đã xếp tay và mọi video phía trên nó giữ đúng thứ tự này; phía dưới, các kênh thay phiên nhau để không kênh nào phải chờ kênh khác làm hết.</div>
+      <ol class="turns">${list.map(([id, j], i) => `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}${j.prio > 0 ? " · ✋ xếp tay" : ""}</small></span></li>`).join("")}</ol>`;
+    const ol = box.querySelector("ol"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
+    const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1; });
+    if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
+    q("#turns-auto")?.addEventListener("click", async () => {
+      const set = jobsOf().filter(([, j]) => j.status === "queued" && j.prio); Object.values(DEMO).forEach((j) => { delete j.prio; });
+      set.forEach(([, j]) => { delete j.prio; }); drawTurns(); qa("[data-jobs]").forEach((b) => drawJobList(b));
+      try { for (let i = 0; i < set.length; i += 4) await Promise.all(set.slice(i, i + 4).map(([id]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: null, updated: now() }))); say("Các kênh lại thay phiên nhau."); }
+      catch (err) { say(err.message || "Chưa đổi được. Thử lại sau ít phút.", true); }
+    });
+    ol.addEventListener("keydown", (ev) => {
+      const li = ev.target.closest(".turn-grip")?.parentElement; if (!li || !["ArrowUp", "ArrowDown"].includes(ev.key)) return;
+      ev.preventDefault();
+      const other = ev.key === "ArrowUp" ? li.previousElementSibling : li.nextElementSibling; if (!other) return;
+      if (ev.key === "ArrowUp") other.before(li); else other.after(li);
+      const now_ = ids(); setTurns(now_, now_.indexOf(li.dataset.id));
+    });
+    ol.addEventListener("pointerdown", (ev) => {
+      const grip = ev.target.closest(".turn-grip"); if (!grip || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+      const li = grip.parentElement; ev.preventDefault();
+      box.dataset.drag = "1"; li.classList.add("drag"); try { grip.setPointerCapture(ev.pointerId); } catch {}
+      const move = (m) => {
+        const y = m.clientY, prev = li.previousElementSibling, next = li.nextElementSibling;
+        if (prev && y < prev.getBoundingClientRect().top + prev.offsetHeight / 2) { prev.before(li); renumber(); }
+        else if (next && y > next.getBoundingClientRect().top + next.offsetHeight / 2) { next.after(li); renumber(); }
+        const edge = 70; if (y < edge) scrollBy(0, -12); else if (y > innerHeight - edge) scrollBy(0, 12);  // a long line scrolls under the finger
+      };
+      const end = () => {
+        grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", end); grip.removeEventListener("pointercancel", end);
+        li.classList.remove("drag"); delete box.dataset.drag;
+        const now_ = ids(); if (now_.join() !== before) setTurns(now_, now_.indexOf(li.dataset.id)); else drawTurns();
+      };
+      grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", end); grip.addEventListener("pointercancel", end);
+    });
+  }
   function drawQueue() {
-    $v().innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
-      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""} <b>Thứ tự làm:</b> video được “Chen lên đầu” trước; còn lại các kênh <b>thay phiên nhau</b>, mỗi kênh một video (kênh có 20 video chờ không bắt kênh khác đợi); video “Nhường” làm sau cùng.</div>
+    $v().innerHTML = `<div class="card" id="turns" hidden></div><div class="card"><div class="head"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
+      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""} Thứ tự các video đang chờ nằm ở khung <b>Thứ tự làm tiếp</b> bên dưới: kéo để đổi.</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]"));
+    if (/[?&]demo=turns\b/.test(location.search) && !DEMO["demo-1"]) chans().slice(0, 3).forEach(([k], c) => { for (let i = 0; i < (c ? 2 : 5); i++) DEMO[`demo-${c * 10 + i + 1}`] = { channel: k, status: "queued", topic: `Video thử ${"ABC"[c]}${i + 1} (không có thật)`, created: now() - 100000 + c * 1000 + i, kind: "video" }; });
+    drawTurns();
+    R().rest("GET", "hub/served").then((v) => { H.served = v || {}; drawTurns(); }).catch(() => {});  // which channel had its turn last
     q("#jq").oninput = (ev) => { H.filter.q = ev.target.value; drawJobList(q("[data-jobs]")); };
     q("#jf-retry").onclick = async () => {
       const list = jobsOf().filter(([, j]) => !j.hidden && j.status === "error" && j.worker && j.local_id && live(j.worker));

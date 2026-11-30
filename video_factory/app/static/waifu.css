@@ -1993,14 +1993,22 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 #bell-panel button.item:has(.fuki) { padding-bottom:16px; } #bell-panel button.item .fuki ~ .muted { margin-top:2px; }
 .toast.gv-toast { padding:10px 14px 14px 0!important; }
 
-/* ---- the queue's order, set by hand: the two buttons answer with a drawn sound word, like everything she does */
-.btn.pq { position:relative; overflow:visible; }
-.btn.pq[data-sfx]::after { content:attr(data-sfx); position:absolute; right:-6px; top:-14px; font:400 .8rem/1 'Dela Gothic One',var(--jp,sans-serif); color:var(--primary); -webkit-text-stroke:2.5px var(--surface); paint-order:stroke fill; rotate:-10deg; opacity:0; scale:.4; transition:opacity .12s, scale .18s cubic-bezier(.2,1.7,.4,1); pointer-events:none; white-space:nowrap; }
-.btn.pq[data-pr="bottom"]::after { color:var(--text-2); rotate:-4deg; }
-.btn.pq:is(:hover, :focus-visible)::after { opacity:1; scale:1; }
+/* ---- the waiting line, put in order by dragging: numbered slips with a handle */
+.turns { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.turns li { display:flex; align-items:center; gap:10px; min-height:52px; padding:6px 12px 6px 6px; background:var(--surface-2); border:2px solid var(--border); border-left:6px solid var(--border); border-radius:8px; }
+.turns li.hand { border-left-color:var(--primary); }
+.turns li.drag { position:relative; z-index:2; border-color:var(--ink); box-shadow:6px 6px 0 var(--primary); rotate:-.6deg; background:var(--surface); }
+.turn-grip { flex:none; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--text-2); font-size:1.5rem; line-height:1; cursor:grab; touch-action:none; }
+.turn-grip:hover, .turn-grip:focus-visible { background:var(--primary-soft); color:var(--text); }
+.turns li.drag .turn-grip { cursor:grabbing; }
+.turn-n { flex:none; min-width:2.2ch; font:800 1.25rem/1 var(--display,inherit); font-variant-numeric:tabular-nums; color:transparent; -webkit-text-stroke:1.4px var(--primary); text-align:center; }
+.turn-t { min-width:0; display:grid; } .turn-t b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .turn-t small { color:var(--text-2); }
 .badge.pq-b { margin-left:6px; vertical-align:middle; }
-:root[data-focus="true"] .btn.pq::after, :root[data-show="calm"] .btn.pq::after { display:none; }
 
 /* ---- a page's banner is a <header>, so it took the top bar's own layer (z-index 20) and, coming later in the page, lay
    over the bell's panel and every menu that opens from the top bar. It is a part of the page: layer 0. */
 #view .pa-ban, #pa-ban { z-index:0; }
+
+/* ---- a machine's version tile: the update button stays inside its tile on a narrow screen (it stuck out to the right) */
+.md-spec { min-width:0; } .md-spec i { display:block; min-width:0; overflow-wrap:anywhere; }
+.md-spec [data-update] { display:flex; justify-content:center; width:100%; max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; margin-top:8px; }
