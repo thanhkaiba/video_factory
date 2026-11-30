@@ -145,15 +145,18 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   if (!el) return;
   // only the first time the page is opened: a reload in the same tab goes straight to the page
   try { if (sessionStorage.getItem("vf-splash-seen")) { el.remove(); return; } sessionStorage.setItem("vf-splash-seen", "1"); } catch (e) {}
+  // focus mode: no pictures, no clip - the name and the loading bar only
+  var calm = false; try { calm = localStorage.getItem("vf-focus") === "true"; } catch (e) {}
+  if (calm) { el.classList.add("calm"); ["sp-art", "sp-gif", "sp-burst", "sp-kana"].forEach(function (c) { var n = el.querySelector("." + c); if (n) n.remove(); }); }
   // her picture: the one last on the cover; the first visit has the default
   var d = { s: "/static/art/waifu/raiden.webp", c: "#8b5cf6", x: 50, y: 20, k: 1, n: "雷電将軍" };
   try { var j = JSON.parse(localStorage.getItem("vf-splash") || "null"); if (j && typeof j.s === "string" && /^\/static\/art\/[\w./-]+$/.test(j.s)) d = j; } catch (e) {}
   var hex = /^#[0-9a-f]{3,8}$/i.test(d.c) ? d.c : "#dc2626";
   el.style.setProperty("--muse", hex); el.style.setProperty("--fx", (+d.x || 50) + "%"); el.style.setProperty("--fy", (+d.y || 25) + "%");
   if (d.k) el.classList.add("cut");
-  var img = el.querySelector(".sp-art img");
+  var img = el.querySelector(".sp-art img") || new Image();
   img.onload = function () { if (!d.k && img.naturalWidth < img.naturalHeight * 1.2) el.classList.add("tall"); el.classList.add("art"); };
-  img.src = d.s;
+  if (!calm) img.src = d.s;
   // the clip: a different one each time; it fills the screen when it has the screen's shape, else stands tall in the middle
   var pool = [], seen = {}, i;
   try { seen = JSON.parse(localStorage.getItem("vf-splash-list") || "{}") || {}; } catch (e) {}
@@ -163,7 +166,8 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   var pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : "";
   if (pick === last && pool.length > 1) pick = pool[(pool.indexOf(pick) + 1) % pool.length];
   try { localStorage.setItem("vf-splash-clip", pick); } catch (e) {}
-  var mv = el.querySelector(".sp-gif video");
+  var mv = el.querySelector(".sp-gif video") || document.createElement("video");
+  if (calm) pick = "";
   mv.addEventListener("loadeddata", function () {
     var ar = mv.videoWidth / mv.videoHeight;
     el.style.setProperty("--ar", ar.toFixed(3));

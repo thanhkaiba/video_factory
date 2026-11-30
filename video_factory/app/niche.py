@@ -63,6 +63,109 @@ End your answer with ONE JSON object (no code fence) in exactly this shape:
  }}]}}"""
 
 
+ADVISE_SYSTEM = """You are a YouTube channel strategist reviewing one existing channel whose videos are AI-produced
+(AI-written script, AI voice-over, AI still images with motion, background music; no on-camera person, no real
+footage). You search the web before you conclude anything, you read the channel's own numbers closely, and you
+are honest: if the direction is weak you say so and say what to change."""
+
+ADVISE_PROMPT = """Review this YouTube channel and say how to make it grow.
+
+Channel: {name}
+Market: {market} (audience speaks {lang}; videos are in {lang})
+It is set up to make: {fmt}; content type: {ctype}
+Main topic: {niche}
+Audience: {audience}
+Tone: {tone}
+Topic pillars: {topics}
+On YouTube now: {subs} subscribers, {views} views, {nvid} videos
+Channel description on YouTube now:
+{desc}
+Channel keywords on YouTube now: {kw}
+
+Its videos, newest first (id | published | privacy | views | likes | comments | duration | title):
+{videos}
+{hint}
+How to work:
+1. Search the web and YouTube for this niche in this market now: what is watched, what is rising, who the
+   competing channels are, how big they are and how well they do it.
+2. Read the channel's own numbers: which videos did better than its typical video and why (topic, title, length,
+   age), which did worse.
+3. Decide honestly: keep the direction, sharpen it, or change it. Then say exactly what to set.
+
+Rules:
+- `settings` are the channel's settings as they should be from now on. Repeat a value unchanged when it is already
+  right; `settings_why` explains only the ones you change.
+- `description` is the channel's "About" text for YouTube, in {lang}, at most 900 characters: what the viewer gets,
+  how often, with the main search phrases worked in naturally. No hashtags wall, no emojis chain.
+- `keywords`: 8-15 channel keywords in {lang}.
+- `avatar`: a profile picture that reads at 48 px: one bold subject, strong contrast, no small text. `prompt` is an
+  English prompt for an image model (square, centred subject, no text).
+- `remove`: videos the channel is better off without. Only when it clearly hurts: off-topic for the direction you
+  recommend, a duplicate, a broken or test upload, or far below the channel's own typical views AND older than
+  14 days. Never the channel's better videos, never a video younger than 14 days, at most 10, and use the exact
+  id from the list. An empty list is a fine answer.
+- Write every text field in Vietnamese (the person reading is Vietnamese), except `description`, `keywords` and
+  `next_videos`, which are in {lang} for the audience, and the avatar `prompt`, which is in English.
+
+End your answer with ONE JSON object (no code fence) in exactly this shape:
+{{"summary": "3-4 sentences: where the channel stands and the one thing that matters most",
+ "potential": {{"score": 0-100, "verdict": "giữ hướng" | "chỉnh hướng" | "đổi hướng",
+   "demand": "evidence of demand, with numbers when found", "competition": "thấp" | "vừa" | "cao",
+   "note": "who the channel is up against and where it can win"}},
+ "settings": {{"niche": "main topic, one sentence", "audience": "who watches", "tone": "voice and storytelling style",
+   "topics": ["5-8 topic pillars, each a short phrase"]}},
+ "settings_why": {{"niche": "...", "audience": "...", "tone": "...", "topics": "..."}},
+ "description": "...", "keywords": ["..."], "description_why": "what was weak in the current one",
+ "avatar": {{"idea": "what the picture shows and why it fits", "prompt": "..."}},
+ "banner": {{"idea": "what the channel banner should show and say"}},
+ "remove": [{{"id": "video id", "title": "its title", "why": "..."}}],
+ "next_videos": ["5 strong next video titles"],
+ "sources": [{{"title": "...", "url": "https://..."}}]}}"""
+
+
+def _clip(v, n: int) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+def _advise_prompt(p: dict) -> str:
+    market, lang = _market(p.get("language", "vi"), p.get("market", ""))
+    yt = p.get("youtube") or {}
+    rows = []
+    for v in (p.get("videos") or [])[:120]:
+        if not isinstance(v, dict) or not v.get("id"):
+            continue
+        rows.append(" | ".join([_clip(v.get("id"), 20), _clip(v.get("at"), 10), _clip(v.get("privacy"), 10), str(int(v.get("views") or 0)),
+                                str(int(v.get("likes") or 0)), str(int(v.get("comments") or 0)), _clip(v.get("duration"), 12), _clip(v.get("title"), 110)]))
+    topics = p.get("topics")
+    if isinstance(topics, list):
+        topics = ", ".join(_clip(t, 80) for t in topics)
+    hint = _clip(p.get("hint"), 800)
+    return ADVISE_PROMPT.format(
+        name=_clip(p.get("name"), 100) or "(chưa đặt tên)", market=market, lang=lang,
+        fmt={"long": f"long videos (about {p.get('duration_min') or '8-20'} minutes, 16:9)", "short": "Shorts (under 60 seconds, 9:16)"}.get(p.get("format"), "videos"),
+        ctype=_clip(p.get("content_type"), 30) or "facts", niche=_clip(p.get("niche"), 400) or "(not set)", audience=_clip(p.get("audience"), 300) or "(not set)",
+        tone=_clip(p.get("tone"), 300) or "(not set)", topics=_clip(topics, 600) or "(not set)",
+        subs=yt.get("subs") if yt.get("subs") is not None else "hidden", views=int(yt.get("views") or 0), nvid=int(yt.get("videos") or len(rows)),
+        desc=str(p.get("description") or "(empty)")[:1500], kw=_clip(p.get("keywords"), 400) or "(none)",
+        videos="\n".join(rows) or "(the channel has no videos on YouTube yet, or its YouTube is not connected: judge the direction and the settings only)",
+        hint=f"\nWhat the owner wants looked at in particular: {hint}\n" if hint else "")
+
+
+def _parse_advice(text: str, ids: set) -> dict:
+    start, end = text.find("{\"summary\""), text.rfind("}")
+    if start < 0:
+        start = text.find("{")
+    try:
+        data = json.loads(text[start : end + 1])
+    except (ValueError, json.JSONDecodeError):
+        raise llm.LLMError("AI không trả về kết quả đúng dạng. Thử lại.") from None
+    if not isinstance(data, dict) or not data.get("summary"):
+        raise llm.LLMError("AI không đưa ra được nhận định nào. Thử lại.")
+    # a video named for removal must be one of the channel's own: an id the model made up is dropped, not shown
+    data["remove"] = [r for r in (data.get("remove") or []) if isinstance(r, dict) and r.get("id") in ids][:10]
+    return data
+
+
 def _market(language: str, market: str) -> tuple[str, str]:
     try:
         lang = languages.get(language)
@@ -93,13 +196,13 @@ def _parse(text: str) -> dict:
     return data
 
 
-def _claude_code(prompt: str) -> str:
+def _claude_code(prompt: str, system: str = SYSTEM) -> str:
     exe = llm._exe("claude")
     if not exe:
         raise llm.LLMError(llm.available("claude_code")[1])
     work = llm._work_dir([])
     try:
-        (work / "system.txt").write_text(SYSTEM, encoding="utf-8")
+        (work / "system.txt").write_text(system, encoding="utf-8")
         base = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "WebSearch", "WebFetch",
                 "--allowedTools", "WebSearch", "WebFetch", "--strict-mcp-config", "--no-session-persistence", "--model", MODEL]
         p = llm._run_cli(base + ["--effort", EFFORT], prompt, work, "Claude Code")
@@ -120,15 +223,16 @@ def _claude_code(prompt: str) -> str:
 def _run(tid: str, params: dict) -> None:
     t = _tasks[tid]
     try:
-        prompt = _prompt(params)
+        advise = t.get("kind") == "advise"
+        prompt, system = (_advise_prompt(params), ADVISE_SYSTEM) if advise else (_prompt(params), SYSTEM)
         if llm.available("claude_code")[0]:
-            text, t["by"] = _claude_code(prompt), f"Claude Code · {MODEL} · effort {EFFORT}"
+            text, t["by"] = _claude_code(prompt, system), f"Claude Code · {MODEL} · effort {EFFORT}"
         elif config.get("anthropic_api_key"):
-            text, _ = llm._research(SYSTEM, prompt, "anthropic", MODEL)
+            text, _ = llm._research(system, prompt, "anthropic", MODEL)
             t["by"] = f"Claude API · {MODEL}"
         else:
             raise llm.LLMError("Máy này chưa dùng được Claude Code hay Claude API: không nghiên cứu được.")
-        t["result"] = _parse(text)
+        t["result"] = _parse_advice(text, {str(v.get("id")) for v in (params.get("videos") or []) if isinstance(v, dict)}) if advise else _parse(text)
         t["status"] = "done"
     except Exception as e:  # noqa: BLE001 - shown to the person who started it
         t["status"], t["error"] = "error", str(e)[:600]
@@ -136,7 +240,7 @@ def _run(tid: str, params: dict) -> None:
         t["ended"] = time.time()
 
 
-def start(params: dict) -> dict:
+def start(params: dict, kind: str = "niche") -> dict:
     with _lock:
         running = [k for k, v in _tasks.items() if v["status"] == "running"]
         if running:
@@ -144,7 +248,7 @@ def start(params: dict) -> dict:
         for k in [k for k, v in _tasks.items() if time.time() - v.get("ended", time.time()) > 6 * 3600]:
             _tasks.pop(k, None)
         tid = uuid.uuid4().hex[:10]
-        _tasks[tid] = {"status": "running", "started": time.time(), "params": {k: params.get(k) for k in ("language", "market", "format", "hint")}}
+        _tasks[tid] = {"status": "running", "kind": kind, "started": time.time(), "params": {k: params.get(k) for k in ("language", "market", "format", "hint", "channel")}}
     threading.Thread(target=_run, args=(tid, params), daemon=True, name="niche-research").start()
     return {"id": tid}
 

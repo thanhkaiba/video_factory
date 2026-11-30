@@ -210,6 +210,61 @@ exports.linkVideos = onCall(async (req) => {
   return { videos: out };
 });
 
+// The channel's own words on YouTube: read (no `description` given) or written. Only the description and the keywords
+// change; everything else in the channel's branding goes back exactly as it was read.
+exports.linkChannelText = onCall(async (req) => {
+  const { channel, description, keywords } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings&mine=true", { headers: auth });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || r.status}`);
+  const c = (d.items || [])[0];
+  if (!c) throw new HttpsError("not-found", "Tài khoản Google này chưa có kênh YouTube.");
+  const b = c.brandingSettings?.channel || {};
+  if (description === undefined) return { channel_id: c.id, description: b.description || "", keywords: b.keywords || "" };
+  const text = String(description || "").trim().slice(0, 1000);
+  // YouTube keeps keywords as one line, a phrase of several words in quotes
+  const words = (Array.isArray(keywords) ? keywords : String(keywords || "").split(",")).map((k) => String(k).replace(/["\n]/g, " ").trim()).filter(Boolean).slice(0, 30);
+  const line = words.map((k) => (/\s/.test(k) ? `"${k}"` : k)).join(" ").slice(0, 500);
+  const put = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings", { method: "PUT", headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: c.id, brandingSettings: { ...c.brandingSettings, channel: { ...b, description: text, keywords: line } } }) });
+  const out = await put.json().catch(() => ({}));
+  if (!put.ok) throw new HttpsError("unavailable", `YouTube: ${out.error?.message || put.status}`);
+  return { channel_id: c.id, description: out.brandingSettings?.channel?.description ?? text, keywords: out.brandingSettings?.channel?.keywords ?? line };
+});
+
+// Videos taken off the channel's YouTube for good. The owner only (a channel's manager cannot), a few at a time, and
+// each one must be on this very channel: an id from anywhere else is refused before anything is deleted.
+exports.linkVideoDelete = onCall({ timeoutSeconds: 120 }, async (req) => {
+  const { channel } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (req.auth.uid !== uid) throw new HttpsError("permission-denied", "Chỉ Admin tổng xoá được video trên YouTube.");
+  const ids = [...new Set((Array.isArray(req.data?.ids) ? req.data.ids : []).map(String))].filter((x) => /^[\w-]{6,20}$/.test(x));
+  if (!keyOk(channel) || !ids.length || ids.length > 25) throw new HttpsError("invalid-argument", "Chọn từ 1 tới 25 video.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server.");
+  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const me = await (await fetch("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true", { headers: auth })).json().catch(() => ({}));
+  const mine = me.items?.[0]?.id;
+  if (!mine) throw new HttpsError("unavailable", "Không đọc được kênh YouTube của đăng nhập này.");
+  const vs = await (await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${ids.join(",")}`, { headers: auth })).json().catch(() => ({}));
+  const own = new Set((vs.items || []).filter((v) => v.snippet?.channelId === mine).map((v) => v.id));
+  const foreign = ids.filter((x) => !own.has(x));
+  if (foreign.length) throw new HttpsError("failed-precondition", `${foreign.length} video không thuộc kênh này (hoặc đã bị xoá): không xoá gì cả. Tải lại danh sách rồi chọn lại.`);
+  const deleted = [], failed = [];
+  for (const id of ids) {
+    const x = await fetch(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: auth });
+    if (x.ok || x.status === 404) deleted.push(id);
+    else { const e = await x.json().catch(() => ({})); failed.push({ id, error: e.error?.message || String(x.status) }); }
+  }
+  await db().ref(`vf/${uid}/channels/${channel}/yt_deleted`).push({ at: now(), by: req.auth.token?.email || "", ids: deleted }).catch(() => {});
+  return { deleted, failed };
+});
+
 exports.linkStats = onCall(async (req) => {
   const uid = await channelOwner(req, String(req.data?.channel || "").replace(/[.#$/\[\]]/g, "") || "-");
   const { channel } = req.data || {};

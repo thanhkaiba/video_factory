@@ -608,6 +608,12 @@ def research_niche(body: dict):
     return niche.start(body or {})
 
 
+# --- advice for a channel that already exists: its potential, its settings, its description and avatar, videos to drop
+@app.post("/api/research/channel")
+def research_channel(body: dict):
+    return niche.start(body or {}, "advise")
+
+
 @app.get("/api/research/niche/{tid}")
 def research_niche_state(tid: str):
     return niche.state(tid)
