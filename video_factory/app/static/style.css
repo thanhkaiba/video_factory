@@ -291,3 +291,7 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .cmt-acts .muted { flex: 1; min-width: 0; }
 .cmt-sent { display: flex; gap: 6px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r); background: var(--surface-2); overflow-wrap: anywhere; }
 .cmt-sent svg { flex: none; margin-top: 2px; }
+/* the voice director's proposal (channel page, Nhân vật của kênh) */
+.vd-box { margin:10px 0 14px; padding:12px; border:1px dashed var(--border); border-radius:10px; }
+.vd-list { display:grid; gap:10px; margin-top:12px; }
+.vd-row { display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid var(--border); border-radius:8px; }

@@ -143,6 +143,8 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
 # Always added to the negative prompt: image models very often draw bad hands (extra fingers, extra
 # arms). Listing these in the negative reduces — but does not eliminate — those artifacts.
 ANATOMY_NEG = "extra fingers, missing fingers, fused fingers, too many fingers, extra hands, extra arms, extra limbs, malformed hands, deformed hands, mutated hands, bad anatomy, disfigured, extra legs"
+# ...and stylised (3D cartoon) models like to give things a face: a marble, a cup, a stone with eyes
+OBJECT_NEG = "eyes on objects, face on an object, cartoon eyes on a thing, googly eyes, anthropomorphic object, living object"
 
 
 # Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
@@ -196,7 +198,7 @@ def _upload_refs(refs: list[Path]) -> list[str]:
 
 
 def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
-    negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}" if negative.strip() else ANATOMY_NEG
+    negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}, {OBJECT_NEG}" if negative.strip() else f"{ANATOMY_NEG}, {OBJECT_NEG}"
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
     if refs:
         if not comfy_takes_refs():

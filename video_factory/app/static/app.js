@@ -812,11 +812,13 @@ async function loadCast(ch) {
   if (!card) return;
   const face = ch.config.face_provider;
   card.innerHTML = `<h2>Nhân vật của kênh</h2>
+    <div class="vd-box" id="vd-box"><div class="row" style="align-items:center;gap:10px"><button class="btn primary fit" id="vd-run">🎧 AI đạo diễn lồng tiếng</button><button class="btn fit" id="vd-find" title="Tìm trong các kho giọng mở có giấy phép cho dùng lại, nghe và chọn giọng hay, nạp vào Fish">🌐 Tìm giọng hay trên kho mở</button><span class="muted" style="flex:1;min-width:220px">AI nghe thử từng giọng của engine (đo cao độ, nhịp đọc) rồi đề xuất giọng người kể và giọng từng nhân vật cho hợp nhau. Nghe thử và chọn áp dụng; chưa đổi gì cho tới khi bạn bấm Áp dụng.</span></div><div id="vd-find-out"></div><div id="vd-out"></div></div>
     <div class="muted">AI chốt ngoại hình mỗi nhân vật ở video đầu tiên họ xuất hiện rồi dùng lại y nguyên ở các video sau. ${face ? "Kênh đang bật <b>giữ mặt nhân vật</b>: cảnh có nhân vật được vẽ từ ảnh chân dung dưới đây." : 'Muốn khuôn mặt giống hệt giữa các cảnh: chọn model ở mục <b>Giữ mặt nhân vật</b> trong <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a> (đắt hơn, khoảng $0.04/ảnh).'}</div>
     ${d.cast.length ? d.cast.map((c) => `<div class="video" style="align-items:flex-start"><div style="width:84px;height:84px;flex:none;border-radius:8px;overflow:hidden;background:var(--bg-2,#eee);display:grid;place-items:center">${c.has_portrait ? `<img src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" style="width:100%;height:100%;object-fit:cover">` : '<span class="muted" style="font-size:12px">chưa có ảnh</span>'}</div>
       <div class="info"><div class="title">${esc(c.name)}</div><textarea rows="2" data-look="${esc(c.name)}" style="margin-top:4px" title="Ngoại hình (cho model vẽ)">${esc(c.look)}</textarea>
       <input data-voice="${esc(c.name)}" style="margin-top:4px" value="${esc(c.voice || "")}" placeholder="Cách nói chuyện: câu ngắn hay dài, câu cửa miệng, hay né chuyện gì...">
-      <div class="row" style="margin-top:4px;align-items:center"><select data-timbre="${esc(c.name)}" style="max-width:190px" title="Tông giọng khi đọc thoại của nhân vật này">${[["", "Tông giọng: như người kể"], ["child", "Trẻ em"], ["young_woman", "Nữ trẻ"], ["woman", "Phụ nữ"], ["old_woman", "Bà cụ"], ["young_man", "Nam trẻ"], ["man", "Đàn ông"], ["old_man", "Ông cụ"]].map(([v, t]) => `<option value="${v}" ${v === (c.timbre || "") ? "selected" : ""}>${t}</option>`).join("")}</select><input data-ttsvoice="${esc(c.name)}" value="${esc(c.tts_voice || "")}" placeholder="Giọng riêng của engine (ID giọng) - để trống = giọng người kể đổi tông"></div>
+      <div class="row" style="margin-top:4px;align-items:center"><select data-timbre="${esc(c.name)}" style="max-width:190px" title="Tông giọng khi đọc thoại của nhân vật này">${[["", "Tông giọng: như người kể"], ["child", "Trẻ em"], ["young_woman", "Nữ trẻ"], ["woman", "Phụ nữ"], ["old_woman", "Bà cụ"], ["young_man", "Nam trẻ"], ["man", "Đàn ông"], ["old_man", "Ông cụ"]].map(([v, t]) => `<option value="${v}" ${v === (c.timbre || "") ? "selected" : ""}>${t}</option>`).join("")}</select><select data-ttsvoice="${esc(c.name)}" style="max-width:260px" title="Giọng đọc thoại của nhân vật này"><option value="${esc(c.voice_auto ? "" : c.tts_voice || "")}" selected>${c.tts_voice && !c.voice_auto ? esc(c.tts_voice) : "Giọng: AI phân vai mỗi video"}</option></select><button class="btn small fit" data-cast-hear="${c.slug}" title="Nghe người kể giới thiệu rồi nhân vật nói một câu, đúng như trong video">▶ Nghe thử</button></div>
+      <div class="muted cast-recent" data-recent="${c.slug}" style="margin-top:2px"></div><audio data-cast-audio="${c.slug}" controls hidden style="width:100%;margin-top:4px;height:36px"></audio>
       <div class="muted" style="margin-top:4px">Giọng đọc thoại: ${c.tts_voice && !c.voice_auto ? `<b>${esc(c.tts_voice)}</b> (bạn chọn, dùng cho mọi video)` : "AI phân vai theo từng video (giọng thật hợp giới tính và tuổi, giữ nguyên trong suốt video đó)"}</div>
       <div class="row" style="margin-top:6px"><button class="btn small fit" data-cast-save="${esc(c.name)}">Lưu mô tả</button><button class="btn small fit" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small fit" data-cast-del="${c.slug}">Xoá</button><span></span></div></div></div>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
     <div class="row" style="margin-top:10px;align-items:end"><div style="max-width:200px"><label>Tên nhân vật</label><input id="cast-name" placeholder="vd Bà Tư"></div><div><label>Ngoại hình (tiếng Anh, tả đủ tuổi, tóc, quần áo)</label><input id="cast-look" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse"></div><button class="btn fit" id="cast-add">Thêm</button></div>
@@ -825,9 +827,85 @@ async function loadCast(ch) {
     <textarea id="facts-box" rows="${Math.min(8, Math.max(3, (d.facts || []).length + 1))}" style="margin-top:6px" placeholder="Chưa có gì. Sẽ tự có sau tập truyện đầu tiên.">${esc((d.facts || []).join("\n"))}</textarea>
     <div class="row" style="margin-top:6px"><button class="btn small fit" id="facts-save">Lưu</button><span></span></div>`;
   const again = () => loadCast(ch);
+  // the voice director's work: progress while it listens, then its proposal to hear and accept line by line
+  const TONE = { child: "Trẻ em", young_woman: "Nữ trẻ", woman: "Phụ nữ", old_woman: "Bà cụ", young_man: "Nam trẻ", man: "Đàn ông", old_man: "Ông cụ" };
+  const PACE = { calm: "chậm rãi", natural: "tự nhiên", brisk: "nhanh" };
+  const directPoll = async () => {
+    const out = $("#vd-out"); if (!out || !card.isConnected) return;
+    let st; try { st = await api(`/api/channels/${ch.id}/cast/direct`); } catch { return; }
+    if (st.running) { out.innerHTML = `<div class="muted" style="margin-top:10px">⏳ ${esc(st.log?.[st.log.length - 1] || "AI đang nghe các giọng và phân vai...")}</div>`; $("#vd-run").disabled = true; return setTimeout(directPoll, 2500); }
+    $("#vd-run").disabled = false;
+    if (st.error) { out.innerHTML = `<div class="err" style="margin-top:10px">${esc(st.error)}</div>`; return; }
+    const r = st.result; if (!r) return;
+    const row = (key, title, voice, vname, heard, extra, why, now, data) => `<div class="vd-row" data-vd="${esc(key)}" data-voice="${esc(voice)}" data-vname="${esc(vname)}" ${data}>
+      <label class="check" style="margin:0"><input type="checkbox" ${now !== voice ? "checked" : ""}></label>
+      <div style="flex:1;min-width:0"><b>${esc(title)}</b> → <b>${esc(vname)}</b> ${extra}<div class="muted">${esc(heard)}${now && now !== voice ? " · đang dùng: " + esc(now) : now === voice ? " · giữ nguyên" : ""}</div><div>${esc(why)}</div><audio controls hidden style="width:100%;height:34px;margin-top:4px"></audio></div>
+      <button class="btn small fit" data-vd-hear>▶ Nghe thử</button></div>`;
+    const n = r.narrator;
+    out.innerHTML = `<div class="vd-list">${row("narrator", "Người kể", n.voice, n.name, n.heard, `· nhịp ${esc(PACE[n.pace] || n.pace)}`, n.why, n.now === n.voice && n.now_pace === n.pace ? n.voice : n.now, `data-pace="${esc(n.pace)}"`)}
+      ${r.characters.map((c) => row(c.slug, c.name, c.voice, c.voice_name, c.heard, `· ${esc(TONE[c.timbre] || c.timbre)}`, c.why, c.now, `data-name="${esc(c.name)}" data-timbre="${esc(c.timbre)}"`)).join("")}</div>
+      ${r.notes ? `<div class="note" style="margin-top:8px">${esc(r.notes)}</div>` : ""}
+      <div class="row" style="margin-top:10px"><button class="btn primary fit" id="vd-apply">Áp dụng các mục đã chọn</button><span></span></div>`;
+  };
+  directPoll();
+  // the search in open speech collections: progress, then the voices added to Fish and where they come from
+  const findPoll = async () => {
+    const out = $("#vd-find-out"); if (!out || !card.isConnected) return;
+    let st; try { st = await api(`/api/channels/${ch.id}/cast/find`); } catch { return; }
+    if (st.running) { out.innerHTML = `<div class="muted" style="margin-top:10px">⏳ ${esc(st.log?.[st.log.length - 1] || "Đang tìm giọng trên kho mở...")}</div>`; $("#vd-find").disabled = true; return setTimeout(findPoll, 2500); }
+    $("#vd-find").disabled = false;
+    const credits = (st.credits || []).filter((c) => +c.channel === +ch.id);
+    out.innerHTML = (st.error ? `<div class="err" style="margin-top:10px">${esc(st.error)}</div>` : "")
+      + (st.result ? `<div class="note" style="margin-top:10px">${st.result.added.length ? `Đã thêm ${st.result.added.length} giọng mới vào Fish: ${st.result.added.map((a) => `<b>${esc(a.voice)}</b> (${esc(a.role)} · ${esc(a.heard)})`).join(", ")}. Bấm <b>🎧 AI đạo diễn lồng tiếng</b> để phân vai lại với các giọng này.` : "Chưa thêm được giọng nào."}${st.result.notes ? `<div class="muted" style="margin-top:4px">${esc(st.result.notes)}</div>` : ""}</div>` : "")
+      + (credits.length ? `<details style="margin-top:8px"><summary class="muted">Nguồn các giọng lấy từ kho mở (${credits.length}) · cần ghi nguồn trong mô tả video</summary><div class="muted" style="margin-top:6px;line-height:1.6">${credits.map((c) => `${esc(c.voice)}: ${esc(c.dataset)} (${esc(c.licence)}) · <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.source)}</a>`).join("<br>")}</div></details>` : "");
+  };
+  findPoll();
+  // the voices this channel's engine has, in each character's list; the one the casting used in the latest video beside it
+  api(`/api/channels/${ch.id}/cast/voices`).then((v) => {
+    const list = v.voices || [];
+    const label = (x) => { const tags = [{ female: "nữ", male: "nam" }[x.gender], { young: "trẻ", old: "già", child: "trẻ em" }[x.age]].filter(Boolean); return `${x.name}${tags.length ? " · " + tags.join(", ") : ""}${String(x.id) === v.narrator ? " · giọng người kể" : ""}`; };
+    card.querySelectorAll("select[data-ttsvoice]").forEach((sel) => {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">Giọng: AI phân vai mỗi video</option>` + list.map((x) => `<option value="${esc(String(x.id))}" ${String(x.id) === cur ? "selected" : ""}>${esc(label(x))}</option>`).join("")
+        + (cur && !list.some((x) => String(x.id) === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : "");
+    });
+    card.querySelectorAll("[data-recent]").forEach((el) => { const n = (v.recent || {})[el.dataset.recent]; el.textContent = n ? `Video gần nhất AI cho đọc bằng giọng: ${n}` : ""; });
+  }).catch(() => {});
   card.onclick = async (e) => {
     const t = e.target.dataset;
     if (t.castSave) act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: t.castSave, look: card.querySelector(`[data-look="${CSS.escape(t.castSave)}"]`).value, voice: card.querySelector(`[data-voice="${CSS.escape(t.castSave)}"]`).value, timbre: card.querySelector(`[data-timbre="${CSS.escape(t.castSave)}"]`).value, tts_voice: card.querySelector(`[data-ttsvoice="${CSS.escape(t.castSave)}"]`).value }); await again(); }, "Đã lưu. Mô tả mới dùng từ video sau.");
+    if (e.target.id === "vd-find") return act(async () => { await api(`/api/channels/${ch.id}/cast/find`, "POST"); findPoll(); });
+    if (e.target.id === "vd-run") return act(async () => { await api(`/api/channels/${ch.id}/cast/direct`, "POST"); directPoll(); });
+    if (t.vdHear !== undefined) {   // hear a proposal: the narrator says who speaks, then the character in the proposed voice and tone
+      const row = e.target.closest("[data-vd]"), au = row.querySelector("audio");
+      return act(async () => {
+        toast("Đang đọc thử...", 20000);
+        const r = row.dataset.vd === "narrator"
+          ? await api("/api/voices/preview", "POST", { config: { ...ch.config, tts_voice: row.dataset.voice, voice_pace: row.dataset.pace }, b64: !!window.VF_REMOTE })
+          : await api(`/api/channels/${ch.id}/cast/${row.dataset.vd}/preview`, "POST", { tts_voice: row.dataset.voice, timbre: row.dataset.timbre, b64: !!window.VF_REMOTE });
+        au.src = r.audio || URL.createObjectURL(await r.blob()); au.hidden = false; au.play().catch(() => {});
+      });
+    }
+    if (e.target.id === "vd-apply") {
+      const rows = [...card.querySelectorAll("[data-vd]")].filter((r) => r.querySelector("input[type=checkbox]")?.checked);
+      const nar = rows.find((r) => r.dataset.vd === "narrator");
+      const characters = rows.filter((r) => r.dataset.vd !== "narrator").map((r) => ({ name: r.dataset.name, voice: r.dataset.voice, voice_name: r.dataset.vname, timbre: r.dataset.timbre }));
+      if (!rows.length) return toast("Chưa chọn mục nào để áp dụng.");
+      return act(async () => {
+        await api(`/api/channels/${ch.id}/cast/direct/apply`, "POST", { characters, narrator: nar ? { voice: nar.dataset.voice, pace: nar.dataset.pace } : null });
+        if (nar) { ch.config.tts_voice = nar.dataset.voice; ch.config.voice_pace = nar.dataset.pace; }
+        await again();
+      }, "Đã áp dụng. Video làm từ giờ dùng các giọng này.");
+    }
+    if (t.castHear) {
+      const name = card.querySelector(`[data-cast-hear="${CSS.escape(t.castHear)}"]`).closest(".info").querySelector(".title").textContent;
+      const au = card.querySelector(`[data-cast-audio="${CSS.escape(t.castHear)}"]`);
+      return act(async () => {
+        toast("Đang đọc thử...", 20000);
+        const r = await api(`/api/channels/${ch.id}/cast/${t.castHear}/preview`, "POST", { tts_voice: card.querySelector(`[data-ttsvoice="${CSS.escape(name)}"]`).value, timbre: card.querySelector(`[data-timbre="${CSS.escape(name)}"]`).value, b64: !!window.VF_REMOTE });
+        au.src = r.audio || URL.createObjectURL(await r.blob());   // through the portal the sound comes back as text au.hidden = false; au.play().catch(() => {});
+      });
+    }
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
     if (t.castDel && await sure("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
     if (e.target.id === "facts-save") act(async () => { await api(`/api/channels/${ch.id}/facts`, "POST", { facts: $("#facts-box").value.split("\n") }); await again(); }, "Đã lưu.");

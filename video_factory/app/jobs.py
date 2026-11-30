@@ -675,17 +675,90 @@ def cast_voices(ch: dict, sb: dict, scenes: list[dict], log) -> None:
         log("Phân vai giọng cho video này: " + "; ".join(told) + ".")
 
 
-def _shape(semis: float, tempo: float, gain: float) -> str:
-    """FFmpeg filters for a line: pitch by resampling (then tempo back), tempo, and level with a limiter."""
+_RUBBER: dict[str, bool] = {}
+
+
+def _has_rubberband(ff: str) -> bool:
+    """FFmpeg built with Rubber Band shifts pitch and keeps the voice's formants: no chipmunk, no giant."""
+    if ff not in _RUBBER:
+        try:
+            _RUBBER[ff] = " rubberband " in proc.call([ff, "-hide_banner", "-filters"]).stdout
+        except Exception:  # noqa: BLE001
+            _RUBBER[ff] = False
+    return _RUBBER[ff]
+
+
+def _shape(semis: float, tempo: float, gain: float, rubber: bool = False) -> str:
+    """FFmpeg filters for a line: pitch (formant-preserving with Rubber Band, else by resampling), tempo, and level."""
+    semis = max(-3.5, min(3.5, semis))  # beyond this a voice stops sounding like a person
     ratio = 2 ** (semis / 12)
     f = ["aresample=48000"]
-    if abs(semis) > 0.01:
-        f += [f"asetrate={round(48000 * ratio)}", "aresample=48000"]
-    if abs(tempo / ratio - 1) >= 0.012:
-        f.append(f"atempo={max(0.75, min(1.4, tempo / ratio)):.4f}")
+    if rubber and (abs(semis) > 0.01 or abs(tempo - 1) >= 0.012):
+        f.append(f"rubberband=pitch={ratio:.4f}:tempo={max(0.75, min(1.4, tempo)):.4f}:formant=preserved:pitchq=quality")
+    else:
+        if abs(semis) > 0.01:
+            f += [f"asetrate={round(48000 * ratio)}", "aresample=48000"]
+        if abs(tempo / ratio - 1) >= 0.012:
+            f.append(f"atempo={max(0.75, min(1.4, tempo / ratio)):.4f}")
     if abs(gain) > 0.1:
-        f += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
+        f += [f"volume={gain:.2f}dB", "alimiter=limit=0.97:level=false"]
     return ",".join(f)
+
+
+def _mean_db(ff: str, wav) -> float | None:
+    """The average loudness of a clip in dB (FFmpeg volumedetect), or None when it cannot be read."""
+    try:
+        err = proc.call([ff, "-hide_banner", "-nostats", "-i", str(wav), "-af", "volumedetect", "-f", "null", "-"]).stderr
+        m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", err or "")
+        return float(m.group(1)) if m else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# Every part of a scene goes through the same "room" after it is joined, so a character recorded by another voice
+# sounds as if they stood next to the narrator: the same low and high cut, gentle levelling, a touch of shared air.
+SCENE_ROOM = ("highpass=f=75,lowpass=f=11500,"
+              "acompressor=threshold=-21dB:ratio=2.2:attack=10:release=160:makeup=1.6,"
+              "aecho=0.9:0.35:28:0.06")
+
+
+def _join_segments(ff: str, segs: list[dict], wav, acts: bool, rubber: bool) -> None:
+    """Join a scene's parts (narration and each character's line, already read) into one wav: every voice as loud
+    as the narrator and near their pace, each character shaped by age and feeling, all of it through one room."""
+    # match every voice to the narrator of this scene: the same loudness and about the same pace
+    for g in segs:
+        g["db"] = _mean_db(ff, g["wav"])
+        secs = media_duration(g["wav"]) if Path(g["wav"]).exists() else 0
+        g["rate"] = len(tts._plain(g["text"]).split()) / secs if secs > 0.3 else 0
+    narr = [g for g in segs if not g["who"]]
+    ref_db = sum(g["db"] for g in narr if g["db"] is not None) / max(1, sum(1 for g in narr if g["db"] is not None)) if any(g["db"] is not None for g in narr) else -20.0
+    narr_rate = sum(g["rate"] for g in narr if g["rate"]) / max(1, sum(1 for g in narr if g["rate"])) if any(g["rate"] for g in narr) else 0
+    cmd, chain = [ff, "-y", "-v", "error"], []
+    for k, g in enumerate(segs):
+        cmd += ["-i", str(g["wav"])]
+        who = g["who"]
+        semis, tempo = 0.0, 1.0
+        if who and who.get("tts_voice") and narr_rate and g["rate"]:  # another voice: within 12% of the narrator's pace
+            tempo = max(0.88, min(1.12, narr_rate / g["rate"]))
+        if who and who.get("tts_voice"):  # a real voice of their own, helped towards their age when it is not of that age
+            if who.get("voice_shift"):
+                semis, tempo = float(who["voice_shift"][0]), tempo * float(who["voice_shift"][1])
+        elif who:  # no voice of their own: the narrator's, shifted
+            semis, tempo = script.TIMBRES.get(who.get("timbre") or "", (0.0, 1.0))
+        gain, quick, bend = script.EMOTE.get(g["delivery"] or "", (0.0, 1.0, 0.0))
+        if acts:  # the engine performs the feeling itself: only the level is helped here
+            gain, quick, bend = gain * 0.6, 1.0, 0.0
+        level = (ref_db - g["db"]) if who and g["db"] is not None else 0.0   # as loud as the narrator, before the feeling
+        f = _shape(semis + bend, tempo * quick, max(-12.0, min(12.0, level)) + gain, rubber) + ",afade=t=in:d=0.015"
+        # a beat of air before a character speaks (after the attribution), a shorter one after their line
+        gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1]["who"] else 0.14
+        chain.append(f"[{k}:a]{f}" + (f",apad=pad_dur={gap}" if gap else "") + f"[s{k}]")  # no apad with 0: older FFmpeg pads forever
+    graph = ";".join(chain) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1,{SCENE_ROOM}[o]"
+    tmp = Path(wav).with_suffix(".join.wav")
+    run(cmd + ["-filter_complex", graph, "-map", "[o]", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+    tmp.replace(wav)
+    for g in segs:
+        g["wav"].unlink(missing_ok=True)
 
 
 def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], tick, sb: dict | None = None) -> None:
@@ -727,30 +800,48 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
             done += len(items)
     ff = config.find_tool("ffmpeg")
     acts = tts.acts(cfg)
+    rubber = _has_rubberband(ff)
     for wav, segs in plan.items():
-        cmd, chain = [ff, "-y", "-v", "error"], []
-        for k, g in enumerate(segs):
-            cmd += ["-i", str(g["wav"])]
-            who = g["who"]
-            semis, tempo = 0.0, 1.0
-            if who and who.get("tts_voice"):  # a real voice of their own, helped towards their age when it is not of that age
-                if who.get("voice_shift"):
-                    semis, tempo = float(who["voice_shift"][0]), float(who["voice_shift"][1])
-            elif who:  # no voice of their own: the narrator's, shifted
-                semis, tempo = script.TIMBRES.get(who.get("timbre") or "", (0.0, 1.0))
-            gain, quick, bend = script.EMOTE.get(g["delivery"] or "", (0.0, 1.0, 0.0))
-            if acts:  # the engine performs the feeling itself: only the level is helped here
-                gain, quick, bend = gain * 0.6, 1.0, 0.0
-            f = _shape(semis + bend, tempo * quick, gain)
-            # a beat of air before a character speaks (after the attribution), a shorter one after their line
-            gap = 0 if k == len(segs) - 1 else 0.24 if segs[k + 1]["who"] else 0.14
-            chain.append(f"[{k}:a]{f}" + (f",apad=pad_dur={gap}" if gap else "") + f"[s{k}]")  # no apad with 0: older FFmpeg pads forever
-        graph = ";".join(chain) + ";" + "".join(f"[s{k}]" for k in range(len(segs))) + f"concat=n={len(segs)}:v=0:a=1[o]"
-        tmp = Path(wav).with_suffix(".join.wav")
-        run(cmd + ["-filter_complex", graph, "-map", "[o]", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
-        tmp.replace(wav)
-        for g in segs:
-            g["wav"].unlink(missing_ok=True)
+        _join_segments(ff, segs, wav, acts, rubber)
+    # scenes the narrator reads alone go through the same room, so they and the scenes with dialogue sound alike
+    for _, o in plain:
+        if Path(o).exists():
+            tmp = Path(o).with_suffix(".room.wav")
+            run([ff, "-y", "-v", "error", "-i", str(o), "-af", SCENE_ROOM, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+            tmp.replace(o)
+
+
+
+def preview_character(ch: dict, who: dict, line: str, out: Path) -> Path:
+    """How a character sounds in a video, for the channel page: the narrator says who speaks, then the character
+    says one line, read and joined exactly as a scene with dialogue is (same voices, levels, pace and room)."""
+    cfg = ch["config"]
+    lang = str(cfg.get("language") or "vi")[:2]
+    intro = {"vi": f"{who['name']} nói:", "en": f"{who['name']} said:"}.get(lang, f"{who['name']}:")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    n_wav, c_wav = out.with_name(out.stem + "_n.wav"), out.with_name(out.stem + "_c.wav")
+    tts.synthesize([(intro, n_wav)], cfg)
+    voice = str(who.get("tts_voice") or "")
+    tts.synthesize([(line, c_wav)], {**cfg, "tts_voice": voice} if voice else cfg)
+    ff = config.find_tool("ffmpeg")
+    segs = [{"text": intro, "who": None, "wav": n_wav, "delivery": "", "quote": False},
+            {"text": line, "who": who, "wav": c_wav, "delivery": "", "quote": True}]
+    _join_segments(ff, segs, out, tts.acts(cfg), _has_rubberband(ff))
+    return out
+
+
+def recent_voices_raw(cid: int) -> dict:
+    """The voices the casting gave the characters in the channel's latest video with dialogue: {slug: {voice, name, shift}}."""
+    for v in sorted(db.list_videos(cid), key=lambda x: x.get("id") or 0, reverse=True)[:12]:
+        sb = load_storyboard(v["id"]) or {}
+        if sb.get("voices"):
+            return sb["voices"]
+    return {}
+
+
+def recent_voices(cid: int) -> dict:
+    """The same, as {slug: the voice's name}."""
+    return {k: str(x.get("name") or x.get("voice") or "") for k, x in recent_voices_raw(cid).items()}
 
 
 # The fastest a narrator should run, in units of the language per second of sound (Vietnamese: syllables,
@@ -972,6 +1063,12 @@ def run_pipeline(vid: int) -> None:
         if not v["title"] and script.title_style(cfg) in script.NUMBERED:  # "Tập 12: ..." / "Chương 3: ..."
             number_titles(ch, vid, v, sb)
             save_storyboard(vid, sb)
+        # voices taken from open speech collections (voicelib) are credited, as their licence (CC BY) asks
+        from . import voicelib
+        mine = {str(cfg.get("tts_voice") or "")} | {str(c.get("tts_voice") or "") for c in cast.load(ch.get("id"))}
+        sources = sorted({(c["dataset"], c["licence"], c["source"]) for c in voicelib.credits() if c["voice"] in mine})
+        if sources:
+            desc += "\n\nGiọng đọc dựa trên dữ liệu mở: " + "; ".join(f"{d} ({lic.upper()}) {u}" for d, lic, u in sources)
         desc += f"\n\n{tags_line}" if tags_line else ""
         v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", [])}
         db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])

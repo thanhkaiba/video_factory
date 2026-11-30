@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -644,6 +644,11 @@ def preview_voice(body: dict):
         cfg = {**db.CHANNEL_DEFAULTS, **(body.get("config") or {})}
         text = str(body.get("text") or languages.get(cfg["language"])["preview_text"] or "1, 2, 3.")[:600]
         tts.synthesize([(text, out)], cfg)
+        if body.get("b64"):  # through the cloud portal, which carries text only
+            import base64
+            m4a = out.with_suffix(".m4a")
+            jobs.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(out), "-c:a", "aac", "-b:a", "64k", str(m4a)])
+            return {"audio": "data:audio/mp4;base64," + base64.b64encode(m4a.read_bytes()).decode()}
     except Exception as e:
         _fail(e)
     return Response(out.read_bytes(), media_type="audio/wav")
@@ -1520,6 +1525,113 @@ def cast_save(cid: int, body: dict):
         items.append({"name": name, "look": look, "voice": voice})
     cast.save(cid, items)
     return {"cast": cast.view(cid)}
+
+
+# The voice director (voicecast.py): hears the engine's voices and proposes a voice for the narrator and each character.
+# It takes a while (each voice not heard before reads a sentence), so it runs in the background and the page asks how it goes.
+_DIRECT: dict[int, dict] = {}
+
+
+@app.post("/api/channels/{cid}/cast/direct")
+def cast_direct(cid: int):
+    st = _DIRECT.get(cid)
+    if st and st.get("running"):
+        return st
+    st = _DIRECT[cid] = {"running": True, "log": [], "result": None, "error": "", "at": time.time()}
+
+    def work():
+        try:
+            st["result"] = voicecast.direct(cid, log=lambda m: st["log"].append(str(m)))
+        except Exception as e:  # noqa: BLE001
+            st["error"] = str(e)
+        finally:
+            st["running"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return st
+
+
+@app.get("/api/channels/{cid}/cast/direct")
+def cast_direct_state(cid: int):
+    return _DIRECT.get(cid) or {"running": False, "log": [], "result": None, "error": ""}
+
+
+# The voice director searching open speech collections for better voices (voicelib.py), in the background too.
+_FIND: dict[int, dict] = {}
+
+
+@app.post("/api/channels/{cid}/cast/find")
+def cast_find(cid: int):
+    st = _FIND.get(cid)
+    if st and st.get("running"):
+        return st
+    st = _FIND[cid] = {"running": True, "log": [], "result": None, "error": "", "at": time.time()}
+
+    def work():
+        try:
+            st["result"] = voicelib.find(cid, log=lambda m: st["log"].append(str(m)))
+        except Exception as e:  # noqa: BLE001
+            st["error"] = str(e)
+        finally:
+            st["running"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return st
+
+
+@app.get("/api/channels/{cid}/cast/find")
+def cast_find_state(cid: int):
+    return {**(_FIND.get(cid) or {"running": False, "log": [], "result": None, "error": ""}), "credits": voicelib.credits()}
+
+
+@app.post("/api/channels/{cid}/cast/direct/apply")
+def cast_direct_apply(cid: int, body: dict):
+    try:
+        voicecast.apply(cid, body)
+    except Exception as e:
+        _fail(e)
+    return {"cast": cast.view(cid)}
+
+
+@app.get("/api/channels/{cid}/cast/voices")
+def cast_voices(cid: int):
+    """The voices a character can be given on this channel, the narrator's, and who spoke with what in the latest video."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    try:
+        voices = tts.voice_catalog(ch["config"])
+    except Exception as e:  # noqa: BLE001
+        voices, err = [], str(e)
+    else:
+        err = ""
+    return {"voices": voices, "narrator": str(ch["config"].get("tts_voice") or ""), "recent": jobs.recent_voices(cid), "error": err}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/preview")
+def cast_preview(cid: int, slug: str, body: dict):
+    """Hear a character as a video would: the narrator's attribution, then their line, in the voice and tone given here."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    who = next((dict(c) for c in cast.load(cid) if cast.slug(c["name"]) == slug), None) or _fail(KeyError("Không có nhân vật này"), 404)
+    for key in ("tts_voice", "timbre"):
+        if key in body:
+            who[key] = str(body.get(key) or "")
+    if "tts_voice" in body:
+        who["voice_shift"] = []
+    if not who.get("tts_voice"):  # left to the casting: the voice it gave them in the latest video, if any
+        mine = (jobs.recent_voices_raw(cid) or {}).get(slug)
+        if mine:
+            who.update(tts_voice=mine.get("voice", ""), voice_shift=mine.get("shift") or [])
+    line = str(body.get("text") or "").strip()[:300] or {"vi": "Ơ hay, sao lại thế được? Tôi đã dặn kỹ rồi cơ mà.", "en": "Oh dear, how could that be? I told you so clearly."}.get(str(ch["config"].get("language") or "vi")[:2], "1, 2, 3.")
+    out = config.DATA / "preview" / f"cast_{cid}_{slug}.wav"
+    try:
+        jobs.preview_character(ch, who, line, out)
+        if body.get("b64"):  # through the cloud portal, which carries text only: a small AAC file, as base64
+            import base64
+            m4a = out.with_suffix(".m4a")
+            jobs.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(out), "-c:a", "aac", "-b:a", "64k", str(m4a)])
+            return {"audio": "data:audio/mp4;base64," + base64.b64encode(m4a.read_bytes()).decode()}
+    except Exception as e:
+        _fail(e)
+    return Response(out.read_bytes(), media_type="audio/wav")
 
 
 @app.post("/api/channels/{cid}/cast/setup")

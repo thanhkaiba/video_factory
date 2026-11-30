@@ -183,7 +183,7 @@ def _system(ch: dict) -> str:
         "other scenes or who the characters are. So never refer to a person by name, role or pronoun alone "
         "(\"Lan\", \"the mother-in-law\", \"she\") - spell out who is in the picture every time (age, gender, "
         "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
-        "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Do not mention art "
+        "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. Do not mention art "
         "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
         "`motion` between scenes.",
         "YouTube metadata, written for search and click-through but always honest about the content: "
@@ -954,7 +954,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "what exactly they are doing at this moment of the narration and their expressions, the object or detail "
         "the moment turns on, the concrete place and time of day, then framing (close-up, medium shot, wide) and "
         "lighting. Show the literal event the narration describes at that point, including what a viewer needs to "
-        "recognise the story beat; no metaphors, no split panels, no text, captions, speech bubbles, logos or "
+        "recognise the story beat; Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. No metaphors, no split panels, no text, captions, speech bubbles, logos or "
         "watermarks. Do not mention art style or rendering - it is appended automatically. Keep a current prompt's "
         "idea when it already fits the narration; replace it when it is vague, generic or shows something else. "
         "`thumbnail_prompt` follows the same rules for the single most gripping moment of the video.\n\n"
