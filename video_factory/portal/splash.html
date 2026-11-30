@@ -115,25 +115,30 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   #vf-splash .sp-corner{width:34px;height:34px}
 }
 /* ---- the sign-in card while the loading screen waits behind it: a huge cute manga card on the left, the picture panel on the right */
-html.vf-sp-hold #vf-portal{place-items:center start!important;padding:0 0 0 clamp(16px,6vw,140px)!important}
-html.vf-sp-hold #vf-portal .card{position:relative;width:clamp(360px,46vw,1000px)!important;max-width:calc(100vw - 32px)!important;padding:clamp(28px,3vw,64px) clamp(26px,3vw,60px)!important;
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)){place-items:center start!important;padding:0 0 0 clamp(16px,6vw,140px)!important}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card{position:relative;width:clamp(360px,46vw,1000px)!important;max-width:calc(100vw - 32px)!important;padding:clamp(28px,3vw,64px) clamp(26px,3vw,60px)!important;
   background:#fff!important;color:#17111f!important;border:clamp(4px,.35vw,7px) solid #17111f!important;border-radius:clamp(22px,2vw,40px)!important;
   box-shadow:clamp(8px,.8vw,16px) clamp(8px,.8vw,16px) 0 #ff4fa3!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   background-image:radial-gradient(circle,#ff4fa31f 2px,transparent 2.6px)!important;background-size:20px 20px!important;transform:rotate(-1.2deg)}
-html.vf-sp-hold #vf-portal .card::before{content:'♡';position:absolute;right:clamp(18px,2vw,40px);top:clamp(-30px,-2vw,-18px);font:900 clamp(40px,4vw,84px)/1 system-ui,sans-serif;color:#ff4fa3;-webkit-text-stroke:3px #17111f;transform:rotate(14deg)}
-html.vf-sp-hold #vf-portal .card::after{content:'ようこそ！';position:absolute;left:clamp(18px,2vw,40px);top:clamp(-26px,-1.8vw,-18px);padding:4px 16px;background:#ffd36e;border:3px solid #17111f;border-radius:999px;
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card::before{content:'♡';position:absolute;right:clamp(18px,2vw,40px);top:clamp(-30px,-2vw,-18px);font:900 clamp(40px,4vw,84px)/1 system-ui,sans-serif;color:#ff4fa3;-webkit-text-stroke:3px #17111f;transform:rotate(14deg)}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card::after{content:'ようこそ！';position:absolute;left:clamp(18px,2vw,40px);top:clamp(-26px,-1.8vw,-18px);padding:4px 16px;background:#ffd36e;border:3px solid #17111f;border-radius:999px;
   font:900 clamp(14px,1.3vw,24px)/1.4 'Be Vietnam Pro',system-ui,sans-serif;color:#17111f;transform:rotate(-5deg);box-shadow:3px 3px 0 #17111f}
-html.vf-sp-hold #vf-portal .card h2{font:900 clamp(2rem,3.6vw,4.6rem)/1.05 'Be Vietnam Pro',system-ui,sans-serif!important;color:#17111f!important;margin:0 0 .35em!important;letter-spacing:-.01em}
-html.vf-sp-hold #vf-portal .card h2::first-letter{color:#ff4fa3}
-html.vf-sp-hold #vf-portal .card .muted{font-size:clamp(1.1rem,1.5vw,2rem)!important;line-height:1.5;color:#4a3d5c!important;font-weight:600}
-html.vf-sp-hold #vf-portal .card .row{margin-top:clamp(16px,1.8vw,34px)!important}
-html.vf-sp-hold #vf-portal .card .btn{width:100%;min-height:clamp(64px,6vw,120px);justify-content:center;border-radius:999px!important;border:clamp(3px,.3vw,6px) solid #17111f!important;
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card h2{font:900 clamp(2rem,3.6vw,4.6rem)/1.05 'Be Vietnam Pro',system-ui,sans-serif!important;color:#17111f!important;margin:0 0 .35em!important;letter-spacing:-.01em}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card h2::first-letter{color:#ff4fa3}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .muted{font-size:clamp(1.1rem,1.5vw,2rem)!important;line-height:1.5;color:#4a3d5c!important;font-weight:600}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .row{margin-top:clamp(16px,1.8vw,34px)!important}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .btn{width:100%;min-height:clamp(64px,6vw,120px);justify-content:center;border-radius:999px!important;border:clamp(3px,.3vw,6px) solid #17111f!important;
   font:900 clamp(1.25rem,2vw,2.6rem)/1 'Be Vietnam Pro',system-ui,sans-serif!important;color:#fff!important;background:linear-gradient(90deg,#ff4fa3,#c04dff)!important;
   box-shadow:0 clamp(5px,.5vw,10px) 0 #17111f!important;transition:transform .12s,box-shadow .12s}
-html.vf-sp-hold #vf-portal .card .btn:hover{transform:translateY(-3px)}
-html.vf-sp-hold #vf-portal .card .btn:active{transform:translateY(4px);box-shadow:0 1px 0 #17111f!important}
-html.vf-sp-hold #vf-portal .card .err{color:#e11d48!important}
-@media (max-width:760px){ html.vf-sp-hold #vf-portal{place-items:end center!important;padding:0 16px max(24px,6vh)!important} html.vf-sp-hold #vf-portal .card{width:100%!important;transform:none} }
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .btn:hover{transform:translateY(-3px)}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .btn:active{transform:translateY(4px);box-shadow:0 1px 0 #17111f!important}
+#vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card .err{color:#e11d48!important}
+@media (max-width:760px){ #vf-portal:is(html.vf-sp-hold *,:has(#vf-login)){place-items:end center!important;padding:0 16px max(24px,6vh)!important} #vf-portal:is(html.vf-sp-hold *,:has(#vf-login)) .card{width:100%!important;transform:none} }
+/* the sign-in screen on its own (a reload, after signing out): the same pink manga page, with a chibi in a panel */
+#vf-portal:has(#vf-login){background:radial-gradient(circle,#ff4fa326 1.6px,transparent 2.2px) 0 0/16px 16px,linear-gradient(160deg,#fff0f8,#ffd6ec 60%,#ffe9a8)!important}
+#vf-portal:has(#vf-login)::after{content:'';position:fixed;right:5%;top:14%;bottom:22%;width:min(38vw,620px);border:5px solid #17111f;border-radius:6px;box-shadow:10px 10px 0 #ff4fa3;transform:rotate(2.5deg);
+  background:#fff url(/static/art/funny/f03.webp) 50% 35%/cover;pointer-events:none}
+@media (max-width:760px){ #vf-portal:has(#vf-login)::after{left:10%;right:10%;top:10%;bottom:auto;width:auto;height:34vh} }
 /* ---- the cute loading screen: a pink manga page, the picture in a tilted panel, a speech balloon */
 #vf-splash.cute{background:radial-gradient(circle,#ff4fa326 1.6px,transparent 2.2px) 0 0/16px 16px,linear-gradient(160deg,#fff0f8,#ffd6ec 60%,#ffe9a8);color:#17111f}
 #vf-splash.cute .sp-tone,#vf-splash.cute .sp-burst{display:none}
