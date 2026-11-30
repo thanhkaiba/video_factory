@@ -1160,7 +1160,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };
     const extra = {
       basic: `<div class="grid">
-          <div><label for="c-name">Tên kênh <span class="req" aria-hidden="true">*</span></label><input id="c-name" aria-required="true" value="${e(c.name)}" placeholder="Vd: Chuyện Nhà Mình"></div>
+          <div><label for="c-name">Tên kênh <span class="req" aria-hidden="true">*</span></label><input id="c-name" aria-required="true" value="${e(c.name)}" placeholder="Vd: Chuyện Nhà Mình">${key ? '<div class="muted" style="margin-top:4px;font-size:.85rem">Tên này là tên trong Video Factory. Tên trên YouTube / Facebook đổi ở mục ngay dưới.</div>' : ""}</div>
+          ${key && (c.youtube?.title || c.facebook) ? `<div class="c-rename" style="grid-column:1/-1"><label>Tên trên YouTube / Facebook</label>
+            <div class="muted" style="margin-bottom:6px">YouTube và Facebook không cho ứng dụng đổi tên kênh hay tên Trang thay bạn: tên chỉ đổi được trên trang của chính họ. Bấm nút để mở đúng chỗ, đổi xong bấm <b>Cập nhật thông số</b> ở Tổng quan kênh để portal lấy tên mới.</div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+              ${c.youtube?.title ? `<span><b>${e(c.youtube.title)}</b> <span class="muted">YouTube</span></span><a class="btn small" href="https://studio.youtube.com/channel/${e(c.youtube.channel_id || "")}/editing/profile" target="_blank" rel="noopener">Đổi tên trên YouTube Studio ↗</a>` : ""}
+              ${c.facebook ? `<span><b>${e(c.facebook)}</b> <span class="muted">Facebook</span></span><a class="btn small" href="${e(c.fb?.page_id ? `https://www.facebook.com/${c.fb.page_id}/settings/?tab=page_info` : c.fb?.link || "https://www.facebook.com/pages/?category=your_pages")}" target="_blank" rel="noopener">Đổi tên Trang trên Facebook ↗</a>` : ""}
+            </div>
+            <div class="muted" style="margin-top:6px;font-size:.85rem">YouTube: Tuỳ chỉnh kênh → Hồ sơ → Tên (tối đa 2 lần trong 14 ngày). Facebook: Cài đặt → Thiết lập Trang → Tên (Facebook duyệt, có thể mất vài ngày).</div></div>` : ""}
           ${sel("language", "Ngôn ngữ", Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]))}
           ${sel("format", "Định dạng", [["long", "Video dài 16:9"], ["short", "Short dọc 9:16"]])}
           <div data-when-format="long"><label for="c-duration_min">Thời lượng (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${e(cfg.duration_min)}"></div>
