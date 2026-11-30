@@ -125,7 +125,7 @@
   // Three levels of show, one button in the header and Ctrl+. from anywhere: "full" the whole show, "calm" her pictures
   // with nothing moving and no clips, "none" no art at all (the old focus mode, whose rules it still switches on).
   // Kept per device: an office machine and a home machine want different answers.
-  const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
+  const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], funny: ['☺', 'Funny: ảnh anime hài thay cho ảnh nhân vật'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
   const showNow = () => (LEVELS[document.documentElement.dataset.show] ? document.documentElement.dataset.show : 'full');
   function setShow(level, quiet) {
     if (!LEVELS[level]) level = 'full';
@@ -135,9 +135,10 @@
     const b = document.querySelector('#show-btn');
     if (b) { b.textContent = LEVELS[level][0]; b.dataset.level = level; b.title = `Mức trình diễn — ${LEVELS[level][1]}. Bấm để đổi; Ctrl+. ẩn hết ngay.`; b.setAttribute('aria-label', `Mức trình diễn: ${LEVELS[level][1]}`); }
     dispatchEvent(new Event('vf-show'));
+    if ((was === 'funny') !== (level === 'funny') && !quiet) return void location.reload();   // every picture changes: draw the page again
     if (!quiet && was !== level && typeof toast === 'function') toast(LEVELS[level][1] + (level === 'none' ? ' — Ctrl+. để hiện lại.' : ''), 2600);
   }
-  const cycleShow = () => setShow({ full: 'calm', calm: 'none', none: 'full' }[showNow()]);
+  const cycleShow = () => setShow({ full: 'funny', funny: 'calm', calm: 'none', none: 'full' }[showNow()]);
   // the "boss key": straight to none, and back to where it was
   document.addEventListener('keydown', (ev) => {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.') return;

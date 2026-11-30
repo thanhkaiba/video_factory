@@ -623,6 +623,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const artOf = (j, row = false) => {
     const x = foreign(j); let h = 7; for (const ch of String(j.channel || "x")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const id = x ? "al-grafzeppelin" : LIE_POOL[h % LIE_POOL.length], [cx, cy, w] = LIE[id].slice(row ? 3 : 0);
+    if (window.VFFunny?.on()) return [`<img class="lie" src="${window.VFFunny.of(x ? "x" : j.channel || "x")}" alt="" decoding="sync">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
     return [`<img class="lie" src="/static/art/waifu/${id}.webp" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
   };
   // one picture in a panel beside the waiting line: the channel of the video that is next
@@ -644,7 +645,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const [img, col] = artOf(j), p = jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
     const kind = ["error", "cancelled"].includes(j.status) ? "err" : isReview(j) ? "review" : ["running", "uploading"].includes(j.status) ? "run" : p >= 100 ? "done" : "idle";
     const [jp, vn] = STK[j.status] || ["", String(j.status || "")];
-    return [`<div class="vc-art" aria-hidden="true"><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
+    return [`<div class="vc-art" aria-hidden="true"><span class="vc-l b">${img}</span><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
   };
   function drawTurns() {
     const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger
@@ -1916,6 +1917,213 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };
   }
 
+  // ---------------------------------------------------------------- the opening game: win it and pick the look, lose it and the look is drawn by lot
+  // Once a day for each account on this device, after the opening screen: swat flies or shoot birds, chosen at random. It is meant to be
+  // hard (about one win in five; the numbers are in GAME). The look it gives holds for a day; a channel manager cannot change it meanwhile
+  // (the show button is hidden). Only the portal's owner may skip it. The four looks are the show levels of studio.js.
+  const GATE_THEMES = [
+    { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-yorktownii.webp" },
+    { id: "calm", jp: "まったり", sub: "静かな絵", vn: "Êm dịu · ảnh tĩnh", pic: "/static/art/waifu/al-illustrious-2.webp" },
+    { id: "none", jp: "集中", sub: "絵なし", vn: "Tập trung · không ảnh", pic: "" },
+    { id: "funny", jp: "おもしろ", sub: "ネタ画像", vn: "Hài hước · ảnh anime hài", pic: "/static/art/funny/f01.webp" },
+  ];
+  // when the check is lost (or given up) the card is drawn with these odds, in GATE_THEMES order: sexy 1%, calm 5%, focus 24%, funny 70%
+  const GATE_ODDS = [0.01, 0.05, 0.24, 0.7];
+  const gateDraw = () => { let r = Math.random(); for (let i = 0; i < GATE_ODDS.length; i++) { if ((r -= GATE_ODDS[i]) < 0) return i; } return GATE_ODDS.length - 1; };
+  const GAME = {
+    secs: 8,
+    flies: { need: 6, alive: 4, speed: [260, 430], turn: [0.1, 0.32], dodge: 120, flee: 1.35, hit: 22 },
+    birds: { need: 5, shots: 8, speed: [340, 540], every: [0.45, 0.8], hit: 19 },
+  };
+  const gateKey = () => `vf-gate1-${R().uid()}-${boss() ? "owner" : myKey()}`;
+  const DAY = 86400000;
+  const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() ? g : null; } catch { return null; } };
+  const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on && R().role() !== "owner");
+  async function gate() {
+    if (H.gate || R().test) return; H.gate = true;
+    const held = gateHeld();
+    if (held) {   // played today: the look it gave stays
+      if (held.theme !== "skip" && window.VFStudio?.show && window.VFStudio.show.get() !== held.theme) window.VFStudio.show.set(held.theme);
+      gateLock(held.theme !== "skip");
+      return;
+    }
+    while (document.getElementById("vf-splash")) await new Promise((ok) => setTimeout(ok, 400));  // after the opening screen
+    const owner = R().role() === "owner", mode = Math.random() < 0.5 ? "flies" : "birds", G = GAME[mode];
+    const d = document.createElement("dialog");
+    d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.setAttribute("aria-labelledby", "gt-h");
+    const rules = mode === "flies"
+      ? ["Đập ruồi", `Đập trúng ${G.need} con ruồi trong ${GAME.secs} giây!`, "Ruồi biết né vợt đấy, nhanh tay lên."]
+      : ["Bắn chim", `Bắn rơi ${G.need} con chim trong ${GAME.secs} giây!`, `Chỉ có ${G.shots} viên đạn, bắn trượt là mất.`];
+    d.innerHTML = `<div class="gt-panel">
+      <div class="gt-head"><span class="gt-eyebrow">XÁC THỰC ROBOT · <span lang="ja">ロボット認証</span></span><h2 id="gt-h">Xác thực: ${rules[0]}</h2>
+        ${owner ? '<button type="button" class="btn small gt-skip" title="Chỉ chủ portal được bỏ qua">Bỏ qua</button>' : ""}</div>
+      <div class="gt-stage"><canvas class="gt-cv" aria-label="${e(rules[2])}"></canvas>
+        <div class="gt-cover"><p class="gt-note">Chứng minh bạn không phải robot để vào portal</p><p class="gt-rule">${e(rules[1])}</p><p class="gt-vn">${e(rules[2])}</p>
+          <div class="gt-btns"><button type="button" class="btn primary gt-go">Bắt đầu</button><button type="button" class="btn gt-quit">Chịu thua, mở thẻ luôn</button></div></div></div>
+      <div class="gt-result" hidden></div></div>`;
+    document.body.appendChild(d);
+    d.addEventListener("cancel", (ev) => { if (!owner) ev.preventDefault(); });   // only the owner may leave without playing
+    const done = (id) => {
+      try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY })); } catch {}
+      d.close(); d.remove();
+      gateLock(!!id);
+      if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
+    };
+    d.querySelector(".gt-skip")?.addEventListener("click", () => done(""));
+    d.showModal();
+    d.querySelector(".gt-go").focus();
+    d.querySelector(".gt-go").addEventListener("click", () => { d.querySelector(".gt-cover").hidden = true; play(d, mode, (won) => result(d, won, done)); }, { once: true });
+    d.querySelector(".gt-quit").addEventListener("click", () => { d.dataset.mode = "giveup"; result(d, false, done); }, { once: true });   // no game: straight to the draw, as a loss
+  }
+  // The game itself, on a canvas: the pointer is a fly swatter or a gun sight. cb(won) at the end.
+  function play(d, mode, cb) {
+    const G = GAME[mode], cv = d.querySelector(".gt-cv"), cx = cv.getContext("2d"), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = cv.clientWidth, Hh = cv.clientHeight; cv.width = W * dpr; cv.height = Hh * dpr; cx.scale(dpr, dpr);
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const ptr = { x: W / 2, y: Hh / 2, on: false }, marks = [], pops = [];
+    let left = GAME.secs, score = 0, shots = G.shots || 0, slap = 0, flash = 0, startIn = 3, over = false, t0 = 0, nextBird = 0;
+    const flies = [], birds = [];
+    const newFly = () => ({ x: rnd(40, W - 40), y: rnd(60, Hh - 40), vx: 0, vy: 0, turn: 0, flap: rnd(0, 6) });
+    const newBird = () => { const fromLeft = Math.random() < 0.5, sp = rnd(...G.speed); return { x: fromLeft ? -30 : W + 30, y: rnd(60, Hh - 90), base: 0, vx: fromLeft ? sp : -sp, amp: rnd(14, 42), fq: rnd(2.5, 5), t: 0, flap: rnd(0, 6), fall: 0, rot: 0 }; };
+    if (mode === "flies") for (let i = 0; i < G.alive; i++) flies.push(newFly());
+    const at = (ev) => { const r = cv.getBoundingClientRect(); ptr.x = ev.clientX - r.left; ptr.y = ev.clientY - r.top; ptr.on = true; };
+    cv.onpointermove = at;
+    cv.onpointerdown = (ev) => {
+      at(ev); ev.preventDefault();
+      if (startIn > 0 || over) return;
+      if (mode === "flies") {
+        slap = 0.14;
+        const hit = flies.findIndex((f) => Math.hypot(f.x - ptr.x, f.y - ptr.y) < G.hit);
+        if (hit >= 0) { const f = flies[hit]; marks.push({ x: f.x, y: f.y, a: 1 }); pops.push({ x: f.x, y: f.y, t: 0, s: "Bốp!" }); flies.splice(hit, 1); score++; setTimeout(() => { if (!over) flies.push(newFly()); }, 260); }
+      } else {
+        if (shots <= 0) return;
+        shots--; flash = 0.12;
+        const hit = birds.find((b) => !b.fall && Math.hypot(b.x - ptr.x, b.y - ptr.y) < G.hit);
+        if (hit) { hit.fall = 1; score++; pops.push({ x: hit.x, y: hit.y, t: 0, s: "Đoàng!" }); }
+      }
+    };
+    const drawFly = (f, t) => {
+      cx.save(); cx.translate(f.x, f.y); cx.rotate(Math.atan2(f.vy, f.vx));
+      const w = 0.6 + 0.4 * Math.abs(Math.sin(t * 60 + f.flap));
+      cx.fillStyle = "rgba(220,235,255,.65)"; cx.strokeStyle = "#17111f"; cx.lineWidth = 1;
+      cx.beginPath(); cx.ellipse(-2, -7 * w, 7, 4, -0.5, 0, 7); cx.fill(); cx.stroke();
+      cx.beginPath(); cx.ellipse(-2, 7 * w, 7, 4, 0.5, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = "#1f1a24"; cx.beginPath(); cx.ellipse(0, 0, 9, 5.5, 0, 0, 7); cx.fill();
+      cx.beginPath(); cx.arc(8, 0, 4, 0, 7); cx.fill();
+      cx.fillStyle = "#e11d48"; cx.beginPath(); cx.arc(9.5, -2, 1.6, 0, 7); cx.arc(9.5, 2, 1.6, 0, 7); cx.fill();
+      cx.restore();
+    };
+    const drawBird = (b, t) => {
+      cx.save(); cx.translate(b.x, b.y); if (b.vx < 0) cx.scale(-1, 1); cx.rotate(b.rot);
+      const w = Math.sin(t * 18 + b.flap);
+      cx.lineWidth = 2; cx.strokeStyle = "#17111f";
+      cx.fillStyle = b.fall ? "#9ca3af" : "#ff8fc7"; cx.beginPath(); cx.ellipse(0, 0, 17, 13, 0, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = "#ffd36e"; cx.beginPath(); cx.moveTo(15, -3); cx.lineTo(25, 1); cx.lineTo(15, 5); cx.closePath(); cx.fill(); cx.stroke();
+      cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(8, -4, 4.2, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = "#17111f"; cx.beginPath(); if (b.fall) { cx.moveTo(6, -6); cx.lineTo(10, -2); cx.moveTo(10, -6); cx.lineTo(6, -2); cx.stroke(); } else { cx.arc(9, -4, 1.8, 0, 7); cx.fill(); }
+      cx.fillStyle = b.fall ? "#6b7280" : "#ff4fa3"; cx.beginPath(); cx.moveTo(-4, -2); cx.lineTo(-16, -2 - 16 * w); cx.lineTo(4, 2); cx.closePath(); cx.fill(); cx.stroke();
+      cx.restore();
+    };
+    const drawCursor = () => {
+      if (!ptr.on) return;
+      cx.save(); cx.translate(ptr.x, ptr.y);
+      if (mode === "flies") {
+        const s = slap > 0 ? 0.82 : 1; cx.scale(s, s); cx.rotate(-0.35);
+        cx.fillStyle = "#8b5e3c"; cx.fillRect(-3, 18, 6, 46);
+        cx.fillStyle = "rgba(255,79,163,.85)"; cx.strokeStyle = "#17111f"; cx.lineWidth = 2.5; cx.beginPath(); cx.roundRect(-22, -22, 44, 42, 8); cx.fill(); cx.stroke();
+        cx.strokeStyle = "rgba(23,17,31,.45)"; cx.lineWidth = 1; for (let i = -14; i <= 14; i += 7) { cx.beginPath(); cx.moveTo(i, -20); cx.lineTo(i, 18); cx.moveTo(-20, i); cx.lineTo(20, i); cx.stroke(); }
+      } else {
+        cx.strokeStyle = "#ff2e88"; cx.lineWidth = 2.5; cx.beginPath(); cx.arc(0, 0, 16, 0, 7); cx.moveTo(-26, 0); cx.lineTo(-8, 0); cx.moveTo(8, 0); cx.lineTo(26, 0); cx.moveTo(0, -26); cx.lineTo(0, -8); cx.moveTo(0, 8); cx.lineTo(0, 26); cx.stroke();
+        if (flash > 0) { cx.fillStyle = `rgba(255,240,180,${flash * 6})`; cx.beginPath(); cx.arc(0, 0, 30, 0, 7); cx.fill(); }
+      }
+      cx.restore();
+    };
+    const hud = () => {
+      cx.save(); cx.font = "900 15px 'Be Vietnam Pro', system-ui, sans-serif"; cx.textBaseline = "top";
+      cx.fillStyle = "#ffffffdd"; cx.fillText(`Còn ${Math.max(0, left).toFixed(1)} giây`, 14, 12);
+      const label = mode === "flies" ? `Đã đập ${score}/${G.need}` : `Đã bắn rơi ${score}/${G.need} · còn ${shots} viên`;
+      cx.textAlign = "right"; cx.fillText(label, W - 14, 12);
+      cx.fillStyle = "#ffffff22"; cx.fillRect(14, 34, W - 28, 6); cx.fillStyle = left < 3 ? "#ff5d7a" : "#3ee6ff"; cx.fillRect(14, 34, (W - 28) * Math.max(0, left / GAME.secs), 6);
+      cx.restore();
+    };
+    const end = (won) => { over = true; cv.onpointermove = cv.onpointerdown = null; setTimeout(() => cb(won), 700); };
+    let last = performance.now();
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; t0 += dt;
+      cx.clearRect(0, 0, W, Hh);
+      if (startIn > 0) {
+        startIn -= dt;
+        cx.save(); cx.fillStyle = "#fff"; cx.font = "italic 900 84px 'Barlow Condensed', system-ui, sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+        cx.strokeStyle = "#17111f"; cx.lineWidth = 8; const txt = startIn > 0.15 ? String(Math.ceil(startIn)) : "Bắt đầu!"; cx.strokeText(txt, W / 2, Hh / 2); cx.fillText(txt, W / 2, Hh / 2); cx.restore();
+        drawCursor(); return requestAnimationFrame(frame);
+      }
+      if (!over) left -= dt;
+      slap = Math.max(0, slap - dt); flash = Math.max(0, flash - dt);
+      for (const m of marks) { m.a -= dt * 0.6; cx.fillStyle = `rgba(120,20,40,${Math.max(0, m.a) * 0.7})`; cx.beginPath(); cx.arc(m.x, m.y, 9, 0, 7); cx.fill(); }
+      if (mode === "flies") {
+        for (const f of flies) {
+          f.turn -= dt;
+          if (f.turn <= 0) { const a = rnd(0, Math.PI * 2), sp = rnd(...G.speed); f.vx = Math.cos(a) * sp; f.vy = Math.sin(a) * sp; f.turn = rnd(...G.turn); }
+          const dx = f.x - ptr.x, dy = f.y - ptr.y, dist = Math.hypot(dx, dy);
+          if (ptr.on && dist < G.dodge && dist > 0) { const sp = G.speed[1] * G.flee; f.vx = (dx / dist) * sp; f.vy = (dy / dist) * sp; }   // it feels the swatter coming
+          f.x += f.vx * dt; f.y += f.vy * dt;
+          if (f.x < 16 || f.x > W - 16) { f.vx *= -1; f.x = Math.max(16, Math.min(W - 16, f.x)); }
+          if (f.y < 50 || f.y > Hh - 16) { f.vy *= -1; f.y = Math.max(50, Math.min(Hh - 16, f.y)); }
+          drawFly(f, t0);
+        }
+      } else {
+        nextBird -= dt;
+        if (nextBird <= 0 && !over) { birds.push(newBird()); nextBird = rnd(...G.every); }
+        for (let i = birds.length - 1; i >= 0; i--) {
+          const b = birds[i];
+          if (b.fall) { b.y += 320 * dt * b.fall; b.fall += dt * 3; b.rot += dt * 9; } else { b.t += dt; b.x += b.vx * dt; if (!b.base) b.base = b.y; b.y = b.base + Math.sin(b.t * b.fq) * b.amp; }
+          if (b.x < -60 || b.x > W + 60 || b.y > Hh + 60) { birds.splice(i, 1); continue; }
+          drawBird(b, t0);
+        }
+      }
+      for (let i = pops.length - 1; i >= 0; i--) {
+        const p = pops[i]; p.t += dt; if (p.t > 0.6) { pops.splice(i, 1); continue; }
+        cx.save(); cx.globalAlpha = 1 - p.t / 0.6; cx.font = "italic 900 26px 'Barlow Condensed', system-ui, sans-serif"; cx.textAlign = "center"; cx.lineWidth = 5; cx.strokeStyle = "#17111f"; cx.fillStyle = "#ffd36e";
+        cx.strokeText(p.s, p.x, p.y - 20 - p.t * 30); cx.fillText(p.s, p.x, p.y - 20 - p.t * 30); cx.restore();
+      }
+      drawCursor(); hud();
+      if (!over) {
+        if (score >= G.need) end(true);
+        else if (left <= 0 || (mode === "birds" && shots <= 0 && !birds.some((b) => b.fall && b.y < Hh))) end(false);
+      }
+      if (d.open) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  // Won: the four looks face up, pick one. Lost: face down, the cards are dealt and one turns over by lot.
+  function result(d, won, done) {
+    const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage");
+    stage.hidden = true; box.hidden = false;
+    const card = (t, i) => `<button type="button" class="gt-card t-${t.id}" data-i="${i}" ${won ? "" : "disabled"}>
+      <span class="gt-face">${t.pic ? `<img src="${e(t.pic)}" alt="" decoding="async">` : '<span class="gt-enso" aria-hidden="true" lang="ja">集</span>'}<b lang="ja">${t.jp}</b><small lang="ja">${t.sub}</small><i>${e(t.vn)}</i></span>
+      <span class="gt-back" aria-hidden="true"><b lang="ja">運</b></span></button>`;
+    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
+      <div class="gt-cards ${won ? "" : "down"}">${GATE_THEMES.map(card).join("")}</div><div class="gt-end"></div>`;
+    const cards = [...box.querySelectorAll(".gt-card")];
+    const settle = (i) => {
+      const t = GATE_THEMES[i];
+      R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won, mode: d.dataset.mode || "", theme: t.id, at: now() }).catch(() => {});   // the owner reads these on the admins page
+      cards.forEach((c, k) => c.classList.toggle("picked", k === i));
+      box.querySelector(".gt-end").innerHTML = `<p class="gt-today">Theme hôm nay: <b lang="ja">${t.jp}</b> · ${e(t.vn)}</p><button type="button" class="btn primary gt-enter">Vào portal</button>`;
+      const go = box.querySelector(".gt-enter"); go.focus(); go.onclick = () => done(t.id);
+    };
+    if (won) { cards.forEach((c, i) => { c.onclick = () => { cards.forEach((x) => (x.disabled = true)); settle(i); }; }); cards[0].focus(); return; }
+    // lost: a light runs over the face-down cards, slowing down, and stops on one; that one turns over
+    const pick = gateDraw();
+    let k = 0, wait = 70; const steps = 14;
+    const tick = () => {
+      cards.forEach((c, i) => c.classList.toggle("lit", i === k % cards.length));
+      if (k >= steps && k % cards.length === pick) { setTimeout(() => { cards[pick].classList.add("open"); settle(pick); }, 350); return; }
+      k++; wait *= 1.13; setTimeout(tick, wait);
+    };
+    setTimeout(tick, 500);
+  }
+
   // ---------------------------------------------------------------- push: the news on this device even with the portal closed
   // Standard Web Push: the service worker (/sw.js) shows what the server sends (functions/push.js). This device's
   // subscription is kept at vfsub/<owner uid>/<"owner" | my email key>/<hash of its address>, written by its own user.
@@ -2296,13 +2504,24 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+    // the robot check at the door (the opening game): wins and losses per account, read by the owner only
+    const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
+    const record = (k) => {
+      if (!games) return "";
+      const all = Object.values(games[k] || {}).filter(Boolean), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
+      if (!all.length) return '<span class="muted">Chưa chơi</span>';
+      const pct = (n) => `${Math.round((n / all.length) * 100)}%`;
+      const looks = GATE_THEMES.map((t) => { const n = all.filter((g) => g.theme === t.id).length; return `<span class="gt-stat t-${t.id}" title="${e(t.vn)}"><b lang="ja">${t.jp}</b> ${n} · ${pct(n)}</span>`; }).join("");
+      return `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
+    };
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
-      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th>${owner ? "<th>Xác thực robot</th>" : ""}<th></th></tr></thead><tbody>
+        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div></td><td class="muted">Mọi kênh</td><td>${record("owner")}</td><td></td></tr>` : ""}
         ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
-          <td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
+          ${owner ? `<td>${record(k)}</td>` : ""}<td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="${owner ? 4 : 3}" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>`}
       </tbody></table></div>
       ${owner ? `<div class="row" style="margin-top:10px;align-items:end"><div style="max-width:340px"><label for="ad-email">Thêm email</label><input id="ad-email" type="email" placeholder="email@gmail.com"></div><button class="btn primary fit" id="ad-add">Thêm người quản trị</button></div>` : note("Bạn là người quản trị; chỉ chủ sở hữu sửa được danh sách này.")}</div>`;
     pageHead();
@@ -2368,6 +2587,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     watchMachines();
     if (!H.started) {
       H.started = true;
+      gate().catch(() => {});  // the opening game, once a session
       setTimeout(() => pushAsk().catch(() => {}), 7000);  // after the opening screen and the first page have settled
       clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit
       startJobs();

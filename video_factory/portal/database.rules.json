@@ -20,6 +20,18 @@
         }
       }
     },
+    "vfgate": {
+      "$owner": {
+        ".read": "auth != null && auth.uid === $owner && root.child('vfo').child($owner).val() === true",
+        "$who": {
+          "$id": {
+            ".write": "!data.exists() && auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
+            ".validate": "newData.hasChildren(['won', 'at']) && newData.child('won').isBoolean() && newData.child('at').isNumber() && (!newData.child('mode').exists() || (newData.child('mode').isString() && newData.child('mode').val().length <= 10)) && (!newData.child('theme').exists() || (newData.child('theme').isString() && newData.child('theme').val().length <= 10))",
+            "$field": { ".validate": "$field === 'won' || $field === 'at' || $field === 'mode' || $field === 'theme'" }
+          }
+        }
+      }
+    },
     "vfo": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid"

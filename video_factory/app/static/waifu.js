@@ -230,21 +230,27 @@
     mitsuri: 'Cổ vũ kênh mới', kafka: 'Thì thầm kịch bản', blackswan: 'Giữ ký ức khán giả', himeko: 'Pha cà phê, dẫn tàu', hancock: 'Nữ hoàng triệu view', robin: 'Đọc hết mọi nguồn', nami: 'Hoa tiêu lượt xem',
   };
   const T = '/static/art/thumb/';  // small pictures for the picker's cards (made from the big ones, cut around the face)
-  const thumbOf = (m) => m.src || `${T}${m.id}.webp`;  // a picture the owner added from a link has no small copy
+  const thumbOf = (m) => (document.documentElement.dataset.show === 'funny' ? window.VFFunny.of(m.id) : m.src || `${T}${m.id}.webp`);  // a picture the owner added from a link has no small copy
   let turn = (() => { try { return localStorage.getItem('vf-waifu') ? Math.floor(Math.random() * 6) : 0; } catch { return 0; } })();
   addEventListener('hashchange', () => { turn++; });
   const look = (m) => {
     const alts = ALTS[m.id] || [], i = turn % (alts.length + 1);
     return i ? { src: `${W}${alts[i - 1]}.webp`, cut: false, fx: false, wide: false } : { src: srcOf(m), cut: m.cut, fx: m.fx, wide: m.wide };
   };
-  const gifOf = (m) => (m.gif ? `${G}${m.gif}.webp` : m.kind === 'gif' ? m.src : '');
+  // The "funny" look (show level in studio.js): every picture of a character becomes a funny anime reaction from art/funny
+  // (from Tenor), always the same one for the same character.
+  const FUNNY_N = 25;
+  const funnyOn = () => document.documentElement.dataset.show === 'funny';
+  const funnyOf = (key) => { let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/funny/f${String((h % FUNNY_N) + 1).padStart(2, '0')}.webp`; };
+  window.VFFunny = { on: funnyOn, of: funnyOf };
+  const gifOf = (m) => (funnyOn() ? '' : m.gif ? `${G}${m.gif}.webp` : m.kind === 'gif' ? m.src : '');
   const LINES = ['Hôm nay mình làm gì đây?', 'Một video nữa nhé, đạo diễn ♡', 'Mình sẵn sàng rồi!', 'Lên sóng thôi!'];
   let custom = [];  // the owner's own pictures, from the portal (vf/<uid>/art)
   const all = () => [...custom, ...BUILT];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'vf-waifu';
   const current = () => { const l = all(), first = l.find((m) => m.id === 'nk-helm') || l[0]; try { return l.find((m) => m.id === localStorage.getItem(KEY)) || first; } catch { return first; } };
-  const srcOf = (m) => m.src || `${W}${m.id}.webp`;
+  const srcOf = (m) => (funnyOn() ? funnyOf(m.id) : m.src || `${W}${m.id}.webp`);
   const pick = (id) => { try { localStorage.setItem(KEY, id); } catch {} paint(); };
   const step = (d) => { const l = all(), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };
   const R = () => window.VF_REMOTE;
@@ -667,7 +673,7 @@
     st.setProperty('--pa-bust', `${(f.x * 100).toFixed(0)}% ${Math.max(-400, Math.min(500, ((.2 - f.y * (.17 / f.h)) / (1 - .17 / f.h)) * 100)).toFixed(1)}% / auto ${((.17 / f.h) * 100).toFixed(0)}%`);  // tall frame: face in the upper fifth
     const jp = String(m.jp || '').replace(/["\\]/g, '');   // her name in big outlined letters under short pages
     st.setProperty('--pa-jp', `"${jp}"`); st.setProperty('--pa-jp-n', String(Math.max(4, jp.length)));
-    document.documentElement.classList.toggle('pa-cut', !!m.cut && !m.fx && !m.wide && !m.own);  // only a clean cut-out makes a good silhouette (not a splash full of effects)
+    document.documentElement.classList.toggle('pa-cut', !funnyOn() && !!m.cut && !m.fx && !m.wide && !m.own);  // only a clean cut-out makes a good silhouette (not a splash full of effects)
   }
   // the strip at the top of every inner page of the portal: the page's name, a manga number, and the character
   const PA_PAGES = { queue: ['Hàng đợi', 'キュー', '02'], machines: ['Máy làm video', 'マシン', '03'], new: ['Kênh mới', '新チャンネル', '04'], import: ['Lấy kênh từ một máy', 'インポート', '04'], keys: ['Tài khoản & dịch vụ AI', 'キー', '05'], admins: ['Người quản trị', 'スタッフ', '06'] };
@@ -935,6 +941,8 @@
     d.innerHTML = `<div class="wf-picker-head"><div><span class="mg-eyebrow">スペシャルサンクス · SPECIAL THANKS</span><h2>♡ Thanks to</h2></div><button type="button" class="btn icon-only" data-close aria-label="Đóng">×</button></div>
       <p class="wf-thx-lead">Studio này có các cô ấy bầu bạn. Cảm ơn tác giả, hoạ sĩ và nhà phát hành của từng bộ truyện, game; ảnh lấy từ các wiki Fandom và Azur Lane Wiki (bấm vào ảnh để mở trang nguồn). Bản quyền nhân vật và hình ảnh thuộc về họ: HoYoverse (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero), Kuro Games (Wuthering Waves), SHIFT UP (NIKKE), Manjuu · Yongshi · Yostar (Azur Lane), Square Enix (Final Fantasy VII, NieR), cùng tác giả của các bộ manga và anime có mặt ở đây. Các clip ngắn ở màn hình mở web và trong studio là tác phẩm của người hâm mộ, thuộc về tác giả của chúng. Đây là trang cá nhân, phi thương mại.</p>
       <div class="wf-thx-grid">${BUILT.map(card).join('')}</div>
+      <p class="wf-thx-lead">Mặt sau thẻ theme: <a href="https://opengameart.org/content/fantasy-card-dark-cosmic" target="_blank" rel="noopener noreferrer">Fantasy Card - Dark Cosmic</a> (OpenGameArt, CC0).</p>
+      <p class="wf-thx-lead">Ảnh hài của theme おもしろ: các GIF anime trên <a href="https://tenor.com/search/anime-funny-reaction-gifs" target="_blank" rel="noopener noreferrer">Tenor</a>.</p>
       <h3 class="wf-thx-h">Ảnh động (GIF) · <a href="https://tenor.com" target="_blank" rel="noopener noreferrer">Tenor</a></h3>
       <div class="wf-thx-gifs">${Object.keys(GIFS).map((g) => `<a href="${GIFS[g]}" target="_blank" rel="noopener noreferrer"><img src="${G}${g}.webp" alt="" loading="lazy"><small>${esc(BUILT.find((m) => m.gif === g)?.name || g)}</small></a>`).join('')}</div>
       ${custom.length ? `<h3 class="wf-thx-h">Ảnh bạn thêm từ link</h3><div class="wf-thx-grid">${custom.map(card).join('')}</div>` : ''}
