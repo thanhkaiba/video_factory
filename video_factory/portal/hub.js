@@ -298,7 +298,7 @@
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
     if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
-    html += `<div class="side-me"><div class="side-me-who">${window.VFVoice?.face?.("") || ""}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
+    html += `<div class="side-me"><div class="side-me-who">${avatarOf(meWho()) ? `<button type="button" class="av-me" data-av-pick="${e(meWho())}" title="Đổi ảnh đại diện">${avatarImg(meWho(), 40)}</button>` : `<button type="button" class="av-me av-face" data-av-pick="${e(meWho())}" title="Đặt ảnh đại diện">${window.VFVoice?.face?.("") || ""}</button>`}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
       <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
     q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     q("#crumbs").innerHTML = r.page === "channel"
@@ -2651,6 +2651,71 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };
   }
 
+  // ---------------------------------------------------------------- each person's picture (functions/people.js avatarSet)
+  const meWho = () => (R().role() === "owner" ? "owner" : myKey());
+  async function loadAvatars() { H.avatars = (await R().db("GET", `vfav/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}; }
+  const avatarOf = (who) => H.avatars?.[who]?.src || "";
+  const avatarImg = (who, size = 40, label = "") => {
+    const src = avatarOf(who);
+    if (src) return `<img class="av-img" src="${e(src)}" alt="${e(label)}" width="${size}" height="${size}" style="width:${size}px;height:${size}px" loading="lazy" decoding="async">`;
+    const letter = (label || (who === "owner" ? R().email() : who) || "?").trim()[0]?.toUpperCase() || "?";
+    return `<span class="av-img av-none" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.45)}px" aria-hidden="true">${e(letter)}</span>`;
+  };
+  async function avatarPick(who, label) {
+    q("#av-pick")?.remove();
+    const cast = (window.VFWaifu?.all?.() || []).filter((m) => !m.src && !m.own).slice(0, 120);
+    const box = document.createElement("div");
+    box.id = "av-pick"; box.className = "av-pick"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Ảnh đại diện");
+    box.innerHTML = `<div class="av-pick-in"><div class="av-pick-head">${avatarImg(who, 64, label)}<div><b>Ảnh đại diện</b><div class="muted">${e(label)}</div></div><button type="button" class="btn small" data-av-close aria-label="Đóng">✕</button></div>
+      <div class="row" style="gap:8px;margin:10px 0"><button type="button" class="btn primary fit" data-av-up>＋ Tải ảnh lên</button>${avatarOf(who) ? '<button type="button" class="btn fit" data-av-rm>Bỏ ảnh</button>' : ""}<input type="file" accept="image/webp,image/png,image/jpeg,image/gif" hidden data-av-file></div>
+      <div class="muted" style="margin-bottom:6px">Hoặc chọn một nhân vật có sẵn. Ảnh tải lên: WebP, PNG, JPEG hoặc GIF, tối đa 3 MB.</div>
+      <div class="av-grid">${cast.map((m) => `<button type="button" data-av-src="/static/art/waifu/${e(m.id)}.webp" title="${e(m.name || m.id)}"><img src="/static/art/waifu/${e(m.id)}.webp" alt="" loading="lazy" decoding="async"></button>`).join("")}</div></div>`;
+    document.body.append(box);
+    const close = () => { box.remove(); removeEventListener("keydown", esc); };
+    function esc(ev) { if (ev.key === "Escape") close(); }
+    addEventListener("keydown", esc);
+    const done = async (data) => {
+      box.classList.add("busy");
+      try { await R().fn("avatarSet", { who, ...data }); await loadAvatars(); close(); drawSide(); if (H.route.page === "admins") await drawAdmins(); say(data.remove ? "Đã bỏ ảnh đại diện." : "Đã đổi ảnh đại diện."); }
+      catch (err) { box.classList.remove("busy"); say(err.message || String(err), true); }
+    };
+    box.onclick = (ev) => {
+      if (ev.target === box || ev.target.closest("[data-av-close]")) return void close();
+      if (ev.target.closest("[data-av-up]")) return void box.querySelector("[data-av-file]").click();
+      if (ev.target.closest("[data-av-rm]")) return void done({ remove: true });
+      const b = ev.target.closest("[data-av-src]"); if (b) done({ src: b.dataset.avSrc });
+    };
+    box.querySelector("[data-av-file]").onchange = (ev) => {
+      const f = ev.target.files?.[0]; if (!f) return;
+      if (f.size > 3 * 1024 * 1024) return say("Ảnh lớn quá (tối đa 3 MB).", true);
+      const fr = new FileReader(); fr.onload = () => done({ data: String(fr.result).split(",")[1] }); fr.onerror = () => say("Không đọc được file.", true); fr.readAsDataURL(f);
+    };
+    box.querySelector("[data-av-close]").focus();
+  }
+  document.addEventListener("click", (ev) => { const b = ev.target.closest?.("#side [data-av-pick]"); if (b && H.active) avatarPick(b.dataset.avPick, R().email()); });
+
+  // ---------------------------------------------------------------- sign-ins (functions/people.js sessionLog), read by the owner
+  const PROVIDER_NAME = { "google.com": "Google", password: "Email & mật khẩu", emailLink: "Link qua email", phone: "Số điện thoại", "facebook.com": "Facebook", "apple.com": "Apple", "github.com": "GitHub", "microsoft.com": "Microsoft", custom: "Token riêng" };
+  function sessionsHtml(who, list, kick) {
+    const rows = Object.entries(list || {}).filter(([, x]) => x).sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0));
+    if (!rows.length) return '<p class="muted">Chưa có phiên nào được ghi lại. Ghi từ hôm nay, lần tới người này mở portal.</p>';
+    const mine = who === meWho();
+    return `<div class="ss-list">${rows.map(([sid, x]) => {
+      const out = kick && kick > (x.at || 0), live = now() - (x.seen || 0) < 180000 && !out, here = mine && sid.endsWith("-" + devId());
+      const where = [x.city, x.region, x.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ");
+      const ips = Object.values(x.ips || {}).filter((v) => v && v !== "-" && v !== x.ip);
+      return `<div class="ss-row${live ? " live" : ""}">
+        <div class="ss-dev"><span class="ss-ico" aria-hidden="true">${x.mobile ? "📱" : "💻"}</span><div class="ss-name"><b>${e([x.model, x.os].filter(Boolean).join(" · ") || "Thiết bị không rõ")}</b><div class="muted">${e(x.browser || "")}${x.app ? " · app đã cài" : ""}${x.screen ? ` · màn ${e(x.screen)}` : ""}</div></div>
+          <span class="badge ${live ? "ok" : out ? "bad" : ""}">${live ? "● Đang online" : out ? "Đã bị buộc đăng xuất" : "Offline"}</span>${here ? '<span class="badge">Thiết bị này</span>' : ""}</div>
+        <dl class="ss-kv">
+          <dt>Đăng nhập bằng</dt><dd>${e(PROVIDER_NAME[x.provider] || x.provider || "?")}${x.email ? ` · ${e(x.email)}` : ""}</dd>
+          <dt>Lúc</dt><dd>${x.at ? new Date(x.at).toLocaleString("vi-VN") : "?"} · hoạt động ${ago(x.seen)}</dd>
+          <dt>IP</dt><dd><code>${e(x.ip || "?")}</code>${ips.length ? ` <span class="muted">(trước đó: ${ips.map((v) => `<code>${e(v)}</code>`).join(", ")})</span>` : ""}</dd>
+          <dt>Ở đâu</dt><dd>${e(where || "Không rõ")}${x.isp ? ` <span class="muted">· ${e(x.isp)}</span>` : ""}${x.tz ? ` <span class="muted">· giờ ${e(x.tz)}</span>` : ""}</dd>
+        </dl>${x.ua ? `<details class="ss-ua"><summary>Chuỗi trình duyệt</summary><code>${e(x.ua)}</code></details>` : ""}</div>`;
+    }).join("")}</div><p class="muted" style="font-size:12px">Vị trí đoán theo IP: thường đúng tới tỉnh/thành, có thể lệch. Giữ 40 phiên gần nhất mỗi người.</p>`;
+  }
+
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
@@ -2659,6 +2724,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
     const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
     const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
+    const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
+    await loadAvatars();
+    H.ssOpen = H.ssOpen || {};
+    const sessBox = (k) => {
+      if (!owner) return "";
+      const all = Object.values(sess[k] || {}).filter(Boolean), live = all.filter((x) => now() - (x.seen || 0) < 180000 && !(kicks[k] && kicks[k] > (x.at || 0))).length;
+      return `<div class="ss-wrap"><button type="button" class="btn small" data-ss="${e(k)}" aria-expanded="${!!H.ssOpen[k]}">${H.ssOpen[k] ? "▾" : "▸"} Phiên đăng nhập (${all.length}${live ? ` · ${live} đang online` : ""})</button>${H.ssOpen[k] ? sessionsHtml(k, sess[k], kicks[k]) : ""}</div>`;
+    };
+    const avBtn = (k, label) => `<button type="button" class="av-btn" data-av="${e(k)}" data-av-label="${e(label)}" title="Đổi ảnh đại diện">${avatarImg(k, 48, label)}<span>Đổi ảnh</span></button>`;
     const state = (k, v) => {
       if (!v) return ["", "Chưa có ghi nhận"];
       if (kicks[k] && kicks[k] > v.login && !(v.seen > kicks[k] + 60000)) return ["bad", "Đã bị buộc đăng xuất"];
@@ -2682,8 +2756,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
-        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div>${lastIn("owner")}${record("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
-        ${list.map(([k, m]) => `<tr><td><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div>${lastIn(k)}${record(k)}</td>
+        ${owner ? `<tr><td><div class="ad-who">${avBtn("owner", R().email())}<div><b>${e(R().email())}</b><div class="muted">Admin tổng</div></div></div>${lastIn("owner")}${record("owner")}${sessBox("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
+        ${list.map(([k, m]) => `<tr><td><div class="ad-who">${owner ? avBtn(k, m.email) : avatarImg(k, 48, m.email)}<div><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></div></div>${lastIn(k)}${record(k)}${sessBox(k)}</td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
           <td>${owner ? `<div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn small" data-kick="${e(k)}" title="Đăng xuất người này khỏi mọi thiết bị ngay; họ đăng nhập lại được">Buộc đăng xuất</button><button class="btn small danger" data-rm="${e(k)}">Gỡ</button></div>${kicks[k] ? `<div class="muted" style="font-size:12px;margin-top:4px;text-align:right">buộc đăng xuất lúc ${new Date(kicks[k]).toLocaleString("vi-VN")}</div>` : ""}` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
@@ -2705,6 +2779,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       Promise.resolve(run(async () => { try { await (on ? R().rest("PUT", path, true) : R().rest("DELETE", path)); } catch (err) { b.checked = !on; throw err; }  /* not saved: the tick goes back to what the server has */ await loadChannels(); drawSide(); }, on ? "Đã giao kênh." : "Đã thu lại kênh."));
     };
     $v().onclick = (ev) => {
+      const ss = ev.target.closest("[data-ss]");
+      if (ss) { H.ssOpen[ss.dataset.ss] = !H.ssOpen[ss.dataset.ss]; return void drawAdmins(); }
+      const av = ev.target.closest("[data-av]");
+      if (av) return void avatarPick(av.dataset.av, av.dataset.avLabel);
       const kb = ev.target.closest("[data-kick]");
       if (kb) {   // force sign-out: every session of this person older than now is refused by the database rules, and their open pages sign out
         const m = list.find(([k]) => k === kb.dataset.kick)?.[1];
@@ -2727,9 +2805,21 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const seenPath = () => `vfseen/${encodeURIComponent(R().uid())}/${encodeURIComponent(R().role() === "owner" ? "owner" : myKey())}`;
   const loginAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || Date.now();
   function seen() {
+    logSession();
     if (Date.now() - seenAt < 60000 || document.hidden || R().test) return;
     seenAt = Date.now();
     R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" } }).catch(() => {});
+  }
+  // each sign-in is written down by the server (functions/people.js): how, from which IP, which device and where;
+  // the page adds what only it knows. Once when the portal opens, then every ten minutes while it is looked at.
+  let sessAt = 0;
+  const devId = () => { let d = localStorage.getItem("vf-dev"); if (!d) { d = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); localStorage.setItem("vf-dev", d); } return d; };
+  async function logSession() {
+    if (Date.now() - sessAt < 600000 || document.hidden || R().test) return;
+    sessAt = Date.now();
+    const hints = { screen: `${screen.width}×${screen.height}`, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "", lang: navigator.language || "", mobile: !!navigator.userAgentData?.mobile, app: matchMedia("(display-mode: standalone)").matches };
+    try { const h = await navigator.userAgentData?.getHighEntropyValues?.(["model", "platformVersion"]); if (h) { hints.model = h.model || ""; hints.platformVersion = h.platformVersion || ""; } } catch {}
+    await R().fn("sessionLog", { dev: devId(), hints }).catch(() => { sessAt = 0; });
   }
   const signedOut = () => R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" }, out: { ".sv": "timestamp" } }).catch(() => {});
   addEventListener("visibilitychange", () => { if (!document.hidden && H.active) seen(); });
@@ -2772,7 +2862,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   async function boot() {
     busy(true);
     try {
-      await Promise.all([loadWorkers(), loadChannels(), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; })]);
+      await Promise.all([loadWorkers(), loadChannels(), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
       if (H.workerReadError) throw new Error("Chưa đọc được danh sách máy. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.");
     } catch (err) { if (H.active) failView(err, boot, "dữ liệu của portal", false); return; }
     if (!H.active) return;

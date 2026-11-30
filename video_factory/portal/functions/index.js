@@ -65,6 +65,10 @@ Object.assign(exports, require("./links"));
 // The studio's own character pictures, added by the owner from a link (see art.js)
 Object.assign(exports, require("./art"));
 
+// Each person's picture, and each sign-in: how, from which IP, device and place (see people.js)
+const { _parseUA, ...people } = require("./people");
+Object.assign(exports, people);
+
 // News pushed to the owner's devices even with the portal closed: a video to review, done, failed; a machine in trouble (see push.js)
 const { _test, ...push } = require("./push");
 Object.assign(exports, push);

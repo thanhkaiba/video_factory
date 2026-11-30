@@ -56,6 +56,16 @@
         ".read": "auth != null && auth.uid === $uid"
       }
     },
+    "vfsess": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true"
+      }
+    },
+    "vfav": {
+      "$uid": {
+        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))))"
+      }
+    },
     "vfm": {
       "$uid": {
         ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))))",
