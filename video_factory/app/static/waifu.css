@@ -2043,3 +2043,9 @@ details.d-adv[open] > summary { margin-bottom:14px; }
   .av-tick span { display:inline; }
   :root #view table.av-rm:not([data-jobs] table) td.num { text-align:left; }
 }
+
+/* ---- new videos: several topics typed are shown back as the separate videos they will become */
+#nv-list { margin-top:8px; padding:10px 12px; border:2px dashed var(--border); border-radius:10px; background:var(--surface-2); }
+#nv-list[hidden], #nv-auto-box[hidden] { display:none!important; }
+#nv-list .nv-list-h { color:var(--text-2); margin-bottom:4px; }
+#nv-list ol { margin:0; padding-left:1.6em; display:grid; gap:2px; } #nv-list li::marker { font-weight:800; color:var(--primary); }

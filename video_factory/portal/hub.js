@@ -869,11 +869,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
     $v().innerHTML = `${noCat()}<div class="card"><h2>Tạo video mới</h2>
         ${note(`Video được tạo theo thiết lập của kênh: <b>${e({ facts: "kiến thức", story: "truyện kể", news: "tin tức", book: "chuyển thể sách", vietsub: "sub video nước ngoài" }[type] || type)}</b> · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `video dài ${cfg.duration_min} phút`} · ${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)}${pillars.length ? ` · tuyến chủ đề: <b>${e(pillars.join(", "))}</b>` : ""}. <a href="${href("c", key, "settings")}">Sửa thiết lập kênh</a>`)}
-        <label for="nv-topics">${type === "vietsub" ? "Link video nguồn (không bắt buộc)" : "Chủ đề (không bắt buộc)"}</label>
+        <label for="nv-topics">${type === "vietsub" ? "Link video nguồn — mỗi dòng một video (không bắt buộc)" : "Chủ đề — mỗi dòng là một video riêng (không bắt buộc)"}</label>
         <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
+        <div id="nv-list" hidden></div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button>
-          <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
+          <span class="fit" id="nv-auto-box" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video AI tự chọn chủ đề:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
           <span class="muted" id="nv-hint"></span></div>
         <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
         ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối ở Tổng quan kênh</a></div>`}
@@ -897,9 +898,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const lines = () => q("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     const sync = () => {
       const n = lines().length;
-      q("#nv-auto").disabled = n > 0;
-      if (n) q("#nv-auto").value = n;
-      q("#nv-hint").textContent = n ? `Sẽ tạo ${n} video theo ${n} dòng bạn gõ.` : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
+      // with topics typed the number is simply how many lines there are: the "how many" box is for when the AI chooses
+      q("#nv-auto").disabled = n > 0; q("#nv-auto-box").hidden = n > 0;
+      const go = q("#nv-go"), ta = q("#nv-topics"), list = q("#nv-list");
+      go.textContent = n > 1 ? `Tạo ${n} video` : type === "vietsub" ? "Thêm video" : "Tạo video";
+      ta.rows = Math.max(3, Math.min(10, ta.value.split(String.fromCharCode(10)).length + 1));
+      list.hidden = n < 2;
+      list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t) => `<li>${e(t)}</li>`).join("")}</ol>`;
+      q("#nv-hint").textContent = n ? (n > 1 ? "" : "Sẽ tạo 1 video theo dòng bạn gõ.") : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
     };
     try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; sessionStorage.removeItem(k); } } catch {}
     q("#nv-topics").oninput = sync; sync();
