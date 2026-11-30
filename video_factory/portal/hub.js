@@ -1436,6 +1436,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       ${free != null ? tile("Ổ đĩa trống", `${Math.round(free)} GB`, m.disk_total_gb ? `trên ${Math.round(m.disk_total_gb)} GB` : "") : ""}
       ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ", !H.latest ? "" : !ver || ver === "dev" ? `mới nhất: ${e(H.latest.tag)}` : ver === H.latest.tag ? '<span class="badge ok">mới nhất</span>'
         : `<span class="badge warn">mới nhất: ${e(H.latest.tag)}</span>${H.latest.when ? ` · ra ${ago(H.latest.when)}` : ""}${boss() ? ` <button type="button" class="btn small primary" data-update="${e(id)}" ${live(id) ? "" : 'disabled title="Máy đang tắt"'} style="margin-top:6px">Cập nhật máy này</button>` : ""}`)}
+      ${tile("IP công cộng", m.public_ip ? e(m.public_ip) : "Chưa đo", m.lan_ip ? `LAN ${e(m.lan_ip)}` : "")}
+      ${tile("Vị trí", m.location ? e(m.location) : "Chưa rõ", m.isp ? e(m.isp) : "")}
       ${tile("Vai trò", w.info?.mode === "sync" ? "Chỉ đồng bộ kênh" : "Làm video")}
       ${tile("Kênh chạy được", `${ok}/${all.length}`)}
       ${tile("Phụ trách", H.reg[id]?.admin ? e(H.reg[id].admin) : "Chưa giao")}</div>`;
