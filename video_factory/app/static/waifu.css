@@ -1455,7 +1455,7 @@ h1, .pg-h1 { font-size:clamp(1.9rem,2.6vw,2.6rem); line-height:1.05; }
 .kv2 .kv-fig { transform:translate3d(calc(var(--px,0) * -16px),calc(var(--py,0) * -9px),0) scale(1.05); transform-origin:71% 40%; transition:transform .5s cubic-bezier(.2,.8,.2,1); animation:kv-in .7s cubic-bezier(.16,1,.3,1) both; }
 .kv2 .kv-kana { transform:translate3d(calc(var(--px,0) * 22px),calc(var(--py,0) * 10px),0); transition:transform .6s cubic-bezier(.2,.8,.2,1); opacity:.62; -webkit-text-stroke-width:2.5px; }
 .kv2 .kv-sl { animation:kv-slash .55s cubic-bezier(.16,1,.3,1) both; } .kv2 .kv-sl-2 { animation-delay:.12s; }
-@keyframes kv-in { from { opacity:0; translate:9% 0; filter:blur(10px); } }
+@keyframes kv-in { from { opacity:0; translate:9% 0; } 22% { opacity:1; } }
 @keyframes kv-slash { from { clip-path:inset(0 0 100% 0); } to { clip-path:inset(0); } }
 /* the headline: big condensed capitals with a hard shadow in her colour, a light running through the second line, a slash under it */
 .kv.kv2 h1 { position:relative; font-size:clamp(3rem,5.4vw,5.6rem); line-height:.88; letter-spacing:0; text-transform:uppercase; transform:skewX(-4deg); transform-origin:left bottom;
@@ -1820,4 +1820,47 @@ details.d-adv[open] > summary { margin-bottom:14px; }
   :root[data-focus="true"] .kv.kv2 { height:auto; min-height:0; padding:18px 16px 16px; }
   :root[data-focus="true"] .kv.kv2 .kv-copy:not(.kv-back) { position:relative; inset:auto; max-width:none; }
   :root[data-focus="true"] .kv.kv2 .kv-switch { position:relative; inset:auto; margin-top:14px; }
+}
+
+/* ================================================================== A PAGE ARRIVES IN ORDER
+   The cover had its entrance; everything under it just appeared at once. While a page comes in (#view.fx-enter, set by
+   waifu.js for a second and a half) its parts arrive one after another: the number tiles rise with their kanji sliding
+   in, a section's number is stamped, cards are dealt, rows follow. Only translate / rotate / scale / opacity move, so
+   the cards' own slant and their hover stay as they are. Off in focus mode and for less motion (the mark is not set). */
+#view.fx-enter .mg-kpi { animation:fx-rise .5s cubic-bezier(.2,.9,.2,1) both; }
+#view.fx-enter .mg-kpi:nth-child(1) { animation-delay:.10s; } #view.fx-enter .mg-kpi:nth-child(2) { animation-delay:.16s; } #view.fx-enter .mg-kpi:nth-child(3) { animation-delay:.22s; }
+#view.fx-enter .mg-kpi:nth-child(4) { animation-delay:.28s; } #view.fx-enter .mg-kpi:nth-child(5) { animation-delay:.34s; } #view.fx-enter .mg-kpi:nth-child(n+6) { animation-delay:.40s; }
+#view.fx-enter .mg-kpi i { animation:fx-kanji .8s cubic-bezier(.16,1,.3,1) .3s both; }
+#view.fx-enter .mg-kpi b { animation:fx-pop .45s cubic-bezier(.2,1.5,.4,1) .34s both; display:inline-block; }
+#view.fx-enter .mg-sec-h .mg-num { animation:fx-stamp .42s cubic-bezier(.2,1.4,.3,1) .22s both; }
+#view.fx-enter .mg-sec-h h2 { animation:fx-slide .45s cubic-bezier(.2,.9,.2,1) .28s both; }
+#view.fx-enter :is(.mg-chan, .mg-mach, .fx-tile) { animation:fx-deal .62s cubic-bezier(.2,.9,.2,1) both; animation-delay:calc(var(--i,3) * 85ms + .3s); }
+#view.fx-enter .pa-ban .pa-ban-txt { animation:fx-slide .5s cubic-bezier(.2,.9,.2,1) .08s both; }
+#view.fx-enter [data-jobs] tbody tr, #view.fx-enter .vf-cards tbody tr { animation:fx-row .36s cubic-bezier(.2,.9,.2,1) both; }
+#view.fx-enter tbody tr:nth-child(1) { animation-delay:.14s; } #view.fx-enter tbody tr:nth-child(2) { animation-delay:.18s; } #view.fx-enter tbody tr:nth-child(3) { animation-delay:.22s; }
+#view.fx-enter tbody tr:nth-child(4) { animation-delay:.26s; } #view.fx-enter tbody tr:nth-child(5) { animation-delay:.30s; } #view.fx-enter tbody tr:nth-child(6) { animation-delay:.34s; }
+#view.fx-enter tbody tr:nth-child(7) { animation-delay:.38s; } #view.fx-enter tbody tr:nth-child(n+8) { animation-delay:.42s; }
+#view.fx-enter > .card, #view.fx-enter > form > .card { animation:fx-rise .46s cubic-bezier(.2,.9,.2,1) both; }
+#view.fx-enter > .card:nth-of-type(1) { animation-delay:.06s; } #view.fx-enter > .card:nth-of-type(2) { animation-delay:.13s; } #view.fx-enter > .card:nth-of-type(3) { animation-delay:.20s; } #view.fx-enter > .card:nth-of-type(n+4) { animation-delay:.27s; }
+@keyframes fx-rise { from { opacity:0; translate:0 24px; } }
+@keyframes fx-kanji { from { opacity:0; translate:46px -6px; scale:1.5; filter:blur(6px); } }
+@keyframes fx-pop { from { opacity:0; scale:.4; } }
+@keyframes fx-stamp { from { opacity:0; scale:2.4; rotate:-22deg; } }
+@keyframes fx-slide { from { opacity:0; translate:-26px 0; } }
+@keyframes fx-deal { from { opacity:0; translate:-46px 34px; rotate:-7deg; scale:.9; } 60% { opacity:1; } }
+@keyframes fx-row { from { opacity:0; translate:-14px 0; } }
+/* a tile answers the pointer: its kanji leans in and lights up */
+.mg-kpi i { transition:translate .25s cubic-bezier(.2,.9,.2,1), scale .25s cubic-bezier(.2,.9,.2,1), -webkit-text-stroke-color .2s; }
+@media (hover:hover) { a.mg-kpi:hover i { translate:-6px 4px; scale:1.12; -webkit-text-stroke-color:var(--cyan,#3ee6ff); } }
+@media (prefers-reduced-motion:reduce) { .mg-kpi i { transition:none; } }
+
+/* focus mode: no way to change a character that is not shown */
+:root[data-focus="true"] .kv-switch { display:none!important; }
+
+/* ---- the cover's top edge no longer runs across her: where a cut-out stands out of the banner, the line is drawn only
+   at the two ends and fades out before it reaches her (a full line showed through hair, smoke and every soft edge) */
+@media (min-width:761px) {
+  :root:not([data-focus="true"]) .kv.kv2.pop { border-top-color:transparent; }
+  :root:not([data-focus="true"]) .kv.kv2.pop .kv-clip::before { content:''; position:absolute; left:0; right:0; top:0; height:3px; z-index:5; pointer-events:none;
+    background:linear-gradient(90deg,var(--ink) 0,var(--ink) 9%,transparent 17%,transparent 90%,var(--ink) 96%); }
 }

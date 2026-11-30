@@ -837,8 +837,17 @@
     const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
     // a page turns like a manga page: the new one wipes in on a slant
     let pageWas = location.hash.split('?')[0];
+    // ...and what is on it arrives in order: tiles, headings, cards, rows (waifu.css, "#view.fx-enter"). The mark stays
+    // only while the page comes in, so cards redrawn later by fresh data just appear - they are not dealt again.
+    const arrive = () => {
+      const v = document.getElementById('view');
+      if (!v || still() || document.documentElement.dataset.focus === 'true') return;
+      v.classList.add('fx-enter'); clearTimeout(arrive.t); arrive.t = setTimeout(() => v.classList.remove('fx-enter'), 1600);
+    };
+    arrive();
     addEventListener('hashchange', () => {
       const pageNow = location.hash.split('?')[0], same = pageNow === pageWas; pageWas = pageNow;
+      if (!same) arrive();
       if (still() || same || document.documentElement.classList.contains('vt-morph')) return;
       const v = document.getElementById('view'); if (!v) return;
       v.classList.remove('mg-turn'); void v.offsetWidth; v.classList.add('mg-turn');
