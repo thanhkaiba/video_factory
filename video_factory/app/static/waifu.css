@@ -2265,7 +2265,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .mx-fig img.mx-still, .md-hero-art img.mx-still { position:absolute; inset:0; left:0; top:0; translate:none; width:100%; height:100%; max-width:none; object-fit:cover; animation:none; border-radius:0; }
 
 /* each person's picture (the side bar, the people page) and the picker */
-.av-img { display:inline-grid; place-items:center; flex:0 0 auto; border-radius:50%; object-fit:cover; border:2px solid var(--ink,#111); background:var(--panel,#fff); }
+.av-img { display:inline-grid; place-items:center; flex:0 0 auto; border-radius:50%; object-fit:cover; border:2px solid var(--ink,#111); background:var(--surface,#fff); }
 .av-none { background:linear-gradient(135deg,#ffc4e2,#d6c4ff); color:#3a1d4d; font-weight:900; }
 .av-me { all:unset; cursor:pointer; display:inline-grid; place-items:center; border-radius:50%; flex:0 0 auto; }
 .av-me:focus-visible, .av-btn:focus-visible { outline:3px solid var(--accent,#e94b9c); outline-offset:2px; }
@@ -2274,7 +2274,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .av-btn:hover .av-img { transform:scale(1.06); }
 .av-pick { position:fixed; inset:0; z-index:10001; display:grid; place-items:center; padding:16px; background:#0009; }
 .av-pick.busy { cursor:progress; } .av-pick.busy .av-pick-in { opacity:.6; pointer-events:none; }
-.av-pick-in { width:min(640px,100%); max-height:88svh; overflow:auto; padding:16px; background:var(--bg,#fff); color:var(--ink,#111); border:3px solid var(--ink,#111); box-shadow:6px 6px 0 var(--ink,#111); border-radius:14px; }
+.av-pick-in { width:min(640px,100%); max-height:88svh; overflow:auto; padding:16px; background:var(--surface,#fff); color:var(--text,#111); border:3px solid var(--ink,#111); box-shadow:6px 6px 0 var(--ink,#111); border-radius:14px; }
 .av-pick-head { display:flex; align-items:center; gap:12px; } .av-pick-head > div { flex:1; min-width:0; } .av-pick-head .muted { overflow-wrap:anywhere; }
 .av-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:8px; }
 .av-grid button { all:unset; cursor:pointer; aspect-ratio:1; border-radius:50%; overflow:hidden; border:2px solid transparent; }
@@ -2283,12 +2283,12 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 /* sign-ins */
 .ss-wrap { margin-top:8px; }
 .ss-list { display:grid; gap:8px; margin-top:8px; }
-.ss-row { padding:10px 12px; border:2px solid var(--line,#ddd); border-radius:10px; background:var(--panel,#fff); }
+.ss-row { padding:10px 12px; border:2px solid var(--border,#ddd); border-radius:10px; background:var(--surface-2,var(--surface)); color:var(--text); }
 .ss-row.live { border-color:#3bb273; }
 .ss-dev { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .ss-name { flex:1; min-width:160px; }
 .ss-ico { font-size:22px; }
 .ss-kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:8px 0 0; font-size:13px; }
-.ss-kv dt { color:var(--muted,#777); } .ss-kv dd { margin:0; overflow-wrap:anywhere; }
+.ss-kv dt { color:var(--muted,#777); } .ss-kv dd { margin:0; overflow-wrap:anywhere; color:var(--text); }
 .ss-ua { margin-top:6px; font-size:12px; } .ss-ua code { display:block; overflow-wrap:anywhere; white-space:normal; }
 @media (max-width:560px) { .ss-kv { grid-template-columns:1fr; } .ss-kv dt { margin-top:4px; } }
 
@@ -2300,9 +2300,9 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-card .md-used { font-size:.78rem; line-height:1.35; }
 .md-modal { position:fixed; inset:0; z-index:10001; display:grid; place-items:center; padding:12px; background:#000a; }
 .md-modal.busy { cursor:progress; } .md-modal.busy .md-modal-in { opacity:.6; pointer-events:none; }
-.md-modal-in { display:flex; flex-direction:column; width:min(860px,100%); max-height:92svh; overflow:auto; padding:16px; background:var(--bg,#fff); color:var(--text,#111); border:3px solid var(--ink,#111); box-shadow:6px 6px 0 var(--ink,#111); border-radius:14px; }
+.md-modal-in { display:flex; flex-direction:column; width:min(860px,100%); max-height:92svh; overflow:auto; padding:16px; background:var(--surface,#fff); color:var(--text,#111); border:3px solid var(--ink,#111); box-shadow:6px 6px 0 var(--ink,#111); border-radius:14px; }
 .md-modal-head { display:flex; align-items:flex-start; gap:10px; } .md-modal-head > div { flex:1; min-width:0; }
-.md-modal-foot { position:sticky; bottom:-16px; margin:10px -16px -16px; padding:10px 16px; background:var(--bg,#fff); border-top:1px solid var(--border,#ddd); display:flex; justify-content:flex-end; }
+.md-modal-foot { position:sticky; bottom:-16px; margin:10px -16px -16px; padding:10px 16px; background:var(--surface,#fff); border-top:1px solid var(--border,#ddd); display:flex; justify-content:flex-end; }
 .md-pick-lg { max-height:none; overflow:visible; margin-top:10px; }
 .md-pk video { width:100%; height:100%; object-fit:cover; display:block; }
 .md-pk .md-play { left:auto; right:6px; top:6px; width:22px; height:22px; font-size:10px; }
