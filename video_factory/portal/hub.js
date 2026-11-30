@@ -2148,7 +2148,6 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
-      <div class="muted"><b>Quản trị kênh</b> đăng nhập bằng tài khoản Google của họ và chỉ thấy, quản trị các kênh được giao dưới đây hoặc kênh họ tự tạo; họ xem được danh sách máy nhưng không điều khiển máy, không sửa key.</div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
         ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
