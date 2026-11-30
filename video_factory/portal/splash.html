@@ -114,6 +114,25 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   #vf-splash .sp-stripe.d{display:none}
   #vf-splash .sp-corner{width:34px;height:34px}
 }
+/* ---- the cute loading screen: a pink manga page, the picture in a tilted panel, a speech balloon */
+#vf-splash.cute{background:radial-gradient(circle,#ff4fa326 1.6px,transparent 2.2px) 0 0/16px 16px,linear-gradient(160deg,#fff0f8,#ffd6ec 60%,#ffe9a8);color:#17111f}
+#vf-splash.cute .sp-tone,#vf-splash.cute .sp-burst{display:none}
+#vf-splash.cute .sp-art,#vf-splash.cute.tall .sp-art{inset:14% 12% 26% auto;width:min(40vw,500px);border:5px solid #17111f;border-radius:6px;background:#fff;box-shadow:10px 10px 0 #ff4fa3;transform:rotate(2.5deg);overflow:visible;clip-path:none}
+#vf-splash.cute .sp-art::after{display:none}
+#vf-splash.cute .sp-art img{inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 35%;animation:none}
+#vf-splash.cute .sp-art::before{content:'ちょっと待ってね〜';position:absolute;left:-26px;top:-24px;z-index:2;padding:6px 14px;background:#fff;border:3px solid #17111f;border-radius:18px 18px 18px 4px;
+  font:800 16px/1.2 'Be Vietnam Pro',system-ui,sans-serif;color:#17111f;transform:rotate(-4deg);box-shadow:3px 3px 0 #17111f}
+#vf-splash.cute .sp-stripe{background:#17111f;color:#ffd6ec;box-shadow:0 0 0 2px #fff}
+#vf-splash.cute .sp-corner{border-color:#17111f} #vf-splash.cute .sp-corner.br{border-color:#ff4fa3}
+#vf-splash.cute .sp-kana{color:#ff4fa3;-webkit-text-stroke:0;text-shadow:3px 3px 0 #17111f}
+#vf-splash.cute .sp-eye{background:#17111f;color:#fff}
+#vf-splash.cute h1{color:#17111f}
+#vf-splash.cute h1 b:nth-child(2) i{-webkit-text-stroke:2px #17111f;text-shadow:5px 5px 0 #ff4fa3}
+#vf-splash.cute .sp-step{color:#17111fcc}
+#vf-splash.cute .sp-bar{background:#17111f22}
+#vf-splash.cute .sp-blade.a{background:linear-gradient(90deg,#ffd6ec 0 92%,#ff4fa3 92% 97%,#17111f 97% 100%)}
+#vf-splash.cute .sp-blade.b{background:linear-gradient(270deg,#ffd6ec 0 92%,#ff4fa3 92% 97%,#17111f 97% 100%)}
+@media (max-width:760px){ #vf-splash.cute .sp-art,#vf-splash.cute.tall .sp-art{inset:30% 10% auto 10%;width:auto;height:36vh} }
 @media (prefers-reduced-motion:reduce){
   #vf-splash *,#vf-splash{animation:none!important}
   #vf-splash .sp-blade,#vf-splash .sp-burst{display:none}
@@ -151,6 +170,18 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   // her picture: the one last on the cover; the first visit has the default
   var d = { s: "/static/art/waifu/raiden.webp", c: "#8b5cf6", x: 50, y: 20, k: 1, n: "雷電将軍" };
   try { var j = JSON.parse(localStorage.getItem("vf-splash") || "null"); if (j && typeof j.s === "string" && /^\/static\/art\/[\w./-]+$/.test(j.s)) d = j; } catch (e) {}
+  // The loading screen is cute (a chibi manga picture in a panel on a pink page, no clip) unless today's card, drawn at the robot
+  // check (hub.js gate), was セクシー: then it is her and her clip, as before.
+  var sexy = false;
+  try {
+    if (localStorage.getItem("vf-show") === "full") for (var gk = 0; gk < localStorage.length; gk++) {
+      var kk = localStorage.key(gk); if (kk.indexOf("vf-gate1-") !== 0) continue;
+      var gv = JSON.parse(localStorage.getItem(kk) || "null"); if (gv && gv.until > Date.now() && (gv.theme === "full" || gv.theme === "skip")) sexy = true;
+    }
+  } catch (e) {}
+  var CUTE = [3, 16, 22, 24, 25, 31, 2, 15, 26, 18, 39, 17, 7, 29, 30];
+  if (!sexy) d = { s: "/static/art/funny/f" + ("0" + CUTE[Math.floor(Math.random() * CUTE.length)]).slice(-2) + ".webp", c: "#ff4fa3", x: 50, y: 35, k: 0, n: "ロード中" };
+  if (!sexy) el.classList.add("cute");
   var hex = /^#[0-9a-f]{3,8}$/i.test(d.c) ? d.c : "#dc2626";
   el.style.setProperty("--muse", hex); el.style.setProperty("--fx", (+d.x || 50) + "%"); el.style.setProperty("--fy", (+d.y || 25) + "%");
   if (d.k) el.classList.add("cut");
@@ -167,7 +198,7 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   if (pick === last && pool.length > 1) pick = pool[(pool.indexOf(pick) + 1) % pool.length];
   try { localStorage.setItem("vf-splash-clip", pick); } catch (e) {}
   var mv = el.querySelector(".sp-gif video") || document.createElement("video");
-  if (calm) pick = "";
+  if (!sexy) pick = "";   // the cute loading screen has no clip
   mv.addEventListener("loadeddata", function () {
     var ar = mv.videoWidth / mv.videoHeight;
     el.style.setProperty("--ar", ar.toFixed(3));
