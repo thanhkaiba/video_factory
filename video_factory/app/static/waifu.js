@@ -329,10 +329,10 @@
   }
   async function remove(id) {
     const m = custom.find((x) => x.id === 'c_' + id);
-    if (!m || !confirmInline(`Xoá ảnh "${m.name}" khỏi studio?`)) return;
+    if (!m || !(await confirmInline(`Xoá ảnh "${m.name}" khỏi studio?`))) return;
     try { await R().fn('artDelete', { id }); await loadCustom(); picker(); } catch (e) { alertInline(e.message); }
   }
-  const confirmInline = (t) => window.confirm(t);
+  const confirmInline = async (t) => (window.vfDialog ? window.vfDialog(esc(t), 'Xoá', true) : window.confirm(t));
   const alertInline = (t) => { const n = document.querySelector('#wf-picker .wf-err'); if (n) n.textContent = t; else window.alert(t); };
 
   // The owner pastes a link: the server fetches the picture, this page finds the character in it (skin, faces,
@@ -724,7 +724,6 @@
   }
   // Cut-in (like a skill cut-in in a game): a slanted band crosses the screen with her face and what she is doing
   const CUTS = [
-    ['#nv-go', 'シナリオ執筆！', 'Đang phác kịch bản…', '✍'],
     ['#n-go', 'リサーチ開始！', 'Đi săn ngách ngon đây…', '🔍'],
     ['#c-save', 'セーブ完了！', 'Ghi lại thiết lập kênh…', '💾'],
     ['[data-open]', 'チェックタイム！', 'Mở phòng duyệt video…', '🎬'],
@@ -919,4 +918,159 @@
     opening(); credits(); petals(); watchPages(); fx(); document.documentElement.style.setProperty('--muse', current().color);
     let tries = 0; const wait = setInterval(() => { if (R()?.uid?.() || ++tries > 40) { clearInterval(wait); loadCustom(); } }, 1500);  // the portal signs in a moment later
   });
+})();
+
+// ==================================================================== SHOW TIME
+// The pointer's hit where it clicks, a lock on the main buttons, a short scene when a video is started, numbers that
+// count up. Decoration only: none of it takes a click or holds anything back, and all of it is off in focus mode and for
+// someone who asked for less motion. The sight and the bullet holes are drawn here, from shapes; the star of a scene is one of the studio's clips.
+(() => {
+  'use strict';
+  const root = document.documentElement;
+  const off = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.focus === 'true';
+  const el = (cls, html = '', css = '') => { const d = document.createElement('div'); d.className = cls; d.setAttribute('aria-hidden', 'true'); d.innerHTML = html; if (css) d.style.cssText = css; return d; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  // ---- a hit where the mouse clicks
+  document.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0 || off()) return;
+    const quiet = root.hasAttribute('data-dense'), n = quiet ? 0 : 7, turn = rnd(0, 360);
+    const h = el('fx-hit', Array.from({ length: n }, (_, i) => `<i style="--a:${(turn + i * 360 / n).toFixed(0)}deg;--c:${['#3ee6ff', '#ff4fa3', '#ffd36e'][i % 3]}"></i>`).join(''), `translate:${ev.clientX}px ${ev.clientY}px`);
+    document.body.append(h); setTimeout(() => h.remove(), 460);
+  }, { capture: true, passive: true });
+
+  // ---- a lock closes on the main button under the pointer
+  let lock = null, locked = null;
+  const unlock = () => { locked = null; lock?.classList.remove('on'); };
+  document.addEventListener('pointerover', (ev) => {
+    if (ev.pointerType !== 'mouse' || off()) return;
+    const b = ev.target.closest?.('.btn.primary:not(:disabled), .kv-cta');
+    if (!b) return unlock();
+    if (b === locked) return;
+    locked = b;
+    if (!lock) { lock = el('fx-lock', '<i></i><i></i><i></i><i></i>'); document.body.append(lock); }
+    const r = b.getBoundingClientRect(), p = 6;
+    lock.style.cssText = `translate:${r.left - p}px ${r.top - p}px;width:${r.width + p * 2}px;height:${r.height + p * 2}px`;
+    lock.classList.add('on');
+  }, { passive: true });
+  addEventListener('scroll', unlock, { passive: true }); addEventListener('hashchange', unlock); document.addEventListener('pointerdown', unlock, true);
+
+  // ---- the scene when a video is started
+  const SIGHT = `<svg class="fxl-aim" viewBox="0 0 150 150" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><circle cx="75" cy="75" r="52"/><circle cx="75" cy="75" r="30" stroke-width="2" stroke-dasharray="6 9"/><path d="M75 4v38M75 108v38M4 75h38M108 75h38"/><circle cx="75" cy="75" r="5" fill="#ff2d4a" stroke="none"/></svg>`;
+  const hole = () => {  // a hole in glass: a dark middle and cracks of uneven length
+    let d = ''; const n = 11;
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd(-.2, .2), r = rnd(26, 54), m = rnd(.45, .7), k = a + rnd(-.22, .22); d += `M55 55L${(55 + Math.cos(k) * r * m).toFixed(1)} ${(55 + Math.sin(k) * r * m).toFixed(1)}L${(55 + Math.cos(a) * r).toFixed(1)} ${(55 + Math.sin(a) * r).toFixed(1)}`; }
+    return `<path d="${d}" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round" opacity=".9"/><circle cx="55" cy="55" r="15" fill="#ffffff2e" stroke="#fff" stroke-width="1"/><circle cx="55" cy="55" r="8" fill="#07040d" stroke="#ffe9a8" stroke-width="1.5"/>`;
+  };
+  // the star of each scene is one of the studio's own clips (static/art/clip): the ones that fit it
+  const CLIPS = { gun: [25], race: [27], cut: [26, 38, 19, 20] };  // from the clips the owner ticked
+  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; return `<div class="fxl-girl"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
+  const SCENES = {
+    gun: (sub) => {
+      const shots = [.42, .6, .78].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
+      return `<i class="fxl-dim"></i><div class="fxl-in">${girl('gun')}${shots}${SIGHT}<b class="fxl-word">Action!</b><span class="fxl-sub">${sub}</span></div>`;
+    },
+    race: (sub) => `<i class="fxl-dim"></i>${girl('race')}<i class="fxl-streak"></i><div class="fxl-lamps"><i style="--d:0s"></i><i style="--d:.14s"></i><i style="--d:.28s"></i></div><b class="fxl-word">Go!!</b><span class="fxl-sub">${sub}</span>`,
+    cut: (sub) => `<i class="fxl-dim"></i>${girl('cut')}<i class="fxl-blade" style="--d:.34s;--r:-13.5deg"></i><i class="fxl-blade" style="--d:.48s;--r:9deg;--cr:0;--cl:100%"></i><i class="fxl-flash"></i><b class="fxl-word">Quay!</b><span class="fxl-sub">${sub}</span>`,
+  };
+  let lastScene = '';
+  function launch(x, y, sub = 'Roll camera', kind) {
+    if (off() || document.querySelector('.fxl')) return false;
+    const kinds = Object.keys(SCENES).filter((k) => k !== lastScene);
+    lastScene = SCENES[kind] ? kind : kinds[Math.floor(Math.random() * kinds.length)];
+    const sc = el(`fxl fxl-${lastScene}`, SCENES[lastScene](String(sub).replace(/[&<>"']/g, '')), `--x:${Math.round(x ?? innerWidth / 2)}px;--y:${Math.round(y ?? innerHeight / 2)}px;--muse:${getComputedStyle(root).getPropertyValue('--muse').trim() || '#ff4fa3'}`);
+    document.body.append(sc); setTimeout(() => sc.remove(), 2400);
+    const v = sc.querySelector('video'); if (v) { v.muted = true; v.play().catch(() => {}); }  // until it plays, its still picture is there
+    return true;
+  }
+  // the clips are fetched ahead, a little after the page has settled, so the scene starts moving at once
+  const warm = () => { if (off() || navigator.connection?.saveData) return; for (const n of new Set(Object.values(CLIPS).map((l) => l[0]))) { const l = document.createElement('link'); l.rel = 'prefetch'; l.as = 'video'; l.href = `/static/art/clip/c${n}.mp4`; document.head.append(l); } };
+  if (document.readyState === 'complete') setTimeout(warm, 6000); else addEventListener('load', () => setTimeout(warm, 6000));
+  // "Tạo video" anywhere (the cover, a channel's card, the list of channels) and the button that really starts one
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest?.('[data-newvideo], [data-newvid], #nv-go, .kv-cta');
+    if (!b || b.disabled || b.getAttribute('aria-busy') === 'true') return;
+    if (b.matches('.kv-cta') && !/video/i.test(b.textContent)) return;  // the cover's main button is "Tạo kênh mới" while there is no channel
+    const p = ev.clientX || ev.clientY ? [ev.clientX, ev.clientY] : (() => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })();
+    launch(p[0], p[1], b.id === 'nv-go' ? 'Vào hàng đợi!' : 'Roll camera');
+  }, true);
+
+  // ---- the numbers of a page count up once when it opens
+  let counted = '';
+  const countUp = () => {
+    if (off() || counted === location.hash) return;
+    const ns = [...document.querySelectorAll('#view .mg-kpi b')].filter((b) => /^\d[\d.,]*$/.test(b.textContent.trim()) && !b.children.length);
+    if (!ns.length) return;
+    counted = location.hash;
+    for (const b of ns) {
+      const text = b.textContent.trim(), to = +text.replace(/[.,]/g, ''), t0 = performance.now(), ms = 700 + Math.min(500, to * 4);
+      if (!(to > 0)) continue;
+      b.style.fontVariantNumeric = 'tabular-nums';
+      const tick = (t) => { if (!b.isConnected) return; const k = Math.min(1, (t - t0) / ms), v = Math.round(to * (1 - Math.pow(1 - k, 3))); b.textContent = k < 1 ? v.toLocaleString('vi') : text; if (k < 1) requestAnimationFrame(tick); };
+      b.textContent = '0'; requestAnimationFrame(tick);
+    }
+  };
+  addEventListener('hashchange', () => { counted = ''; });
+  const view = document.getElementById('view');
+  if (view) new MutationObserver(() => setTimeout(countUp, 60)).observe(view, { childList: true });
+
+  window.VFShow = { launch };
+})();
+
+// ==================================================================== THE CHOSEN CLIPS, AROUND THE PORTAL
+// The clips the owner ticked as the good ones (static/art/clip), each where its pose fits: standing ones beside a
+// question and the Ctrl+K list, sitting and lying ones at the foot of every page and next to the channel cards.
+// The number after a clip is where she is in the frame (percent from the left for a tall cut, from the top for a wide one).
+(() => {
+  'use strict';
+  const root = document.documentElement;
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
+  const TALL = { 4: 50, 9: 42, 14: 68, 19: 72, 16: 45, 21: 62, 22: 30, 26: 45, 25: 55, 41: 60, 38: 46, 36: 44 };
+  const WIDE = { 2: 40, 11: 50, 37: 55, 27: 30, 36: 55, 20: 55, 23: 55, 24: 40, 38: 35, 7: 25, 32: 50, 3: 30, 41: 55 };
+  const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
+  const clip = (n, tall) => `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
+  // a clip moves only while it is on screen (and never for someone who asked for less motion or to save data)
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => {
+    const v = e.target;
+    if (e.isIntersecting && !still() && root.dataset.focus !== 'true') { if (!v.src) v.src = v.dataset.src; v.muted = true; v.play().catch(() => {}); } else v.pause();
+  }), { rootMargin: '80px' }) : null;
+  const watch = (box) => box.querySelectorAll('video[data-src]').forEach((v) => io?.observe(v));
+
+  // ---- lying or sitting at the foot of every page: one clip per page, the same one each time that page is opened
+  const lounge = () => {
+    const page = document.getElementById('page'), view = document.getElementById('view');
+    if (!page || !view || !view.children.length) return;
+    const seat = location.hash.split('?')[0] || '#';
+    let box = document.getElementById('fx-lounge');
+    if (box?.dataset.seat === seat) return;
+    if (!box) { box = document.createElement('div'); box.id = 'fx-lounge'; }
+    box.dataset.seat = seat;
+    box.innerHTML = `${clip(pick(WIDE, seat), false)}<span class="fx-tag" aria-hidden="true"><b lang="ja">休憩中</b>Nghỉ chút đã, đạo diễn ♡</span>`;
+    const foot = document.getElementById('wf-credits');
+    if (foot) foot.before(box); else page.append(box);
+    watch(box);
+  };
+  // ---- the free place after the channel cards on the overview: she waits there for the next channel
+  const tile = () => {
+    const grid = document.querySelector('#view .mg-chans');
+    if (!grid || grid.querySelector('.fx-tile') || !location.hash.startsWith('#/hub')) return;
+    const a = document.createElement('a'); a.className = 'fx-tile'; a.href = '#/hub/new'; a.setAttribute('aria-label', 'Tạo kênh mới');
+    a.innerHTML = `${clip(pick(WIDE, 'tile' + new Date().getDate()), false)}<span class="fx-tag" aria-hidden="true">✚ Kênh mới</span>`;
+    grid.append(a); watch(a);
+  };
+  let soon = 0;
+  const stage = () => { clearTimeout(soon); soon = setTimeout(() => { lounge(); tile(); }, 150); };
+  const view = document.getElementById('view');
+  if (view) new MutationObserver(stage).observe(view, { childList: true, subtree: true });
+  addEventListener('hashchange', stage);
+
+  // ---- standing beside a question and beside the Ctrl+K list (wide screens)
+  new MutationObserver((ms) => {
+    for (const m of ms) for (const d of m.addedNodes) {
+      if (d.nodeType !== 1 || !d.matches?.('dialog.vf-dlg, dialog.vf-cmd') || innerWidth <= 1000 || root.dataset.focus === 'true') continue;
+      const s = document.createElement('span'); s.innerHTML = clip(pick(TALL), true);
+      const c = s.firstElementChild; c.classList.add('fx-side'); d.append(c); watch(c);
+    }
+  }).observe(document.body, { childList: true });
 })();

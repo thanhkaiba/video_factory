@@ -29,31 +29,7 @@
   // A question in the page itself. sure(text, okLabel) -> true / false; askText(title, value) -> the text, or null.
   // A real <dialog>: the keyboard stays inside it, Esc (or a click outside) means no, and the keyboard goes back to the
   // button that asked. A question about deleting or cancelling starts on the safe answer and paints the other one red.
-  let dlgN = 0;
-  function dialog(html, okLabel, danger, withInput, value = "", noLabel = "") {
-    return new Promise((done) => {
-      const opener = document.activeElement, d = document.createElement("dialog"), id = "vf-dlg-" + ++dlgN;
-      // "Huỷ" next to "Huỷ video" would be two buttons saying cancel: the way out is then named for what it keeps
-      const no = noLabel || (/^Huỷ/i.test(okLabel || "") ? "Không, giữ lại" : "Huỷ");
-      if (!d.showModal) return done(withInput ? window.prompt(html.replace(/<[^>]+>/g, ""), value) : window.confirm(html.replace(/<[^>]+>/g, "")));
-      d.className = "vf-dlg"; d.style.cssText = "border:0;padding:0;background:transparent;color:inherit;width:min(460px,calc(100vw - 32px));max-width:none";
-      d.setAttribute("aria-labelledby", id);
-      if (!withInput) d.setAttribute("role", "alertdialog");
-      d.innerHTML = `<form method="dialog" class="card" style="margin:0">${withInput ? `<label for="dlg-in" id="${id}" style="font-size:15px;line-height:1.5">${html}</label><input id="dlg-in" style="margin-top:10px" value="${e(value)}">` : `<div id="${id}" style="font-size:15px;line-height:1.5">${html}</div>`}
-        <div class="vf-dlg-act" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button type="button" class="btn" data-no>${e(no)}</button><button class="btn ${danger ? "danger" : "primary"}" value="yes" data-yes>${e(okLabel || "Đồng ý")}</button></div></form>`;
-      document.body.appendChild(d);
-      const input = d.querySelector("#dlg-in");
-      d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-no]")) d.close("no"); });
-      d.addEventListener("close", () => {
-        const yes = d.returnValue === "yes", v = withInput ? (yes ? input.value : null) : yes;
-        d.remove();
-        if (opener?.isConnected) try { opener.focus({ preventScroll: true }); } catch {}
-        done(v);
-      });
-      d.showModal();
-      (input || d.querySelector(danger ? "[data-no]" : "[data-yes]")).focus(); if (input) input.select();
-    });
-  }
+  const dialog = (...a) => vfDialog(...a);  // app.js draws it: one dialog for the portal and for a machine's own pages
   const sure = (text, okLabel, danger = true, noLabel = "") => dialog(e(text), okLabel, danger, false, "", noLabel);
   const askText = (text, value) => dialog(e(text), "Lưu", false, true, value);
   // A notice with one way back ("Hoàn tác"), there for a few seconds.
@@ -311,6 +287,8 @@
       : r.page === "machine" ? `<a href="${href("machines")}">Máy</a> <span>/</span> ${e(wname(r.id))}` : PAGE_NAME[r.page] || "";
     // the browser tab says which page this is (and how many videos wait for you)
     document.title = `${need ? `(${need}) ` : ""}${pageTitle(r)} · Video Factory`;
+    // installed as an app: the same count sits on its icon (where the system has such a badge)
+    if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
   const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", opening: "Màn hình mở web", notfound: "Không tìm thấy trang" };
   const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" };
@@ -1761,7 +1739,7 @@
         <span class="muted">MP4 hoặc WebM, tối đa 7 MB, nên là 1080p, 5–10 giây, không tiếng.</span></div>
       <div class="op-grid">${list.map(([id, c]) => card(c.url, "", "Của bạn", `<button class="btn small danger" data-del="${e(id)}">Xoá</button>`)).join("")}${built.map((i) => card(`/static/art/clip/c${i}.mp4`, `/static/art/clip/c${i}.jpg`, "Có sẵn", `<button class="btn small danger" data-hide="${i}">Xoá</button>`)).join("")}</div>
       ${list.length + built.length ? "" : '<div class="muted" style="padding:14px 0">Danh sách trống: màn hình mở web sẽ chỉ hiện ảnh nhân vật.</div>'}</div>
-      <style>.op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.op-card{margin:0;border-radius:12px;overflow:hidden;background:#07040d;border:1px solid var(--line,#ffffff22)}
+      <style>.op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.op-card{margin:0;border-radius:12px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border)}
       .op-card video{display:block;width:100%;max-width:none;max-height:none;aspect-ratio:16/9;object-fit:cover;border-radius:0;background:#07040d}.op-card figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px}</style>`;
     pageHead();
     const v = $v();
@@ -1872,5 +1850,32 @@
     render();
     freshStats();
   }
-  window.VF_HUB = { open, go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
+  // Ctrl+K (app.js): every channel's pages and every machine, by name, also when the menu does not show them
+  const commands = () => {
+    if (!H.active) return [];
+    const out = [];
+    for (const [k, c] of chans()) {
+      out.push({ label: `Tạo video cho ${c.name}`, hint: "Kênh", href: href("c", k, "videos") });
+      for (const [tab, name] of Object.entries(CHAN_TAB)) out.push({ label: `${c.name} › ${name}`, hint: "Kênh", href: href("c", k, tab) });
+    }
+    for (const id of machines()) out.push({ label: wname(id), hint: live(id) ? "Máy · đang bật" : "Máy · tắt", href: href("m", id) });
+    return out;
+  };
+  // A channel or machine card grows into its page: the card and the page's banner are one picture to the browser
+  // (view transitions; without them, or when less motion is asked for, the link opens as any other).
+  document.addEventListener("click", (ev) => {
+    const card = H.active && !ev.defaultPrevented && ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.target.closest?.("a.mg-chan, a.mg-mach");
+    if (!card || ev.target.closest("[data-newvid]") || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches || isDirty()) return;
+    ev.preventDefault();
+    const root = document.documentElement, to = card.getAttribute("href");
+    card.style.viewTransitionName = "vf-morph"; root.classList.add("vt-morph");
+    const t = document.startViewTransition(async () => {
+      const drawn = new Promise((r) => { addEventListener("hashchange", r, { once: true }); setTimeout(r, 400); });
+      location.hash = to;
+      await drawn; await new Promise((r) => setTimeout(r, 40));  // the page, then its banner (drawn a moment later)
+      const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = "vf-morph";
+    });
+    t.finished.catch(() => {}).finally(() => { root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
+  });
+  window.VF_HUB = { open, commands, go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
 })();

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Factory</title>
 <script>document.documentElement.dataset.theme = "dark"; try { const t = localStorage.getItem("vf-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; document.documentElement.dataset.palette = localStorage.getItem("vf-palette") || ""; document.documentElement.dataset.focus = localStorage.getItem("vf-focus") || "false"; } catch {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&amp;family=Baloo+2:wght@600;700;800&amp;family=Barlow+Condensed:ital,wght@0,700;0,800;1,700;1,800;1,900&amp;family=Zen+Maru+Gothic:wght@700;900&amp;display=swap">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/waifu.css">
 </head>
@@ -16,6 +19,7 @@
   <header>
     <button id="menu-btn" class="btn icon-only" aria-label="Mở menu"></button>
     <nav id="crumbs" aria-label="Vị trí hiện tại"></nav>
+    <button id="cmd-btn" class="btn icon-only" aria-label="Tìm và đi tới (Ctrl K)" title="Tìm và đi tới (Ctrl K)" aria-keyshortcuts="Control+K"></button>
     <button id="theme-btn" class="btn icon-only" aria-label="Đổi giao diện sáng hoặc tối"></button>
     <div class="pop">
       <button id="bell-btn" class="btn icon-only" aria-label="Thông báo" aria-expanded="false" aria-controls="bell-panel"></button>

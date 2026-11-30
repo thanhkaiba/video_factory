@@ -44,6 +44,7 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   warn: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>',
   theme: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
@@ -82,7 +83,40 @@ async function act(fn, okMsg) {
 let lastBtn = null;  // the button of the click being handled (Safari does not focus a clicked button)
 document.addEventListener("click", (e) => { lastBtn = e.target.closest?.("button.btn") || null; }, true);
 let dirty = false;  // a settings form has unsaved edits
-const leaveOk = () => !dirty || confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?");
+// A question in the page itself, in place of the browser's own grey box (the portal's pages ask through the same one).
+// vfDialog(html, okLabel, danger, withInput, value, noLabel) -> true / false, or with an input: the text / null.
+// A real <dialog>: the keyboard stays inside it, Esc (or a click outside) means no, and the keyboard goes back to the
+// button that asked. A question about deleting or cancelling starts on the safe answer and paints the other one red.
+let dlgN = 0;
+function vfDialog(html, okLabel, danger, withInput, value = "", noLabel = "") {
+  return new Promise((done) => {
+    const opener = lastBtn?.isConnected ? lastBtn : document.activeElement, d = document.createElement("dialog"), id = "vf-dlg-" + ++dlgN;
+    // "Huỷ" next to "Huỷ video" would be two buttons saying cancel: the way out is then named for what it keeps
+    const no = noLabel || (/^Huỷ/i.test(okLabel || "") ? "Không, giữ lại" : "Huỷ");
+    if (!d.showModal) return done(withInput ? window.prompt(html.replace(/<[^>]+>/g, ""), value) : window.confirm(html.replace(/<[^>]+>/g, "")));
+    d.className = "vf-dlg"; d.style.cssText = "border:0;padding:0;background:transparent;color:inherit;width:min(460px,calc(100vw - 32px));max-width:none";
+    d.setAttribute("aria-labelledby", id);
+    if (!withInput) d.setAttribute("role", "alertdialog");
+    d.innerHTML = `<form method="dialog" class="card" style="margin:0">${withInput ? `<label for="dlg-in" id="${id}" style="font-size:15px;line-height:1.5;white-space:pre-line">${html}</label><input id="dlg-in" style="margin-top:10px" value="${esc(value)}" autocomplete="off">` : `<div id="${id}" style="font-size:15px;line-height:1.5;white-space:pre-line">${html}</div>`}
+      <div class="vf-dlg-act" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button type="button" class="btn" data-no>${esc(no)}</button><button class="btn ${danger ? "danger" : "primary"}" value="yes" data-yes>${esc(okLabel || "Đồng ý")}</button></div></form>`;
+    document.body.appendChild(d);
+    const input = d.querySelector("#dlg-in");
+    d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-no]")) d.close("no"); });
+    d.addEventListener("close", () => {
+      const yes = d.returnValue === "yes", v = withInput ? (yes ? input.value : null) : yes;
+      d.remove();
+      if (opener?.isConnected) try { opener.focus({ preventScroll: true }); } catch {}
+      lastBtn = opener?.closest?.("button.btn") || null;  // act() marks the button that asked as busy, not the dialog's own
+      done(v);
+    });
+    d.showModal();
+    (input || d.querySelector(danger ? "[data-no]" : "[data-yes]")).focus(); if (input) input.select();
+  });
+}
+// sure(text) -> true / false. With no label given, the yes-button is named after what the question starts with.
+const SURE_WORDS = [[/^Xoá/, "Xoá", true], [/^Ngắt/, "Ngắt kết nối", true], [/^Dừng/, "Dừng", true], [/^Tạm dừng/, "Tạm dừng", false], [/^Cập nhật|^Tải và cài/, "Cập nhật", false], [/^Tải|^Cài/, "Tải về", false]];
+const sure = (text, okLabel, danger, noLabel = "") => { const w = okLabel ? null : SURE_WORDS.find(([re]) => re.test(text)); return vfDialog(esc(text), okLabel || w?.[1], danger ?? !!w?.[2], false, "", noLabel); };
+const leaveOk = async () => !dirty || sure("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?", "Rời trang", true, "Ở lại");
 window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
 const STATUS = {
@@ -234,19 +268,99 @@ $("#theme-btn").onclick = () => {
   document.documentElement.dataset.theme = dark ? "light" : "dark";
   try { localStorage.setItem("vf-theme", document.documentElement.dataset.theme); } catch {}
 };
-window.onhashchange = () => {
+window.onhashchange = async () => {
   const r = parseHash();
   if (JSON.stringify(r) === JSON.stringify(route)) return;
-  if (!leaveOk()) { history.replaceState(null, "", hashOf(route.page, route.cid, route.sub)); return; }
+  if (dirty) {  // the address goes back at once; the page asked for is opened only on a yes
+    const want = location.hash;
+    history.replaceState(history.state, "", hashOf(route.page, route.cid, route.sub));
+    if (await leaveOk()) { dirty = false; location.hash = want; }
+    return;
+  }
   route = r;
   render();
   $("#view").focus({ preventScroll: true });  // keyboard and screen-reader users land on the new page
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || document.querySelector("dialog:modal")) return;  // an open dialog takes Esc for itself
   if (!$("#bell-panel").hidden) return toggleBell(false);
   if (!$("#modal").hidden) return closeModal();
   document.body.classList.remove("menu");
+});
+
+// Back and Forward return to where that page was scrolled; a page opened anew starts at its top. The place is kept per
+// history entry (Navigation API; without it the browser's own behaviour stays) and applied once the page has been drawn.
+if (window.navigation?.currentEntry) {
+  const at = new Map(), view = $("#view");
+  let key = navigation.currentEntry.key, want = null, until = 0;
+  try { history.scrollRestoration = "manual"; } catch {}
+  addEventListener("scroll", () => { if (want === null) at.set(key, scrollY); }, { passive: true });
+  navigation.addEventListener("currententrychange", (e) => {
+    const k = navigation.currentEntry?.key;
+    if (!k || k === key) return;
+    key = k; want = e.navigationType === "traverse" ? at.get(k) || 0 : 0; until = performance.now() + 1500;
+    setTimeout(() => { want = null; }, 1600);  // no page was drawn (the reader chose to stay on a form): nothing moves
+  });
+  const place = () => {
+    if (want === null) return;
+    const y = want, max = document.documentElement.scrollHeight - innerHeight;
+    scrollTo(0, Math.min(y, Math.max(0, max)));
+    if (max >= y || performance.now() > until) { want = null; at.set(key, scrollY); }  // a page still filling in is tried again on its next change
+  };
+  new MutationObserver(() => requestAnimationFrame(place)).observe(view, { childList: true, subtree: true });
+}
+
+// ---------------------------------------------------------------- Ctrl+K: go anywhere by typing its name
+// The list is what the menu offers, plus what the portal adds (every channel's pages, every machine) and a few actions.
+const plain = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+function cmdItems() {
+  const items = [], seen = new Set();
+  const add = (label, hint, run) => { const k = plain(label + "|" + hint); if (label && !seen.has(k)) { seen.add(k); items.push({ label, hint, run, key: plain(label + " " + hint) }); } };
+  let sec = "Trang";
+  for (const n of $("#side").querySelectorAll(".sec, a[href^='#/']")) {
+    if (n.classList.contains("sec")) { sec = n.textContent.trim(); continue; }
+    const href = n.getAttribute("href");
+    add((n.querySelector(".label") || n).textContent.trim(), sec, () => { location.hash = href; });
+  }
+  for (const c of window.VF_HUB?.commands?.() || []) add(c.label, c.hint, c.href ? () => { location.hash = c.href; } : c.run);
+  add("Đổi giao diện: sáng, tối, màu", "Giao diện", () => $("#theme-btn").click());
+  if (document.querySelector(".wf-pick")) add("Đổi nhân vật đồng hành", "Giao diện", () => document.querySelector(".wf-pick").click());
+  add("Xem thông báo", "Thông báo", () => $("#bell-btn").click());
+  return items;
+}
+function openCmd() {
+  if (document.querySelector("dialog:modal")) return;
+  const opener = document.activeElement, d = document.createElement("dialog"), all = cmdItems();
+  d.className = "vf-cmd"; d.setAttribute("aria-label", "Đi tới một trang, kênh hoặc máy");
+  d.innerHTML = `<div class="card"><input type="search" role="combobox" aria-expanded="true" aria-controls="vf-cmd-list" aria-autocomplete="list" aria-label="Gõ tên trang, kênh hoặc máy" placeholder="Gõ tên trang, kênh, máy…" autocomplete="off" spellcheck="false" enterkeyhint="go">
+    <ul id="vf-cmd-list" role="listbox" aria-label="Kết quả"></ul><div class="vf-cmd-foot muted" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> chọn</span><span><kbd>Enter</kbd> mở</span><span><kbd>Esc</kbd> đóng</span></div></div>`;
+  document.body.appendChild(d);
+  const input = d.querySelector("input"), list = d.querySelector("ul");
+  let shown = [], cur = 0, picked = null;
+  const mark = () => { [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === cur))); const li = list.children[cur]; if (li?.id) { input.setAttribute("aria-activedescendant", li.id); li.scrollIntoView({ block: "nearest" }); } else input.removeAttribute("aria-activedescendant"); };
+  const draw = () => {
+    const words = plain(input.value).split(/\s+/).filter(Boolean);
+    // every word typed must be in the name; names that start with the first word come first
+    shown = all.filter((it) => words.every((w) => it.key.includes(w))).map((it, i) => [words.length && plain(it.label).startsWith(words[0]) ? 0 : 1, i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]).slice(0, 40);
+    cur = 0;
+    list.innerHTML = shown.length ? shown.map((it, i) => `<li role="option" id="vf-cmd-${i}" data-i="${i}"><span>${esc(it.label)}</span><small>${esc(it.hint || "")}</small></li>`).join("") : `<li class="vf-cmd-none" role="presentation">Không có gì khớp với “${esc(input.value)}”.</li>`;
+    mark();
+  };
+  input.oninput = draw;
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (shown.length) { cur = (cur + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length; mark(); } }
+    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (shown[cur]) { picked = shown[cur]; d.close(); } }
+  };
+  list.onclick = (e) => { const li = e.target.closest("li[data-i]"); if (li) { picked = shown[+li.dataset.i]; d.close(); } };
+  list.onmousemove = (e) => { const li = e.target.closest("li[data-i]"); if (li && +li.dataset.i !== cur) { cur = +li.dataset.i; mark(); } };
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  d.addEventListener("close", () => { d.remove(); if (picked) picked.run(); else if (opener?.isConnected) try { opener.focus({ preventScroll: true }); } catch {} });
+  draw(); d.showModal(); input.focus();
+}
+$("#cmd-btn").innerHTML = icon("search");
+$("#cmd-btn").onclick = openCmd;
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (document.querySelector("dialog.vf-cmd")) document.querySelector("dialog.vf-cmd").close(); else openCmd(); }
 });
 
 function render() {
@@ -412,7 +526,7 @@ async function renderSetup(force = false) {
   on("st-key-save", () => act(async () => { const key = $("#st-key").value.trim(); if (!key) throw new Error("Chưa dán API key"); await api("/api/setup/apikey", "POST", { name: $("#st-key-name").value, key }); await loadState(); await again(); }, "Đã lưu API key và chọn nguồn ảnh, nhạc."));
   const useAI = step.claude.done || S.ai.writer.ready;
   on("st-analyse", () => act(async () => { toast(useAI ? "AI đang xem cấu hình máy, khoảng nửa phút..." : "Đang đọc cấu hình máy...", 8000); await api(useAI ? "/api/system/recommend/ai" : "/api/system/recommend/rule", "POST"); await loadState(); await again(); }, "Đã có đề xuất cho máy này."));
-  on("st-install", () => { if (!step.install.need_gb || confirm(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
+  on("st-install", async () => { if (!step.install.need_gb || await sure(`Cài và tải khoảng ${step.install.need_gb} GB về máy này?`)) act(async () => { await api("/api/system/recommend/apply", "POST", { download: true }); await loadState(); await again(); }, "Đang cài và tải. Bạn có thể làm bước 4 trong lúc chờ."); });
   on("st-vieneu", () => install("tts_vieneu"));
   on("st-finish", () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); go("home"); }, "Đã xong phần cài đặt ban đầu."));
   clearInterval(setupTimer);
@@ -442,7 +556,7 @@ function renderHome(el) {
     ${usageCard()}`;
   $("#ch-new").onclick = () => go("channel", null, "settings");
   el.querySelectorAll("[data-studio-review]").forEach(b => { b.onclick = () => openDetail(+b.dataset.studioReview); });
-  if ($("#cleanup-pub")) $("#cleanup-pub").onclick = () => { if (confirm("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
+  if ($("#cleanup-pub")) $("#cleanup-pub").onclick = async () => { if (await sure("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
   if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
   if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
     const path = $("#ob-path").value.trim();
@@ -660,9 +774,9 @@ function renderChannel(el) {
     if (r.choose) { $("#fb-pages").innerHTML = '<div class="muted" style="margin-top:8px">Tài khoản này quản lý nhiều Trang, chọn một rồi bấm lại:</div>' + r.choose.map((p) => `<label class="check"><input type="radio" name="fb-page" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join(""); return; }
     await loadState(); render(); toast(`Đã kết nối Trang: ${r.connected}`);
   });
-  if ($("#fb-disc")) $("#fb-disc").onclick = () => { if (confirm("Ngắt kết nối Trang Facebook của kênh này? Quảng cáo đang chạy không bị ảnh hưởng.")) act(async () => { await api(`/api/channels/${ch.id}/facebook/disconnect`, "POST"); await loadState(); render(); }); };
+  if ($("#fb-disc")) $("#fb-disc").onclick = async () => { if (await sure("Ngắt kết nối Trang Facebook của kênh này? Quảng cáo đang chạy không bị ảnh hưởng.")) act(async () => { await api(`/api/channels/${ch.id}/facebook/disconnect`, "POST"); await loadState(); render(); }); };
   if ($("#fb-stats")) $("#fb-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/facebook/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật số liệu Facebook.");
-  if ($("#yt-disc")) $("#yt-disc").onclick = () => { if (confirm("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
+  if ($("#yt-disc")) $("#yt-disc").onclick = async () => { if (await sure("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
   if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật thống kê.");
   // First time you open a connected channel whose numbers are missing or over an hour old, fetch them in the background.
   if (ch.yt_connected && !statsAuto.has(ch.id)) {
@@ -696,11 +810,11 @@ async function loadCast(ch) {
     <textarea id="facts-box" rows="${Math.min(8, Math.max(3, (d.facts || []).length + 1))}" style="margin-top:6px" placeholder="Chưa có gì. Sẽ tự có sau tập truyện đầu tiên.">${esc((d.facts || []).join("\n"))}</textarea>
     <div class="row" style="margin-top:6px"><button class="btn small fit" id="facts-save">Lưu</button><span></span></div>`;
   const again = () => loadCast(ch);
-  card.onclick = (e) => {
+  card.onclick = async (e) => {
     const t = e.target.dataset;
     if (t.castSave) act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: t.castSave, look: card.querySelector(`[data-look="${CSS.escape(t.castSave)}"]`).value, voice: card.querySelector(`[data-voice="${CSS.escape(t.castSave)}"]`).value, timbre: card.querySelector(`[data-timbre="${CSS.escape(t.castSave)}"]`).value, tts_voice: card.querySelector(`[data-ttsvoice="${CSS.escape(t.castSave)}"]`).value }); await again(); }, "Đã lưu. Mô tả mới dùng từ video sau.");
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
-    if (t.castDel && confirm("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
+    if (t.castDel && await sure("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
     if (e.target.id === "facts-save") act(async () => { await api(`/api/channels/${ch.id}/facts`, "POST", { facts: $("#facts-box").value.split("\n") }); await again(); }, "Đã lưu.");
     if (e.target.id === "cast-add") act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: $("#cast-name").value, look: $("#cast-look").value }); await again(); }, "Đã thêm nhân vật.");
   };
@@ -739,17 +853,17 @@ function pairScreen() {
       for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadState(); if (!S.cloud?.must_pair && (mode !== "sync" || S.cloud?.connected)) { toast(mode === "sync" ? "Đã ghép. Kênh của máy này sẽ được đồng bộ lên server." : "Đã ghép. Máy này giờ là worker của portal."); render(); return; } if (S.cloud?.error) $("#pair-msg").textContent = S.cloud.error; }
       throw new Error(S.cloud?.error || "Server chưa chấp nhận mã. Kiểm tra mạng và mã rồi thử lại.");
     });
-    $("#pair-upd").onclick = () => act(async () => { const r = await api("/api/update/check"); $("#pair-msg").textContent = r.available ? `Có bản mới ${r.latest}.` : (r.note || "Đã là bản mới nhất."); if (r.available && confirm(`Cập nhật lên ${r.latest}?`)) await api("/api/update/apply", "POST", {}); });
+    $("#pair-upd").onclick = () => act(async () => { const r = await api("/api/update/check"); $("#pair-msg").textContent = r.available ? `Có bản mới ${r.latest}.` : (r.note || "Đã là bản mới nhất."); if (r.available && await sure(`Cập nhật lên ${r.latest}?`)) await api("/api/update/apply", "POST", {}); });
   }
   if (S.cloud?.paired && $("#pair-msg") && !$("#pair-msg").textContent) $("#pair-msg").textContent = S.cloud.gate || "";
 }
 async function pauseQueue() {
   const busy = S.videos.filter((v) => v.status === "running").length;
-  if (!confirm(busy ? "Tạm dừng hàng đợi? Video đang làm sẽ dừng ngay và quay lại hàng đợi; phần đã làm xong được giữ, bấm Chạy tiếp là làm tiếp từ đó." : "Tạm dừng hàng đợi? Video mới sẽ chờ tới khi bạn bấm Chạy tiếp.")) return;
+  if (!(await sure(busy ? "Tạm dừng hàng đợi? Video đang làm sẽ dừng ngay và quay lại hàng đợi; phần đã làm xong được giữ, bấm Chạy tiếp là làm tiếp từ đó." : "Tạm dừng hàng đợi? Video mới sẽ chờ tới khi bạn bấm Chạy tiếp."))) return;
   await act(async () => { await api("/api/queue/pause", "POST"); await loadState(); await pollVideos(); stopTicker(); }, "Đã tạm dừng hàng đợi.");
 }
 async function updateNow() {
-  if (!confirm("Cập nhật ngay? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong), app tự khởi động lại rồi làm tiếp.")) return;
+  if (!(await sure("Cập nhật ngay? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong), app tự khởi động lại rồi làm tiếp."))) return;
   await act(async () => {
     await api("/api/update/apply", "POST", {});
     const poll = setInterval(async () => {
@@ -876,7 +990,7 @@ function channelWizard() {
     if ($("#wz-files")) $("#wz-files").onchange = (e) => { read(); W.files = [...e.target.files]; draw(); };
     if ($("#wz-addp")) $("#wz-addp").onclick = () => { read(); W.people.push({ name: "", about: "" }); draw(); };
     $("#wz-back").onclick = () => { read(); W.step = Math.max(0, W.step - 1); draw(); };
-    $("#wz-close").onclick = () => { if (W.step > 1 && !confirm("Bỏ các câu trả lời vừa nhập và đóng?")) return; box.remove(); if (!S.channels.length) return; go("home"); };
+    $("#wz-close").onclick = async () => { if (W.step > 1 && !(await sure("Bỏ các câu trả lời vừa nhập và đóng?"))) return; box.remove(); if (!S.channels.length) return; go("home"); };
     $("#wz-full").onclick = () => { read(); wizardDraft = toConfig(); wizardName = W.name.trim(); box.remove(); route = { ...route, sub: "form" }; render(); wizardName = ""; };
     $("#wz-next").onclick = () => { read(); const msg = (need[key] || (() => ""))(); if (msg) { $("#wz-err").textContent = msg; return; } if (key === "review") return finish(); W.step++; draw(); };
     if (key === "sound") loadVoices();
@@ -968,7 +1082,7 @@ function drawBook(ch, d, running) {
   if ($("#bk-reconvert")) $("#bk-reconvert").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/book/convert`, "POST"); again(); }, "Đang chuyển đổi lại.");
   const makePlan = (n) => act(async () => { await api(`/api/channels/${ch.id}/book/plan`, "POST", { episodes: n }); again(); }, "AI đang đọc sách và chia tập. Có thể mất vài phút.");
   if ($("#bk-makeplan")) $("#bk-makeplan").onclick = () => makePlan(+$("#bk-eps").value || 0);
-  if ($("#bk-replan")) $("#bk-replan").onclick = () => { if (confirm("Lập lại kế hoạch sẽ thay các tập hiện tại (video đã làm vẫn giữ, nhưng số tập có thể lệch). Tiếp tục?")) makePlan(plan.episodes.length); };
+  if ($("#bk-replan")) $("#bk-replan").onclick = async () => { if (await sure("Lập lại kế hoạch sẽ thay các tập hiện tại (video đã làm vẫn giữ, nhưng số tập có thể lệch). Tiếp tục?")) makePlan(plan.episodes.length); };
   const edits = () => plan.episodes.map((_, i) => Object.fromEntries([...document.querySelectorAll(`[data-ep="${i}"]`)].map((x) => [x.dataset.k, x.value])));
   if ($("#bk-save")) $("#bk-save").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/book/plan`, "PUT", { episodes: edits() }); again(); }, "Đã lưu kế hoạch.");
   if ($("#bk-next")) $("#bk-next").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/book/plan`, "PUT", { episodes: edits() }); await api("/api/videos", "POST", { channel_id: ch.id, topics: [], notes: "", auto: Math.max(1, Math.min(20, +$("#bk-n").value || 1)) }); await pollVideos(); again(); }, "Đã đưa vào hàng đợi.");
@@ -1096,7 +1210,7 @@ function drawVideoList() {
         ${["running", "uploading"].includes(v.status) ? "" : `<button class="btn small danger" data-del="${v.id}">Xoá</button>`}
       </div></div>`;
   }).join("");
-  el.onclick = (e) => {
+  el.onclick = async (e) => {
     const d = e.target.dataset;
     if (d.open) openDetail(+d.open);
     if (d.do) act(async () => {
@@ -1105,7 +1219,7 @@ function drawVideoList() {
       await pollVideos();
       if (d.do === "cancel") { stopTicker(); toast("Đã nhận lệnh huỷ. Bước đang chạy được dừng ngay; thường mất vài giây."); }
     });
-    if (d.del && confirm("Xoá video này và toàn bộ file của nó?")) act(async () => { await api(`/api/videos/${d.del}`, "DELETE"); await pollVideos(); });
+    if (d.del && await sure("Xoá video này và toàn bộ file của nó?")) act(async () => { await api(`/api/videos/${d.del}`, "DELETE"); await pollVideos(); });
   };
 }
 // Counts down next to a video that is being stopped. The step in progress is killed, so it is normally a
@@ -1220,13 +1334,13 @@ async function loadFacebook(v, ch) {
       : note('Kênh chưa đặt trần ngân sách quảng cáo mỗi tháng nên chưa boost được. Đặt ở <a href="#/c/' + ch.id + '/settings">Thiết lập kênh</a>, mục Facebook.')}`;
   }
   box.innerHTML = head + body;
-  if ($("#d-boost-go")) $("#d-boost-go").onclick = () => {
+  if ($("#d-boost-go")) $("#d-boost-go").onclick = async () => {
     const budget = +$("#d-boost-budget").value, days = +$("#d-boost-days").value;
     if (!(budget > 0)) return toast("Nhập ngân sách.", 0, true);
-    if (!confirm(`Boost video này với ${nf(budget)} trong ${days} ngày?\n${b.live ? "Quảng cáo sẽ CHẠY NGAY và tiêu tiền thật từ tài khoản quảng cáo." : "Quảng cáo được tạo ở trạng thái tạm dừng, chưa tiêu tiền."}`)) return;
+    if (!(await sure(`Boost video này với ${nf(budget)} trong ${days} ngày?\n${b.live ? "Quảng cáo sẽ CHẠY NGAY và tiêu tiền thật từ tài khoản quảng cáo." : "Quảng cáo được tạo ở trạng thái tạm dừng, chưa tiêu tiền."}`, b.live ? "Chạy quảng cáo" : "Tạo quảng cáo", !!b.live))) return;
     act(async () => { await api(`/api/videos/${id}/boost`, "POST", { budget, days }); await loadState(); loadFacebook(v, ch); }, "Đã tạo quảng cáo.");
   };
-  if ($("#d-boost-stop")) $("#d-boost-stop").onclick = () => { if (confirm("Dừng quảng cáo của video này? Nó ngừng tiêu tiền ngay.")) act(async () => { await api(`/api/videos/${id}/boost/stop`, "POST"); loadFacebook(v, ch); }, "Đã dừng quảng cáo."); };
+  if ($("#d-boost-stop")) $("#d-boost-stop").onclick = async () => { if (await sure("Dừng quảng cáo của video này? Nó ngừng tiêu tiền ngay.")) act(async () => { await api(`/api/videos/${id}/boost/stop`, "POST"); loadFacebook(v, ch); }, "Đã dừng quảng cáo."); };
   if ($("#d-boost-refresh")) $("#d-boost-refresh").onclick = () => act(async () => { await api(`/api/videos/${id}/boost/refresh`, "POST"); loadFacebook(v, ch); }, "Đã cập nhật.");
 }
 // Comments under a published video: what viewers wrote, what the AI drafted, what was sent
@@ -1284,7 +1398,7 @@ async function loadSubs(id) {
 // -------------------------------------------------------------- video detail
 let modalOpener = null, modalDirty = false;  // modalDirty: something was typed in the dialog and not saved yet
 $("#modal-box").addEventListener("input", (e) => { if (!e.target.matches("[type=file], #f-text")) modalDirty = true; });
-function closeModal() { if ((modalDirty || $("#f-text")?.value.trim()) && !confirm("Bạn có chỉnh sửa chưa lưu trong cửa sổ này. Đóng và bỏ chúng?")) return; modalDirty = false; $("#modal").hidden = true; openVideo = null; modalOpener?.focus?.(); modalOpener = null; }
+async function closeModal() { if ((modalDirty || $("#f-text")?.value.trim()) && !(await sure("Bạn có chỉnh sửa chưa lưu trong cửa sổ này. Đóng và bỏ chúng?", "Đóng và bỏ", true, "Sửa tiếp"))) return; modalDirty = false; $("#modal").hidden = true; openVideo = null; modalOpener?.focus?.(); modalOpener = null; }
 let backdropDown = false;  // close on the backdrop only when the press started there, not when a text selection ends on it
 $("#modal").onmousedown = (e) => { backdropDown = e.target.id === "modal"; };
 $("#modal").onclick = (e) => { if (e.target.id === "modal" && backdropDown) closeModal(); };
@@ -1405,11 +1519,11 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   if ($("#d-fb")) loadFacebook(v, ch);
   const saveMeta = () => api(`/api/videos/${id}`, "PUT", { title: $("#d-title").value, description: $("#d-desc").value, tags: $("#d-tags").value.split(","), publish_at: localToIso($("#d-when").value), ...($("#d-research") ? { research: $("#d-research").value } : {}) });
   $("#d-save").onclick = () => act(saveMeta, "Đã lưu.");
-  $("#d-seo").onclick = () => { if (confirm("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?")) act(async () => { toast("AI đang viết lại...", 8000); await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
+  $("#d-seo").onclick = async () => { if (await sure("AI sẽ viết lại tiêu đề, mô tả và từ khoá của video này (thay nội dung đang có). Tiếp tục?")) act(async () => { toast("AI đang viết lại...", 8000); await api(`/api/videos/${id}/metadata/redo`, "POST"); await pollVideos(); await drawDetail(); }, "Đã viết lại. Xem và sửa nếu cần."); };
   if ($("#d-yt")) $("#d-yt").onclick = () => act(async () => { await saveMeta(); await api(`/api/videos/${id}/metadata/youtube`, "POST"); }, "Đã cập nhật tiêu đề, mô tả, từ khoá trên YouTube.");
   if ($("#d-titles")) $("#d-titles").onclick = (e) => { if (e.target.dataset.title) $("#d-title").value = e.target.dataset.title; };
   $("#d-publish").onclick = () => act(async () => {
-    if (!confirm("Bạn đã xem video và muốn đăng lên YouTube?")) return;
+    if (!(await sure("Bạn đã xem video và muốn đăng lên YouTube?"))) return;
     await saveMeta(); await api(`/api/videos/${id}/publish`, "POST"); await pollVideos(); await drawDetail();
   });
   async function saveAll() { await saveMeta(); await saveSubs(); return saveAllScenes(); }
@@ -1419,29 +1533,29 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     if (rows.some((e) => e.value !== e.defaultValue)) await api(`/api/videos/${id}/subs`, "PUT", { lines: rows.map((e) => e.value), burn: false });
   }  // nothing typed in the dialog is lost by an action
   $("#d-rerender").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/retry`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi.");
-  if ($("#d-reup")) $("#d-reup").onclick = () => {
+  if ($("#d-reup")) $("#d-reup").onclick = async () => {
     const olds = [...new Set([...(v.meta.youtube_before || []), ...(["published", "scheduled"].includes(v.status) && v.youtube_id ? [v.youtube_id] : [])])];
     const fbOld = (v.meta.fb_before || []).length + (["published", "scheduled"].includes(v.status) && v.meta.fb ? 1 : 0);
-    if (!confirm("Đăng lại bản dựng hiện tại thành MỘT VIDEO MỚI trên YouTube" + (ch?.fb?.connected && ch.config.fb_publish !== false ? " và Facebook" : "") + "?")) return;
-    const wipe = (olds.length || fbOld) ? confirm(`Có XOÁ bản cũ không?\n\nOK = xoá ${olds.length} video cũ trên YouTube${fbOld ? ` và ${fbOld} bài cũ trên Facebook` : ""} SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn, không khôi phục được.\nCancel = giữ bản cũ, chỉ đăng thêm bản mới.`) : false;
-    if (wipe && !confirm("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi đăng lại?")) return;
+    if (!(await sure("Đăng lại bản dựng hiện tại thành MỘT VIDEO MỚI trên YouTube" + (ch?.fb?.connected && ch.config.fb_publish !== false ? " và Facebook" : "") + "?", "Đăng lại"))) return;
+    const wipe = (olds.length || fbOld) ? await sure(`Có XOÁ bản cũ không?\n\nXoá bản cũ: xoá ${olds.length} video cũ trên YouTube${fbOld ? ` và ${fbOld} bài cũ trên Facebook` : ""} SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn, không khôi phục được.\nGiữ bản cũ: chỉ đăng thêm bản mới.`, "Xoá bản cũ", true, "Giữ bản cũ") : false;
+    if (wipe && !(await sure("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi đăng lại?", "Xoá vĩnh viễn", true))) return;
     act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/${wipe ? "republish_replace" : "republish"}`, "POST"); await pollVideos(); await drawDetail(); }, wipe ? "Đang đăng lại; bản cũ sẽ bị xoá khi bản mới lên xong." : "Đang đăng lại; bản cũ được giữ.");
   };
-  if ($("#d-revoice")) $("#d-revoice").onclick = () => {
+  if ($("#d-revoice")) $("#d-revoice").onclick = async () => {
     const was = v.youtube_id || v.meta.fb;
     const auto = ch?.config.auto_publish;
-    if (!confirm("Đọc lại toàn bộ giọng của video này bằng engine và giọng đang đặt cho kênh, rồi dựng lại?\nKịch bản, ảnh, nhạc, ảnh bìa giữ nguyên."
+    if (!(await sure("Đọc lại toàn bộ giọng của video này bằng engine và giọng đang đặt cho kênh, rồi dựng lại?\nKịch bản, ảnh, nhạc, ảnh bìa giữ nguyên."
       + (was ? "\n\nVideo này đã đăng. YouTube và Facebook không cho thay file của video đã đăng, nên bản mới sẽ được đăng thành MỘT VIDEO MỚI." : "")
-      + (auto ? "\nKênh đang bật tự đăng: dựng xong là đăng luôn." : "\nDựng xong video quay về chờ duyệt, bạn bấm Đăng để tải lên."))) return;
+      + (auto ? "\nKênh đang bật tự đăng: dựng xong là đăng luôn." : "\nDựng xong video quay về chờ duyệt, bạn bấm Đăng để tải lên.")))) return;
     const had = was || v.meta.youtube_before?.length || v.meta.fb_before?.length;
-    const wipe = had ? confirm("Khi bản mới đăng xong, có XOÁ bản cũ không?\n\nOK = xoá bản cũ trên YouTube/Facebook SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn.\nCancel = giữ bản cũ, bản mới đăng thêm bên cạnh.") : false;
-    if (wipe && !confirm("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi bản mới đăng xong?")) return;
+    const wipe = had ? await sure("Khi bản mới đăng xong, có XOÁ bản cũ không?\n\nXoá bản cũ: xoá trên YouTube/Facebook SAU KHI bản mới lên xong. Lượt xem, bình luận và đường link của bản cũ mất vĩnh viễn.\nGiữ bản cũ: bản mới đăng thêm bên cạnh.", "Xoá bản cũ", true, "Giữ bản cũ") : false;
+    if (wipe && !(await sure("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi bản mới đăng xong?", "Xoá vĩnh viễn", true))) return;
     act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/${wipe ? "revoice_replace" : "revoice"}`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi: đọc lại giọng rồi dựng lại.");
   };
   $("#d-music").onclick = () => act(async () => { await saveAll(); await api(`/api/videos/${id}/new_music`, "POST"); await pollVideos(); await drawDetail(); }, "Sẽ sinh nhạc mới và dựng lại.");
-  const rewrite = () => { if (confirm("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
+  const rewrite = async () => { if (await sure("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
   $("#d-rewrite").onclick = rewrite;
-  if ($("#d-purge")) $("#d-purge").onclick = () => { if (confirm("Xoá file nặng (video, ảnh, giọng) của video này để nhẹ ổ? Video vẫn hiện trong danh sách; muốn có lại file thì bấm \"Dựng lại\".")) act(async () => { const r = await api(`/api/videos/${id}/purge`, "POST"); await pollVideos(); await drawDetail(); toast(`Đã giải phóng ${r.freed_mb} MB.`, 4000); }); };
+  if ($("#d-purge")) $("#d-purge").onclick = async () => { if (await sure("Xoá file nặng (video, ảnh, giọng) của video này để nhẹ ổ? Video vẫn hiện trong danh sách; muốn có lại file thì bấm \"Dựng lại\".")) act(async () => { const r = await api(`/api/videos/${id}/purge`, "POST"); await pollVideos(); await drawDetail(); toast(`Đã giải phóng ${r.freed_mb} MB.`, 4000); }); };
   const sceneBody = (box, extra = {}) => ({ narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, video_prompt: $(".s-video", box).value, motion: $(".s-motion", box).value, ...extra });
   // Saves every scene as typed (the server ignores unchanged ones), so approving or sending back never drops an edit.
   // Returns how many scenes had their subtitle text changed while the voice text was left as it was.
@@ -1455,7 +1569,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     $("#d-rewrite2").onclick = rewrite;
     $("#d-approve").onclick = () => act(async () => {
       const stale = await saveAll();
-      if (stale && !confirm(`${stale} cảnh đã đổi lời phụ đề nhưng lời cho giọng đọc vẫn như cũ, nên giọng sẽ đọc khác với phụ đề. Vẫn duyệt và chạy tiếp? (Chọn Huỷ để sửa ô "Lời đưa cho giọng đọc" của các cảnh đó.)`)) { await drawDetail(); return; }
+      if (stale && !(await sure(`${stale} cảnh đã đổi lời phụ đề nhưng lời cho giọng đọc vẫn như cũ, nên giọng sẽ đọc khác với phụ đề. Vẫn duyệt và chạy tiếp? (Chọn Huỷ để sửa ô "Lời đưa cho giọng đọc" của các cảnh đó.)`, "Vẫn duyệt"))) { await drawDetail(); return; }
       await api(`/api/videos/${id}/approve_script`, "POST"); await pollVideos(); await drawDetail(); }, "Đã duyệt, đang chạy tiếp.");
     if ($("#f-send")) $("#f-send").onclick = () => act(async () => {
       const fd = new FormData();
@@ -1485,13 +1599,13 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   });
   $("#t-text").onclick = () => thumb({});
   $("#t-bg").onclick = () => thumb({ regen_bg: true });
-  $("#t-redo").onclick = () => { if (confirm("AI sẽ nghĩ lại chữ và vẽ lại ảnh nền cho thumbnail này (tốn một lượt AI và một ảnh). Tiếp tục?")) thumb({ redesign: true }); };
+  $("#t-redo").onclick = async () => { if (await sure("AI sẽ nghĩ lại chữ và vẽ lại ảnh nền cho thumbnail này (tốn một lượt AI và một ảnh). Tiếp tục?")) thumb({ redesign: true }); };
   if ($("#t-yt")) $("#t-yt").onclick = () => act(async () => { await api(`/api/videos/${id}/thumbnail/youtube`, "POST"); }, "Đã cập nhật ảnh bìa trên YouTube.");
   document.querySelectorAll("[data-tlayout]").forEach((b) => { b.onclick = () => thumb({ layout: b.dataset.tlayout }); });
-  $("#d-scenes").onclick = (e) => {
+  $("#d-scenes").onclick = async (e) => {
     const d = e.target.dataset;
     if (d.drop !== undefined) {
-      if (confirm(`Xoá cảnh ${+d.drop + 1}?`)) act(async () => { await saveAllScenes(); await api(`/api/videos/${id}/scenes/${d.drop}`, "DELETE"); await drawDetail(); });
+      if (await sure(`Xoá cảnh ${+d.drop + 1}?`)) act(async () => { await saveAllScenes(); await api(`/api/videos/${id}/scenes/${d.drop}`, "DELETE"); await drawDetail(); });
       return;
     }
     const i = d.save ?? d.regen;
@@ -1708,8 +1822,8 @@ function renderChannelForm(el) {
   $("#c-ref-file").onchange = (e) => act(async () => { const fd = new FormData(); fd.append("file", e.target.files[0]); const r = await api("/api/voices/upload", "POST", fd); cfg.tts_ref_audio = r.name; $("#c-ref-name").textContent = r.name; }, "Đã tải giọng mẫu.");
   $("#c-ref-clear").onclick = () => { cfg.tts_ref_audio = ""; $("#c-ref-name").textContent = "chưa chọn"; $("#c-ref-file").value = ""; };
   $("#c-preview").onclick = () => act(async () => { toast("Đang đọc thử...", 20000); const r = await api("/api/voices/preview", "POST", { config: read(), text: $("#c-preview-text").value }); const a = $("#c-audio"); a.src = URL.createObjectURL(await r.blob()); a.play(); toast("Xong."); });
-  $("#c-cancel").onclick = () => { if (leaveOk()) { dirty = false; c.id ? go("channel", c.id) : go("home"); } };
-  if ($("#c-delete")) $("#c-delete").onclick = () => { if (confirm("Xoá kênh này? Video đã tạo vẫn giữ file.")) act(async () => { await api(`/api/channels/${c.id}`, "DELETE"); dirty = false; await loadState(); go("home"); }); };
+  $("#c-cancel").onclick = async () => { if (await leaveOk()) { dirty = false; c.id ? go("channel", c.id) : go("home"); } };
+  if ($("#c-delete")) $("#c-delete").onclick = async () => { if (await sure("Xoá kênh này? Video đã tạo vẫn giữ file.")) act(async () => { await api(`/api/channels/${c.id}`, "DELETE"); dirty = false; await loadState(); go("home"); }); };
   $("#c-save").onclick = () => act(async () => { const r = await api("/api/channels", "POST", { id: c.id, name: $("#c-name").value, config: read() }); dirty = false; await loadState(); go("channel", r.id); }, "Đã lưu kênh.");
   fillEngines();
 }
@@ -1797,8 +1911,8 @@ async function drawLocalFaces() {
     drawLocalFaces();
   }, "Đã lưu API key, đang thiết lập tiếp.");
   if ($("#lf-go")) $("#lf-go").onclick = () => act(async () => { await api("/api/faces/start", "POST"); drawLocalFaces(); }, "Đang thiết lập...");
-  $("#lf-skip").onclick = () => {
-    const typed = prompt(`Bỏ qua cấu hình đề xuất nghĩa là:\n- máy không chạy cấu hình cho chất lượng tốt nhất nó chạy được${f.faces ? "\n- nhân vật KHÔNG giữ được mặt, dáng, quần áo giữa các cảnh" : ""}\n\nGõ đúng "${SKIP_WORDS}" để xác nhận bỏ qua:`);
+  $("#lf-skip").onclick = async () => {
+    const typed = await vfDialog(esc(`Bỏ qua cấu hình đề xuất nghĩa là:\n- máy không chạy cấu hình cho chất lượng tốt nhất nó chạy được${f.faces ? "\n- nhân vật KHÔNG giữ được mặt, dáng, quần áo giữa các cảnh" : ""}\n\nGõ đúng "${SKIP_WORDS}" để xác nhận bỏ qua:`), "Bỏ qua", true, true);
     if (typed === null) return;
     if (typed.normalize("NFC").trim().toLowerCase() !== SKIP_WORDS.normalize("NFC")) { toast(`Chưa bỏ qua: cần gõ đúng "${SKIP_WORDS}".`, 6000, true); return; }
     act(async () => { await api("/api/faces/skip", "POST", { confirm: typed.trim() }); clearTimeout(lfTimer); drawLocalFaces(); }, "Đã bỏ qua. Có thể bật lại ở trang Hệ thống.");
@@ -1840,7 +1954,7 @@ async function renderSystem() {
     const r = await api("/api/update/check");
     if (!r.available) { st.textContent = r.latest === r.current && !/^(Chỉ|Không)/.test(r.note || "") ? `Đã là bản mới nhất (${r.current}).` : r.note || `Đã là bản mới nhất (${r.current}).`; return; }
     st.innerHTML = `Có bản mới <b>${esc(r.latest)}</b> (đang dùng ${esc(r.current)}). <button class="btn small primary" id="upd-go">Cập nhật ngay</button>`;
-    $("#upd-go").onclick = () => { if (!confirm("Tải và cài bản mới? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Kênh và model giữ nguyên.")) return; act(async () => {
+    $("#upd-go").onclick = async () => { if (!(await sure("Tải và cài bản mới? Hàng đợi tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Kênh và model giữ nguyên."))) return; act(async () => {
       await api("/api/update/apply", "POST", { url: r.url });
       const poll = setInterval(async () => {
         let s; try { s = await api("/api/update/status"); } catch { clearInterval(poll); st.innerHTML = "<b>Đang khởi động lại…</b> chờ vài giây rồi mở lại app (Ctrl+F5)."; return; }
@@ -1850,7 +1964,7 @@ async function renderSystem() {
     }); };
   });
   $("#rec-apply").onclick = () => applyRec(false, renderSystem);
-  if ($("#rec-dl")) $("#rec-dl").onclick = () => { if (confirm(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, renderSystem); };
+  if ($("#rec-dl")) $("#rec-dl").onclick = async () => { if (await sure(`Tải khoảng ${rec.need_gb} GB về máy này?`)) applyRec(true, renderSystem); };
   $("#rec-ai").onclick = () => analyseMachine(renderSystem);
   el.onclick = (e) => {
     const d = e.target.dataset;
@@ -1958,7 +2072,7 @@ function renderConnections() {
     await api("/api/settings", "POST", patch);
     await loadState(); renderConnections();
   }, "Đã lưu kết nối.");
-  document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = () => { if (confirm(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
+  document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = async () => { if (await sure(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
 }
 // --------------------------------------------------------------- self-heal
 const HEAL_STATUS = {
@@ -2165,19 +2279,19 @@ async function drawHandover() {
       <div class="row" style="margin-top:8px"><button class="btn fit" id="ho-keys-pull">Lấy API key về máy này</button><span class="muted">Key có trên server sẽ thay key cùng tên ở máy này; key chỉ máy này có thì giữ nguyên.</span></div>` : '<div class="muted">Chưa có. Tích ô "Gửi kèm API key" ở trên rồi bấm Đẩy lên server.</div>'}
     <h3>Kênh đang có trên server</h3>
     ${d.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Đẩy lên từ</th><th>Đang chạy ở</th><th></th></tr></thead><tbody>${d.channels.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.youtube ? `<div class="muted">YouTube: ${esc(c.youtube)}</div>` : ""}${c.has_logins ? '<div class="muted">có kèm đăng nhập</div>' : ""}</td><td>${esc(c.from)}<div class="muted">${ago(c.at / 1000)}</div></td><td>${c.owner ? esc(c.owner) + (c.owner === d.worker ? " (máy này)" : "") : '<span class="badge warn">chưa máy nào</span>'}</td><td>${c.owner === d.worker && c.running_here ? "" : `<button class="btn small" data-pull="${esc(c.key)}" data-owner="${esc(c.owner)}">Lấy về máy này</button>`}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có kênh nào trên server.</div>'}`;
-  $("#ho-push").onclick = () => {
+  $("#ho-push").onclick = async () => {
     const only = [...box.querySelectorAll("[data-push]:checked")].map((e) => +e.dataset.push), stop = $("#ho-stop").checked, logins = $("#ho-logins").checked, keys = $("#ho-keys").checked;
     if (!only.length && !keys) return toast("Chọn ít nhất một kênh, hoặc tích gửi API key.", 0, true);
-    if (stop && !confirm(`Đẩy ${only.length} kênh lên server và NGỪNG chạy chúng ở máy này?\nVideo đang có vẫn giữ nguyên; máy này sẽ không tạo video mới, không tự trả lời bình luận hay boost cho các kênh đó nữa.`)) return;
+    if (stop && !(await sure(`Đẩy ${only.length} kênh lên server và NGỪNG chạy chúng ở máy này?\nVideo đang có vẫn giữ nguyên; máy này sẽ không tạo video mới, không tự trả lời bình luận hay boost cho các kênh đó nữa.`))) return;
     act(async () => { const r = await api("/api/cloud/push", "POST", { only, hand_over: stop, logins, keys }); await loadState(); await drawHandover(); toast(`Đã đẩy ${r.pushed.length} kênh lên server.` + (r.keys ? ` Đã gửi ${r.keys.length} API key/thiết lập đăng nhập.` : "") + (r.skipped_files.length ? ` Bỏ qua ${r.skipped_files.length} file quá lớn.` : ""), 7000); });
   };
-  if ($("#ho-keys-pull")) $("#ho-keys-pull").onclick = () => { if (confirm("Lấy API key và file client_secret YouTube từ server về máy này?")) act(async () => { const r = await api("/api/cloud/pull_keys", "POST"); await loadState(); renderSettings(); toast(`Đã nhận ${r.keys.length} API key/thiết lập.`, 6000); }); };
-  box.querySelectorAll("[data-pull]").forEach((b) => { b.onclick = () => {
+  if ($("#ho-keys-pull")) $("#ho-keys-pull").onclick = async () => { if (await sure("Lấy API key và file client_secret YouTube từ server về máy này?")) act(async () => { const r = await api("/api/cloud/pull_keys", "POST"); await loadState(); renderSettings(); toast(`Đã nhận ${r.keys.length} API key/thiết lập.`, 6000); }); };
+  box.querySelectorAll("[data-pull]").forEach((b) => { b.onclick = async () => {
     const o = b.dataset.owner;
-    if (o && o !== d.worker && !confirm(`Kênh này đang chạy ở máy "${o}". Lấy về máy này thì hai máy sẽ cùng chạy một kênh trừ khi bạn ngừng nó ở máy kia trước. Vẫn lấy về?`)) return;
+    if (o && o !== d.worker && !(await sure(`Kênh này đang chạy ở máy "${o}". Lấy về máy này thì hai máy sẽ cùng chạy một kênh trừ khi bạn ngừng nó ở máy kia trước. Vẫn lấy về?`))) return;
     act(async () => { const r = await api("/api/cloud/pull", "POST", { key: b.dataset.pull }); await loadState(); await drawHandover(); toast(`Đã nhận kênh "${r.name}" về máy này.` + (r.logins ? " Đăng nhập YouTube/Facebook đã có sẵn." : " Hãy kết nối YouTube/Facebook cho kênh ở trang của kênh."), 8000); });
   }; });
-  box.querySelectorAll("[data-back]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); if (confirm("Chạy lại kênh này ở máy này? Nếu máy khác cũng đang chạy nó, hãy ngừng ở máy kia trước.")) act(async () => { await api(`/api/channels/${b.dataset.back}/handover`, "POST", { back: true }); await loadState(); await drawHandover(); }, "Kênh chạy lại ở máy này."); }; });
+  box.querySelectorAll("[data-back]").forEach((b) => { b.onclick = async (e) => { e.preventDefault(); if (await sure("Chạy lại kênh này ở máy này? Nếu máy khác cũng đang chạy nó, hãy ngừng ở máy kia trước.")) act(async () => { await api(`/api/channels/${b.dataset.back}/handover`, "POST", { back: true }); await loadState(); await drawHandover(); }, "Kênh chạy lại ở máy này."); }; });
 }
 
 // ---------------------------------------------------------------------- boot

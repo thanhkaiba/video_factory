@@ -2,7 +2,7 @@
    Night: a neon city at night. Day ("Sakura"): a printed manga page, black ink on white paper.
    Panels have ink borders and hard shadows; the overview is a splash page with the cast on stage.
    Readability first: text always sits on a solid panel, never on a picture; motion stops when asked. */
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Baloo+2:wght@600;700;800&family=Barlow+Condensed:ital,wght@0,700;0,800;1,700;1,800;1,900&family=Zen+Maru+Gothic:wght@700;900&display=swap');
+/* fonts: linked from index.html (a stylesheet @import is fetched only after this file, and holds the first paint) */
 
 /* ================================================================== tokens */
 :root, :root[data-theme="dark"] {
@@ -881,7 +881,10 @@ th:first-child:last-child { background:var(--d-band); }
 #view[aria-busy="true"]:not(:empty)::after { content:''; position:fixed; z-index:30; left:0; right:0; top:0; height:3px; background:var(--neon); animation:ld-bar 1.3s cubic-bezier(.4,0,.2,1) infinite; }
 @keyframes ld-bar { from { transform:translateX(-70%) scaleX(.4); } to { transform:translateX(70%) scaleX(.4); } }
 /* the page turn: the new page slides in on a slant (cheap: only moves and fades) */
-#view.mg-turn { animation:d-turn .32s cubic-bezier(.2,.8,.2,1); }
+#view.mg-turn { animation:d-turn .32s cubic-bezier(.2,.8,.2,1); transform-origin:50% 0; }
+/* a change of look (studio.js) draws the new page as a growing circle: the two snapshots sit still, the script clips the new one */
+html.vt-look::view-transition-old(root), html.vt-look::view-transition-new(root) { animation:none; mix-blend-mode:normal; }
+html.vt-look::view-transition-old(root) { z-index:0; } html.vt-look::view-transition-new(root) { z-index:1; }
 @keyframes d-turn { from { opacity:0; transform:translateX(-16px) skewX(-1.5deg); } }
 
 /* ---- dialogs: an ink frame on a blurred, darkened page, with a slanted title band */
@@ -1549,6 +1552,13 @@ h1, .pg-h1 { font-size:clamp(1.9rem,2.6vw,2.6rem); line-height:1.05; }
 }
 @media (max-width:760px) { .kv.kv2.pop { overflow:hidden; overflow:clip; } .kv2.pop .kv-clip { border-radius:0; } .kv2.pop .kv-back { display:none; } .kv2.pop .kv-front .kv-l1 { opacity:1; } }
 :root[data-focus="true"] .kv.kv2.pop { margin-top:0; overflow:hidden; } :root[data-focus="true"] .kv2.pop .kv-back { display:none; } :root[data-focus="true"] .kv2.pop .kv-front .kv-l1 { opacity:1; }
+/* line one would be half hidden from the first moment: it drifts in over her, is read whole, and only then slips behind her */
+@media (min-width:761px) and (prefers-reduced-motion:no-preference) {
+  :root:not([data-focus="true"]) .kv2.pop .kv-front .kv-l1 { animation:kv-l1-over 3.2s cubic-bezier(.2,.8,.2,1) both; }
+  :root:not([data-focus="true"]) .kv2.pop .kv-back .kv-l1 { animation:kv-l1-under 3.2s linear both; }
+}
+@keyframes kv-l1-over { 0% { opacity:0; transform:translateX(-56px); } 16% { opacity:1; transform:none; } 68% { opacity:1; transform:none; } 100% { opacity:0; transform:none; } }
+@keyframes kv-l1-under { 0%, 60% { opacity:0; } 61%, 100% { opacity:1; } }
 
 /* ================================================================== MACHINES: a stage with her standing huge; asleep when every machine is off */
 .mx-stage { position:relative; display:flex; flex-direction:column; min-height:calc(100svh - 330px); }
@@ -1620,3 +1630,131 @@ h1, .pg-h1 { font-size:clamp(1.9rem,2.6vw,2.6rem); line-height:1.05; }
 #view p, #view .muted, #view .lead, #view .note { text-wrap:pretty; }
 #view .lead, #view .lead b { color:var(--text-2); } #view .lead b { color:var(--text); }
 .vf-niche .head h3 { line-height:1.3; }
+
+/* ================================================================== Ctrl+K: the list to go anywhere by name */
+dialog.vf-cmd { border:0; padding:0; background:transparent; color:var(--text); width:min(580px,calc(100vw - 24px)); max-width:none; margin-top:min(14vh,120px); overflow:visible; }
+dialog.vf-cmd::backdrop { background:rgba(0,0,0,.62); }
+dialog.vf-cmd > .card { margin:0; padding:12px; }
+dialog.vf-cmd input { width:100%; min-height:48px; font-size:1.05rem; }
+dialog.vf-cmd ul { list-style:none; margin:10px 0 0; padding:2px; max-height:min(52dvh,430px); overflow:auto; overscroll-behavior:contain; }
+dialog.vf-cmd li { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:44px; padding:8px 12px; border-radius:9px; cursor:pointer; font-weight:600; }
+dialog.vf-cmd li small { flex:none; color:var(--text-2); font-size:.8rem; font-weight:500; }
+dialog.vf-cmd li[aria-selected="true"] { background:var(--primary-soft); box-shadow:inset 0 0 0 2px var(--primary); }
+dialog.vf-cmd li.vf-cmd-none { cursor:default; color:var(--text-2); font-weight:500; }
+dialog.vf-cmd .vf-cmd-foot { display:flex; gap:16px; padding:10px 4px 0; font-size:.8rem; }
+dialog.vf-cmd kbd { display:inline-block; min-width:1.5em; margin-right:3px; padding:1px 5px; border:1px solid var(--border); border-radius:5px; background:var(--surface-2); color:var(--text); font:600 .75rem var(--font,inherit); text-align:center; }
+@media (hover:none) { dialog.vf-cmd .vf-cmd-foot { display:none; } }
+@media (prefers-reduced-motion:no-preference) {
+  dialog.vf-cmd[open] { opacity:1; translate:0 0; transition:opacity .16s ease-out, translate .2s cubic-bezier(.2,.8,.2,1); }
+  @starting-style { dialog.vf-cmd[open] { opacity:0; translate:0 -10px; } }
+}
+/* a card that grows into its page (hub.js): the page under it only fades, the page-turn waits its turn */
+html.vt-morph #view.mg-turn { animation:none; }
+html.vt-morph::view-transition-group(vf-morph) { animation-duration:.42s; animation-timing-function:cubic-bezier(.2,.8,.2,1); }
+html.vt-morph::view-transition-old(vf-morph), html.vt-morph::view-transition-new(vf-morph) { width:100%; height:100%; object-fit:cover; overflow:clip; }
+html.vt-morph::view-transition-old(root), html.vt-morph::view-transition-new(root) { animation-duration:.28s; }
+
+/* ================================================================== SHOW TIME: the pointer, a hit where it clicks, a lock on the
+   main buttons, a short scene when a video is started, numbers that count up, cards that rise as the page is scrolled.
+   All of it is decoration over a page that works without it: nothing here takes a click, and all of it is off in
+   focus mode and for someone who asked for less motion. */
+@media (hover:hover) and (pointer:fine) {
+  :root:not([data-focus="true"]) { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M4 2 27 13.5 16.2 16.6 12 28Z' fill='%230b0716' stroke='%230b0716' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M4 2 27 13.5 16.2 16.6 12 28Z' fill='%23fff' stroke='%23ff4fa3' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M7.6 6.6 15 16.4' stroke='%233ee6ff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 4 2, auto; }
+  :root:not([data-focus="true"]) :is(a[href], button:not(:disabled), .btn:not(:disabled):not([aria-disabled="true"]), summary, [role="button"], [role="option"], select, label[for], label:has(input), input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"]) { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none' stroke-linecap='round'%3E%3Cg stroke='%230b0716' stroke-width='5'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 1v7M16 24v7M1 16h7M24 16h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 1v7M16 24v7M1 16h7M24 16h7'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%23ff4fa3' stroke='%230b0716' stroke-width='1'/%3E%3C/svg%3E") 16 16, pointer; }
+}
+.fx-hit { position:fixed; left:0; top:0; z-index:99970; width:0; height:0; pointer-events:none; }
+.fx-hit::before { content:''; position:absolute; left:-9px; top:-9px; width:18px; height:18px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 12px var(--muse,#ff4fa3), inset 0 0 6px var(--muse,#ff4fa3); animation:fx-ring .42s cubic-bezier(.2,.8,.2,1) forwards; }
+.fx-hit i { position:absolute; left:-1px; top:-1px; width:2px; height:11px; border-radius:2px; background:linear-gradient(#fff,var(--c,#3ee6ff)); transform:rotate(var(--a)) translateY(-10px); transform-origin:50% 0; animation:fx-shard .42s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes fx-ring { to { transform:scale(3.1); opacity:0; } }
+@keyframes fx-shard { to { transform:rotate(var(--a)) translateY(-34px) scaleY(.3); opacity:0; } }
+.fx-lock { position:fixed; left:0; top:0; z-index:99960; width:0; height:0; pointer-events:none; opacity:0; transition:opacity .12s, translate .16s cubic-bezier(.2,.9,.2,1), width .16s cubic-bezier(.2,.9,.2,1), height .16s cubic-bezier(.2,.9,.2,1); }
+.fx-lock.on { opacity:1; }
+.fx-lock i { position:absolute; width:12px; height:12px; border:2.5px solid var(--cyan,#3ee6ff); filter:drop-shadow(0 0 5px var(--cyan,#3ee6ff)); }
+.fx-lock i:nth-child(1) { left:0; top:0; border-right:0; border-bottom:0; } .fx-lock i:nth-child(2) { right:0; top:0; border-left:0; border-bottom:0; }
+.fx-lock i:nth-child(3) { left:0; bottom:0; border-right:0; border-top:0; } .fx-lock i:nth-child(4) { right:0; bottom:0; border-left:0; border-top:0; }
+.fx-lock.on i { animation:fx-lock .9s ease-in-out infinite alternate; }
+@keyframes fx-lock { to { scale:1.25; } }
+/* ---- the scene: one of three (a shoot-out, a race start, a sword cut), a little over two seconds, over the page.
+   Its star is one of the studio's own clips (static/art/clip), playing in a slanted band across the middle. */
+.fxl { position:fixed; inset:0; z-index:99980; overflow:hidden; pointer-events:none; contain:strict; font-family:var(--display,'Barlow Condensed',sans-serif); color:#fff; animation:fxl-out .26s 2.1s ease-in forwards; }
+.fxl * { position:absolute; }
+.fxl-in { inset:0; }
+.fxl-dim { inset:0; background:#07040db8; animation:fxl-in .14s ease-out both; }
+.fxl-girl { left:-2%; right:-2%; top:50%; height:min(70vh,58vw); translate:0 -50%; overflow:hidden; background:#07040d; clip-path:polygon(0 9%,100% 0,100% 91%,0 100%); filter:drop-shadow(0 0 22px var(--muse,#ff4fa3)); animation:fxl-band .24s cubic-bezier(.2,.9,.2,1) both; }
+.fxl-girl video { inset:0; width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; object-position:50% 14%; transform-origin:50% 18%; border-radius:0; filter:saturate(1.15) contrast(1.06); animation:fxl-push 2.4s cubic-bezier(.2,.6,.2,1) both; }
+.fxl-girl::before, .fxl-girl::after { content:''; position:absolute; left:0; right:0; z-index:1; height:7px; background:var(--muse,#ff4fa3); box-shadow:0 0 18px var(--muse,#ff4fa3); }
+.fxl-girl::before { top:0; transform-origin:0 0; transform:skewY(-2.6deg) translateY(4.2vw); display:none; } .fxl-girl::after { display:none; }
+.fxl-edge { left:-2%; right:-2%; top:50%; height:min(70vh,58vw); translate:0 -50%; background:linear-gradient(#fff,#fff) 0 0/100% 4px no-repeat, linear-gradient(var(--muse,#ff4fa3),var(--muse,#ff4fa3)) 0 100%/100% 6px no-repeat; clip-path:polygon(0 9%,100% 0,100% calc(0% + 5px),0 calc(9% + 5px),0 calc(100% - 7px),100% calc(91% - 7px),100% 91%,0 100%); animation:fxl-band .24s cubic-bezier(.2,.9,.2,1) both; }
+.fxl-shade { left:0; right:0; top:50%; height:min(70vh,58vw); translate:0 -50%; background:linear-gradient(90deg,#07040dd9 0,#07040d73 26%,transparent 52%), linear-gradient(0deg,#07040db3 0,transparent 30%); clip-path:polygon(0 9%,100% 0,100% 91%,0 100%); animation:fxl-in .3s both; }
+.fxl-streak { left:0; right:0; top:50%; height:min(70vh,58vw); translate:0 -50%; mix-blend-mode:screen; clip-path:polygon(0 9%,100% 0,100% 91%,0 100%); background:linear-gradient(90deg,transparent,#ffffffb3 40%,transparent) 0 18%/300px 2px repeat-x, linear-gradient(90deg,transparent,#ffffff80 60%,transparent) 90px 41%/300px 3px repeat-x, linear-gradient(90deg,transparent,#ffffff99 30%,transparent) 40px 63%/300px 2px repeat-x, linear-gradient(90deg,transparent,#ffffff73 50%,transparent) 150px 84%/300px 3px repeat-x; animation:fxl-road .2s linear infinite; }
+.fxl-word { left:clamp(18px,6vw,150px); top:calc(50% + min(35vh,29vw) - clamp(120px,17vw,250px)); margin:0; white-space:nowrap; font:italic 900 clamp(60px,12.5vw,190px)/.9 'Barlow Condensed','Arial Narrow',Impact,sans-serif; letter-spacing:-.01em; text-transform:uppercase; text-shadow:5px 5px 0 var(--muse,#ff4fa3), 10px 10px 0 #07040d; -webkit-text-stroke:2px #07040d; paint-order:stroke fill; transform-origin:0 100%; }
+.fxl-sub { left:clamp(22px,6.4vw,158px); top:calc(50% + min(35vh,29vw) - clamp(36px,4.6vw,66px)); padding:4px 18px; background:var(--muse,#ff4fa3); color:#fff; font:italic 800 clamp(14px,1.7vw,22px)/1.4 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:.3em; text-transform:uppercase; white-space:nowrap; transform:skewX(-12deg); box-shadow:4px 4px 0 #07040d; }
+@keyframes fxl-in { from { opacity:0; } }
+@keyframes fxl-out { to { opacity:0; } }
+@keyframes fxl-band { from { clip-path:polygon(0 54%,100% 46%,100% 46%,0 54%); } }
+@keyframes fxl-push { from { transform:scale(1.13) translateX(2%); } to { transform:scale(1.02); } }
+@keyframes fxl-road { to { background-position:-300px 18%, -210px 41%, -260px 63%, -150px 84%; } }
+@keyframes fxl-slam { 0% { opacity:0; transform:scale(2.6) skewX(-10deg); } 60% { opacity:1; transform:scale(.95) skewX(-10deg); } 100% { opacity:1; transform:scale(1) skewX(-10deg); } }
+@keyframes fxl-tag { from { opacity:0; transform:translateX(-60px) skewX(-12deg); } }
+@keyframes fxl-fade { to { opacity:0; } }
+@keyframes fxl-flash { 0% { opacity:1; } 100% { opacity:0; } }
+/* 1: she has the gun; three shots land where the button was */
+.fxl-gun .fxl-in { animation:fxl-kick .12s .42s steps(2), fxl-kick .12s .6s steps(2), fxl-kick .12s .78s steps(2); }
+.fxl-gun .fxl-aim { left:var(--x); top:var(--y); width:150px; height:150px; margin:-75px 0 0 -75px; animation:fxl-aim .46s cubic-bezier(.2,.9,.2,1) both, fxl-fade .2s 1s forwards; }
+.fxl-gun .fxl-flash { inset:0; background:radial-gradient(circle at var(--x) var(--y),#fff 0,#ffe9a8 4%,#ff8a3d 9%,transparent 20%); opacity:0; animation:fxl-flash .16s var(--d) ease-out; }
+.fxl-gun .fxl-hole { left:var(--hx); top:var(--hy); width:clamp(120px,13vw,220px); height:clamp(120px,13vw,220px); translate:-50% -50%; filter:drop-shadow(0 0 10px #fff8); opacity:0; rotate:var(--r); animation:fxl-hole 1.6s var(--d) cubic-bezier(.2,1.4,.3,1) forwards; }
+.fxl-gun .fxl-shell { left:var(--x); top:var(--y); width:8px; height:18px; border-radius:2px; background:linear-gradient(90deg,#8a5a12,#ffd36e 45%,#fff3c4 55%,#b07a1c); opacity:0; animation:fxl-shell .7s var(--d) cubic-bezier(.3,.6,.6,1) forwards; }
+.fxl-gun .fxl-word { animation:fxl-slam .34s .9s cubic-bezier(.2,.9,.2,1) both; }
+.fxl-gun .fxl-sub { animation:fxl-tag .3s 1.08s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes fxl-kick { 0% { transform:translate(7px,-9px); } 50% { transform:translate(-6px,6px); } 100% { transform:none; } }
+@keyframes fxl-aim { 0% { opacity:0; transform:scale(3.4) rotate(-90deg); } 70% { opacity:1; transform:scale(.9) rotate(0); } 100% { opacity:1; transform:scale(1); } }
+@keyframes fxl-hole { 0% { opacity:0; scale:.2; } 10% { opacity:1; scale:1.12; } 16% { scale:1; } 100% { opacity:1; scale:1; } }
+@keyframes fxl-shell { 0% { opacity:1; transform:translate(0,0) rotate(0); } 100% { opacity:0; transform:translate(var(--sx),170px) rotate(540deg); } }
+/* 2: she is on the bike; the lights go green */
+.fxl-race .fxl-lamps { right:clamp(18px,6vw,150px); top:calc(50% - min(35vh,29vw) + clamp(44px,6vw,90px)); display:flex; gap:12px; padding:9px 14px; border-radius:30px; background:#07040d; border:2px solid #fff; animation:fxl-in .2s .15s both; }
+.fxl-race .fxl-lamps i { position:static; width:clamp(20px,2.2vw,34px); height:clamp(20px,2.2vw,34px); border-radius:50%; background:#3a1220; animation:fxl-lamp 2.4s var(--d) steps(1) both; }
+.fxl-race .fxl-girl video { animation:fxl-ride 2.4s cubic-bezier(.5,0,.3,1) both; }
+.fxl-race .fxl-word { animation:fxl-slam .3s .86s cubic-bezier(.2,.9,.2,1) both; }
+.fxl-race .fxl-sub { animation:fxl-tag .3s 1.02s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes fxl-lamp { 0% { background:#ff2d4a; box-shadow:0 0 16px #ff2d4a; } 30% { background:#38e8b0; box-shadow:0 0 22px #38e8b0; } }
+@keyframes fxl-ride { 0% { transform:scale(1.16) translateX(-5%); } 34% { transform:scale(1.13) translateX(-4%); } 100% { transform:scale(1.03) translateX(1%); } }
+/* 3: she has the sword; two cuts */
+.fxl-cut .fxl-blade { left:-10%; right:-10%; top:50%; height:7px; background:linear-gradient(90deg,transparent,#fff 18%,#fff 82%,transparent); box-shadow:0 0 26px 7px var(--muse,#ff4fa3); transform:rotate(var(--r)); clip-path:inset(-60px var(--cr,100%) -60px var(--cl,0)); animation:fxl-blade .2s var(--d) cubic-bezier(.9,0,.1,1) forwards, fxl-fade .4s calc(var(--d) + .3s) forwards; }
+.fxl-cut .fxl-flash { inset:0; background:#ffffff73; opacity:0; animation:fxl-flash .22s .62s ease-out; }
+.fxl-cut .fxl-word { animation:fxl-slam .32s .74s cubic-bezier(.2,.9,.2,1) both; }
+.fxl-cut .fxl-sub { animation:fxl-tag .3s .92s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes fxl-blade { to { clip-path:inset(-60px 0 -60px 0); } }
+@media (max-width:760px) { .fxl-girl, .fxl-edge, .fxl-shade, .fxl-streak { height:min(52vh,86vw); } .fxl-word { top:calc(50% + min(26vh,43vw) - 92px); } .fxl-sub { top:calc(50% + min(26vh,43vw) - 30px); } .fxl-race .fxl-lamps { top:calc(50% - min(26vh,43vw) + 46px); } }
+/* ---- small things */
+.wf-brand:hover > div { animation:fx-glitch .36s steps(2) 1; }
+@keyframes fx-glitch { 0% { text-shadow:-3px 0 var(--cyan,#3ee6ff), 3px 0 var(--primary,#ff4fa3); transform:translateX(2px) skewX(-8deg); } 50% { text-shadow:3px 0 var(--cyan,#3ee6ff), -3px 0 var(--primary,#ff4fa3); transform:translateX(-2px) skewX(6deg); } }
+@supports (animation-timeline:view()) {
+  @media (prefers-reduced-motion:no-preference) {
+    :root:not([data-dense]):not([data-focus="true"]) #view > .card { animation:fx-reveal linear both; animation-timeline:view(); animation-range:entry 0% entry 34%; }
+  }
+}
+@keyframes fx-reveal { from { opacity:0; transform:translateY(34px) scale(.975); } }
+@media (prefers-reduced-motion:reduce) { .fxl, .fx-hit, .fx-lock { display:none!important; } .wf-brand:hover > div { animation:none; } }
+:root[data-focus="true"] .fxl, :root[data-focus="true"] .fx-hit, :root[data-focus="true"] .fx-lock { display:none!important; }
+
+/* ---- the owner's chosen clips, around the portal: standing ones beside a question and the Ctrl+K list, sitting and
+   lying ones at the foot of a page and in the free place next to the channel cards. A still picture until it is in
+   view; hidden in focus mode; a still picture only for someone who asked for less motion. */
+.fx-clip { position:relative; display:block; overflow:hidden; background:#07040d; pointer-events:none; }
+.fx-clip video { position:absolute; inset:0; display:block; width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; border-radius:0; filter:saturate(1.12) contrast(1.04); }
+#fx-lounge { position:relative; width:min(100% - 32px,860px); margin:34px auto 6px; filter:drop-shadow(7px 7px 0 var(--hard,#ff4fa3)); }
+#fx-lounge .fx-clip { aspect-ratio:16/7; clip-path:polygon(3% 0,100% 0,97% 100%,0 100%); }
+#fx-lounge .fx-tag { position:absolute; left:5%; bottom:12px; z-index:1; padding:3px 14px; background:var(--muse,#ff4fa3); color:#fff; font:italic 800 .82rem/1.5 var(--display,inherit); letter-spacing:.14em; text-transform:uppercase; transform:skewX(-12deg); box-shadow:3px 3px 0 #07040d; }
+#fx-lounge .fx-tag b { margin-right:8px; font-weight:900; letter-spacing:.2em; }
+.fx-tile { position:relative; display:block; min-height:230px; transform:skewX(-5deg); border:3px solid var(--ink); box-shadow:7px 7px 0 var(--hard-2,#7c4dff); overflow:hidden; text-decoration:none; transition:transform .15s, box-shadow .15s; }
+.fx-tile:hover { transform:skewX(-5deg) translate(-3px,-3px); box-shadow:10px 10px 0 var(--primary); }
+.fx-tile .fx-clip { position:absolute; inset:0 -6%; transform:skewX(5deg); }
+.fx-tile .fx-tag { position:absolute; left:14px; bottom:12px; z-index:1; padding:5px 14px; background:#07040dd9; color:#fff; border:2px solid #fff; font:800 .9rem/1.4 var(--display,inherit); transform:skewX(5deg); }
+.fx-side { position:absolute; bottom:-10px; z-index:-1; width:clamp(150px,13vw,230px); aspect-ratio:9/17; border:3px solid var(--ink,#fff); box-shadow:6px 6px 0 var(--muse,#ff4fa3); animation:fx-side .34s cubic-bezier(.2,.9,.2,1) both; }
+dialog.vf-dlg > .fx-side { right:calc(100% + 14px); clip-path:polygon(0 0,100% 4%,100% 100%,0 96%); --from:-26px; }
+dialog.vf-cmd > .fx-side { left:calc(100% + 14px); top:0; bottom:auto; clip-path:polygon(0 4%,100% 0,100% 96%,0 100%); --from:26px; }
+@keyframes fx-side { from { opacity:0; transform:translateX(var(--from,0)); } }
+@media (max-width:1000px) { .fx-side { display:none; } }
+@media (max-width:760px) { .fx-tile { transform:none; min-height:190px; } .fx-tile:hover { transform:none; } .fx-tile .fx-clip, .fx-tile .fx-tag { transform:none; } .fx-tile .fx-clip { inset:0; } }
+@media (prefers-reduced-motion:reduce) { .fx-side { animation:none; } }
+:root[data-focus="true"] #fx-lounge, :root[data-focus="true"] .fx-tile, :root[data-focus="true"] .fx-side { display:none; }

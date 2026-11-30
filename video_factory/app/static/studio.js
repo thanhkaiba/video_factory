@@ -120,7 +120,10 @@
       root.addEventListener('input', ev => { const current = root.querySelector('.studio-unsaved'); if (current && !ev.target.closest('.studio-config-nav') && ev.target.id !== 'c-preview-text') { current.textContent = 'Có thay đổi chưa lưu'; current.classList.add('changed'); } });
     }
   }
+  // The browser's own bar (phone, installed app) takes the page's colour, also after the look is changed.
+  const themeColor = () => { const m = document.querySelector('meta[name="theme-color"]'), bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg; };
   function initAppearance() {
+    themeColor();
     const button = document.querySelector('#theme-btn');
     if (!button) return;
     button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
@@ -145,10 +148,16 @@
     dialog.querySelector('.icon-only').onclick = () => dialog.close();
     dialog.addEventListener('click', ev => { if (ev.target === dialog) { const r = dialog.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dialog.close(); } });
     dialog.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
-      const look = b.dataset.look, theme = look === 'light' ? 'light' : 'dark';
-      document.documentElement.dataset.theme = theme; document.documentElement.dataset.palette = look;
+      const look = b.dataset.look, theme = look === 'light' ? 'light' : 'dark', el = document.documentElement;
+      const change = () => { el.dataset.theme = theme; el.dataset.palette = look; themeColor(); sync(); };
       try { localStorage.setItem('vf-theme', theme); localStorage.setItem('vf-palette', look); } catch {}
-      sync();
+      // the new look opens as a circle from the button pressed (browsers without view transitions, or asked for less motion: at once)
+      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      el.classList.add('vt-look');
+      const t = document.startViewTransition(change);
+      t.ready.then(() => el.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+      t.finished.finally(() => el.classList.remove('vt-look'));
     });
     dialog.querySelector('input').onchange = ev => { const value = String(ev.target.checked); document.documentElement.dataset.focus = value; try { localStorage.setItem('vf-focus', value); } catch {} };
   }
