@@ -904,11 +904,17 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       go.textContent = n > 1 ? `Tạo ${n} video` : type === "vietsub" ? "Thêm video" : "Tạo video";
       ta.rows = Math.max(3, Math.min(10, ta.value.split(String.fromCharCode(10)).length + 1));
       list.hidden = n < 2;
-      list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t) => `<li>${e(t)}</li>`).join("")}</ol>`;
+      list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t, i) => `<li><span>${e(t)}</span><button type="button" class="nv-del" data-nv-del="${i}" aria-label="Bỏ video ${i + 1}: ${e(t.slice(0, 60))}" title="Bỏ video này khỏi danh sách">✕</button></li>`).join("")}</ol>`;
       q("#nv-hint").textContent = n ? (n > 1 ? "" : "Sẽ tạo 1 video theo dòng bạn gõ.") : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
     };
     try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; sessionStorage.removeItem(k); } } catch {}
     q("#nv-topics").oninput = sync; sync();
+    q("#nv-list").onclick = (ev) => {  // a video not wanted is taken out of the list (and out of the box above)
+      const b = ev.target.closest("[data-nv-del]"); if (!b) return;
+      const keep = lines(); keep.splice(+b.dataset.nvDel, 1);
+      q("#nv-topics").value = keep.join(String.fromCharCode(10)); sync();
+      (q(`[data-nv-del="${Math.min(+b.dataset.nvDel, keep.length - 1)}"]`) || q("#nv-topics")).focus();
+    };
     H.dirty = () => H.route.page === "channel" && H.route.tab === "videos" && !!(q("#nv-topics")?.value.trim() || q("#nv-notes")?.value.trim());  // topics typed and not sent yet
     q("#nv-topics").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); q("#nv-go").click(); } });
     if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)

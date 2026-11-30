@@ -2049,3 +2049,9 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 #nv-list[hidden], #nv-auto-box[hidden] { display:none!important; }
 #nv-list .nv-list-h { color:var(--text-2); margin-bottom:4px; }
 #nv-list ol { margin:0; padding-left:1.6em; display:grid; gap:2px; } #nv-list li::marker { font-weight:800; color:var(--primary); }
+
+#nv-list li > span { overflow-wrap:anywhere; }
+#nv-list li { padding:2px 0; } #nv-list li:has(.nv-del) { display:list-item; }
+#nv-list li .nv-del { float:right; margin:-2px 0 0 10px; width:36px; height:36px; display:grid; place-items:center; border:2px solid var(--border); border-radius:8px; background:var(--surface); color:var(--danger,#fb7185); font-size:1rem; font-weight:800; cursor:pointer; }
+#nv-list li .nv-del:hover, #nv-list li .nv-del:focus-visible { border-color:var(--danger,#fb7185); background:color-mix(in srgb,var(--danger,#fb7185) 16%,var(--surface)); }
+#nv-list li { min-height:40px; clear:both; }
