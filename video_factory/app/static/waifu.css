@@ -2101,7 +2101,7 @@ img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:
 .vc-acts .btn.primary { background:var(--neon); }
 
 @media (max-width:900px) {
-  .vcard { grid-template-columns:minmax(0,1fr); } .vc-stk { right:auto; left:14px; } .vcard .vc-l img.lie { height:150%; left:58%; }
+  .vcard { grid-template-columns:minmax(0,1fr); } .vc-stk { right:auto; left:14px; } .vcard::after { left:auto; right:22px; }   /* the tape moves off the sticker */ .vcard .vc-l img.lie { height:150%; left:58%; }
   .vc-art::after { background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 85%,transparent) 0,transparent 45%,color-mix(in srgb,var(--surface) 88%,transparent) 100%); }
   .vc-side { align-items:flex-start; max-width:none; padding:0 16px 16px 18px; }
   .vc-side .gv-sb { align-items:flex-start; } .vc-mach { text-align:left; } .vc-acts { justify-content:flex-start; }

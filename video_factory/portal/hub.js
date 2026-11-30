@@ -620,10 +620,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     "al-prinzeugen-2": [.43, .47, .7, .45, .45, .5], "al-taihou-3": [.5, .5, .6, .47, .48, .45], "al-grafzeppelin": [.52, .43, .55, .45, .5, .5] };
   const LIE_POOL = Object.keys(LIE).filter((k) => k !== "al-grafzeppelin");  // she, in black, is kept for another channel's video
   // every channel has its own picture, always the same one; [the picture's <img>, the channel's colour]
-  const artOf = (j, row = false) => {
+  const artOf = (j, row = false, vid = "") => {
     const x = foreign(j); let h = 7; for (const ch of String(j.channel || "x")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const id = x ? "al-grafzeppelin" : LIE_POOL[h % LIE_POOL.length], [cx, cy, w] = LIE[id].slice(row ? 3 : 0);
-    if (window.VFFunny?.on()) return [`<img class="lie" src="${window.VFFunny.of(x ? "x" : j.channel || "x")}" alt="" decoding="sync">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
+    if (window.VFFunny?.on()) return [`<img class="lie" src="${window.VFFunny.of(vid || (x ? "x" : j.channel || "x"))}" alt="" decoding="sync">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
     return [`<img class="lie" src="/static/art/waifu/${id}.webp" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
   };
   // one picture in a panel beside the waiting line: the channel of the video that is next
@@ -642,7 +642,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     done: ["完成", "XONG"], error: ["エラー", "LỖI"], cancelled: ["中止", "ĐÃ HUỶ"] };
   const lastP = {};  // how far each video was the last time its card was drawn: the colour then glides to the new place
   const vcArt = (j, id) => {
-    const [img, col] = artOf(j), p = jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
+    const [img, col] = artOf(j, false, id), p = jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
     const kind = ["error", "cancelled"].includes(j.status) ? "err" : isReview(j) ? "review" : ["running", "uploading"].includes(j.status) ? "run" : p >= 100 ? "done" : "idle";
     const [jp, vn] = STK[j.status] || ["", String(j.status || "")];
     return [`<div class="vc-art" aria-hidden="true"><span class="vc-l b">${img}</span><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
@@ -2113,15 +2113,25 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const go = box.querySelector(".gt-enter"); go.focus(); go.onclick = () => done(t.id);
     };
     if (won) { cards.forEach((c, i) => { c.onclick = () => { cards.forEach((x) => (x.disabled = true)); settle(i); }; }); cards[0].focus(); return; }
-    // lost: a light runs over the face-down cards, slowing down, and stops on one; that one turns over
-    const pick = gateDraw();
-    let k = 0, wait = 70; const steps = 14;
-    const tick = () => {
-      cards.forEach((c, i) => c.classList.toggle("lit", i === k % cards.length));
-      if (k >= steps && k % cards.length === pick) { setTimeout(() => { cards[pick].classList.add("open"); settle(pick); }, 350); return; }
-      k++; wait *= 1.13; setTimeout(tick, wait);
+    // lost: the cards lie face down and the player opens one ("Mở thẻ", or a card itself); a light runs over them, slowing down,
+    // and stops on the card drawn by the odds (GATE_ODDS); that one turns over
+    const end = box.querySelector(".gt-end");
+    end.innerHTML = '<button type="button" class="btn primary gt-open">Mở thẻ theme</button>';
+    const open = () => {
+      if (end.dataset.busy) return; end.dataset.busy = "1"; end.innerHTML = "";
+      cards.forEach((c) => (c.disabled = true));
+      const pick = gateDraw();
+      let k = 0, wait = 70; const steps = 14;
+      const tick = () => {
+        cards.forEach((c, i) => c.classList.toggle("lit", i === k % cards.length));
+        if (k >= steps && k % cards.length === pick) { setTimeout(() => { cards[pick].classList.add("open"); settle(pick); }, 350); return; }
+        k++; wait *= 1.13; setTimeout(tick, wait);
+      };
+      tick();
     };
-    setTimeout(tick, 500);
+    end.querySelector(".gt-open").onclick = open;
+    end.querySelector(".gt-open").focus();
+    cards.forEach((c) => { c.disabled = false; c.onclick = open; });
   }
 
   // ---------------------------------------------------------------- push: the news on this device even with the portal closed

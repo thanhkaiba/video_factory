@@ -235,6 +235,7 @@
   addEventListener('hashchange', () => { turn++; });
   const look = (m) => {
     const alts = ALTS[m.id] || [], i = turn % (alts.length + 1);
+    if (document.documentElement.dataset.show === 'funny') return { src: window.VFFunny.of(m.id + (i || '')), cut: false, fx: false, wide: false };   // the funny look: a funny picture, a new one each page as the others
     return i ? { src: `${W}${alts[i - 1]}.webp`, cut: false, fx: false, wide: false } : { src: srcOf(m), cut: m.cut, fx: m.fx, wide: m.wide };
   };
   // The "funny" look (show level in studio.js): every picture of a character becomes a funny anime reaction from art/funny
@@ -1053,7 +1054,7 @@
   const POS = { 25: 0, 26: 0, 22: 14, 19: 14, 20: 6, 38: 80 }, FLIP = new Set([26, 22]);
   const MUZZLE = { 25: [24, 24], 26: [4, 14] };  // where her gun's muzzle is in the band (percent): the flashes and the shells start there
   let shown = 0;
-  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; shown = n; return `<div class="fxl-girl" style="--dir:${FLIP.has(n) ? -1 : 1}"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
+  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; shown = n; if (root.dataset.show === 'funny') return `<div class="fxl-girl"><img src="${window.VFFunny.of('clip' + n)}" alt=""></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; return `<div class="fxl-girl" style="--dir:${FLIP.has(n) ? -1 : 1}"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
   const SCENES = {
     gun: (sub) => {
       const shots = [.55, .65, .75].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
@@ -1136,7 +1137,7 @@
   const WIDE = { 2: 5, 11: 30, 37: 15, 27: 15, 20: 30, 22: 20, 41: 20, 3: 0, 32: 0, 7: 20, 19: 14 };
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
-  const clip = (n, tall) => `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
+  const clip = (n, tall) => root.dataset.show === 'funny' ? `<span class="fx-clip" aria-hidden="true"><img src="${window.VFFunny.of('clip' + n)}" alt="" decoding="async"></span>` : `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
   // a clip moves only while it is on screen (and never for someone who asked for less motion or to save data)
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => {
     const v = e.target;
