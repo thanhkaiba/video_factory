@@ -27,9 +27,17 @@
           "$id": {
             ".write": "!data.exists() && auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
             ".validate": "newData.hasChildren(['won', 'at']) && newData.child('won').isBoolean() && newData.child('at').isNumber() && (!newData.child('mode').exists() || (newData.child('mode').isString() && newData.child('mode').val().length <= 10)) && (!newData.child('theme').exists() || (newData.child('theme').isString() && newData.child('theme').val().length <= 10))",
-            "$field": { ".validate": "$field === 'won' || $field === 'at' || $field === 'mode' || $field === 'theme'" }
+            "char": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "$field": { ".validate": "$field === 'won' || $field === 'at' || $field === 'mode' || $field === 'theme' || $field === 'char'" }
           }
         }
+      }
+    },
+    "vfgatecfg": {
+      "$uid": {
+        ".read": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))))",
+        ".write": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",
+        ".validate": "newData.hasChildren(['mode']) && (newData.child('mode').val() === 'game' || newData.child('mode').val() === 'pick')"
       }
     },
     "vfkick": {

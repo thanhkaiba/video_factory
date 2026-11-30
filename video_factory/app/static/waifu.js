@@ -270,7 +270,7 @@
     const own = ownMedia('nhanvat')?.filter((x) => x.kind !== 'clip');   // the owner's character pictures replace the cast's, one per character
     return own?.length ? own[hashOf(m.id) % own.length].src : m.src || `${W}${m.id}.webp`;
   };
-  const pick = (id) => { try { localStorage.setItem(KEY, id); } catch {} paint(); };
+  const pick = (id) => { const was = current().id; try { localStorage.setItem(KEY, id); } catch {} paint(); if (id !== was) dispatchEvent(new CustomEvent('vf-muse-picked', { detail: id })); };
   const step = (d) => { const l = all(), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };
   const R = () => window.VF_REMOTE;
   const owner = () => !!R()?.uid?.() && R().role?.() === 'owner';

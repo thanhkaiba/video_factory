@@ -2017,6 +2017,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // Once a day for each account on this device, after the opening screen: swat flies or shoot birds, chosen at random. It is meant to be
   // fair but not easy (about two wins in five; the numbers are in GAME). The look it gives holds for a day; a channel manager cannot change it meanwhile
   // (the show button is hidden). Only the portal's owner may skip it. The four looks are the show levels of studio.js.
+  addEventListener("vf-muse-picked", (ev) => {
+    if (!H.active || R().test) return;
+    R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`,
+      { won: true, mode: "char", theme: document.documentElement.dataset.show || "", char: String(ev.detail || "").slice(0, 60), at: now() }).catch(() => {});
+  });
   const GATE_THEMES = [
     { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-yorktownii.webp" },
     { id: "calm", jp: "まったり", sub: "静かな絵", vn: "Êm dịu · ảnh tĩnh", pic: "/static/art/waifu/al-illustrious-2.webp" },
@@ -2035,6 +2040,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const DAY = 86400000;
   const signInAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
   const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() && (!g.login || !signInAt() || g.login === signInAt()) ? g : null; } catch { return null; } };
+  const dayOf = (t = Date.now()) => { const x = new Date(t); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
+  // "pick" way in: the theme of the day before is locked (one day each); to keep it, the game has to be passed
+  const yesterdayTheme = () => { try { const l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); return l && l.day === dayOf(Date.now() - DAY) ? l.theme : ""; } catch { return ""; } };
   const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
@@ -2046,10 +2054,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     }
     while (document.getElementById("vf-splash")) await new Promise((ok) => setTimeout(ok, 400));  // after the opening screen
     H.gateAt = Date.now();
-    const owner = R().role() === "owner", mode = Math.random() < 0.5 ? "flies" : "birds", G = GAME[mode];
+    // the way in, set by Admin tổng on the people page: the robot check (a game), or simply picking the look
+    const pickOnly = ((await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}).mode === "pick";
+    const owner = R().role() === "owner", game = Math.random() < 0.5 ? "flies" : "birds", mode = pickOnly ? "pick" : game, G = GAME[game];
     const d = document.createElement("dialog");
-    d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.setAttribute("aria-labelledby", "gt-h");
-    const rules = mode === "flies"
+    d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.dataset.game = game; d.setAttribute("aria-labelledby", "gt-h");
+    const rules = game === "flies"
       ? ["Đập ruồi", `Đập trúng ${G.need} con ruồi trong ${GAME.secs} giây!`, "Ruồi biết né vợt đấy, nhanh tay lên."]
       : ["Bắn chim", `Bắn rơi ${G.need} con chim trong ${GAME.secs} giây!`, `Chỉ có ${G.shots} viên đạn, bắn trượt là mất.`];
     d.innerHTML = `<div class="gt-panel">
@@ -2063,18 +2073,26 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     d.addEventListener("cancel", (ev) => { if (!owner) ev.preventDefault(); });   // only the owner may leave without playing
     const done = (id) => {
       try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY, login: signInAt() })); } catch {}
+      if (id) try { localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf() })); } catch {}
       d.close(); d.remove();
       gateLock(!!id);
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
     };
     d.querySelector(".gt-skip")?.addEventListener("click", () => done(""));
     d.showModal();
+    if (pickOnly) {   // no game: the four looks face up at once
+      d.querySelector("#gt-h").textContent = "Chọn theme hôm nay";
+      d.querySelector(".gt-eyebrow").textContent = "THEME · テーマ";
+      result(d, true, done, { lock: yesterdayTheme() });
+      return;
+    }
     d.querySelector(".gt-go").focus();
-    d.querySelector(".gt-go").addEventListener("click", () => { d.querySelector(".gt-cover").hidden = true; play(d, mode, (won) => result(d, won, done)); }, { once: true });
+    d.querySelector(".gt-go").addEventListener("click", () => { d.querySelector(".gt-cover").hidden = true; play(d, game, (won) => result(d, won, done)); }, { once: true });
     d.querySelector(".gt-quit").addEventListener("click", () => { d.dataset.mode = "giveup"; result(d, false, done); }, { once: true });   // no game: straight to the draw, as a loss
   }
   // The game itself, on a canvas: the pointer is a fly swatter or a gun sight. cb(won) at the end.
   function play(d, mode, cb) {
+    const run_ = (d._play = (d._play || 0) + 1);   // a newer game on this canvas ends the drawing of this one
     const G = GAME[mode], cv = d.querySelector(".gt-cv"), cx = cv.getContext("2d"), dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = cv.clientWidth, Hh = cv.clientHeight; cv.width = W * dpr; cv.height = Hh * dpr; cx.scale(dpr, dpr);
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -2189,28 +2207,51 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         if (score >= G.need) end(true);
         else if (left <= 0 || (mode === "birds" && shots <= 0 && !birds.some((b) => b.fall && b.y < Hh))) end(false);
       }
-      if (d.open) requestAnimationFrame(frame);
+      if (d.open && d._play === run_) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   }
   // Won: the four looks face up, pick one. Lost: face down, the cards are dealt and one turns over by lot.
-  function result(d, won, done) {
-    const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage");
+  function result(d, won, done, opt = {}) {
+    const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage"), pick = d.dataset.mode === "pick";
     stage.hidden = true; box.hidden = false;
-    const card = (t, i) => `<button type="button" class="gt-card t-${t.id}" data-i="${i}" ${won ? "" : "disabled"}>
+    const lock = pick ? opt.lock || "" : "";
+    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won ? "" : "disabled"} ${t.id === lock ? `title="Hôm qua đã dùng theme này: chơi qua trò chơi để dùng tiếp"` : ""}>
       <span class="gt-face">${t.pic ? `<img src="${e(t.pic)}" alt="" decoding="async">` : '<span class="gt-enso" aria-hidden="true" lang="ja">集</span>'}<b lang="ja">${t.jp}</b><small lang="ja">${t.sub}</small><i>${e(t.vn)}</i></span>
       <span class="gt-back" aria-hidden="true"><b lang="ja">運</b></span></button>`;
-    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
+    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> đã dùng hôm qua: muốn dùng tiếp thì phải qua trò chơi.` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
       <div class="gt-cards ${won ? "" : "down"}">${GATE_THEMES.map(card).join("")}</div><div class="gt-end"></div>`;
     const cards = [...box.querySelectorAll(".gt-card")];
-    const settle = (i) => {
+    // yesterday's theme: the same game as the robot check; passed, it is taken; not passed, another theme or another go
+    const unlock = (i) => {
+      const t = GATE_THEMES[i], cover = d.querySelector(".gt-cover");
+      box.hidden = true; stage.hidden = false; cover.hidden = false;
+      cover.querySelector(".gt-note").innerHTML = `Theme <b lang="ja">${t.jp}</b> đã dùng hôm qua. Qua trò chơi để dùng tiếp hôm nay.`;
+      const go = cover.querySelector(".gt-go"), quit = cover.querySelector(".gt-quit");
+      quit.textContent = "Thôi, chọn theme khác";
+      go.onclick = () => { cover.hidden = true; play(d, d.dataset.game || "flies", (ok) => {
+        if (ok) return result(d, true, done, { pre: i, unlocked: t.id, note: `Qua rồi! Theme <b lang="ja">${t.jp}</b> dùng tiếp hôm nay.` });
+        R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won: false, mode: d.dataset.game || "", theme: t.id, at: now() }).catch(() => {});
+        result(d, true, done, { lock: t.id, note: `Chưa qua… Chọn một theme khác, hoặc bấm lại <b lang="ja">${t.jp}</b> để chơi lần nữa.` });
+      }); };
+      quit.onclick = () => result(d, true, done, { lock: t.id });
+      go.focus();
+    };
+    const settle = (i, how = "") => {
       const t = GATE_THEMES[i];
-      R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won, mode: d.dataset.mode || "", theme: t.id, at: now() }).catch(() => {});   // the owner reads these on the admins page
+      R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won, mode: how || d.dataset.mode || "", theme: t.id, char: String(window.VFWaifu?.current?.()?.id || "").slice(0, 60), at: now() }).catch(() => {});   // the owner reads these on the admins page
       cards.forEach((c, k) => c.classList.toggle("picked", k === i));
       box.querySelector(".gt-end").innerHTML = `<p class="gt-today">Theme hôm nay: <b lang="ja">${t.jp}</b> · ${e(t.vn)}</p><button type="button" class="btn primary gt-enter">Vào portal</button>`;
       const go = box.querySelector(".gt-enter"); go.focus(); go.onclick = () => done(t.id);
     };
-    if (won) { cards.forEach((c, i) => { c.onclick = () => { cards.forEach((x) => (x.disabled = true)); settle(i); }; }); cards[0].focus(); return; }
+    if (won) {
+      cards.forEach((c, i) => { c.onclick = () => {
+        if (GATE_THEMES[i].id === lock) return unlock(i);   // yesterday's theme: the game first
+        cards.forEach((x) => (x.disabled = true)); settle(i, opt.unlocked === GATE_THEMES[i].id ? "unlock" : "");
+      }; });
+      if (opt.pre != null) { cards.forEach((x) => (x.disabled = true)); settle(opt.pre, "unlock"); } else (cards.find((c) => !c.classList.contains("gt-locked")) || cards[0]).focus();
+      return;
+    }
     // lost: the cards lie face down and the player opens one ("Mở thẻ", or a card itself); a light runs over them, slowing down,
     // and stops on the card drawn by the odds (GATE_ODDS); that one turns over
     const end = box.querySelector(".gt-end");
@@ -3056,6 +3097,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     // the robot check at the door (the opening game): wins and losses per account, read by the owner only
     const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
+    const gateMode = owner ? (((await R().db("GET", `vfgatecfg/${uid}`).catch(() => null)) || {}).mode || "game") : "game";
     const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
     const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
     const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
@@ -3080,14 +3122,23 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };   // when the owner last signed each one out
     const record = (k) => {
       if (!games) return "";
-      const all = Object.values(games[k] || {}).filter(Boolean), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
-      if (!all.length) return '<div class="gt-stats"><span class="muted">Xác thực robot: chưa chơi</span></div>';
+      const every = Object.values(games[k] || {}).filter(Boolean);
+      const chars = every.filter((g) => g.mode === "char"), picks = every.filter((g) => g.mode === "pick" || g.mode === "unlock");
+      const name = (id) => (window.VFWaifu?.all?.() || []).find((m) => m.id === id)?.name || id;
+      const top = (list, key, label) => { const n = {}; list.forEach((g) => { if (g[key]) n[g[key]] = (n[g[key]] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, c]) => `${e(label(v))} ×${c}`).join(" · "); };
+      const lastChar = chars.sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+      const pickLine = picks.length || chars.length ? `<div class="gt-stats"><span class="badge">Tự chọn: ${picks.length} lần${picks.length ? ` · ${top(picks, "theme", (t) => GATE_THEMES.find((x) => x.id === t)?.jp || t)}` : ""}</span>${chars.length ? `<span class="badge">Nhân vật chính: ${e(name(lastChar.char))} (đổi lúc ${new Date(lastChar.at).toLocaleString("vi-VN")}) · đã chọn ${top(chars, "char", name)}</span>` : ""}</div>` : "";
+      const all = every.filter((g) => g.mode !== "char" && g.mode !== "pick"), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
+      if (!all.length) return pickLine + '<div class="gt-stats"><span class="muted">Xác thực robot: chưa chơi</span></div>';
       const pct = (n) => `${Math.round((n / all.length) * 100)}%`;
       const looks = GATE_THEMES.map((t) => { const n = all.filter((g) => g.theme === t.id).length; return `<span class="gt-stat t-${t.id}" title="${e(t.vn)}"><b lang="ja">${t.jp}</b> ${n} · ${pct(n)}</span>`; }).join("");
-      return `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">Xác thực robot: thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
+      return pickLine + `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">Xác thực robot: thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
     };
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
+      ${owner ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0 12px;flex-wrap:wrap"><label for="ad-gate" style="margin:0">Cách vào portal mỗi ngày</label>
+        <select id="ad-gate" style="max-width:360px"><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme luôn, không chơi</option></select>
+        <span class="muted">Áp dụng từ lần vào portal tiếp theo của mỗi người. Mọi lựa chọn theme và nhân vật chính đều được ghi lại bên dưới.</span></div>` : ""}
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
         ${owner ? `<tr><td><div class="ad-who">${avBtn("owner", R().email())}<div><b>${e(R().email())}</b><div class="muted">Admin tổng</div></div></div>${lastIn("owner")}${record("owner")}${sessBox("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
@@ -3107,6 +3158,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       await R().db("PUT", `vfmember/${k}`, R().uid()).catch(async (err) => { await R().db("DELETE", `vfm/${uid}/${k}`).catch(() => {}); throw new Error(/quyền/.test(err?.message || "") ? "Email này đã là người quản trị của một portal khác." : err.message); });  // a refusal means the email is taken; a network failure is said as what it is
       await drawAdmins();
     }, "Đã thêm. Giao kênh cho họ ở bảng trên; họ đăng nhập portal bằng email này.");
+    q("#ad-gate")?.addEventListener("change", (ev) => run(async () => { await R().db("PUT", `vfgatecfg/${uid}`, { mode: ev.target.value }); }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
     $v().onchange = (ev) => {  // hand a channel to a manager, or take it back
       const b = ev.target.closest("[data-assign]"); if (!b) return;
       const path = `channels/${b.dataset.ch}/managers/${b.dataset.assign}`, on = b.checked;
