@@ -666,8 +666,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = turnOrder(), had = document.activeElement?.closest?.("#turns li")?.dataset.id;
     box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
-      <div class="muted" style="margin-bottom:10px">Kéo <b>≡</b> để đổi thứ tự.</div>
-      <div class="turns-wrap"><ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span></li>`).join("")}</ol>${turnArt(list[0][1])}</div>`;
+      <div class="muted" style="margin-bottom:10px">Bấm <b>▲ ▼</b> để đổi chỗ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>.</div>
+      <div class="turns-wrap"><ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`).join("")}</ol>${turnArt(list[0][1])}</div>`;
     const ol = box.querySelector("ol"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
@@ -676,6 +676,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       set.forEach(([, j]) => { delete j.prio; }); drawTurns(); qa("[data-jobs]").forEach((b) => drawJobList(b));
       try { for (let i = 0; i < set.length; i += 4) await Promise.all(set.slice(i, i + 4).map(([id]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: null, updated: now() }))); say("Các kênh lại thay phiên nhau."); }
       catch (err) { say(err.message || "Chưa đổi được. Thử lại sau ít phút.", true); }
+    });
+    // one tap: up, down, to the top (dragging is hard on a phone)
+    ol.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-mv]"); if (!b || b.disabled) return;
+      const li = b.closest("li"), d = b.dataset.mv;
+      if (d === "top") ol.prepend(li);
+      else { const other = d === "-1" ? li.previousElementSibling : li.nextElementSibling; if (!other) return; if (d === "-1") other.before(li); else other.after(li); }
+      const now_ = ids(); setTurns(now_, now_.indexOf(li.dataset.id));
     });
     ol.addEventListener("keydown", (ev) => {
       const li = ev.target.closest(".turn-grip")?.parentElement; if (!li || !["ArrowUp", "ArrowDown"].includes(ev.key)) return;
@@ -2697,6 +2705,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // libOnly: "🔎 AI tìm ảnh" on the library page: the search alone, for a theme and a kind of file; what is picked joins the
   // library and no place (it is put in places from the library afterwards)
   const AI_KIND_SLOT = { img: "anh", gif: "gif", clip: "opening" };
+  // the search's filter, ticked on the panel and kept in this browser (functions/finder.js filterOf: all on by default)
+  const FIND_SITES = [["danbooru", "Danbooru", "tranh anime, có GIF/clip"], ["konachan", "Konachan", "hình nền anime"], ["yandere", "yande.re", "tranh và scan chất lượng cao"],
+    ["safebooru", "Safebooru", "tranh anime an toàn"], ["wallhaven", "Wallhaven", "hình nền lớn"], ["openverse", "Openverse", "ảnh chụp giấy phép mở (phong cảnh, đồ vật)"]];
+  const findFilters = () => { try { return { sites: FIND_SITES.map(([k]) => k), small: true, minSide: 1000, poor: true, votes: true, ...JSON.parse(localStorage.getItem("vf-find-filters") || "{}") }; } catch { return { sites: FIND_SITES.map(([k]) => k), small: true, minSide: 1000, poor: true, votes: true }; } };
   // who writes the search terms: the AI on a machine that is on (Claude Code / Codex: its subscription, no API cost), the
   // portal's Claude API key, or nobody (the words as typed)
   function findChoices() {
@@ -2752,6 +2764,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
               <div style="max-width:340px"><label for="md-ai-model">AI đặt từ khoá</label><select id="md-ai-model">${findChoices().map(([v, n]) => `<option value="${e(v)}" ${F.model === v ? "selected" : ""}>${e(n)}</option>`).join("")}</select></div>
               <button type="button" class="btn primary fit" data-find ${F.busy ? "disabled" : ""}>${F.busy ? "Đang tìm…" : F.asked ? "Tìm lại" : "Tìm"}</button></div>
             <p class="muted" style="margin:0">Ảnh xem trước lấy thẳng từ Danbooru, Safebooru, Wallhaven (chỉ ảnh an toàn; theme セクシー thêm ảnh gợi cảm, không ảnh khoả thân). Chưa có gì vào kho cho tới khi bạn tích chọn và bấm Thêm. AI trên máy (Claude Code / Codex) dùng gói của máy đó, máy phải đang bật; Claude API cần key ở trang Tài khoản & dịch vụ AI.</p>
+            <details class="md-filter" ${F.filterOpen ? "open" : ""}><summary>Bộ lọc & nguồn ảnh <span class="muted">(${(() => { const ff = findFilters(); return `${ff.sites.length}/${FIND_SITES.length} nguồn${ff.small ? ` · từ ${ff.minSide}px` : ""}${ff.poor ? " · bỏ ảnh kém" : ""}${ff.votes ? " · bỏ ảnh ít thích" : ""}`; })()})</span></summary>
+              ${(() => { const ff = findFilters(); return `<div class="md-filter-in">
+                <div><b>Nguồn</b>${FIND_SITES.map(([k, n, d]) => `<label class="check"><input type="checkbox" data-fsite="${k}" ${ff.sites.includes(k) ? "checked" : ""}> ${n} <span class="muted">· ${d}</span></label>`).join("")}</div>
+                <div><b>Lọc chất lượng</b>
+                  <label class="check"><input type="checkbox" data-fopt="small" ${ff.small ? "checked" : ""}> Bỏ ảnh nhỏ: cạnh ngắn dưới <select data-fmin>${[600, 1000, 1500, 2000].map((n) => `<option value="${n}" ${ff.minSide === n ? "selected" : ""}>${n} px</option>`).join("")}</select> <span class="muted">(GIF dưới 360 px, video dưới 480 px)</span></label>
+                  <label class="check"><input type="checkbox" data-fopt="poor" ${ff.poor ? "checked" : ""}> Bỏ ảnh bị gắn nhãn kém <span class="muted">(mờ, độ phân giải thấp, vỡ nét, lỗi tay chân, ảnh AI, watermark, phóng to, phác thảo, vẽ dở)</span></label>
+                  <label class="check"><input type="checkbox" data-fopt="votes" ${ff.votes ? "checked" : ""}> Bỏ ảnh ít người thích <span class="muted">(Danbooru, Konachan, yande.re: dưới 3 điểm; GIF/video dưới 2)</span></label>
+                  <div class="muted">Luôn bỏ: ảnh khoả thân / 18+, ảnh trông như trẻ em, máu me.</div></div></div>`; })()}
+            </details>
             ${F.warn ? `<div class="job-off" role="alert" style="margin:0">${e(F.warn)}</div>` : ""}
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả${F.dropped ? ` (đã lọc bỏ ${F.dropped} ảnh nhỏ, mờ hoặc ít người thích)` : ""} · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
@@ -2794,7 +2815,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             }
           }
           if (m && F.planned?.queries?.length) extra = { queries: F.planned.queries, note: F.planned.note || "", by: `${wname(m[1])} · ${F.planned.by || ""}` };
-          return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, ...extra });
+          return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, filters: findFilters(), ...extra });
         })().then((r) => {
           const known = new Set(F.items.map((x) => x.src));
           F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
@@ -2825,6 +2846,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     box.onchange = (ev) => {
       const fi = ev.target.closest("input[data-fi]");
       if (fi) { fi.checked ? F.picked.add(+fi.value) : F.picked.delete(+fi.value); const ok = box.querySelector("[data-fi-ok]"); if (ok) { ok.disabled = !F.picked.size; ok.textContent = `Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}`; } return; }
+      if (ev.target.matches("[data-fsite], [data-fopt], [data-fmin]")) {   // the filter: kept for next time, used at the next search
+        const ff = findFilters();
+        if (ev.target.dataset.fsite) ff.sites = [...box.querySelectorAll("[data-fsite]")].filter((x) => x.checked).map((x) => x.dataset.fsite);
+        if (ev.target.dataset.fopt) ff[ev.target.dataset.fopt] = ev.target.checked;
+        if (ev.target.matches("[data-fmin]")) ff.minSide = +ev.target.value;
+        if (!ff.sites.length) { ev.target.checked = true; return say("Để lại ít nhất một nguồn.", true); }
+        try { localStorage.setItem("vf-find-filters", JSON.stringify(ff)); } catch {}
+        F.filterOpen = true; return void draw();
+      }
       if (ev.target.matches("#ai-theme, #ai-kind")) {   // the library's search: another theme or kind starts over
         theme = box.querySelector("#ai-theme").value; kinds = [box.querySelector("#ai-kind").value]; slot = AI_KIND_SLOT[kinds[0]];
         F.items = []; F.picked.clear(); F.asked = false; return void draw();

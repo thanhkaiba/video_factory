@@ -45,11 +45,22 @@ const UA = "video-factory-portal/1.0 (personal studio picture library)";
 // ones nobody voted for. The rest come best first.
 const POOR = /(^|\s)(lowres|jpeg_artifacts|blurry|bad_anatomy|bad_hands|bad_proportions|bad_perspective|ai-generated|ai_generated|watermark|web_address|upscaled|image_macro|low_quality|thumbnail|duplicate|md5_mismatch|scan_artifacts|crease|traced|tracing|unfinished|sketch|rough|doodle|paint_\(medium\)|oekaki)(\s|$)/;
 const MIN = { img: { side: 1000, px: 1.2e6, score: 3 }, gif: { side: 360, px: 0, score: 2 }, clip: { side: 480, px: 0, score: 2 } };
-function good(it) {
+const SITES = ["danbooru", "safebooru", "wallhaven", "konachan", "yandere", "openverse"];
+function filterOf(raw) {
+  const f = raw && typeof raw === "object" ? raw : {};
+  const sites = Array.isArray(f.sites) ? f.sites.filter((x) => SITES.includes(x)) : SITES;
+  return { sites: sites.length ? sites : SITES, small: f.small !== false, minSide: [600, 1000, 1500, 2000].includes(+f.minSide) ? +f.minSide : 1000, poor: f.poor !== false, votes: f.votes !== false };
+}
+function good(it, f = filterOf()) {
   const m = MIN[it.kind]; if (!m) return false;
   const w = +it.w || 0, h = +it.h || 0;
-  if (!w || !h || Math.min(w, h) < m.side || w * h < m.px) return false;
-  if (it.site === "Danbooru" && (it.score || 0) < m.score) return false;   // Safebooru's votes are too few to go by; Wallhaven sorts by its own
+  if (f.small) {
+    const side = it.kind === "img" ? f.minSide : m.side;
+    if (!w || !h || Math.min(w, h) < side || (it.kind === "img" && w * h < side * side * 1.2)) return false;
+  }
+  if (f.poor && it.poor) return false;
+  // votes: Danbooru, Konachan and yande.re have enough of them to go by (Safebooru too few; Wallhaven sorts by its own)
+  if (f.votes && ["Danbooru", "Konachan", "yande.re"].includes(it.site) && (it.score || 0) < m.score) return false;
   return true;
 }
 
@@ -66,8 +77,8 @@ async function danbooru(tags, theme, kinds, page) {
   if (kinds.length === 1 && kinds[0] === "clip" && !t.includes("animated")) t.splice(1, 1, "animated");
   const rows = await getJson(`https://danbooru.donmai.us/posts.json?limit=80&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
   const ok = theme === "full" ? ["g", "s"] : ["g"];
-  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `) && !POOR.test(` ${p.tag_string} `))
-    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size, score: +p.score || 0 }));
+  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `))
+    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size, score: +p.score || 0, poor: POOR.test(` ${p.tag_string} `) }));
 }
 async function safebooru(tags, kinds, page) {
   let t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
@@ -75,12 +86,33 @@ async function safebooru(tags, kinds, page) {
   const rows = await getJson(`https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=60&pid=${page - 1}&tags=${encodeURIComponent([...t, "-rating:questionable", "-rating:explicit"].join(" "))}`);
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.image && !BLOCK.test(` ${p.tags} `)).map((p) => {
     const ext = String(p.image).split(".").pop(), file = p.file_url || `https://safebooru.org/images/${p.directory}/${p.image}`;
-    if (POOR.test(` ${p.tags} `)) return null;
-    return { score: +p.score || 0, src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
+    return { score: +p.score || 0, poor: POOR.test(` ${p.tags} `), src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
   }).filter(Boolean);
 }
-async function wallhaven(q, page) {
-  const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance&atleast=1600x900&page=${page}`);
+// Konachan (.net: its safe half) and yande.re: anime wallpapers and scans, Moebooru boards that take Danbooru's tags; only
+// the safe rating. A file too heavy to bring in is taken in its large JPEG instead.
+async function moebooru(host, tags, kinds, page) {
+  const t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 5);
+  if (kinds.length === 1 && kinds[0] === "gif") t.push("animated_gif");
+  if (kinds.length === 1 && kinds[0] === "clip") t.push("animated");
+  if (host === "yande.re") t.push("rating:s");
+  const rows = await getJson(`https://${host}/post.json?limit=60&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
+  const name = host === "yande.re" ? "yande.re" : "Konachan";
+  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && p.rating === "s" && !BLOCK.test(` ${p.tags} `)).map((p) => {
+    const heavy = (+p.file_size || 0) > 12 * 1048576 && p.jpeg_url;
+    const src = heavy ? p.jpeg_url : p.file_url;
+    return { src, preview: p.preview_url, sample: p.sample_url || src, kind: kindOfExt(String(p.file_ext || src.split("?")[0].split(".").pop())), w: p.width, h: p.height,
+      site: name, page: `https://${host}/post/show/${p.id}`, tags: "", bytes: heavy ? +p.jpeg_file_size || 0 : +p.file_size || 0, score: +p.score || 0, poor: POOR.test(` ${p.tags} `) };
+  });
+}
+// Openverse: pictures under free licences (photos mostly: scenery, nature, cosy rooms), the licence shown with each
+async function openverse(q, page) {
+  const d = await getJson(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(String(q || "").slice(0, 100))}&page=${page}&page_size=20&mature=false&size=large`);
+  return (d?.results || []).filter((p) => p.url && p.thumbnail).map((p) => ({ src: p.url, preview: p.thumbnail, kind: kindOfExt(String(p.filetype || p.url.split("?")[0].split(".").pop() || "jpg")) || "img",
+    w: p.width, h: p.height, site: "Openverse", page: p.foreign_landing_url || p.url, tags: `${p.license ? `CC ${String(p.license).toUpperCase()}` : ""}${p.creator ? ` · ${p.creator}` : ""}`.trim(), bytes: +p.filesize || 0, score: 0, poor: false }));
+}
+async function wallhaven(q, page, big = true) {
+  const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance${big ? "&atleast=1600x900" : ""}&page=${page}`);
   return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size, score: Math.round((+p.favorites || 0) / 5) }));
 }
 
@@ -177,18 +209,31 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
     else by = "keywords (chưa có Claude API key)";
   }
   if (!p || !p.queries.length) p = fallback(theme, slot, prompt);
-  const runs = await Promise.allSettled(p.queries.map((x) => x.site === "danbooru" ? danbooru(x.terms, theme, kinds, page) : x.site === "safebooru" ? safebooru(x.terms, kinds, page) : wallhaven(x.terms, page)));
+  // every query goes to the sites that read it: Danbooru's tags also to Konachan and yande.re, Wallhaven's words also to Openverse
+  const f = filterOf(req.data?.filters), on = (k) => f.sites.includes(k), jobs = [];
+  for (const x of p.queries) {
+    if (x.site === "danbooru") {
+      if (on("danbooru")) jobs.push(["Danbooru", () => danbooru(x.terms, theme, kinds, page)]);
+      if (on("konachan")) jobs.push(["Konachan", () => moebooru("konachan.net", x.terms, kinds, page)]);
+      if (on("yandere")) jobs.push(["yande.re", () => moebooru("yande.re", x.terms, kinds, page)]);
+    } else if (x.site === "safebooru") { if (on("safebooru")) jobs.push(["Safebooru", () => safebooru(x.terms, kinds, page)]); }
+    else {
+      if (on("wallhaven")) jobs.push(["Wallhaven", () => wallhaven(x.terms, page, f.small)]);
+      if (on("openverse") && kinds.includes("img")) jobs.push(["Openverse", () => openverse(x.terms, page)]);
+    }
+  }
+  const runs = await Promise.allSettled(jobs.map(([, go]) => go()));
   const seen = new Set(), items = [];
   let dropped = 0;
   for (const r of runs) for (const it of r.status === "fulfilled" ? r.value : []) {
     if (!it.src || !it.preview || !kinds.includes(it.kind) || seen.has(it.src)) continue;
     if (it.kind === "clip" ? it.bytes > 30 * 1048576 : it.bytes > 12 * 1048576) continue;
-    if (!good(it)) { dropped++; continue; }
+    if (!good(it, f)) { dropped++; continue; }
     seen.add(it.src); items.push(it);
   }
-  const failed = runs.map((r, i) => (r.status === "rejected" ? `${p.queries[i].site}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
+  const failed = runs.map((r, i) => (r.status === "rejected" ? `${jobs[i][0]}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
   items.sort((a, b) => (b.score || 0) - (a.score || 0) || (+b.w * +b.h) - (+a.w * +a.h));   // best first
   return { items: await forBrowser(items.slice(0, 160)), queries: p.queries, note: p.note, by: by || "keywords", failed, dropped };
 });
 
-exports._find = { danbooru, safebooru, wallhaven, fallback, plan, good };
+exports._find = { danbooru, safebooru, wallhaven, moebooru, openverse, fallback, plan, good, filterOf };

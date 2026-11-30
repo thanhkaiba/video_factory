@@ -138,7 +138,6 @@
     if ((was === 'funny') !== (level === 'funny') && !quiet) return void location.reload();   // every picture changes: draw the page again
     if (!quiet && was !== level && typeof toast === 'function') toast(LEVELS[level][1] + (level === 'none' ? ' — Ctrl+. để hiện lại.' : ''), 2600);
   }
-  const cycleShow = () => setShow({ full: 'funny', funny: 'calm', calm: 'none', none: 'full' }[showNow()]);
   // the "boss key": straight to none, and back to where it was
   document.addEventListener('keydown', (ev) => {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
@@ -149,7 +148,8 @@
   function initAppearance() {
     themeColor();
     const theme = document.querySelector('#theme-btn');
-    if (theme && !document.querySelector('#show-btn')) { const sb = document.createElement('button'); sb.type = 'button'; sb.id = 'show-btn'; sb.className = 'btn icon-only'; sb.onclick = cycleShow; theme.before(sb); setShow(showNow(), true); }
+    // no button for the look in the top bar any more: the day's look comes from the robot check (hub.js gate)
+    if (theme) setShow(showNow(), true);
     const button = document.querySelector('#theme-btn');
     if (!button) return;
     button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
