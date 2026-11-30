@@ -135,7 +135,7 @@ exports.clipHide = onCall(async (req) => {
 // own list is kept at vf/<uid>/media/<theme>/<slot> (a place with no list shows what comes with the portal).
 //   mediaUpload {data: base64 webp/png/jpeg/gif (6 MB) or mp4/webm (7 MB)} -> {url, kind}: the file, kept in Storage
 //   mediaSet    {theme, slot, items: [{src, kind, poster?, name?}]}           -> the list of that place, replaced
-const THEMES = ["full", "calm", "funny"], SLOTS = ["anh", "loading", "opening", "gif", "sleep"];
+const THEMES = ["full", "calm", "funny"], SLOTS = ["anh", "loading", "opening", "gif", "sleep", "nhanvat", "lounge", "cutin"];
 exports.mediaUpload = onCall({ memory: "512MiB" }, async (req) => {
   const uid = await ownerOnly(req);
   const buf = Buffer.from(String(req.data?.data || ""), "base64");

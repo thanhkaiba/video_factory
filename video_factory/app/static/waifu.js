@@ -230,7 +230,7 @@
     mitsuri: 'Cổ vũ kênh mới', kafka: 'Thì thầm kịch bản', blackswan: 'Giữ ký ức khán giả', himeko: 'Pha cà phê, dẫn tàu', hancock: 'Nữ hoàng triệu view', robin: 'Đọc hết mọi nguồn', nami: 'Hoa tiêu lượt xem',
   };
   const T = '/static/art/thumb/';  // small pictures for the picker's cards (made from the big ones, cut around the face)
-  const thumbOf = (m) => (document.documentElement.dataset.show === 'funny' ? window.VFFunny.of(m.id) : m.src || `${T}${m.id}.webp`);  // a picture the owner added from a link has no small copy
+  const thumbOf = (m) => (document.documentElement.dataset.show === 'funny' ? window.VFFunny.of(m.id) : window.VFOwnMedia?.('nhanvat') ? srcOf(m) : m.src || `${T}${m.id}.webp`);  // a picture the owner added from a link has no small copy
   let turn = (() => { try { return localStorage.getItem('vf-waifu') ? Math.floor(Math.random() * 6) : 0; } catch { return 0; } })();
   addEventListener('hashchange', () => { turn++; });
   const look = (m) => {
@@ -261,7 +261,15 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'vf-waifu';
   const current = () => { const l = all(), first = l.find((m) => m.id === 'nk-helm') || l[0]; try { return l.find((m) => m.id === localStorage.getItem(KEY)) || first; } catch { return first; } };
-  const srcOf = (m) => (funnyOn() ? funnyOf(m.id) : m.src || `${W}${m.id}.webp`);
+  // the owner's library ("Kho hình theo theme"): a list of the day's look for a place, or null to use what comes with the app
+  const lookNow = () => { const s = document.documentElement.dataset.show; return s === 'funny' || s === 'calm' ? s : 'full'; };
+  const ownMedia = (slot) => { const l = (window.VFMedia?.own?.(lookNow(), slot)?.items || []).filter((x) => x && x.src); return l.length ? l : null; };
+  window.VFOwnMedia = ownMedia;
+  const srcOf = (m) => {
+    if (funnyOn()) return funnyOf(m.id);
+    const own = ownMedia('nhanvat')?.filter((x) => x.kind !== 'clip');   // the owner's character pictures replace the cast's, one per character
+    return own?.length ? own[hashOf(m.id) % own.length].src : m.src || `${W}${m.id}.webp`;
+  };
   const pick = (id) => { try { localStorage.setItem(KEY, id); } catch {} paint(); };
   const step = (d) => { const l = all(), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };
   const R = () => window.VF_REMOTE;
@@ -825,7 +833,7 @@
     idle: ['đang rảnh, giao việc đi đạo diễn', 'sẵn sàng rồi, đạo diễn giao việc nhé'],
     setup: ['đang chuẩn bị đồ nghề'],
     paused: ['đang tạm dừng, chờ đạo diễn xem'],
-    off: ['đã về — liên lạc cuối {ago}'],
+    off: ['máy đang tắt — liên lạc cuối {ago}'],
     never: ['chưa tới studio lần nào'],
   };
   const STAGE_SAY = { research: 'đang tìm ý tưởng', script: 'đang viết kịch bản', voice: 'đang thu giọng', images: 'đang vẽ ảnh', clips: 'đang quay clip', thumbnail: 'đang vẽ thumbnail', render: 'đang dựng phim', download: 'đang tải video nguồn', transcribe: 'đang nghe chép lời', translate: 'đang dịch phụ đề' };
@@ -1021,6 +1029,7 @@
 // count up. Decoration only: none of it takes a click or holds anything back, and all of it is off in focus mode and for
 // someone who asked for less motion. The sight and the bullet holes are drawn here, from shapes; the star of a scene is one of the studio's clips.
 (() => {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));   // (each block of this file has its own)
   'use strict';
   const root = document.documentElement;
   const off = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (root.dataset.focus === 'true' || root.dataset.show === 'calm');
@@ -1065,7 +1074,10 @@
   const POS = { 25: 0, 26: 0, 22: 14, 19: 14, 20: 6, 38: 80 }, FLIP = new Set([26, 22]);
   const MUZZLE = { 25: [24, 24], 26: [4, 14] };  // where her gun's muzzle is in the band (percent): the flashes and the shells start there
   let shown = 0;
-  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; shown = n; if (root.dataset.show === 'funny') return `<div class="fxl-girl"><img src="${window.VFFunny.of('clip' + n)}" alt=""></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; return `<div class="fxl-girl" style="--dir:${FLIP.has(n) ? -1 : 1}"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
+  const girl = (kind) => {
+    const own = window.VFOwnMedia?.('cutin');
+    if (own) { const it = own[Math.floor(Math.random() * own.length)]; shown = 0; return `<div class="fxl-girl">${it.kind === 'clip' ? `<video src="${esc(it.src)}" ${it.poster ? `poster="${esc(it.poster)}"` : ''} muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% 20%"></video>` : `<img src="${esc(it.src)}" alt="">`}</div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; }
+    const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; shown = n; if (root.dataset.show === 'funny') return `<div class="fxl-girl"><img src="${window.VFFunny.of('clip' + n)}" alt=""></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; return `<div class="fxl-girl" style="--dir:${FLIP.has(n) ? -1 : 1}"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
   const SCENES = {
     gun: (sub) => {
       const shots = [.55, .65, .75].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
@@ -1141,11 +1153,16 @@
 // question and the Ctrl+K list, sitting and lying ones at the foot of every page and next to the channel cards.
 // The number after a clip is where she is in the frame (percent from the left for a tall cut, from the top for a wide one).
 (() => {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));   // (each block of this file has its own)
   'use strict';
   const root = document.documentElement;
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
   const TALL = { 4: 48, 9: 45, 14: 50, 19: 72, 16: 47, 22: 30, 25: 56, 38: 48, 36: 44, 24: 43, 32: 53, 3: 46, 27: 26 };
   const WIDE = { 2: 5, 11: 30, 37: 15, 27: 15, 20: 30, 22: 20, 41: 20, 3: 0, 32: 0, 7: 20, 19: 14 };
+  // what the strip at the foot of a page says: a different line for each page, changing every day
+  const LOUNGE_TAGS = [['休憩中', 'Nghỉ chút đã, đạo diễn ♡'], ['撮影中', 'Máy quay đang chạy~'], ['準備OK', 'Sẵn sàng cho cảnh tiếp theo!'], ['お疲れ様', 'Vất vả rồi, đạo diễn ơi'],
+    ['ファイト', 'Cố lên! Còn vài video nữa thôi'], ['ひとやすみ', 'Uống ngụm trà rồi làm tiếp nha'], ['本日の主役', 'Hôm nay ai lên sóng đây?'], ['カット！', 'Cắt! Cảnh này đẹp lắm'],
+    ['NG集', 'Hậu trường vui hơn cả phim'], ['待機中', 'Em đứng chờ lệnh đạo diễn~'], ['次回予告', 'Tập sau còn hay hơn nữa'], ['ラストスパート', 'Về đích thôi, cả xưởng ơi!']];
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
   const clip = (n, tall) => root.dataset.show === 'funny' ? `<span class="fx-clip" aria-hidden="true"><img src="${window.VFFunny.of('clip' + n)}" alt="" decoding="async"></span>` : `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
@@ -1169,7 +1186,10 @@
     if (box?.dataset.seat === seat) { box.classList.toggle('sm', !stageHere); return; }
     if (!box) { box = document.createElement('div'); box.id = 'fx-lounge'; }
     box.dataset.seat = seat; box.classList.toggle('sm', !stageHere);
-    box.innerHTML = `${clip(pick(WIDE, seat), false)}<span class="fx-tag" aria-hidden="true"><b lang="ja">休憩中</b>Nghỉ chút đã, đạo diễn ♡</span>`;
+    const own = window.VFOwnMedia?.('lounge'), day = new Date().toDateString(), tag = LOUNGE_TAGS[hash(seat + day) % LOUNGE_TAGS.length];
+    const it = own ? own[hash(seat + day) % own.length] : null;
+    const strip = it ? (it.kind === 'clip' ? `<span class="fx-clip" aria-hidden="true"><video poster="${esc(it.poster || '')}" data-src="${esc(it.src)}" muted loop playsinline disablepictureinpicture preload="none"></video></span>` : `<span class="fx-clip" aria-hidden="true"><img src="${esc(it.src)}" alt="" decoding="async"></span>`) : clip(pick(WIDE, seat), false);
+    box.innerHTML = `${strip}<span class="fx-tag" aria-hidden="true"><b lang="ja">${tag[0]}</b>${tag[1]}</span>`;
     io && box.querySelectorAll('video').length && document.querySelectorAll('.fx-clip video').forEach((v) => { if (!v.isConnected) io.unobserve(v); });
     const foot = document.getElementById('wf-credits');
     if (foot) foot.before(box); else page.append(box);

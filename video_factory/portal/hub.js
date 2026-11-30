@@ -1499,7 +1499,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const pos = /\/mood\/s(\d)\./.exec(x.src)?.[1], at = pos ? `${[24, 68, 74, 66][pos - 1]}% 50%` : "50% 40%";
     const zzz = '<span class="mx-zzz"><i>Z</i><i>z</i><i>z</i></span>';
     return (x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} style="object-position:${at}" autoplay muted loop playsinline disablepictureinpicture></video>`
-      : `<img src="${e(x.src)}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:${at}">`) + zzz;
+      : `<img class="mx-still" src="${e(x.src)}" alt="" style="object-position:${at}">`) + zzz;
   };
   function standArt() {
     const W = window.VFWaifu, l = (W?.all?.() || []).filter((m) => m.cut && !m.fx && !m.wide && !m.own);
@@ -2519,7 +2519,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     ["loading", "Ảnh màn tải", "Ảnh trong khung tranh của màn hình tải lúc mở portal", ["img", "gif"]],
     ["opening", "Video mở màn", "Clip chạy to giữa màn hình lúc mở portal (chỉ theme セクシー có clip)", ["clip"]],
     ["gif", "GIF", "Ảnh động ở các cảnh cut-in và trang bìa; để trống = GIF riêng của từng nhân vật", ["gif", "img"]],
-    ["sleep", "Máy đang ngủ", "Cảnh to ở trang Máy khi mọi máy đều tắt (“Cả xưởng đang ngủ”); clip hoặc ảnh", ["clip", "img", "gif"]]];
+    ["sleep", "Máy đang ngủ", "Cảnh to ở trang Máy khi mọi máy đều tắt (“Cả xưởng đang ngủ”); clip hoặc ảnh", ["clip", "img", "gif"]],
+    ["nhanvat", "Ảnh nhân vật", "Ảnh nhân vật ở banner đầu mỗi trang, nhân vật đứng ở trang Máy, ảnh của kênh và máy, bìa trang Tổng quan; để trống = dàn nhân vật có sẵn (nút “Đổi nhân vật”)", ["img", "gif"]],
+    ["lounge", "Khung phim cuối trang", "Dải phim “休憩中” ở cuối các trang Tổng quan; clip hoặc ảnh", ["clip", "img", "gif"]],
+    ["cutin", "Cảnh cắt ngang", "Cảnh nhân vật lướt ngang màn hình (bắn súng, đua xe, chém) khi có tin; để trống = các clip có sẵn", ["clip", "img", "gif"]]];
   const CUTE_LOADING = [3, 16, 22, 24, 25, 31, 2, 15, 26, 18, 39, 17, 7, 29, 30];
   let MANIFEST = null;
   const manifest = async () => (MANIFEST ||= await fetch("/static/art/manifest.json").then((r) => r.json()).catch(() => ({ funny: [], gif: [], waifu: [], clips: 0 })));
@@ -2530,11 +2533,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const funny = m.funny.map((f) => img(`/static/art/funny/${f}`));
     const cute = CUTE_LOADING.map((n) => img(`/static/art/funny/f${String(n).padStart(2, "0")}.webp`));
     // she sleeps: the four quiet clips (セクシー), their stills (まったり: nothing moves)
+    const wide = [2, 11, 37, 27, 20, 22, 41, 3, 32, 7, 19], cuts = [25, 26, 22, 19, 20, 38];
+    const clipN = (n, moving) => (moving ? { src: `/static/art/clip/c${n}.mp4`, kind: "clip", poster: `/static/art/clip/c${n}.jpg` } : img(`/static/art/clip/c${n}.jpg`));
+    const cast = (window.VFWaifu?.all?.() || []).filter((x) => !x.src).map((x) => img(`/static/art/waifu/${x.id}.webp`, x.name));
     const sleeps = (moving) => [1, 2, 3, 4].map((n) => (moving ? { src: `/static/art/mood/s${n}.mp4`, kind: "clip", poster: `/static/art/mood/s${n}.jpg` } : img(`/static/art/mood/s${n}.jpg`)));
     return {
-      full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
-      calm: { anh: lie, loading: cute, gif: [], opening: [], sleep: sleeps(false) },
-      funny: { anh: funny, loading: cute, gif: [], opening: [], sleep: cute.slice(0, 4) },
+      full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), nhanvat: [], lounge: wide.map((n) => clipN(n, true)), cutin: cuts.map((n) => clipN(n, true)), opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
+      calm: { anh: lie, loading: cute, gif: [], opening: [], sleep: sleeps(false), nhanvat: [], lounge: wide.map((n) => clipN(n, false)), cutin: [] },
+      funny: { anh: funny, loading: cute, gif: [], opening: [], sleep: cute.slice(0, 4), nhanvat: [], lounge: funny.slice(0, 12), cutin: funny.slice(12, 24) },
     }[theme]?.[slot] || [];
   }
   H.media = {}; H.mediaOld = { own: [], hidden: [] };
@@ -2562,7 +2568,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const tok = H.tok;
     await mediaLoad();
     if (!fresh(tok) || H.route.page !== "opening") return;
-    const [theme, slot] = (H.mediaTab || "full:anh").split(":");
+    let [theme, slot] = (H.mediaTab || "full:anh").split(":");
+    if (!MEDIA_THEMES.some(([t]) => t === theme)) theme = "full";
+    if (!MEDIA_SLOTS.some(([x]) => x === slot)) slot = "anh";
     const [, , what, kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
     const list = mediaList(theme, slot), mine = !!mediaOwn(theme, slot);
     const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([s, , , k]) => k.includes(kind) && !(t === theme && s === slot)).map(([s, name]) => `<option value="${t}:${s}">${jp} · ${name}</option>`)).join("");
@@ -2573,8 +2581,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const count = (t, s) => mediaList(t, s).length;
     $v().innerHTML = `<div class="card"><h2>Kho hình theo theme</h2>
       <div class="muted">Ảnh, ảnh màn tải, video mở màn và GIF của từng theme (thẻ ra ở màn xác thực robot). Mỗi ảnh chép hoặc chuyển được sang mục khác, kể cả sang theme khác. Theme 集中 (tập trung) không có ảnh nào.</div>
-      <div class="md-tabs" role="tablist">${MEDIA_THEMES.map(([t, jp, vn]) => `<button role="tab" data-theme="${t}" aria-selected="${t === theme}"><b lang="ja">${jp}</b> ${vn}</button>`).join("")}</div>
-      <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([s, name]) => `<button role="tab" data-slot="${s}" aria-selected="${s === slot}">${name} <span class="badge">${count(theme, s)}</span></button>`).join("")}</div>
+      <div class="md-tabs" role="tablist">${MEDIA_THEMES.map(([t, jp, vn]) => `<button role="tab" data-md-theme="${t}" aria-selected="${t === theme}"><b lang="ja">${jp}</b> ${vn}</button>`).join("")}</div>
+      <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([s, name]) => `<button role="tab" data-md-slot="${s}" aria-selected="${s === slot}">${name} <span class="badge">${count(theme, s)}</span></button>`).join("")}</div>
       <div class="muted" style="margin:8px 0">${what}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
       <div class="row" style="margin:10px 0;gap:10px;flex-wrap:wrap;align-items:center">
         <button class="btn primary fit" id="md-add">＋ Thêm ${kinds.includes("clip") ? (kinds.includes("img") ? "video / ảnh" : "video") : "ảnh / GIF"}</button><input type="file" id="md-file" accept="${[kinds.includes("clip") ? "video/mp4,video/webm" : "", kinds.includes("img") ? "image/webp,image/png,image/jpeg,image/gif" : ""].filter(Boolean).join(",")}" multiple hidden>
@@ -2583,7 +2591,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         ${slot === "opening" || slot === "loading" ? '<button class="btn fit" id="md-try">Xem thử màn hình mở web</button>' : ""}
         <span class="muted">${[kinds.includes("clip") ? "Video MP4 hoặc WebM, tối đa 7 MB, 5–10 giây, không tiếng." : "", kinds.includes("img") ? "Ảnh WebP, PNG, JPEG hoặc GIF, tối đa 6 MB." : ""].filter(Boolean).join(" ")}</span></div>
       <div id="md-picker"></div>
-      <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : "Mục này trống."}</div>`}</div></div>`;
+      <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : slot === "nhanvat" ? (theme === "funny" ? "Trống: theme おもしろ dùng ảnh ở mục Ảnh cho mọi nhân vật." : "Trống: dùng dàn nhân vật có sẵn (nút “Đổi nhân vật”). Thêm ảnh vào đây thì mỗi nhân vật nhận một ảnh trong danh sách này.") : "Mục này trống."}</div>`}</div></div>`;
     pageHead();
     const v = $v();
     const vid = (ev) => ev.target.closest?.(".md-card")?.querySelector("video");
@@ -2624,8 +2632,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       }, files.length > 1 ? `Đã thêm ${files.length} file.` : "Đã thêm.");
     };
     v.onclick = (ev) => {
-      const tab = ev.target.closest("[data-theme], [data-slot]");
-      if (tab) { H.mediaTab = tab.dataset.theme ? `${tab.dataset.theme}:${slot}` : `${theme}:${tab.dataset.slot}`; return void drawMedia(); }
+      const tab = ev.target.closest("[data-md-theme], [data-md-slot]");   // not data-theme: the page's own light/dark is on <html>
+      if (tab) { H.mediaTab = tab.dataset.mdTheme ? `${tab.dataset.mdTheme}:${slot}` : `${theme}:${tab.dataset.mdSlot}`; return void drawMedia(); }
       const b = ev.target.closest("[data-copy], [data-move], [data-del], [data-drop]"); if (!b) return;
       const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.del ?? b.dataset.drop), x = list[i];
       if (b.dataset.drop !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này.");

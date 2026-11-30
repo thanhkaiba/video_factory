@@ -1132,7 +1132,7 @@ html.vt-look::view-transition-old(root) { z-index:0; } html.vt-look::view-transi
 .mg-mach.is-hot .mg-host.pa img { filter:saturate(1.1) drop-shadow(0 0 6px var(--danger)); }
 .mg-mach.off .mg-host.pa { filter:none; background:linear-gradient(160deg,var(--text-2),#1a0f33 90%); }
 .mg-mach.off .mg-host.pa img { filter:grayscale(1) brightness(.55); }
-.mg-mach.off .mg-host.pa::after { content:'đã về'; position:absolute; z-index:2; right:8px; bottom:10px; padding:2px 10px; background:var(--ink); color:var(--bg); font:800 13px/1.5 var(--font); letter-spacing:.04em; transform:skewX(-8deg); }
+.mg-mach.off .mg-host.pa::after { content:'máy tắt'; position:absolute; z-index:2; right:8px; bottom:10px; padding:2px 10px; background:var(--ink); color:var(--bg); font:800 13px/1.5 var(--font); letter-spacing:.04em; transform:skewX(-8deg); }
 :root[data-focus="true"] .mg-chan .mg-chan-in, :root[data-focus="true"] .mg-mach .mg-chan-in { padding-right:22px; }
 /* phones: a real strip of art down the right side of the card instead of a small round sticker */
 @media (max-width:600px) {
@@ -2261,3 +2261,5 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .svc-lbl { display:inline-flex; align-items:center; gap:6px; }
 .svc-pair { display:inline-flex; gap:4px; align-items:center; margin-right:6px; vertical-align:-2px; }
 .svc-pair .svc { width:24px; height:24px; } .svc-pair .svc.yt { width:32px; }
+/* the sleeping workshop as a still picture (the theme library's "Máy đang ngủ" can hold pictures): it fills its frame */
+.mx-fig img.mx-still, .md-hero-art img.mx-still { position:absolute; inset:0; left:0; top:0; translate:none; width:100%; height:100%; max-width:none; object-fit:cover; animation:none; border-radius:0; }
