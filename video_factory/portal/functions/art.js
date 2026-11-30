@@ -166,3 +166,30 @@ exports.mediaSet = onCall(async (req) => {
   return { ok: true, count: items.length };
 });
 
+//   mediaDelete {src} -> the picture or clip is gone for good: out of every theme and place, out of the old clip list,
+//                        its file deleted from Storage (the owner's own), or (one that comes with the portal) never offered again
+exports.mediaDelete = onCall(async (req) => {
+  const uid = await ownerOnly(req);
+  const src = String(req.data?.src || "");
+  const bucket = admin.storage().bucket();
+  const mine = src.startsWith(`https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/`);
+  if (!(mine || /^\/static\/art\/[\w./-]+$/.test(src)) || src.length > 600) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const db = admin.database(), root = db.ref(`vf/${uid}/media`), all = (await root.get()).val() || {};
+  const up = {};
+  for (const t of THEMES) for (const s of SLOTS) {
+    const items = all?.[t]?.[s]?.items;
+    if (Array.isArray(items) && items.some((x) => x && (x.src === src || x.poster === src))) up[`${t}/${s}/items`] = items.filter((x) => x && x.src !== src && x.poster !== src);
+  }
+  if (!mine) up[`_gone/${Buffer.from(src).toString("base64").replace(/[/+=]/g, "_")}`] = src;   // a built-in one: left out of every list and the picker
+  if (Object.keys(up).length) await root.update(up);
+  const clips = (await db.ref(`vf/${uid}/clip`).get()).val() || {};   // a clip of the old opening-screen list
+  for (const [id, c] of Object.entries(clips)) if (c?.url === src) await db.ref(`vf/${uid}/clip/${id}`).remove();
+  const n = /^\/static\/art\/clip\/c(\d+)\.mp4$/.exec(src)?.[1];
+  if (n) await db.ref(`vf/${uid}/cliphide/${n}`).set(true);
+  if (mine) {
+    const path = decodeURIComponent(src.split("/o/")[1].split("?")[0]);
+    if (path.startsWith(`art/${uid}/`)) await bucket.file(path).delete().catch(() => {});
+  }
+  return { ok: true };
+});
+

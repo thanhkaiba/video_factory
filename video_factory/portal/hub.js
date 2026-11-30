@@ -2539,7 +2539,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
   H.media = {}; H.mediaOld = { own: [], hidden: [] };
   const mediaOwn = (theme, slot) => H.media?.[theme]?.[slot];   // the owner's list, or undefined
-  const mediaList = (theme, slot) => { const o = mediaOwn(theme, slot); return o ? o.items || [] : mediaDefault(theme, slot, H.mediaOld.own, H.mediaOld.hidden); };
+  const mediaGone = () => new Set(Object.values(H.media?._gone || {}));   // deleted for good (the ones that come with the portal)
+  const mediaList = (theme, slot) => { const o = mediaOwn(theme, slot), gone = mediaGone(); return (o ? o.items || [] : mediaDefault(theme, slot, H.mediaOld.own, H.mediaOld.hidden)).filter((x) => !gone.has(x.src)); };
   async function mediaLoad() {
     await manifest();
     const [media, own, hide] = await Promise.all([R().rest("GET", "media").catch(() => null), R().rest("GET", "clip").catch(() => null), R().rest("GET", "cliphide").catch(() => null)]);
@@ -2568,7 +2569,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const card = (x, i) => `<figure class="md-card" data-i="${i}">${x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} muted loop playsinline preload="${x.poster ? "none" : "metadata"}"></video>` : `<img src="${e(x.src)}" alt="" loading="lazy" decoding="async">`}
       <figcaption><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}${x.kind === "gif" ? " · GIF" : ""}</span>
         <select class="md-to" aria-label="Chép hoặc chuyển ảnh này sang"><option value="">Sang mục khác…</option>${targets(x.kind)}</select>
-        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Thêm bản sao vào mục đã chọn, giữ ở đây">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small danger" data-del="${i}">Xoá</button></span></figcaption></figure>`;
+        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Thêm bản sao vào mục đã chọn, giữ ở đây">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này, ảnh vẫn ở các mục khác">Bỏ khỏi mục</button><button class="btn small danger" data-del="${i}" title="Xoá vĩnh viễn khỏi mọi theme và mọi mục">Xoá</button></span></figcaption></figure>`;
     const count = (t, s) => mediaList(t, s).length;
     $v().innerHTML = `<div class="card"><h2>Kho hình theo theme</h2>
       <div class="muted">Ảnh, ảnh màn tải, video mở màn và GIF của từng theme (thẻ ra ở màn xác thực robot). Mỗi ảnh chép hoặc chuyển được sang mục khác, kể cả sang theme khác. Theme 集中 (tập trung) không có ảnh nào.</div>
@@ -2591,8 +2592,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     q("#md-add").onclick = () => q("#md-file").click();
     // every picture that comes with the app, to tick and add here
     if (q("#md-pick")) q("#md-pick").onclick = () => {
-      const box = q("#md-picker"), have = new Set(list.map((x) => x.src)), m = MANIFEST || { waifu: [], funny: [], gif: [] };
-      const group = (title, dir, files) => `<h3 style="margin:14px 0 6px">${title} <span class="muted">(${files.length})</span></h3><div class="md-pick">${files.map((f) => { const src = `/static/art/${dir}/${f}`;
+      const box = q("#md-picker"), have = new Set(list.map((x) => x.src)), gone = mediaGone(), m = MANIFEST || { waifu: [], funny: [], gif: [] };
+      const group = (title, dir, files) => `<h3 style="margin:14px 0 6px">${title} <span class="muted">(${files.length})</span></h3><div class="md-pick">${files.filter((f) => !gone.has(`/static/art/${dir}/${f}`)).map((f) => { const src = `/static/art/${dir}/${f}`;
         return `<label class="md-pk ${have.has(src) ? "on" : ""}"><input type="checkbox" value="${e(src)}" ${have.has(src) ? "checked disabled" : ""}><img src="${e(src)}" alt="" loading="lazy" decoding="async"></label>`; }).join("")}</div>`;
       box.innerHTML = `<div class="card" style="margin:10px 0"><div class="row" style="justify-content:space-between;align-items:center"><b>Chọn ảnh để thêm vào mục này</b><span class="row" style="gap:6px"><button class="btn small primary" id="md-pick-ok">Thêm ảnh đã chọn</button><button class="btn small" id="md-pick-x">Đóng</button></span></div>
         ${group("Ảnh nhân vật", "waifu", m.waifu)}${group("Ảnh hài", "funny", m.funny)}${group("GIF", "gif", m.gif)}</div>`;
@@ -2625,9 +2626,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     v.onclick = (ev) => {
       const tab = ev.target.closest("[data-theme], [data-slot]");
       if (tab) { H.mediaTab = tab.dataset.theme ? `${tab.dataset.theme}:${slot}` : `${theme}:${tab.dataset.slot}`; return void drawMedia(); }
-      const b = ev.target.closest("[data-copy], [data-move], [data-del]"); if (!b) return;
-      const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.del), x = list[i];
-      if (b.dataset.del !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này.");
+      const b = ev.target.closest("[data-copy], [data-move], [data-del], [data-drop]"); if (!b) return;
+      const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.del ?? b.dataset.drop), x = list[i];
+      if (b.dataset.drop !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này.");
+      if (b.dataset.del !== undefined) return void sure(`Xoá vĩnh viễn ${x.kind === "clip" ? "clip" : "ảnh"} này? Nó bị bỏ khỏi mọi theme và mọi mục${x.src.startsWith("/static/") ? ", không hiện lại trong kho có sẵn nữa" : ", file cũng bị xoá khỏi kho lưu trữ"}. Không lấy lại được.`, "Xoá vĩnh viễn").then((y) => y && run(async () => {
+        await R().fn("mediaDelete", { src: x.src }); await drawMedia(); }, "Đã xoá vĩnh viễn."));
       const to = b.closest(".md-card").querySelector(".md-to").value;
       if (!to) return say("Chọn mục muốn chép hoặc chuyển sang ở ô bên cạnh.", true);
       const [t2, s2] = to.split(":"), there = mediaList(t2, s2);
