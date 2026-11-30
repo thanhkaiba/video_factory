@@ -674,6 +674,21 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     drawJobList(box);
     advisorBox(key);
     q("#ch-muse")?.addEventListener("click", () => giveMuse(key, `Chọn nhân vật phụ trách kênh ${c.name}`));
+    // The name, picture and numbers are a copy taken from YouTube / Facebook. A copy older than ten minutes is taken
+    // again when the page opens, and one older than a minute when the person comes back to this tab (from YouTube
+    // Studio, say): a new profile picture shows without pressing anything. The page is redrawn only if it changed.
+    const fresh = (maxAge) => {
+      const ch = H.channels[key], at = Math.max(ch?.youtube?.stats_at || 0, ch?.fb?.stats_at || 0);
+      H.statsTried = H.statsTried || {};
+      if (!ch?.has_logins || now() - at < maxAge || now() - (H.statsTried[key] || 0) < 60000) return;
+      H.statsTried[key] = now();
+      const seen = (x) => JSON.stringify([x?.youtube?.avatar, x?.youtube?.title, x?.youtube?.handle, x?.facebook, x?.fb?.avatar]), before = seen(ch);
+      R().fn("linkStats", { channel: key }).then(loadChannels).then(() => { if (seen(H.channels[key]) !== before && !q("#modal-box:not(:empty)") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) render(); }).catch(() => {});
+    };
+    fresh(600000);
+    if (H.statsWake) document.removeEventListener("visibilitychange", H.statsWake);
+    H.statsWake = () => { if (!document.hidden && H.route.page === "channel" && H.route.key === key) fresh(60000); };
+    document.addEventListener("visibilitychange", H.statsWake);
     $v().onclick = (ev) => {
       const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
       if (!b) return;
