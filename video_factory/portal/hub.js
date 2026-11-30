@@ -757,13 +757,18 @@
   // answers with ideas; one click fills the form. The research runs on the machine; this page asks for it until done.
   const NKEY_R = () => `vf-niche-${R().uid()}`;
   const nicheMachine = () => machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.claude_code) || machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.anthropic);
+  const nicheCan = (id) => live(id) && !!(H.workers[id]?.caps?.llm?.claude_code || H.workers[id]?.caps?.llm?.anthropic);
   function nicheBox() {
     const box = q("#niche"); if (!box) return;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(NKEY_R()) || "{}"); } catch {}
     const marketOf = (l) => ({ vi: "Việt Nam", ja: "Nhật Bản", en: "Hoa Kỳ", ko: "Hàn Quốc" })[l] || "";
-    box.innerHTML = `<section class="vf-niche" id="sec-niche" aria-labelledby="niche-h"><div class="head"><h3 id="niche-h" style="margin:0">✨ Chưa biết làm kênh gì? Để AI tìm ý tưởng</h3><details class="vf-more"><summary>Chi tiết</summary><div class="muted">Chạy bằng Claude Opus 5.5 (mức suy nghĩ cao), có tìm trên web, trên một máy của bạn đang bật.</div></details></div>
+    box.innerHTML = `<section class="vf-niche" id="sec-niche" aria-labelledby="niche-h"><div class="head">${window.VFPageArt?.portrait?.() || ""}<h3 id="niche-h" style="margin:0">✨ Chưa biết làm kênh gì? Để AI tìm ý tưởng</h3><details class="vf-more"><summary>Chi tiết</summary><div class="muted">Chạy bằng Claude Opus 5.5 (mức suy nghĩ cao), có tìm trên web, trên một máy của bạn đang bật.</div></details></div>
       <div class="lead">AI tìm trên YouTube và web: nội dung khán giả ở thị trường này đang xem nhiều nhưng <b>ít kênh làm, hoặc làm chưa tốt</b>, hợp với kênh làm bằng AI. Mỗi ý tưởng có bằng chứng, mức cạnh tranh và điểm khả năng thành công; bấm <b>Dùng ý tưởng này</b> để điền sẵn form. Mất khoảng 5–15 phút.</div>
       <div class="grid">
+        <div class="wide"><label for="n-machine">Máy chạy AI tìm ý tưởng <span class="req" aria-hidden="true">*</span></label><select id="n-machine" required>${(() => {
+          const ids = machines(), can = ids.filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can.length === 1 ? can[0] : "";
+          return `<option value="" ${pick ? "" : "selected"} disabled>${can.length ? "— Chọn máy —" : "Chưa có máy nào chạy được"}</option>` + ids.map((id) => `<option value="${e(id)}" ${nicheCan(id) ? "" : "disabled"} ${id === pick ? "selected" : ""}>${e(wname(id))} — ${nicheCan(id) ? "đang bật, có Claude" : !live(id) ? "đang tắt" : "chưa có Claude Code / Claude API"}</option>`).join("");
+        })()}</select><div class="muted" style="font-size:12px;margin-top:3px">Việc tìm ý tưởng chạy trên máy bạn chọn (cần đang bật và có Claude Code hoặc Claude API).</div></div>
         <div><label for="n-market">Thị trường (quốc gia)</label><input id="n-market" value="${e(saved.market || "")}" placeholder="${e(marketOf(q("#c-language").value) || "Việt Nam")}"></div>
         <div><label for="n-format">Định dạng</label><select id="n-format"><option value="">AI tự chọn</option><option value="long">Video dài 16:9</option><option value="short">Short dọc 9:16</option></select></div>
         <div class="wide"><label for="n-hint">Bạn muốn hướng về đâu? (không bắt buộc)</label><textarea id="n-hint" rows="2" placeholder="Vd: chuyện gia đình, lịch sử, tâm linh… hoặc để trống cho AI tự tìm">${e(saved.hint || "")}</textarea></div></div>
@@ -817,10 +822,11 @@
       } finally { polling = false; if (q("#n-go")) go.disabled = false; }
     };
     go.onclick = () => run(async () => {
-      const wid = nicheMachine();
-      if (!wid) throw new Error("Cần một máy đang bật có Claude Code (hoặc Claude API) để nghiên cứu.");
+      const wid = q("#n-machine")?.value || "";
+      if (!wid) { q("#n-machine")?.focus(); throw new Error(machines().some(nicheCan) ? "Chọn máy chạy AI tìm ý tưởng trước đã." : "Cần một máy đang bật có Claude Code (hoặc Claude API) để tìm ý tưởng."); }
+      if (!nicheCan(wid)) throw new Error(`Máy ${wname(wid)} vừa tắt hoặc không còn Claude. Chọn máy khác.`);
       const p = { language: q("#c-language").value, market: q("#n-market").value.trim(), format: q("#n-format").value, hint: q("#n-hint").value.trim() };
-      store({ market: p.market, format: p.format, hint: p.hint });
+      store({ market: p.market, format: p.format, hint: p.hint, machine: wid });
       out.innerHTML = "";
       const r = await R().ask(wid, "/api/research/niche", "POST", p, 60000).catch((err) => {
         throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản cũ, chưa có tính năng này. Máy tự cập nhật khi rảnh (hoặc mở app trên máy và cập nhật).`) : err;
@@ -851,7 +857,8 @@
           <div data-when-format="short"><label for="c-duration_sec">Thời lượng (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div></div>
           <!--basic-more-->
           ${boss() && Object.values(H.members || {}).some((m) => m?.email) ? `<div style="margin-top:16px"><label>Người quản trị kênh</label><div class="muted" style="margin:-2px 0 4px">Người được tích thấy và quản trị kênh này: video, thiết lập, kết nối YouTube / Facebook. Admin tổng luôn có toàn quyền.</div>
-            <div class="vf-checks">${Object.entries(H.members).filter(([, m]) => m?.email).map(([k, m]) => `<label class="check"><input type="checkbox" data-mgr="${e(k)}" ${c.managers?.[k] ? "checked" : ""}> ${e(m.email)}</label>`).join("")}</div></div>` : ""}`,
+            <div class="vf-mgr" id="vf-mgr"><input type="search" id="mgr-q" placeholder="Tìm theo email để thêm…" autocomplete="off" aria-label="Tìm người quản trị theo email"><div class="muted vf-mgr-n" id="mgr-n"></div>
+            <div class="vf-checks">${Object.entries(H.members).filter(([, m]) => m?.email).sort((a, b) => a[1].email.localeCompare(b[1].email)).map(([k, m]) => `<label class="check" data-mail="${e(m.email.toLowerCase())}"><input type="checkbox" data-mgr="${e(k)}" ${c.managers?.[k] ? "checked" : ""}> ${e(m.email)}</label>`).join("")}</div></div></div>` : ""}`,
       gen: `<div class="grid">
           ${sel("quality", "Chất lượng", Object.entries(cat.quality || { "": "Theo máy" }))}
           ${sel("image_provider", "Nguồn ảnh", [["", "Theo máy"], ["comfyui", "ComfyUI trên máy (miễn phí, cần GPU và model)"], ["placeholder", "Giả lập (không GPU)"], ...prov("image")])}
@@ -900,6 +907,24 @@
       d.innerHTML = "<summary>Nâng cao</summary>";
       rail.append(d); advBtns.forEach((b) => d.append(b));
       q(".vf-set .studio-config-nav input[type=search]")?.addEventListener("input", (ev) => { if (ev.target.value.trim()) d.open = true; });  // a search may find a folded group
+    }
+    // she keeps the form company, under the list of groups
+    const cfNav = q(".vf-set .studio-config-nav");
+    if (cfNav && !cfNav.querySelector(".cf-muse")) { const art = standArt(); if (art) cfNav.insertAdjacentHTML("beforeend", `<figure class="cf-muse" aria-hidden="true">${art}</figure>`); }
+    // managers: the ticked ones stay in view; typing finds the others (at most eight at a time)
+    const mgrBox = q("#vf-mgr");
+    if (mgrBox) {
+      const mq = q("#mgr-q"), rows = [...mgrBox.querySelectorAll("label.check")], note = q("#mgr-n");
+      const show = () => {
+        const t = mq.value.trim().toLowerCase(); let hits = 0, more = 0;
+        rows.forEach((r) => { const on = r.querySelector("input").checked, hit = !!t && r.dataset.mail.includes(t); const vis = on || (hit && ++hits <= 8); if (hit && !on && hits > 8) more++; r.hidden = !vis; });
+        const picked = rows.filter((r) => r.querySelector("input").checked).length;
+        note.textContent = `${picked ? `Đã chọn ${picked}` : "Chưa chọn ai"} · ${rows.length} người quản trị${t ? (hits ? (more ? ` · còn ${more} kết quả nữa, gõ thêm để lọc` : "") : " · không tìm thấy email nào khớp") : rows.length > picked ? " · gõ vào ô trên để tìm và thêm" : ""}`;
+      };
+      mq.addEventListener("input", (ev) => { ev.stopPropagation(); show(); });
+      mq.addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.preventDefault(); });
+      mgrBox.addEventListener("change", (ev) => { if (ev.target.matches("[data-mgr]")) show(); });
+      show();
     }
     // the fields a channel cannot do without are marked, and a save that misses one jumps to it
     const nicheEl = q("#c-niche");
@@ -1018,40 +1043,97 @@
   // ---------------------------------------------------------------- machines
   function machineOverview() {
     const ids = machines();
-    return `<section class="mg-sec">${secHead("01", "Máy làm video" + lingo("machines"), "マシン", `<span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span>`)}${ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : ""}</section>${ids.length ? `<section class="mg-sec">${secHead("02", "Kênh mỗi máy chạy được", "スペック")}<div class="table-wrap"><table class="vf-mtable"><thead><tr><th>Máy</th><th>Kênh chạy được</th><th>Phụ trách</th></tr></thead><tbody>${ids.map((id) => {
-      // the cards above already say each machine's state and load: this table only adds what they do not
-      const w = H.workers[id] || {};
-      const fits = Object.entries(w.fit || {}).filter(([k, f]) => f.ok && H.channels[k] && (!H.channels[k].workers || H.channels[k].workers[id]));
-      return `<tr class="click" data-go="${e(href("m", id))}"><td><a href="${href("m", id)}"><b>${e(wname(id))}</b></a>${w.info?.mode === "sync" ? ' <span class="badge">chỉ đồng bộ kênh</span>' : ""}</td>
-        <td>${fits.length ? fits.map(([k]) => e(H.channels[k].name)).join(", ") : '<span class="muted">Chưa chạy được kênh nào</span>'}</td>
-        <td>${H.reg[id]?.admin ? e(H.reg[id].admin) : '<span class="muted">—</span>'}</td></tr>`;
-    }).join("")}</tbody></table></div>
-      <details class="vf-tech"><summary>Chi tiết kỹ thuật</summary><div class="muted" style="margin:6px 0 10px">Phần cứng, phiên bản và đường mạng của từng máy — chỉ cần khi kiểm tra sự cố.</div><div class="vf-tech-grid">${ids.map((id) => {
-        const w = H.workers[id] || {}, c = w.caps || {}, ver = c.version || w.info?.version || "";
-        return `<div class="vf-tech-item"><b>${e(wname(id))}</b><div>${e(c.gpu || "Chưa có thông tin phần cứng")}</div>${ver ? `<div class="muted">Phiên bản ${e(ver)}</div>` : ""}<div class="muted">Liên lạc: ${w.info?.at || H.reg[id]?.seen ? ago(w.info?.at || H.reg[id]?.seen) : "chưa từng kết nối"}</div>${live(id) ? netView(w.info?.m, true) : ""}</div>`;
-      }).join("")}</div></details></section>` : emptyState("Chưa có máy nào. Thêm máy bên dưới rồi dán mã vào Video Factory trên máy đó.", '<a class="btn primary" href="#mk-name" onclick="event.preventDefault();document.getElementById(\'mk-name\')?.focus()">Thêm máy đầu tiên</a>', "noMachines")}</div>`;
+    const add = '<button type="button" class="btn primary small" data-mk-open>＋ Thêm máy</button>';
+    return `<section class="mg-sec">${secHead("01", "Máy làm video" + lingo("machines"), "マシン", `<span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span>${add}`)}${ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào. Bấm “Thêm máy” rồi dán mã vào Video Factory trên máy đó.", '<button type="button" class="btn primary" data-mk-open>Thêm máy đầu tiên</button>', "noMachines")}</section>`;
+  }
+  // ---- the art of the machines pages: she stands huge when a machine is on; when all are off she sleeps (a quiet clip)
+  const SLEEP_CLIPS = 4;
+  const sleepArt = (key) => {
+    let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const n = 1 + (h % SLEEP_CLIPS);
+    return `<video src="/static/art/mood/s${n}.mp4" poster="/static/art/mood/s${n}.jpg" style="object-position:${[24, 68, 74, 66][n - 1]}% 50%" autoplay muted loop playsinline disablepictureinpicture></video><span class="mx-zzz"><i>Z</i><i>z</i><i>z</i></span>`;
+  };
+  function standArt() {
+    const W = window.VFWaifu, l = (W?.all?.() || []).filter((m) => m.cut && !m.fx && !m.wide && !m.own);
+    if (!l.length) return "";
+    const cur = W.current(), m = l.includes(cur) ? cur : l[new Date().getDate() % l.length];
+    return `<img src="${e(W.srcOf(m))}" alt="" decoding="async" style="--muse:${e(m.color)}">`;
+  }
+  function stageArt() {
+    const box = q("#mx-fig"); if (!box) return;
+    const ids = machines(), mood = !ids.length || ids.some(live) ? "on" : "off";
+    if (box.dataset.mood === mood) return;
+    box.dataset.mood = mood;
+    box.innerHTML = mood === "off" ? sleepArt("fleet" + new Date().getDate()) + '<b class="mx-cap"><i lang="ja">おやすみ</i>Cả xưởng đang ngủ… bật một máy là dậy ngay.</b>' : standArt();
   }
   function refreshMachineOverview() {
     const box = q("#worker-overview");
     if (!box) return;
-    const expanded = box.querySelector("details")?.open;
     box.innerHTML = machineOverview();
-    if (expanded && box.querySelector("details")) box.querySelector("details").open = true;
+    stageArt();
+  }
+  function addMachineBox() {
+    if (!boss()) return;
+    const d = document.createElement("dialog");
+    if (!d.showModal) return;
+    d.className = "vf-dlg"; d.style.cssText = "border:0;padding:0;background:transparent;color:inherit;width:min(540px,calc(100vw - 32px));max-width:none";
+    d.setAttribute("aria-label", "Thêm máy");
+    d.innerHTML = `<div class="card" style="margin:0"><div class="head"><h2 style="margin:0">Thêm máy</h2><span class="spacer"></span><button type="button" class="btn small" data-x>Đóng</button></div>
+      <div class="row" style="align-items:end;margin-top:10px"><div style="flex:1;min-width:180px"><label for="mk-name">Tên máy</label><input id="mk-name" placeholder="vd: may-4090"></div><button type="button" class="btn primary fit" id="mk-add">Tạo mã kết nối máy</button></div>
+      <div class="muted" style="margin-top:8px">Dán mã vào ô “Mã ghép nối” của Video Factory trên máy đó (màn hình đầu tiên khi mở chương trình). Máy tự lấy API key và đăng nhập từ server, tự chạy cùng Windows.</div><div id="mk-out" role="status"></div></div>`;
+    document.body.appendChild(d);
+    const out = d.querySelector("#mk-out"), name = d.querySelector("#mk-name"), go = d.querySelector("#mk-add");
+    d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-x]")) d.close(); });
+    d.addEventListener("close", () => d.remove());
+    go.onclick = async () => {
+      go.disabled = true; out.innerHTML = '<div class="muted" style="margin-top:10px">Đang tạo mã…</div>';
+      try {
+        const r = await R().pair(name.value);
+        out.innerHTML = `<div class="card" style="border-color:var(--primary,#2563eb);margin:10px 0 0"><b>Mã kết nối cho máy "${e(r.id)}"</b> — chỉ hiện một lần. Chép rồi dán vào ô “Mã ghép nối” trên máy đó.<textarea id="mk-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${e(r.code)}</textarea><div class="row" style="margin-top:6px"><button type="button" class="btn small primary fit" id="mk-copy">Chép mã</button><span class="muted">Ai có mã này là dùng được như máy đó: đừng gửi qua nơi công khai. Lộ thì Thu hồi máy.</span></div></div>`;
+        const code = out.querySelector("#mk-code");
+        out.querySelector("#mk-copy").onclick = (ev) => { navigator.clipboard?.writeText(code.value).catch(() => {}); code.select(); ev.currentTarget.textContent = "Đã chép"; };
+        await loadWorkers(); drawSide(); refreshMachineOverview();
+      } catch (err) { out.innerHTML = `<div class="err" style="margin-top:10px">${e(err.message || String(err))}</div>`; }
+      finally { go.disabled = false; }
+    };
+    d.showModal(); name.focus();
   }
   function drawMachines() {
-    $v().innerHTML = `<div id="worker-overview">${machineOverview()}</div>
-      <div class="card"><h2>Thêm máy</h2><div class="row" style="align-items:end"><div style="max-width:320px"><label for="mk-name">Tên máy</label><input id="mk-name" placeholder="vd: may-4090"></div><button class="btn primary fit" id="mk-add">Tạo mã kết nối máy</button></div>
-        <div class="muted" style="margin-top:6px">Dán mã vào ô “Mã ghép nối” của Video Factory trên máy đó (màn hình đầu tiên khi mở chương trình). Máy tự lấy API key và đăng nhập từ server, tự chạy cùng Windows.</div><div id="mk-out"></div></div>`;
-    $v().onclick = (ev) => { const t = ev.target.closest("[data-go]"); if (t) location.hash = t.dataset.go; };
-    q("#mk-add").onclick = (ev) => run(async () => {
-      ev.target.disabled = true;
-      try {
-        const r = await R().pair(q("#mk-name").value);
-        q("#mk-out").innerHTML = `<div class="card" style="border-color:var(--primary,#2563eb);margin-top:10px"><b>Mã kết nối cho máy "${e(r.id)}"</b> — chỉ hiện một lần. Chép rồi dán vào ô “Mã ghép nối” trên máy đó.<textarea id="mk-code" rows="4" readonly style="margin-top:8px;font-family:monospace;font-size:12px">${e(r.code)}</textarea><div class="row" style="margin-top:6px"><button class="btn small primary fit" id="mk-copy">Chép mã</button><span class="muted">Ai có mã này là dùng được như máy đó: đừng gửi qua nơi công khai. Lộ thì Thu hồi máy.</span></div></div>`;
-        q("#mk-copy").onclick = () => { navigator.clipboard?.writeText(q("#mk-code").value).catch(() => {}); q("#mk-code").select(); };
-        await loadWorkers(); drawSide(); refreshMachineOverview();
-      } finally { ev.target.disabled = false; }
-    });
+    $v().innerHTML = `<div class="mx-stage"><div id="worker-overview">${machineOverview()}</div><div class="mx-fig" id="mx-fig" aria-hidden="true"></div></div>`;
+    stageArt();
+    $v().onclick = (ev) => {
+      if (ev.target.closest("[data-mk-open]")) return addMachineBox();
+      const t = ev.target.closest("[data-go]"); if (t) location.hash = t.dataset.go;
+    };
+  }
+  // ---- one machine: what it is doing in plain words, then what it is made of
+  function statusView(id) {
+    const i = H.workers[id]?.info || {}, on = live(id), [st, cls] = stateOf(id), d = i.doing, mood = workerMood(id);
+    const pct = d ? Math.max(0, Math.min(100, Math.round((Number(d.progress) || 0) * 100))) : 0;
+    const big = H.reg[id]?.revoked ? "Đã thu hồi" : on ? (i.state === "setup" ? "Đang cài đặt" : i.alert ? "Tạm dừng · cần bạn xem" : mood === "running" ? "Đang làm video" : "Online · sẵn sàng") : i.at ? "Offline · đang ngủ" : "Chưa kết nối lần nào";
+    const small = on ? st : i.at ? `Liên lạc cuối ${ago(i.at)}` : "Chờ dán mã ghép nối trên máy";
+    return `<div class="md-status ${on ? cls || "ok" : "off"}"><span class="md-dot" aria-hidden="true"></span><div class="md-status-t"><b>${e(big)}</b><small>${e(small)}</small>${on && d ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}</div>${on ? `<span class="md-q"><b>${Number(i.queued) || 0}</b> video chờ</span>` : ""}</div>`;
+  }
+  function specView(id) {
+    const w = H.workers[id] || {}, c = w.caps || {}, m = w.info?.m || {}, g = (m.gpus || [])[0] || {};
+    const ver = c.version || w.info?.version || "", gpu = String(g.name || c.gpu || "").replace(/NVIDIA GeForce /, ""), vram = g.mem_total_gb || c.vram;
+    const free = m.disk_free_gb ?? c.disk_free_gb;
+    const all = chans().filter(([, ch]) => !ch.workers || ch.workers[id]), ok = all.filter(([k]) => w.fit?.[k]?.ok).length;
+    const tile = (k, v, sub = "") => `<div class="md-spec"><small>${k}</small><b>${v}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
+    return `<h3 class="md-h3">Cấu hình máy</h3><div class="md-specs">
+      ${tile("Card đồ hoạ", gpu ? e(gpu) : "Chưa rõ", vram ? `${Math.round(vram)} GB VRAM` : "")}
+      ${m.ram_total_gb ? tile("RAM", `${Math.round(m.ram_total_gb)} GB`) : ""}
+      ${free != null ? tile("Ổ đĩa trống", `${Math.round(free)} GB`, m.disk_total_gb ? `trên ${Math.round(m.disk_total_gb)} GB` : "") : ""}
+      ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ")}
+      ${tile("Vai trò", w.info?.mode === "sync" ? "Chỉ đồng bộ kênh" : "Làm video")}
+      ${tile("Kênh chạy được", `${ok}/${all.length}`)}
+      ${tile("Phụ trách", H.reg[id]?.admin ? e(H.reg[id].admin) : "Chưa giao")}</div>`;
+  }
+  function machineArt(id, mood) {
+    if (mood === "offline") return sleepArt("m" + id) + '<b class="md-art-tag"><i lang="ja">おやすみ</i>đang ngủ</b>';
+    const A = window.VFPageArt, m = A?.hostOf?.("m" + id, true);
+    if (!m) return "";
+    return `<span class="md-pa" style="--muse:${e(m.color)}">${A.face(m, false)}</span><b class="md-art-tag"><i lang="ja">${mood === "running" ? "がんばる" : "準備OK"}</i>${mood === "running" ? "đang làm" : "sẵn sàng"}</b>`;
   }
   const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", ffmpeg: "FFmpeg" };
   // What a machine does when a channel says "Theo máy": its own defaults, changed from here
@@ -1088,8 +1170,8 @@
     const tab = H.route.tab === "adv" ? "adv" : "status";
     const yes = (b) => (b ? '<span class="badge ok">Có</span>' : '<span class="badge">Chưa</span>');
     const btn = (key, label = "Cài") => `<button class="btn small" data-install="${e(key)}" ${on ? "" : 'disabled title="Máy đang tắt"'}>${label}</button>`;
-    $v().innerHTML = `<div class="card"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span id="md-character" class="worker-detail-character">${workerPortrait(id)}</span><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div></div>
-      <div id="md-live"></div><div id="md-tasks"></div></div>
+    $v().innerHTML = `<div class="card md-hero" id="md-hero"><div class="md-hero-main"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div></div>
+      <div id="md-live"></div><div id="md-tasks"></div></div><div class="md-hero-art" id="md-character" aria-hidden="true"></div></div>
       <div class="tabs vf-mtabs" role="group" aria-label="Các phần của trang máy"><button type="button" data-mt="status" aria-controls="mt-status" aria-pressed="${tab === "status"}">Trạng thái</button><button type="button" data-mt="adv" aria-controls="mt-adv" aria-pressed="${tab === "adv"}">Cài đặt nâng cao</button></div>
       <div id="mt-adv" ${tab === "adv" ? "" : "hidden"}>
       <div class="card"><h2>Điều khiển &amp; người phụ trách</h2><div class="muted">Mở màn hình của chính máy này để làm việc trực tiếp trên máy: xem video nó giữ, sửa cài đặt riêng của máy.</div>
@@ -1124,13 +1206,13 @@
         <div class="row" style="margin-top:10px"><button class="btn small danger fit" id="md-revoke">Thu hồi máy này</button></div></div>` : ""}
       </div>
       <div id="mt-status" ${tab === "status" ? "" : "hidden"}>
-      <div class="card"><h2>Kênh máy này chạy được</h2><div class="table-wrap"><table><tbody>${chans().map(([k, ch]) => {
+      <details class="card md-fold"><summary><h2>Kênh máy này chạy được</h2><span class="badge">${chans().filter(([k, ch]) => (!ch.workers || ch.workers[id]) && w.fit?.[k]?.ok).length}/${chans().length}</span></summary><div class="table-wrap"><table><tbody>${chans().map(([k, ch]) => {
         const f = w.fit?.[k], allowed = !ch.workers || ch.workers[id];
         return `<tr><td><a href="${href("c", k, "machines")}">${e(ch.name)}</a></td><td data-fix-ch="${e(k)}">${!allowed ? '<span class="badge">Không được chọn cho kênh</span>' : !f ? '<span class="muted">Chưa kiểm tra</span>' : staleFit(f, k) ? fixList(id, f, k) : f.ok ? '<span class="badge ok">Chạy được</span>' : fixList(id, f, k)}</td></tr>`;
-      }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></div>
-      <div class="card"><div class="head"><h2>Lịch sử lệnh và việc trên máy</h2><span class="spacer"></span><button class="btn small" id="md-logs">Lấy gói nhật ký mới</button></div>
+      }).join("") || '<tr><td class="muted">Chưa có kênh.</td></tr>'}</tbody></table></div></details>
+      <details class="card md-fold"><summary><h2>Lịch sử lệnh và việc trên máy</h2></summary><div class="row" style="margin-bottom:8px"><button class="btn small fit" id="md-logs">Lấy gói nhật ký mới</button></div>
         <div class="muted">Gói nhật ký là một file zip đầy đủ: mọi lệnh và việc đã làm, nhật ký và lỗi của các video gần đây, tiến trình cài đặt, vài dòng cuối của ComfyUI và Fish, cấu hình máy. Không chứa API key, token hay đăng nhập. Máy tự gửi một gói mỗi ngày và sau khi có lỗi; các gói đã gửi tải được cả khi máy đang tắt.</div>
-        <div id="md-logfiles" style="margin:8px 0"></div><div id="md-audit"></div></div>
+        <div id="md-logfiles" style="margin:8px 0"></div><div id="md-audit"></div></details>
       </div>`;
     drawLive(id); pollLive();
     const logsBtn = q("#md-logs");
@@ -1243,7 +1325,7 @@
   function drawLive(id) {
     const w = H.workers[id] || {}, box = q("#md-live"), au = q("#md-audit"), st = q("#md-state");
     const portrait = q("#md-character");
-    if (portrait) portrait.innerHTML = workerPortrait(id);
+    if (portrait) { const mood = workerMood(id); if (portrait.dataset.mood !== mood) { portrait.dataset.mood = mood; portrait.innerHTML = machineArt(id, mood); q("#md-hero")?.classList.toggle("asleep", mood === "offline"); } }
     const enabled = live(id) && !H.workerReadError && !H.reg[id]?.revoked;
     ["md-enter", "md-ai", "md-agent", "md-fetch"].forEach(key => { const b = q("#" + key); if (b && !b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
@@ -1253,7 +1335,7 @@
       const offHelp = H.reg[id]?.revoked ? '<p class="muted">Máy này đã bị thu hồi quyền.</p>'
         : !w.info?.at ? note("<b>Máy này chưa kết nối lần nào.</b> Mở Video Factory trên máy đó và dán mã kết nối vào ô “Mã ghép nối”; mất mã thì thu hồi máy rồi tạo mã mới.", "warn")
         : note(`<b>Máy đang mất liên lạc.</b> Cách xử lý: mở Video Factory trên máy đó, hoặc kiểm tra mạng của máy. Khi máy kết nối lại, trang này tự cập nhật và các nút điều khiển mở lại.${w.info?.at ? ` Liên lạc cuối: ${ago(w.info.at)}.` : ""}`, "warn");
-      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : live(id) ? loadView(w.info?.m) : offHelp) + techView(id, techOpen);
+      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + specView(id) + techView(id, techOpen);
     }
     const lf = q("#md-logfiles");
     if (lf && !lf.querySelector(".note, [role=alert]")) {

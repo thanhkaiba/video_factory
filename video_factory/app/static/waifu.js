@@ -274,17 +274,22 @@
     const art = v.src.replace(/['"()\\\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
     const big = esc(m.jp || m.name), role = ROLES[m.id] || 'Bạn đồng hành';
     const full = backdrop(v) ? `full ${f[0] < 45 ? 'flip' : ''}` : '';
-    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
-      <div class="kv-bleed" aria-hidden="true"></div>
-      <div class="kv-deco" aria-hidden="true"><i class="kv-sl kv-sl-1"></i><i class="kv-sl kv-sl-2"></i><b class="kv-kana" lang="ja">${big}</b><span class="kv-tate" lang="ja">${big}</span></div>
-      <figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>
-      <div class="kv-tone" aria-hidden="true"></div>
-      <div class="kv-copy">
+    // a cut-out stands out of the banner (class "pop"): the background is clipped in its own box, she is not; the title
+    // is drawn twice at the same place, its first line under her and its second line over her
+    const pop = !!v.cut;
+    const acts = `${hub && window.VF_HUB?.cta ? window.VF_HUB.cta() : `<a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a>`}<a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button>`;
+    const copy = (back) => `<div class="kv-copy ${back ? 'kv-back' : pop ? 'kv-front' : ''}" ${back ? 'aria-hidden="true" inert' : ''}>
         <span class="kv-tag"><b lang="ja">本日の撮影</b> NEON IDOL STUDIO</span>
-        <h1 id="kv-title">Hôm nay mình<br><em>quay gì đây</em>?</h1>
-        <div class="kv-actions">${hub && window.VF_HUB?.cta ? window.VF_HUB.cta() : `<a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a>`}<a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button></div>
-      </div>
-      <div class="kv-tape" aria-hidden="true"><span>NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>
+        <h1${back ? '' : ' id="kv-title"'}><span class="kv-l1">Hôm nay mình</span><br><span class="kv-l2"><em>quay gì đây</em>?</span></h1>
+        <div class="kv-actions">${back ? acts.replace(/\s(id|href|data-[\w-]+)="[^"]*"/g, '').replace(/\sdata-[\w-]+(?=[\s>])/g, '') : acts}</div>
+      </div>`;
+    const bg = `<div class="kv-bleed" aria-hidden="true"></div>
+      <div class="kv-deco" aria-hidden="true"><i class="kv-sl kv-sl-1"></i><i class="kv-sl kv-sl-2"></i><b class="kv-kana" lang="ja">${big}</b><span class="kv-tate" lang="ja">${big}</span></div>`;
+    const tone = '<div class="kv-tone" aria-hidden="true"></div>';
+    const tape = '<div class="kv-tape" aria-hidden="true"><span>NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>';
+    const fig = `<figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>`;
+    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${pop ? 'pop' : ''} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
+      ${pop ? `<div class="kv-clip">${bg}${tone}${tape}</div>${copy(true)}${fig}${copy(false)}` : `${bg}${fig}${tone}${copy(false)}${tape}`}
       <div class="kv-switch" role="group" aria-label="Nhân vật đồng hành"><button type="button" class="wf-prev" aria-label="Nhân vật trước" title="Nhân vật trước">‹</button><button type="button" class="wf-pick" aria-label="Đổi nhân vật: mở bảng chọn" title="Đổi nhân vật: mở bảng chọn"><span aria-hidden="true">✦</span><span class="kv-lbl">Đổi nhân vật</span></button><button type="button" class="wf-next" aria-label="Nhân vật sau" title="Nhân vật sau">›</button></div>
     </section>`;
   }
@@ -826,7 +831,6 @@
     });
     // the menu is redrawn on every page: keep the thanks item
     const side = document.getElementById('side');
-    if (side) new MutationObserver(placeThanks).observe(side, { childList: true });
     // work pages (anything with a table or a form, but never the overview) are marked data-dense: no petals, no sparkles there
     const root = document.documentElement, view = document.getElementById('view');
     let denseTimer = 0;
@@ -854,7 +858,7 @@
     let f = document.getElementById('wf-credits');
     if (!f) { f = document.createElement('footer'); f.id = 'wf-credits'; document.getElementById('page')?.append(f); }
     f.innerHTML = `<button type="button" class="wf-thanks-link" data-thanks>♡ Thanks to</button><span>Trang cá nhân, phi thương mại · ảnh nhân vật thuộc về tác giả và nhà phát hành</span>`;
-    placeThanks();
+
   }
   function thanks() {
     const d = dialog();
@@ -867,12 +871,6 @@
       ${custom.length ? `<h3 class="wf-thx-h">Ảnh bạn thêm từ link</h3><div class="wf-thx-grid">${custom.map(card).join('')}</div>` : ''}
       <p class="wf-thx-lead">Phông chữ: Be Vietnam Pro, Baloo 2, Zen Maru Gothic (Google Fonts).</p>`;
     if (!d.open) d.showModal();
-  }
-  function placeThanks() {  // a menu item at the bottom of the menu, put back whenever the menu is redrawn
-    const side = document.getElementById('side');
-    if (!side || side.querySelector('.wf-thanks-item')) return;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'wf-thanks-item'; b.dataset.thanks = '1'; b.innerHTML = '<span aria-hidden="true">♡</span> Thanks to';
-    side.append(b);
   }
   function petals() {
     if (document.querySelector('.wf-sakura') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
