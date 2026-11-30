@@ -40,6 +40,18 @@ const MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" };
 // left out whatever the rating says: anything sexual, and anything with a child in it
 const BLOCK = /(^|\s)(loli|shota|child|toddler|young|aged_down|petite|flat_chest|nude|completely_nude|nipples|areolae|pussy|penis|sex|cum|censored|uncensored|topless|bottomless|nsfw|underwear_only|groping|bdsm|bondage|lingerie_only|guro|blood|gore|vore|scat)(\s|$)/;
 const UA = "video-factory-portal/1.0 (personal studio picture library)";
+// Low quality is left out at once: what the sites tag as poor, pictures that are too small for where they go (a picture is
+// at least 1000 px on its short side and 1.2 megapixels; a GIF 360 px; a clip 480 px), and on Danbooru the
+// ones nobody voted for. The rest come best first.
+const POOR = /(^|\s)(lowres|jpeg_artifacts|blurry|bad_anatomy|bad_hands|bad_proportions|bad_perspective|ai-generated|ai_generated|watermark|web_address|upscaled|image_macro|low_quality|thumbnail|duplicate|md5_mismatch|scan_artifacts|crease|traced|tracing|unfinished|sketch|rough|doodle|paint_\(medium\)|oekaki)(\s|$)/;
+const MIN = { img: { side: 1000, px: 1.2e6, score: 3 }, gif: { side: 360, px: 0, score: 2 }, clip: { side: 480, px: 0, score: 2 } };
+function good(it) {
+  const m = MIN[it.kind]; if (!m) return false;
+  const w = +it.w || 0, h = +it.h || 0;
+  if (!w || !h || Math.min(w, h) < m.side || w * h < m.px) return false;
+  if (it.site === "Danbooru" && (it.score || 0) < m.score) return false;   // Safebooru's votes are too few to go by; Wallhaven sorts by its own
+  return true;
+}
 
 async function getJson(url, ms = 15000) {
   const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(ms) });
@@ -54,8 +66,8 @@ async function danbooru(tags, theme, kinds, page) {
   if (kinds.length === 1 && kinds[0] === "clip" && !t.includes("animated")) t.splice(1, 1, "animated");
   const rows = await getJson(`https://danbooru.donmai.us/posts.json?limit=80&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
   const ok = theme === "full" ? ["g", "s"] : ["g"];
-  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `))
-    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size }));
+  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `) && !POOR.test(` ${p.tag_string} `))
+    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size, score: +p.score || 0 }));
 }
 async function safebooru(tags, kinds, page) {
   let t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
@@ -63,12 +75,13 @@ async function safebooru(tags, kinds, page) {
   const rows = await getJson(`https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=60&pid=${page - 1}&tags=${encodeURIComponent([...t, "-rating:questionable", "-rating:explicit"].join(" "))}`);
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.image && !BLOCK.test(` ${p.tags} `)).map((p) => {
     const ext = String(p.image).split(".").pop(), file = p.file_url || `https://safebooru.org/images/${p.directory}/${p.image}`;
-    return { src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
-  });
+    if (POOR.test(` ${p.tags} `)) return null;
+    return { score: +p.score || 0, src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
+  }).filter(Boolean);
 }
 async function wallhaven(q, page) {
-  const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance&page=${page}`);
-  return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size }));
+  const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance&atleast=1600x900&page=${page}`);
+  return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size, score: Math.round((+p.favorites || 0) / 5) }));
 }
 
 const PLAN = {
@@ -166,13 +179,16 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
   if (!p || !p.queries.length) p = fallback(theme, slot, prompt);
   const runs = await Promise.allSettled(p.queries.map((x) => x.site === "danbooru" ? danbooru(x.terms, theme, kinds, page) : x.site === "safebooru" ? safebooru(x.terms, kinds, page) : wallhaven(x.terms, page)));
   const seen = new Set(), items = [];
+  let dropped = 0;
   for (const r of runs) for (const it of r.status === "fulfilled" ? r.value : []) {
     if (!it.src || !it.preview || !kinds.includes(it.kind) || seen.has(it.src)) continue;
     if (it.kind === "clip" ? it.bytes > 30 * 1048576 : it.bytes > 12 * 1048576) continue;
+    if (!good(it)) { dropped++; continue; }
     seen.add(it.src); items.push(it);
   }
   const failed = runs.map((r, i) => (r.status === "rejected" ? `${p.queries[i].site}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
-  return { items: await forBrowser(items.slice(0, 160)), queries: p.queries, note: p.note, by: by || "keywords", failed };
+  items.sort((a, b) => (b.score || 0) - (a.score || 0) || (+b.w * +b.h) - (+a.w * +a.h));   // best first
+  return { items: await forBrowser(items.slice(0, 160)), queries: p.queries, note: p.note, by: by || "keywords", failed, dropped };
 });
 
-exports._find = { danbooru, safebooru, wallhaven, fallback, plan };
+exports._find = { danbooru, safebooru, wallhaven, fallback, plan, good };
