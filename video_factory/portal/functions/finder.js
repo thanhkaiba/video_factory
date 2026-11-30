@@ -91,12 +91,18 @@ async function safebooru(tags, kinds, page) {
 }
 // Konachan (.net: its safe half) and yande.re: anime wallpapers and scans, Moebooru boards that take Danbooru's tags; only
 // the safe rating. A file too heavy to bring in is taken in its large JPEG instead.
+// Their tags are not quite Danbooru's: the head counts (1girl, solo...) are not there, "scenery" is "scenic" or "landscape". When
+// the words together find nothing, each is tried alone.
+const MOE_SKIP = new Set(["1girl", "1boy", "2girls", "3girls", "multiple_girls", "solo", "solo_focus", "looking_at_viewer"]);
 async function moebooru(host, tags, kinds, page) {
-  const t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 5);
-  if (kinds.length === 1 && kinds[0] === "gif") t.push("animated_gif");
-  if (kinds.length === 1 && kinds[0] === "clip") t.push("animated");
-  if (host === "yande.re") t.push("rating:s");
-  const rows = await getJson(`https://${host}/post.json?limit=60&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
+  const words = String(tags || "").trim().split(/\s+/).filter((w) => w && !MOE_SKIP.has(w)).map((w) => (w === "scenery" ? (host === "yande.re" ? "landscape" : "scenic") : w)).slice(0, 4);
+  const extra = [...(kinds.length === 1 && kinds[0] === "gif" ? ["animated_gif"] : []), ...(kinds.length === 1 && kinds[0] === "clip" ? ["animated"] : []), ...(host === "yande.re" ? ["rating:s"] : [])];
+  const tries = words.length > 1 ? [words, ...words.map((w) => [w])] : [words];
+  let rows = [];
+  for (const t of tries) {
+    rows = await getJson(`https://${host}/post.json?limit=60&page=${page}&tags=${encodeURIComponent([...t, ...extra].join(" "))}`);
+    if (Array.isArray(rows) && rows.length) break;
+  }
   const name = host === "yande.re" ? "yande.re" : "Konachan";
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && p.rating === "s" && !BLOCK.test(` ${p.tags} `)).map((p) => {
     const heavy = (+p.file_size || 0) > 12 * 1048576 && p.jpeg_url;
