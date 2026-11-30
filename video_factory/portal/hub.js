@@ -2517,6 +2517,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     // the robot check at the door (the opening game): wins and losses per account, read by the owner only
     const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
+    const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};   // when the owner last signed each one out
     const record = (k) => {
       if (!games) return "";
       const all = Object.values(games[k] || {}).filter(Boolean), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
@@ -2532,7 +2533,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div>${record("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
         ${list.map(([k, m]) => `<tr><td><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div>${record(k)}</td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
-          <td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
+          <td>${owner ? `<div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn small" data-kick="${e(k)}" title="Đăng xuất người này khỏi mọi thiết bị ngay; họ đăng nhập lại được">Buộc đăng xuất</button><button class="btn small danger" data-rm="${e(k)}">Gỡ</button></div>${kicks[k] ? `<div class="muted" style="font-size:12px;margin-top:4px;text-align:right">buộc đăng xuất lúc ${new Date(kicks[k]).toLocaleString("vi-VN")}</div>` : ""}` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
       ${owner ? `<div class="row" style="margin-top:10px;align-items:end"><div style="max-width:340px"><label for="ad-email">Thêm email</label><input id="ad-email" type="email" placeholder="email@gmail.com"></div><button class="btn primary fit" id="ad-add">Thêm người quản trị</button></div>` : note("Bạn là người quản trị; chỉ chủ sở hữu sửa được danh sách này.")}</div>`;
     pageHead();
@@ -2552,6 +2553,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       Promise.resolve(run(async () => { try { await (on ? R().rest("PUT", path, true) : R().rest("DELETE", path)); } catch (err) { b.checked = !on; throw err; }  /* not saved: the tick goes back to what the server has */ await loadChannels(); drawSide(); }, on ? "Đã giao kênh." : "Đã thu lại kênh."));
     };
     $v().onclick = (ev) => {
+      const kb = ev.target.closest("[data-kick]");
+      if (kb) {   // force sign-out: every session of this person older than now is refused by the database rules, and their open pages sign out
+        const m = list.find(([k]) => k === kb.dataset.kick)?.[1];
+        return void sure(`Buộc ${m?.email} đăng xuất khỏi mọi thiết bị? Họ vẫn là người quản trị và đăng nhập lại được.`, "Buộc đăng xuất").then((y) => y && run(async () => {
+          await R().db("PUT", `vfkick/${uid}/${encodeURIComponent(kb.dataset.kick)}`, { ".sv": "timestamp" });
+          await drawAdmins();
+        }, "Đã buộc đăng xuất. Trang của họ sẽ tự thoát trong vòng nửa phút."));
+      }
       const b = ev.target.closest("[data-rm]"); if (!b) return;
       const m = list.find(([k]) => k === b.dataset.rm)?.[1];
       sure(`Gỡ quyền quản trị của ${m?.email}? Người đó mất quyền ngay.`, "Gỡ quyền").then((y) => y && run(async () => { const k = encodeURIComponent(b.dataset.rm); await R().db("DELETE", `vfmember/${k}`); await R().db("DELETE", `vfm/${uid}/${k}`); for (const [ck, c] of chans()) if (c.managers?.[b.dataset.rm]) await R().rest("DELETE", `channels/${ck}/managers/${k}`).catch(() => {}); await loadChannels(); await drawAdmins(); }, "Đã gỡ."));
@@ -2559,7 +2568,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
 
   // ---------------------------------------------------------------- start
+  // A channel manager whom the owner signed out (admins page, "Buộc đăng xuất"): leave at once if that came after this sign-in.
+  async function kicked() {
+    if (R().role() !== "member" || !myKey()) return;
+    const at = await R().db("GET", `vfkick/${encodeURIComponent(R().uid())}/${encodeURIComponent(myKey())}`).catch(() => null);
+    const since = Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
+    if (typeof at === "number" && at > since) { say("Chủ portal đã đăng xuất tài khoản này. Đăng nhập lại để tiếp tục.", true); setTimeout(() => R().signOut(), 1500); }
+  }
   async function refresh() {  // the rest of the pages: machines and their state every 20 s
+    kicked().catch(() => {});
     if (document.hidden || !H.active) return;
     latestBuild();
     await loadWorkers().catch(() => {});
@@ -2598,6 +2615,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     watchMachines();
     if (!H.started) {
       H.started = true;
+      kicked().catch(() => {});
       gate().catch(() => {});  // the opening game, once a session
       setTimeout(() => pushAsk().catch(() => {}), 7000);  // after the opening screen and the first page have settled
       clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit

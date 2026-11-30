@@ -22,6 +22,9 @@ async function actingOwner(req) {
   const t = req.auth.token;
   if (!t.email || t.email_verified !== true || !/^[\w-]{1,128}$/.test(asked)) throw new HttpsError("permission-denied", "Tài khoản này chưa được cấp quyền dùng portal.");
   if (!(await db.ref(`vfm/${asked}/${emailKey(t.email)}`).get()).exists()) throw new HttpsError("permission-denied", "Tài khoản này không còn là người quản trị của portal này.");
+  // signed out by the owner (vfkick) after this sign-in: refused until they sign in again
+  const kick = (await db.ref(`vfkick/${asked}/${emailKey(t.email)}`).get()).val();
+  if (typeof kick === "number" && !((t.auth_time || 0) * 1000 > kick)) throw new HttpsError("unauthenticated", "Chủ portal đã đăng xuất tài khoản này. Đăng nhập lại để tiếp tục.");
   return asked;
 }
 

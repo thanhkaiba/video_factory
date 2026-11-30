@@ -255,6 +255,9 @@
     firebase.initializeApp(C.firebase);
     firebase.auth().onAuthStateChanged((user) => {
       if (!user) {
+        // signed out (by hand or by the owner): the session is over. The day's robot check and its look are forgotten, so the
+        // next sign-in plays it again; the opening screen and the other once-a-session things come back too.
+        try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith("vf-gate1-")) localStorage.removeItem(k); } sessionStorage.clear(); } catch (e) {}
         overlay('<div class="muted">Đăng nhập để điều khiển các máy worker của bạn.</div><div class="row" style="margin-top:12px"><button class="btn primary" id="vf-login">Đăng nhập bằng Google</button><span></span></div><div id="vf-login-err" class="err"></div>');
         $("#vf-login").onclick = () => firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => { $("#vf-login-err").textContent = e.message; });
         return;
