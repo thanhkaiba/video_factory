@@ -614,6 +614,45 @@ def research_channel(body: dict):
     return niche.start(body or {}, "advise")
 
 
+# --- the portal's "AI tìm ảnh" (theme library): search terms for the open image sites, written by this machine's AI
+#     (Claude Code on its subscription, say) so the portal needs no API key. The search itself runs on the portal's server.
+_MEDIA_THEMES = {
+    "full": "セクシー (sexy): glamorous, alluring anime women, pin-up style, elegant poses, swimsuits and dresses; tasteful, never nude",
+    "calm": "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
+    "funny": "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
+}
+_MEDIA_PLAN = {
+    "type": "object",
+    "properties": {"queries": {"type": "array", "items": {"type": "object", "properties": {
+        "site": {"type": "string", "enum": ["danbooru", "safebooru", "wallhaven"]}, "terms": {"type": "string"}},
+        "required": ["site", "terms"], "additionalProperties": False}}, "note": {"type": "string"}},
+    "required": ["queries", "note"], "additionalProperties": False,
+}
+
+
+@app.post("/api/media/plan")
+def media_plan(body: dict):
+    theme = str(body.get("theme") or "full")
+    if theme not in _MEDIA_THEMES:
+        _fail(ValueError("Theme không hợp lệ."))
+    where, kinds = str(body.get("where") or "")[:200], [k for k in (body.get("kinds") or []) if k in ("img", "gif", "clip")][:3]
+    provider, _, model = str(body.get("ai") or "").partition("/")
+    try:
+        out = llm.ask(
+            "You turn a request for pictures into search terms for three image sites. danbooru: exactly one or two danbooru tags separated by a "
+            "space (underscores inside a tag, e.g. 'hatsune_miku smile' or 'sleeping night'); safebooru: up to three danbooru-style tags; wallhaven: "
+            "a short English keyword phrase. Give 3 to 6 queries, varied, most promising first; prefer danbooru for animated GIFs and clips (tags like "
+            "animated_gif, animated). Never ask for nudity, sexual content or anyone who looks underage. `note`: one short sentence in Vietnamese "
+            "saying what you searched for.",
+            f"Theme: {_MEDIA_THEMES[theme]}" + chr(10) + f"Place: {where or '-'}" + chr(10) + f"Kinds wanted: {', '.join(kinds) or 'img'}" + chr(10)
+            + f"The owner's words (may be Vietnamese, may be empty): {str(body.get('prompt') or '')[:400] or '(none)'}",
+            _MEDIA_PLAN, role="writer", max_tokens=2000, provider=provider or None, model=model or None)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    qs = [{"site": q.get("site"), "terms": str(q.get("terms") or "")[:100]} for q in (out.get("queries") or []) if q.get("site") in ("danbooru", "safebooru", "wallhaven")][:6]
+    return {"queries": qs, "note": str(out.get("note") or "")[:300], "by": f"{provider or 'AI'} · {model or ''}".strip(" ·")}
+
+
 # --- the channel's profile picture or banner drawn here from the adviser's prompt (see art.py)
 @app.post("/api/channel/art")
 def channel_art(body: dict):

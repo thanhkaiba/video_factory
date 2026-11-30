@@ -2672,6 +2672,18 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // libOnly: "🔎 AI tìm ảnh" on the library page: the search alone, for a theme and a kind of file; what is picked joins the
   // library and no place (it is put in places from the library afterwards)
   const AI_KIND_SLOT = { img: "anh", gif: "gif", clip: "opening" };
+  // who writes the search terms: the AI on a machine that is on (Claude Code / Codex: its subscription, no API cost), the
+  // portal's Claude API key, or nobody (the words as typed)
+  function findChoices() {
+    const out = [];
+    for (const id of machines().filter(live)) {
+      const llm = H.workers[id]?.caps?.llm || {}, n = wname(id);
+      if (llm.claude_code) out.push([`w:${id}:claude_code/claude-haiku-5-5`, `Claude Code trên ${n} · Haiku 5.5`], [`w:${id}:claude_code/claude-sonnet-5-5`, `Claude Code trên ${n} · Sonnet 5.5`]);
+      if (llm.codex) out.push([`w:${id}:codex/`, `Codex trên ${n}`]);
+    }
+    out.push(["haiku", "Claude API · Haiku 5.5 (cần API key)"], ["sonnet", "Claude API · Sonnet 5.5 (cần API key)"], ["none", "Không dùng AI (tìm đúng chữ bạn gõ)"]);
+    return out;
+  }
   function mediaAdder(theme, slot, opt = {}) {
     const libOnly = !!opt.libOnly;
     let [, slotName, , kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
@@ -2682,7 +2694,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     let tab = libOnly ? "ai" : opt.tab || "lib", group = groups[0]?.[0] || "own", shown = 120;
     const picked = new Set();
     // "AI tìm thêm": previews straight from the image sites (functions/finder.js), nothing kept until ticked and added
-    const F = { prompt: "", model: localStorage.getItem("vf-find-model") || "haiku", page: 1, items: [], note: "", by: "", failed: [], busy: false, picked: new Set(), asked: false };
+    const F = { prompt: "", model: (() => { const was = localStorage.getItem("vf-find-model"), ok = findChoices().map(([v]) => v); return ok.includes(was) ? was : ok[0]; })(), page: 1, items: [], note: "", by: "", failed: [], busy: false, picked: new Set(), asked: false };
     q("#md-modal")?.remove();
     const box = document.createElement("div");
     box.id = "md-modal"; box.className = "md-modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
@@ -2712,9 +2724,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             <label for="md-ask">Muốn tìm gì? (để trống: AI tự tìm theo theme và mục này)</label>
             <textarea id="md-ask" rows="2" placeholder="Ví dụ: cô gái mặc kimono dưới hoa anh đào, ánh đèn đêm…">${e(F.prompt)}</textarea>
             <div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
-              <div style="max-width:260px"><label for="md-ai-model">AI đặt từ khoá</label><select id="md-ai-model">${[["haiku", "Claude Haiku 5.5 (rẻ nhất)"], ["sonnet", "Claude Sonnet 5.5"], ["none", "Không dùng AI (tìm đúng chữ bạn gõ)"]].map(([v, n]) => `<option value="${v}" ${F.model === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+              <div style="max-width:340px"><label for="md-ai-model">AI đặt từ khoá</label><select id="md-ai-model">${findChoices().map(([v, n]) => `<option value="${e(v)}" ${F.model === v ? "selected" : ""}>${e(n)}</option>`).join("")}</select></div>
               <button type="button" class="btn primary fit" data-find ${F.busy ? "disabled" : ""}>${F.busy ? "Đang tìm…" : F.asked ? "Tìm lại" : "Tìm"}</button></div>
-            <p class="muted" style="margin:0">Ảnh xem trước lấy thẳng từ Danbooru, Safebooru, Wallhaven (chỉ ảnh an toàn; theme セクシー thêm ảnh gợi cảm, không ảnh khoả thân). Chưa có gì vào kho cho tới khi bạn tích chọn và bấm Thêm. AI dùng Claude API key ở trang Tài khoản & dịch vụ AI.</p>
+            <p class="muted" style="margin:0">Ảnh xem trước lấy thẳng từ Danbooru, Safebooru, Wallhaven (chỉ ảnh an toàn; theme セクシー thêm ảnh gợi cảm, không ảnh khoả thân). Chưa có gì vào kho cho tới khi bạn tích chọn và bấm Thêm. AI trên máy (Claude Code / Codex) dùng gói của máy đó, máy phải đang bật; Claude API cần key ở trang Tài khoản & dịch vụ AI.</p>
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
           <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
@@ -2739,8 +2751,18 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const more = findBtn.hasAttribute("data-find-more");
         F.prompt = box.querySelector("#md-ask")?.value.trim() || ""; F.model = box.querySelector("#md-ai-model")?.value || F.model;
         try { localStorage.setItem("vf-find-model", F.model); } catch {}
-        F.page = more ? F.page + 1 : 1; F.busy = true; F.asked = true; if (!more) { F.items = []; F.picked.clear(); } draw();
-        return void R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: F.model, page: F.page }).then((r) => {
+        F.page = more ? F.page + 1 : 1; F.busy = true; F.asked = true; if (!more) { F.items = []; F.picked.clear(); F.planned = null; } draw();
+        return void (async () => {
+          // a machine's own AI writes the search terms (once; "Tìm thêm" reuses them), else the server's (API key) or none
+          const m = /^w:([^:]+):(.+)$/.exec(F.model);
+          let extra = {};
+          if (m && !(more && F.planned)) {
+            try { F.planned = await R().ask(m[1], "/api/media/plan", "POST", { theme, where: MEDIA_SLOTS.find((x) => x[0] === slot)?.[2] || "", kinds, prompt: F.prompt, ai: m[2] }, 180000); }
+            catch (err) { throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(m[1])} đang chạy bản app cũ, chưa có tính năng này: cập nhật máy (trang Máy) rồi thử lại.`) : err; }
+          }
+          if (m) extra = { queries: F.planned?.queries || [], note: F.planned?.note || "", by: `${wname(m[1])} · ${F.planned?.by || ""}` };
+          return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, ...extra });
+        })().then((r) => {
           const known = new Set(F.items.map((x) => x.src));
           F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
           F.note = r.note || ""; F.by = r.by || ""; F.failed = r.failed || []; F.queries = r.queries || [];

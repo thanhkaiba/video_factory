@@ -114,7 +114,10 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
   const prompt = String(req.data?.prompt || "").slice(0, 400), page = Math.max(1, Math.min(20, parseInt(req.data?.page, 10) || 1));
   const kinds = SLOTS[slot][1], want = MODELS[req.data?.model];
   let p = null, by = "";
-  if (want) {
+  // the search terms may come already written by a machine's own AI (Claude Code / Codex on its subscription: main.py /api/media/plan)
+  const given = Array.isArray(req.data?.queries) ? req.data.queries.filter((x) => x && ["danbooru", "safebooru", "wallhaven"].includes(x.site) && typeof x.terms === "string").slice(0, 6).map((x) => ({ site: x.site, terms: x.terms.slice(0, 100) })) : [];
+  if (given.length) { p = { queries: given, note: String(req.data?.note || "").slice(0, 300) }; by = String(req.data?.by || "máy").slice(0, 80); }
+  else if (want) {
     const key = await secret(uid, "anthropic_api_key").catch(() => "");
     if (key) { try { p = await plan(key, want, theme, slot, prompt); by = want; } catch (err) { console.warn("mediaSearch plan", err?.message); by = "keywords (AI lỗi)"; } }
     else by = "keywords (chưa có Claude API key)";
