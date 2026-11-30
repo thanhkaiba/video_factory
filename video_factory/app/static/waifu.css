@@ -1743,8 +1743,11 @@ html.vt-morph::view-transition-old(root), html.vt-morph::view-transition-new(roo
 .fx-clip { position:relative; display:block; overflow:hidden; background:#07040d; pointer-events:none; }
 .fx-clip video { position:absolute; inset:0; display:block; width:100%; height:100%; max-width:none; max-height:none; object-fit:cover; border-radius:0; filter:saturate(1.12) contrast(1.04); }
 #fx-lounge { position:relative; width:min(100% - 32px,860px); margin:34px auto 6px; filter:drop-shadow(7px 7px 0 var(--hard,#ff4fa3)); }
-#fx-lounge .fx-clip { aspect-ratio:16/7; clip-path:polygon(3% 0,100% 0,97% 100%,0 100%); }
-#fx-lounge .fx-tag { position:absolute; left:5%; bottom:12px; z-index:1; padding:3px 14px; background:var(--muse,#ff4fa3); color:#fff; font:italic 800 .82rem/1.5 var(--display,inherit); letter-spacing:.14em; text-transform:uppercase; transform:skewX(-12deg); box-shadow:3px 3px 0 #07040d; }
+#fx-lounge .fx-clip { aspect-ratio:2/1; margin:20px 0; }
+#fx-lounge { padding:0 0; background:#07040d; border:3px solid var(--ink,#fff); transform:skewX(-3deg); }
+#fx-lounge::before, #fx-lounge::after { content:''; position:absolute; left:0; right:0; height:20px; background:radial-gradient(circle,transparent 0 0,transparent 0) , repeating-linear-gradient(90deg,transparent 0 9px,#fbf6ffd9 9px 21px,transparent 21px 30px) 0 5px/100% 10px no-repeat; }
+#fx-lounge::before { top:0; } #fx-lounge::after { bottom:0; }
+#fx-lounge .fx-tag { position:absolute; left:4%; bottom:32px; z-index:1; padding:3px 14px; background:var(--muse,#ff4fa3); color:#fff; font:italic 800 .82rem/1.5 var(--display,inherit); letter-spacing:.14em; text-transform:uppercase; transform:skewX(-12deg); box-shadow:3px 3px 0 #07040d; }
 #fx-lounge .fx-tag b { margin-right:8px; font-weight:900; letter-spacing:.2em; }
 .fx-tile { position:relative; display:block; min-height:230px; transform:skewX(-5deg); border:3px solid var(--ink); box-shadow:7px 7px 0 var(--hard-2,#7c4dff); overflow:hidden; text-decoration:none; transition:transform .15s, box-shadow .15s; }
 .fx-tile:hover { transform:skewX(-5deg) translate(-3px,-3px); box-shadow:10px 10px 0 var(--primary); }
@@ -1758,3 +1761,15 @@ dialog.vf-cmd > .fx-side { left:calc(100% + 14px); top:0; bottom:auto; clip-path
 @media (max-width:760px) { .fx-tile { transform:none; min-height:190px; } .fx-tile:hover { transform:none; } .fx-tile .fx-clip, .fx-tile .fx-tag { transform:none; } .fx-tile .fx-clip { inset:0; } }
 @media (prefers-reduced-motion:reduce) { .fx-side { animation:none; } }
 :root[data-focus="true"] #fx-lounge, :root[data-focus="true"] .fx-tile, :root[data-focus="true"] .fx-side { display:none; }
+
+/* ---- last touches: the scrollbar and the selection in the studio's colours, a thin line at the top that fills as the
+   page is scrolled */
+html { scrollbar-color:color-mix(in srgb,var(--primary) 70%,var(--violet,#8b5cff)) var(--bg); }
+* { scrollbar-width:thin; } html { scrollbar-width:auto; }
+::-webkit-scrollbar { width:12px; height:10px; } ::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { border:3px solid var(--bg); border-radius:10px; background:linear-gradient(var(--cyan,#3ee6ff),var(--primary),var(--violet,#8b5cff)); }
+::-webkit-scrollbar-thumb:hover { border-width:2px; }
+@supports (animation-timeline:scroll()) {
+  :root:not([data-focus="true"]) body::after { content:''; position:fixed; left:0; right:0; top:0; z-index:99950; height:3px; pointer-events:none; transform-origin:0 50%; background:linear-gradient(90deg,var(--cyan,#3ee6ff),var(--primary),var(--gold,#ffd36e)); box-shadow:0 0 10px var(--primary); animation:fx-read linear both; animation-timeline:scroll(root); }
+}
+@keyframes fx-read { from { transform:scaleX(0); } to { transform:scaleX(1); } }

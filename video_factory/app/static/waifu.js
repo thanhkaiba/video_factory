@@ -1014,6 +1014,21 @@
   const view = document.getElementById('view');
   if (view) new MutationObserver(() => setTimeout(countUp, 60)).observe(view, { childList: true });
 
+  // ---- two small secrets: the tab calls the director back while it is left, and ↑↑↓↓←→←→ B A plays a scene
+  let titleWas = '';
+  const AWAY = '♡ Quay lại đi, đạo diễn…';
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (!off()) { titleWas = document.title; document.title = AWAY; } }
+    else if (document.title === AWAY && titleWas) document.title = titleWas;
+  });
+  const CODE = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+  let at = 0;
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target.closest?.('input, textarea, select, [contenteditable]')) { at = 0; return; }
+    at = ev.key === CODE[at] || ev.key.toLowerCase() === CODE[at] ? at + 1 : ev.key === CODE[0] ? 1 : 0;
+    if (at === CODE.length) { at = 0; launch(innerWidth / 2, innerHeight / 2, 'Bí mật của studio ♡'); }
+  });
+
   window.VFShow = { launch };
 })();
 
@@ -1026,7 +1041,7 @@
   const root = document.documentElement;
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
   const TALL = { 4: 50, 9: 42, 14: 68, 19: 72, 16: 45, 21: 62, 22: 30, 26: 45, 25: 55, 41: 60, 38: 46, 36: 44 };
-  const WIDE = { 2: 40, 11: 50, 37: 55, 27: 30, 36: 55, 20: 55, 23: 55, 24: 40, 38: 35, 7: 25, 32: 50, 3: 30, 41: 55 };
+  const WIDE = { 2: 35, 11: 50, 37: 50, 27: 20, 36: 40, 20: 50, 23: 50, 24: 35, 38: 25, 7: 20, 32: 20, 3: 25, 41: 45 };
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
   const clip = (n, tall) => `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
