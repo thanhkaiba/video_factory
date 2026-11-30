@@ -2053,12 +2053,12 @@ img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent); mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent); }
 .vcard .vc-l.b img.lie { left:0; top:0; width:100%; height:100%; transform:scale(1.15); object-fit:cover; -webkit-mask-image:none; mask-image:none; filter:blur(18px) grayscale(.6) brightness(.42); }   /* the rest of the card: her, blurred */
 .vc-l.g img { filter:grayscale(1) brightness(.6) contrast(1.15); }
-.vc-l.c { -webkit-mask-image:linear-gradient(90deg,#000 calc(var(--p) * 1% - 8%),transparent calc(var(--p) * 1% + 8%)); mask-image:linear-gradient(90deg,#000 calc(var(--p) * 1% - 8%),transparent calc(var(--p) * 1% + 8%)); }
-.vc-l.c img { filter:saturate(1.12) contrast(1.06); }
+.vc-l.c { -webkit-mask-image:linear-gradient(90deg,#000 calc(var(--p) * 1% - 1.5%),transparent calc(var(--p) * 1% + 1.5%)); mask-image:linear-gradient(90deg,#000 calc(var(--p) * 1% - 1.5%),transparent calc(var(--p) * 1% + 1.5%)); }   /* in colour exactly as far as the number says */
+.vc-l.c img { filter:saturate(1.35) contrast(1.1); }
+:root[data-theme="light"] .vc-l.g img { filter:grayscale(1) brightness(.92) contrast(.9); opacity:.75; }
 .k-idle .vc-l.c { display:none; } .k-done .vc-l.c { -webkit-mask-image:none; mask-image:none; }
 .vc-art::after { content:''; position:absolute; inset:0; pointer-events:none;   /* the words' side is darker so they read; her middle stays clear */
-  background:linear-gradient(90deg,color-mix(in srgb,var(--surface) 92%,transparent) 0,color-mix(in srgb,var(--surface) 70%,transparent) 30%,transparent 52%,transparent 70%,color-mix(in srgb,var(--surface) 78%,transparent) 100%),
-    linear-gradient(0deg,#07040d88,transparent 35%);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--surface) 78%,transparent) 0,color-mix(in srgb,var(--surface) 40%,transparent) 30%,transparent 48%,transparent 74%,color-mix(in srgb,var(--surface) 62%,transparent) 100%);
   box-shadow:inset 0 0 40px color-mix(in srgb,var(--m) 40%,transparent); }
 /* the sticker for where the video is: die-cut, white border, a little crooked */
 .vc-stk { position:absolute; right:150px; top:-13px; z-index:2; display:inline-flex; align-items:baseline; gap:6px; padding:3px 10px 4px; rotate:-6deg;
@@ -2075,7 +2075,7 @@ img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:
 
 /* the middle: who, what, her words, the bar */
 .vc-body { min-width:0; display:flex; flex-direction:column; gap:7px; padding:16px 16px 24px 18px; max-width:620px; }
-.vc-who, .vc-title, .vc-mach, .vc-when { text-shadow:0 1px 2px #07040d,0 0 8px #07040dcc; }
+.vc-who, .vc-title, .vc-mach, .vc-when, .vc-body .job-off { text-shadow:0 0 3px var(--surface),0 0 8px var(--surface),0 0 14px var(--surface); }   /* a halo in the page's own colour: readable on her in either theme */
 .vc-who { display:flex; align-items:center; gap:10px; min-width:0; font-size:.84rem; color:var(--text-2); }
 .vc-who .gv-face, .vc-who .x-ava { width:40px; height:40px; flex:0 0 auto; rotate:-7deg; border:2px solid #17111f; box-shadow:0 0 0 3px #fff, 2px 4px 0 3px color-mix(in srgb,var(--m) 80%,#0006); }   /* her face, a round sticker */
 .vc-who a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:800; }
@@ -2103,7 +2103,7 @@ img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:
 
 @media (max-width:900px) {
   .vcard { grid-template-columns:minmax(0,1fr); } .vc-stk { right:auto; left:14px; } .vcard::after { left:auto; right:22px; }   /* the tape moves off the sticker */ .vcard .vc-l img.lie { height:150%; left:58%; }
-  .vc-art::after { background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 85%,transparent) 0,transparent 45%,color-mix(in srgb,var(--surface) 88%,transparent) 100%); }
+  .vc-art::after { background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 55%,transparent) 0,transparent 30%,transparent 62%,color-mix(in srgb,var(--surface) 62%,transparent) 100%); }
   .vc-side { align-items:flex-start; max-width:none; padding:0 16px 16px 18px; }
   .vc-side .gv-sb { align-items:flex-start; } .vc-mach { text-align:left; } .vc-acts { justify-content:flex-start; }
 }

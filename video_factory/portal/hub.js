@@ -643,7 +643,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     done: ["完成", "XONG"], error: ["エラー", "LỖI"], cancelled: ["中止", "ĐÃ HUỶ"] };
   const lastP = {};  // how far each video was the last time its card was drawn: the colour then glides to the new place
   const vcArt = (j, id) => {
-    const [img, col] = artOf(j, false, id), p = jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
+    // being made: the number (and the colour) is the machine's own progress on the step in hand, the same as its badge says
+    const run = ["running", "uploading"].includes(j.status) && j.progress != null;
+    const [img, col] = artOf(j, false, id), p = run ? Math.max(0, Math.min(100, Math.round((+j.progress || 0) * 100))) : jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
     const kind = ["error", "cancelled"].includes(j.status) ? "err" : isReview(j) ? "review" : ["running", "uploading"].includes(j.status) ? "run" : p >= 100 ? "done" : "idle";
     const [jp, vn] = STK[j.status] || ["", String(j.status || "")];
     return [`<div class="vc-art" aria-hidden="true"><span class="vc-l b">${img}</span><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
