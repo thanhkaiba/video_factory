@@ -338,6 +338,7 @@ function cmdItems() {
   const back = document.querySelector("#vf-live button");  // a machine's pages opened from the portal
   if (back) add("Về trang Quản trị", "Portal", () => back.click());
   add("Đổi giao diện: sáng, tối, màu", "Giao diện", () => $("#theme-btn").click());
+  for (const [k, l] of [["full", "Show (đủ hiệu ứng)"], ["calm", "Calm (ảnh tĩnh, không clip)"], ["none", "None (không ảnh, tập trung)"]]) add(`Mức trình diễn: ${l}`, "Giao diện · Ctrl+.", () => window.VFStudio?.show?.set(k));
   if (document.querySelector(".wf-pick")) add("Đổi nhân vật đồng hành", "Giao diện", () => document.querySelector(".wf-pick").click());
   add("Xem thông báo", "Thông báo", () => $("#bell-btn").click());
   return items;

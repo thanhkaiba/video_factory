@@ -209,7 +209,7 @@
   const FOCUS = {
     /*nz*/ 'nk-rapi': [56, 14, 491, 1069, 95], 'nk-rapiredhood': [48, 15, 465, 812, 95], 'nk-anis': [46, 15, 415, 877, 95], 'nk-anissparklingsummer': [36, 32.5, 641, 992, 95], 'nk-helm': [50, 12.5, 908, 1249, 95], 'nk-privaty': [56, 11, 582, 1032, 95], 'nk-scarlet': [44.5, 19.5, 884, 971, 95], 'nk-modernia': [54.5, 12, 856, 982, 95], 'nk-redhood': [59, 17, 888, 987, 95], 'nk-crown': [56.5, 14.5, 973, 1095, 95], 'nk-dorothy': [37, 11, 504, 903, 95], 'nk-noir': [50.5, 18.5, 857, 1398, 95], 'nk-blanc': [52, 18.5, 1011, 1394, 95], 'nk-viper': [50, 11.5, 360, 965, 95], 'nk-sugar': [47, 13.5, 932, 1048, 95], 'nk-mihara': [47.5, 11.5, 530, 945, 95], 'nk-yuni': [42.5, 13.5, 542, 961, 95], 'nk-ludmilla': [38.5, 15, 666, 943, 95], 'nk-maiden': [54, 14, 798, 1009, 95], 'nk-guillotine': [38, 15, 416, 719, 95], 'nk-rosanna': [48.5, 11, 1049, 2200, 95], 'nk-sakura': [55.5, 13.5, 1063, 2152, 95], 'nk-mary': [35.5, 13.5, 342, 709, 95], 'nk-pepper': [57, 14, 317, 719, 95], 'nk-marciana': [58.5, 11, 479, 948, 95], 'nk-naga': [54, 12, 302, 809, 95], 'nk-tia': [50, 13.5, 781, 1626, 95], 'nk-elegg': [56.5, 14, 398, 742, 95], 'nk-d': [61, 11.5, 664, 927, 95], 'nk-quency': [45, 15, 504, 949, 95], 'nk-bay': [43, 15, 434, 856, 95], 'nk-ade': [44, 11.5, 388, 902, 95], 'nk-emma': [59, 12, 415, 1109, 95], 'nk-eunhwa': [67, 19.5, 413, 1007, 95], 'nk-diesel': [40, 13, 665, 1064, 95], 'nk-brid': [46.5, 14, 987, 1126, 95], 'nk-folkwang': [55, 11, 341, 948, 95], 'nk-yulha': [57, 11, 412, 872, 95], 'nk-volume': [48, 20.5, 573, 924, 95], 'nk-maxwell': [46.5, 11.5, 999, 1083, 95], 'nk-julia': [54.5, 12, 777, 1056, 95], 'nk-harran': [57.5, 18.5, 894, 1003, 95], 'nk-isabel': [49.5, 13, 1024, 834, 95], 'nk-rupee': [42, 15.5, 493, 922, 95], 'nk-yan': [54, 11.5, 653, 847, 95], 'nk-dolla': [41.5, 16, 474, 1079, 95], 'nk-cinderella': [44.5, 11.5, 916, 848, 95], 'nk-grave': [45, 9, 577, 840, 95], 'nk-rouge': [55, 11.5, 664, 937, 95], 'nk-rapunzel': [47.5, 18.5, 779, 916, 95], 'nk-moran': [60, 9.5, 441, 860, 95], 'nk-guilty': [63.5, 15.5, 538, 922, 95], 'nk-crow': [57, 9.5, 485, 943, 95], 'nk-frima': [47.5, 13, 462, 860, 95], 'nk-poli': [35, 14.5, 626, 894, 95], 'nk-miranda': [39, 15, 391, 731, 95], 'nk-soda': [47.5, 12, 572, 821, 95], 'nk-papillon': [60.5, 15, 1286, 1322, 95], 'nk-phantom': [55, 18.5, 483, 855, 95], 'nk-mana': [56.5, 12, 309, 883, 95], 'nk-trina': [54.5, 17.5, 552, 1024, 95], 'nk-flora': [46.5, 23.5, 536, 818, 95], 'nk-leona': [62.5, 16.5, 555, 947, 95], 'nk-milk': [51, 14, 343, 1015, 95], 'nk-tove': [55.5, 14, 376, 895, 95], 'nk-delta': [57, 11.5, 444, 794, 95], 'nk-aria': [55.5, 11.5, 395, 901, 95], 'miyabi-2': [55, 45, 2200, 921, 55], 'yanagi-2': [70, 45, 1800, 1080, 55], 'evelyn-2': [25, 25, 2200, 921, 55], 'astra-2': [60, 45, 1928, 1080, 55], 'jane-2': [65, 30, 2200, 950, 55], 'zhuyuan-2': [60, 50, 1920, 1080, 55], 'rina-2': [58, 40, 1920, 1080, 55], 'burnice-2': [35, 45, 1740, 1080, 55], 'yixuan-2': [35, 50, 1960, 1080, 55], 'caesar-2': [35, 30, 2200, 921, 55], 'trigger-2': [55, 30, 2200, 921, 55], nicole: [50, 9, 1078, 1904, 95], 'nicole-2': [60, 30, 1920, 1080, 55], pulchra: [50, 9, 1205, 2048, 95], 'pulchra-2': [70, 20, 2176, 1080, 55],
     /*al*/ 'al-taihou': [62, 18, 1792, 2048, 60], 'al-taihou-2': [52, 48, 2016, 1792, 35], 'al-taihou-3': [35, 42, 2048, 1197, 45], 'al-taihou-4': [37, 22, 2048, 1081, 50], 'al-taihou-5': [52, 22, 1603, 2047, 45], 'al-atago': [42, 60, 1952, 2048, 40], 'al-takao': [49, 26, 2048, 1439, 60], 'al-takao-2': [42, 45, 2048, 1814, 40], 'al-bremerton': [45, 22, 1868, 2048, 70], 'al-bremerton-2': [55, 28, 2048, 2036, 45], 'al-bremerton-3': [48, 28, 2048, 1718, 50], 'al-bremerton-4': [55, 22, 2048, 1142, 40], 'al-stlouis': [30, 42, 2048, 1138, 55], 'al-stlouis-2': [62, 42, 2047, 1678, 50], 'al-sirius': [40, 30, 2048, 1526, 60], 'al-sirius-2': [50, 28, 2048, 1474, 40], 'al-formidable': [48, 28, 2048, 1153, 60], 'al-formidable-2': [52, 12, 2048, 1380, 60], 'al-newjersey': [53, 38, 2048, 1277, 45], 'al-newjersey-2': [40, 30, 2047, 1533, 60], 'al-newjersey-3': [58, 42, 2048, 1650, 55], 'al-newjersey-4': [45, 28, 2048, 1145, 45], 'al-shinano': [50, 36, 2048, 1776, 45], 'al-shinano-2': [62, 42, 2048, 1789, 45], 'al-shinano-3': [48, 42, 2048, 1177, 45], 'al-shinano-4': [45, 30, 2048, 1693, 55], 'al-prinzeugen': [45, 48, 2048, 1778, 45], 'al-prinzeugen-2': [60, 40, 2048, 1183, 60], 'al-prinzeugen-3': [45, 45, 1726, 2048, 40], 'al-prinzeugen-4': [45, 35, 2048, 1698, 50], 'al-baltimore': [45, 25, 2048, 1808, 70], 'al-baltimore-2': [38, 15, 1516, 2048, 70], 'al-baltimore-3': [48, 32, 2048, 1158, 35], 'al-baltimore-4': [50, 28, 2048, 1990, 40], 'al-baltimore-5': [45, 22, 2048, 1914, 60], 'al-musashi': [40, 35, 2048, 1166, 45], 'al-musashi-2': [50, 32, 1761, 2048, 40], 'al-musashi-3': [40, 28, 2048, 1897, 40], 'al-implacable': [50, 38, 2048, 1406, 40], 'al-agir': [45, 55, 1938, 2048, 50], 'al-agir-2': [27, 28, 2048, 1921, 50], 'al-agir-3': [38, 28, 2048, 1436, 45], 'al-bismarck': [55, 38, 2048, 1892, 55], 'al-bismarck-2': [52, 42, 2048, 1259, 40], 'al-friedrichdergrosse': [52, 42, 2048, 1189, 55], 'al-friedrichdergrosse-2': [42, 38, 2048, 1479, 45], 'al-friedrichdergrosse-3': [45, 35, 2048, 1208, 60], 'al-friedrichdergrosse-4': [50, 28, 2048, 1500, 45], 'al-grafzeppelin': [58, 28, 2048, 1170, 50], 'al-enterprise': [45, 30, 2048, 1854, 60], 'al-enterprise-2': [48, 22, 2048, 1209, 55], 'al-enterprise-3': [48, 28, 2048, 1870, 55], 'al-hood': [52, 28, 2048, 1174, 60], 'al-hood-2': [52, 28, 2048, 1660, 50], 'al-hood-3': [48, 30, 1776, 2048, 45], 'al-hood-4': [42, 32, 2048, 1706, 40], 'al-illustrious': [52, 38, 2048, 2004, 50], 'al-illustrious-2': [48, 28, 2048, 1173, 50], 'al-illustrious-3': [48, 35, 2048, 1257, 45], 'al-kashino': [38, 22, 2047, 1412, 80], 'al-kashino-2': [28, 55, 2048, 1753, 55], 'al-kashino-3': [38, 40, 2048, 1944, 45], 'al-noshiro': [42, 45, 2048, 1132, 40], 'al-noshiro-2': [45, 50, 2048, 2048, 45], 'al-noshiro-3': [45, 45, 1504, 1099, 35], 'al-noshiro-4': [50, 55, 1810, 2048, 45], 'al-azuma': [55, 22, 2048, 1735, 60], 'al-azuma-2': [52, 35, 2048, 1692, 45], 'al-chikuma': [52, 38, 2048, 1302, 45], 'al-unzen': [50, 30, 2048, 1169, 45], 'al-kearsarge': [60, 45, 1952, 2048, 45], 'al-kearsarge-2': [52, 28, 2048, 1166, 40], 'al-kearsarge-3': [50, 38, 2048, 1109, 50], 'al-brest': [60, 42, 2048, 1224, 40], 'al-brest-2': [35, 38, 2048, 1813, 45], 'al-marcopolo': [45, 35, 1750, 2048, 60], 'al-littorio': [38, 15, 2048, 1429, 80], 'al-littorio-2': [48, 45, 2004, 2048, 45], 'al-littorio-3': [50, 40, 2048, 1863, 45], 'al-dukeofyork': [45, 35, 2048, 1125, 55], 'al-dukeofyork-2': [48, 28, 2048, 1610, 55], 'al-roon': [50, 28, 2045, 1630, 60], 'al-roon-2': [50, 45, 2048, 1163, 40], 'al-roon-3': [50, 42, 2048, 1205, 40], 'al-jeanbart': [38, 28, 2048, 1135, 45], 'al-jeanbart-2': [48, 42, 2048, 1508, 45], 'al-jeanbart-3': [48, 28, 2048, 1926, 50], 'al-richelieu': [55, 40, 2048, 1818, 50], 'al-richelieu-2': [47, 37, 1976, 2048, 40], 'al-yorktownii': [32, 32, 2048, 1208, 45], 'al-yorktownii-2': [48, 40, 1943, 2048, 45], 'al-alabama': [45, 28, 2048, 1984, 60], 'al-alabama-2': [47, 22, 2048, 1170, 45], 'al-biloxi': [38, 38, 2013, 2048, 55], 'al-biloxi-2': [48, 35, 2048, 2036, 50], 'al-biloxi-3': [42, 32, 2048, 1972, 50], 'al-cheshire': [50, 28, 1872, 2048, 55], 'al-cheshire-2': [50, 42, 2048, 1737, 50], 'al-cheshire-3': [52, 38, 2046, 1733, 40], 'al-cheshire-4': [38, 45, 2048, 1807, 45], 'al-amagi': [38, 28, 2048, 1566, 55], 'al-amagi-2': [50, 22, 1934, 2048, 60], 'al-akagi': [55, 28, 1742, 2048, 60], 'al-akagi-2': [50, 30, 2048, 2026, 55], 'al-akagi-3': [50, 35, 2048, 1885, 55], 'al-kaga': [42, 27, 2048, 1984, 45], 'al-kaga-2': [52, 38, 1729, 2048, 50], 'al-kaga-3': [50, 38, 1790, 2048, 55], 'al-kaga-4': [50, 30, 2047, 2047, 55], 'al-hakuryuu': [52, 40, 2048, 1903, 50], 'al-hakuryuu-2': [48, 22, 2048, 1576, 60], 'al-hakuryuu-3': [50, 42, 2048, 1377, 40], 'al-hakuryuu-4': [48, 22, 2048, 1142, 45], 'al-shimanto': [52, 38, 2048, 1332, 40], 'al-shimanto-2': [47, 28, 2048, 1206, 45], 'al-regensburg': [48, 38, 2048, 1232, 45], 'al-regensburg-2': [50, 22, 2048, 1612, 65], 'al-owari': [52, 44, 2048, 1364, 45], 'al-owari-2': [50, 45, 2048, 1869, 40], 'al-belfast': [28, 18, 1800, 1356, 70], 'al-belfast-2': [40, 30, 1918, 2048, 55], 'al-pola': [45, 35, 2048, 1616, 60], 'al-vittorioveneto': [35, 52, 2048, 1281, 55], 'al-drake': [45, 35, 2048, 1740, 60], 'al-tosa': [50, 38, 2024, 2048, 55],
-    feixiao: [53, 42, 2048, 2048, 40], topaz: [52, 28, 2048, 2048, 45], lingsha: [48, 42, 2048, 2048, 30], cerydra: [55, 35, 1999, 2025, 45], hysilens: [33, 40, 2026, 2027, 35], serval: [55, 42, 2044, 1606, 50], natasha: [55, 22, 2048, 2048, 60], yukong: [47, 37, 2048, 2048, 40], dahlia: [45, 30, 1995, 1895, 55], miyabi: [50, 14, 1521, 2400, 90], yanagi: [32, 10, 1441, 2048, 92], evelyn: [53, 6, 1429, 2048, 96], astra: [47, 9, 1186, 2048, 95], jane: [47, 8, 1094, 2048, 95], zhuyuan: [45, 12, 905, 2048, 95], rina: [45, 10, 1542, 2012, 92], burnice: [55, 10, 1329, 2048, 92], yixuan: [55, 8, 1481, 2048, 95], caesar: [55, 12, 1414, 1907, 92], trigger: [42, 8, 1390, 2362, 95], yinlin: [43, 32, 2048, 1680, 40], changli: [35, 45, 2048, 2048, 40], camellya: [50, 58, 2016, 2048, 25], carlotta: [58, 45, 2041, 1782, 30], cantarella: [50, 31, 2048, 1646, 40], shorekeeper: [37, 35, 2048, 2030, 45], phrolova: [47, 28, 2200, 2046, 35], augusta: [48, 35, 2048, 1873, 30], chiori: [47, 30, 1220, 1118, 55], emilie: [47, 30, 1264, 1186, 60], skirk: [42, 22, 1735, 1024, 60], sara: [50, 12, 1638, 1379, 80], escoffier: [55, 22, 1338, 1020, 70], lauma: [48, 30, 1299, 1024, 55],
+    feixiao: [53, 42, 2048, 2048, 40], topaz: [52, 28, 2048, 2048, 45], lingsha: [48, 42, 2048, 2048, 30], cerydra: [55, 35, 1999, 2025, 45], hysilens: [33, 40, 2026, 2027, 35], serval: [55, 42, 2044, 1606, 50], natasha: [55, 22, 2048, 2048, 60], yukong: [47, 37, 2048, 2048, 40], dahlia: [45, 30, 1995, 1895, 55], miyabi: [50, 14, 1521, 2400, 90], yanagi: [32, 10, 1441, 2048, 92], evelyn: [53, 6, 1429, 2048, 96], astra: [47, 9, 1186, 2048, 95], jane: [47, 8, 1094, 2048, 95], zhuyuan: [45, 12, 905, 2048, 95], rina: [45, 10, 1542, 2012, 92], burnice: [55, 10, 1329, 2048, 92], yixuan: [55, 8, 1481, 2048, 95], caesar: [55, 12, 1414, 1907, 92], trigger: [42, 8, 1390, 2362, 95], yinlin: [43, 32, 2048, 1680, 40], changli: [35, 45, 2048, 2048, 40], camellya: [50, 38, 2016, 2048, 25], carlotta: [58, 45, 2041, 1782, 30], cantarella: [50, 31, 2048, 1646, 40], shorekeeper: [37, 35, 2048, 2030, 45], phrolova: [47, 28, 2200, 2046, 35], augusta: [48, 35, 2048, 1873, 30], chiori: [47, 30, 1220, 1118, 55], emilie: [47, 30, 1264, 1186, 60], skirk: [42, 22, 1735, 1024, 60], sara: [50, 12, 1638, 1379, 80], escoffier: [55, 22, 1338, 1020, 70], lauma: [48, 30, 1299, 1024, 55],
     '2b': [52, 6, 624, 1200, 95], acheron: [50, 27, 1100, 1237, 50], aerith: [61, 6, 904, 1398, 97], aglaea: [61, 14, 1500, 1361, 48], albedo: [50, 18, 1000, 1200, 85], arlecchino: [47, 34, 1203, 1021, 60],
     beidou: [52, 23, 850, 701, 70], 'beidou-2': [40, 23, 787, 1400, 80], blackswan: [41, 24, 1100, 887, 55], candace: [52, 31, 1017, 1027, 60], clorinde: [56, 26, 1423, 1220, 52], dehya: [52, 22, 1169, 923, 70],
     eula: [49, 22, 1500, 1447, 70], hancock: [55, 10, 582, 1200, 100], himeko: [51, 50, 1100, 1231, 50], jade: [54, 31, 1222, 1500, 50], jean: [45, 24, 1500, 1472, 65], jingliu: [49, 23, 1500, 1435, 60],
@@ -231,7 +231,7 @@
   };
   const T = '/static/art/thumb/';  // small pictures for the picker's cards (made from the big ones, cut around the face)
   const thumbOf = (m) => m.src || `${T}${m.id}.webp`;  // a picture the owner added from a link has no small copy
-  let turn = Math.floor(Math.random() * 6);
+  let turn = (() => { try { return localStorage.getItem('vf-waifu') ? Math.floor(Math.random() * 6) : 0; } catch { return 0; } })();
   addEventListener('hashchange', () => { turn++; });
   const look = (m) => {
     const alts = ALTS[m.id] || [], i = turn % (alts.length + 1);
@@ -243,7 +243,7 @@
   const all = () => [...custom, ...BUILT];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'vf-waifu';
-  const current = () => { const l = all(); try { return l.find((m) => m.id === localStorage.getItem(KEY)) || l[0]; } catch { return l[0]; } };
+  const current = () => { const l = all(), first = l.find((m) => m.id === 'nk-helm') || l[0]; try { return l.find((m) => m.id === localStorage.getItem(KEY)) || first; } catch { return first; } };
   const srcOf = (m) => m.src || `${W}${m.id}.webp`;
   const pick = (id) => { try { localStorage.setItem(KEY, id); } catch {} paint(); };
   const step = (d) => { const l = all(), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };
@@ -277,6 +277,8 @@
     // a cut-out stands out of the banner (class "pop"): the background is clipped in its own box, she is not; the title
     // is drawn twice at the same place, its first line under her and its second line over her
     const pop = !!v.cut;
+    const now = new Date(), wk = (() => { const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); return Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); })();
+    const issue = `No.${wk}・${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}（${'日月火水木金土'[now.getDay()]}）`;
     const acts = `${hub && window.VF_HUB?.cta ? window.VF_HUB.cta() : `<a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a>`}<a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button>`;
     const copy = (back) => `<div class="kv-copy ${back ? 'kv-back' : pop ? 'kv-front' : ''}" ${back ? 'aria-hidden="true" inert' : ''}>
         <span class="kv-tag"><b lang="ja">本日の撮影</b> NEON IDOL STUDIO</span>
@@ -288,8 +290,10 @@
     const tone = '<div class="kv-tone" aria-hidden="true"></div>';
     const tape = '<div class="kv-tape" aria-hidden="true"><span>NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ NEON IDOL STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>';
     const fig = `<figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>`;
-    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${pop ? 'pop' : ''} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
+    return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${pop ? 'pop' : ''} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--muse-ink:${inkOn(m.color)};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
       ${pop ? `<div class="kv-clip">${bg}${tone}${tape}</div>${copy(true)}${fig}${copy(false)}` : `${bg}${fig}${tone}${copy(false)}${tape}`}
+      <span class="kv-issue" aria-hidden="true">${issue}<b lang="ja">本日発売</b></span>
+      <div class="kv-card" aria-hidden="true"><span class="kv-rank"><b>No.${no}</b><i>${esc(m.series || '')}${m.series ? ' · ' : ''}${esc(role)}</i></span><strong>${esc(m.name)}</strong>${m.line ? `<small class="kv-quote">「${esc(m.line)}」</small>` : ''}</div>
       <div class="kv-switch" role="group" aria-label="Nhân vật đồng hành"><button type="button" class="wf-prev" aria-label="Nhân vật trước" title="Nhân vật trước">‹</button><button type="button" class="wf-pick" aria-label="Đổi nhân vật: mở bảng chọn" title="Đổi nhân vật: mở bảng chọn"><span aria-hidden="true">✦</span><span class="kv-lbl">Đổi nhân vật</span></button><button type="button" class="wf-next" aria-label="Nhân vật sau" title="Nhân vật sau">›</button></div>
     </section>`;
   }
@@ -598,6 +602,7 @@
   // Where the face is in each built-in picture, measured with Pillow: [face centre across %, face centre down %,
   // head height % of the picture, picture width / height]. Banners, card slices and round portraits crop on it.
   const PA_FOCAL = {
+    camellya: [50, 62, 6, .98],
     '2b': [51, 10, 9, .52], acheron: [49, 23.5, 6, .89], aerith: [61, 10, 9, .65], aglaea: [62, 17, 6, 1.1], albedo: [50, 21, 7, .83], arlecchino: [46, 35.5, 6, 1.18],
     beidou: [54, 22, 9, 1.21], blackswan: [39.5, 29, 10, 1.24], candace: [49.5, 38, 8, .99], clorinde: [56.5, 32, 7, 1.17], dehya: [51, 25.5, 7, 1.27], eula: [50.5, 26, 6, 1.04],
     hancock: [55.5, 8.5, 9, .49], himeko: [52, 49, 6, .89], jade: [52.3, 29, 6, .81], jean: [46.7, 25.5, 7, 1.02], jingliu: [48, 22.5, 7, 1.05], kafka: [50.5, 31.5, 6, 1.03],
@@ -638,9 +643,11 @@
   // cast, so it does not change when the owner adds pictures); a machine never takes the companion's place
   function paHostOf(key, notCurrent = false) {
     let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    h = (h + Math.max(0, BUILT.indexOf(current())) * 7 + turn) >>> 0;   // the cards change with the companion and from page to page
-    let m = BUILT[h % BUILT.length];
-    if (notCurrent && m.id === current().id) m = BUILT[(h + 1 + (h >>> 8) % (BUILT.length - 1)) % BUILT.length];
+    // always the same face for the same key (a card is recognised by it); pictures without a clean cut-out (they carry
+    // their own background and its edges) are kept for the cover, where they are framed
+    const POOL = BUILT.filter((x) => x.cut);
+    let m = POOL[h % POOL.length];
+    if (notCurrent && m.id === current().id) m = POOL[(h + 1 + (h >>> 8) % (POOL.length - 1)) % POOL.length];
     return m;
   }
   const paHost = (key, machine = false) => { const m = paHostOf(key, machine); return `<span class="mg-host pa" title="${esc(m.name)}" style="--muse:${m.color}">${paFace(m)}</span>`; };
@@ -726,7 +733,7 @@
   // then slide apart onto the app. A click skips it.
   function opening() {
     try { if (sessionStorage.getItem('vf-opened')) return; sessionStorage.setItem('vf-opened', '1'); } catch { return; }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.getElementById('vf-splash') || document.documentElement.dataset.focus === 'true') return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.getElementById('vf-splash') || (document.documentElement.dataset.focus === 'true' || document.documentElement.dataset.show === 'calm')) return;
     const m = current(), o = document.createElement('div');
     o.className = 'op'; o.style.setProperty('--muse', m.color);
     o.innerHTML = `<div class="op-a"></div><div class="op-b"></div><img class="op-char" src="${esc(srcOf(m))}" alt="">
@@ -746,7 +753,7 @@
   // focus mode or for someone who asked for less motion, and a click anywhere or Esc sends it away at once.
   // o.sub: a line under the text instead of her name; o.cls: an extra class; o.ms: how long it stays.
   function cutIn(jp, text, icon, o = {}) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.focus === 'true' || document.querySelector('.cutin, .fxl, .op')) return false;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || (document.documentElement.dataset.focus === 'true' || document.documentElement.dataset.show === 'calm') || document.querySelector('.cutin, .fxl, .op')) return false;
     if (o.once) { try { if (sessionStorage.getItem('vf-cut:' + o.once)) return false; sessionStorage.setItem('vf-cut:' + o.once, '1'); } catch {} }
     const m = current(), c = document.createElement('div');
     c.className = 'cutin' + (o.cls ? ' ' + o.cls : ''); c.style.setProperty('--muse', m.color); c.setAttribute('aria-hidden', 'true');
@@ -804,7 +811,23 @@
   const fill = (s, d = {}) => s.replace(/\{(\w+)\}/g, (_, k) => { const v = String(d[k] ?? ''); return k === 't' && v.length > 70 ? v.slice(0, 68) + '…' : v; });
   // the same thing always gets the same variant (seed: its id), so a list does not change its words on every redraw
   const variant = (list, seed) => { let h = 7; for (const ch of String(seed ?? Math.random())) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return list[h % list.length]; };
-  const say = (kind, d, seed) => (SAY[kind] ? fill(variant(SAY[kind], seed), d) : '');
+  // She says it with feeling: a cry that fits the news in front, and an exclamation mark where a flat full stop was.
+  const CRY = {
+    bad: ['Ối!', 'Á!', 'Chết rồi!', 'Trời ơi!', 'Ôi không!'], good: ['Yay!', 'Tuyệt quá!', 'Xong rồi nè!', 'Hoan hô!'],
+    ask: ['Đạo diễn ơi!', 'Này này!', 'Ting ting!'], quiet: ['Ơ kìa!', 'Hmm…', 'Im ắng ghê!'],
+  };
+  const MOOD = { failed: 'bad', machineOff: 'bad', machineHot: 'bad', machinePaused: 'bad', diskLow: 'bad', ramHigh: 'bad', published: 'good', scheduled: 'good', done: 'good', machineBack: 'good',
+    review: 'ask', scriptReview: 'ask', refs: 'ask', queueEmpty: 'quiet', filterEmpty: 'quiet', noChannels: 'quiet', noMachines: 'quiet', noReview: 'quiet', noNotes: 'quiet' };
+  const exclaim = (kind, text, seed) => {
+    let t = String(text || '').trim();
+    t = t.replace(/\.$/, '!').replace(/([^!?…♡.])$/, '$1!');          // a flat ending becomes a shout; "?", "…" and "♡" keep theirs
+    t = t.replace(/\. (?=[A-ZÀ-ỸĐ“])/g, '! ');                        // and so do the sentences inside
+    const cry = variant(CRY[MOOD[kind]] || [], String(seed ?? '') + kind);
+    if (!cry || /^(Đạo diễn ơi|Em xin lỗi|Lên sóng rồi|Nóng quá)/.test(t)) return t;   // these already open with a cry of their own
+    return `${cry} ${t}`;
+  };
+  const say = (kind, d, seed) => (SAY[kind] ? exclaim(kind, fill(variant(SAY[kind], seed), d), seed) : '');
+  const isShout = (line) => CRY.bad.some((c) => String(line || '').startsWith(c));
   const machineLine = (state, d = {}, seed) => (MACHINE_SAY[state] ? fill(variant(MACHINE_SAY[state], seed), { ...d, stage: STAGE_SAY[d.stage] || 'đang làm video' }) : '');
   // her face, small and round, beside what she says
   const face = (cls = '') => { const m = current(); return m ? `<span class="gv-face ${cls}" aria-hidden="true" style="--muse:${esc(m.color)}"><img src="${esc(srcOf(m))}" alt="" decoding="async"></span>` : ''; };
@@ -814,7 +837,7 @@
     if (!box || !line) return;
     const el = document.createElement(link ? 'a' : 'div');
     el.className = 'toast gv-toast'; if (link) el.href = link;
-    el.innerHTML = `${face()}<span aria-hidden="true">${esc(line)}</span><span class="sr-only">${esc(plain || line)}</span>`;
+    el.innerHTML = `${face()}<span class="fuki${isShout(line) ? ' shout' : ''}" aria-hidden="true">${esc(line)}</span><span class="sr-only">${esc(plain || line)}</span>`;
     while (box.children.length > 3) box.firstChild.remove();
     box.append(el); setTimeout(() => el.remove(), 6000);
   }
@@ -829,7 +852,7 @@
     const go = (left) => { if (document.querySelector('.cutin, .fxl, .op')) { if (left) setTimeout(() => go(left - 1), 2200); return; } cutIn('放送開始！', 'Lên sóng rồi!', '📡', { sub: title, cls: 'gv-air', ms: 2600 }); };
     go(2);
   }
-  window.VFVoice = { say, machineLine, face, toast: toastSay, celebrate, markAired, cutIn, lingo: LINGO };
+  window.VFVoice = { say, isShout, machineLine, face, toast: toastSay, celebrate, markAired, cutIn, lingo: LINGO };
   if (window.VFStudio) Object.assign(window.VFStudio, { lingo: LINGO, voice: window.VFVoice });
 
   // ---------------------------------------------------------------- a little life: page turns, sparkles
@@ -841,10 +864,11 @@
     // only while the page comes in, so cards redrawn later by fresh data just appear - they are not dealt again.
     const arrive = () => {
       const v = document.getElementById('view');
-      if (!v || still() || document.documentElement.dataset.focus === 'true') return;
+      if (!v || still() || (document.documentElement.dataset.focus === 'true' || document.documentElement.dataset.show === 'calm')) return;
       v.classList.add('fx-enter'); clearTimeout(arrive.t); arrive.t = setTimeout(() => v.classList.remove('fx-enter'), 1600);
     };
     arrive();
+    addEventListener('vf-splash-out', () => { paint(true); arrive(); });
     addEventListener('hashchange', () => {
       const pageNow = location.hash.split('?')[0], same = pageNow === pageWas; pageWas = pageNow;
       if (!same) arrive();
@@ -867,7 +891,7 @@
     // sparkles follow the mouse (not on touch screens, not on work pages, not in focus mode)
     let last = 0;
     document.addEventListener('pointermove', (ev) => {
-      if (ev.pointerType !== 'mouse' || still() || ev.timeStamp - last < 45 || root.hasAttribute('data-dense') || root.dataset.focus === 'true') return;
+      if (ev.pointerType !== 'mouse' || still() || ev.timeStamp - last < 45 || root.hasAttribute('data-dense') || (root.dataset.focus === 'true' || root.dataset.show === 'calm')) return;
       last = ev.timeStamp;
       const sp = document.createElement('i'); sp.className = 'mg-spark'; sp.textContent = ['✦', '♡', '✧', '★'][Math.floor(Math.random() * 4)];
       sp.style.cssText = `left:${ev.clientX}px;top:${ev.clientY}px;--dx:${(Math.random() - 0.5) * 40}px;--c:${['#ff4fa3', '#8b5cff', '#3ee6ff', '#ffd36e'][Math.floor(Math.random() * 4)]}`;
@@ -905,11 +929,16 @@
     }
     document.body.append(box);
   }
-  function paint() {
+  // black or white, whichever reads on a colour (relative luminance): tags and the tape are written in it
+  const inkOn = (hex) => { const h = String(hex || '').replace('#', ''), f = h.length === 3 ? h.replace(/./g, '$&$&') : h.slice(0, 6); if (!/^[0-9a-f]{6}$/i.test(f)) return '#fff'; const [r, g, b] = [0, 2, 4].map((i) => { const v = parseInt(f.slice(i, i + 2), 16) / 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b > .3 ? '#0b0716' : '#fff'; };
+  window.VFInk = inkOn;
+  function paint(force) {
     const m = current();
-    document.documentElement.style.setProperty('--muse', m.color);
+    document.documentElement.style.setProperty('--muse', m.color); document.documentElement.style.setProperty('--muse-ink', inkOn(m.color));
     document.documentElement.style.setProperty('--muse-img', `url("${srcOf(m)}")`);
-    document.querySelectorAll('.kv').forEach((h) => { const t = document.createElement('div'); t.innerHTML = hero(!!h.dataset.hub); h.replaceWith(t.firstElementChild); });
+    // the cover is drawn anew only when it would look different (or when asked): a redraw plays its whole entrance again
+    document.querySelectorAll('.kv').forEach((h) => { const t = document.createElement('div'); t.innerHTML = hero(!!h.dataset.hub); const k = t.firstElementChild; if (!force && k.className === h.className.replace(/\s*\bnews\b/, '') && k.querySelector('.kv-fig img')?.getAttribute('src') === h.querySelector('.kv-fig img')?.getAttribute('src')) return; h.replaceWith(k); });
+    window.VF_HUB?.cover?.();
     document.querySelectorAll('.worker-character.wf-worker').forEach((i) => { i.src = srcOf(m); i.classList.toggle('cut', !!m.cut); i.classList.toggle('framed', !m.cut); });
   }
   function placeCard() {
@@ -939,7 +968,7 @@
     try { backdrop(); } catch {}
     const scrolled = () => { const on = (window.scrollY || document.documentElement.scrollTop) > 12; if (on) document.documentElement.dataset.scrolled = '1'; else delete document.documentElement.dataset.scrolled; };
     window.addEventListener('scroll', scrolled, { passive: true }); scrolled();
-    opening(); credits(); petals(); watchPages(); fx(); document.documentElement.style.setProperty('--muse', current().color);
+    opening(); credits(); petals(); watchPages(); fx(); document.documentElement.style.setProperty('--muse', current().color); document.documentElement.style.setProperty('--muse-ink', inkOn(current().color));
     let tries = 0; const wait = setInterval(() => { if (R()?.uid?.() || ++tries > 40) { clearInterval(wait); loadCustom(); } }, 1500);  // the portal signs in a moment later
   });
 })();
@@ -951,7 +980,7 @@
 (() => {
   'use strict';
   const root = document.documentElement;
-  const off = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.focus === 'true';
+  const off = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (root.dataset.focus === 'true' || root.dataset.show === 'calm');
   const el = (cls, html = '', css = '') => { const d = document.createElement('div'); d.className = cls; d.setAttribute('aria-hidden', 'true'); d.innerHTML = html; if (css) d.style.cssText = css; return d; };
   const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -989,16 +1018,18 @@
   // the star of each scene is one of the studio's own clips (static/art/clip): the ones that fit it
   // From the clips the owner ticked; each list starts with the one fetched ahead. POS: which part of the frame the band
   // keeps (percent from the top); FLIP: she stands on the left, where the words go, so the picture is mirrored.
-  const CLIPS = { gun: [25, 26], race: [22, 27], cut: [19, 20, 38] };
-  const POS = { 25: 0, 26: 0, 22: 14, 27: 14, 19: 14, 20: 6, 38: 60 }, FLIP = new Set([26, 22, 27]);
-  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; return `<div class="fxl-girl"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
+  const CLIPS = { gun: [25, 26], race: [22], cut: [19, 20, 38] };
+  const POS = { 25: 0, 26: 0, 22: 14, 19: 14, 20: 6, 38: 80 }, FLIP = new Set([26, 22]);
+  const MUZZLE = { 25: [24, 24], 26: [4, 14] };  // where her gun's muzzle is in the band (percent): the flashes and the shells start there
+  let shown = 0;
+  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; shown = n; return `<div class="fxl-girl" style="--dir:${FLIP.has(n) ? -1 : 1}"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
   const SCENES = {
     gun: (sub) => {
-      const shots = [.3, .42, .54].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
-      return `<i class="fxl-dim"></i><div class="fxl-in">${girl('gun')}${shots}${SIGHT}<b class="fxl-word">Action!</b><span class="fxl-sub">${sub}</span></div>`;
+      const shots = [.55, .65, .75].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
+      return `<i class="fxl-dim"></i><div class="fxl-in">${girl('gun')}${shots}${SIGHT}<b class="fxl-word" lang="ja"><small lang="en">Action!</small>ドン！</b><span class="fxl-sub">${sub}</span></div>`;
     },
-    race: (sub) => `<i class="fxl-dim"></i>${girl('race')}<i class="fxl-streak"></i><div class="fxl-lamps"><i style="--d:.15s"></i><i style="--d:.3s"></i><i style="--d:.45s"></i></div><b class="fxl-word">Go!!</b><span class="fxl-sub">${sub}</span>`,
-    cut: (sub) => `<i class="fxl-dim"></i>${girl('cut')}<i class="fxl-blade" style="--d:.34s;--r:-13.5deg"></i><i class="fxl-blade" style="--d:.48s;--r:9deg;--cr:0;--cl:100%"></i><i class="fxl-flash"></i><b class="fxl-word">Cut!!</b><span class="fxl-sub">${sub}</span>`,
+    race: (sub) => `<i class="fxl-dim"></i>${girl('race')}<i class="fxl-streak"></i><div class="fxl-lamps"><i style="--d:.2s"></i><i style="--d:.42s"></i><i style="--d:.64s"></i></div><b class="fxl-word" lang="ja"><small lang="en">Go!!</small>ブォン</b><span class="fxl-sub">${sub}</span>`,
+    cut: (sub) => `<i class="fxl-dim"></i>${girl('cut')}<i class="fxl-blade" style="--d:.55s;--r:-13.5deg"></i><i class="fxl-blade" style="--d:.67s;--r:9deg;--cr:0;--cl:100%"></i><i class="fxl-flash"></i><b class="fxl-word" lang="ja"><small lang="en">Cut!!</small>ズバッ</b><span class="fxl-sub">${sub}</span>`,
   };
   let lastScene = '';
   function launch(x, y, sub = 'Roll camera', kind) {
@@ -1006,7 +1037,10 @@
     const kinds = Object.keys(SCENES).filter((k) => k !== lastScene);
     lastScene = SCENES[kind] ? kind : kinds[Math.floor(Math.random() * kinds.length)];
     const sc = el(`fxl fxl-${lastScene}`, SCENES[lastScene](String(sub).replace(/[&<>"']/g, '')), `--x:${Math.round(x ?? innerWidth / 2)}px;--y:${Math.round(y ?? innerHeight / 2)}px;--muse:${getComputedStyle(root).getPropertyValue('--muse').trim() || '#ff4fa3'}`);
-    document.body.append(sc); setTimeout(() => sc.remove(), 1750);
+    const mz = MUZZLE[shown];
+    if (mz) { const bh = Math.min(innerHeight * .7, innerWidth * .58); sc.style.setProperty('--mx', `${Math.round((-.02 + 1.04 * mz[0] / 100) * innerWidth)}px`); sc.style.setProperty('--my', `${Math.round(innerHeight / 2 - bh / 2 + bh * mz[1] / 100)}px`); }
+    sc.style.setProperty('--muse-ink', (window.VFInk || (() => '#fff'))(getComputedStyle(root).getPropertyValue('--muse').trim()));
+    document.body.append(sc); setTimeout(() => sc.remove(), 2250);
     const v = sc.querySelector('video'); if (v) { v.muted = true; v.play().catch(() => {}); }  // until it plays, its still picture is there
     return true;
   }
@@ -1024,10 +1058,11 @@
   // ---- the numbers of a page count up once when it opens
   let counted = '';
   const countUp = () => {
+    try { if (sessionStorage.getItem('vf-cu:' + location.hash)) return; } catch {}
     if (off() || counted === location.hash) return;
     const ns = [...document.querySelectorAll('#view .mg-kpi b')].filter((b) => /^\d[\d.,]*$/.test(b.textContent.trim()) && !b.children.length);
     if (!ns.length) return;
-    counted = location.hash;
+    counted = location.hash; try { sessionStorage.setItem('vf-cu:' + location.hash, '1'); } catch {}
     for (const b of ns) {
       const text = b.textContent.trim(), to = +text.replace(/[.,]/g, ''), t0 = performance.now(), ms = 700 + Math.min(500, to * 4);
       if (!(to > 0)) continue;
@@ -1066,15 +1101,15 @@
   'use strict';
   const root = document.documentElement;
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
-  const TALL = { 4: 48, 9: 45, 14: 50, 19: 72, 16: 47, 21: 44, 22: 30, 26: 28, 25: 56, 41: 60, 38: 48, 36: 44, 24: 43, 32: 53, 3: 46, 27: 26 };
-  const WIDE = { 2: 5, 11: 30, 37: 15, 27: 15, 36: 5, 23: 50, 24: 15, 7: 20, 32: 0, 3: 0, 41: 20, 22: 20 };
+  const TALL = { 4: 48, 9: 45, 14: 50, 19: 72, 16: 47, 22: 30, 25: 56, 38: 48, 36: 44, 24: 43, 32: 53, 3: 46, 27: 26 };
+  const WIDE = { 2: 5, 11: 30, 37: 15, 27: 15, 20: 30, 22: 20, 41: 20, 3: 0, 32: 0, 7: 20, 19: 14 };
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
   const clip = (n, tall) => `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
   // a clip moves only while it is on screen (and never for someone who asked for less motion or to save data)
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => {
     const v = e.target;
-    if (e.isIntersecting && !still() && root.dataset.focus !== 'true') { if (!v.src) v.src = v.dataset.src; v.muted = true; v.play().catch(() => {}); } else v.pause();
+    if (e.isIntersecting && !still() && (root.dataset.focus !== 'true' && root.dataset.show !== 'calm')) { if (!v.src) v.src = v.dataset.src; v.muted = true; v.play().catch(() => {}); } else v.pause();
   }), { rootMargin: '80px' }) : null;
   const watch = (box) => box.querySelectorAll('video[data-src]').forEach((v) => io?.observe(v));
 
@@ -1084,9 +1119,13 @@
     if (!page || !view || !view.children.length) return;
     const seat = location.hash.split('?')[0] || '#';
     let box = document.getElementById('fx-lounge');
-    if (box?.dataset.seat === seat) return;
+    // the big clip belongs to the pages that are a stage (the overview, a channel's overview); a page of tables or forms
+    // has none, and the rest get a small one
+    const stageHere = /^#?\/?(hub|home)?\/?$/.test(seat) || /^#\/hub\/c\/[^/]+\/overview$/.test(seat);
+    if (!stageHere && view.querySelector('table, form, input:not([type="search"]), select, textarea')) { box?.remove(); return; }
+    if (box?.dataset.seat === seat) { box.classList.toggle('sm', !stageHere); return; }
     if (!box) { box = document.createElement('div'); box.id = 'fx-lounge'; }
-    box.dataset.seat = seat;
+    box.dataset.seat = seat; box.classList.toggle('sm', !stageHere);
     box.innerHTML = `${clip(pick(WIDE, seat), false)}<span class="fx-tag" aria-hidden="true"><b lang="ja">休憩中</b>Nghỉ chút đã, đạo diễn ♡</span>`;
     io && box.querySelectorAll('video').length && document.querySelectorAll('.fx-clip video').forEach((v) => { if (!v.isConnected) io.unobserve(v); });
     const foot = document.getElementById('wf-credits');
@@ -1105,18 +1144,20 @@
       tileEl.innerHTML = `${clip(pick(WIDE, 'tile' + day), false)}<span class="fx-tag" aria-hidden="true">✚ Kênh mới</span>`;
     }
     grid.append(tileEl); watch(tileEl);
-    const v = tileEl.querySelector('video'); if (v?.src && !still() && root.dataset.focus !== 'true') v.play().catch(() => {});
+    const v = tileEl.querySelector('video'); if (v?.src && !still() && (root.dataset.focus !== 'true' && root.dataset.show !== 'calm')) v.play().catch(() => {});
   };
   let soon = 0;
   const stage = () => { clearTimeout(soon); soon = setTimeout(() => { lounge(); tile(); }, 150); };
   const view = document.getElementById('view');
+  addEventListener('vf-show', () => { document.querySelectorAll('.fx-clip video').forEach((v) => { if (root.dataset.show !== 'full') v.pause(); else if (v.src) v.play().catch(() => {}); }); stage(); });
   if (view) new MutationObserver(stage).observe(view, { childList: true, subtree: true });
   addEventListener('hashchange', stage);
 
   // ---- standing beside a question and beside the Ctrl+K list (wide screens)
   new MutationObserver((ms) => {
     for (const m of ms) for (const d of m.addedNodes) {
-      if (d.nodeType !== 1 || !d.matches?.('dialog.vf-dlg, dialog.vf-cmd') || innerWidth <= 1000 || root.dataset.focus === 'true') continue;
+      if (d.nodeType !== 1 || !d.matches?.('dialog.vf-dlg, dialog.vf-cmd') || innerWidth <= 1000 || (root.dataset.focus === 'true' || root.dataset.show === 'calm')) continue;
+      if (d.querySelector('[data-yes].danger, .btn.danger')) continue;  // nothing moves beside a question about deleting
       const s = document.createElement('span'); s.innerHTML = clip(pick(TALL), true);
       const c = s.firstElementChild; c.classList.add('fx-side'); d.append(c); watch(c);
     }

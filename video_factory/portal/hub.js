@@ -392,7 +392,23 @@
     drawDashLive();
   }
   const setHtml = (el, html) => { if (el.__html === html && el.firstChild) return false; el.__html = html; el.innerHTML = html; return true; };
+  // The cover's own words are news: its headline is the most pressing thing, its running tape the rest. Written into the
+  // cover that is already there (no redraw, so nothing plays again); with nothing to say it asks its old question.
+  function coverNews() {
+    if (!H.active || !q(".kv")) return;
+    const all = jobsOf(), ids = machines(), n = (g) => all.filter(([, j]) => GROUPS[g].includes(j.status)).length;
+    const rev = n("review"), act = n("active"), offs = ids.filter((id) => !live(id)), week = now() - 7 * 864e5;
+    const aired = all.filter(([, j]) => GROUPS.done.includes(j.status) && (j.updated || 0) >= week).length, bad = all.filter(([, j]) => j.status === "error").length;
+    const [l1, l2, ask] = rev ? [`${rev} video`, "chờ bạn duyệt", false] : bad ? [`${bad} video`, "đang bị lỗi", false] : offs.length && ids.length ? [`${offs.length} máy`, "đang tắt", false] : act ? [`${act} video`, "đang quay", false] : ["Hôm nay mình", "quay gì đây", true];
+    const lines = [rev && `${rev} video chờ duyệt`, act && `đang quay ${act}`, `7 ngày qua lên sóng ${aired}`, bad && `${bad} video lỗi`, ...offs.slice(0, 2).map((id) => `máy ${wname(id)} đang tắt`), ids.length && !offs.length && `${ids.length}/${ids.length} máy đang bật`, `${chans().length} kênh`].filter(Boolean);
+    qa(".kv").forEach((x) => x.classList.toggle("news", !ask));
+    qa(".kv .kv-l1").forEach((x) => { if (x.textContent !== l1) x.textContent = l1; });
+    qa(".kv .kv-l2").forEach((x) => { const h = `<em>${e(l2)}</em>${ask ? "?" : ""}`; if (x.dataset.t !== h) { x.dataset.t = h; x.innerHTML = h; } });
+    const tape = (lines.join(" ✦ ") + " ✦ ").toUpperCase().repeat(Math.max(2, Math.ceil(260 / (lines.join(" ✦ ").length + 3))));
+    qa(".kv .kv-tape span").forEach((x) => { if (x.textContent !== tape) x.textContent = tape; });
+  }
   function drawDashLive() {
+    coverNews();
     const rv = q("#dash-review"), mb = q("#dash-machines"), kp = q("#dash-kpi");
     if (kp) {
       const all = jobsOf(), ids = machines(), count = (g) => all.filter(([, j]) => GROUPS[g].includes(j.status)).length;
@@ -1627,8 +1643,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
     const V = window.VFVoice, desk = window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
     // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
-    const who = (a) => (V?.face && a.say ? `<span class="gv-who">${V.face()}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
-    const body = (a) => (V && a.say ? `<span aria-hidden="true">${e(a.say)}</span><span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
+    const who = (a) => (V?.face ? `<span class="gv-who">${V.face()}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
+    const body = (a) => (V ? `<span class="fuki${/^(error|off|hot|warn)$/.test(a.kind) ? " shout" : ""}" aria-hidden="true">${e(a.say || String(a.text || "").replace(/[.…]*$/, "!"))}</span><span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
     panel.innerHTML = (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
       + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${desk}</div>`
       : V ? emptyState("Chưa có thông báo.", desk, "noNotes") : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>')
@@ -2133,5 +2149,5 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     });
     t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
-  window.VF_HUB = { open, commands, askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
+  window.VF_HUB = { open, commands, cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
 })();

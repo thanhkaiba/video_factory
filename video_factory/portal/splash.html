@@ -192,14 +192,14 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   function leave() {
     if (gone) return; gone = true; done = true; clearInterval(tick); mo.disconnect(); root.classList.remove("vf-sp-hold");
     step.textContent = "Sẵn sàng"; show(100);
-    setTimeout(function () { el.classList.add("out"); setTimeout(function () { el.remove(); }, 720); }, 260);
+    setTimeout(function () { el.classList.add("out"); try { window.dispatchEvent(new Event("vf-splash-out")); } catch (e) {} setTimeout(function () { el.remove(); }, 720); }, 260);
   }
   function look() {
     if (gone) return;
     var card = document.getElementById("vf-portal");
     if (card && !held) { held = true; el.classList.add("hold"); root.classList.add("vf-sp-hold"); root.style.setProperty("--muse", hex); }  // sign-in: she stays behind the card
     if (!card && held) { held = false; el.classList.remove("hold"); root.classList.remove("vf-sp-hold"); stage("Đang lấy dữ liệu", 78); }
-    if (!card && drawn()) { var wait = 1500 - (Date.now() - t0); wait > 0 ? setTimeout(leave, wait) : leave(); }
+    if (!card && drawn()) { var wait = 2200 - (Date.now() - t0); wait > 0 ? setTimeout(leave, wait) : leave(); }
   }
   var mo = new MutationObserver(look);
   mo.observe(root, { childList: true, subtree: true });

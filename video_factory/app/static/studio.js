@@ -122,8 +122,33 @@
   }
   // The browser's own bar (phone, installed app) takes the page's colour, also after the look is changed.
   const themeColor = () => { const m = document.querySelector('meta[name="theme-color"]'), bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg; };
+  // Three levels of show, one button in the header and Ctrl+. from anywhere: "full" the whole show, "calm" her pictures
+  // with nothing moving and no clips, "none" no art at all (the old focus mode, whose rules it still switches on).
+  // Kept per device: an office machine and a home machine want different answers.
+  const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
+  const showNow = () => (LEVELS[document.documentElement.dataset.show] ? document.documentElement.dataset.show : 'full');
+  function setShow(level, quiet) {
+    if (!LEVELS[level]) level = 'full';
+    const el = document.documentElement, was = showNow();
+    el.dataset.show = level; el.dataset.focus = String(level === 'none');
+    try { localStorage.setItem('vf-show', level); localStorage.setItem('vf-focus', String(level === 'none')); if (level !== 'none') localStorage.setItem('vf-show-prev', level); } catch {}
+    const b = document.querySelector('#show-btn');
+    if (b) { b.textContent = LEVELS[level][0]; b.dataset.level = level; b.title = `Mức trình diễn — ${LEVELS[level][1]}. Bấm để đổi; Ctrl+. ẩn hết ngay.`; b.setAttribute('aria-label', `Mức trình diễn: ${LEVELS[level][1]}`); }
+    dispatchEvent(new Event('vf-show'));
+    if (!quiet && was !== level && typeof toast === 'function') toast(LEVELS[level][1] + (level === 'none' ? ' — Ctrl+. để hiện lại.' : ''), 2600);
+  }
+  const cycleShow = () => setShow({ full: 'calm', calm: 'none', none: 'full' }[showNow()]);
+  // the "boss key": straight to none, and back to where it was
+  document.addEventListener('keydown', (ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.') return;
+    ev.preventDefault();
+    let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
+    setShow(showNow() === 'none' ? back : 'none');
+  }, true);
   function initAppearance() {
     themeColor();
+    const theme = document.querySelector('#theme-btn');
+    if (theme && !document.querySelector('#show-btn')) { const sb = document.createElement('button'); sb.type = 'button'; sb.id = 'show-btn'; sb.className = 'btn icon-only'; sb.onclick = cycleShow; theme.before(sb); setShow(showNow(), true); }
     const button = document.querySelector('#theme-btn');
     if (!button) return;
     button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
@@ -159,9 +184,9 @@
       t.ready.then(() => el.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
       t.finished.finally(() => el.classList.remove('vt-look'));
     });
-    dialog.querySelector('input').onchange = ev => { const value = String(ev.target.checked); document.documentElement.dataset.focus = value; try { localStorage.setItem('vf-focus', value); } catch {} };
+    dialog.querySelector('input').onchange = ev => setShow(ev.target.checked ? 'none' : 'full');
   }
-  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal };
+  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow, cycle: cycleShow } };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
   document.addEventListener('DOMContentLoaded', initAppearance);
   // Phones show a table as a stack of cards, one line per cell: every cell carries its column's name so the stack still reads.
