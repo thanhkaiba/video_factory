@@ -296,7 +296,7 @@
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${item("Tổng quan kênh", "chart", href("c", k, "overview"), r.tab === "overview") + item("Video", "film", href("c", k, "videos"), r.tab === "videos", n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")
         + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Màn hình mở web", "play", href("opening"), r.page === "opening") : "");
+    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
     html += `<div class="side-me"><div class="side-me-who">${window.VFVoice?.face?.("") || ""}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
       <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
@@ -309,7 +309,7 @@
     // installed as an app: the same count sits on its icon (where the system has such a badge)
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
-  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", opening: "Màn hình mở web", notfound: "Không tìm thấy trang" };
+  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
   const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
@@ -343,7 +343,7 @@
     const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); };
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
-      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins, opening: drawOpening })[r.page]();
+      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins, opening: drawMedia })[r.page]();
       if (out?.then) out.then(done, fail); else done();
     } catch (err) { console.error(err); fail(err); }
   }
@@ -622,11 +622,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const LIE_POOL = Object.keys(LIE).filter((k) => k !== "al-grafzeppelin");  // she, in black, is kept for another channel's video
   // every channel has its own picture, always the same one; [the picture's <img>, the channel's colour]
   const artOf = (j, row = false, vid = "") => {
-    const x = foreign(j); let h = 7; for (const ch of String(j.channel || "x")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const id = x ? "al-grafzeppelin" : LIE_POOL[h % LIE_POOL.length], [cx, cy, w] = LIE[id].slice(row ? 3 : 0);
-    if (window.VFFunny?.on()) return [`<img class="lie" src="${window.VFFunny.of(vid || (x ? "x" : j.channel || "x"))}" alt="" decoding="sync">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
-    return [`<img class="lie" src="/static/art/waifu/${id}.webp" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || ""];
+    const x = foreign(j), col = x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || "";
+    const look = document.documentElement.dataset.show, theme = ["full", "calm", "funny"].includes(look) ? look : "full";
+    let pool = mediaList(theme, "anh").filter((m) => m.kind !== "clip");
+    if (!pool.length) pool = mediaDefault(theme, "anh");
+    // the same picture for the same video (or channel); another channel's video in セクシー keeps the masked stranger
+    const key = vid || (x ? "x" : j.channel || "x");
+    let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const pick = x && theme === "full" ? { src: "/static/art/waifu/al-grafzeppelin.webp" } : pool[h % pool.length] || { src: "/static/art/waifu/al-amagi.webp" };
+    const lie = /\/static\/art\/waifu\/([\w-]+)\.webp$/.exec(pick.src)?.[1], crop = LIE[lie];
+    const [cx, cy, w] = crop ? crop.slice(row ? 3 : 0) : [0.5, 0.42, 0.75];
+    return [`<img class="lie" src="${e(pick.src)}" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, col];
   };
+
   // one picture in a panel beside the waiting line: the channel of the video that is next
   const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}">${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
   // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
@@ -728,11 +736,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}${boss() ? ' <button type="button" class="btn small" id="ch-muse" style="vertical-align:middle;margin-left:8px" title="Chọn nhân vật phụ trách kênh này: mặt cô ấy trên thẻ kênh, banner và mọi thông báo về kênh">✦ Nhân vật phụ trách</button>' : ""}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
       <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.likes), "Lượt thích")}${kpi(nf(yt.comments), "Bình luận")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(href("c", key, "videos"), "review"))}</div></div>
-      <div class="card"><div class="head"><h2>YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
+      <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
         <div class="grid">
-          <div><label>YouTube</label>${yt.title ? `<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div>` : '<div class="muted">Chưa kết nối</div>'}
+          <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div>` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title ? "" : "primary"}" data-link="youtube">${yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
-          <div><label>Trang Facebook</label>${c.facebook ? `<div><b>${e(c.facebook)}</b></div>` : '<div class="muted">Chưa kết nối</div>'}
+          <div><label class="svc-lbl">${SVC.fb} Trang Facebook</label>${c.facebook ? `<div><b>${e(c.facebook)}</b></div>` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${c.facebook ? "" : "primary"}" data-link="facebook">${c.facebook ? "Đổi Trang" : "Kết nối Facebook"}</button>${c.facebook ? '<button class="btn small" data-unlink="facebook">Ngắt</button>' : ""}</div></div>
         </div>
         <div class="muted" style="margin-top:8px">${yt.stats_at || f.stats_at ? `Số liệu lúc ${new Date(Math.max(yt.stats_at || 0, f.stats_at || 0)).toLocaleString("vi-VN")} · ` : ""}Đăng nhập lưu trên server; máy nhận khi làm video của kênh. Lần đầu cần khai báo một lần với Google để portal được phép kết nối (OAuth client loại Web) — làm ở trang <a href="${href("keys")}">Tài khoản &amp; dịch vụ AI</a>.</div></div>
@@ -771,6 +779,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // Claude (on a machine that has it) searches the market, reads the numbers of the channel's own videos and answers
   // with: how promising the direction is, the settings to change, a new description and avatar, videos to take down,
   // videos to make next. Nothing changes until the owner presses the button of that very item.
+  // the two services' marks, beside their names
+  const SVC = {
+    yt: '<svg class="svc yt" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg>',
+    fb: '<svg class="svc fb" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0866ff"/><path d="M13.3 24v-8.6h2.9l.45-3.4H13.3V9.85c0-.98.28-1.65 1.68-1.65h1.8V5.17A24 24 0 0 0 14.15 5C11.6 5 9.86 6.56 9.86 9.42V12H7v3.4h2.86V24z" fill="#fff"/></svg>',
+  };
   const AKEY = (key) => `vf-advise-${R().uid()}-${key}`;
   function advisorBox(key) {
     const box = q("#adv"); if (!box) return;
@@ -778,16 +791,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}; } catch {}
     const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {} };
     const can = machines().filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can[0] || "";
-    box.innerHTML = `<div class="head"><h2 style="margin:0">✨ Claude tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
-      <div class="muted">Claude tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục.</div>
+    box.innerHTML = `<div class="head"><h2 style="margin:0">✨ AI tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
+      <div class="muted">AI tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục.</div>
       <div class="row" style="margin-top:10px;align-items:end;gap:10px">
-        <div style="flex:1;min-width:220px"><label for="av-hint">Muốn Claude xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
-        <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy Claude</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có Claude</option>'}</select></div>
-        <button class="btn primary fit" id="av-go">${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
-      ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: Claude chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
+        <div style="flex:1;min-width:220px"><label for="av-hint">Muốn AI xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
+        <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy AI</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có AI</option>'}</select></div>
+        <div class="fit" style="min-width:200px"><label for="av-ai">AI và model</label><select id="av-ai">${aiChoices(pick, saved.ai)}</select></div>
+        <button class="btn primary fit" id="av-go" ${can.length ? "" : "disabled"}>${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
+      ${can.length ? "" : `<div class="job-off" role="note" style="margin-top:8px">Chưa tư vấn lại được: không có máy nào đang bật có AI${machines().length ? ` (máy ${machines().map((id) => `<b>${e(wname(id))}</b>`).join(", ")} đang tắt)` : ""}. Bật máy rồi bấm lại.${saved.result ? ` Kết quả bên dưới là của lần tư vấn trước (${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "cũ"}), chưa theo thông số mới.` : ""}</div>`}
+      ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: AI chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
       ${pick && behind(pick) ? `<div class="job-off" role="note" style="margin-top:8px">Máy <b>${e(wname(pick))}</b> đang chạy bản app ${e(verOf(pick))}; tư vấn kênh cần bản mới (${e(H.latest.tag)}). <a href="${href("m", pick)}">Cập nhật máy</a> rồi quay lại đây.</div>` : ""}
       <div id="av-out" style="margin-top:14px"></div>`;
     const state = q("#av-state"), out = q("#av-out"), ask = q("#av-go");
+    q("#av-machine").onchange = (ev) => { q("#av-ai").innerHTML = aiChoices(ev.target.value, saved.ai); };
     const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
     const cfgNow = () => cfgOf(H.channels[key]);
     const FIELDS = [["niche", "Chủ đề chính"], ["audience", "Khán giả"], ["tone", "Giọng kể"], ["topics", "Các tuyến chủ đề"]];
@@ -829,7 +845,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
 
         <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
-        ${changed.length ? `<div class="table-wrap"><table class="av-set"><thead><tr><th>Mục</th><th>Đang đặt</th><th>Claude đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
+        ${changed.length ? `<div class="table-wrap"><table class="av-set"><thead><tr><th>Mục</th><th>Đang đặt</th><th>AI đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
             <td class="muted" style="white-space:pre-line">${e(asText(k, cfg[k]) || "(trống)")}</td><td><div style="white-space:pre-line">${e(asText(k, set[k]))}</div>${why[k] ? `<div class="muted" style="font-size:12px;margin-top:4px">Vì: ${e(why[k])}</div>` : ""}</td>
             <td><button class="btn small" data-av-set="${k}" ${lock}>Áp dụng</button></td></tr>`).join("")}</tbody></table></div>
           ${changed.length > 1 ? `<div style="margin-top:8px"><button class="btn small primary" data-av-set="*" ${lock}>Áp dụng cả ${changed.length} mục</button></div>` : ""}`
@@ -857,11 +873,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         ${rm.length ? `<div class="table-wrap"><table class="av-set av-rm"><thead><tr><th>Gỡ</th><th>Video</th><th class="num">Lượt xem</th><th>Đăng lúc</th><th>Vì sao</th></tr></thead><tbody>${rm.map((x) => { const v = vids[x.id] || []; return `<tr><td><label class="av-tick"><input type="checkbox" data-av-rm="${e(x.id)}" aria-label="Chọn video ${e(v[2] || x.title || x.id)}"><span>Gỡ video này</span></label></td>
             <td><a href="https://youtu.be/${e(x.id)}" target="_blank" rel="noopener">${e(v[2] || x.title || x.id)}</a></td><td class="num">${v.length ? nf(v[0]) : "—"}</td><td class="muted">${e(v[1] || "")}</td><td>${e(x.why || "")}</td></tr>`; }).join("")}</tbody></table></div>
           <div class="row" style="gap:10px;margin-top:8px;align-items:center"><button class="btn small danger" id="av-rm-go" ${boss() ? "" : 'disabled title="Chỉ Admin tổng xoá được video trên YouTube"'}>Xoá các video đã tích trên YouTube</button><span class="muted">Chưa tích video nào thì không có gì bị xoá. Xoá trên YouTube là vĩnh viễn: mất lượt xem, bình luận và đường link.</span></div>`
-          : '<div class="muted">Claude không thấy video nào đáng gỡ.</div>'}
+          : '<div class="muted">AI không thấy video nào đáng gỡ.</div>'}
 
         <h3 class="vf-adv-h">Video nên làm tiếp</h3>
         ${(r.next_videos || []).length ? `<ol style="margin:0;padding-left:22px;line-height:1.7">${r.next_videos.map((t) => `<li>${e(t)}</li>`).join("")}</ol><div style="margin-top:8px"><button class="btn small" id="av-next">Đưa ${r.next_videos.length} tiêu đề này vào ô tạo video</button></div>` : '<div class="muted">Không có gợi ý.</div>'}
-        ${(r.sources || []).length ? `<details class="vf-more" style="margin-top:12px"><summary>Nguồn Claude đã đọc (${r.sources.length})</summary><ul style="margin:6px 0 0;padding-left:20px">${r.sources.slice(0, 20).map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${e(x.url)}" target="_blank" rel="noopener noreferrer">${e(x.title || x.url)}</a>` : e(x.title || "")}</li>`).join("")}</ul></details>` : ""}`;
+        ${(r.sources || []).length ? `<details class="vf-more" style="margin-top:12px"><summary>Nguồn AI đã đọc (${r.sources.length})</summary><ul style="margin:6px 0 0;padding-left:20px">${r.sources.slice(0, 20).map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${e(x.url)}" target="_blank" rel="noopener noreferrer">${e(x.title || x.url)}</a>` : e(x.title || "")}</li>`).join("")}</ul></details>` : ""}`;
     };
     out.onclick = (ev) => {
       const r = saved.result; if (!r) return;
@@ -874,7 +890,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const artGo = ev.target.closest("[data-art-go]"), artSave = ev.target.closest("[data-art-save]"), artPut = ev.target.closest("[data-art-put]");
       if (artGo) {
         const kind = artGo.dataset.artGo, wid = q("#av-machine")?.value;
-        if (!wid || !live(wid)) return void say("Chọn một máy đang bật ở ô “Máy chạy Claude” phía trên.", true);
+        if (!wid || !live(wid)) return void say("Chọn một máy đang bật ở ô “Máy chạy AI” phía trên.", true);
         artGo.disabled = true;
         return void R().ask(wid, "/api/channel/art", "POST", { kind, prompt: r[kind]?.prompt || "", idea: r[kind]?.idea || "", provider: cfgNow().image_provider || "" }, 60000)
           .then((x) => { artSet(kind, { wid, id: x.id, task: true }); if (kind === "banner") store({ sent: { ...(saved.sent || {}), banner: 0 } }); draw(saved.result); artPoll(kind); })
@@ -914,15 +930,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [], sent: {}, art: {} }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
           if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
           if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Xin tư vấn để chạy lại."; return; }
-          state.innerHTML = `<span class="badge run">Claude đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
+          state.innerHTML = `<span class="badge run">AI đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
           await new Promise((ok) => setTimeout(ok, 8000));
         }
       } finally { polling = false; if (q("#av-go") === ask) ask.disabled = false; }
     };
     ask.onclick = () => run(async () => {
       const wid = q("#av-machine").value;
-      if (!wid || !nicheCan(wid)) throw new Error("Cần một máy đang bật có Claude Code (hoặc Claude API) để tư vấn.");
-      const cfg = cfgNow(), hint = q("#av-hint").value.trim();
+      if (!wid || !nicheCan(wid)) throw new Error("Cần một máy đang bật có AI (Claude Code, Claude API hoặc Codex) để tư vấn.");
+      const cfg = cfgNow(), hint = q("#av-hint").value.trim(), ai = q("#av-ai")?.value || "";
       let videos = [], cur = {};
       if (yt.title) {
         state.innerHTML = '<span class="badge run">Đang đọc video và mô tả của kênh trên YouTube…</span>';
@@ -932,7 +948,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const body = { channel: key, name: c.name, language: cfg.language, format: cfg.format, duration_min: cfg.duration_min, content_type: cfg.content_type, niche: cfg.niche, audience: cfg.audience, tone: cfg.tone, topics: cfg.topics,
         youtube: { subs: yt.subs, views: yt.views, videos: yt.videos }, description: cur.description || "", keywords: cur.keywords || "", hint,
         videos: videos.map((v) => ({ id: v.id, at: (v.at || "").slice(0, 10), privacy: v.privacy, views: v.views, likes: v.likes, comments: v.comments, duration: v.duration, title: v.title })) };
-      store({ hint, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
+      body.ai = ai;
+      store({ hint, ai, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
       const r = await R().ask(wid, "/api/research/channel", "POST", body, 60000).catch((err) => {
         state.textContent = "";
         throw /404|not found|10053|10054|aborted|connection|reset/i.test(err.message) ? new Error(`Máy ${wname(wid)} chưa nhận được yêu cầu: nó đang chạy bản app cũ chưa có tính năng tư vấn kênh${behind(wid) ? ` (bản ${verOf(wid)}, mới nhất là ${H.latest.tag})` : ""}, hoặc đang khởi động lại. Mở trang Máy → Cập nhật máy này, chờ vài phút rồi thử lại.`) : err;
@@ -1164,7 +1181,18 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // answers with ideas; one click fills the form. The research runs on the machine; this page asks for it until done.
   const NKEY_R = () => `vf-niche-${R().uid()}`;
   const nicheMachine = () => machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.claude_code) || machines().find((id) => live(id) && H.workers[id]?.caps?.llm?.anthropic);
-  const nicheCan = (id) => live(id) && !!(H.workers[id]?.caps?.llm?.claude_code || H.workers[id]?.caps?.llm?.anthropic);
+  // the AIs this machine can search the web with, each with its models; the first is what the machine uses when nothing is chosen
+  const aiChoices = (wid, cur) => {
+    const llm = H.workers[wid]?.caps?.llm || {}, out = [];
+    const claude = [["claude-opus-5-5", "Opus 5.5 (kỹ nhất)"], ["claude-fable-5-2", "Fable 5.2"], ["claude-sonnet-5-5", "Sonnet 5.5 (nhanh hơn)"], ["claude-haiku-5-5", "Haiku 5.5 (nhanh nhất)"]];
+    if (llm.claude_code) for (const [m, n] of claude) out.push([`claude_code/${m}`, `Claude Code · ${n}`]);
+    if (llm.anthropic) for (const [m, n] of claude) out.push([`anthropic/${m}`, `Claude API · ${n}`]);
+    if (llm.codex) out.push(["codex/", "Codex CLI · model mặc định"]);
+    if (!out.length) return '<option value="">Chưa có AI nào trên máy</option>';
+    const sel = out.some(([v]) => v === cur) ? cur : out[0][0];
+    return out.map(([v, n]) => `<option value="${e(v)}" ${v === sel ? "selected" : ""}>${e(n)}</option>`).join("");
+  };
+  const nicheCan = (id) => live(id) && !!(H.workers[id]?.caps?.llm?.claude_code || H.workers[id]?.caps?.llm?.anthropic || H.workers[id]?.caps?.llm?.codex);
   function nicheBox() {
     const box = q("#niche"); if (!box) return;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(NKEY_R()) || "{}"); } catch {}
@@ -1175,7 +1203,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         <div class="wide"><label for="n-machine">Máy chạy AI tìm ý tưởng <span class="req" aria-hidden="true">*</span></label><select id="n-machine" required>${(() => {
           const ids = machines(), can = ids.filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can.length === 1 ? can[0] : "";
           return `<option value="" ${pick ? "" : "selected"} disabled>${can.length ? "— Chọn máy —" : "Chưa có máy nào chạy được"}</option>` + ids.map((id) => `<option value="${e(id)}" ${nicheCan(id) ? "" : "disabled"} ${id === pick ? "selected" : ""}>${e(wname(id))} — ${nicheCan(id) ? "đang bật, có Claude" : !live(id) ? "đang tắt" : "chưa có Claude Code / Claude API"}</option>`).join("");
-        })()}</select><div class="muted" style="font-size:12px;margin-top:3px">Việc tìm ý tưởng chạy trên máy bạn chọn (cần đang bật và có Claude Code hoặc Claude API).</div></div>
+        })()}</select><div class="muted" style="font-size:12px;margin-top:3px">Việc tìm ý tưởng chạy trên máy bạn chọn (cần đang bật và có Claude Code, Claude API hoặc Codex).</div></div>
+        <div class="wide"><label for="n-ai">AI và model</label><select id="n-ai">${aiChoices(saved.machine || machines().filter(nicheCan)[0] || "", saved.ai)}</select></div>
         <div><label for="n-market">Thị trường (quốc gia)</label><input id="n-market" value="${e(saved.market || "")}" placeholder="${e(marketOf(q("#c-language").value) || "Việt Nam")}"></div>
         <div><label for="n-format">Định dạng</label><select id="n-format"><option value="">AI tự chọn</option><option value="long">Video dài 16:9</option><option value="short">Short dọc 9:16</option></select></div>
         <div class="wide"><label for="n-hint">Bạn muốn hướng về đâu? (không bắt buộc)</label><textarea id="n-hint" rows="2" placeholder="Vd: chuyện gia đình, lịch sử, tâm linh… hoặc để trống cho AI tự tìm">${e(saved.hint || "")}</textarea></div></div>
@@ -1228,12 +1257,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         }
       } finally { polling = false; if (q("#n-go")) go.disabled = false; }
     };
+    if (q("#n-machine")) q("#n-machine").addEventListener("change", (ev) => { q("#n-ai").innerHTML = aiChoices(ev.target.value, saved.ai); });
     go.onclick = () => run(async () => {
       const wid = q("#n-machine")?.value || "";
-      if (!wid) { q("#n-machine")?.focus(); throw new Error(machines().some(nicheCan) ? "Chọn máy chạy AI tìm ý tưởng trước đã." : "Cần một máy đang bật có Claude Code (hoặc Claude API) để tìm ý tưởng."); }
-      if (!nicheCan(wid)) throw new Error(`Máy ${wname(wid)} vừa tắt hoặc không còn Claude. Chọn máy khác.`);
-      const p = { language: q("#c-language").value, market: q("#n-market").value.trim(), format: q("#n-format").value, hint: q("#n-hint").value.trim() };
-      store({ market: p.market, format: p.format, hint: p.hint, machine: wid });
+      if (!wid) { q("#n-machine")?.focus(); throw new Error(machines().some(nicheCan) ? "Chọn máy chạy AI tìm ý tưởng trước đã." : "Cần một máy đang bật có AI (Claude Code, Claude API hoặc Codex) để tìm ý tưởng."); }
+      if (!nicheCan(wid)) throw new Error(`Máy ${wname(wid)} vừa tắt hoặc không còn AI. Chọn máy khác.`);
+      const p = { language: q("#c-language").value, market: q("#n-market").value.trim(), format: q("#n-format").value, hint: q("#n-hint").value.trim(), ai: q("#n-ai")?.value || "" };
+      store({ market: p.market, format: p.format, hint: p.hint, machine: wid, ai: p.ai });
       out.innerHTML = "";
       const r = await R().ask(wid, "/api/research/niche", "POST", p, 60000).catch((err) => {
         throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản cũ, chưa có tính năng này. Máy tự cập nhật khi rảnh (hoặc mở app trên máy và cập nhật).`) : err;
@@ -1461,11 +1491,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     return `<section class="mg-sec">${secHead("01", "Máy làm video" + lingo("machines"), "マシン", `<span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span>${add}`)}${ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào. Bấm “Thêm máy” rồi dán mã vào Video Factory trên máy đó.", '<button type="button" class="btn primary" data-mk-open>Thêm máy đầu tiên</button>', "noMachines")}</section>`;
   }
   // ---- the art of the machines pages: she stands huge when a machine is on; when all are off she sleeps (a quiet clip)
-  const SLEEP_CLIPS = 4;
   const sleepArt = (key) => {
     let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const n = 1 + (h % SLEEP_CLIPS);
-    return `<video src="/static/art/mood/s${n}.mp4" poster="/static/art/mood/s${n}.jpg" style="object-position:${[24, 68, 74, 66][n - 1]}% 50%" autoplay muted loop playsinline disablepictureinpicture></video><span class="mx-zzz"><i>Z</i><i>z</i><i>z</i></span>`;
+    const look = document.documentElement.dataset.show, theme = ["full", "calm", "funny"].includes(look) ? look : "full";
+    const list = typeof mediaList === "function" ? mediaList(theme, "sleep") : [];
+    const n = 1 + (h % 4), x = list.length ? list[h % list.length] : { src: `/static/art/mood/s${n}.mp4`, kind: "clip", poster: `/static/art/mood/s${n}.jpg` };
+    const pos = /\/mood\/s(\d)\./.exec(x.src)?.[1], at = pos ? `${[24, 68, 74, 66][pos - 1]}% 50%` : "50% 40%";
+    const zzz = '<span class="mx-zzz"><i>Z</i><i>z</i><i>z</i></span>';
+    return (x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} style="object-position:${at}" autoplay muted loop playsinline disablepictureinpicture></video>`
+      : `<img src="${e(x.src)}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:${at}">`) + zzz;
   };
   function standArt() {
     const W = window.VFWaifu, l = (W?.all?.() || []).filter((m) => m.cut && !m.fx && !m.wide && !m.own);
@@ -2472,47 +2506,140 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     try { localStorage.setItem("vf-splash-list", JSON.stringify({ own: list.map(([, c]) => c.url), hide: hidden })); } catch {}
     return { list, hidden };
   }
-  async function drawOpening() {
-    const tok = H.tok, { list, hidden } = await clipLoad();
+  // ---------------------------------------------------------------- the theme library ("Kho hình theo theme", Admin tổng)
+  // For each look of the robot check (full = セクシー, calm = まったり, funny = おもしろ) and each place a picture is shown:
+  //   anh      the pictures behind the video cards and beside the waiting line (おもしろ: every character picture)
+  //   loading  the picture of the loading screen
+  //   opening  the clips of the opening screen
+  //   gif      the moving pictures (cut-ins, the cover); empty = each character's own
+  // The owner's list of a place is at vf/<uid>/media/<theme>/<slot> ({at, items}); a place without one shows what comes
+  // with the portal (MEDIA_DEFAULT). The lists are also kept in this browser, for the loading screen that runs before sign-in.
+  const MEDIA_THEMES = [["full", "セクシー", "Gợi cảm"], ["calm", "まったり", "Êm dịu"], ["funny", "おもしろ", "Hài hước"]];
+  const MEDIA_SLOTS = [["anh", "Ảnh", "Ảnh nền thẻ video và khung hàng chờ (theme おもしろ: mọi ảnh nhân vật)", ["img", "gif"]],
+    ["loading", "Ảnh màn tải", "Ảnh trong khung tranh của màn hình tải lúc mở portal", ["img", "gif"]],
+    ["opening", "Video mở màn", "Clip chạy to giữa màn hình lúc mở portal (chỉ theme セクシー có clip)", ["clip"]],
+    ["gif", "GIF", "Ảnh động ở các cảnh cut-in và trang bìa; để trống = GIF riêng của từng nhân vật", ["gif", "img"]],
+    ["sleep", "Máy đang ngủ", "Cảnh to ở trang Máy khi mọi máy đều tắt (“Cả xưởng đang ngủ”); clip hoặc ảnh", ["clip", "img", "gif"]]];
+  const CUTE_LOADING = [3, 16, 22, 24, 25, 31, 2, 15, 26, 18, 39, 17, 7, 29, 30];
+  let MANIFEST = null;
+  const manifest = async () => (MANIFEST ||= await fetch("/static/art/manifest.json").then((r) => r.json()).catch(() => ({ funny: [], gif: [], waifu: [], clips: 0 })));
+  const img = (src, name = "") => ({ src, kind: /\.gif(\?|$)/i.test(src) ? "gif" : "img", ...(name ? { name } : {}) });
+  function mediaDefault(theme, slot, own = [], hidden = []) {
+    const m = MANIFEST || { funny: [], gif: [], waifu: [], clips: 0 };
+    const lie = Object.keys(LIE).map((id) => img(`/static/art/waifu/${id}.webp`));
+    const funny = m.funny.map((f) => img(`/static/art/funny/${f}`));
+    const cute = CUTE_LOADING.map((n) => img(`/static/art/funny/f${String(n).padStart(2, "0")}.webp`));
+    // she sleeps: the four quiet clips (セクシー), their stills (まったり: nothing moves)
+    const sleeps = (moving) => [1, 2, 3, 4].map((n) => (moving ? { src: `/static/art/mood/s${n}.mp4`, kind: "clip", poster: `/static/art/mood/s${n}.jpg` } : img(`/static/art/mood/s${n}.jpg`)));
+    return {
+      full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
+      calm: { anh: lie, loading: cute, gif: [], opening: [], sleep: sleeps(false) },
+      funny: { anh: funny, loading: cute, gif: [], opening: [], sleep: cute.slice(0, 4) },
+    }[theme]?.[slot] || [];
+  }
+  H.media = {}; H.mediaOld = { own: [], hidden: [] };
+  const mediaOwn = (theme, slot) => H.media?.[theme]?.[slot];   // the owner's list, or undefined
+  const mediaList = (theme, slot) => { const o = mediaOwn(theme, slot); return o ? o.items || [] : mediaDefault(theme, slot, H.mediaOld.own, H.mediaOld.hidden); };
+  async function mediaLoad() {
+    await manifest();
+    const [media, own, hide] = await Promise.all([R().rest("GET", "media").catch(() => null), R().rest("GET", "clip").catch(() => null), R().rest("GET", "cliphide").catch(() => null)]);
+    H.media = media || {};
+    H.mediaOld = { own: Object.values(own || {}).filter((c) => c && /^https:\/\/firebasestorage\.googleapis\.com\//.test(c.url || "")).sort((a, b) => (b.at || 0) - (a.at || 0)).map((c) => c.url),
+                   hidden: Object.keys(hide || {}).map(Number).filter((n) => n > 0) };
+    // what the loading screen needs, for the next visit (it runs before sign-in)
+    const keep = {}; for (const [t] of MEDIA_THEMES) keep[t] = { loading: mediaList(t, "loading").map((x) => x.src), opening: mediaList(t, "opening").map((x) => x.src) };
+    try { localStorage.setItem("vf-media", JSON.stringify(keep)); } catch {}
+    window.VFMedia = { list: (t, s) => mediaList(t, s), own: (t, s) => mediaOwn(t, s) };
+    return H.media;
+  }
+  async function mediaSave(theme, slot, items) {
+    await R().fn("mediaSet", { theme, slot, items });
+    H.media[theme] = { ...(H.media[theme] || {}), [slot]: { at: now(), items } };
+  }
+
+  async function drawMedia() {
+    const tok = H.tok;
+    await mediaLoad();
     if (!fresh(tok) || H.route.page !== "opening") return;
-    const n = clipBuilt(), built = Array.from({ length: n }, (_, i) => i + 1).filter((i) => !hidden.includes(i));
-    const card = (src, poster, tag, btn) => `<figure class="op-card"><video src="${e(src)}" ${poster ? `poster="${e(poster)}"` : ""} muted loop playsinline preload="${poster ? "none" : "metadata"}"></video><figcaption><span class="badge">${tag}</span>${btn}</figcaption></figure>`;
-    $v().innerHTML = `<div class="card"><h2>Màn hình mở web</h2>
-      <div class="muted">Mỗi lần mở portal hiện một clip trong danh sách này, to giữa màn hình. Chỉ Admin tổng xem và sửa được danh sách. Rê chuột (hoặc chạm) vào clip để xem nó chạy.</div>
-      <div class="row" style="margin:12px 0;align-items:center;gap:10px;flex-wrap:wrap">
-        <button class="btn primary fit" id="op-add">＋ Thêm clip</button><input type="file" id="op-file" accept="video/mp4,video/webm" hidden>
-        <button class="btn fit" id="op-try">Xem thử màn hình mở web</button>
-        ${hidden.length ? `<button class="btn fit" id="op-back">Hiện lại ${hidden.length} clip có sẵn đã xoá</button>` : ""}
-        <span class="muted">MP4 hoặc WebM, tối đa 7 MB, nên là 1080p, 5–10 giây, không tiếng.</span></div>
-      <div class="op-grid">${list.map(([id, c]) => card(c.url, "", "Của bạn", `<button class="btn small danger" data-del="${e(id)}">Xoá</button>`)).join("")}${built.map((i) => card(`/static/art/clip/c${i}.mp4`, `/static/art/clip/c${i}.jpg`, "Có sẵn", `<button class="btn small danger" data-hide="${i}">Xoá</button>`)).join("")}</div>
-      ${list.length + built.length ? "" : '<div class="muted" style="padding:14px 0">Danh sách trống: màn hình mở web sẽ chỉ hiện ảnh nhân vật.</div>'}</div>
-      <style>.op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.op-card{margin:0;border-radius:12px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border)}
-      .op-card video{display:block;width:100%;max-width:none;max-height:none;aspect-ratio:16/9;object-fit:cover;border-radius:0;background:#07040d}.op-card figcaption{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px}</style>`;
+    const [theme, slot] = (H.mediaTab || "full:anh").split(":");
+    const [, , what, kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
+    const list = mediaList(theme, slot), mine = !!mediaOwn(theme, slot);
+    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([s, , , k]) => k.includes(kind) && !(t === theme && s === slot)).map(([s, name]) => `<option value="${t}:${s}">${jp} · ${name}</option>`)).join("");
+    const card = (x, i) => `<figure class="md-card" data-i="${i}">${x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} muted loop playsinline preload="${x.poster ? "none" : "metadata"}"></video>` : `<img src="${e(x.src)}" alt="" loading="lazy" decoding="async">`}
+      <figcaption><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}${x.kind === "gif" ? " · GIF" : ""}</span>
+        <select class="md-to" aria-label="Chép hoặc chuyển ảnh này sang"><option value="">Sang mục khác…</option>${targets(x.kind)}</select>
+        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Thêm bản sao vào mục đã chọn, giữ ở đây">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small danger" data-del="${i}">Xoá</button></span></figcaption></figure>`;
+    const count = (t, s) => mediaList(t, s).length;
+    $v().innerHTML = `<div class="card"><h2>Kho hình theo theme</h2>
+      <div class="muted">Ảnh, ảnh màn tải, video mở màn và GIF của từng theme (thẻ ra ở màn xác thực robot). Mỗi ảnh chép hoặc chuyển được sang mục khác, kể cả sang theme khác. Theme 集中 (tập trung) không có ảnh nào.</div>
+      <div class="md-tabs" role="tablist">${MEDIA_THEMES.map(([t, jp, vn]) => `<button role="tab" data-theme="${t}" aria-selected="${t === theme}"><b lang="ja">${jp}</b> ${vn}</button>`).join("")}</div>
+      <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([s, name]) => `<button role="tab" data-slot="${s}" aria-selected="${s === slot}">${name} <span class="badge">${count(theme, s)}</span></button>`).join("")}</div>
+      <div class="muted" style="margin:8px 0">${what}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
+      <div class="row" style="margin:10px 0;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary fit" id="md-add">＋ Thêm ${kinds.includes("clip") ? (kinds.includes("img") ? "video / ảnh" : "video") : "ảnh / GIF"}</button><input type="file" id="md-file" accept="${[kinds.includes("clip") ? "video/mp4,video/webm" : "", kinds.includes("img") ? "image/webp,image/png,image/jpeg,image/gif" : ""].filter(Boolean).join(",")}" multiple hidden>
+        ${kinds.includes("img") ? '<button class="btn fit" id="md-pick">＋ Chọn từ kho có sẵn của app</button>' : ""}
+        ${mine ? '<button class="btn fit" id="md-reset">Về danh sách có sẵn</button>' : ""}
+        ${slot === "opening" || slot === "loading" ? '<button class="btn fit" id="md-try">Xem thử màn hình mở web</button>' : ""}
+        <span class="muted">${[kinds.includes("clip") ? "Video MP4 hoặc WebM, tối đa 7 MB, 5–10 giây, không tiếng." : "", kinds.includes("img") ? "Ảnh WebP, PNG, JPEG hoặc GIF, tối đa 6 MB." : ""].filter(Boolean).join(" ")}</span></div>
+      <div id="md-picker"></div>
+      <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : "Mục này trống."}</div>`}</div></div>`;
     pageHead();
     const v = $v();
-    const vid = (ev) => ev.target.closest?.(".op-card")?.querySelector("video");
+    const vid = (ev) => ev.target.closest?.(".md-card")?.querySelector("video");
     v.onpointerover = (ev) => { const m = vid(ev); if (m) m.play().catch(() => {}); };
     v.onpointerout = (ev) => { const m = vid(ev); if (m && !m.parentNode.contains(ev.relatedTarget)) m.pause(); };
-    q("#op-add").onclick = () => q("#op-file").click();
-    q("#op-try").onclick = () => { try { sessionStorage.removeItem("vf-splash-seen"); } catch {} location.reload(); };
-    if (q("#op-back")) q("#op-back").onclick = () => run(async () => { for (const i of hidden) await R().fn("clipHide", { n: i, hide: false }); await drawOpening(); }, "Đã hiện lại.");
-    q("#op-file").onchange = (ev) => {
-      const f = ev.target.files[0]; ev.target.value = "";
-      if (!f) return;
+    q("#md-add").onclick = () => q("#md-file").click();
+    // every picture that comes with the app, to tick and add here
+    if (q("#md-pick")) q("#md-pick").onclick = () => {
+      const box = q("#md-picker"), have = new Set(list.map((x) => x.src)), m = MANIFEST || { waifu: [], funny: [], gif: [] };
+      const group = (title, dir, files) => `<h3 style="margin:14px 0 6px">${title} <span class="muted">(${files.length})</span></h3><div class="md-pick">${files.map((f) => { const src = `/static/art/${dir}/${f}`;
+        return `<label class="md-pk ${have.has(src) ? "on" : ""}"><input type="checkbox" value="${e(src)}" ${have.has(src) ? "checked disabled" : ""}><img src="${e(src)}" alt="" loading="lazy" decoding="async"></label>`; }).join("")}</div>`;
+      box.innerHTML = `<div class="card" style="margin:10px 0"><div class="row" style="justify-content:space-between;align-items:center"><b>Chọn ảnh để thêm vào mục này</b><span class="row" style="gap:6px"><button class="btn small primary" id="md-pick-ok">Thêm ảnh đã chọn</button><button class="btn small" id="md-pick-x">Đóng</button></span></div>
+        ${group("Ảnh nhân vật", "waifu", m.waifu)}${group("Ảnh hài", "funny", m.funny)}${group("GIF", "gif", m.gif)}</div>`;
+      q("#md-pick-x").onclick = () => { box.innerHTML = ""; };
+      q("#md-pick-ok").onclick = () => {
+        const picked = [...box.querySelectorAll("input:checked:not(:disabled)")].map((i) => img(i.value));
+        if (!picked.length) return say("Chưa chọn ảnh nào.", true);
+        run(async () => { await mediaSave(theme, slot, [...picked, ...mediaList(theme, slot)]); await drawMedia(); }, `Đã thêm ${picked.length} ảnh.`);
+      };
+    };
+    if (q("#md-try")) q("#md-try").onclick = () => { try { sessionStorage.removeItem("vf-splash-seen"); } catch {} location.reload(); };
+    if (q("#md-reset")) q("#md-reset").onclick = () => sure("Bỏ danh sách bạn đã chỉnh ở mục này và dùng lại danh sách có sẵn của portal?", "Về danh sách có sẵn", false).then((y) => y && run(async () => {
+      await R().fn("mediaSet", { theme, slot, reset: true }); delete (H.media[theme] || {})[slot]; await drawMedia(); }, "Đã về danh sách có sẵn."));
+    q("#md-file").onchange = (ev) => {
+      const files = [...ev.target.files]; ev.target.value = "";
+      if (!files.length) return;
       run(async () => {
-        if (!/^video\/(mp4|webm)$/.test(f.type)) throw new Error("Chỉ nhận video MP4 hoặc WebM.");
-        if (f.size > CLIP_MAX) throw new Error(`Clip này nặng ${(f.size / 1048576).toFixed(1)} MB; tối đa 7 MB. Hãy cắt ngắn hoặc nén lại.`);
-        const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
-        await R().fn("clipSave", { name: f.name, data });
-        await drawOpening();
-      }, "Đã thêm clip.");
+        const added = [];
+        for (const f of files) {
+          const max = f.type.startsWith("video/") ? 7 : 6;
+          if (f.size > max * 1048576) throw new Error(`${f.name} nặng ${(f.size / 1048576).toFixed(1)} MB; tối đa ${max} MB.`);
+          const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
+          const r = await R().fn("mediaUpload", { data });
+          added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80) });
+        }
+        await mediaSave(theme, slot, [...added, ...mediaList(theme, slot)]);
+        await drawMedia();
+      }, files.length > 1 ? `Đã thêm ${files.length} file.` : "Đã thêm.");
     };
     v.onclick = (ev) => {
-      const d = ev.target.closest("[data-del]"), h = ev.target.closest("[data-hide]");
-      if (d) sure("Xoá clip này khỏi màn hình mở web? File cũng bị xoá khỏi kho, không lấy lại được.", "Xoá clip").then((y) => y && run(async () => { await R().fn("clipDelete", { id: d.dataset.del }); await drawOpening(); }, "Đã xoá."));
-      else if (h) run(async () => { await R().fn("clipHide", { n: +h.dataset.hide, hide: true }); await drawOpening(); }, "Đã xoá khỏi danh sách. Clip có sẵn có thể hiện lại bằng nút phía trên.");
+      const tab = ev.target.closest("[data-theme], [data-slot]");
+      if (tab) { H.mediaTab = tab.dataset.theme ? `${tab.dataset.theme}:${slot}` : `${theme}:${tab.dataset.slot}`; return void drawMedia(); }
+      const b = ev.target.closest("[data-copy], [data-move], [data-del]"); if (!b) return;
+      const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.del), x = list[i];
+      if (b.dataset.del !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này.");
+      const to = b.closest(".md-card").querySelector(".md-to").value;
+      if (!to) return say("Chọn mục muốn chép hoặc chuyển sang ở ô bên cạnh.", true);
+      const [t2, s2] = to.split(":"), there = mediaList(t2, s2);
+      const label = `${MEDIA_THEMES.find((z) => z[0] === t2)[1]} · ${MEDIA_SLOTS.find((z) => z[0] === s2)[1]}`;
+      run(async () => {
+        if (!there.some((y) => y.src === x.src)) await mediaSave(t2, s2, [x, ...there]);
+        if (b.dataset.move !== undefined) await mediaSave(theme, slot, list.filter((_, k) => k !== i));
+        await drawMedia();
+      }, b.dataset.move !== undefined ? `Đã chuyển sang ${label}.` : `Đã chép sang ${label}.`);
     };
   }
+
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
@@ -2644,7 +2771,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       kicked().catch(() => {}); seen();
       gate().catch(() => {});  // the opening game, once a session
       setTimeout(() => pushAsk().catch(() => {}), 7000);  // after the opening screen and the first page have settled
-      clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit
+      mediaLoad().then(() => qa("[data-jobs]").forEach((b) => drawJobList(b))).catch(() => {});  // the theme library: pictures for the cards, and the loading screen's lists for the next visit
       startJobs();
       setInterval(refresh, 20000);
       setInterval(() => { if (!document.hidden && H.active) loadChannels().then(drawSide).catch(() => {}); }, 60000);

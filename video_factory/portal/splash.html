@@ -205,7 +205,14 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
     }
   } catch (e) {}
   var CUTE = [3, 16, 22, 24, 25, 31, 2, 15, 26, 18, 39, 17, 7, 29, 30];
-  if (!sexy) d = { s: "/static/art/funny/f" + ("0" + CUTE[Math.floor(Math.random() * CUTE.length)]).slice(-2) + ".webp", c: "#ff4fa3", x: 50, y: 35, k: 0, n: "ロード中" };
+  // the owner's theme library (the portal's "Kho hình theo theme"), kept in this browser by the last visit: {full|calm|funny: {loading: [src], opening: [src]}}
+  var look = "full"; try { look = localStorage.getItem("vf-show") || "full"; } catch (e) {}
+  var lib = {}; try { lib = JSON.parse(localStorage.getItem("vf-media") || "{}") || {}; } catch (e) {}
+  var mine = lib[sexy ? "full" : look === "funny" || look === "calm" ? look : "funny"] || {};
+  var safe = function (u) { return typeof u === "string" && (/^\/static\/art\/[\w./-]+$/.test(u) || /^https:\/\/firebasestorage\.googleapis\.com\//.test(u)); };
+  var pics = (mine.loading || []).filter(safe);
+  if (pics.length) d = { s: pics[Math.floor(Math.random() * pics.length)], c: sexy ? (d.c || "#8b5cf6") : "#ff4fa3", x: 50, y: 30, k: 0, n: d.n };
+  else if (!sexy) d = { s: "/static/art/funny/f" + ("0" + CUTE[Math.floor(Math.random() * CUTE.length)]).slice(-2) + ".webp", c: "#ff4fa3", x: 50, y: 35, k: 0, n: "ロード中" };
   if (!sexy) el.classList.add("cute");
   var hex = /^#[0-9a-f]{3,8}$/i.test(d.c) ? d.c : "#dc2626";
   el.style.setProperty("--muse", hex); el.style.setProperty("--fx", (+d.x || 50) + "%"); el.style.setProperty("--fy", (+d.y || 25) + "%");
@@ -216,8 +223,11 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
   // the clip: a different one each time; it fills the screen when it has the screen's shape, else stands tall in the middle
   var pool = [], seen = {}, i;
   try { seen = JSON.parse(localStorage.getItem("vf-splash-list") || "{}") || {}; } catch (e) {}
-  for (i = 1; i <= CLIPS; i++) if (!(seen.hide || []).some(function (h) { return +h === i; })) pool.push("/static/art/clip/c" + i + ".mp4");
-  (seen.own || []).forEach(function (u) { if (/^https:\/\/firebasestorage\.googleapis\.com\//.test(u)) pool.push(u); });
+  if (mine.opening) pool = mine.opening.filter(safe);   // the owner's list for this look
+  else {
+    for (i = 1; i <= CLIPS; i++) if (!(seen.hide || []).some(function (h) { return +h === i; })) pool.push("/static/art/clip/c" + i + ".mp4");
+    (seen.own || []).forEach(function (u) { if (/^https:\/\/firebasestorage\.googleapis\.com\//.test(u)) pool.push(u); });
+  }
   var last = ""; try { last = localStorage.getItem("vf-splash-clip") || ""; } catch (e) {}
   var pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : "";
   if (pick === last && pool.length > 1) pick = pool[(pool.indexOf(pick) + 1) % pool.length];

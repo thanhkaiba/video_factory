@@ -249,7 +249,7 @@ def _parse(text: str, again=None) -> dict:
 REWRITE = "You rewrite a given answer as one valid JSON object. You output only that object."
 
 
-def _claude_code(prompt: str, system: str = SYSTEM) -> str:
+def _claude_code(prompt: str, system: str = SYSTEM, model: str = "") -> str:
     exe = llm._exe("claude")
     if not exe:
         raise llm.LLMError(llm.available("claude_code")[1])
@@ -257,7 +257,7 @@ def _claude_code(prompt: str, system: str = SYSTEM) -> str:
     try:
         (work / "system.txt").write_text(system, encoding="utf-8")
         base = [exe, "-p", "--output-format", "json", "--system-prompt-file", "system.txt", "--tools", "WebSearch", "WebFetch",
-                "--allowedTools", "WebSearch", "WebFetch", "--strict-mcp-config", "--no-session-persistence", "--model", MODEL]
+                "--allowedTools", "WebSearch", "WebFetch", "--strict-mcp-config", "--no-session-persistence", "--model", model or MODEL]
         p = llm._run_cli(base + ["--effort", EFFORT], prompt, work, "Claude Code")
         if p.returncode != 0 and "effort" in (p.stderr or p.stdout or "").lower():  # an older Claude Code without --effort
             p = llm._run_cli(base, prompt, work, "Claude Code")
@@ -278,13 +278,20 @@ def _run(tid: str, params: dict) -> None:
     try:
         advise = t.get("kind") == "advise"
         prompt, system = (_advise_prompt(params), ADVISE_SYSTEM) if advise else (_prompt(params), SYSTEM)
-        if llm.available("claude_code")[0]:
-            text, t["by"] = _claude_code(prompt, system), f"Claude Code · {MODEL} · effort {EFFORT}"
-            again = lambda q: _claude_code(q, REWRITE)  # noqa: E731
-        elif config.get("anthropic_api_key"):
-            text, _ = llm._research(system, prompt, "anthropic", MODEL)
-            t["by"] = f"Claude API · {MODEL}"
-            again = lambda q: llm._research(REWRITE, q, "anthropic", MODEL)[0]  # noqa: E731
+        # the AI the owner chose on the portal ("provider/model"), else Claude Code, else the Claude API
+        want = str(params.get("ai") or "")
+        prov, _, model = want.partition("/")
+        if prov not in llm.PROVIDERS or not llm.available(prov)[0]:
+            prov, model = ("claude_code", "") if llm.available("claude_code")[0] else ("anthropic", "") if config.get("anthropic_api_key") else ("", "")
+        if prov == "claude_code":
+            m = model or MODEL
+            text, t["by"] = _claude_code(prompt, system, m), f"Claude Code · {m} · effort {EFFORT}"
+            again = lambda q: _claude_code(q, REWRITE, m)  # noqa: E731
+        elif prov in ("anthropic", "codex"):
+            m = model or (MODEL if prov == "anthropic" else "")
+            text, _ = llm._research(system, prompt, prov, m)
+            t["by"] = f"{llm.PROVIDERS[prov].split(' (')[0]}" + (f" · {m}" if m else "")
+            again = lambda q: llm._research(REWRITE, q, prov, m)[0]  # noqa: E731
         else:
             raise llm.LLMError("Máy này chưa dùng được Claude Code hay Claude API: không nghiên cứu được.")
         t["result"] = _parse_advice(text, {str(v.get("id")) for v in (params.get("videos") or []) if isinstance(v, dict)}, again) if advise else _parse(text, again)

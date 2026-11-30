@@ -43,6 +43,12 @@ def main() -> None:
     clips = len(list((STATIC / "art" / "clip").glob("c*.mp4")))  # numbered c1.mp4 ... with no gap
     assert "var CLIPS = 0;" in splash and all((STATIC / "art" / "clip" / f"c{i}.mp4").exists() for i in range(1, clips + 1))
     html = html.replace("<body>\n", "<body>\n" + splash.replace("var CLIPS = 0;", f"var CLIPS = {clips};"), 1)
+    # what comes with the portal, for the theme library page (hub.js, "Kho hình theo theme"): its built-in pictures, GIFs and clips
+    art = STATIC / "art"
+    manifest = {"funny": sorted(p.name for p in (art / "funny").glob("*.webp")), "gif": sorted(p.name for p in (art / "gif").glob("*.webp")),
+                "waifu": sorted(p.name for p in (art / "waifu").glob("*.webp")), "clips": clips}
+    import json as _json
+    (OUT / "static" / "art" / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():
         shutil.copy2(HERE / "portal-config.example.js", OUT / "portal-config.js")

@@ -242,9 +242,19 @@
   // (from Tenor), always the same one for the same character.
   const FUNNY_N = 78;   // still pictures (one frame of each reaction GIF), so the funny look stays calm
   const funnyOn = () => document.documentElement.dataset.show === 'funny';
-  const funnyOf = (key) => { let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/funny/f${String((h % FUNNY_N) + 1).padStart(2, '0')}.webp`; };
+  // the owner's library for this look (the portal's "Kho hình theo theme": window.VFMedia), else the pictures that come with the app
+  const hashOf = (key) => { let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  const funnyOf = (key) => {
+    const own = (window.VFMedia?.list('funny', 'anh') || []).filter((x) => x.kind !== 'clip');
+    return own.length ? own[hashOf(key) % own.length].src : `/static/art/funny/f${String((hashOf(key) % FUNNY_N) + 1).padStart(2, '0')}.webp`;
+  };
   window.VFFunny = { on: funnyOn, of: funnyOf };
-  const gifOf = (m) => (funnyOn() ? '' : m.gif ? `${G}${m.gif}.webp` : m.kind === 'gif' ? m.src : '');
+  const gifOf = (m) => {
+    if (funnyOn()) return '';
+    const look = document.documentElement.dataset.show, own = (window.VFMedia?.own?.(look === 'calm' ? 'calm' : 'full', 'gif')?.items || []).filter((x) => x.kind !== 'clip');
+    if (own.length) return own[hashOf(m.id) % own.length].src;   // the owner chose this look's moving pictures
+    return m.gif ? `${G}${m.gif}.webp` : m.kind === 'gif' ? m.src : '';
+  };
   const LINES = ['Hôm nay mình làm gì đây?', 'Một video nữa nhé, đạo diễn ♡', 'Mình sẵn sàng rồi!', 'Lên sóng thôi!'];
   let custom = [];  // the owner's own pictures, from the portal (vf/<uid>/art)
   const all = () => [...custom, ...BUILT];

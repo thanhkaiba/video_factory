@@ -128,3 +128,41 @@ exports.clipHide = onCall(async (req) => {
   if (req.data?.hide === false) await ref.remove(); else await ref.set(true);
   return { ok: true };
 });
+
+// The theme library (the portal's "Kho hình theo theme" page), Admin tổng only. For each look of the robot check (full =
+// セクシー, calm = まったり, funny = おもしろ) and each place a picture is shown (anh = the pictures on the video cards and the
+// queue, loading = the loading screen, opening = the clips of the opening screen, gif = the moving pictures), the owner's
+// own list is kept at vf/<uid>/media/<theme>/<slot> (a place with no list shows what comes with the portal).
+//   mediaUpload {data: base64 webp/png/jpeg/gif (6 MB) or mp4/webm (7 MB)} -> {url, kind}: the file, kept in Storage
+//   mediaSet    {theme, slot, items: [{src, kind, poster?, name?}]}           -> the list of that place, replaced
+const THEMES = ["full", "calm", "funny"], SLOTS = ["anh", "loading", "opening", "gif", "sleep"];
+exports.mediaUpload = onCall({ memory: "512MiB" }, async (req) => {
+  const uid = await ownerOnly(req);
+  const buf = Buffer.from(String(req.data?.data || ""), "base64");
+  const head = buf.slice(0, 12);
+  const type = head.slice(0, 4).toString() === "GIF8" ? ["gif", "image/gif", "gif"]
+    : head.slice(0, 4).toString() === "RIFF" && head.slice(8, 12).toString() === "WEBP" ? ["webp", "image/webp", "img"]
+    : head[0] === 0x89 && head.slice(1, 4).toString() === "PNG" ? ["png", "image/png", "img"]
+    : head[0] === 0xff && head[1] === 0xd8 ? ["jpg", "image/jpeg", "img"]
+    : head.slice(4, 8).toString() === "ftyp" ? ["mp4", "video/mp4", "clip"]
+    : buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3 ? ["webm", "video/webm", "clip"] : null;
+  if (!type || buf.length < 100) throw new HttpsError("invalid-argument", "Chỉ nhận ảnh WebP, PNG, JPEG, GIF hoặc video MP4, WebM.");
+  if (buf.length > (type[2] === "clip" ? CLIP_MAX : 6 * 1024 * 1024)) throw new HttpsError("invalid-argument", type[2] === "clip" ? "Video lớn quá (tối đa 7 MB)." : "Ảnh lớn quá (tối đa 6 MB).");
+  const id = crypto.randomBytes(6).toString("hex"), token = crypto.randomUUID();
+  const bucket = admin.storage().bucket(), path = `art/${uid}/media-${id}.${type[0]}`;
+  await bucket.file(path).save(buf, { contentType: type[1], resumable: false, metadata: { cacheControl: "public, max-age=31536000", metadata: { firebaseStorageDownloadTokens: token } } });
+  return { url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`, kind: type[2] };
+});
+
+exports.mediaSet = onCall(async (req) => {
+  const uid = await ownerOnly(req);
+  const { theme, slot } = req.data || {};
+  if (!THEMES.includes(theme) || !SLOTS.includes(slot)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const bucket = admin.storage().bucket().name;
+  const ok = (u) => typeof u === "string" && u.length < 600 && (/^\/static\/art\/[\w./-]+$/.test(u) || u.startsWith(`https://firebasestorage.googleapis.com/v0/b/${bucket}/o/`));
+  const items = (Array.isArray(req.data?.items) ? req.data.items : []).slice(0, 300).filter((x) => x && ok(x.src) && ["img", "gif", "clip"].includes(x.kind))
+    .map((x) => ({ src: x.src, kind: x.kind, ...(ok(x.poster) ? { poster: x.poster } : {}), ...(x.name ? { name: String(x.name).slice(0, 80) } : {}) }));
+  await admin.database().ref(`vf/${uid}/media/${theme}/${slot}`).set(req.data?.reset ? null : { at: now(), items });   // kept even when empty: an emptied place stays empty
+  return { ok: true, count: items.length };
+});
+
