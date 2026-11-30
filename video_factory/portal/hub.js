@@ -1584,10 +1584,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     }[st];
     const dis = P.busy ? " disabled" : "";
     const btns = (st === "on" ? `<button class="btn small" id="bn-push-test"${dis}>Gửi thử</button><button class="btn small" id="bn-push-off"${dis}>Tắt trên máy này</button>` : st === "off" ? `<button class="btn small primary" id="bn-push-on"${dis}>Bật thông báo đẩy trên máy này</button>` : "")
+      + (st === "blocked" || st === "ios" ? '<button class="btn small primary" id="bn-push-how">Xem cách bật trên máy này</button>' : "")
       + (P.install && !isApp() ? '<button class="btn small" id="bn-install">Cài làm ứng dụng</button>' : "");
     box.innerHTML = `<div class="muted" style="font-size:13px;font-weight:400">${line}</div>${btns ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns}</div>` : ""}`;
   }
   function pushClick(id) {
+    if (id === "bn-push-how") return void pushAsk(true);
     if (id === "bn-install" && P.install) { const ev = P.install; P.install = null; Promise.resolve(ev.prompt()).catch(() => {}).finally(drawPush); return; }
     const act = { "bn-push-on": [pushOn, "Đã bật thông báo đẩy trên máy này. Bấm “Gửi thử” để xem nó tới thế nào."], "bn-push-off": [pushOff, "Đã tắt thông báo đẩy trên máy này."], "bn-push-test": [() => R().fn("pushTest"), "Đã gửi. Thông báo sẽ hiện trong vài giây."] }[id];
     if (!act || P.busy) return;
@@ -1598,6 +1600,75 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
   window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); P.install = ev; drawPush(); });  // the browser offers to install the portal as an app
   window.addEventListener("appinstalled", () => { P.install = null; drawPush(); });
+  // Arriving on a device that does not get the news yet: the portal asks, once, and shows the way for that very device
+  // (a phone that must install first, a browser that blocked it, a plain "allow"). The browser's own question comes only
+  // after "Bật thông báo" is pressed. "Để sau" asks again in three days; "Đừng hỏi lại" never, on this device.
+  const ASK = () => `vf-push-ask-${R().uid()}-${pushWho()}`;
+  const device = () => {
+    const ua = navigator.userAgent, ios = isIOS(), android = /Android/.test(ua);
+    const inApp = /FBAN|FBAV|Instagram|Zalo|Line\/|MicroMessenger|; wv\)/.test(ua);  // a page opened inside another app's own browser
+    const br = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "trình duyệt";
+    return { ios, android, inApp, br, mac: /Macintosh/.test(ua) && !ios, app: isApp(), iosSafari: ios && !/CriOS|FxiOS|EdgiOS/.test(ua) };
+  };
+  const steps = (...l) => `<ol style="margin:10px 0 0;padding-left:22px;line-height:1.7">${l.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+  function pushGuide(st) {  // [what to read, the label of the main button or "" when there is nothing to press here]
+    const d = device();
+    if (st === "off") return [d.android ? `Trên điện thoại Android này: bấm <b>Bật thông báo</b>, rồi chọn <b>Cho phép</b> khi ${e(d.br)} hỏi. Không cần cài gì thêm.`
+      : d.ios ? "Bấm <b>Bật thông báo</b>, rồi chọn <b>Cho phép</b> khi iPhone hỏi."
+      : `Bấm <b>Bật thông báo</b>, rồi chọn <b>Cho phép</b> trong ô ${e(d.br)} hiện ra gần thanh địa chỉ. Máy tính nhận tin khi ${e(d.br)} còn chạy, kể cả khi đã đóng tab này.`, "Bật thông báo"];
+    if (st === "ios") return [(d.iosSafari ? "iPhone và iPad chỉ nhận thông báo từ ứng dụng nằm trên Màn hình chính. Làm một lần:" + steps("Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên) trên thanh công cụ của Safari.", "Kéo xuống, chọn <b>Thêm vào Màn hình chính</b>, rồi bấm <b>Thêm</b>.", "Mở <b>Video Factory</b> từ biểu tượng vừa có: portal sẽ hỏi bật thông báo ngay.")
+      : "iPhone và iPad chỉ nhận thông báo từ ứng dụng nằm trên Màn hình chính, và việc đó làm từ Safari:" + steps("Mở trang này bằng <b>Safari</b> (chép địa chỉ rồi dán vào Safari).", "Bấm nút <b>Chia sẻ</b> → <b>Thêm vào Màn hình chính</b>.", "Mở <b>Video Factory</b> từ biểu tượng vừa có rồi bật thông báo.")) + '<div class="muted" style="margin-top:8px">Cần iOS 16.4 trở lên.</div>', ""];
+    if (st === "blocked") return ["Thông báo của trang này đang bị <b>chặn</b> trên thiết bị này. Mở lại như sau:" + (d.ios ? steps("Mở <b>Cài đặt</b> của iPhone → <b>Thông báo</b>.", "Chọn <b>Video Factory</b> → bật <b>Cho phép thông báo</b>.", "Quay lại đây và bấm <b>Thử lại</b>.")
+      : d.android ? steps(`Bấm biểu tượng <b>ổ khoá</b> (hoặc nút tuỳ chỉnh) bên trái thanh địa chỉ của ${e(d.br)}.`, "Chọn <b>Quyền</b> → <b>Thông báo</b> → <b>Cho phép</b>.", "Bấm <b>Thử lại</b> bên dưới.")
+      : d.br === "Safari" ? steps("Mở menu <b>Safari</b> → <b>Cài đặt</b> → <b>Trang web</b> → <b>Thông báo</b>.", "Tìm trang này trong danh sách và đổi thành <b>Cho phép</b>.", "Bấm <b>Thử lại</b> bên dưới.")
+      : d.br === "Firefox" ? steps("Bấm biểu tượng <b>ổ khoá</b> bên trái thanh địa chỉ.", "Ở dòng <b>Gửi thông báo</b>, bấm dấu <b>✕</b> cạnh chữ “Đã chặn”.", "Bấm <b>Thử lại</b> bên dưới rồi chọn Cho phép.")
+      : steps(`Bấm biểu tượng <b>ổ khoá</b> (hoặc nút tuỳ chỉnh) bên trái thanh địa chỉ của ${e(d.br)}.`, "Ở dòng <b>Thông báo</b>, chọn <b>Cho phép</b>.", "Bấm <b>Thử lại</b> bên dưới.")), "Thử lại"];
+    if (d.inApp) return ["Bạn đang mở portal bên trong một ứng dụng khác (Zalo, Facebook…), nơi không nhận được thông báo." + steps("Bấm nút <b>⋯</b> hoặc <b>⋮</b> ở góc màn hình.", `Chọn <b>Mở bằng trình duyệt</b> (${d.ios ? "Safari" : "Chrome"}).`, "Portal sẽ hỏi bật thông báo ở đó."), ""];
+    return ["", ""];  // a browser with no push at all: nothing useful to say on arrival (the bell still says so)
+  }
+  async function pushAsk(force) {
+    if (!H.active || q("#vf-push-ask")) return;
+    let snooze = 0; try { snooze = +localStorage.getItem(ASK()) || 0; } catch {}
+    if (!force && (snooze === -1 || now() < snooze)) return;
+    const st = await pushState();
+    if (st === "on") return;
+    const [html, label] = pushGuide(st);
+    if (!html) return;
+    // not on top of another question, the opening screen or a form being filled in: a little later instead
+    if (!force && (document.querySelector("dialog:modal, #vf-splash, .op, .fxl, #vf-pick") || isDirty())) return void setTimeout(pushAsk, 20000);
+    const d = document.createElement("dialog");
+    d.id = "vf-push-ask"; d.className = "vf-dlg"; d.setAttribute("aria-labelledby", "vf-push-h");
+    d.style.cssText = "border:0;padding:0;background:transparent;color:inherit;width:min(520px,calc(100vw - 32px));max-width:none";
+    d.innerHTML = `<div class="card" style="margin:0"><h2 id="vf-push-h" style="margin:0 0 6px">🔔 Nhận thông báo trên ${device().ios ? "iPhone / iPad" : device().android ? "điện thoại" : "máy"} này?</h2>
+      <div class="muted" style="margin-bottom:10px">Video chờ bạn duyệt, video đã đăng, video lỗi, máy mất kết nối: báo ngay, kể cả khi đã đóng portal.</div>
+      <div id="vf-push-body" style="font-size:15px;line-height:1.55">${html}</div><div id="vf-push-msg" class="err" role="status" style="margin-top:8px"></div>
+      <div class="vf-dlg-act" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button type="button" class="btn small" data-never>Đừng hỏi lại</button><button type="button" class="btn" data-later>Để sau</button>${label ? `<button type="button" class="btn primary" data-go>${e(label)}</button>` : ""}</div></div>`;
+    document.body.appendChild(d);
+    const keep = (v) => { try { localStorage.setItem(ASK(), v); } catch {} };
+    d.addEventListener("close", () => d.remove());
+    d.addEventListener("cancel", () => keep(now() + 3 * 86400000));  // Esc: the same as "Để sau"
+    d.onclick = async (ev) => {
+      if (ev.target.closest("[data-never]")) { keep(-1); d.close(); return say("Được. Khi nào cần, bật thông báo trong bảng chuông ở góc trên."); }
+      if (ev.target.closest("[data-later]")) { keep(now() + 3 * 86400000); return d.close(); }
+      const go = ev.target.closest("[data-go]"); if (!go || P.busy) return;
+      if (Notification.permission === "denied") {  // "Thử lại" after the reader says the block was lifted
+        const again = await pushState();
+        if (again === "blocked") { d.querySelector("#vf-push-msg").textContent = "Trình duyệt vẫn đang chặn thông báo của trang này. Làm theo các bước trên rồi bấm Thử lại (có khi phải tải lại trang)."; return; }
+      }
+      P.busy = true; go.disabled = true; go.setAttribute("aria-busy", "true");
+      try {
+        await pushOn();  // started inside the click, so the browser lets it ask
+        d.close(); say("Đã bật thông báo trên máy này. Một thông báo thử đang được gửi tới.");
+        R().fn("pushTest").catch(() => {});
+      } catch (err) {
+        const after = await pushState().catch(() => "off"), [h2, l2] = pushGuide(after);
+        if (after === "blocked" && h2) { d.querySelector("#vf-push-body").innerHTML = h2; go.textContent = l2; d.querySelector("#vf-push-msg").textContent = ""; }
+        else d.querySelector("#vf-push-msg").textContent = err?.message || "Chưa bật được. Thử lại sau ít phút.";
+      } finally { P.busy = false; go.disabled = false; go.removeAttribute("aria-busy"); drawPush(); }
+    };
+    d.showModal();
+    (d.querySelector("[data-go]") || d.querySelector("[data-later]")).focus();
+  }
   // A notification was clicked (sw.js): go to the page it speaks of. From a machine's own screens that means back to the admin pages.
   const pushGo = (url) => { if (H.active) { location.hash = url; return; } try { localStorage.setItem("vf-mode", "hub"); } catch {} location.hash = url; location.reload(); };
   try {
@@ -1881,6 +1952,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     watchMachines();
     if (!H.started) {
       H.started = true;
+      setTimeout(() => pushAsk().catch(() => {}), 7000);  // after the opening screen and the first page have settled
       clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit
       startJobs();
       setInterval(refresh, 20000);
@@ -1899,6 +1971,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     }
     for (const id of machines()) { out.push({ label: wname(id), hint: live(id) ? "Máy · đang bật" : "Máy · tắt", href: href("m", id) }); if (boss()) out.push({ label: `${wname(id)} › Cài đặt nâng cao`, hint: "Máy", href: href("m", id, "advanced") }); }
     for (const [k, l] of FILTERS) if (k) out.push({ label: `Hàng đợi › ${l}`, hint: "Hàng đợi", href: withFilter(href("queue"), k) });
+    out.push({ label: "Bật thông báo trên máy này (cách làm cho thiết bị này)", hint: "Thông báo", run: () => pushAsk(true) });
     return out;
   };
   // A channel or machine card grows into its page: the card and the page's banner are one picture to the browser
@@ -1917,5 +1990,5 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     });
     t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
-  window.VF_HUB = { open, commands, go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
+  window.VF_HUB = { open, commands, askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
 })();
