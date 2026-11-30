@@ -569,141 +569,141 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); render(); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số.");
     };
   }
-  // ---------------------------------------------------------------- a channel that already exists: Claude's advice
-  // Claude (on a machine that has it) searches the market, reads the numbers of the channel's own videos and answers
-  // with: how promising the direction is, the settings to change, a new description and avatar, videos to take down,
-  // videos to make next. Nothing changes until the owner presses the button of that very item.
-  const AKEY = (key) => `vf-advise-${R().uid()}-${key}`;
-  function advisorBox(key) {
-    const box = q("#adv"); if (!box) return;
-    const c = H.channels[key] || {}, yt = c.youtube || {};
-    let saved = {}; try { saved = JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}; } catch {}
-    const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {} };
-    const can = machines().filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can[0] || "";
-    box.innerHTML = `<div class="head"><h2 style="margin:0">✨ Claude tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
-      <div class="muted">Claude tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục.</div>
-      <div class="row" style="margin-top:10px;align-items:end;gap:10px">
-        <div style="flex:1;min-width:220px"><label for="av-hint">Muốn Claude xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
-        <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy Claude</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có Claude</option>'}</select></div>
-        <button class="btn primary fit" id="av-go">${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
-      ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: Claude chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
-      <div id="av-out" style="margin-top:14px"></div>`;
-    const state = q("#av-state"), out = q("#av-out"), ask = q("#av-go");
-    const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-    const cfgNow = () => cfgOf(H.channels[key]);
-    const FIELDS = [["niche", "Chủ đề chính"], ["audience", "Khán giả"], ["tone", "Giọng kể"], ["topics", "Các tuyến chủ đề"]];
-    const asText = (k, v) => (k === "topics" ? (Array.isArray(v) ? v : String(v || "").split("\n")).map((t) => String(t).trim()).filter(Boolean).join("\n") : String(v || "").trim());
-    const draw = (r) => {
-      if (!r) { out.innerHTML = ""; return; }
-      const cfg = cfgNow(), pot = r.potential || {}, set = r.settings || {}, why = r.settings_why || {}, vids = saved.vids || {};
-      const changed = FIELDS.filter(([k]) => set[k] && asText(k, set[k]) !== asText(k, cfg[k]));
-      const sc = Math.max(0, Math.min(100, +pot.score || 0)), tone = sc >= 70 ? "ok" : sc >= 45 ? "warn" : "bad";
-      const lock = c.owner ? `disabled title="Kênh này chạy trên máy ${e(wname(c.owner))}: sửa thiết lập trên máy đó"` : "";
-      const rm = (r.remove || []).filter((x) => !(saved.gone || []).includes(x.id));
-      out.innerHTML = `
-        <div class="vf-adv-top"><div class="vf-adv-score ${tone}"><b>${sc}</b><small>/100</small></div>
-          <div><div><span class="badge ${tone}">${e(pot.verdict || "")}</span> <span class="badge">cạnh tranh ${e(pot.competition || "?")}</span> <span class="muted" style="font-size:12px">${saved.at ? `tư vấn lúc ${new Date(saved.at).toLocaleString("vi-VN")}` : ""}${saved.by ? ` · ${e(saved.by)}` : ""}</span></div>
-            <p style="margin:8px 0 0;max-width:900px">${e(r.summary || "")}</p>
-            ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
-
-        <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
-        ${changed.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th>Mục</th><th>Đang đặt</th><th>Claude đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
-            <td class="muted" style="white-space:pre-line">${e(asText(k, cfg[k]) || "(trống)")}</td><td style="white-space:pre-line">${e(asText(k, set[k]))}${why[k] ? `<div class="muted" style="font-size:12px;margin-top:4px">Vì: ${e(why[k])}</div>` : ""}</td>
-            <td><button class="btn small" data-av-set="${k}" ${lock}>Áp dụng</button></td></tr>`).join("")}</tbody></table></div>
-          ${changed.length > 1 ? `<div style="margin-top:8px"><button class="btn small primary" data-av-set="*" ${lock}>Áp dụng cả ${changed.length} mục</button></div>` : ""}`
-          : '<div class="muted">Các thiết lập chủ đề, khán giả, giọng kể và tuyến chủ đề đã khớp với đề xuất.</div>'}
-
-        <h3 class="vf-adv-h">Mô tả kênh trên YouTube</h3>
-        ${r.description_why ? `<div class="muted" style="margin-bottom:6px">${e(r.description_why)}</div>` : ""}
-        <label for="av-desc">Mô tả mới (sửa được trước khi gửi)</label><textarea id="av-desc" rows="6" maxlength="1000">${e(r.description || "")}</textarea>
-        <label for="av-kw" style="margin-top:8px">Từ khoá kênh (cách nhau bằng dấu phẩy)</label><input id="av-kw" value="${e((r.keywords || []).join(", "))}">
-        ${saved.cur?.description !== undefined ? `<details class="vf-more" style="margin-top:6px"><summary>Mô tả đang có trên YouTube</summary><div style="white-space:pre-line;margin-top:6px">${e(saved.cur.description || "(trống)")}</div><div class="muted" style="margin-top:6px">Từ khoá: ${e(saved.cur.keywords || "(không có)")}</div></details>` : ""}
-        <div style="margin-top:8px"><button class="btn small primary" id="av-desc-go" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>Cập nhật mô tả và từ khoá lên YouTube</button></div>
-
-        <h3 class="vf-adv-h">Ảnh đại diện</h3>
-        <div>${e(r.avatar?.idea || "")}</div>
-        ${r.avatar?.prompt ? `<label style="margin-top:8px">Câu lệnh vẽ ảnh (dán vào công cụ tạo ảnh)</label><pre class="log" id="av-prompt" style="white-space:pre-wrap;max-height:140px">${e(r.avatar.prompt)}</pre>
-          <div class="row" style="gap:8px;margin-top:6px"><button class="btn small" id="av-copy">Chép câu lệnh</button>${yt.channel_id ? `<a class="btn small" href="https://studio.youtube.com/channel/${e(yt.channel_id)}/editing/profile" target="_blank" rel="noopener">Mở YouTube Studio để đổi ảnh ↗</a>` : ""}</div>` : ""}
-        <div class="muted" style="margin-top:6px">YouTube không cho ứng dụng đổi ảnh đại diện thay bạn: ảnh mới phải tải lên trong YouTube Studio.${r.banner?.idea ? ` <b>Ảnh bìa kênh:</b> ${e(r.banner.idea)}` : ""}</div>
-
-        <h3 class="vf-adv-h">Video nên gỡ khỏi kênh${rm.length ? ` (${rm.length})` : ""}</h3>
-        ${rm.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th></th><th>Video</th><th class="num">Lượt xem</th><th>Đăng lúc</th><th>Vì sao</th></tr></thead><tbody>${rm.map((x) => { const v = vids[x.id] || []; return `<tr><td><input type="checkbox" data-av-rm="${e(x.id)}" aria-label="Chọn video ${e(v[2] || x.title || x.id)}"></td>
-            <td><a href="https://youtu.be/${e(x.id)}" target="_blank" rel="noopener">${e(v[2] || x.title || x.id)}</a></td><td class="num">${v.length ? nf(v[0]) : "—"}</td><td class="muted">${e(v[1] || "")}</td><td>${e(x.why || "")}</td></tr>`; }).join("")}</tbody></table></div>
-          <div class="row" style="gap:10px;margin-top:8px;align-items:center"><button class="btn small danger" id="av-rm-go" ${boss() ? "" : 'disabled title="Chỉ Admin tổng xoá được video trên YouTube"'}>Xoá các video đã tích trên YouTube</button><span class="muted">Chưa tích video nào thì không có gì bị xoá. Xoá trên YouTube là vĩnh viễn: mất lượt xem, bình luận và đường link.</span></div>`
-          : '<div class="muted">Claude không thấy video nào đáng gỡ.</div>'}
-
-        <h3 class="vf-adv-h">Video nên làm tiếp</h3>
-        ${(r.next_videos || []).length ? `<ol style="margin:0;padding-left:22px;line-height:1.7">${r.next_videos.map((t) => `<li>${e(t)}</li>`).join("")}</ol><div style="margin-top:8px"><button class="btn small" id="av-next">Đưa ${r.next_videos.length} tiêu đề này vào ô tạo video</button></div>` : '<div class="muted">Không có gợi ý.</div>'}
-        ${(r.sources || []).length ? `<details class="vf-more" style="margin-top:12px"><summary>Nguồn Claude đã đọc (${r.sources.length})</summary><ul style="margin:6px 0 0;padding-left:20px">${r.sources.slice(0, 20).map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${e(x.url)}" target="_blank" rel="noopener noreferrer">${e(x.title || x.url)}</a>` : e(x.title || "")}</li>`).join("")}</ul></details>` : ""}`;
-    };
-    out.onclick = (ev) => {
-      const r = saved.result; if (!r) return;
-      const setB = ev.target.closest("[data-av-set]");
-      if (setB) {
-        const cfg = cfgNow(), ks = setB.dataset.avSet === "*" ? FIELDS.map(([k]) => k).filter((k) => r.settings?.[k] && asText(k, r.settings[k]) !== asText(k, cfg[k])) : [setB.dataset.avSet];
-        const change = Object.fromEntries(ks.map((k) => [k, asText(k, r.settings[k])]));
-        return run(async () => { await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), ...change }), at: now(), from: "portal" }); await loadChannels(); draw(saved.result); }, ks.length > 1 ? `Đã áp dụng ${ks.length} mục vào thiết lập kênh.` : "Đã áp dụng vào thiết lập kênh. Video làm từ giờ sẽ theo thiết lập mới.");
-      }
-      if (ev.target.closest("#av-copy")) return void navigator.clipboard.writeText(r.avatar?.prompt || "").then(() => say("Đã chép câu lệnh vẽ ảnh."), () => say("Không chép được: hãy bôi đen đoạn chữ rồi chép tay.", true));
-      if (ev.target.closest("#av-next")) { try { sessionStorage.setItem(`vf-topics-${key}`, (r.next_videos || []).join("\n")); } catch {} return go("c", key, "videos"); }
-      if (ev.target.closest("#av-desc-go")) {
-        const description = q("#av-desc").value.trim(), keywords = q("#av-kw").value.split(",").map((k) => k.trim()).filter(Boolean);
-        if (!description) return say("Mô tả đang trống.", true);
-        return void sure(`Thay mô tả và từ khoá của kênh “${yt.title}” trên YouTube bằng bản này? Mô tả cũ bị ghi đè (bản cũ vẫn xem được ở mục “Mô tả đang có” bên trên cho tới lần tư vấn sau).`, "Cập nhật lên YouTube", false)
-          .then((y) => y && run(async () => { await R().fn("linkChannelText", { channel: key, description, keywords }); }, "Đã cập nhật mô tả và từ khoá của kênh trên YouTube."));
-      }
-      if (ev.target.closest("#av-rm-go")) {
-        const ids = [...out.querySelectorAll("[data-av-rm]:checked")].map((x) => x.dataset.avRm);
-        if (!ids.length) return say("Chưa tích video nào để xoá.", true);
-        const names = ids.map((id) => `• ${(saved.vids?.[id] || [])[2] || (r.remove || []).find((x) => x.id === id)?.title || id}`).join("\n");
-        return void sure(`Xoá VĨNH VIỄN ${ids.length} video này khỏi YouTube?\n${names}\n\nLượt xem, bình luận và đường link của chúng mất hẳn, không khôi phục được.`, `Xoá ${ids.length} video`, true, "Không, giữ lại")
-          .then((y) => y && run(async () => {
-            const res = await R().fn("linkVideoDelete", { channel: key, ids });
-            store({ gone: [...(saved.gone || []), ...(res.deleted || [])] }); draw(saved.result);
-            if (res.failed?.length) throw new Error(`Đã xoá ${res.deleted.length}, còn ${res.failed.length} video chưa xoá được: ${res.failed[0].error}`);
-          }, `Đã xoá ${ids.length} video khỏi YouTube.`));
-      }
-    };
-    let polling = false;
-    const poll = async (wid, id) => {
-      if (polling) return; polling = true; ask.disabled = true;
-      try {
-        for (;;) {
-          if (!q("#av-state") || q("#av-state") !== state) return;  // left the page: the research keeps running, it is picked up on return
-          let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
-          if (!q("#av-state") || q("#av-state") !== state) return;
-          if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [] }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
-          if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
-          if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Xin tư vấn để chạy lại."; return; }
-          state.innerHTML = `<span class="badge run">Claude đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
-          await new Promise((ok) => setTimeout(ok, 8000));
-        }
-      } finally { polling = false; if (q("#av-go") === ask) ask.disabled = false; }
-    };
-    ask.onclick = () => run(async () => {
-      const wid = q("#av-machine").value;
-      if (!wid || !nicheCan(wid)) throw new Error("Cần một máy đang bật có Claude Code (hoặc Claude API) để tư vấn.");
-      const cfg = cfgNow(), hint = q("#av-hint").value.trim();
-      let videos = [], cur = {};
-      if (yt.title) {
-        state.innerHTML = '<span class="badge run">Đang đọc video và mô tả của kênh trên YouTube…</span>';
-        videos = (await R().fn("linkVideos", { channel: key })).videos || [];
-        cur = await R().fn("linkChannelText", { channel: key }).catch(() => ({}));
-      }
-      const body = { channel: key, name: c.name, language: cfg.language, format: cfg.format, duration_min: cfg.duration_min, content_type: cfg.content_type, niche: cfg.niche, audience: cfg.audience, tone: cfg.tone, topics: cfg.topics,
-        youtube: { subs: yt.subs, views: yt.views, videos: yt.videos }, description: cur.description || "", keywords: cur.keywords || "", hint,
-        videos: videos.map((v) => ({ id: v.id, at: (v.at || "").slice(0, 10), privacy: v.privacy, views: v.views, likes: v.likes, comments: v.comments, duration: v.duration, title: v.title })) };
-      store({ hint, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
-      const r = await R().ask(wid, "/api/research/channel", "POST", body, 60000).catch((err) => {
-        state.textContent = "";
-        throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản app cũ, chưa có tính năng tư vấn kênh. Cập nhật app trên máy rồi thử lại.`) : err;
-      });
-      store({ task: { wid, id: r.id } });
-      poll(wid, r.id);
-    });
-    draw(saved.result);
-    if (saved.task?.wid && saved.task.id) poll(saved.task.wid, saved.task.id);
-  }
+  // ---------------------------------------------------------------- a channel that already exists: Claude's advice
+  // Claude (on a machine that has it) searches the market, reads the numbers of the channel's own videos and answers
+  // with: how promising the direction is, the settings to change, a new description and avatar, videos to take down,
+  // videos to make next. Nothing changes until the owner presses the button of that very item.
+  const AKEY = (key) => `vf-advise-${R().uid()}-${key}`;
+  function advisorBox(key) {
+    const box = q("#adv"); if (!box) return;
+    const c = H.channels[key] || {}, yt = c.youtube || {};
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}; } catch {}
+    const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {} };
+    const can = machines().filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can[0] || "";
+    box.innerHTML = `<div class="head"><h2 style="margin:0">✨ Claude tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
+      <div class="muted">Claude tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục.</div>
+      <div class="row" style="margin-top:10px;align-items:end;gap:10px">
+        <div style="flex:1;min-width:220px"><label for="av-hint">Muốn Claude xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
+        <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy Claude</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có Claude</option>'}</select></div>
+        <button class="btn primary fit" id="av-go">${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
+      ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: Claude chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
+      <div id="av-out" style="margin-top:14px"></div>`;
+    const state = q("#av-state"), out = q("#av-out"), ask = q("#av-go");
+    const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    const cfgNow = () => cfgOf(H.channels[key]);
+    const FIELDS = [["niche", "Chủ đề chính"], ["audience", "Khán giả"], ["tone", "Giọng kể"], ["topics", "Các tuyến chủ đề"]];
+    const asText = (k, v) => (k === "topics" ? (Array.isArray(v) ? v : String(v || "").split("\n")).map((t) => String(t).trim()).filter(Boolean).join("\n") : String(v || "").trim());
+    const draw = (r) => {
+      if (!r) { out.innerHTML = ""; return; }
+      const cfg = cfgNow(), pot = r.potential || {}, set = r.settings || {}, why = r.settings_why || {}, vids = saved.vids || {};
+      const changed = FIELDS.filter(([k]) => set[k] && asText(k, set[k]) !== asText(k, cfg[k]));
+      const sc = Math.max(0, Math.min(100, +pot.score || 0)), tone = sc >= 70 ? "ok" : sc >= 45 ? "warn" : "bad";
+      const lock = c.owner ? `disabled title="Kênh này chạy trên máy ${e(wname(c.owner))}: sửa thiết lập trên máy đó"` : "";
+      const rm = (r.remove || []).filter((x) => !(saved.gone || []).includes(x.id));
+      out.innerHTML = `
+        <div class="vf-adv-top"><div class="vf-adv-score ${tone}"><b>${sc}</b><small>/100</small></div>
+          <div><div><span class="badge ${tone}">${e(pot.verdict || "")}</span> <span class="badge">cạnh tranh ${e(pot.competition || "?")}</span> <span class="muted" style="font-size:12px">${saved.at ? `tư vấn lúc ${new Date(saved.at).toLocaleString("vi-VN")}` : ""}${saved.by ? ` · ${e(saved.by)}` : ""}</span></div>
+            <p style="margin:8px 0 0;max-width:900px">${e(r.summary || "")}</p>
+            ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
+
+        <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
+        ${changed.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th>Mục</th><th>Đang đặt</th><th>Claude đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
+            <td class="muted" style="white-space:pre-line">${e(asText(k, cfg[k]) || "(trống)")}</td><td style="white-space:pre-line">${e(asText(k, set[k]))}${why[k] ? `<div class="muted" style="font-size:12px;margin-top:4px">Vì: ${e(why[k])}</div>` : ""}</td>
+            <td><button class="btn small" data-av-set="${k}" ${lock}>Áp dụng</button></td></tr>`).join("")}</tbody></table></div>
+          ${changed.length > 1 ? `<div style="margin-top:8px"><button class="btn small primary" data-av-set="*" ${lock}>Áp dụng cả ${changed.length} mục</button></div>` : ""}`
+          : '<div class="muted">Các thiết lập chủ đề, khán giả, giọng kể và tuyến chủ đề đã khớp với đề xuất.</div>'}
+
+        <h3 class="vf-adv-h">Mô tả kênh trên YouTube</h3>
+        ${r.description_why ? `<div class="muted" style="margin-bottom:6px">${e(r.description_why)}</div>` : ""}
+        <label for="av-desc">Mô tả mới (sửa được trước khi gửi)</label><textarea id="av-desc" rows="6" maxlength="1000">${e(r.description || "")}</textarea>
+        <label for="av-kw" style="margin-top:8px">Từ khoá kênh (cách nhau bằng dấu phẩy)</label><input id="av-kw" value="${e((r.keywords || []).join(", "))}">
+        ${saved.cur?.description !== undefined ? `<details class="vf-more" style="margin-top:6px"><summary>Mô tả đang có trên YouTube</summary><div style="white-space:pre-line;margin-top:6px">${e(saved.cur.description || "(trống)")}</div><div class="muted" style="margin-top:6px">Từ khoá: ${e(saved.cur.keywords || "(không có)")}</div></details>` : ""}
+        <div style="margin-top:8px"><button class="btn small primary" id="av-desc-go" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>Cập nhật mô tả và từ khoá lên YouTube</button></div>
+
+        <h3 class="vf-adv-h">Ảnh đại diện</h3>
+        <div>${e(r.avatar?.idea || "")}</div>
+        ${r.avatar?.prompt ? `<label style="margin-top:8px">Câu lệnh vẽ ảnh (dán vào công cụ tạo ảnh)</label><pre class="log" id="av-prompt" style="white-space:pre-wrap;max-height:140px">${e(r.avatar.prompt)}</pre>
+          <div class="row" style="gap:8px;margin-top:6px"><button class="btn small" id="av-copy">Chép câu lệnh</button>${yt.channel_id ? `<a class="btn small" href="https://studio.youtube.com/channel/${e(yt.channel_id)}/editing/profile" target="_blank" rel="noopener">Mở YouTube Studio để đổi ảnh ↗</a>` : ""}</div>` : ""}
+        <div class="muted" style="margin-top:6px">YouTube không cho ứng dụng đổi ảnh đại diện thay bạn: ảnh mới phải tải lên trong YouTube Studio.${r.banner?.idea ? ` <b>Ảnh bìa kênh:</b> ${e(r.banner.idea)}` : ""}</div>
+
+        <h3 class="vf-adv-h">Video nên gỡ khỏi kênh${rm.length ? ` (${rm.length})` : ""}</h3>
+        ${rm.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th></th><th>Video</th><th class="num">Lượt xem</th><th>Đăng lúc</th><th>Vì sao</th></tr></thead><tbody>${rm.map((x) => { const v = vids[x.id] || []; return `<tr><td><input type="checkbox" data-av-rm="${e(x.id)}" aria-label="Chọn video ${e(v[2] || x.title || x.id)}"></td>
+            <td><a href="https://youtu.be/${e(x.id)}" target="_blank" rel="noopener">${e(v[2] || x.title || x.id)}</a></td><td class="num">${v.length ? nf(v[0]) : "—"}</td><td class="muted">${e(v[1] || "")}</td><td>${e(x.why || "")}</td></tr>`; }).join("")}</tbody></table></div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:center"><button class="btn small danger" id="av-rm-go" ${boss() ? "" : 'disabled title="Chỉ Admin tổng xoá được video trên YouTube"'}>Xoá các video đã tích trên YouTube</button><span class="muted">Chưa tích video nào thì không có gì bị xoá. Xoá trên YouTube là vĩnh viễn: mất lượt xem, bình luận và đường link.</span></div>`
+          : '<div class="muted">Claude không thấy video nào đáng gỡ.</div>'}
+
+        <h3 class="vf-adv-h">Video nên làm tiếp</h3>
+        ${(r.next_videos || []).length ? `<ol style="margin:0;padding-left:22px;line-height:1.7">${r.next_videos.map((t) => `<li>${e(t)}</li>`).join("")}</ol><div style="margin-top:8px"><button class="btn small" id="av-next">Đưa ${r.next_videos.length} tiêu đề này vào ô tạo video</button></div>` : '<div class="muted">Không có gợi ý.</div>'}
+        ${(r.sources || []).length ? `<details class="vf-more" style="margin-top:12px"><summary>Nguồn Claude đã đọc (${r.sources.length})</summary><ul style="margin:6px 0 0;padding-left:20px">${r.sources.slice(0, 20).map((x) => `<li>${/^https?:\/\//.test(x.url || "") ? `<a href="${e(x.url)}" target="_blank" rel="noopener noreferrer">${e(x.title || x.url)}</a>` : e(x.title || "")}</li>`).join("")}</ul></details>` : ""}`;
+    };
+    out.onclick = (ev) => {
+      const r = saved.result; if (!r) return;
+      const setB = ev.target.closest("[data-av-set]");
+      if (setB) {
+        const cfg = cfgNow(), ks = setB.dataset.avSet === "*" ? FIELDS.map(([k]) => k).filter((k) => r.settings?.[k] && asText(k, r.settings[k]) !== asText(k, cfg[k])) : [setB.dataset.avSet];
+        const change = Object.fromEntries(ks.map((k) => [k, asText(k, r.settings[k])]));
+        return run(async () => { await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), ...change }), at: now(), from: "portal" }); await loadChannels(); draw(saved.result); }, ks.length > 1 ? `Đã áp dụng ${ks.length} mục vào thiết lập kênh.` : "Đã áp dụng vào thiết lập kênh. Video làm từ giờ sẽ theo thiết lập mới.");
+      }
+      if (ev.target.closest("#av-copy")) return void navigator.clipboard.writeText(r.avatar?.prompt || "").then(() => say("Đã chép câu lệnh vẽ ảnh."), () => say("Không chép được: hãy bôi đen đoạn chữ rồi chép tay.", true));
+      if (ev.target.closest("#av-next")) { try { sessionStorage.setItem(`vf-topics-${key}`, (r.next_videos || []).join("\n")); } catch {} return go("c", key, "videos"); }
+      if (ev.target.closest("#av-desc-go")) {
+        const description = q("#av-desc").value.trim(), keywords = q("#av-kw").value.split(",").map((k) => k.trim()).filter(Boolean);
+        if (!description) return say("Mô tả đang trống.", true);
+        return void sure(`Thay mô tả và từ khoá của kênh “${yt.title}” trên YouTube bằng bản này? Mô tả cũ bị ghi đè (bản cũ vẫn xem được ở mục “Mô tả đang có” bên trên cho tới lần tư vấn sau).`, "Cập nhật lên YouTube", false)
+          .then((y) => y && run(async () => { await R().fn("linkChannelText", { channel: key, description, keywords }); }, "Đã cập nhật mô tả và từ khoá của kênh trên YouTube."));
+      }
+      if (ev.target.closest("#av-rm-go")) {
+        const ids = [...out.querySelectorAll("[data-av-rm]:checked")].map((x) => x.dataset.avRm);
+        if (!ids.length) return say("Chưa tích video nào để xoá.", true);
+        const names = ids.map((id) => `• ${(saved.vids?.[id] || [])[2] || (r.remove || []).find((x) => x.id === id)?.title || id}`).join("\n");
+        return void sure(`Xoá VĨNH VIỄN ${ids.length} video này khỏi YouTube?\n${names}\n\nLượt xem, bình luận và đường link của chúng mất hẳn, không khôi phục được.`, `Xoá ${ids.length} video`, true, "Không, giữ lại")
+          .then((y) => y && run(async () => {
+            const res = await R().fn("linkVideoDelete", { channel: key, ids });
+            store({ gone: [...(saved.gone || []), ...(res.deleted || [])] }); draw(saved.result);
+            if (res.failed?.length) throw new Error(`Đã xoá ${res.deleted.length}, còn ${res.failed.length} video chưa xoá được: ${res.failed[0].error}`);
+          }, `Đã xoá ${ids.length} video khỏi YouTube.`));
+      }
+    };
+    let polling = false;
+    const poll = async (wid, id) => {
+      if (polling) return; polling = true; ask.disabled = true;
+      try {
+        for (;;) {
+          if (!q("#av-state") || q("#av-state") !== state) return;  // left the page: the research keeps running, it is picked up on return
+          let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
+          if (!q("#av-state") || q("#av-state") !== state) return;
+          if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [] }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
+          if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
+          if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Xin tư vấn để chạy lại."; return; }
+          state.innerHTML = `<span class="badge run">Claude đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
+          await new Promise((ok) => setTimeout(ok, 8000));
+        }
+      } finally { polling = false; if (q("#av-go") === ask) ask.disabled = false; }
+    };
+    ask.onclick = () => run(async () => {
+      const wid = q("#av-machine").value;
+      if (!wid || !nicheCan(wid)) throw new Error("Cần một máy đang bật có Claude Code (hoặc Claude API) để tư vấn.");
+      const cfg = cfgNow(), hint = q("#av-hint").value.trim();
+      let videos = [], cur = {};
+      if (yt.title) {
+        state.innerHTML = '<span class="badge run">Đang đọc video và mô tả của kênh trên YouTube…</span>';
+        videos = (await R().fn("linkVideos", { channel: key })).videos || [];
+        cur = await R().fn("linkChannelText", { channel: key }).catch(() => ({}));
+      }
+      const body = { channel: key, name: c.name, language: cfg.language, format: cfg.format, duration_min: cfg.duration_min, content_type: cfg.content_type, niche: cfg.niche, audience: cfg.audience, tone: cfg.tone, topics: cfg.topics,
+        youtube: { subs: yt.subs, views: yt.views, videos: yt.videos }, description: cur.description || "", keywords: cur.keywords || "", hint,
+        videos: videos.map((v) => ({ id: v.id, at: (v.at || "").slice(0, 10), privacy: v.privacy, views: v.views, likes: v.likes, comments: v.comments, duration: v.duration, title: v.title })) };
+      store({ hint, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
+      const r = await R().ask(wid, "/api/research/channel", "POST", body, 60000).catch((err) => {
+        state.textContent = "";
+        throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản app cũ, chưa có tính năng tư vấn kênh. Cập nhật app trên máy rồi thử lại.`) : err;
+      });
+      store({ task: { wid, id: r.id } });
+      poll(wid, r.id);
+    });
+    draw(saved.result);
+    if (saved.task?.wid && saved.task.id) poll(saved.task.wid, saved.task.id);
+  }
   function chanVideos(key) {
     const c = H.channels[key], cfg = cfgOf(c), type = cfg.content_type, story = type === "story";
     const pillars = String(cfg.topics || "").split("\n").map((t) => t.trim()).filter(Boolean), able = runners(key);
