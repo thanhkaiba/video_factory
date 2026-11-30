@@ -707,6 +707,29 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const cfgNow = () => cfgOf(H.channels[key]);
     const FIELDS = [["niche", "Chủ đề chính"], ["audience", "Khán giả"], ["tone", "Giọng kể"], ["topics", "Các tuyến chủ đề"]];
     const asText = (k, v) => (k === "topics" ? (Array.isArray(v) ? v : String(v || "").split("\n")).map((t) => String(t).trim()).filter(Boolean).join("\n") : String(v || "").trim());
+    // a picture drawn on a machine: its button, its state, the picture and what can be done with it
+    const ART = { avatar: "ảnh đại diện", banner: "ảnh bìa" };
+    const artBox = (kind, can) => { const a = saved.art?.[kind]; return `<div class="av-art" data-art="${kind}">
+      ${a?.image ? `<img class="av-art-img ${kind}" src="${e(a.image)}" alt="${ART[kind]} máy vừa vẽ">` : ""}
+      <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn small ${a?.image ? "" : "primary"}" data-art-go="${kind}" ${can && !a?.task ? "" : "disabled"}>🎨 ${a?.image ? "Vẽ lại" : `Vẽ ${ART[kind]} trên máy`}</button>
+        ${a?.image ? `<button class="btn small" data-art-save="${kind}">Tải ảnh về</button>${kind === "banner" ? `<button class="btn small primary" data-art-put="banner" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>Đặt làm ảnh bìa trên YouTube</button>` : ""}` : ""}
+        <span class="muted" data-art-state="${kind}">${a?.task ? '<span class="badge run">Máy đang vẽ…</span>' : kind === "banner" && saved.sent?.banner && a?.image ? `<span class="badge ok">✓ Đã đặt làm ảnh bìa</span> ${ago(saved.sent.banner)}` : a?.image ? `vẽ trên ${e(wname(a.wid))}` : ""}</span></div></div>`; };
+    const artSet = (kind, x) => store({ art: { ...(saved.art || {}), [kind]: x } });
+    const artFull = async (kind) => { const a = saved.art?.[kind]; const r = await R().ask(a.wid, `/api/channel/art/${a.id}?full=1`, "GET", undefined, 90000); if (r?.status !== "done" || !r.image) throw new Error("Máy không còn giữ ảnh này (máy đã khởi động lại hoặc quá một giờ). Bấm Vẽ lại."); return r.image; };
+    const artPoll = async (kind) => {
+      for (;;) {
+        const a = saved.art?.[kind]; if (!a?.task || !q("#av-state") || q("#av-state") !== state) return;
+        await new Promise((z) => setTimeout(z, 4000));
+        let r; try { r = await R().ask(a.wid, `/api/channel/art/${a.id}`, "GET", undefined, 30000); } catch { continue; }
+        const st = q(`[data-art-state="${kind}"]`);
+        if (r?.status === "running") { if (st) st.innerHTML = `<span class="badge run">Máy đang vẽ… ${mmss(r.elapsed || 0)}</span>`; continue; }
+        if (r?.status === "done") { artSet(kind, { wid: a.wid, id: a.id, image: r.image }); draw(saved.result); say(`Đã vẽ xong ${ART[kind]}.`); return; }
+        artSet(kind, null); draw(saved.result);
+        const s2 = q(`[data-art-state="${kind}"]`); if (s2) s2.innerHTML = `<span class="err">${e(r?.status === "missing" ? "Máy đã khởi động lại giữa chừng; bấm vẽ lại." : r?.error || "Lỗi")}</span>`;
+        return;
+      }
+    };
     const draw = (r) => {
       if (!r) { out.innerHTML = ""; return; }
       const cfg = cfgNow(), pot = r.potential || {}, set = r.settings || {}, why = r.settings_why || {}, vids = saved.vids || {};
@@ -728,20 +751,25 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           : '<div class="muted">Các thiết lập chủ đề, khán giả, giọng kể và tuyến chủ đề đã khớp với đề xuất.</div>'}
 
         <h3 class="vf-adv-h">Mô tả kênh trên YouTube</h3>
+        ${saved.sent?.desc ? `<div class="av-done"><span class="badge ok">✓ Đã cập nhật lên YouTube</span> <span class="muted">${ago(saved.sent.desc)}</span></div><details class="vf-more" style="margin-top:6px"><summary>Xem hoặc sửa rồi gửi lại</summary><div style="margin-top:8px">` : ""}
         ${r.description_why ? `<div class="muted" style="margin-bottom:6px">${e(r.description_why)}</div>` : ""}
         <label for="av-desc">Mô tả mới (sửa được trước khi gửi)</label><textarea id="av-desc" rows="6" maxlength="1000">${e(r.description || "")}</textarea>
         <label for="av-kw" style="margin-top:8px">Từ khoá kênh (cách nhau bằng dấu phẩy)</label><input id="av-kw" value="${e((r.keywords || []).join(", "))}">
         ${saved.cur?.description !== undefined ? `<details class="vf-more" style="margin-top:6px"><summary>Mô tả đang có trên YouTube</summary><div style="white-space:pre-line;margin-top:6px">${e(saved.cur.description || "(trống)")}</div><div class="muted" style="margin-top:6px">Từ khoá: ${e(saved.cur.keywords || "(không có)")}</div></details>` : ""}
         <div style="margin-top:8px"><button class="btn small primary" id="av-desc-go" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>Cập nhật mô tả và từ khoá lên YouTube</button></div>
+        ${saved.sent?.desc ? "</div></details>" : ""}
 
         <h3 class="vf-adv-h">Ảnh đại diện</h3>
         <div>${e(r.avatar?.idea || "")}</div>
-        ${r.avatar?.prompt ? `<label style="margin-top:8px">Câu lệnh vẽ ảnh (dán vào công cụ tạo ảnh)</label><pre class="log" id="av-prompt" style="white-space:pre-wrap;max-height:140px">${e(r.avatar.prompt)}</pre>
-          <div class="row" style="gap:8px;margin-top:6px"><button class="btn small" id="av-copy">Chép câu lệnh</button>${yt.channel_id ? `<a class="btn small" href="https://studio.youtube.com/channel/${e(yt.channel_id)}/editing/profile" target="_blank" rel="noopener">Mở YouTube Studio để đổi ảnh ↗</a>` : ""}</div>` : ""}
-        <div class="muted" style="margin-top:6px">YouTube không cho ứng dụng đổi ảnh đại diện thay bạn: ảnh mới phải tải lên trong YouTube Studio.${r.banner?.idea ? ` <b>Ảnh bìa kênh:</b> ${e(r.banner.idea)}` : ""}</div>
+        ${r.avatar?.prompt ? `<details class="av-pr"><summary>Câu lệnh vẽ ảnh</summary><pre class="log" id="av-prompt" style="white-space:pre-wrap;max-height:140px">${e(r.avatar.prompt)}</pre><button class="btn small" id="av-copy" style="margin-top:6px">Chép câu lệnh</button></details>` : ""}
+        ${artBox("avatar", !!(r.avatar?.prompt || r.avatar?.idea))}
+        <div class="muted" style="margin-top:6px">YouTube không cho ứng dụng đổi ảnh đại diện thay bạn: vẽ xong, tải ảnh về rồi đặt trong YouTube Studio.${yt.channel_id ? ` <a href="https://studio.youtube.com/channel/${e(yt.channel_id)}/editing/profile" target="_blank" rel="noopener">Mở YouTube Studio ↗</a>` : ""}</div>
+
+        ${r.banner?.idea ? `<h3 class="vf-adv-h">Ảnh bìa kênh</h3><div>${e(r.banner.idea)}</div>${artBox("banner", true)}
+          <div class="muted" style="margin-top:6px">Máy vẽ tranh nền không có chữ (máy vẽ viết chữ hay sai); ảnh bìa đặt được thẳng lên YouTube từ đây. Trên điện thoại YouTube chỉ hiện dải giữa của ảnh.</div>` : ""}
 
         <h3 class="vf-adv-h">Video nên gỡ khỏi kênh${rm.length ? ` (${rm.length})` : ""}</h3>
-        ${rm.length ? `<div class="table-wrap vf-cards"><table><thead><tr><th></th><th>Video</th><th class="num">Lượt xem</th><th>Đăng lúc</th><th>Vì sao</th></tr></thead><tbody>${rm.map((x) => { const v = vids[x.id] || []; return `<tr><td><input type="checkbox" data-av-rm="${e(x.id)}" aria-label="Chọn video ${e(v[2] || x.title || x.id)}"></td>
+        ${rm.length ? `<div class="table-wrap"><table class="av-set av-rm"><thead><tr><th>Gỡ</th><th>Video</th><th class="num">Lượt xem</th><th>Đăng lúc</th><th>Vì sao</th></tr></thead><tbody>${rm.map((x) => { const v = vids[x.id] || []; return `<tr><td><label class="av-tick"><input type="checkbox" data-av-rm="${e(x.id)}" aria-label="Chọn video ${e(v[2] || x.title || x.id)}"><span>Gỡ video này</span></label></td>
             <td><a href="https://youtu.be/${e(x.id)}" target="_blank" rel="noopener">${e(v[2] || x.title || x.id)}</a></td><td class="num">${v.length ? nf(v[0]) : "—"}</td><td class="muted">${e(v[1] || "")}</td><td>${e(x.why || "")}</td></tr>`; }).join("")}</tbody></table></div>
           <div class="row" style="gap:10px;margin-top:8px;align-items:center"><button class="btn small danger" id="av-rm-go" ${boss() ? "" : 'disabled title="Chỉ Admin tổng xoá được video trên YouTube"'}>Xoá các video đã tích trên YouTube</button><span class="muted">Chưa tích video nào thì không có gì bị xoá. Xoá trên YouTube là vĩnh viễn: mất lượt xem, bình luận và đường link.</span></div>`
           : '<div class="muted">Claude không thấy video nào đáng gỡ.</div>'}
@@ -758,13 +786,25 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const change = Object.fromEntries(ks.map((k) => [k, asText(k, r.settings[k])]));
         return run(async () => { await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), ...change }), at: now(), from: "portal" }); await loadChannels(); draw(saved.result); }, ks.length > 1 ? `Đã áp dụng ${ks.length} mục vào thiết lập kênh.` : "Đã áp dụng vào thiết lập kênh. Video làm từ giờ sẽ theo thiết lập mới.");
       }
+      const artGo = ev.target.closest("[data-art-go]"), artSave = ev.target.closest("[data-art-save]"), artPut = ev.target.closest("[data-art-put]");
+      if (artGo) {
+        const kind = artGo.dataset.artGo, wid = q("#av-machine")?.value;
+        if (!wid || !live(wid)) return void say("Chọn một máy đang bật ở ô “Máy chạy Claude” phía trên.", true);
+        artGo.disabled = true;
+        return void R().ask(wid, "/api/channel/art", "POST", { kind, prompt: r[kind]?.prompt || "", idea: r[kind]?.idea || "", provider: cfgNow().image_provider || "" }, 60000)
+          .then((x) => { artSet(kind, { wid, id: x.id, task: true }); if (kind === "banner") store({ sent: { ...(saved.sent || {}), banner: 0 } }); draw(saved.result); artPoll(kind); })
+          .catch((err) => { artGo.disabled = false; say(/404|not found|10053|10054|aborted|connection|reset/i.test(err.message) ? `Máy ${wname(wid)} đang chạy bản app cũ chưa biết vẽ ảnh kênh: cập nhật máy rồi bấm lại.` : err.message, true); });
+      }
+      if (artSave) return void run(async () => { const kind = artSave.dataset.artSave, url = await artFull(kind), a = document.createElement("a"); a.href = url; a.download = `${key}-${kind === "avatar" ? "anh-dai-dien" : "anh-bia"}.jpg`; document.body.append(a); a.click(); a.remove(); }, "Đã tải ảnh về máy bạn.");
+      if (artPut) return void sure(`Đặt ảnh này làm <b>ảnh bìa</b> của kênh “${e(c.name)}” trên YouTube? Ảnh bìa hiện tại bị thay ngay; muốn lấy lại phải tải ảnh cũ lên trong YouTube Studio.`, "Đặt làm ảnh bìa")
+        .then((y) => y && run(async () => { await R().fn("linkChannelBanner", { channel: key, image: await artFull("banner") }); store({ sent: { ...(saved.sent || {}), banner: now() } }); draw(saved.result); }, "Đã đổi ảnh bìa của kênh trên YouTube. YouTube có thể mất vài phút mới hiện ảnh mới."));
       if (ev.target.closest("#av-copy")) return void navigator.clipboard.writeText(r.avatar?.prompt || "").then(() => say("Đã chép câu lệnh vẽ ảnh."), () => say("Không chép được: hãy bôi đen đoạn chữ rồi chép tay.", true));
       if (ev.target.closest("#av-next")) { try { sessionStorage.setItem(`vf-topics-${key}`, (r.next_videos || []).join("\n")); } catch {} return go("c", key, "videos"); }
       if (ev.target.closest("#av-desc-go")) {
         const description = q("#av-desc").value.trim(), keywords = q("#av-kw").value.split(",").map((k) => k.trim()).filter(Boolean);
         if (!description) return say("Mô tả đang trống.", true);
         return void sure(`Thay mô tả và từ khoá của kênh “${yt.title}” trên YouTube bằng bản này? Mô tả cũ bị ghi đè (bản cũ vẫn xem được ở mục “Mô tả đang có” bên trên cho tới lần tư vấn sau).`, "Cập nhật lên YouTube", false)
-          .then((y) => y && run(async () => { await R().fn("linkChannelText", { channel: key, description, keywords }); }, "Đã cập nhật mô tả và từ khoá của kênh trên YouTube."));
+          .then((y) => y && run(async () => { await R().fn("linkChannelText", { channel: key, description, keywords }); store({ sent: { ...(saved.sent || {}), desc: now() }, result: { ...saved.result, description, keywords } }); draw(saved.result); }, "Đã cập nhật mô tả và từ khoá của kênh trên YouTube."));
       }
       if (ev.target.closest("#av-rm-go")) {
         const ids = [...out.querySelectorAll("[data-av-rm]:checked")].map((x) => x.dataset.avRm);
@@ -786,7 +826,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           if (!q("#av-state") || q("#av-state") !== state) return;  // left the page: the research keeps running, it is picked up on return
           let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
           if (!q("#av-state") || q("#av-state") !== state) return;
-          if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [] }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
+          if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [], sent: {}, art: {} }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
           if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
           if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Xin tư vấn để chạy lại."; return; }
           state.innerHTML = `<span class="badge run">Claude đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
@@ -816,6 +856,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       poll(wid, r.id);
     });
     draw(saved.result);
+    for (const kind of ["avatar", "banner"]) if (saved.art?.[kind]?.task) artPoll(kind);
     if (saved.task?.wid && saved.task.id) poll(saved.task.wid, saved.task.id);
   }
   function chanVideos(key) {

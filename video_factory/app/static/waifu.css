@@ -2030,3 +2030,16 @@ details.d-adv[open] > summary { margin-bottom:14px; }
   :root #view table.av-set:not([data-jobs] table) td:first-child::before { display:none; }
   :root #view table.av-set td .btn { margin-top:6px; }
 }
+
+/* ---- the adviser: a picture drawn on a machine, and the tick box of a video to take down */
+.av-art-img { display:block; margin-top:10px; border:2px solid var(--ink); box-shadow:4px 4px 0 var(--hard); background:var(--surface-2); }
+.av-art-img.avatar { width:160px; height:160px; border-radius:50%; object-fit:cover; }
+.av-art-img.banner { width:min(100%,640px); aspect-ratio:16/9; border-radius:10px; object-fit:cover; }
+.av-pr { margin-top:8px; } .av-pr > summary { cursor:pointer; color:var(--text-2); font-size:.86rem; }
+.av-tick { display:inline-flex; align-items:center; gap:8px; margin:0; cursor:pointer; font-weight:700; }
+.av-tick input { width:22px; height:22px; flex:none; margin:0; }
+.av-tick span { display:none; }
+@media (max-width:700px) {
+  .av-tick span { display:inline; }
+  :root #view table.av-rm:not([data-jobs] table) td.num { text-align:left; }
+}

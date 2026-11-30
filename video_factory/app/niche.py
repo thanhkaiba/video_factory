@@ -118,7 +118,7 @@ End your answer with ONE JSON object (no code fence) in exactly this shape:
  "settings_why": {{"niche": "...", "audience": "...", "tone": "...", "topics": "..."}},
  "description": "...", "keywords": ["..."], "description_why": "what was weak in the current one",
  "avatar": {{"idea": "what the picture shows and why it fits", "prompt": "..."}},
- "banner": {{"idea": "what the channel banner should show and say"}},
+ "banner": {{"idea": "what the channel banner should show and say", "prompt": "English prompt for an image model: a wide 16:9 scene, subject in the middle band, no text"}},
  "remove": [{{"id": "video id", "title": "its title", "why": "..."}}],
  "next_videos": ["5 strong next video titles"],
  "sources": [{{"title": "...", "url": "https://..."}}]}}"""

@@ -614,6 +614,24 @@ def research_channel(body: dict):
     return niche.start(body or {}, "advise")
 
 
+# --- the channel's profile picture or banner drawn here from the adviser's prompt (see art.py)
+@app.post("/api/channel/art")
+def channel_art(body: dict):
+    from . import art
+
+    try:
+        return art.start(body or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/channel/art/{tid}")
+def channel_art_state(tid: str, full: int = 0):
+    from . import art
+
+    return art.state(tid, bool(full))
+
+
 @app.get("/api/research/niche/{tid}")
 def research_niche_state(tid: str):
     return niche.state(tid)

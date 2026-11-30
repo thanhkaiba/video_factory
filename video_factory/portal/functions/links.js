@@ -237,6 +237,33 @@ exports.linkChannelText = onCall(async (req) => {
   return { channel_id: c.id, description: out.brandingSettings?.channel?.description ?? text, keywords: out.brandingSettings?.channel?.keywords ?? line };
 });
 
+// A new banner for the channel on YouTube (YouTube lets an application set the banner, not the profile picture).
+// The picture arrives as base64 JPEG or PNG, at least 2048 x 1152 and at most 6 MB: YouTube's own limits.
+exports.linkChannelBanner = onCall({ timeoutSeconds: 120, memory: "512MiB" }, async (req) => {
+  const { channel, image } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(image || ""));
+  if (!keyOk(channel) || !m) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const raw = Buffer.from(m[2], "base64");
+  if (raw.length < 10000 || raw.length > 6 * 1024 * 1024) throw new HttpsError("invalid-argument", "Ảnh bìa phải nhỏ hơn 6 MB.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings&mine=true", { headers: auth });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || r.status}`);
+  const c = (d.items || [])[0];
+  if (!c) throw new HttpsError("not-found", "Tài khoản Google này chưa có kênh YouTube.");
+  const up = await fetch("https://www.googleapis.com/upload/youtube/v3/channelBanners/insert?uploadType=media", { method: "POST", headers: { ...auth, "Content-Type": m[1] }, body: raw });
+  const got = await up.json().catch(() => ({}));
+  if (!up.ok || !got.url) throw new HttpsError("unavailable", `YouTube không nhận ảnh bìa: ${got.error?.message || up.status}`);
+  const put = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings", { method: "PUT", headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: c.id, brandingSettings: { ...c.brandingSettings, image: { ...(c.brandingSettings?.image || {}), bannerExternalUrl: got.url } } }) });
+  const out = await put.json().catch(() => ({}));
+  if (!put.ok) throw new HttpsError("unavailable", `YouTube: ${out.error?.message || put.status}`);
+  return { channel_id: c.id };
+});
+
 // Videos taken off the channel's YouTube for good. The owner only (a channel's manager cannot), a few at a time, and
 // each one must be on this very channel: an id from anywhere else is refused before anything is deleted.
 exports.linkVideoDelete = onCall({ timeoutSeconds: 120 }, async (req) => {
