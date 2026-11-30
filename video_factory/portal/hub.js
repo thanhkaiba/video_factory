@@ -980,16 +980,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       : (pillars.length ? `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn một chủ đề"} trong các tuyến của kênh (${pillars.slice(0, 4).join(", ")}${pillars.length > 4 ? "..." : ""}).`
         : `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn chủ đề"} theo chủ đề chính của kênh${cfg.niche ? ` (${cfg.niche})` : ""}. Thêm các tuyến chủ đề trong Thiết lập kênh để AI chọn sát hơn.`)
         + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
-    const notSet = setupMissing(c);
     $v().innerHTML = `${noCat()}<div class="card"><h2>Tạo video mới</h2>
-        ${notSet.length ? `<div class="job-off vf-setup-gate" role="alert" style="margin:8px 0 12px"><b>Kênh chưa thiết lập xong phần Nâng cao, nên chưa tạo được video.</b><br>Còn ${notSet.length} mục chưa xem: ${e(setupNames(notSet).join(", "))}. Mở Thiết lập kênh và kéo xem qua hết từng mục (tới cuối mỗi mục) là xong.
-          <div style="margin-top:8px"><a class="btn primary small" href="${href("c", key, "settings")}">Mở Thiết lập kênh</a></div></div>` : ""}
+
         ${note(`Video được tạo theo thiết lập của kênh: <b>${e({ facts: "kiến thức", story: "truyện kể", news: "tin tức", book: "chuyển thể sách", vietsub: "sub video nước ngoài" }[type] || type)}</b> · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `video dài ${cfg.duration_min} phút`} · ${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)}${pillars.length ? ` · tuyến chủ đề: <b>${e(pillars.join(", "))}</b>` : ""}. <a href="${href("c", key, "settings")}">Sửa thiết lập kênh</a>`)}
         <label for="nv-topics">${type === "vietsub" ? "Link video nguồn — mỗi dòng một video (không bắt buộc)" : "Chủ đề — mỗi dòng là một video riêng (không bắt buộc)"}</label>
         <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
         <div id="nv-list" hidden></div>
         <div class="row" style="margin-top:10px;align-items:center">
-          <button class="btn primary fit" id="nv-go" ${notSet.length ? 'disabled title="Kênh chưa thiết lập xong phần Nâng cao"' : ""}>${type === "vietsub" ? "Thêm video" : "Tạo video"}</button>
+          <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button>
           <span class="fit" id="nv-auto-box" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video AI tự chọn chủ đề:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
           <span class="muted" id="nv-hint"></span></div>
         <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
@@ -1034,7 +1032,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     H.dirty = () => H.route.page === "channel" && H.route.tab === "videos" && !!(q("#nv-topics")?.value.trim() || q("#nv-notes")?.value.trim());  // topics typed and not sent yet
     q("#nv-topics").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); q("#nv-go").click(); } });
     if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)
-    q("#nv-go").onclick = () => { if (setupMissing(H.channels[key]).length) return say("Kênh chưa xem qua hết phần Nâng cao: mở Thiết lập kênh và kéo xem hết từng mục.", true); const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
+    q("#nv-go").onclick = () => { const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
       const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x });
       // a line leaves the box as soon as its video is in the queue: if one fails half way, pressing again sends only the rest
@@ -1153,11 +1151,6 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     ["comments", "Bình luận", "AI trả lời bình luận dưới video."],
     ["source", "Nguồn nội dung", "Kênh Sub video và kênh Chuyển thể sách."],
   ];
-  // A channel makes videos only once every group under "Nâng cao" has been gone through on the settings page, down to its
-  // end (kept on the channel as setup: {group: when}; whatever was or was not changed in it). A channel kept on a machine (owner) is set up there and is not held.
-  const setupGroups = (c) => { const t = cfgOf(c).content_type; return SECTIONS.map(([id]) => id).filter((id) => id !== "basic" && (id !== "source" || ["vietsub", "book"].includes(t))); };
-  const setupMissing = (c) => (!c || c.owner ? [] : setupGroups(c).filter((id) => !c.setup?.[id]));
-  const setupNames = (ids) => ids.map((id) => SECTIONS.find((x) => x[0] === id)?.[1] || id);
   const SECTION_OF = {
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
     ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review",
@@ -1354,11 +1347,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       </style>
       <div class="vf-set"><nav aria-label="Các mục thiết lập">${sections.map(([id, t], i) => `<a href="#" data-sec="${id}" class="${i ? "" : "on"}">${e(t)}</a>`).join("")}</nav>
       <div><div class="card" style="margin-bottom:14px"><h2 style="margin:0">${key ? `Thiết lập kênh · ${e(c.name)}` : "Kênh mới"}</h2>
-        ${key ? "" : `<div class="muted" style="margin-top:6px">Để tạo kênh chỉ cần điền <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>Chủ đề chính</b> trong mục <b>Cơ bản</b>. Trước khi tạo video, kéo xem qua hết từng mục trong <b>Nâng cao</b> (tới cuối mỗi mục).</div>`}
-        ${c.owner ? "" : `<div class="vf-setup-sum" id="vf-setup-sum" style="margin-top:8px"></div>`}</div>
+        ${key ? "" : `<div class="muted" style="margin-top:6px">Để tạo kênh chỉ cần điền <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>Chủ đề chính</b> trong mục <b>Cơ bản</b>. Các mục khác nằm trong <b>Nâng cao</b> và đã có mặc định dùng được ngay.</div>`}</div>
         ${sections.map(([id, t, lead]) => `<section class="card" id="sec-${id}"><h2>${e(t)}</h2><div class="lead">${lead}</div>${id === "basic"
           ? extra.basic.replace("<!--basic-more-->", () => (bySection.basic ? grid(bySection.basic) : "")) + (key ? "" : '<div id="niche"></div>')
-          : `${extra[id] || ""}${bySection[id] ? grid(bySection[id]) : ""}<div class="vf-done ${c.setup?.[id] ? "on" : ""}" data-done="${id}">${c.setup?.[id] ? "✓ Đã xem mục này" : "Kéo xuống tới đây là mục này được tính đã xem"}</div>`}</section>`).join("")}
+          : `${extra[id] || ""}${bySection[id] ? grid(bySection[id]) : ""}`}</section>`).join("")}
         <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
       </div></div>`;
     const view = $v();
@@ -1371,29 +1363,6 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       d.innerHTML = "<summary>Nâng cao</summary>";
       rail.append(d); advBtns.forEach((b) => d.append(b));
       q(".vf-set .studio-config-nav input[type=search]")?.addEventListener("input", (ev) => { if (ev.target.value.trim()) d.open = true; });  // a search may find a folded group
-    }
-    // which groups are ticked: a mark in the rail and a count at the top, kept up as boxes are ticked
-    const seen = new Set(Object.keys(c.setup || {}).filter((id) => c.setup[id]));
-    const setupShow = () => {
-      const groups = c.owner ? [] : SECTIONS.map(([id]) => id).filter((id) => id !== "basic" && q(`#sec-${id}`) && q(`#sec-${id}`).style.display !== "none");
-      const done = groups.filter((id) => seen.has(id));
-      qa(".vf-set [data-done]").forEach((d) => { const on = seen.has(d.dataset.done); d.classList.toggle("on", on); d.textContent = on ? "✓ Đã xem mục này" : "Kéo xuống tới đây là mục này được tính đã xem"; });
-      qa(".vf-set [data-sec]").forEach((b) => { if (b.dataset.sec !== "basic") b.classList.toggle("vf-sec-done", done.includes(b.dataset.sec)); });
-      const sum = q("#vf-setup-sum"); if (!sum) return;
-      const left = groups.filter((id) => !done.includes(id));
-      sum.innerHTML = left.length ? `<span class="badge warn">Nâng cao: đã xem ${done.length}/${groups.length} mục</span> <span class="muted">Còn: ${e(setupNames(left).join(", "))}. Xem qua hết thì kênh mới tạo được video.</span>`
-        : `<span class="badge ok">✓ Đã xem qua mọi mục Nâng cao</span>`;
-    };
-    // a group counts as gone through when the end of it has been on screen (the line at its foot); for a channel that
-    // exists it is written at once, a new one keeps the list for "Tạo kênh"
-    if (!c.owner && "IntersectionObserver" in window) {
-      const io = new IntersectionObserver((list) => list.forEach((x) => {
-        const id = x.target.dataset.done;
-        if (!x.isIntersecting || seen.has(id) || x.target.closest("section")?.style.display === "none") return;
-        seen.add(id); io.unobserve(x.target); setupShow();
-        if (key) { const at = now(); R().rest("PUT", `channels/${key}/setup/${id}`, at).then(() => { const ch = H.channels[key]; if (ch) ch.setup = { ...(ch.setup || {}), [id]: at }; }).catch(() => { seen.delete(id); setupShow(); }); }
-      }), { threshold: 1 });
-      qa(".vf-set [data-done]").forEach((d) => { if (!seen.has(d.dataset.done)) io.observe(d); });
     }
     // she keeps the form company, under the list of groups
     const cfNav = q(".vf-set .studio-config-nav");
@@ -1429,7 +1398,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 640) + "px"; };
     qa(".vf-set textarea").forEach((t) => { const k = t.id.replace(/^c-/, ""); if (ROWS[k]) t.rows = ROWS[k]; t.style.resize = "vertical"; t.addEventListener("input", () => grow(t)); if (t.value) grow(t); });
     q("#c-format").addEventListener("change", showFormat); showFormat();
-    q("#c-content_type")?.addEventListener("change", () => { showSource(); setupShow(); }); showSource(); setupShow();
+    q("#c-content_type")?.addEventListener("change", showSource); showSource();
     // unsaved changes: the save bar says so
     let dirty = false;
     view.oninput = view.onchange = (ev) => { if (!ev.target.closest(".vf-set section, .vf-set .card")) return; if (!dirty) { dirty = H.dirty = true;  /* H.dirty: leaving the page or closing the tab asks first (see the hashchange guard) */ const d = q("#c-dirty"); if (d) { d.textContent = "● Có thay đổi chưa lưu"; d.className = "vf-dirty"; } } };
@@ -1473,8 +1442,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (!k) { k = slug(name); for (let i = 2; H.channels[k]; i++) k = `${slug(name)}-${i}`; }
       const mgr = Object.fromEntries(qa("[data-mgr]").filter((b) => b.checked).map((b) => [b.dataset.mgr, true]));
       const managers = boss() ? (qa("[data-mgr]").length ? { managers: Object.keys(mgr).length ? mgr : null } : {}) : key ? {} : { managers: { [myKey()]: true } };
-      const setup = key || c.owner ? {} : { setup: Object.fromEntries([...seen].map((id) => [id, now()])) };   // a new channel: the groups gone through before "Tạo kênh"
-      await R().rest("PATCH", `channels/${k}`, { name, config: JSON.stringify(read()), at: now(), from: "portal", ...(key ? {} : { owner: "" }), ...managers, ...setup });
+      await R().rest("PATCH", `channels/${k}`, { name, config: JSON.stringify(read()), at: now(), from: "portal", ...(key ? {} : { owner: "" }), ...managers });
       await bump(); await loadChannels();
       dirty = H.dirty = false;  // saved: nothing left to lose, so no question on the way out
       if (key) { const d = q("#c-dirty"); if (d) { d.textContent = "Đã lưu"; d.className = "muted"; } drawSide(); } else go("c", k, "overview");
