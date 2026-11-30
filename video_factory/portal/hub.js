@@ -1152,7 +1152,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (!m) return "";
     return `<span class="md-pa" style="--muse:${e(m.color)}">${A.face(m, false)}</span><b class="md-art-tag"><i lang="ja">${mood === "running" ? "がんばる" : "準備OK"}</i>${mood === "running" ? "đang làm" : "sẵn sàng"}</b>`;
   }
-  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", ffmpeg: "FFmpeg" };
+  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", tts_fish: "Giọng Fish Audio S2 Pro (thử nghiệm)", tts_fish_voices: "Giọng mẫu cho Fish", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", ffmpeg: "FFmpeg" };
   // What a machine does when a channel says "Theo máy": its own defaults, changed from here
   function drawMachineDefaults(id) {
     const box = q("#md-defaults"); if (!box) return;
@@ -1213,7 +1213,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         ${Object.entries(cat.model_sets || {}).map(([k, m]) => `<tr><td>${e(m.title)}</td><td>${m.min_vram ? `${m.min_vram} GB${c.vram && c.vram < m.min_vram ? ` <span class="badge warn" title="Card của máy có ít VRAM hơn mức model cần: có thể rất chậm hoặc không chạy được">máy chỉ có ${Math.round(c.vram)} GB</span>` : ""}` : "—"}</td><td>${yes(c.models?.[k])}</td><td>${c.models?.[k] ? "" : btn("model_" + k, "Tải")}</td></tr>`).join("")}
         </tbody></table></div></div>
       <div class="card"><h2>Giọng đọc, nhạc, AI, công cụ</h2><div class="table-wrap"><table><tbody>
-        ${Object.entries(c.voices || {}).map(([k, ok]) => `<tr><td>Giọng: ${e(cat.engines?.[k]?.label || k)}</td><td>${yes(ok)}</td><td>${!ok && INSTALL["tts_" + k] ? btn("tts_" + k) : ""}</td></tr>`).join("")}
+        ${Object.entries(c.voices || {}).map(([k, ok]) => (k === "fish"
+          // Fish S2 Pro: installed by the machine itself (about 22 GB, an NVIDIA card); it has no voices of its own, so the samples are a second step
+          ? `<tr><td>Giọng: Fish Audio S2 Pro <span class="badge">thử nghiệm</span><div class="muted" style="font-size:12px">Diễn cảm xúc theo chỉ dẫn. Khoảng 22 GB ổ đĩa, cần card NVIDIA (ghi cần 24 GB VRAM); chỉ dùng cá nhân.</div></td><td>${yes(ok)}</td><td>${ok ? btn("tts_fish_voices", "Tạo giọng mẫu") : btn("tts_fish")}</td></tr>`
+          : `<tr><td>Giọng: ${e(cat.engines?.[k]?.label || k)}</td><td>${yes(ok)}</td><td>${!ok && INSTALL["tts_" + k] ? btn("tts_" + k) : ""}</td></tr>`)).join("")}
+        ${c.voices && !("fish" in c.voices) ? `<tr><td>Giọng: Fish Audio S2 Pro <span class="badge">thử nghiệm</span></td><td><span class="muted">—</span></td><td><span class="muted">Máy này chạy bản app cũ: cập nhật app rồi cài được ở đây</span></td></tr>` : ""}
         <tr><td>MusicGen (nhạc nền trên máy)</td><td>${yes(c.musicgen)}</td><td>${c.musicgen ? "" : btn("music_local")}</td></tr>
         <tr><td>Sub video nước ngoài (yt-dlp + faster-whisper)</td><td>${yes(c.vietsub)}</td><td>${c.vietsub ? "" : btn("vietsub")}</td></tr>
         ${Object.entries(c.llm || {}).map(([p, ok]) => `<tr><td>AI: ${e(cat.llm?.[p] || p)}</td><td>${yes(ok)}</td><td>${!ok && p === "claude_code" ? btn("claude_code") : ""}</td></tr>`).join("")}
@@ -1289,6 +1293,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;
       (async () => {
+      if (k === "tts_fish" && !(await sure(`Cài Fish Audio S2 Pro lên máy này?\nTải khoảng 22 GB (mã nguồn, PyTorch và model), mất khá lâu; máy không nhận video mới cho tới khi xong.${c.vram && c.vram < 24 ? `\nCard của máy có ${c.vram} GB VRAM, ít hơn mức 24 GB dự án ghi: có thể không chạy được.` : ""}`, "Cài Fish S2 Pro", false))) return;
       if (k.startsWith("model_") && c.vram && c.vram < (cat.model_sets?.[k.slice(6)]?.min_vram || 0) && !(await sure("Card của máy này có ít VRAM hơn mức model cần: có thể rất chậm hoặc không chạy. Vẫn tải?", "Vẫn tải", false))) return;
       b.focus();
       run(async () => { await R().ask(id, `/api/system/install/${encodeURIComponent(k)}`, "POST", {}); H.tasks[id] = now(); pollTasks(id); }, "Máy bắt đầu cài đặt.");
