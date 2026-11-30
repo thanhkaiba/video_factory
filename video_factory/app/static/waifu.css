@@ -2018,6 +2018,13 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 .turns { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .turns li { display:flex; align-items:center; gap:10px; min-height:52px; padding:6px 12px 6px 6px; background:var(--surface-2); border:2px solid var(--border); border-left:6px solid var(--border); border-radius:8px; }
 .turns li.hand { border-left-color:var(--primary); }
+/* another channel's video, as a channel manager sees it: no name, and a masked stranger in black for a face */
+.x-ava { flex:0 0 auto; border-radius:50%; object-fit:cover; object-position:50% 6%; background:#0d0a14; border:2px solid var(--ink); box-shadow:2px 2px 0 var(--muse); vertical-align:middle; }
+.turns li.x-turn { border-style:dashed; background:repeating-linear-gradient(-45deg,transparent 0 10px,color-mix(in srgb,var(--text) 4%,transparent) 10px 20px),var(--surface-2); }
+.turns li.x-turn .turn-t b { color:var(--text-2); font-style:italic; }
+.turn-lock { flex:none; width:44px; height:44px; display:grid; place-items:center; opacity:.4; }
+.x-chan { display:inline-flex; align-items:center; gap:6px; color:var(--text-2); font-style:italic; white-space:nowrap; }
+tr.x-row td { background:repeating-linear-gradient(-45deg,transparent 0 10px,color-mix(in srgb,var(--text) 3%,transparent) 10px 20px); }
 .turns li.drag { position:relative; z-index:2; border-color:var(--ink); box-shadow:6px 6px 0 var(--primary); rotate:-.6deg; background:var(--surface); }
 .turn-grip { flex:none; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:8px; background:none; color:var(--text-2); font-size:1.5rem; line-height:1; cursor:grab; touch-action:none; }
 .turn-grip:hover, .turn-grip:focus-visible { background:var(--primary-soft); color:var(--text); }

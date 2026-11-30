@@ -60,6 +60,11 @@
   const myKey = () => String(R().email() || "").trim().toLowerCase().replace(/\./g, ",");
   const mine = (c) => boss() || !!c?.managers?.[myKey()];
   const chans = () => Object.entries(H.channels).filter(([, c]) => c && c.name && mine(c)).sort((a, b) => a[1].name.localeCompare(b[1].name, "vi"));
+  // A channel manager also sees that other channels have videos waiting or being made (the real length of the line), but
+  // never whose or what: no title, no channel name, and a masked stranger for a picture.
+  const foreign = (j) => !boss() && !!j && !mine(H.channels[j.channel]);
+  const othersJobs = () => (boss() ? [] : Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && j.kind !== "crawl" && GROUPS.active.includes(j.status) && foreign(j)).sort((a, b) => (b[1].created || 0) - (a[1].created || 0)));
+  const X_NAME = "Video của kênh khác", xAvatar = (size = 26) => `<img class="x-ava" src="/static/art/thumb/2b.webp" alt="" style="width:${size}px;height:${size}px">`;
   const jobsOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
 
   // ---------------------------------------------------------------- data
@@ -77,7 +82,7 @@
     if (i.state === "setup") return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
     if (i.alert) return [`Tạm dừng: ${i.alert}`, "warn"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
-    if (["busy", "running"].includes(i.state)) return [i.doing ? `Đang làm: ${i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    if (["busy", "running"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   async function loadWorkers() {
@@ -497,6 +502,8 @@
       list = list.filter(([, j]) => plain(`${jobName(j)} ${j.topic || ""} ${H.channels[j.channel]?.name || ""}`).includes(find));
       if (!list.length) { box.innerHTML = `<div class="muted" style="padding:8px 0">Không có video nào khớp với “${e(H.filter.q.trim())}”. Thử từ khác, hoặc xoá ô tìm.</div>`; return; }
     }
+    // the whole queue, for a channel manager: other channels' videos in the line, masked
+    if (mode === "all" && !key && !hid && !find && ["", "active"].includes(H.filter.st || "")) list = [...list, ...othersJobs()].sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
     if (!list.length && hid) { box.innerHTML = '<div class="muted" style="padding:8px 0">Chưa ẩn video nào. Video bạn ẩn khỏi danh sách sẽ nằm ở đây và hiện lại được bất cứ lúc nào.</div>'; return; }
     if (!list.length) {
       // an empty list, said by the character, with the next thing to do (without her: the plain line as before)
@@ -509,6 +516,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
       // long words are cut with "…" and read in full on hover, so the row keeps room for its buttons
       const clip = (n) => `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${n};overflow:hidden;overflow-wrap:anywhere`;
+      if (foreign(j)) return `<tr class="x-row"><td style="min-width:180px"><b class="muted">${X_NAME}</b></td>${key ? "" : `<td><span class="x-chan">${xAvatar(22)}Kênh khác</span></td>`}<td>${jobLabel(j)}</td><td>${j.worker ? e(wname(j.worker)) : '<span class="muted">—</span>'}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td></td></tr>`;
       const where = j.worker ? `<span title="${e(wname(j.worker))}" style="display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(wname(j.worker))}</span>${live(j.worker) ? "" : '<span class="muted" style="white-space:nowrap">(đang tắt)</span>'}` : '<span class="muted">—</span>';
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
@@ -566,7 +574,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const DEMO = {};  // made-up waiting videos for a rehearsal (address ends in ?demo=turns): shown, never written
   const waitJob = (id) => H.jobs[id] || DEMO[id];
   const turnOrder = () => {
-    const left = new Map([...jobsOf().filter(([, j]) => j.status === "queued" && !j.worker && !j.hidden), ...Object.entries(DEMO)]), served = { ...(H.served || {}) }, out = [];
+    const left = new Map([...[...jobsOf(), ...othersJobs()].filter(([, j]) => j.status === "queued" && !j.worker && !j.hidden), ...Object.entries(DEMO)]), served = { ...(H.served || {}) }, out = [];
     const key = (j) => { const p = +j.prio || 0; return p > 0 ? [0, -p, 0, j.created || 0] : p < 0 ? [2, 0, 0, j.created || 0] : [1, 0, +served[j.channel] || 0, j.created || 0]; };
     const less = (x, y) => { for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
     for (let t = now(); left.size; t++) {
@@ -577,7 +585,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     return out;
   };
   async function setTurns(ids, upto) {  // the first upto+1 videos, in this order, are placed by hand
-    const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id));
+    const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id) && !foreign(waitJob(id)));  // another channel's video is not mine to place
     ch.forEach(([id, p]) => { waitJob(id).prio = p; });
     drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box));
     const real = ch.filter(([id]) => !id.startsWith("demo-"));
@@ -590,7 +598,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
       <div class="muted" style="margin-bottom:10px">Kéo <b>≡</b> để đổi thứ tự.</div>
-      <ol class="turns">${list.map(([id, j], i) => `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span></li>`).join("")}</ol>`;
+      <ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span></li>`).join("")}</ol>`;
     const ol = box.querySelector("ol"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
