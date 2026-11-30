@@ -40,6 +40,16 @@
         ".validate": "newData.hasChildren(['mode']) && (newData.child('mode').val() === 'game' || newData.child('mode').val() === 'pick')"
       }
     },
+    "vfgatelast": {
+      "$owner": {
+        ".read": "auth != null && auth.uid === $owner && root.child('vfo').child($owner).val() === true",
+        "$who": {
+          ".read": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists() && (!root.child('vfkick').child($owner).child($who).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($owner).child($who).val())))",
+          ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists() && (!root.child('vfkick').child($owner).child($who).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($owner).child($who).val())))",
+          ".validate": "newData.hasChildren(['theme', 'day']) && newData.child('theme').isString() && newData.child('theme').val().length <= 10 && newData.child('day').isString() && newData.child('day').val().length <= 12"
+        }
+      }
+    },
     "vfkick": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",

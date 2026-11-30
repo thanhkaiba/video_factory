@@ -2042,7 +2042,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() && (!g.login || !signInAt() || g.login === signInAt()) ? g : null; } catch { return null; } };
   const dayOf = (t = Date.now()) => { const x = new Date(t); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
   // "pick" way in: the theme of the day before is locked (one day each); to keep it, the game has to be passed
-  const yesterdayTheme = () => { try { const l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); return l && l.day === dayOf(Date.now() - DAY) ? l.theme : ""; } catch { return ""; } };
+  // kept on the server (vfgatelast/<owner>/<who>), so another phone or computer knows it too; this browser's copy if the server does not answer
+  const lastPath = () => `vfgatelast/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`;
+  const yesterdayTheme = async () => {
+    let l = await R().db("GET", lastPath()).catch(() => undefined);
+    if (l === undefined) try { l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); } catch { l = null; }
+    return l && l.day === dayOf(Date.now() - DAY) ? l.theme : "";
+  };
   const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
@@ -2073,7 +2079,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     d.addEventListener("cancel", (ev) => { if (!owner) ev.preventDefault(); });   // only the owner may leave without playing
     const done = (id) => {
       try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY, login: signInAt() })); } catch {}
-      if (id) try { localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf() })); } catch {}
+      if (id) { try { localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf() })); } catch {} R().db("PUT", lastPath(), { theme: id, day: dayOf() }).catch(() => {}); }
       d.close(); d.remove();
       gateLock(!!id);
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
@@ -2083,7 +2089,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (pickOnly) {   // no game: the four looks face up at once
       d.querySelector("#gt-h").textContent = "Chọn theme hôm nay";
       d.querySelector(".gt-eyebrow").textContent = "THEME · テーマ";
-      result(d, true, done, { lock: yesterdayTheme() });
+      result(d, true, done, { lock: await yesterdayTheme() });
       return;
     }
     d.querySelector(".gt-go").focus();
