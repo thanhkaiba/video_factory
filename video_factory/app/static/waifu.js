@@ -240,7 +240,7 @@
   };
   // The "funny" look (show level in studio.js): every picture of a character becomes a funny anime reaction from art/funny
   // (from Tenor), always the same one for the same character.
-  const FUNNY_N = 25;
+  const FUNNY_N = 78;   // still pictures (one frame of each reaction GIF), so the funny look stays calm
   const funnyOn = () => document.documentElement.dataset.show === 'funny';
   const funnyOf = (key) => { let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/funny/f${String((h % FUNNY_N) + 1).padStart(2, '0')}.webp`; };
   window.VFFunny = { on: funnyOn, of: funnyOf };
@@ -943,7 +943,7 @@
       <p class="wf-thx-lead">Studio này có các cô ấy bầu bạn. Cảm ơn tác giả, hoạ sĩ và nhà phát hành của từng bộ truyện, game; ảnh lấy từ các wiki Fandom và Azur Lane Wiki (bấm vào ảnh để mở trang nguồn). Bản quyền nhân vật và hình ảnh thuộc về họ: HoYoverse (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero), Kuro Games (Wuthering Waves), SHIFT UP (NIKKE), Manjuu · Yongshi · Yostar (Azur Lane), Square Enix (Final Fantasy VII, NieR), cùng tác giả của các bộ manga và anime có mặt ở đây. Các clip ngắn ở màn hình mở web và trong studio là tác phẩm của người hâm mộ, thuộc về tác giả của chúng. Đây là trang cá nhân, phi thương mại.</p>
       <div class="wf-thx-grid">${BUILT.map(card).join('')}</div>
       <p class="wf-thx-lead">Mặt sau thẻ theme: <a href="https://opengameart.org/content/fantasy-card-dark-cosmic" target="_blank" rel="noopener noreferrer">Fantasy Card - Dark Cosmic</a> (OpenGameArt, CC0).</p>
-      <p class="wf-thx-lead">Ảnh hài của theme おもしろ: các GIF anime trên <a href="https://tenor.com/search/anime-funny-reaction-gifs" target="_blank" rel="noopener noreferrer">Tenor</a>.</p>
+      <p class="wf-thx-lead">Ảnh hài của theme おもしろ: khung hình từ các GIF anime trên <a href="https://tenor.com/search/anime-funny-reaction-gifs" target="_blank" rel="noopener noreferrer">Tenor</a>.</p>
       <h3 class="wf-thx-h">Ảnh động (GIF) · <a href="https://tenor.com" target="_blank" rel="noopener noreferrer">Tenor</a></h3>
       <div class="wf-thx-gifs">${Object.keys(GIFS).map((g) => `<a href="${GIFS[g]}" target="_blank" rel="noopener noreferrer"><img src="${G}${g}.webp" alt="" loading="lazy"><small>${esc(BUILT.find((m) => m.gif === g)?.name || g)}</small></a>`).join('')}</div>
       ${custom.length ? `<h3 class="wf-thx-h">Ảnh bạn thêm từ link</h3><div class="wf-thx-grid">${custom.map(card).join('')}</div>` : ''}

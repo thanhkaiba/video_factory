@@ -198,6 +198,7 @@
   // ---------------------------------------------------------------- statuses
   const JOB = { queued: ["Chờ máy nhận", ""], claimed: ["Máy vừa nhận", "run"], waiting: ["Trong hàng đợi của máy", "run"], done: ["Xong", "ok"] };
   const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
+  GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
   const isReview = (j) => GROUPS.review.includes(j.status);
   const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
   const jobName = (j) => j.title || j.topic || (j.kind === "crawl" ? "Quét nguồn" : j.status === "queued" ? "AI sẽ tự chọn chủ đề" : "AI đang chọn chủ đề…");
@@ -329,7 +330,7 @@
     const tok = (H.tok = (H.tok || 0) + 1);  // a page that finishes loading after the user moved on must not paint (see fresh())
     const r = H.route;
     // the list's filter lives in the address (#/hub/queue?f=review); the search box is the queue's alone
-    H.filter.st = r.page === "queue" || (r.page === "channel" && r.tab === "videos") ? r.f || "" : "";
+    H.filter.st = r.page === "queue" ? r.f || "now" : r.page === "channel" && r.tab === "videos" ? r.f || "all" : "";
     if (r.page !== "queue") H.filter.q = "";
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
@@ -462,7 +463,7 @@
   }
 
   // ---------------------------------------------------------------- the video list (everywhere: queue, a channel, the dashboard)
-  const FILTERS = [["", "Tất cả"], ["active", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng / xong"], ["bad", "Lỗi / đã huỷ"], ["hidden", "Đã ẩn"]];
+  const FILTERS = [["now", "Đang làm & chờ"], ["all", "Tất cả"], ["active", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng / xong"], ["bad", "Lỗi / đã huỷ"], ["hidden", "Đã ẩn"]];
   // Hidden videos are not gone: the "Đã ẩn" list shows them, each with "Hiện lại".
   const hiddenOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && j.hidden && !j.moved && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   // Hiding (or showing again) is seen at once and written at once, a few rows at a time: closing the tab loses nothing,
