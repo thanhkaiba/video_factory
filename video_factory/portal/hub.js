@@ -367,13 +367,30 @@
         <span class="mg-chan-foot"><span class="mg-chan-run">${able.length ? `▸ ${e(able.map(wname).join(", "))}` : '<span class="badge bad">chưa có máy chạy được</span>'}</span><span class="btn small primary mg-chan-new" role="link" tabindex="0" data-newvid="${e(k)}" aria-label="Tạo video cho kênh ${e(c.name)}">✚ Tạo video</span></span>
       </span></a>`;
   }
+  // The newest build of the app (the tag of the latest release on GitHub, a commit's short name), so a machine's own
+  // version can be read against it. Asked at most every ten minutes; with no answer the pages simply do not compare.
+  const verOf = (id) => H.workers[id]?.caps?.version || H.workers[id]?.info?.version || "";
+  const behind = (id) => { const v = verOf(id); return !!(H.latest && v && v !== "dev" && v !== H.latest.tag); };
+  async function latestBuild() {
+    try { const c = JSON.parse(sessionStorage.getItem("vf-latest") || "null"); if (c && now() - c.at < 600000) { H.latest = c; return c; } } catch {}
+    try {
+      const r = await fetch("https://api.github.com/repos/thanhkaiba/video_factory/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) return H.latest || null;
+      const d = await r.json(), c = { tag: String(d.tag_name || ""), when: Date.parse(d.published_at || "") || 0, url: String(d.html_url || ""), at: now() };
+      if (!c.tag) return H.latest || null;
+      const fresh = !H.latest || H.latest.tag !== c.tag;
+      H.latest = c; try { sessionStorage.setItem("vf-latest", JSON.stringify(c)); } catch {}
+      if (fresh && H.active && ["machines", "machine", "dash"].includes(H.route?.page) && !isDirty()) render();  // the comparison appears on the page that is open
+      return c;
+    } catch { return H.latest || null; }
+  }
   function machinePanel(id, i) {
     const w = H.workers[id] || {}, info = w.info || {}, [label, cls] = stateOf(id), on = live(id), doing = info.doing;
     const pct = doing ? Math.max(0, Math.min(100, Math.round((Number(doing.progress) || 0) * 100))) : 0;
     // the art shows the state: is-run glows, is-hot (too warm, or stopped on a problem) gets a red rim, off is grey with a "đã về" tag
     const hot = on && (!!info.alert || info.m?.cpu_temp >= 90 || (info.m?.gpus || []).some((g) => g.temp >= 85));
     return `<a class="mg-mach ${on ? (hot ? "is-hot" : doing ? "is-run" : "is-idle") : "off"}" href="${href("m", id)}" style="--i:${i}">${host("m" + id, true)}<span class="mg-chan-in">
-      <span class="mg-mach-h"><b>${e(wname(id))}</b><span class="badge ${cls}">${on ? (doing ? "Đang chạy" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span></span>${moodLine(id)}
+      <span class="mg-mach-h"><b>${e(wname(id))}</b><span class="badge ${cls}">${on ? (doing ? "Đang chạy" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span>${behind(id) ? `<span class="badge warn" title="Máy chạy bản ${e(verOf(id))}; bản mới nhất là ${e(H.latest.tag)}">Có bản mới</span>` : ""}</span>${moodLine(id)}
       <small class="mg-mach-doing">${e(label)}</small>
       ${on && doing ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}
       <span class="mg-mach-foot">${on ? miniLoad(info.m) : `<span class="muted">${info.at ? `Liên lạc cuối ${ago(info.at)}` : "Chưa từng kết nối"}</span>`}</span>
@@ -1295,7 +1312,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       ${tile("Card đồ hoạ", gpu ? e(gpu) : "Chưa rõ", vram ? `${Math.round(vram)} GB VRAM` : "")}
       ${m.ram_total_gb ? tile("RAM", `${Math.round(m.ram_total_gb)} GB`) : ""}
       ${free != null ? tile("Ổ đĩa trống", `${Math.round(free)} GB`, m.disk_total_gb ? `trên ${Math.round(m.disk_total_gb)} GB` : "") : ""}
-      ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ")}
+      ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ", !H.latest ? "" : !ver || ver === "dev" ? `mới nhất: ${e(H.latest.tag)}` : ver === H.latest.tag ? '<span class="badge ok">mới nhất</span>'
+        : `<span class="badge warn">mới nhất: ${e(H.latest.tag)}</span>${H.latest.when ? ` · ra ${ago(H.latest.when)}` : ""}${boss() ? ` <button type="button" class="btn small primary" data-update="${e(id)}" ${live(id) ? "" : 'disabled title="Máy đang tắt"'} style="margin-top:6px">Cập nhật máy này</button>` : ""}`)}
       ${tile("Vai trò", w.info?.mode === "sync" ? "Chỉ đồng bộ kênh" : "Làm video")}
       ${tile("Kênh chạy được", `${ok}/${all.length}`)}
       ${tile("Phụ trách", H.reg[id]?.admin ? e(H.reg[id].admin) : "Chưa giao")}</div>`;
@@ -1444,6 +1462,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         return;
       }
       const ch = ev.target.closest("[data-fix-ch]"); if (ch) return onFix(ev, ch.dataset.fixCh);
+      const up = ev.target.closest("[data-update]");
+      if (up) return void sure(`Cập nhật máy “${wname(id)}” lên bản ${H.latest?.tag || "mới nhất"}?\nHàng đợi của máy tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Máy đang đăng video lên YouTube thì phải chờ đăng xong.`, "Cập nhật", false)
+        .then((y) => y && (up.focus(), run(async () => { await R().ask(id, "/api/update/apply", "POST", {}, 60000); }, "Máy đang tải bản mới và sẽ tự khởi động lại. Phiên bản trên trang này đổi sau vài phút.")));
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;
       (async () => {
@@ -2075,6 +2096,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   // ---------------------------------------------------------------- start
   async function refresh() {  // the rest of the pages: machines and their state every 20 s
     if (document.hidden || !H.active) return;
+    latestBuild();
     await loadWorkers().catch(() => {});
     if (!H.active) return;
     watchMachines();
