@@ -1972,3 +1972,23 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 .empty.gv-empty p::before { bottom:calc(100% - 1px); width:18px; height:14px; background:#17111f; }
 .empty.gv-empty p::after { bottom:calc(100% - 3.5px); width:13px; height:10px; background:#fff; }
 .empty.gv-empty p :is(a, b) { color:inherit; }
+
+/* ---- a balloon's drawings: a sound word lettered by hand at its corner, an emotion mark above it, strokes beside it */
+.fuki { --fk:#f59e0b; margin:0 14px 18px 0; }
+.fuki[data-mood="bad"] { --fk:#e11d48; } .fuki[data-mood="ask"] { --fk:#ff4fa3; } .fuki[data-mood="quiet"] { --fk:#7c6f8d; }
+.fk-sfx { position:absolute; right:-14px; bottom:-19px; z-index:1; font:400 1.3rem/1 'Dela Gothic One',var(--jp,sans-serif); font-style:normal; letter-spacing:.03em; color:var(--fk); -webkit-text-stroke:2.5px #fff; paint-order:stroke fill; text-shadow:2px 2px 0 #17111f; rotate:-9deg; white-space:nowrap; pointer-events:none; animation:fk-pop .42s cubic-bezier(.2,1.7,.4,1) .18s both; }
+.fuki[data-mood="quiet"] .fk-sfx { rotate:-3deg; font-size:.85rem; -webkit-text-stroke-width:3px; text-shadow:none; }
+.fk-mark { position:absolute; right:-15px; top:-18px; width:32px; height:32px; overflow:visible; pointer-events:none; animation:fk-pop .4s cubic-bezier(.2,1.7,.4,1) .06s both; }
+.fuki[data-mood="bad"] .fk-mark { animation:fk-pop .4s cubic-bezier(.2,1.7,.4,1) .06s both, fk-drip 1.1s .5s ease-in 2; }
+.fuki[data-mood="good"] .fk-mark { animation:fk-pop .4s cubic-bezier(.2,1.7,.4,1) .06s both, fk-twinkle .7s .5s ease-in-out 2; }
+.fuki[data-mood="ask"] .fk-mark { animation:fk-pop .4s cubic-bezier(.2,1.7,.4,1) .06s both, fk-beat .5s .5s ease-in-out 3; }
+.fk-lines { position:absolute; left:-17px; top:-15px; width:24px; height:24px; overflow:visible; pointer-events:none; rotate:-8deg; animation:fk-pop .3s ease-out both; }
+.fk-lines.blush { left:auto; right:26px; top:auto; bottom:-11px; width:22px; height:16px; rotate:0deg; opacity:.9; }
+@keyframes fk-pop { from { opacity:0; scale:0; } }
+@keyframes fk-drip { 50% { translate:0 7px; } }
+@keyframes fk-twinkle { 50% { scale:1.3; rotate:22deg; } }
+@keyframes fk-beat { 50% { scale:1.28; } }
+@media (prefers-reduced-motion:reduce) { .fk-sfx, .fk-mark, .fk-lines { animation:none!important; } }
+:root[data-show="calm"] :is(.fk-sfx, .fk-mark, .fk-lines), :root[data-focus="true"] :is(.fk-sfx, .fk-mark, .fk-lines) { animation:none!important; }
+#bell-panel button.item:has(.fuki) { padding-bottom:16px; } #bell-panel button.item .fuki ~ .muted { margin-top:2px; }
+.toast.gv-toast { padding:10px 14px 14px 0!important; }
