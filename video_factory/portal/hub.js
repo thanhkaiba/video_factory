@@ -1047,11 +1047,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     $v().innerHTML = `<div class="card"><h2>Máy được chạy kênh này</h2>
       <div class="muted" style="margin-bottom:8px">Mỗi máy tự kiểm tra nó có đủ model, giọng đọc, API key và AI mà kênh cần không. Máy thiếu điều kiện không nhận video của kênh dù được chọn.</div>
       <select id="c-wmode" style="max-width:640px"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây</option></select>
-      <div class="table-wrap vf-cards" style="margin-top:10px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
         const f = fitOf(id, key), [st, cls] = stateOf(id);
         const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : staleFit(f, key) ? fixList(id, f, key) : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f, key);
-        return `<tr><td><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""}></td><td style="white-space:nowrap"><a href="${href("m", id)}"><b>${e(wname(id))}</b></a></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
-      }).join("") || `<tr><td colspan="4">${emptyState("Chưa có máy nào.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`)}</td></tr>`}</tbody></table></div>
+        return `<tr><td><label class="check" style="margin:0;align-items:center"><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""} aria-label="Cho ${e(wname(id))} chạy kênh này"> <a href="${href("m", id)}"><b>${e(wname(id))}</b></a></label></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
+      }).join("") || `<tr><td colspan="3">${emptyState("Chưa có máy nào.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`)}</td></tr>`}</tbody></table></div>
       <div class="savebar"><button class="btn primary" id="cm-save">Lưu</button></div></div>`;
     $v().onclick = (ev) => onFix(ev, key);
     q("#cm-save").onclick = () => run(async () => {
@@ -1073,7 +1073,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   ];
   const oldFix = (text) => { const m = OLD_FIX.find(([re]) => re.test(text)); return m ? { text, set: m[1], set_label: m[2] } : { text }; };
   // the machine's answer predates the channel's last change: it is checking again
-  const staleFit = (f, key) => f && key && (f.rev || 0) < (H.channels[key]?.at || 0);
+  const staleFit = (f, key) => f && key && (f.rev || 0) < (H.channels[key]?.at || 0) && now() - (H.channels[key]?.at || 0) < 120000;
   function fixList(wid, f, key) {
     if (staleFit(f, key)) return '<span class="badge run">Đang kiểm tra lại…</span> <span class="muted">máy trả lời trong khoảng 30 giây</span>';
     const items = f.fixes?.length ? f.fixes : (f.missing || []).map(oldFix);
@@ -2643,9 +2643,34 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     for (const [t] of MEDIA_THEMES) for (const [sl] of MEDIA_SLOTS) for (const x of mediaList(t, sl)) { if (!use.has(x.src)) use.set(x.src, []); use.get(x.src).push([t, sl]); }
     return use;
   }
+  const zoomBtn = (src, kind, poster = "") => `<button type="button" class="md-zoom" data-zoom="${e(src)}" data-zkind="${e(kind)}" ${poster ? `data-zposter="${e(poster)}"` : ""} title="Xem cả ảnh" aria-label="Xem cả ảnh">⛶</button>`;
   const thumb = (x, cls = "") => (x.kind === "clip"
     ? `<video class="${cls}" ${x.poster ? `poster="${e(x.poster)}" preload="none"` : 'preload="metadata"'} src="${e(x.src)}" muted loop playsinline disablepictureinpicture></video><span class="md-play" aria-hidden="true">▶</span>`
-    : `<img class="${cls}" src="${e(x.src)}" alt="" loading="lazy" decoding="async">`);
+    : `<img class="${cls}" src="${e(x.src)}" alt="" loading="lazy" decoding="async">`) + zoomBtn(x.src, x.kind, x.poster);
+  // the whole picture (or the clip with its controls) over the page: ‹ › (or the arrow keys, or a swipe) for the others in
+  // the same list, Esc or a tap outside to close
+  function mediaView(btn) {
+    const all = [...(btn.closest(".md-grid, .md-pick, .md-modal-in, #view") || document).querySelectorAll("[data-zoom]")];
+    let i = Math.max(0, all.indexOf(btn));
+    q("#md-view")?.remove();
+    const v = document.createElement("div");
+    v.id = "md-view"; v.className = "md-view"; v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", "Xem cả ảnh");
+    const show = () => {
+      const b = all[i], src = b.dataset.zoom, kind = b.dataset.zkind;
+      v.innerHTML = `${kind === "clip" ? `<video src="${e(src)}" ${b.dataset.zposter ? `poster="${e(b.dataset.zposter)}"` : ""} controls autoplay loop playsinline></video>` : `<img src="${e(src)}" alt="" referrerpolicy="no-referrer">`}
+        <button type="button" class="md-view-x" data-vx aria-label="Đóng">✕</button>${all.length > 1 ? `<button type="button" class="md-view-nav prev" data-vp aria-label="Ảnh trước">‹</button><button type="button" class="md-view-nav next" data-vn aria-label="Ảnh sau">›</button><span class="md-view-n">${i + 1}/${all.length}</span>` : ""}`;
+    };
+    const close = () => { v.remove(); removeEventListener("keydown", key); };
+    const step = (d) => { i = (i + d + all.length) % all.length; show(); };
+    function key(ev) { if (ev.key === "Escape") close(); else if (ev.key === "ArrowRight") step(1); else if (ev.key === "ArrowLeft") step(-1); }
+    addEventListener("keydown", key);
+    v.onclick = (ev) => { if (ev.target.closest("[data-vp]")) return step(-1); if (ev.target.closest("[data-vn]")) return step(1); if (ev.target === v || ev.target.closest("[data-vx]")) close(); };
+    let x0 = null;
+    v.addEventListener("touchstart", (ev) => { x0 = ev.touches[0].clientX; }, { passive: true });
+    v.addEventListener("touchend", (ev) => { if (x0 == null) return; const dx = ev.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); });
+    show(); document.body.append(v); v.querySelector("[data-vx]").focus();
+  }
+  document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-zoom]"); if (!b) return; ev.preventDefault(); ev.stopPropagation(); mediaView(b); }, true);
   const asItem = (x) => ({ src: x.src, kind: x.kind, ...(x.poster ? { poster: x.poster } : {}), ...(x.name ? { name: x.name } : {}) });
   const readB64 = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
   // files from the computer -> the library; each one's new item
@@ -2730,7 +2755,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             ${F.warn ? `<div class="job-off" role="alert" style="margin:0">${e(F.warn)}</div>` : ""}
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
-          <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
+          <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${zoomBtn(x.src, x.kind)}<i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
           ${F.asked && F.items.length ? `<button type="button" class="btn small" data-find-more style="margin-top:8px" ${F.busy ? "disabled" : ""}>Tìm thêm (trang ${F.page + 1})</button>` : ""}
           <div class="md-modal-foot"><span class="muted" data-status role="status" style="flex:1;align-self:center"></span><button type="button" class="btn primary" data-fi-ok ${F.picked.size ? "" : "disabled"}>Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}</button></div>`
         : tab === "pc" ? `<div class="md-drop"><p>Chọn ${kinds.map((k) => KIND_NAME[k].toLowerCase()).join(", ")} trên máy. File sẽ vào kho, rồi vào mục này.</p><button type="button" class="btn primary" data-pc>Chọn file…</button><input type="file" accept="${accept}" multiple hidden data-file>

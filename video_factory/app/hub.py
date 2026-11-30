@@ -311,9 +311,10 @@ def _fit(cfg: dict) -> None:
         if isinstance(e, dict) and e.get("name"):
             probs = problems(_cfg_of(e))
             fit[key] = {"ok": not probs, "missing": [x["text"] for x in probs], "fixes": probs}  # (fixes: what to install, or what to switch the channel to)
-    if _hash(fit) != _mem["fit_sent"]:
+    sig = _hash([fit, _mem["rev"]])   # written for every change of the channels, even when the answer stays the same:
+    if sig != _mem["fit_sent"]:        # the portal waits for an answer newer than the change ("Đang kiểm tra lại...")
         cloud._put_or_drop(f"{cfg['base']}/fit", {k: {**v, "rev": _mem["rev"] or 0} for k, v in fit.items()})
-        _mem["fit_sent"] = _hash(fit)
+        _mem["fit_sent"] = sig
 
 
 def _refresh_copies() -> None:

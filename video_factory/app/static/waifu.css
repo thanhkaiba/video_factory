@@ -2335,3 +2335,17 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .vf-set .vf-done.on { border-style:solid; border-color:#3bb273; color:#3bb273; font-weight:700; background:color-mix(in srgb,#3bb273 10%,transparent); }
 .vf-set [data-sec].vf-sec-done::after { content:" ✓"; color:#3bb273; font-weight:900; }
 
+/* "⛶" on every picture of the theme library, and the whole picture over the page */
+.md-card, .md-pk { position:relative; }
+.md-zoom { position:absolute; right:6px; top:6px; z-index:2; display:grid; place-items:center; width:34px; height:34px; padding:0; border-radius:8px; border:2px solid #fff; background:#000a; color:#fff; font-size:17px; line-height:1; cursor:zoom-in; }
+.md-pk .md-zoom { width:28px; height:28px; font-size:14px; right:4px; top:4px; }
+.md-pk .md-play { display:none; }
+.md-zoom:hover, .md-zoom:focus-visible { background:var(--neon,#ff4fa3); }
+.md-card > img, .md-card > video { object-position:50% 18%; }
+.md-view { position:fixed; inset:0; z-index:10003; display:grid; place-items:center; background:#000e; padding:12px; }
+.md-view img, .md-view video { max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; border-radius:6px; box-shadow:0 10px 40px #000; }
+.md-view-x { position:absolute; right:12px; top:12px; width:44px; height:44px; border-radius:50%; border:2px solid #fff; background:#000a; color:#fff; font-size:20px; cursor:pointer; }
+.md-view-nav { position:absolute; top:50%; translate:0 -50%; width:48px; height:64px; border:0; border-radius:10px; background:#0008; color:#fff; font-size:34px; cursor:pointer; }
+.md-view-nav.prev { left:8px; } .md-view-nav.next { right:8px; }
+.md-view-n { position:absolute; bottom:14px; left:50%; translate:-50% 0; padding:2px 10px; border-radius:999px; background:#000a; color:#fff; font:700 13px system-ui,sans-serif; }
+
