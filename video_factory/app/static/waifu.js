@@ -720,14 +720,22 @@
     const here = location.hash.split('?')[0], m = info.who || current(), key = [here, m.id, info.title, info.sub, info.pic].join('|');
     if (!paBan) { paBan = document.createElement('header'); paBan.id = 'pa-ban'; }
     if (key !== paKey) {
-      const fresh = paKey.split('|')[0] !== here; paKey = key;
-      paBan.className = `pa-ban ${info.chan ? 'pa-chan' : ''} ${fresh ? 'pa-in' : ''}`;
-      paBan.style.setProperty('--muse', m.color);
-      paBan.innerHTML = `<span class="pa-ban-art" aria-hidden="true">${paFace(m, false)}</span>${info.no ? `<span class="pa-ban-no" aria-hidden="true">${info.no}</span>` : ''}
+      const fresh = paKey.split('|')[0] !== here, had = !!paKey; paKey = key;
+      const html = `<span class="pa-ban-art" aria-hidden="true">${paFace(m, false)}</span>${info.no ? `<span class="pa-ban-no" aria-hidden="true">${info.no}</span>` : ''}
         <span class="pa-ban-copy">${info.chan ? `<span class="pa-ban-ava">${info.pic ? `<img src="${esc(info.pic)}" alt="" onerror="this.remove()">` : ''}<i>${esc(info.title.slice(0, 1).toUpperCase())}</i></span>` : ''}
           <span class="pa-ban-txt"><small class="pa-ban-jp" aria-hidden="true">${esc(info.jp)}</small><strong role="heading" aria-level="1">${esc(info.title)}</strong>${info.sub ? `<small class="pa-ban-sub">${esc(info.sub)}</small>` : ''}</span></span>
         <span class="pa-ban-who" aria-hidden="true"><i>${esc(m.jp || '')}</i>${esc(m.name)}</span>`;
-      if (fresh) setTimeout(() => paBan.classList.remove('pa-in'), 600);
+      const put = () => {
+        if (paKey !== key) return;   // something newer came meanwhile
+        paBan.className = `pa-ban ${info.chan ? 'pa-chan' : ''} ${fresh ? 'pa-in' : ''}`;
+        paBan.style.setProperty('--muse', m.color);
+        paBan.innerHTML = html;
+        if (fresh) setTimeout(() => paBan.classList.remove('pa-in'), 600);
+      };
+      // the same page with another character: the new picture is decoded first, and only then swapped in (no blank, no jump)
+      const src = srcOf(m);
+      if (had && !fresh && !paSeen.has(src)) { const im = new Image(); im.src = src; (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).finally(() => { paSeen.add(src); put(); }); }
+      else put();
     }
     if (view.firstElementChild !== paBan) view.prepend(paBan);
   }

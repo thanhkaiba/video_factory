@@ -2325,4 +2325,9 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-upd.bad { border-color:#ff5d7a; background:color-mix(in srgb,#ff5d7a 12%,var(--surface-2)); } .md-upd.bad .md-upd-ico { background:#ff5d7a; color:#fff; }
 .md-upd .mg-bar { margin-top:4px; }
 #md-state { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* the machines page's character when the picture is not a cut-out (おもしろ, the owner's own): a framed card that fits */
+.mx-fig img.mx-card { left:auto; right:8%; top:6%; width:min(360px,78%); height:auto; aspect-ratio:3/4; object-fit:cover; object-position:50% 25%; translate:none; rotate:2.5deg;
+  border:4px solid var(--ink,#111); border-radius:6px; box-shadow:10px 10px 0 var(--neon,#ff4fa3); filter:none; animation:mx-card-in .6s cubic-bezier(.16,1,.3,1) both; }
+@keyframes mx-card-in { from { opacity:0; rotate:-4deg; } }
+.cf-muse img.mx-card { left:50%; top:12px; translate:-50% 0; height:calc(100% - 24px); width:auto; aspect-ratio:3/4; object-fit:cover; object-position:50% 25%; border:3px solid var(--ink,#111); border-radius:6px; filter:none; }
 

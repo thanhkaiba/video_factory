@@ -264,11 +264,11 @@ html.vf-sp-hold #vf-portal .card{background:#0b0716cc;color:#fff;border:1px soli
     if (gone) return;
     var card = document.getElementById("vf-portal");
     if (card && !held) { held = true; el.classList.add("hold"); root.classList.add("vf-sp-hold"); root.style.setProperty("--muse", hex); }  // sign-in: she stays behind the card
-    if (!card && held) { held = false; el.classList.remove("hold"); root.classList.remove("vf-sp-hold"); stage("Đang lấy dữ liệu", 78); }
+    if (!card && held) { held = false; el.classList.remove("hold"); root.classList.remove("vf-sp-hold"); stage("Đang lấy dữ liệu", 78); setTimeout(function () { if (!held) leave(); }, 9000); }   // signed in: the first page gets nine seconds, then the screen goes anyway
     if (!card && drawn()) { var wait = 2200 - (Date.now() - t0); wait > 0 ? setTimeout(leave, wait) : leave(); }
   }
   var mo = new MutationObserver(look);
   mo.observe(root, { childList: true, subtree: true });
-  setTimeout(function () { if (!held) leave(); }, 12000);  // never in the way for long, whatever went wrong
+  setTimeout(function fallback() { if (gone) return; if (!held) leave(); else setTimeout(fallback, 3000); }, 12000);  // never in the way for long, whatever went wrong (and not for ever after a sign-in card)
 })();
 </script>

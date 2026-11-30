@@ -1508,12 +1508,18 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const W = window.VFWaifu, l = (W?.all?.() || []).filter((m) => m.cut && !m.fx && !m.wide && !m.own);
     if (!l.length) return "";
     const cur = W.current(), m = l.includes(cur) ? cur : l[new Date().getDate() % l.length];
-    return `<img src="${e(W.srcOf(m))}" alt="" decoding="async" style="--muse:${e(m.color)}">`;
+    const src = W.srcOf(m), cut = src === (m.src || `/static/art/waifu/${m.id}.webp`);
+    // a clean cut-out stands full height; any other picture (おもしろ, the owner's own) is a framed card that fits
+    return `<img src="${e(src)}" alt="" decoding="async" class="${cut ? "" : "mx-card"}" style="--muse:${e(m.color)}">`;
   }
   function stageArt() {
     const box = q("#mx-fig"); if (!box) return;
     const ids = machines(), mood = !ids.length || ids.some(live) ? "on" : "off";
-    if (box.dataset.mood === mood) return;
+    if (box.dataset.mood === mood) { box.dataset.next = ""; return; }
+    // a heartbeat that comes late must not swap the whole picture back and forth: the new mood has to hold for a minute
+    if (box.dataset.mood && box.dataset.next !== mood) { box.dataset.next = mood; box.dataset.since = String(Date.now()); return; }
+    if (box.dataset.mood && Date.now() - Number(box.dataset.since || 0) < 60000) return;
+    box.dataset.next = "";
     box.dataset.mood = mood;
     box.innerHTML = mood === "off" ? sleepArt("fleet" + new Date().getDate()) + '<b class="mx-cap"><i lang="ja">おやすみ</i>Cả xưởng đang ngủ… bật một máy là dậy ngay.</b>' : standArt();
   }
