@@ -238,8 +238,13 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
     seen.add(it.src); items.push(it);
   }
   const failed = runs.map((r, i) => (r.status === "rejected" ? `${jobs[i][0]}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
-  items.sort((a, b) => (b.score || 0) - (a.score || 0) || (+b.w * +b.h) - (+a.w * +a.h));   // best first
-  return { items: await forBrowser(items.slice(0, 160)), queries: p.queries, note: p.note, by: by || "keywords", failed, dropped };
+  // best first within each site, the sites taking turns: one site with many votes does not push the others out of the 160
+  const bySite = {};
+  for (const it of items) (bySite[it.site] ||= []).push(it);
+  Object.values(bySite).forEach((l) => l.sort((a, b) => (b.score || 0) - (a.score || 0) || (+b.w * +b.h) - (+a.w * +a.h)));
+  const lists = Object.values(bySite), mixed = [];
+  for (let i = 0; mixed.length < 160 && lists.some((l) => l[i]); i++) for (const l of lists) if (l[i] && mixed.length < 160) mixed.push(l[i]);
+  return { items: await forBrowser(mixed), queries: p.queries, note: p.note, by: by || "keywords", failed, dropped };
 });
 
 exports._find = { danbooru, safebooru, wallhaven, moebooru, openverse, fallback, plan, good, filterOf };
