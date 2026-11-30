@@ -221,7 +221,7 @@
       <span style="width:9px;height:9px;border-radius:50%;background:#ef4444;animation:vfpulse 1.6s infinite"></span><b style="letter-spacing:.08em;color:#ef4444">LIVE</b>
       <span class="vf-live-name"><span class="vf-live-pre">Đang điều khiển máy </span><b>${esc(name || id)}</b></span>
       <button class="btn small primary" style="border-radius:999px">← <span class="vf-live-long">Về trang </span>Quản trị</button>`;
-    bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); location.hash = ""; location.reload(); };
+    bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); let back = ""; try { back = sessionStorage.getItem("vf-back") || ""; sessionStorage.removeItem("vf-back"); } catch {} location.hash = back.startsWith("#/hub") ? back : ""; location.reload(); };
     document.body.appendChild(bar);
     document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar
     setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && online({ info: w }) ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);

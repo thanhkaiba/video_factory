@@ -110,7 +110,9 @@
   async function loadChannels() { H.channels = (await R().rest("GET", "channels")) || {}; }
   async function loadCatalog() {
     const c = await R().rest("GET", "hub/catalog");  // a failed read is the caller's to show; "no catalogue yet" is a clean null
+    const hadCat = !!H.cat;
     try { H.cat = c?.data ? JSON.parse(c.data) : null; } catch { H.cat = null; }
+    if (!hadCat && H.cat && H.active && H.started && ["dash", "new"].includes(H.route?.page)) setTimeout(() => { if (!isDirty()) render(); }, 0);
   }
   async function bump() { await R().rest("PUT", "hub/rev", now()); }
   // One live connection for every tab of this browser. The database answers over HTTP/1.1, where a browser allows
@@ -152,7 +154,7 @@
   function listenJobs() {
     H.es?.close(); H.es = null;
     if (document.hidden && !lead) return;  // taken again when the tab is looked at
-    const es = (H.es = R().stream("hub/jobs", 'orderBy="$key"&limitToLast=300'));
+    const es = (H.es = R().stream("hub/jobs", 'orderBy="$key"&limitToLast=800'));
     const on = (ev) => {
       const m = JSON.parse(ev.data);
       if (!m) return;
@@ -300,6 +302,7 @@
     v.insertAdjacentHTML("afterbegin", `<h1 class="pg-h1">${e(pageTitle(r))}</h1>`);
   }
   function render() {
+    q("#vf-pick [data-x]")?.click();
     H.route = parse();
     clearTimeout(pollLive.t);
     drawSide();
@@ -335,7 +338,7 @@
     qa("#view button:not([data-mt]), #view input, #view select, #view textarea").forEach((x) => { x.disabled = true; x.title = "Chỉ Admin tổng điều khiển máy"; });
     if (!q("#view-only")) $v().insertAdjacentHTML("afterbegin", `<div id="view-only">${note("Bạn đang xem với quyền Quản trị kênh: chỉ Admin tổng thêm, đổi tên, cài đặt hay điều khiển máy.")}</div>`);
   }
-  const noCat = () => (H.cat ? "" : note("Chưa có danh mục lựa chọn (ngôn ngữ, giọng đọc, model…). Danh sách này do máy worker gửi lên khi kết nối: ghép và bật ít nhất một máy (trang <b>Máy</b>), chờ khoảng một phút rồi tải lại trang.", "warn"));
+  const noCat = () => (H.cat ? "" : note(`<b>Bước 1: cần một máy làm video đang bật.</b> Kênh được tạo từ danh sách ngôn ngữ, giọng đọc và model mà máy gửi lên khi kết nối. Thêm và bật một máy, chờ khoảng một phút là tạo kênh được. <a class="btn small primary" style="margin-left:6px" href="${href("machines")}">Thêm máy</a>`, "warn"));
   const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
 
   // ---------------------------------------------------------------- dashboard: a manga page
@@ -378,14 +381,17 @@
   }
   function drawDash() {
     const cs = chans();
-    $v().innerHTML = `${VFStudio.hero(true)}${noCat()}
+    const body = `${noCat()}
       <div class="mg-strip" id="dash-kpi"></div>
       <div id="dash-review"></div>
       <section class="mg-sec">${secHead("01", "Kênh của bạn", "チャンネル", `${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
-        ${cs.length ? `<div class="mg-chans">${cs.map(chanPanel).join("")}</div>` : emptyState("Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server.", `<a class="btn primary" href="${href("new")}">Tạo kênh</a>`, "noChannels")}</section>
+        ${cs.length ? `<div class="mg-chans">${cs.map(chanPanel).join("")}</div>` : emptyState(H.cat ? "Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server." : "Chưa có kênh nào. Trước hết cần một máy làm video đang bật, rồi mới tạo kênh được.", H.cat ? `<a class="btn primary" href="${href("new")}">Tạo kênh</a>` : `<a class="btn primary" href="${href("machines")}">Bước 1: Thêm máy làm video</a>`, "noChannels")}</section>
       <section class="mg-sec">${secHead("02", "Máy làm video", "マシン", `<a class="btn small" href="${href("machines")}">Quản lý máy ▸</a>`)}<div id="dash-machines"></div></section>`;
+    if (q("#view > .kv") && q("#dash-body")) q("#dash-body").innerHTML = body;
+    else $v().innerHTML = `${VFStudio.hero(true)}<div id="dash-body" style="display:contents">${body}</div>`;
     drawDashLive();
   }
+  const setHtml = (el, html) => { if (el.__html === html && el.firstChild) return false; el.__html = html; el.innerHTML = html; return true; };
   function drawDashLive() {
     const rv = q("#dash-review"), mb = q("#dash-machines"), kp = q("#dash-kpi");
     if (kp) {
@@ -393,7 +399,7 @@
       // the big kanji tell the state too: 作 moves while a machine is rendering, 待 turns gold when videos wait for the owner, 機 turns red when a machine is off
       const gv = { "作": all.some(([, j]) => ["running", "uploading"].includes(j.status)) ? "gv-busy" : "", "待": count("review") ? "gv-wait" : "", "機": ids.some((id) => !live(id)) ? "gv-down" : "" };
       const tile = (n, l, jp, link, hot) => `<${link ? `a href="${link}"` : "div"} class="mg-kpi ${hot ? "hot" : ""} ${gv[jp] || ""}"><span class="mg-chan-in"><b>${n}</b><small>${l}</small><i aria-hidden="true">${jp}</i></span></${link ? "a" : "div"}>`;
-      kp.innerHTML = tile(chans().length, "Kênh", "道") + tile(count("active"), "Đang sản xuất", "作", withFilter(href("queue"), "active")) + tile(count("review"), "Chờ bạn duyệt", "待", withFilter(href("queue"), "review"), count("review") > 0) + tile(count("done"), "Đã đăng / xong", "済", withFilter(href("queue"), "done")) + tile(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", "機", href("machines"));
+      setHtml(kp, tile(chans().length, "Kênh", "局") + tile(count("active"), "Đang sản xuất", "作", withFilter(href("queue"), "active")) + tile(count("review"), "Chờ bạn duyệt", "待", withFilter(href("queue"), "review"), count("review") > 0) + tile(count("done"), "Đã đăng / xong", "済", withFilter(href("queue"), "done")) + tile(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", "機", href("machines")));
     }
     if (rv) {
       const need = jobsOf().filter(([, j]) => isReview(j));
@@ -402,7 +408,7 @@
     }
     if (mb) {
       const ids = machines();
-      mb.innerHTML = ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`, "noMachines");
+      setHtml(mb, ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`, "noMachines"));
     }
   }
 
@@ -455,11 +461,18 @@
         : `<div class="muted" style="padding:8px 0">${mode === "review" ? "" : "Chưa có video nào."}</div>`;
       return;
     }
-    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
+const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
+        box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
       const where = j.worker ? `${e(wname(j.worker))}${live(j.worker) ? "" : ' <span class="muted">(đang tắt)</span>'}` : '<span class="muted">—</span>';
       // a video kept on a machine that is off: the row says why its button is grey and what to do
-      const offWhy = j.worker && j.local_id && !live(j.worker) && isReview(j) ? `<div class="job-off" role="note">Máy <b>${e(wname(j.worker))}</b> đang tắt — bật máy để duyệt</div>` : "";
-      const stuck = j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000;
+      // a video whose machine is off, or that no machine can take: the row says so, and what to do
+      const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
+      const offWhy = dead && j.local_id && isReview(j) ? `<div class="job-off" role="note">Máy <b>${e(wname(j.worker))}</b> đang tắt — bật máy để duyệt</div>`
+        : dead && ["running", "waiting", "uploading", "claimed"].includes(j.status) ? `<div class="job-off" role="note">Máy <b>${e(wname(j.worker))}</b> đang tắt — video chờ máy bật lại${now() - (j.updated || 0) > 15 * 60000 ? ", hoặc giao máy khác làm lại từ đầu" : ""}</div>`
+        : able && !able.length ? `<div class="job-off" role="note">Chưa có máy nào chạy được kênh này — <a href="${href("c", j.channel, "machines")}">xem thiếu gì</a></div>`
+        : able && !able.some(live) ? `<div class="job-off" role="note">Máy ${able.map((w) => `<b>${e(wname(w))}</b>`).join(", ")} đang tắt — bật máy để bắt đầu</div>` : "";
+      // stuck: claimed and never started, or being made on a machine that has been off for a quarter of an hour
+      const stuck = (j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000) || (dead && ["running", "waiting", "uploading"].includes(j.status) && now() - (j.updated || 0) > 15 * 60000);
       const acts = [];
       if (j.worker && j.local_id) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
@@ -475,30 +488,45 @@
       return `<tr><td><b>${e(jobName(j))}</b>${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${j.youtube_id ? `<div><a href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">Xem trên YouTube</a></div>` : ""}${offWhy}</td>
         ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
+    if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
       const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
-      if (t.dataset.open) { leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
+      if (t.dataset.open) { try { sessionStorage.setItem("vf-back", location.hash); } catch {} leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
       if (t.dataset.del) return sure(`Huỷ video “${jobName(j).slice(0, 80)}”? Video đang chờ này sẽ bị xoá khỏi hàng đợi và không lấy lại được.`, "Huỷ video").then((y) => y && run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ video."));
       if (t.dataset.hide) return hideJobs([id]);
       if (t.dataset.show) return run(() => setHidden([id], false), "Đã hiện lại video.");
       if (t.dataset.retry) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}), "Máy đó làm lại video (giữ phần đã xong).");
       if (t.dataset.cancel) return sure(`Huỷ video “${jobName(j).slice(0, 80)}” trên máy ${wname(j.worker)}? Máy dừng làm video này; phần đã làm vẫn nằm trên máy.`, "Huỷ video").then((y) => y && run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ."));
-      if (t.dataset.move) return run(async () => {
+      if (t.dataset.move) return (async () => {
+        // the machine holding it is only off, not gone: when it comes back it will carry on with its own copy
+        const half = ["running", "waiting", "uploading"].includes(j.status);
+        if (half && !(await sure(`Giao “${jobName(j).slice(0, 80)}” cho máy khác làm lại từ đầu?\nMáy ${wname(j.worker)} đang giữ bản làm dở. Nếu máy đó bật lại, nó có thể làm tiếp bản của nó và ra hai video: khi ấy hãy huỷ một bản.`, "Giao máy khác", false))) return;
+        return run(async () => {
         const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
         await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name });
-      }, "Đã đưa lại vào hàng đợi chung.");
+      }, "Đã đưa lại vào hàng đợi chung."); })();
     };
   }
   function drawQueue() {
-    $v().innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
+    $v().innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
       <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]"));
     q("#jq").oninput = (ev) => { H.filter.q = ev.target.value; drawJobList(q("[data-jobs]")); };
+    q("#jf-retry").onclick = async () => {
+      const list = jobsOf().filter(([, j]) => !j.hidden && j.status === "error" && j.worker && j.local_id && live(j.worker));
+      if (!list.length) return say("Không có video lỗi nào nằm trên một máy đang bật để thử lại.");
+      if (!(await sure(`Thử lại ${list.length} video lỗi trên chính máy đang giữ chúng? Phần đã làm xong được giữ.`, `Thử lại ${list.length} video`, false))) return;
+      run(async () => {
+        let bad = 0;
+        for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map(([, j]) => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}).catch(() => { bad++; })));
+        if (bad) throw new Error(`${bad}/${list.length} video chưa thử lại được (máy không trả lời). Thử lại sau ít phút.`);
+      }, `Đã cho ${list.length} video làm lại.`);
+    };
     q("#jf-clean").onclick = () => {
       const ids = jobsOf().filter(([, j]) => !j.hidden && ["published", "cancelled", "done"].includes(j.status)).map(([id]) => id);
       if (!ids.length) return say("Không có video đã đăng hay đã huỷ nào để ẩn.");
@@ -555,6 +583,8 @@
           <span class="fit" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
           <span class="muted" id="nv-hint"></span></div>
         <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
+        ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối ở Tổng quan kênh</a></div>`}
+        <div class="muted" style="margin-top:8px">Phím tắt: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> trong ô chủ đề để tạo.</div>
         <div class="muted" style="margin-top:8px">${able.length ? `Máy làm được kênh này: ${able.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
@@ -580,14 +610,22 @@
     };
     q("#nv-topics").oninput = sync; sync();
     H.dirty = () => H.route.page === "channel" && H.route.tab === "videos" && !!(q("#nv-topics")?.value.trim() || q("#nv-notes")?.value.trim());  // topics typed and not sent yet
-    q("#nv-go").onclick = () => run(async () => {
+    q("#nv-topics").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); q("#nv-go").click(); } });
+    if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)
+    q("#nv-go").onclick = () => { const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
       const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x });
-      if (topics.length) for (const t of topics) await add({ topic: t });
+      // a line leaves the box as soon as its video is in the queue: if one fails half way, pressing again sends only the rest
+      if (topics.length) for (const t of topics) { await add({ topic: t }); const box = q("#nv-topics"); if (box) { const rest = box.value.split("\n"); const at = rest.findIndex((l) => l.trim() === t); if (at >= 0) { rest.splice(at, 1); box.value = rest.join("\n"); } } }
       else if (type === "vietsub") await add({ kind: "crawl", count: n, topic: `Quét nguồn lấy ${n} video mới` });
       else for (let i = 0; i < n; i++) await add({});
       q("#nv-topics").value = ""; q("#nv-notes").value = ""; q("#nv-auto").value = 1; sync();
-    }, "Đã đưa vào hàng đợi. Máy rảnh sẽ tự nhận.");
+      window.VFShow?.launch(spot.left + spot.width / 2, spot.top + spot.height / 2, "Vào hàng đợi!");  // the scene plays for a video that really is in the queue
+      const can = runners(key), cf = cfgOf(H.channels[key]);
+      say((!can.length ? "Đã đưa vào hàng đợi, nhưng CHƯA có máy nào chạy được kênh này: mở Máy chạy kênh để xem thiếu gì."
+        : !can.some(live) ? `Đã đưa vào hàng đợi. Máy ${can.map(wname).join(", ")} đang tắt: bật máy để bắt đầu.` : "Đã đưa vào hàng đợi. Máy rảnh sẽ tự nhận.")
+        + (cf.script_review !== false || cf.ask_refs !== false || !cf.auto_publish ? " Bạn sẽ được gọi để duyệt trước khi video lên sóng." : ""), !can.length);
+    }); };
   }
   function chanMachines(key) {
     const c = H.channels[key], allowed = c.workers ? Object.keys(c.workers) : null;
@@ -595,7 +633,7 @@
     $v().innerHTML = `<div class="card"><h2>Máy được chạy kênh này</h2>
       <div class="muted" style="margin-bottom:8px">Mỗi máy tự kiểm tra nó có đủ model, giọng đọc, API key và AI mà kênh cần không. Máy thiếu điều kiện không nhận video của kênh dù được chọn.</div>
       <select id="c-wmode" style="max-width:640px"><option value="auto" ${allowed ? "" : "selected"}>Mọi máy đủ điều kiện</option><option value="pick" ${allowed ? "selected" : ""}>Chỉ các máy tôi tích dưới đây</option></select>
-      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
+      <div class="table-wrap vf-cards" style="margin-top:10px"><table><thead><tr><th></th><th>Máy</th><th>Trạng thái</th><th>Đủ điều kiện cho kênh?</th></tr></thead><tbody>${machines().map((id) => {
         const f = fitOf(id, key), [st, cls] = stateOf(id);
         const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : staleFit(f, key) ? fixList(id, f, key) : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f, key);
         return `<tr><td><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""}></td><td style="white-space:nowrap"><a href="${href("m", id)}"><b>${e(wname(id))}</b></a></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
@@ -1058,7 +1096,7 @@
     d.setAttribute("aria-label", "Thêm máy");
     d.innerHTML = `<div class="card" style="margin:0"><div class="head"><h2 style="margin:0">Thêm máy</h2><span class="spacer"></span><button type="button" class="btn small" data-x>Đóng</button></div>
       <div class="row" style="align-items:end;margin-top:10px"><div style="flex:1;min-width:180px"><label for="mk-name">Tên máy</label><input id="mk-name" placeholder="vd: may-4090"></div><button type="button" class="btn primary fit" id="mk-add">Tạo mã kết nối máy</button></div>
-      <div class="muted" style="margin-top:8px">Dán mã vào ô “Mã ghép nối” của Video Factory trên máy đó (màn hình đầu tiên khi mở chương trình). Máy tự lấy API key và đăng nhập từ server, tự chạy cùng Windows.</div><div id="mk-out" role="status"></div></div>`;
+      <ol class="muted" style="margin:10px 0 0;padding-left:20px;line-height:1.7"><li>Trên máy tính Windows sẽ làm video: tải <a href="https://github.com/thanhkaiba/video_factory/releases/latest" target="_blank" rel="noopener">Video Factory</a> về và mở lên.</li><li>Ở đây: đặt tên máy rồi bấm <b>Tạo mã kết nối máy</b>.</li><li>Dán mã vào ô “Mã ghép nối” (màn hình đầu tiên của chương trình). Máy tự lấy API key và đăng nhập từ server, tự chạy cùng Windows.</li></ol><div id="mk-out" role="status"></div></div>`;
     document.body.appendChild(d);
     const out = d.querySelector("#mk-out"), name = d.querySelector("#mk-name"), go = d.querySelector("#mk-add");
     d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-x]")) d.close(); });
@@ -1576,7 +1614,7 @@
       const prev = seenStatus[id];
       seenStatus[id] = j.status;
       if (!jobsBaseline || prev === j.status || !j.status) continue;
-      const ch = H.channels[j.channel]?.name || "", name = jobName(j), link = href("c", j.channel, "videos"), d = { t: name, c: ch };
+      const ch = H.channels[j.channel]?.name || "", name = jobName(j), link = isReview(j) ? withFilter(href("queue"), "review") : j.status === "error" ? withFilter(href("queue"), "bad") : href("c", j.channel, "videos"), d = { t: name, c: ch };
       if (isReview(j)) notify(`r:${id}:${j.status}`, `Chờ bạn duyệt: ${name} · ${ch}`, "review", link, voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id));
       else if (["published", "scheduled", "done"].includes(j.status)) {
         notify(`d:${id}:${j.status}`, `${j.status === "scheduled" ? "Đã hẹn giờ đăng" : j.status === "done" ? "Xong" : "Đã đăng"}: ${name} · ${ch}`, "done", link, voice(j.status, d, id));
@@ -1858,14 +1896,15 @@
       out.push({ label: `Tạo video cho ${c.name}`, hint: "Kênh", href: href("c", k, "videos") });
       for (const [tab, name] of Object.entries(CHAN_TAB)) out.push({ label: `${c.name} › ${name}`, hint: "Kênh", href: href("c", k, tab) });
     }
-    for (const id of machines()) out.push({ label: wname(id), hint: live(id) ? "Máy · đang bật" : "Máy · tắt", href: href("m", id) });
+    for (const id of machines()) { out.push({ label: wname(id), hint: live(id) ? "Máy · đang bật" : "Máy · tắt", href: href("m", id) }); if (boss()) out.push({ label: `${wname(id)} › Cài đặt nâng cao`, hint: "Máy", href: href("m", id, "advanced") }); }
+    for (const [k, l] of FILTERS) if (k) out.push({ label: `Hàng đợi › ${l}`, hint: "Hàng đợi", href: withFilter(href("queue"), k) });
     return out;
   };
   // A channel or machine card grows into its page: the card and the page's banner are one picture to the browser
   // (view transitions; without them, or when less motion is asked for, the link opens as any other).
   document.addEventListener("click", (ev) => {
     const card = H.active && !ev.defaultPrevented && ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && ev.target.closest?.("a.mg-chan, a.mg-mach");
-    if (!card || ev.target.closest("[data-newvid]") || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches || isDirty()) return;
+    if (!card || ev.target.closest("[data-newvid]") || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.focus === "true" || isDirty()) return;
     ev.preventDefault();
     const root = document.documentElement, to = card.getAttribute("href");
     card.style.viewTransitionName = "vf-morph"; root.classList.add("vt-morph");
@@ -1875,7 +1914,7 @@
       await drawn; await new Promise((r) => setTimeout(r, 40));  // the page, then its banner (drawn a moment later)
       const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = "vf-morph";
     });
-    t.finished.catch(() => {}).finally(() => { root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
+    t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
   window.VF_HUB = { open, commands, go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
 })();

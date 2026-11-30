@@ -33,7 +33,7 @@
     { id: 'ruanmei', name: 'Ruan Mei', jp: 'ルアン・メェイ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Ruan_Mei', cut: true, fx: true, line: 'Thử nghiệm thêm một tập nữa nhé.', color: '#14b8a6', gif: 'ruanmei1' },
     { id: 'aglaea', name: 'Aglaea', jp: 'アグライア', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Aglaea', cut: true, fx: true, line: 'Dệt câu chuyện bằng sợi vàng.', color: '#d4a017' },
     { id: 'yor', name: 'Yor Forger', jp: 'ヨル・フォージャー', series: 'SPY×FAMILY', wiki: 'https://spy-x-family.fandom.com/wiki/Yor_Forger', cut: true, line: 'Hôm nay ta "xử lý" kịch bản nào đây?', color: '#e0354f', gif: 'yor1' },
-    { id: 'albedo', name: 'Albedo', jp: 'アルベド', series: 'Overlord', wiki: 'https://overlordmaruyama.fandom.com/wiki/Albedo', cut: true, line: 'Mọi video đều thuộc về ngài, đạo diễn ♡', color: '#a78bfa', gif: 'albedo1' },
+    { id: 'albedo', name: 'Albedo', jp: 'アルベド', series: 'Overlord', wiki: 'https://overlordmaruyama.fandom.com/wiki/Albedo', cut: true, line: 'Vì Ainz-sama… video này phải hoàn hảo tuyệt đối.', color: '#a78bfa', gif: 'albedo1' },
     { id: 'makima', name: 'Makima', jp: 'マキマ', series: 'Chainsaw Man', wiki: 'https://chainsaw-man.fandom.com/wiki/Makima', cut: true, line: 'Ngoan nào. Bấm Tạo video đi.', color: '#ef4444', gif: 'makima1' },
     { id: 'aerith', name: 'Aerith Gainsborough', jp: 'エアリス', series: 'Final Fantasy VII', wiki: 'https://finalfantasy.fandom.com/wiki/Aerith_Gainsborough', cut: true, line: 'Ý tưởng nở hoa rồi kìa!', color: '#f472b6', gif: 'aerith1' },
     { id: 'mitsuri', name: 'Mitsuri Kanroji', jp: '甘露寺蜜璃', series: 'Demon Slayer', wiki: 'https://kimetsu-no-yaiba.fandom.com/wiki/Mitsuri_Kanroji', cut: true, line: 'Kênh mới hả? Tim mình đập thình thịch luôn!', color: '#f472b6', gif: 'mitsuri1' },
@@ -47,7 +47,7 @@
     { id: 'topaz', name: 'Topaz', jp: 'トパーズ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Topaz_%26_Numby', cut: true, wide: true, line: 'Đầu tư vào video này: lãi chắc.', color: '#ef4444', gif: 'topaz1' },
     { id: 'lingsha', name: 'Lingsha', jp: '霊砂', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Lingsha', cut: true, wide: true, line: 'Hương thơm này… là mùi video sắp nổi.', color: '#f97316', gif: 'lingsha1' },
     { id: 'cerydra', name: 'Cerydra', jp: 'ケリュドラ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Cerydra', cut: true, wide: true, line: 'Nước cờ tiếp theo: xuất bản.', color: '#60a5fa' },
-    { id: 'hysilens', name: 'Hysilens', jp: 'ヘレクトラ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Hysilens', cut: true, wide: true, line: 'Nghe tiếng sóng không? Khán giả đang tới.', color: '#a78bfa', gif: 'hysilens1' },
+    { id: 'hysilens', name: 'Hysilens', jp: 'セイレンス', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Hysilens', cut: true, wide: true, line: 'Nghe tiếng sóng không? Khán giả đang tới.', color: '#a78bfa', gif: 'hysilens1' },
     { id: 'serval', name: 'Serval', jp: 'セーバル', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Serval', cut: true, wide: true, line: 'Bật loa lên! Tập này phải cháy!', color: '#a855f7', gif: 'serval1' },
     { id: 'natasha', name: 'Natasha', jp: 'ナターシャ', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Natasha', cut: true, wide: true, line: 'Video lỗi à? Để chị chữa.', color: '#3b82f6' },
     { id: 'yukong', name: 'Yukong', jp: '御空', series: 'Honkai: Star Rail', wiki: 'https://honkai-star-rail.fandom.com/wiki/Yukong', cut: true, wide: true, line: 'Lịch bay đã định. Cất cánh đúng giờ.', color: '#14b8a6' },
@@ -126,73 +126,73 @@
     { id: 'al-vittorioveneto', name: 'Vittorio Veneto', jp: 'ヴィットリオ・ヴェネト', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Vittorio_Veneto', cut: false, line: 'Nghỉ ngơi cũng là một phần của chiến lược.', color: '#fbbf24' },
     { id: 'al-drake', name: 'Drake', jp: 'ドレイク', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Drake', cut: false, line: 'Kho báu lớn nhất là một kênh triệu sub.', color: '#94a3b8' },
     { id: 'al-tosa', name: 'Tosa', jp: '土佐', series: 'Azur Lane', wiki: 'https://azurlane.koumakan.jp/wiki/Tosa', cut: false, line: 'Chỉ kẻ mạnh mới được lên trang chủ.', color: '#93c5fd' },
-    { id: 'nk-rapi', name: 'Rapi', jp: 'RAPI', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapi', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#bc2a12' },
-    { id: 'nk-rapiredhood', name: 'Rapi: Red Hood', jp: 'RAPI', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapi:_Red_Hood', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#f22824' },
-    { id: 'nk-anis', name: 'Anis', jp: 'ANIS', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Anis', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#cc803d' },
-    { id: 'nk-anissparklingsummer', name: 'Anis: Sparkling Summer', jp: 'ANIS', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Anis:_Sparkling_Summer', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#da8744' },
-    { id: 'nk-helm', name: 'Helm', jp: 'HELM', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Helm', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#4e85c2' },
-    { id: 'nk-privaty', name: 'Privaty', jp: 'PRIVATY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Privaty', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#476ab2' },
-    { id: 'nk-scarlet', name: 'Scarlet', jp: 'SCARLET', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Scarlet', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#6e49b6' },
-    { id: 'nk-modernia', name: 'Modernia', jp: 'MODERNIA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Modernia', cut: true, line: 'Khán giả đang chờ. Đừng để họ đợi lâu.', color: '#b2642d' },
-    { id: 'nk-redhood', name: 'Red Hood', jp: 'RED HOOD', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Red_Hood', cut: true, line: 'Nhiệm vụ hoàn thành. Thưởng gì đây chỉ huy?', color: '#f2001f' },
-    { id: 'nk-crown', name: 'Crown', jp: 'CROWN', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Crown', cut: true, line: 'Nhìn tôi làm gì, nhìn số lượt xem kìa.', color: '#b28847' },
-    { id: 'nk-dorothy', name: 'Dorothy', jp: 'DOROTHY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Dorothy', cut: true, line: 'Làm việc nghiêm túc nào… một chút thôi cũng được.', color: '#d5558d' },
-    { id: 'nk-noir', name: 'Noir', jp: 'NOIR', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Noir', cut: true, line: 'Lên sóng đúng giờ là kỷ luật của đội.', color: '#e9925d' },
-    { id: 'nk-blanc', name: 'Blanc', jp: 'BLANC', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Blanc', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#ec4899' },
-    { id: 'nk-viper', name: 'Viper', jp: 'VIPER', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Viper', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#bd3862' },
-    { id: 'nk-sugar', name: 'Sugar', jp: 'SUGAR', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Sugar', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#b23a44' },
-    { id: 'nk-mihara', name: 'Mihara', jp: 'MIHARA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mihara', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#ec4899' },
-    { id: 'nk-yuni', name: 'Yuni', jp: 'YUNI', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yuni', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#c93560' },
-    { id: 'nk-ludmilla', name: 'Ludmilla', jp: 'LUDMILLA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Ludmilla', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#ca5251' },
-    { id: 'nk-maiden', name: 'Maiden', jp: 'MAIDEN', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Maiden', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#e90a46' },
-    { id: 'nk-guillotine', name: 'Guillotine', jp: 'GUILLOTINE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Guillotine', cut: true, line: 'Khán giả đang chờ. Đừng để họ đợi lâu.', color: '#b24338' },
-    { id: 'nk-rosanna', name: 'Rosanna', jp: 'ROSANNA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rosanna', cut: true, line: 'Nhiệm vụ hoàn thành. Thưởng gì đây chỉ huy?', color: '#f2d261' },
-    { id: 'nk-sakura', name: 'Sakura', jp: 'SAKURA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Sakura', cut: true, line: 'Nhìn tôi làm gì, nhìn số lượt xem kìa.', color: '#b22524' },
-    { id: 'nk-mary', name: 'Mary', jp: 'MARY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mary', cut: true, line: 'Làm việc nghiêm túc nào… một chút thôi cũng được.', color: '#4761b2' },
-    { id: 'nk-pepper', name: 'Pepper', jp: 'PEPPER', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Pepper', cut: true, line: 'Lên sóng đúng giờ là kỷ luật của đội.', color: '#e35b7b' },
-    { id: 'nk-marciana', name: 'Marciana', jp: 'MARCIANA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Marciana', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#b25547' },
-    { id: 'nk-naga', name: 'Naga', jp: 'NAGA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Naga', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#4767b2' },
-    { id: 'nk-tia', name: 'Tia', jp: 'TIA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Tia', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#475fb2' },
-    { id: 'nk-elegg', name: 'Elegg', jp: 'ELEGG', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Elegg', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#f2df3c' },
-    { id: 'nk-d', name: 'D', jp: 'D', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/D', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#477ab2' },
-    { id: 'nk-quency', name: 'Quency', jp: 'QUENCY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Quency', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#f1607e' },
-    { id: 'nk-bay', name: 'Bay', jp: 'BAY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Bay', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#f04058' },
-    { id: 'nk-ade', name: 'Ade', jp: 'ADE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Ade', cut: true, line: 'Khán giả đang chờ. Đừng để họ đợi lâu.', color: '#bb744b' },
-    { id: 'nk-emma', name: 'Emma', jp: 'EMMA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Emma', cut: true, line: 'Nhiệm vụ hoàn thành. Thưởng gì đây chỉ huy?', color: '#f22503' },
-    { id: 'nk-eunhwa', name: 'Eunhwa', jp: 'EUNHWA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Eunhwa', cut: true, line: 'Nhìn tôi làm gì, nhìn số lượt xem kìa.', color: '#f2220e' },
-    { id: 'nk-diesel', name: 'Diesel', jp: 'DIESEL', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Diesel', cut: true, line: 'Làm việc nghiêm túc nào… một chút thôi cũng được.', color: '#4372e6' },
-    { id: 'nk-brid', name: 'Brid', jp: 'BRID', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Brid', cut: true, line: 'Lên sóng đúng giờ là kỷ luật của đội.', color: '#4071e1' },
-    { id: 'nk-folkwang', name: 'Folkwang', jp: 'FOLKWANG', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Folkwang', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#4e71ea' },
-    { id: 'nk-yulha', name: 'Yulha', jp: 'YULHA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yulha', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#bf334d' },
-    { id: 'nk-volume', name: 'Volume', jp: 'VOLUME', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Volume', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#ec665e' },
-    { id: 'nk-maxwell', name: 'Maxwell', jp: 'MAXWELL', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Maxwell', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#f2a44a' },
-    { id: 'nk-julia', name: 'Julia', jp: 'JULIA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Julia', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#c77f50' },
-    { id: 'nk-harran', name: 'Harran', jp: 'HARRAN', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Harran', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#c63f89' },
-    { id: 'nk-isabel', name: 'Isabel', jp: 'ISABEL', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Isabel', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#7c47b2' },
-    { id: 'nk-rupee', name: 'Rupee', jp: 'RUPEE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rupee', cut: true, line: 'Khán giả đang chờ. Đừng để họ đợi lâu.', color: '#f2ce14' },
-    { id: 'nk-yan', name: 'Yan', jp: 'YAN', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yan', cut: true, line: 'Nhiệm vụ hoàn thành. Thưởng gì đây chỉ huy?', color: '#b9394a' },
-    { id: 'nk-dolla', name: 'Dolla', jp: 'DOLLA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Dolla', cut: true, line: 'Nhìn tôi làm gì, nhìn số lượt xem kìa.', color: '#b2476d' },
-    { id: 'nk-cinderella', name: 'Cinderella', jp: 'CINDERELLA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Cinderella', cut: true, line: 'Làm việc nghiêm túc nào… một chút thôi cũng được.', color: '#ec4899' },
-    { id: 'nk-grave', name: 'Grave', jp: 'GRAVE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Grave', cut: true, line: 'Lên sóng đúng giờ là kỷ luật của đội.', color: '#b22518' },
-    { id: 'nk-rouge', name: 'Rouge', jp: 'ROUGE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rouge', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#b31a38' },
-    { id: 'nk-rapunzel', name: 'Rapunzel', jp: 'RAPUNZEL', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapunzel', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#4aadb9' },
-    { id: 'nk-moran', name: 'Moran', jp: 'MORAN', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Moran', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#c59321' },
-    { id: 'nk-guilty', name: 'Guilty', jp: 'GUILTY', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Guilty', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#90b22b' },
-    { id: 'nk-crow', name: 'Crow', jp: 'CROW', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Crow', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#e6534a' },
-    { id: 'nk-frima', name: 'Frima', jp: 'FRIMA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Frima', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#b22350' },
-    { id: 'nk-poli', name: 'Poli', jp: 'POLI', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Poli', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#4747b2' },
-    { id: 'nk-miranda', name: 'Miranda', jp: 'MIRANDA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Miranda', cut: true, line: 'Khán giả đang chờ. Đừng để họ đợi lâu.', color: '#db585d' },
-    { id: 'nk-soda', name: 'Soda', jp: 'SODA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Soda', cut: true, line: 'Nhiệm vụ hoàn thành. Thưởng gì đây chỉ huy?', color: '#f2af0b' },
-    { id: 'nk-papillon', name: 'Papillon', jp: 'PAPILLON', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Papillon', cut: true, line: 'Nhìn tôi làm gì, nhìn số lượt xem kìa.', color: '#b23b69' },
-    { id: 'nk-phantom', name: 'Phantom', jp: 'PHANTOM', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Phantom', cut: true, line: 'Làm việc nghiêm túc nào… một chút thôi cũng được.', color: '#6f47b2' },
-    { id: 'nk-mana', name: 'Mana', jp: 'MANA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mana', cut: true, line: 'Lên sóng đúng giờ là kỷ luật của đội.', color: '#3d95b2' },
-    { id: 'nk-trina', name: 'Trina', jp: 'TRINA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Trina', cut: true, line: 'Chỉ huy, lệnh hôm nay là gì? Tạo video nhé.', color: '#ec4899' },
-    { id: 'nk-flora', name: 'Flora', jp: 'FLORA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Flora', cut: true, line: 'Sẵn sàng tác chiến. Mục tiêu: trang xu hướng.', color: '#8a47b2' },
-    { id: 'nk-leona', name: 'Leona', jp: 'LEONA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Leona', cut: true, line: 'Một tập nữa thôi rồi nghỉ, được không?', color: '#b94a68' },
-    { id: 'nk-milk', name: 'Milk', jp: 'MILK', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Milk', cut: true, line: 'Đạn đã lên nòng, kịch bản đã sẵn sàng.', color: '#ec4899' },
-    { id: 'nk-tove', name: 'Tove', jp: 'TOVE', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Tove', cut: true, line: 'Tin tôi đi, tập này sẽ nổ.', color: '#d86009' },
-    { id: 'nk-delta', name: 'Delta', jp: 'DELTA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Delta', cut: true, line: 'Chỉ huy mà lười là tôi báo cáo đấy.', color: '#dd9a58' },
-    { id: 'nk-aria', name: 'Aria', jp: 'ARIA', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Aria', cut: true, line: 'Đẹp chưa? Thumbnail phải thế này chứ.', color: '#b29747' },
+    { id: 'nk-rapi', name: 'Rapi', jp: 'ラピ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapi', cut: true, line: 'Đã nhận lệnh. Video sẽ xong đúng hạn, đạo diễn.', color: '#bc2a12' },
+    { id: 'nk-rapiredhood', name: 'Rapi: Red Hood', jp: 'ラピ：レッドフード', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapi:_Red_Hood', cut: true, line: 'Ý chí của tiền bối ở trong tôi. Bấm máy thôi.', color: '#f22824' },
+    { id: 'nk-anis', name: 'Anis', jp: 'アニス', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Anis', cut: true, line: 'Lại làm video nữa hả? Cho lon soda rồi tính.', color: '#cc803d' },
+    { id: 'nk-anissparklingsummer', name: 'Anis: Sparkling Summer', jp: 'アニス：スパークリングサマー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Anis:_Sparkling_Summer', cut: true, line: 'Hè rồi đó! Quay cảnh biển đi, soda tôi lo.', color: '#da8744' },
+    { id: 'nk-helm', name: 'Helm', jp: 'ヘルム', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Helm', cut: true, line: 'Thuyền trưởng ra lệnh: nhổ neo, xuất bản!', color: '#4e85c2' },
+    { id: 'nk-privaty', name: 'Privaty', jp: 'プリバティ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Privaty', cut: true, line: 'Đ-đừng hiểu lầm, tôi chỉ tiện tay dựng giúp thôi!', color: '#476ab2' },
+    { id: 'nk-scarlet', name: 'Scarlet', jp: '紅蓮', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Scarlet', cut: true, line: 'Một chén rượu, một đường kiếm, một thước phim hay.', color: '#6e49b6' },
+    { id: 'nk-modernia', name: 'Modernia', jp: 'モダニア', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Modernia', cut: true, line: 'Đạo diễn ơi, video này… em xem cùng được không?', color: '#b2642d' },
+    { id: 'nk-redhood', name: 'Red Hood', jp: 'レッドフード', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Red_Hood', cut: true, line: 'Bật nhạc lên nào hậu bối! Quay cho thật cháy!', color: '#f2001f' },
+    { id: 'nk-crown', name: 'Crown', jp: 'クラウン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Crown', cut: true, line: 'Nhà vua ban chiếu: kênh này phải rực rỡ.', color: '#b28847' },
+    { id: 'nk-dorothy', name: 'Dorothy', jp: 'ドロシー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Dorothy', cut: true, line: 'Chưa hoàn hảo thì chưa đăng. Làm lại khung này.', color: '#d5558d' },
+    { id: 'nk-noir', name: 'Noir', jp: 'ノワール', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Noir', cut: true, line: 'Dựng xong… cho tôi ăn bánh cà rốt nhé.', color: '#e9925d' },
+    { id: 'nk-blanc', name: 'Blanc', jp: 'ブラン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Blanc', cut: true, line: 'Đặt cược vào video này đi, thắng lớn đó!', color: '#ec4899' },
+    { id: 'nk-viper', name: 'Viper', jp: 'バイパー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Viper', cut: true, line: 'Tiêu đề ngọt một chút, người ta sẽ bấm vào thôi~', color: '#bd3862' },
+    { id: 'nk-sugar', name: 'Sugar', jp: 'シュガー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Sugar', cut: true, line: 'Lên xe. Tôi chở video này về đích trước hạn.', color: '#b23a44' },
+    { id: 'nk-mihara', name: 'Mihara', jp: 'ミハラ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mihara', cut: true, line: 'Nỗi đau ngày chạy deadline… tôi chia với đạo diễn.', color: '#ec4899' },
+    { id: 'nk-yuni', name: 'Yuni', jp: 'ユニ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yuni', cut: true, line: 'Video dở là tôi phạt đó nha, đạo diễn~', color: '#c93560' },
+    { id: 'nk-ludmilla', name: 'Ludmilla', jp: 'ルドミラ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Ludmilla', cut: true, line: 'Nữ hoàng mùa đông cần người hầu biết dựng phim.', color: '#ca5251' },
+    { id: 'nk-maiden', name: 'Maiden', jp: 'メイデン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Maiden', cut: true, line: '…Đừng nhìn tôi. Nhìn bản dựng đi.', color: '#e90a46' },
+    { id: 'nk-guillotine', name: 'Guillotine', jp: 'ギロチン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Guillotine', cut: true, line: 'Hắc lực trong ta thức tỉnh… render bắt đầu!', color: '#b24338' },
+    { id: 'nk-rosanna', name: 'Rosanna', jp: 'ロザンナ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rosanna', cut: true, line: 'Video nhạt là tội nặng nhất. Đừng để tôi chán.', color: '#f2d261' },
+    { id: 'nk-sakura', name: 'Sakura', jp: 'サクラ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Sakura', cut: true, line: 'Hoa nở đúng mùa, video đăng đúng giờ.', color: '#b22524' },
+    { id: 'nk-mary', name: 'Mary', jp: 'メアリー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mary', cut: true, line: 'Kênh hơi sốt view nhỉ? Để tôi khám cho nào.', color: '#4761b2' },
+    { id: 'nk-pepper', name: 'Pepper', jp: 'ペッパー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Pepper', cut: true, line: 'Tiêm một mũi yêu thương vào video nè!', color: '#e35b7b' },
+    { id: 'nk-marciana', name: 'Marciana', jp: 'マルチャーナ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Marciana', cut: true, line: 'Bài hôm nay: làm sao để người xem ở lại.', color: '#b25547' },
+    { id: 'nk-naga', name: 'Naga', jp: 'ナガ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Naga', cut: true, line: 'Cứ làm đi, sai chỗ nào tôi sửa chỗ đó.', color: '#4767b2' },
+    { id: 'nk-tia', name: 'Tia', jp: 'ティア', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Tia', cut: true, line: 'Em bấm nhầm nút rồi… nhưng video vẫn lên nè!', color: '#475fb2' },
+    { id: 'nk-elegg', name: 'Elegg', jp: 'エレグ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Elegg', cut: true, line: 'GG! Clip này lên top chắc luôn, đạo diễn.', color: '#f2df3c' },
+    { id: 'nk-d', name: 'D', jp: 'D', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/D', cut: true, line: 'Mục tiêu: cảnh thừa. Đã cắt gọn.', color: '#477ab2' },
+    { id: 'nk-quency', name: 'Quency', jp: 'クエンシー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Quency', cut: true, line: 'Trốn khỏi deadline á? Để tôi chỉ đường!', color: '#f1607e' },
+    { id: 'nk-bay', name: 'Bay', jp: 'ベイ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Bay', cut: true, line: 'Cố lên, cố lên! Thêm một video nữa nào!', color: '#f04058' },
+    { id: 'nk-ade', name: 'Ade', jp: 'エード', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Ade', cut: true, line: 'Trường quay phải sạch bóng thì mới bấm máy.', color: '#bb744b' },
+    { id: 'nk-emma', name: 'Emma', jp: 'エマ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Emma', cut: true, line: 'Nghỉ một chút nhé, tôi nấu gì đó cho đạo diễn.', color: '#f22503' },
+    { id: 'nk-eunhwa', name: 'Eunhwa', jp: 'ウンファ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Eunhwa', cut: true, line: 'Chậm quá. Xuất bản đi rồi hẵng nói chuyện.', color: '#f2220e' },
+    { id: 'nk-diesel', name: 'Diesel', jp: 'ディーゼル', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Diesel', cut: true, line: 'Chuyến tàu xuất bản sắp chạy, mời lên toa!', color: '#4372e6' },
+    { id: 'nk-brid', name: 'Brid', jp: 'ブリッド', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Brid', cut: true, line: 'Lịch đăng lệch một phút cũng là trễ.', color: '#4071e1' },
+    { id: 'nk-folkwang', name: 'Folkwang', jp: 'フォルクヴァン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Folkwang', cut: true, line: 'Tuýt! Hết giờ nghỉ, ba video nữa rồi về!', color: '#4e71ea' },
+    { id: 'nk-yulha', name: 'Yulha', jp: 'ユルハ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yulha', cut: true, line: 'Lại tăng ca… xong video này tôi phải uống một ly.', color: '#bf334d' },
+    { id: 'nk-volume', name: 'Volume', jp: 'ボリューム', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Volume', cut: true, line: 'Vặn hết cỡ lên! Video này phải thật to!', color: '#ec665e' },
+    { id: 'nk-maxwell', name: 'Maxwell', jp: 'マクスウェル', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Maxwell', cut: true, line: 'Tôi vừa chế máy render mới, thử liền không?', color: '#f2a44a' },
+    { id: 'nk-julia', name: 'Julia', jp: 'ジュリア', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Julia', cut: true, line: 'Thước phim này còn thiếu một khúc vĩ cầm buồn.', color: '#c77f50' },
+    { id: 'nk-harran', name: 'Harran', jp: 'ハラン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Harran', cut: true, line: 'Cảnh nào yếu thì để ta tiễn nó đi.', color: '#c63f89' },
+    { id: 'nk-isabel', name: 'Isabel', jp: 'イサベル', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Isabel', cut: true, line: 'Đạo diễn chỉ cần nhìn video của em thôi, nhé?', color: '#7c47b2' },
+    { id: 'nk-rupee', name: 'Rupee', jp: 'ルピー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rupee', cut: true, line: 'Video xịn thì phải có đồ xịn! Đi mua sắm thôi!', color: '#f2ce14' },
+    { id: 'nk-yan', name: 'Yan', jp: 'ヤン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Yan', cut: true, line: 'Tiết kiệm từng giây render cũng là tiền đó.', color: '#b9394a' },
+    { id: 'nk-dolla', name: 'Dolla', jp: 'ドラー', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Dolla', cut: true, line: 'Hợp đồng quảng cáo để tôi đàm phán.', color: '#b2476d' },
+    { id: 'nk-cinderella', name: 'Cinderella', jp: 'シンデレラ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Cinderella', cut: true, line: 'Khung hình phải đẹp như ta thì mới được đăng.', color: '#ec4899' },
+    { id: 'nk-grave', name: 'Grave', jp: 'グレイブ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Grave', cut: true, line: 'Máy hỏng thì đưa đây. Phim cũ tôi cũng cứu được.', color: '#b22518' },
+    { id: 'nk-rouge', name: 'Rouge', jp: 'ルージュ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rouge', cut: true, line: 'Lá bài nói rằng: hôm nay đăng là trúng lớn.', color: '#b31a38' },
+    { id: 'nk-rapunzel', name: 'Rapunzel', jp: 'ラプンツェル', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Rapunzel', cut: true, line: 'Xin cầu phúc cho video này bình an lên sóng.', color: '#4aadb9' },
+    { id: 'nk-moran', name: 'Moran', jp: 'モラン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Moran', cut: true, line: 'Đã hứa đăng hôm nay thì phải giữ chữ tín.', color: '#c59321' },
+    { id: 'nk-guilty', name: 'Guilty', jp: 'ギルティ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Guilty', cut: true, line: 'Em… lỡ tay bóp méo ổ cứng rồi. Xin lỗi ạ.', color: '#90b22b' },
+    { id: 'nk-crow', name: 'Crow', jp: 'クロウ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Crow', cut: true, line: 'Phá luật một chút, video mới đáng xem.', color: '#e6534a' },
+    { id: 'nk-frima', name: 'Frima', jp: 'プリム', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Frima', cut: true, line: 'Buồn ngủ quá… máy cứ render, tôi chợp mắt tí.', color: '#b22350' },
+    { id: 'nk-poli', name: 'Poli', jp: 'ポリ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Poli', cut: true, line: 'Báo cáo! Kênh an toàn, không vi phạm bản quyền!', color: '#4747b2' },
+    { id: 'nk-miranda', name: 'Miranda', jp: 'ミランダ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Miranda', cut: true, line: 'Tin tôi đi, ai xem video này cũng thành bạn mình!', color: '#db585d' },
+    { id: 'nk-soda', name: 'Soda', jp: 'ソーダ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Soda', cut: true, line: 'Á, em làm đổ trà lên bàn phím… để em lau liền!', color: '#f2af0b' },
+    { id: 'nk-papillon', name: 'Papillon', jp: 'パピヨン', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Papillon', cut: true, line: 'Nhìn tôi này! Ống kính phải hướng về cánh bướm.', color: '#b23b69' },
+    { id: 'nk-phantom', name: 'Phantom', jp: 'ファントム', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Phantom', cut: true, line: 'Đêm nay tôi sẽ đánh cắp… ánh nhìn của khán giả.', color: '#6f47b2' },
+    { id: 'nk-mana', name: 'Mana', jp: 'マナ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Mana', cut: true, line: 'Dữ liệu cho thấy: đăng lúc tám giờ là tối ưu.', color: '#3d95b2' },
+    { id: 'nk-trina', name: 'Trina', jp: 'トリナ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Trina', cut: true, line: 'Kênh như cây non, tưới đều mỗi ngày sẽ lớn.', color: '#ec4899' },
+    { id: 'nk-flora', name: 'Flora', jp: 'フローラ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Flora', cut: true, line: 'Tặng đạo diễn bó hoa, mừng video mới nở.', color: '#8a47b2' },
+    { id: 'nk-leona', name: 'Leona', jp: 'レオナ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Leona', cut: true, line: 'Thêm cảnh sư tử vào đi, bảo đảm dễ thương!', color: '#b94a68' },
+    { id: 'nk-milk', name: 'Milk', jp: 'ミルク', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Milk', cut: true, line: 'Ai chê video của đạo diễn, cứ để tôi nói chuyện.', color: '#ec4899' },
+    { id: 'nk-tove', name: 'Tove', jp: 'トーブ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Tove', cut: true, line: 'Đồ nghề đủ cả rồi! Dựng trại, dựng luôn video!', color: '#d86009' },
+    { id: 'nk-delta', name: 'Delta', jp: 'デルタ', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Delta', cut: true, line: 'Đã trinh sát xong xu hướng. Chờ lệnh khai hỏa.', color: '#dd9a58' },
+    { id: 'nk-aria', name: 'Aria', jp: 'アリア', series: 'NIKKE', wiki: 'https://nikke-goddess-of-victory-international.fandom.com/wiki/Aria', cut: true, line: 'Khúc aria này… xin dành cho đoạn kết của phim.', color: '#b29747' },
     { id: 'nicole', name: 'Nicole Demara', jp: 'ニコ', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Nicole_Demara', cut: true, line: 'Việc gì cũng nhận, miễn là kênh có lãi.', color: '#b77049' },
     { id: 'pulchra', name: 'Pulchra Fellini', jp: 'プルクラ', series: 'Zenless Zone Zero', wiki: 'https://zenless-zone-zero.fandom.com/wiki/Pulchra_Fellini', cut: true, line: 'Hợp đồng đã ký thì làm tới nơi tới chốn.', color: '#e0b25a' },
   ];
@@ -220,7 +220,7 @@
   };
   // what each one does around the studio: the short line on her name plate
   const ROLES = {
-    /*nzr*/ 'nk-rapi': 'Xung kích nội dung', 'nk-rapiredhood': 'Bắn tỉa tiêu đề', 'nk-anis': 'Yểm trợ hậu kỳ', 'nk-anissparklingsummer': 'Trinh sát xu hướng', 'nk-helm': 'Giữ nhịp lịch đăng', 'nk-privaty': 'Chỉ huy thumbnail', 'nk-scarlet': 'Tiếp đạn ý tưởng', 'nk-modernia': 'Canh tuyến bình luận', 'nk-redhood': 'Phá vây thuật toán', 'nk-crown': 'Hộ tống ra mắt', 'nk-dorothy': 'Kiểm định chất lượng', 'nk-noir': 'Trực chiến hàng đợi', 'nk-blanc': 'Xung kích nội dung', 'nk-viper': 'Bắn tỉa tiêu đề', 'nk-sugar': 'Yểm trợ hậu kỳ', 'nk-mihara': 'Trinh sát xu hướng', 'nk-yuni': 'Giữ nhịp lịch đăng', 'nk-ludmilla': 'Chỉ huy thumbnail', 'nk-maiden': 'Tiếp đạn ý tưởng', 'nk-guillotine': 'Canh tuyến bình luận', 'nk-rosanna': 'Phá vây thuật toán', 'nk-sakura': 'Hộ tống ra mắt', 'nk-mary': 'Kiểm định chất lượng', 'nk-pepper': 'Trực chiến hàng đợi', 'nk-marciana': 'Xung kích nội dung', 'nk-naga': 'Bắn tỉa tiêu đề', 'nk-tia': 'Yểm trợ hậu kỳ', 'nk-elegg': 'Trinh sát xu hướng', 'nk-d': 'Giữ nhịp lịch đăng', 'nk-quency': 'Chỉ huy thumbnail', 'nk-bay': 'Tiếp đạn ý tưởng', 'nk-ade': 'Canh tuyến bình luận', 'nk-emma': 'Phá vây thuật toán', 'nk-eunhwa': 'Hộ tống ra mắt', 'nk-diesel': 'Kiểm định chất lượng', 'nk-brid': 'Trực chiến hàng đợi', 'nk-folkwang': 'Xung kích nội dung', 'nk-yulha': 'Bắn tỉa tiêu đề', 'nk-volume': 'Yểm trợ hậu kỳ', 'nk-maxwell': 'Trinh sát xu hướng', 'nk-julia': 'Giữ nhịp lịch đăng', 'nk-harran': 'Chỉ huy thumbnail', 'nk-isabel': 'Tiếp đạn ý tưởng', 'nk-rupee': 'Canh tuyến bình luận', 'nk-yan': 'Phá vây thuật toán', 'nk-dolla': 'Hộ tống ra mắt', 'nk-cinderella': 'Kiểm định chất lượng', 'nk-grave': 'Trực chiến hàng đợi', 'nk-rouge': 'Xung kích nội dung', 'nk-rapunzel': 'Bắn tỉa tiêu đề', 'nk-moran': 'Yểm trợ hậu kỳ', 'nk-guilty': 'Trinh sát xu hướng', 'nk-crow': 'Giữ nhịp lịch đăng', 'nk-frima': 'Chỉ huy thumbnail', 'nk-poli': 'Tiếp đạn ý tưởng', 'nk-miranda': 'Canh tuyến bình luận', 'nk-soda': 'Phá vây thuật toán', 'nk-papillon': 'Hộ tống ra mắt', 'nk-phantom': 'Kiểm định chất lượng', 'nk-mana': 'Trực chiến hàng đợi', 'nk-trina': 'Xung kích nội dung', 'nk-flora': 'Bắn tỉa tiêu đề', 'nk-leona': 'Yểm trợ hậu kỳ', 'nk-milk': 'Trinh sát xu hướng', 'nk-tove': 'Giữ nhịp lịch đăng', 'nk-delta': 'Chỉ huy thumbnail', 'nk-aria': 'Tiếp đạn ý tưởng', nicole: 'Lo sổ sách kênh', pulchra: 'Lính đánh thuê hạn chót',
+    /*nzr*/ 'nk-rapi': 'Trưởng nhóm quay', 'nk-rapiredhood': 'Đạo diễn hành động', 'nk-anis': 'Chuyên gia trốn việc', 'nk-anissparklingsummer': 'Quay phim mùa hè', 'nk-helm': 'Thuyền trưởng phát hành', 'nk-privaty': 'Giám sát kỷ luật', 'nk-scarlet': 'Kiếm khách dựng phim', 'nk-modernia': 'Khán giả đầu tiên', 'nk-redhood': 'Phụ trách nhạc nền', 'nk-crown': 'Quốc vương trường quay', 'nk-dorothy': 'Giám đốc chất lượng', 'nk-noir': 'Trợ lý hậu trường', 'nk-blanc': 'MC khuấy động', 'nk-viper': 'Chuyên gia giật tít', 'nk-sugar': 'Tài xế giao phim', 'nk-mihara': 'Biên kịch đêm khuya', 'nk-yuni': 'Kiểm duyệt khó tính', 'nk-ludmilla': 'Nữ hoàng trường quay', 'nk-maiden': 'Dựng phim thầm lặng', 'nk-guillotine': 'Phù thủy kỹ xảo', 'nk-rosanna': 'Bà trùm nội dung', 'nk-sakura': 'Cố vấn lịch đăng', 'nk-mary': 'Bác sĩ của kênh', 'nk-pepper': 'Y tá tinh thần', 'nk-marciana': 'Giảng viên kịch bản', 'nk-naga': 'Biên tập viên kèm cặp', 'nk-tia': 'Thực tập sinh hậu đậu', 'nk-elegg': 'Streamer của studio', 'nk-d': 'Sát thủ cắt cảnh', 'nk-quency': 'Chuyên gia thoát hiểm', 'nk-bay': 'Đội trưởng cổ vũ', 'nk-ade': 'Quản gia trường quay', 'nk-emma': 'Chăm sóc đoàn phim', 'nk-eunhwa': 'Chỉ huy tiến độ', 'nk-diesel': 'Trưởng tàu phát hành', 'nk-brid': 'Kỹ sư lịch trình', 'nk-folkwang': 'Huấn luyện viên kênh', 'nk-yulha': 'Trưởng phòng tăng ca', 'nk-volume': 'DJ phòng thu', 'nk-maxwell': 'Kỹ sư thiết bị', 'nk-julia': 'Nhạc sĩ phim', 'nk-harran': 'Thần chết bản nháp', 'nk-isabel': 'Fan cứng số một', 'nk-rupee': 'Stylist của kênh', 'nk-yan': 'Thủ quỹ studio', 'nk-dolla': 'Giám đốc thương vụ', 'nk-cinderella': 'Giám đốc thẩm mỹ', 'nk-grave': 'Thợ máy lưu trữ', 'nk-rouge': 'Nhà chia bài may mắn', 'nk-rapunzel': 'Nữ tu cầu view', 'nk-moran': 'Người giữ lời hứa', 'nk-guilty': 'Khuân vác thiết bị', 'nk-crow': 'Kẻ phá cách', 'nk-frima': 'Trực ca ngủ gật', 'nk-poli': 'Cảnh sát bản quyền', 'nk-miranda': 'Phụ trách cộng đồng', 'nk-soda': 'Hầu gái hậu cần', 'nk-papillon': 'Ngôi sao trước ống kính', 'nk-phantom': 'Siêu trộm lượt xem', 'nk-mana': 'Nhà phân tích số liệu', 'nk-trina': 'Người chăm vườn kênh', 'nk-flora': 'Trang trí bối cảnh', 'nk-leona': 'Quay phim động vật', 'nk-milk': 'Vệ sĩ bình luận', 'nk-tove': 'Phụ trách đạo cụ', 'nk-delta': 'Trinh sát xu hướng', 'nk-aria': 'Giọng ca chủ đề', nicole: 'Lo sổ sách kênh', pulchra: 'Lính đánh thuê hạn chót',
     /*alr*/ 'al-taihou': 'Chiều chuộng khán giả', 'al-atago': 'Chị cả trường quay', 'al-takao': 'Giữ nề nếp lịch đăng', 'al-bremerton': 'Tạo dáng thumbnail', 'al-stlouis': 'Lái xe sự kiện', 'al-sirius': 'Hầu gái bản dựng', 'al-formidable': 'Quý cô kịch bản', 'al-newjersey': 'Ngôi sao số một', 'al-shinano': 'Mơ ra ý tưởng', 'al-prinzeugen': 'Trêu chọc thuật toán', 'al-baltimore': 'Đội trưởng hậu kỳ', 'al-musashi': 'Bảo trợ cả studio', 'al-implacable': 'Nhắc nhở nhẹ nhàng', 'al-agir': 'Nữ vương hạn chót', 'al-bismarck': 'Chỉ huy kế hoạch', 'al-friedrichdergrosse': 'Soạn nhạc nền', 'al-grafzeppelin': 'Phê bình khó tính', 'al-enterprise': 'Mũi nhọn xuất bản', 'al-hood': 'Giữ sự thanh lịch', 'al-illustrious': 'Chúc phúc cho kênh', 'al-kashino': 'Chở tài nguyên', 'al-noshiro': 'Xếp lịch gọn gàng', 'al-azuma': 'Soát lỗi cuối cùng', 'al-chikuma': 'Chia bài may mắn', 'al-unzen': 'Chọn cảnh quay', 'al-kearsarge': 'Phân tích số liệu', 'al-brest': 'Giữ nhịp thư thả', 'al-marcopolo': 'Mở rộng thị trường', 'al-littorio': 'Nâng ly ăn mừng', 'al-dukeofyork': 'Đạo diễn sân khấu', 'al-roon': 'Canh giữ lượt xem', 'al-jeanbart': 'Nói ít làm nhiều', 'al-richelieu': 'Dẫn dắt đội hình', 'al-yorktownii': 'Hồi sinh kênh cũ', 'al-alabama': 'Làm việc lặng lẽ', 'al-biloxi': 'Hộ tống ra mắt', 'al-cheshire': 'Khuấy động sân khấu', 'al-amagi': 'Quân sư chiến lược', 'al-akagi': 'Giữ chân khán giả', 'al-kaga': 'Rèn chất lượng', 'al-hakuryuu': 'Thách đấu bảng xếp hạng', 'al-shimanto': 'Pha trà chờ duyệt', 'al-regensburg': 'Canh kho lượt xem', 'al-owari': 'Dẫn lễ trao giải', 'al-belfast': 'Trưởng hầu gái', 'al-pola': 'Thần tượng bãi biển', 'al-vittorioveneto': 'Chỉ huy hạm đội', 'al-drake': 'Săn kho báu', 'al-tosa': 'Luyện chất lượng',
     feixiao: 'Săn xu hướng', topaz: 'Tính lời lỗ', lingsha: 'Điều hương cho kịch bản', cerydra: 'Bày binh bố trận', hysilens: 'Lồng nhạc nền', serval: 'Chỉnh âm thanh', natasha: 'Chữa lỗi bản dựng', yukong: 'Điều phối lịch đăng', dahlia: 'Giữ nhịp câu chuyện', miyabi: 'Cắt dựng một đường', yanagi: 'Thư ký trường quay', evelyn: 'Quản lý lịch trình', astra: 'Ngôi sao mở màn', jane: 'Điều tra thuật toán', zhuyuan: 'Kiểm tra chất lượng', rina: 'Chăm trường quay', burnice: 'Đốt nóng thumbnail', yixuan: 'Cố vấn kịch bản', caesar: 'Chắn lỗi cho cả đội', trigger: 'Canh đúng thời điểm', yinlin: 'Giật dây xu hướng', changli: 'Quân sư nội dung', camellya: 'Ươm ý tưởng', carlotta: 'Giám tuyển hình ảnh', cantarella: 'Pha chế cảm xúc', shorekeeper: 'Canh giữ kênh', phrolova: 'Soạn nhạc kết', augusta: 'Dẫn đầu đội hình', chiori: 'May đo khung hình', emilie: 'Điều chế mở đầu', skirk: 'Cắt bỏ phần thừa', sara: 'Thi hành lịch đăng', escoffier: 'Bếp trưởng trình bày', lauma: 'Dẫn lối ý tưởng',
     raiden: 'Giữ lịch đăng', rosaria: 'Trực ca đêm', yae: 'Biên tập kịch bản', shenhe: 'Canh hàng đợi', eula: 'Đội trưởng dựng phim', yelan: 'Săn tin và nguồn', clorinde: 'Chốt tiêu đề',
@@ -713,7 +713,7 @@
   // then slide apart onto the app. A click skips it.
   function opening() {
     try { if (sessionStorage.getItem('vf-opened')) return; sessionStorage.setItem('vf-opened', '1'); } catch { return; }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.getElementById('vf-splash') || document.documentElement.dataset.focus === 'true') return;
     const m = current(), o = document.createElement('div');
     o.className = 'op'; o.style.setProperty('--muse', m.color);
     o.innerHTML = `<div class="op-a"></div><div class="op-b"></div><img class="op-char" src="${esc(srcOf(m))}" alt="">
@@ -733,7 +733,7 @@
   // focus mode or for someone who asked for less motion, and a click anywhere or Esc sends it away at once.
   // o.sub: a line under the text instead of her name; o.cls: an extra class; o.ms: how long it stays.
   function cutIn(jp, text, icon, o = {}) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.focus === 'true' || document.querySelector('.cutin')) return false;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.focus === 'true' || document.querySelector('.cutin, .fxl, .op')) return false;
     if (o.once) { try { if (sessionStorage.getItem('vf-cut:' + o.once)) return false; sessionStorage.setItem('vf-cut:' + o.once, '1'); } catch {} }
     const m = current(), c = document.createElement('div');
     c.className = 'cutin' + (o.cls ? ' ' + o.cls : ''); c.style.setProperty('--muse', m.color); c.setAttribute('aria-hidden', 'true');
@@ -813,7 +813,7 @@
   }
   function celebrate(id, title) {
     if (aired().includes(id) || !markAired([id]) || document.hidden) return;
-    const go = (left) => { if (document.querySelector('.cutin')) { if (left) setTimeout(() => go(left - 1), 2200); return; } cutIn('放送開始！', 'Lên sóng rồi!', '📡', { sub: title, cls: 'gv-air', ms: 2600 }); };
+    const go = (left) => { if (document.querySelector('.cutin, .fxl, .op')) { if (left) setTimeout(() => go(left - 1), 2200); return; } cutIn('放送開始！', 'Lên sóng rồi!', '📡', { sub: title, cls: 'gv-air', ms: 2600 }); };
     go(2);
   }
   window.VFVoice = { say, machineLine, face, toast: toastSay, celebrate, markAired, cutIn, lingo: LINGO };
@@ -823,8 +823,10 @@
   function fx() {
     const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
     // a page turns like a manga page: the new one wipes in on a slant
+    let pageWas = location.hash.split('?')[0];
     addEventListener('hashchange', () => {
-      if (still()) return;
+      const pageNow = location.hash.split('?')[0], same = pageNow === pageWas; pageWas = pageNow;
+      if (still() || same || document.documentElement.classList.contains('vt-morph')) return;
       const v = document.getElementById('view'); if (!v) return;
       v.classList.remove('mg-turn'); void v.offsetWidth; v.classList.add('mg-turn');
     });
@@ -863,7 +865,7 @@
     const d = dialog();
     const card = (m) => `<a class="wf-thx" href="${esc(m.wiki || '#')}" target="_blank" rel="noopener noreferrer" style="--muse:${m.color}"><img src="${esc(srcOf(m))}" alt="" loading="lazy"><span><strong>${esc(m.name)}</strong><small>${esc(m.series || '')}</small></span></a>`;
     d.innerHTML = `<div class="wf-picker-head"><div><span class="mg-eyebrow">スペシャルサンクス · SPECIAL THANKS</span><h2>♡ Thanks to</h2></div><button type="button" class="btn icon-only" data-close aria-label="Đóng">×</button></div>
-      <p class="wf-thx-lead">Studio này có các cô ấy bầu bạn. Cảm ơn tác giả, hoạ sĩ và nhà phát hành của từng bộ truyện, game; ảnh lấy từ các wiki Fandom (bấm vào ảnh để mở trang nguồn). Bản quyền nhân vật và hình ảnh thuộc về họ. Đây là trang cá nhân, phi thương mại.</p>
+      <p class="wf-thx-lead">Studio này có các cô ấy bầu bạn. Cảm ơn tác giả, hoạ sĩ và nhà phát hành của từng bộ truyện, game; ảnh lấy từ các wiki Fandom và Azur Lane Wiki (bấm vào ảnh để mở trang nguồn). Bản quyền nhân vật và hình ảnh thuộc về họ: HoYoverse (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero), Kuro Games (Wuthering Waves), SHIFT UP (NIKKE), Manjuu · Yongshi · Yostar (Azur Lane), Square Enix (Final Fantasy VII, NieR), cùng tác giả của các bộ manga và anime có mặt ở đây. Các clip ngắn ở màn hình mở web và trong studio là tác phẩm của người hâm mộ, thuộc về tác giả của chúng. Đây là trang cá nhân, phi thương mại.</p>
       <div class="wf-thx-grid">${BUILT.map(card).join('')}</div>
       <h3 class="wf-thx-h">Ảnh động (GIF) · <a href="https://tenor.com" target="_blank" rel="noopener noreferrer">Tenor</a></h3>
       <div class="wf-thx-gifs">${Object.keys(GIFS).map((g) => `<a href="${GIFS[g]}" target="_blank" rel="noopener noreferrer"><img src="${G}${g}.webp" alt="" loading="lazy"><small>${esc(BUILT.find((m) => m.gif === g)?.name || g)}</small></a>`).join('')}</div>
@@ -963,36 +965,38 @@
     return `<path d="${d}" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round" opacity=".9"/><circle cx="55" cy="55" r="15" fill="#ffffff2e" stroke="#fff" stroke-width="1"/><circle cx="55" cy="55" r="8" fill="#07040d" stroke="#ffe9a8" stroke-width="1.5"/>`;
   };
   // the star of each scene is one of the studio's own clips (static/art/clip): the ones that fit it
-  const CLIPS = { gun: [25], race: [27], cut: [26, 38, 19, 20] };  // from the clips the owner ticked
-  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; return `<div class="fxl-girl"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
+  // From the clips the owner ticked; each list starts with the one fetched ahead. POS: which part of the frame the band
+  // keeps (percent from the top); FLIP: she stands on the left, where the words go, so the picture is mirrored.
+  const CLIPS = { gun: [25, 26], race: [22, 27], cut: [19, 20, 38] };
+  const POS = { 25: 0, 26: 0, 22: 14, 27: 14, 19: 14, 20: 6, 38: 60 }, FLIP = new Set([26, 22, 27]);
+  const girl = (kind) => { const l = CLIPS[kind], n = l[Math.floor(Math.random() * l.length)]; return `<div class="fxl-girl"><video src="/static/art/clip/c${n}.mp4" poster="/static/art/clip/c${n}.jpg" muted loop playsinline disablepictureinpicture preload="auto" style="object-position:50% ${POS[n] ?? 14}%${FLIP.has(n) ? ';scale:-1 1' : ''}"></video></div><i class="fxl-shade"></i><i class="fxl-edge"></i>`; };
   const SCENES = {
     gun: (sub) => {
-      const shots = [.42, .6, .78].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
+      const shots = [.3, .42, .54].map((d, i) => { const hx = rnd(-260, 260), hy = (i % 2 ? 1 : -1) * rnd(90, 210); return `<i class="fxl-flash" style="--d:${d}s"></i><svg class="fxl-hole" viewBox="0 0 110 110" style="--d:${d + .03}s;--hx:calc(var(--x) + ${hx.toFixed(0)}px);--hy:calc(var(--y) + ${hy.toFixed(0)}px);--r:${rnd(0, 360).toFixed(0)}deg">${hole()}</svg><i class="fxl-shell" style="--d:${d}s;--sx:${(i % 2 ? -1 : 1) * rnd(70, 150)}px"></i>`; }).join('');
       return `<i class="fxl-dim"></i><div class="fxl-in">${girl('gun')}${shots}${SIGHT}<b class="fxl-word">Action!</b><span class="fxl-sub">${sub}</span></div>`;
     },
-    race: (sub) => `<i class="fxl-dim"></i>${girl('race')}<i class="fxl-streak"></i><div class="fxl-lamps"><i style="--d:0s"></i><i style="--d:.14s"></i><i style="--d:.28s"></i></div><b class="fxl-word">Go!!</b><span class="fxl-sub">${sub}</span>`,
-    cut: (sub) => `<i class="fxl-dim"></i>${girl('cut')}<i class="fxl-blade" style="--d:.34s;--r:-13.5deg"></i><i class="fxl-blade" style="--d:.48s;--r:9deg;--cr:0;--cl:100%"></i><i class="fxl-flash"></i><b class="fxl-word">Quay!</b><span class="fxl-sub">${sub}</span>`,
+    race: (sub) => `<i class="fxl-dim"></i>${girl('race')}<i class="fxl-streak"></i><div class="fxl-lamps"><i style="--d:.15s"></i><i style="--d:.3s"></i><i style="--d:.45s"></i></div><b class="fxl-word">Go!!</b><span class="fxl-sub">${sub}</span>`,
+    cut: (sub) => `<i class="fxl-dim"></i>${girl('cut')}<i class="fxl-blade" style="--d:.34s;--r:-13.5deg"></i><i class="fxl-blade" style="--d:.48s;--r:9deg;--cr:0;--cl:100%"></i><i class="fxl-flash"></i><b class="fxl-word">Cut!!</b><span class="fxl-sub">${sub}</span>`,
   };
   let lastScene = '';
   function launch(x, y, sub = 'Roll camera', kind) {
-    if (off() || document.querySelector('.fxl')) return false;
+    if (off() || document.querySelector('.fxl, .cutin, .op')) return false;
     const kinds = Object.keys(SCENES).filter((k) => k !== lastScene);
     lastScene = SCENES[kind] ? kind : kinds[Math.floor(Math.random() * kinds.length)];
     const sc = el(`fxl fxl-${lastScene}`, SCENES[lastScene](String(sub).replace(/[&<>"']/g, '')), `--x:${Math.round(x ?? innerWidth / 2)}px;--y:${Math.round(y ?? innerHeight / 2)}px;--muse:${getComputedStyle(root).getPropertyValue('--muse').trim() || '#ff4fa3'}`);
-    document.body.append(sc); setTimeout(() => sc.remove(), 2400);
+    document.body.append(sc); setTimeout(() => sc.remove(), 1750);
     const v = sc.querySelector('video'); if (v) { v.muted = true; v.play().catch(() => {}); }  // until it plays, its still picture is there
     return true;
   }
   // the clips are fetched ahead, a little after the page has settled, so the scene starts moving at once
   const warm = () => { if (off() || navigator.connection?.saveData) return; for (const n of new Set(Object.values(CLIPS).map((l) => l[0]))) { const l = document.createElement('link'); l.rel = 'prefetch'; l.as = 'video'; l.href = `/static/art/clip/c${n}.mp4`; document.head.append(l); } };
   if (document.readyState === 'complete') setTimeout(warm, 6000); else addEventListener('load', () => setTimeout(warm, 6000));
-  // "Tạo video" anywhere (the cover, a channel's card, the list of channels) and the button that really starts one
+  // The scene is played by the page that made the video, once it really is in the queue (hub.js: VFShow.launch); the
+  // local app has no such moment of its own, so there the button that starts a video plays it.
   document.addEventListener('click', (ev) => {
-    const b = ev.target.closest?.('[data-newvideo], [data-newvid], #nv-go, .kv-cta');
-    if (!b || b.disabled || b.getAttribute('aria-busy') === 'true') return;
-    if (b.matches('.kv-cta') && !/video/i.test(b.textContent)) return;  // the cover's main button is "Tạo kênh mới" while there is no channel
-    const p = ev.clientX || ev.clientY ? [ev.clientX, ev.clientY] : (() => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })();
-    launch(p[0], p[1], b.id === 'nv-go' ? 'Vào hàng đợi!' : 'Roll camera');
+    const b = ev.target.closest?.('#nv-go');
+    if (!b || b.disabled || b.getAttribute('aria-busy') === 'true' || window.VF_HUB) return;
+    const r = b.getBoundingClientRect(); launch(r.left + r.width / 2, r.top + r.height / 2, 'Vào hàng đợi!');
   }, true);
 
   // ---- the numbers of a page count up once when it opens
@@ -1040,8 +1044,8 @@
   'use strict';
   const root = document.documentElement;
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!navigator.connection?.saveData;
-  const TALL = { 4: 50, 9: 42, 14: 68, 19: 72, 16: 45, 21: 62, 22: 30, 26: 45, 25: 55, 41: 60, 38: 46, 36: 44 };
-  const WIDE = { 2: 35, 11: 50, 37: 50, 27: 20, 36: 40, 20: 50, 23: 50, 24: 35, 38: 25, 7: 20, 32: 20, 3: 25, 41: 45 };
+  const TALL = { 4: 48, 9: 45, 14: 50, 19: 72, 16: 47, 21: 44, 22: 30, 26: 28, 25: 56, 41: 60, 38: 48, 36: 44, 24: 43, 32: 53, 3: 46, 27: 26 };
+  const WIDE = { 2: 5, 11: 30, 37: 15, 27: 15, 36: 5, 23: 50, 24: 15, 7: 20, 32: 0, 3: 0, 41: 20, 22: 20 };
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const pick = (set, seed) => { const k = Object.keys(set); return +k[(seed === undefined ? Math.floor(Math.random() * k.length) : hash(seed) % k.length)]; };
   const clip = (n, tall) => `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:${tall ? `${TALL[n]}% 50%` : `50% ${WIDE[n]}%`}"></video></span>`;
@@ -1062,17 +1066,24 @@
     if (!box) { box = document.createElement('div'); box.id = 'fx-lounge'; }
     box.dataset.seat = seat;
     box.innerHTML = `${clip(pick(WIDE, seat), false)}<span class="fx-tag" aria-hidden="true"><b lang="ja">休憩中</b>Nghỉ chút đã, đạo diễn ♡</span>`;
+    io && box.querySelectorAll('video').length && document.querySelectorAll('.fx-clip video').forEach((v) => { if (!v.isConnected) io.unobserve(v); });
     const foot = document.getElementById('wf-credits');
     if (foot) foot.before(box); else page.append(box);
     watch(box);
   };
   // ---- the free place after the channel cards on the overview: she waits there for the next channel
+  let tileEl = null;
   const tile = () => {
     const grid = document.querySelector('#view .mg-chans');
     if (!grid || grid.querySelector('.fx-tile') || !location.hash.startsWith('#/hub')) return;
-    const a = document.createElement('a'); a.className = 'fx-tile'; a.href = '#/hub/new'; a.setAttribute('aria-label', 'Tạo kênh mới');
-    a.innerHTML = `${clip(pick(WIDE, 'tile' + new Date().getDate()), false)}<span class="fx-tag" aria-hidden="true">✚ Kênh mới</span>`;
-    grid.append(a); watch(a);
+    // the overview redraws its cards whenever a video changes state: the same tile goes back in, its clip carrying on
+    const day = new Date().getDate();
+    if (!tileEl || tileEl.dataset.day !== String(day)) {
+      tileEl = document.createElement('a'); tileEl.className = 'fx-tile'; tileEl.href = '#/hub/new'; tileEl.dataset.day = day; tileEl.setAttribute('aria-label', 'Tạo kênh mới');
+      tileEl.innerHTML = `${clip(pick(WIDE, 'tile' + day), false)}<span class="fx-tag" aria-hidden="true">✚ Kênh mới</span>`;
+    }
+    grid.append(tileEl); watch(tileEl);
+    const v = tileEl.querySelector('video'); if (v?.src && !still() && root.dataset.focus !== 'true') v.play().catch(() => {});
   };
   let soon = 0;
   const stage = () => { clearTimeout(soon); soon = setTimeout(() => { lounge(); tile(); }, 150); };
