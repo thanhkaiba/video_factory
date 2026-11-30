@@ -2520,19 +2520,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const record = (k) => {
       if (!games) return "";
       const all = Object.values(games[k] || {}).filter(Boolean), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
-      if (!all.length) return '<span class="muted">Chưa chơi</span>';
+      if (!all.length) return '<div class="gt-stats"><span class="muted">Xác thực robot: chưa chơi</span></div>';
       const pct = (n) => `${Math.round((n / all.length) * 100)}%`;
       const looks = GATE_THEMES.map((t) => { const n = all.filter((g) => g.theme === t.id).length; return `<span class="gt-stat t-${t.id}" title="${e(t.vn)}"><b lang="ja">${t.jp}</b> ${n} · ${pct(n)}</span>`; }).join("");
-      return `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
+      return `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">Xác thực robot: thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
     };
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
-      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th>${owner ? "<th>Xác thực robot</th>" : ""}<th></th></tr></thead><tbody>
-        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div></td><td class="muted">Mọi kênh</td><td>${record("owner")}</td><td></td></tr>` : ""}
-        ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></td>
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
+        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div>${record("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
+        ${list.map(([k, m]) => `<tr><td><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div>${record(k)}</td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
-          ${owner ? `<td>${record(k)}</td>` : ""}<td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="${owner ? 4 : 3}" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>`}
+          <td>${owner ? `<button class="btn small danger" data-rm="${e(k)}">Gỡ</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
       ${owner ? `<div class="row" style="margin-top:10px;align-items:end"><div style="max-width:340px"><label for="ad-email">Thêm email</label><input id="ad-email" type="email" placeholder="email@gmail.com"></div><button class="btn primary fit" id="ad-add">Thêm người quản trị</button></div>` : note("Bạn là người quản trị; chỉ chủ sở hữu sửa được danh sách này.")}</div>`;
     pageHead();

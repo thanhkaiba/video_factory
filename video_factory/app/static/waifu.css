@@ -2228,7 +2228,9 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .gt-today { margin:8px 0 10px; font:900 1.2rem var(--font); } .gt-today b { color:var(--gold); }
 .gt-enter { font-size:1.05rem; padding:10px 28px; }
 :root.gate-lock #show-btn { display:none!important; }   /* a channel manager keeps the look the robot check gave, for the day */
-.gt-stats { display:grid; gap:6px; justify-items:start; } .gt-looks { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:.78rem; color:var(--text-2); }
+.gt-stats { display:grid; gap:6px; justify-items:start; margin-top:8px; }
+.ad-mail { overflow-wrap:anywhere; }
+.boss-card ~ .table-wrap { overflow-x:auto; } .boss-card ~ .table-wrap td:last-child { white-space:nowrap; } .boss-card ~ .table-wrap td:nth-child(2) > div { gap:6px 10px!important; } .gt-looks { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:.78rem; color:var(--text-2); }
 .gt-stat b { color:var(--c); font-weight:800; }
 @media (prefers-reduced-motion:reduce) { .gt-card { transition:none; } .gt-card .gt-face { animation:none!important; } }
 /* the "funny" look: every picture of a character is a funny anime reaction (art/funny), filling the frame it is put in */
