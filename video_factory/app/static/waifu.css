@@ -1792,3 +1792,12 @@ html.vt-morph .pa-ban.pa-in .pa-ban-art img { animation:none; }
   .vf-cards td:first-child { position:absolute; left:12px; top:12px; padding:0; }
   .vf-cards td:empty { display:none; }
 }
+
+/* ---- a video on air: its link first; everything else under one fold */
+.d-air .btn.primary { min-height:46px; padding-inline:22px; font-size:1.02rem; }
+details.d-adv { margin-top:14px; }
+details.d-adv > summary { display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 14px; border:2px dashed var(--border); border-radius:10px; color:var(--text-2); font-weight:700; cursor:pointer; list-style:none; }
+details.d-adv > summary::-webkit-details-marker { display:none; }
+details.d-adv > summary::before { content:'▸'; transition:rotate .15s; } details.d-adv[open] > summary::before { rotate:90deg; }
+details.d-adv > summary:hover { color:var(--text); border-color:var(--primary); }
+details.d-adv[open] > summary { margin-bottom:14px; }
