@@ -77,6 +77,10 @@ def _run(tid: str, p: dict) -> None:
         if backend == "placeholder":
             raise ValueError("Máy này đang đặt nguồn ảnh là “ảnh giữ chỗ”: chọn nguồn ảnh thật ở Thiết lập kênh hoặc Cài đặt của máy.")
         out.parent.mkdir(parents=True, exist_ok=True)
+        if backend == "comfyui":  # as before a video: ComfyUI is started when it is not running
+            from .setup import comfy
+
+            comfy.ensure_running(lambda *_: None)
         images.generate(f"{prompt}, {kind['tail']}", NEGATIVE, *kind["draw"], out, backend=backend)
         t["full"] = _jpeg(out, kind["give"], FULL_MAX)
         t["small"] = _jpeg(out, (480, 480) if t["kind"] == "avatar" else (640, 360), 60_000)
