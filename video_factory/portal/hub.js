@@ -2517,7 +2517,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     // the robot check at the door (the opening game): wins and losses per account, read by the owner only
     const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
-    const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};   // when the owner last signed each one out
+    const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
+    const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
+    const state = (k, v) => {
+      if (!v) return ["", "Chưa có ghi nhận"];
+      if (kicks[k] && kicks[k] > v.login && !(v.seen > kicks[k] + 60000)) return ["bad", "Đã bị buộc đăng xuất"];
+      if (v.out && v.out >= v.seen - 5000) return ["", "Đã đăng xuất"];
+      return now() - v.seen < 150000 ? ["ok", "● Đang online"] : ["", "Offline"];
+    };
+    const lastIn = (k) => {
+      if (!owner) return "";
+      const v = seens[k], [cls, label] = state(k, v);
+      return `<div class="muted ad-seen"><span class="badge ${cls}">${label}</span>${v ? ` Đăng nhập lần cuối: <b>${new Date(v.login).toLocaleString("vi-VN")}</b> · hoạt động ${ago(v.seen)}` : ""}</div>`;
+    };   // when the owner last signed each one out
     const record = (k) => {
       if (!games) return "";
       const all = Object.values(games[k] || {}).filter(Boolean), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
@@ -2530,8 +2542,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
-        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div>${record("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
-        ${list.map(([k, m]) => `<tr><td><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div>${record(k)}</td>
+        ${owner ? `<tr><td><b>${e(R().email())}</b><div class="muted">Admin tổng</div>${lastIn("owner")}${record("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
+        ${list.map(([k, m]) => `<tr><td><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div>${lastIn(k)}${record(k)}</td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
           <td>${owner ? `<div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn small" data-kick="${e(k)}" title="Đăng xuất người này khỏi mọi thiết bị ngay; họ đăng nhập lại được">Buộc đăng xuất</button><button class="btn small danger" data-rm="${e(k)}">Gỡ</button></div>${kicks[k] ? `<div class="muted" style="font-size:12px;margin-top:4px;text-align:right">buộc đăng xuất lúc ${new Date(kicks[k]).toLocaleString("vi-VN")}</div>` : ""}` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
@@ -2569,6 +2581,18 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
 
   // ---------------------------------------------------------------- start
   // A channel manager whom the owner signed out (admins page, "Buộc đăng xuất"): leave at once if that came after this sign-in.
+  // when this account signed in last, was last seen (every minute while the portal is open and in view) and signed out:
+  // the owner reads it on the admins page as a status (online, offline, signed out, signed out by the owner)
+  let seenAt = 0;
+  const seenPath = () => `vfseen/${encodeURIComponent(R().uid())}/${encodeURIComponent(R().role() === "owner" ? "owner" : myKey())}`;
+  const loginAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || Date.now();
+  function seen() {
+    if (Date.now() - seenAt < 60000 || document.hidden || R().test) return;
+    seenAt = Date.now();
+    R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" } }).catch(() => {});
+  }
+  const signedOut = () => R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" }, out: { ".sv": "timestamp" } }).catch(() => {});
+  addEventListener("visibilitychange", () => { if (!document.hidden && H.active) seen(); });
   async function kicked() {
     if (R().role() !== "member" || !myKey()) return;
     const at = await R().db("GET", `vfkick/${encodeURIComponent(R().uid())}/${encodeURIComponent(myKey())}`).catch(() => null);
@@ -2576,7 +2600,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (typeof at === "number" && at > since) { say("Chủ portal đã đăng xuất tài khoản này. Đăng nhập lại để tiếp tục.", true); setTimeout(() => R().signOut(), 1500); }
   }
   async function refresh() {  // the rest of the pages: machines and their state every 20 s
-    kicked().catch(() => {});
+    kicked().catch(() => {}); seen();
     if (document.hidden || !H.active) return;
     latestBuild();
     await loadWorkers().catch(() => {});
@@ -2597,7 +2621,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); R().signOut(); } });  // signed out: this device stops getting this account's news
+    document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
     if (!location.hash.startsWith("#/hub")) history.replaceState(null, "", href());
@@ -2615,7 +2639,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     watchMachines();
     if (!H.started) {
       H.started = true;
-      kicked().catch(() => {});
+      kicked().catch(() => {}); seen();
       gate().catch(() => {});  // the opening game, once a session
       setTimeout(() => pushAsk().catch(() => {}), 7000);  // after the opening screen and the first page have settled
       clipLoad().catch(() => {});  // the opening screen's list, kept in this browser for the next visit

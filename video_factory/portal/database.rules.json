@@ -42,6 +42,15 @@
         }
       }
     },
+    "vfseen": {
+      "$owner": {
+        ".read": "auth != null && auth.uid === $owner && root.child('vfo').child($owner).val() === true",
+        "$who": {
+          ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
+          ".validate": "newData.hasChildren(['login', 'seen']) && newData.child('login').isNumber() && newData.child('seen').isNumber() && newData.child('seen').val() <= now && (!newData.child('out').exists() || newData.child('out').isNumber())"
+        }
+      }
+    },
     "vfo": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid"

@@ -2230,6 +2230,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 :root.gate-lock :is(#show-btn, .studio-appearance .studio-focus) { display:none!important; }   /* a channel manager keeps the look the robot check gave, for the day */
 .gt-stats { display:grid; gap:6px; justify-items:start; margin-top:8px; }
 .ad-mail { overflow-wrap:anywhere; }
+.ad-seen { margin-top:4px; font-size:.85rem; } .ad-seen b { color:var(--text); font-weight:700; }
 .boss-card ~ .table-wrap { overflow-x:auto; } .boss-card ~ .table-wrap td:last-child { white-space:nowrap; } .boss-card ~ .table-wrap td:nth-child(2) > div { gap:6px 10px!important; } .gt-looks { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:.78rem; color:var(--text-2); }
 .gt-stat b { color:var(--c); font-weight:800; }
 @media (prefers-reduced-motion:reduce) { .gt-card { transition:none; } .gt-card .gt-face { animation:none!important; } }
