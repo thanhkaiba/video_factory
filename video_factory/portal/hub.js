@@ -1939,7 +1939,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const gateKey = () => `vf-gate1-${R().uid()}-${boss() ? "owner" : myKey()}`;
   const DAY = 86400000;
   const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() ? g : null; } catch { return null; } };
-  const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on && R().role() !== "owner");
+  const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
     const held = gateHeld();

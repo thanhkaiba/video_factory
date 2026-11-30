@@ -141,7 +141,7 @@
   const cycleShow = () => setShow({ full: 'funny', funny: 'calm', calm: 'none', none: 'full' }[showNow()]);
   // the "boss key": straight to none, and back to where it was
   document.addEventListener('keydown', (ev) => {
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.') return;
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
     ev.preventDefault();
     let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
     setShow(showNow() === 'none' ? back : 'none');
