@@ -91,6 +91,43 @@ def install(url: str) -> dict:
     return status()
 
 
+def job_done() -> None:
+    """The job runner finished a video (or gave one up): the moment between two videos."""
+    _auto["job_done"] = time.time()
+
+
+def between_jobs() -> bool:
+    """Asked by the job runner each time it is about to take its next video. True = an update has just been started
+    (the runner then waits; the queue carries on by itself in the new version).
+
+    Waiting for the machine to be idle for ten minutes never came for someone who queues twenty videos at a time, so a
+    new build is treated like a job of its own, taken before the next video: right after a video ends, or when videos
+    are waiting, or when nobody has touched the app for three minutes. Never while a video is being uploaded."""
+    if not is_frozen() or (config.get("auto_update") or "idle") == "off" or _status.get("running"):
+        return False
+    if time.time() - _auto["checked"] > 600:  # look for a new build at most every ten minutes
+        _auto["checked"] = time.time()
+        f = check()
+        _auto["found"] = f if f.get("available") and trusted(f.get("url", "")) else {}
+    f = _auto["found"]
+    if not f:
+        return False
+    from . import db
+    from .setup import tasks
+
+    videos = db.list_videos()
+    if any(v["status"] == "uploading" for v in videos) or any(t["status"] == "running" for t in tasks.all_tasks()):
+        return False
+    just_done = time.time() - _auto.get("job_done", 0.0) < 300
+    waiting = any(v["status"] == "queued" for v in videos)
+    untouched = time.time() - _auto["touched"] > 180
+    if not (just_done or waiting or untouched):
+        _auto["note"] = "Sẽ tự cài ngay khi xong video đang làm, hoặc khi không ai thao tác 3 phút."
+        return False
+    install(f["url"])
+    return True
+
+
 def _idle() -> bool:
     """Nothing is being made, nothing waits, nobody has touched the app for ten minutes."""
     from . import db

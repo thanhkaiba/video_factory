@@ -503,6 +503,30 @@ def _take(base: str, jid: str, abandoned: bool = False) -> dict | None:
         raise
 
 
+def turn_key(job: dict, channel: str, served: dict) -> tuple:
+    """The order in which waiting videos are taken, smallest first.
+
+    1. Videos moved to the front on the portal (prio > 0), the most recently moved first.
+    2. The rest, channel by channel in turn: the channel that has waited longest since a machine last took one of
+       its videos goes first (so twenty videos of one channel do not make every other channel wait), and within
+       a channel the oldest video.
+    3. Videos moved to the back (prio < 0), oldest first."""
+    try:
+        p = float(job.get("prio") or 0)
+    except (TypeError, ValueError):
+        p = 0.0
+    created = job.get("created") or 0
+    if p > 0:
+        return (0, -p, 0, created)
+    if p < 0:
+        return (2, 0, 0, created)
+    try:
+        last = float((served or {}).get(channel) or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    return (1, 0, last, created)
+
+
 def claim_next() -> bool:
     """Called by the job runner when this machine has nothing queued. Returns True if it took a video."""
     if not cloud.status().get("connected"):
@@ -540,10 +564,30 @@ def claim_next() -> bool:
         held = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"claimed"', "limitToFirst": 20}) or {}
         todo += [(jid, j, j.get("channel"), mine[j.get("channel")], True) for jid, j in held.items()
                  if isinstance(j, dict) and j.get("channel") in mine and j.get("worker") != me and _ms() - int(j.get("claimed") or j.get("updated") or 0) > STALE_CLAIM * 1000]
-    for jid, j, key, e, left in sorted(todo, key=lambda x: x[1].get("created") or 0):
+    if mine:
+        # Videos the owner moved to the front (prio > 0, set on the portal) may sit far down their channel's list.
+        try:
+            front = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"prio"', "startAt": 1, "limitToLast": 10}) or {}
+        except Exception:  # noqa: BLE001 - an older server without this index: the plain order still works
+            front = {}
+        todo += [(jid, j, j.get("channel"), mine[j.get("channel")], False) for jid, j in front.items()
+                 if isinstance(j, dict) and j.get("channel") in mine and j.get("status") == "queued" and not j.get("worker")]
+    try:
+        served = cloud._db("GET", f"{base}/hub/served") or {}
+    except Exception:  # noqa: BLE001
+        served = {}
+    seen: set = set()
+    for jid, j, key, e, left in sorted(todo, key=lambda x: turn_key(x[1], x[2], served)):
+        if jid in seen:
+            continue
+        seen.add(jid)
         job = _take(base, jid, abandoned=left)
         if not job:
             continue
+        try:
+            cloud._db("PUT", f"{base}/hub/served/{urllib.parse.quote(str(key), safe='')}", _ms())  # this channel has just had its turn
+        except Exception:  # noqa: BLE001 - only the fairness of the next turn depends on it
+            pass
         try:
             return _start(base, jid, job, key, e)
         except Exception as ex:  # noqa: BLE001

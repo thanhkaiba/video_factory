@@ -120,8 +120,7 @@
               "status",
               "channel",
               "q",
-              "worker"
-            ],
+              "worker", "prio"],
             "$id": {
               ".write": "auth != null && (auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists()) && (!data.exists() || root.child('vf').child($uid).child('channels').child(data.child('channel').val()).child('managers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()) && (!newData.exists() || root.child('vf').child($uid).child('channels').child(newData.child('channel').val()).child('managers').child(auth.token.email.toLowerCase().replace('.', ',')).exists())"
             }

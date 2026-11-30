@@ -1911,7 +1911,7 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 :root[data-dense] .fx-lock { display:none; }
 @supports (animation-timeline:view()) {
   @media (prefers-reduced-motion:no-preference) {
-    :root:not([data-show="calm"]) #fx-lounge:not(.sm) .fx-clip { animation:fx-unroll linear both; animation-timeline:view(); animation-range:entry 4% cover 36%; }
+    :root:not([data-show="calm"]) #fx-lounge:not(.sm) .fx-clip { animation:fx-unroll linear both; animation-timeline:view(); animation-range:entry 0% entry 55%; }
   }
 }
 @keyframes fx-unroll { from { clip-path:inset(0 100% 0 0); filter:brightness(.12) saturate(0); } 55% { filter:brightness(.55) saturate(.3); } to { clip-path:inset(0); filter:none; } }
@@ -1992,3 +1992,15 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 :root[data-show="calm"] :is(.fk-sfx, .fk-mark, .fk-lines), :root[data-focus="true"] :is(.fk-sfx, .fk-mark, .fk-lines) { animation:none!important; }
 #bell-panel button.item:has(.fuki) { padding-bottom:16px; } #bell-panel button.item .fuki ~ .muted { margin-top:2px; }
 .toast.gv-toast { padding:10px 14px 14px 0!important; }
+
+/* ---- the queue's order, set by hand: the two buttons answer with a drawn sound word, like everything she does */
+.btn.pq { position:relative; overflow:visible; }
+.btn.pq[data-sfx]::after { content:attr(data-sfx); position:absolute; right:-6px; top:-14px; font:400 .8rem/1 'Dela Gothic One',var(--jp,sans-serif); color:var(--primary); -webkit-text-stroke:2.5px var(--surface); paint-order:stroke fill; rotate:-10deg; opacity:0; scale:.4; transition:opacity .12s, scale .18s cubic-bezier(.2,1.7,.4,1); pointer-events:none; white-space:nowrap; }
+.btn.pq[data-pr="bottom"]::after { color:var(--text-2); rotate:-4deg; }
+.btn.pq:is(:hover, :focus-visible)::after { opacity:1; scale:1; }
+.badge.pq-b { margin-left:6px; vertical-align:middle; }
+:root[data-focus="true"] .btn.pq::after, :root[data-show="calm"] .btn.pq::after { display:none; }
+
+/* ---- a page's banner is a <header>, so it took the top bar's own layer (z-index 20) and, coming later in the page, lay
+   over the bell's panel and every menu that opens from the top bar. It is a part of the page: layer 0. */
+#view .pa-ban, #pa-ban { z-index:0; }

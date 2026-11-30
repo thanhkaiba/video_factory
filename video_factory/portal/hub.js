@@ -509,6 +509,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const acts = [];
       if (j.worker && j.local_id) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) { for (let i = 0; i < acts.length; i++) acts[i] = acts[i].replace(/>Xem<\/button>$/, ">Chi tiết</button>"); acts.unshift(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`); }
+      if (j.status === "queued" && !j.worker) {
+        if (!(j.prio > 0)) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="top" data-sfx="ズイッ" title="Làm video này trước mọi video đang chờ">⚡ Chen lên đầu</button>`);
+        if (!(j.prio < 0)) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="bottom" data-sfx="スッ…" title="Để mọi video khác làm trước">🐢 Nhường xuống cuối</button>`);
+        if (j.prio) acts.push(`<button class="btn small pq" data-pj="${e(id)}" data-pr="clear" title="Về lại lượt bình thường của kênh">↺ Về lượt cũ</button>`);
+      }
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
       if (["error", "cancelled"].includes(j.status) || stuck) {
         if (j.worker && j.local_id && !stuck) acts.push(`<button class="btn small" data-retry="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Thử lại trên máy đó</button>`);
@@ -519,14 +524,20 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
-      return `<tr><td><b>${e(jobName(j))}</b>${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
+      const turn = j.status === "queued" && j.prio > 0 ? ' <span class="badge run pq-b" title="Được làm trước mọi video đang chờ">⚡ Ưu tiên</span>' : j.status === "queued" && j.prio < 0 ? ' <span class="badge pq-b" title="Làm sau các video khác">🐢 Nhường</span>' : "";
+      return `<tr><td><b>${e(jobName(j))}</b>${turn}${j.title && j.topic && j.title !== j.topic ? `<div class="muted" style="font-size:12px">${e(j.topic)}</div>` : ""}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${offWhy}</td>
         ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
     }).join("")}</tbody></table></div>`;
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
-      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt, j = H.jobs[id];
+      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.pj, j = H.jobs[id];
       if (!j) return;
+      if (t.dataset.pj) {
+        const prio = t.dataset.pr === "top" ? now() : t.dataset.pr === "bottom" ? -now() : null;
+        return run(async () => { await R().rest("PATCH", `hub/jobs/${id}`, { prio, updated: now() }); if (prio === null) delete j.prio; else j.prio = prio; jobsChanged(); },
+          prio > 0 ? `“${jobName(j).slice(0, 50)}” được làm trước tiên.` : prio < 0 ? `“${jobName(j).slice(0, 50)}” nhường cho các video khác.` : "Đã về lượt bình thường.");
+      }
       if (t.dataset.cmt) return commentsBox(j);
       if (t.dataset.open) { try { sessionStorage.setItem("vf-back", location.hash); } catch {} leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
@@ -547,7 +558,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
   function drawQueue() {
     $v().innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
-      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
+      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""} <b>Thứ tự làm:</b> video được “Chen lên đầu” trước; còn lại các kênh <b>thay phiên nhau</b>, mỗi kênh một video (kênh có 20 video chờ không bắt kênh khác đợi); video “Nhường” làm sau cùng.</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]"));
     q("#jq").oninput = (ev) => { H.filter.q = ev.target.value; drawJobList(q("[data-jobs]")); };
@@ -620,6 +631,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy Claude</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có Claude</option>'}</select></div>
         <button class="btn primary fit" id="av-go">${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
       ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: Claude chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
+      ${pick && behind(pick) ? `<div class="job-off" role="note" style="margin-top:8px">Máy <b>${e(wname(pick))}</b> đang chạy bản app ${e(verOf(pick))}; tư vấn kênh cần bản mới (${e(H.latest.tag)}). <a href="${href("m", pick)}">Cập nhật máy</a> rồi quay lại đây.</div>` : ""}
       <div id="av-out" style="margin-top:14px"></div>`;
     const state = q("#av-state"), out = q("#av-out"), ask = q("#av-go");
     const mmss = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -729,7 +741,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       store({ hint, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
       const r = await R().ask(wid, "/api/research/channel", "POST", body, 60000).catch((err) => {
         state.textContent = "";
-        throw /404|not found/i.test(err.message) ? new Error(`Máy ${wname(wid)} đang chạy bản app cũ, chưa có tính năng tư vấn kênh. Cập nhật app trên máy rồi thử lại.`) : err;
+        throw /404|not found|10053|10054|aborted|connection|reset/i.test(err.message) ? new Error(`Máy ${wname(wid)} chưa nhận được yêu cầu: nó đang chạy bản app cũ chưa có tính năng tư vấn kênh${behind(wid) ? ` (bản ${verOf(wid)}, mới nhất là ${H.latest.tag})` : ""}, hoặc đang khởi động lại. Mở trang Máy → Cập nhật máy này, chờ vài phút rồi thử lại.`) : err;
       });
       store({ task: { wid, id: r.id } });
       poll(wid, r.id);
@@ -1464,7 +1476,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const ch = ev.target.closest("[data-fix-ch]"); if (ch) return onFix(ev, ch.dataset.fixCh);
       const up = ev.target.closest("[data-update]");
       if (up) return void sure(`Cập nhật máy “${wname(id)}” lên bản ${H.latest?.tag || "mới nhất"}?\nHàng đợi của máy tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Máy đang đăng video lên YouTube thì phải chờ đăng xong.`, "Cập nhật", false)
-        .then((y) => y && (up.focus(), run(async () => { await R().ask(id, "/api/update/apply", "POST", {}, 60000); }, "Máy đang tải bản mới và sẽ tự khởi động lại. Phiên bản trên trang này đổi sau vài phút.")));
+        .then((y) => y && (up.focus(), run(async () => { await R().ask(id, "/api/update/apply", "POST", { by: "portal" }, 60000); }, "Máy đang tải bản mới và sẽ tự khởi động lại. Phiên bản trên trang này đổi sau vài phút.")));
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;
       (async () => {

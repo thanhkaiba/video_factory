@@ -1556,6 +1556,15 @@ def _work_once() -> None:
         _wake.wait(timeout=5)
         _wake.clear()
         return
+    try:  # a new build is installed between two videos, like a job of its own (updater.between_jobs)
+        from . import updater
+
+        if updater.between_jobs():
+            _wake.wait(timeout=5)
+            _wake.clear()
+            return
+    except Exception:  # noqa: BLE001 - the updater must never stop the queue
+        traceback.print_exc()
     v = db.next_queued()
     if not v:
         from . import hub
@@ -1619,6 +1628,12 @@ def _work_once() -> None:
         _stopping.pop(vid, None)
         _cancel.discard(vid)
         _record_cost(vid, time.time() - seg_start, llm.get_usage(), costs.end())
+        try:
+            from . import updater
+
+            updater.job_done()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _record_cost(vid: int, work_sec: float, usage: dict, steps: dict | None = None) -> None:
