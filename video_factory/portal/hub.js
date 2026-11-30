@@ -514,12 +514,13 @@
     }
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
         const notes = [], note = (h) => (h ? (notes.push(h), `\x01${notes.length - 1}\x01`) : "");
-        const raw = `<div class="table-wrap"><table><thead><tr><th>Video</th>${key ? "" : "<th>Kênh</th>"}<th>Trạng thái</th><th>Máy</th><th>Cập nhật</th><th></th></tr></thead><tbody>${list.map(([id, j]) => {
-      // long words are cut with "…" and read in full on hover, so the row keeps room for its buttons
-      const clip = (n) => `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${n};overflow:hidden;overflow-wrap:anywhere`;
-      const [fx, liveRow] = jobFx(j, id);
-      if (foreign(j)) return `<tr class="x-row job-row${liveRow ? " job-live" : ""}"><td style="min-width:180px">${fx}<b class="muted">${X_NAME}</b></td>${key ? "" : `<td><span class="x-chan">${xAvatar(22)}Kênh khác</span></td>`}<td>${jobLabel(j)}</td><td>${j.worker ? e(wname(j.worker)) : '<span class="muted">—</span>'}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td></td></tr>`;
-      const where = j.worker ? `<span title="${e(wname(j.worker))}" style="display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(wname(j.worker))}</span>${live(j.worker) ? "" : '<span class="muted" style="white-space:nowrap">(đang tắt)</span>'}` : '<span class="muted">—</span>';
+        const raw = `<div class="vcards">${list.map(([id, j]) => {
+      const name = jobName(j), chName = H.channels[j.channel]?.name || j.channel || "(không rõ)";
+      const [art, kind, col, p, was] = vcArt(j, id), st = `--p:${was};${col ? `--m:${e(col)};` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
+      const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>`;
+      if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
+        <h3 class="vc-title">${X_NAME}</h3><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
+      const where = j.worker ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
       const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
@@ -541,20 +542,28 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
-      const bar = j.status === "running" ? `<div class="bar" style="margin-top:4px;height:5px"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></div>` : "";
-      const turn = "";
-      return `<tr class="job-row${liveRow ? " job-live" : ""}"><td style="min-width:180px">${fx}<b title="${e(jobName(j))}" style="${clip(2)}">${e(jobName(j))}</b>${turn}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}</td>
-        ${key ? "" : `<td><a href="${href("c", j.channel, "videos")}">${e(H.channels[j.channel]?.name || j.channel || "(không rõ)")}</a></td>`}<td>${storyboard(j) || jobLabel(j) + bar}</td><td>${where}</td><td class="muted" style="white-space:nowrap">${ago(j.updated || j.created)}</td><td style="white-space:nowrap"><div class="row" style="gap:4px;flex-wrap:nowrap;justify-content:flex-end">${acts.join("")}</div></td></tr>`;
-    }).join("")}</tbody></table></div>`;
+      const V = window.VFVoice, d = { t: name, c: chName };
+      // her words, only when there is news: being made, waiting for the owner, stopped, just on air
+      const line = !V?.balloon ? "" : kind === "run" ? [V.machineLine?.("work", { stage: j.stage, n: Math.round((+j.progress || 0) * 100) }, id), "quiet"]
+        : kind === "review" ? [voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id), "ask"]
+        : j.status === "error" ? [voice("failed", d, id), "bad"]
+        : j.status === "published" && now() - (j.updated || 0) < 86400000 ? [voice("published", d, id), "good"] : "";
+      const fuki = line && line[0] ? V.balloon(line[0], line[1]) : "";
+      return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
+        <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
+        <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
+        <div class="vc-bar" aria-hidden="true"><i></i></div></div>
+        <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}<div class="vc-acts">${acts.join("")}</div></div></article>`;
+    }).join("")}</div>`;
     // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
     const said = {}; notes.forEach((n) => { said[n] = (said[n] || 0) + 1; });
     const shared = Object.keys(said).filter((n) => said[n] >= 3);
     const html = shared.map((n) => n.replace('class="job-off"', 'class="job-off job-off-all"').replace(/<\/div>$/, ` <span class="muted">· ${said[n]} video</span></div>`)).join("")
       + raw.replace(/\x01(\d+)\x01/g, (_, i) => (shared.includes(notes[i]) ? "" : notes[i]));
     box.style.setProperty("--t", `${(-((Date.now() / 1000) % 3600)).toFixed(2)}s`);
-    if (box._html !== html || !box.querySelector(":scope > .table-wrap")) box.innerHTML = html;
+    if (box._html !== html || !box.querySelector(":scope > .vcards")) box.innerHTML = html;
     box._html = html;
-    const moved = box.querySelectorAll(".job-fx[data-p]");
+    const moved = box.querySelectorAll(".vcard[data-p]");
     if (moved.length) { void box.offsetWidth; moved.forEach((el) => { el.style.setProperty("--p", el.dataset.p); el.removeAttribute("data-p"); }); }
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
@@ -625,18 +634,17 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const n = s === "running" || s === "error" ? at + (s === "running" ? part : 0) : { script_review: 1, refs: 2.5, review: 4.5, uploading: 5.5, scheduled: 6, published: 6, done: 6 }[s] || 0;
     return Math.round((n / 6) * 100);
   };
-  // The whole row is the progress bar: the part done in the character's colour with her lying along it in colour, the part
-  // to come dark with her in black and white; where the two meet, a slanted edge of fire (a machine is on it) or water (your turn).
-  // Only a video in hand (being made, waiting for the owner, or stopped by an error) carries the picture and is a taller row;
-  // one that waits or is finished keeps a quiet row: her colour as a spine, and a thin line for how far it got.
-  const lastP = {};  // how far each video was the last time its row was drawn
-  const jobFx = (j, id) => {
-    const [img, col] = artOf(j, true), p = jobPct(j), was = lastP[id] ?? p, st = `--p:${was};${col ? `--muse:${e(col)}` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
-    lastP[id] = p;
-    const kind = p >= 100 ? "done" : j.status === "error" ? "err" : p <= 0 ? "idle" : j.status === "running" || j.status === "uploading" ? "fire" : isReview(j) ? "water" : "still";
-    if (kind === "done" || kind === "idle") return [`<span class="job-fx ${kind}" aria-hidden="true" style="${st}"${dp}></span>`, false];
-    const art = `<span class="job-art">${img}</span>`;
-    return [`<span class="job-fx live ${kind}" aria-hidden="true" style="${st}"${dp}><span class="job-l g">${art}</span><span class="job-win"><span class="job-l c">${art}</span></span><span class="job-front">${kind === "fire" || kind === "water" ? "<i></i><i></i>" : ""}</span></span>`, true];
+  // A card's picture: she is in colour as far as the video has got and in black and white beyond (the edge is soft), with a sticker
+  // for where the video is and, once it has started, a big number for how far. [html, kind, colour, how far now, how far last time]
+  const STK = { queued: ["待機", "CHỜ MÁY"], claimed: ["受付", "MÁY NHẬN"], waiting: ["順番", "ĐỢI LƯỢT"], running: ["作業中", "ĐANG LÀM"], uploading: ["送信", "ĐANG ĐĂNG"],
+    script_review: ["確認", "DUYỆT KỊCH BẢN"], refs: ["確認", "CHỌN ẢNH"], review: ["確認", "CHỜ DUYỆT"], scheduled: ["予約", "HẸN GIỜ"], published: ["放送", "ĐÃ ĐĂNG"],
+    done: ["完成", "XONG"], error: ["エラー", "LỖI"], cancelled: ["中止", "ĐÃ HUỶ"] };
+  const lastP = {};  // how far each video was the last time its card was drawn: the colour then glides to the new place
+  const vcArt = (j, id) => {
+    const [img, col] = artOf(j), p = jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
+    const kind = ["error", "cancelled"].includes(j.status) ? "err" : isReview(j) ? "review" : ["running", "uploading"].includes(j.status) ? "run" : p >= 100 ? "done" : "idle";
+    const [jp, vn] = STK[j.status] || ["", String(j.status || "")];
+    return [`<div class="vc-art" aria-hidden="true"><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
   };
   function drawTurns() {
     const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger
