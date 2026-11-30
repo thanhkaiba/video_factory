@@ -322,4 +322,28 @@
     test: !!C.test,
   };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
+
+  // A new portal was deployed: this page reloads itself (build.py writes /version.json and the page's own mark). Never in the
+  // middle of something: with a form half filled, a dialog open or the robot check on screen it asks with a bar instead.
+  const BUILD = document.querySelector('meta[name="vf-build"]')?.content || "";
+  let buildAt = 0, buildBar = null;
+  async function checkBuild() {
+    if (!BUILD || document.hidden || Date.now() - buildAt < 120000) return;
+    buildAt = Date.now();
+    let next = "";
+    try { next = (await (await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" })).json()).build || ""; } catch { return; }
+    if (!next || next === BUILD) return;
+    const busy = (typeof window.VF_HUB?.dirty === "function" && window.VF_HUB.dirty()) || document.querySelector("dialog[open], #vf-gate, #md-modal, #av-pick, #vf-pick, .op");
+    if (!busy) { try { sessionStorage.setItem("vf-splash-seen", "1"); } catch {} location.reload(); return; }
+    if (buildBar) return;
+    buildBar = document.createElement("div");
+    buildBar.setAttribute("role", "status");
+    buildBar.style.cssText = "position:fixed;left:50%;bottom:16px;translate:-50% 0;z-index:10002;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;background:#17111f;color:#fff;border:2px solid #ff4fa3;box-shadow:4px 4px 0 #ff4fa3;font:600 14px system-ui,sans-serif";
+    buildBar.innerHTML = 'Đã có bản portal mới. <button type="button" class="btn small primary">Tải lại</button>';
+    buildBar.querySelector("button").onclick = () => location.reload();
+    document.body.append(buildBar);
+  }
+  document.addEventListener("visibilitychange", checkBuild);
+  addEventListener("focus", checkBuild);
+  setInterval(checkBuild, 180000);
 })();

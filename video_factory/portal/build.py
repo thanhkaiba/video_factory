@@ -49,6 +49,18 @@ def main() -> None:
                 "waifu": sorted(p.name for p in (art / "waifu").glob("*.webp")), "clips": clips}
     import json as _json
     (OUT / "static" / "art" / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
+    # This build's mark: every page asks /version.json now and then and reloads itself when the portal has changed
+    # (a tab left open for days would otherwise run the old code), and the scripts and styles carry it in their address.
+    import hashlib
+    h = hashlib.sha1(html.encode("utf-8"))
+    for f in sorted(p for p in OUT.rglob("*") if p.suffix in (".js", ".css") and p.is_file() and "art" not in p.parts):
+        h.update(f.read_bytes())
+    build = h.hexdigest()[:12]
+    for src in ("/static/style.css", "/static/waifu.css", "/static/studio.js", "/static/waifu.js", "/static/app.js", "/portal.js", "/hub.js"):
+        assert f'"{src}"' in html, src
+        html = html.replace(f'"{src}"', f'"{src}?b={build}"')
+    html = html.replace("</title>\n", f'</title>\n<meta name="vf-build" content="{build}">\n', 1)
+    (OUT / "version.json").write_text(_json.dumps({"build": build}), encoding="utf-8")
     (OUT / "index.html").write_text(html, encoding="utf-8")
     if not (OUT / "portal-config.js").exists():
         shutil.copy2(HERE / "portal-config.example.js", OUT / "portal-config.js")
