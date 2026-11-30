@@ -65,6 +65,10 @@ Object.assign(exports, require("./links"));
 // The studio's own character pictures, added by the owner from a link (see art.js)
 Object.assign(exports, require("./art"));
 
+// "AI tìm thêm" in the theme library: previews from open image sites, nothing imported (see finder.js)
+const { _find, ...finder } = require("./finder");
+Object.assign(exports, finder);
+
 // Each person's picture, and each sign-in: how, from which IP, device and place (see people.js)
 const { _parseUA, ...people } = require("./people");
 Object.assign(exports, people);

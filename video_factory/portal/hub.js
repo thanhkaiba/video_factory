@@ -80,11 +80,13 @@
     if (!w || !live(id)) return [w?.info?.at ? "Offline · mất liên lạc" : "Chưa kết nối", ""];
     const i = w.info || {};
     if (i.state === "setup") return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
+    if (i.update && !i.update.error || /^Đang cập nhật chương trình/.test(i.alert || "")) return [`Đang cập nhật${i.update?.percent ? ` · ${Math.round(i.update.percent)}%` : ""}`, "warn"];
     if (i.alert) return [`Tạm dừng: ${i.alert}`, "warn"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
     if (["busy", "running"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
+  const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
   async function loadWorkers() {
     try {
       const [reg, workers] = await Promise.all([R().db("GET", `vfk/${encodeURIComponent(R().uid())}`), R().rest("GET", "workers")]);
@@ -1568,17 +1570,26 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const free = m.disk_free_gb ?? c.disk_free_gb;
     const all = chans().filter(([, ch]) => !ch.workers || ch.workers[id]), ok = all.filter(([k]) => w.fit?.[k]?.ok).length;
     const tile = (k, v, sub = "") => `<div class="md-spec"><small>${k}</small><b>${v}</b>${sub ? `<i>${sub}</i>` : ""}</div>`;
-    return `<h3 class="md-h3">Cấu hình máy</h3><div class="md-specs">
+    // the app's version and the way to the newest one: a strip of its own above the tiles
+    const behindNow = H.latest && ver && ver !== "dev" && ver !== H.latest.tag, u = live(id) ? w.info?.update : null;
+    if (u && (u.step || u.error)) return `<div class="md-upd ${u.error ? "bad" : "warn"}"><span class="md-upd-ico" aria-hidden="true">${u.error ? "!" : "⬇"}</span>
+      <div class="md-upd-t"><b>${u.error ? "Cập nhật không thành công" : "Đang cập nhật lên bản mới"}</b><small>${e(u.error || u.step)}${u.since ? ` · bắt đầu ${ago(u.since)}` : ""}</small>${!u.error && u.percent ? `<span class="mg-bar"><i style="width:${Math.min(100, Number(u.percent) || 0)}%"></i></span>` : ""}</div>
+      ${u.error && boss() ? `<button type="button" class="btn primary md-upd-btn" data-update="${e(id)}">Thử cập nhật lại</button>` : ""}</div>` + specTiles();
+    const upd = !H.latest ? "" : `<div class="md-upd ${behindNow ? "warn" : "ok"}"><span class="md-upd-ico" aria-hidden="true">${behindNow ? "⬆" : "✓"}</span>
+      <div class="md-upd-t"><b>${behindNow ? `Có bản mới: ${e(H.latest.tag)}` : ver === H.latest.tag ? "Đang chạy bản mới nhất" : `Bản mới nhất: ${e(H.latest.tag)}`}</b>
+        <small>Máy đang chạy bản ${ver ? e(ver) : "chưa rõ"}${H.latest.when ? ` · bản mới nhất ra ${ago(H.latest.when)}` : ""}${behindNow && !live(id) ? " · bật máy lên rồi bấm cập nhật" : ""}</small></div>
+      ${behindNow && boss() ? `<button type="button" class="btn primary md-upd-btn" data-update="${e(id)}" ${live(id) ? "" : 'disabled title="Máy đang tắt"'}>Cập nhật máy này</button>` : ""}</div>`;
+    return upd + specTiles();
+    function specTiles() { return `<h3 class="md-h3">Cấu hình máy</h3><div class="md-specs">
       ${tile("Card đồ hoạ", gpu ? e(gpu) : "Chưa rõ", vram ? `${Math.round(vram)} GB VRAM` : "")}
       ${m.ram_total_gb ? tile("RAM", `${Math.round(m.ram_total_gb)} GB`) : ""}
       ${free != null ? tile("Ổ đĩa trống", `${Math.round(free)} GB`, m.disk_total_gb ? `trên ${Math.round(m.disk_total_gb)} GB` : "") : ""}
-      ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ", !H.latest ? "" : !ver || ver === "dev" ? `mới nhất: ${e(H.latest.tag)}` : ver === H.latest.tag ? '<span class="badge ok">mới nhất</span>'
-        : `<span class="badge warn">mới nhất: ${e(H.latest.tag)}</span>${H.latest.when ? ` · ra ${ago(H.latest.when)}` : ""}${boss() ? ` <button type="button" class="btn small primary" data-update="${e(id)}" ${live(id) ? "" : 'disabled title="Máy đang tắt"'} style="margin-top:6px">Cập nhật máy này</button>` : ""}`)}
+      ${tile("Phiên bản", ver ? e(ver) : "Chưa rõ", !H.latest || !ver || ver === "dev" ? "" : ver === H.latest.tag ? '<span class="badge ok">mới nhất</span>' : '<span class="badge warn">có bản mới</span>')}
       ${tile("IP công cộng", m.public_ip ? e(m.public_ip) : "Chưa đo", m.lan_ip ? `LAN ${e(m.lan_ip)}` : "")}
       ${tile("Vị trí", m.location ? e(m.location) : "Chưa rõ", m.isp ? e(m.isp) : "")}
       ${tile("Vai trò", w.info?.mode === "sync" ? "Chỉ đồng bộ kênh" : "Làm video")}
       ${tile("Kênh chạy được", `${ok}/${all.length}`)}
-      ${tile("Phụ trách", H.reg[id]?.admin ? e(H.reg[id].admin) : "Chưa giao")}</div>`;
+      ${tile("Phụ trách", H.reg[id]?.admin ? e(H.reg[id].admin) : "Chưa giao")}</div>`; }
   }
   function machineArt(id, mood) {
     if (mood === "offline") return sleepArt("m" + id) + '<b class="md-art-tag"><i lang="ja">おやすみ</i>đang ngủ</b>';
@@ -1621,7 +1632,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const tab = H.route.tab === "adv" ? "adv" : "status";
     const yes = (b) => (b ? '<span class="badge ok">Có</span>' : '<span class="badge">Chưa</span>');
     const btn = (key, label = "Cài") => `<button class="btn small" data-install="${e(key)}" ${on ? "" : 'disabled title="Máy đang tắt"'}>${label}</button>`;
-    $v().innerHTML = `<div class="card md-hero" id="md-hero"><div class="md-hero-main"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button>${boss() ? '<button class="btn small fit" id="md-muse" title="Chọn nhân vật đại diện cho máy này: mặt cô ấy trên thẻ máy, trang máy và mọi thông báo về máy">✦ Nhân vật của máy</button>' : ""}<span class="badge ${cls}" id="md-state">${e(st)}</span></div></div>
+    $v().innerHTML = `<div class="card md-hero" id="md-hero"><div class="md-hero-main"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button>${boss() ? '<button class="btn small fit" id="md-muse" title="Chọn nhân vật đại diện cho máy này: mặt cô ấy trên thẻ máy, trang máy và mọi thông báo về máy">✦ Nhân vật của máy</button>' : ""}<span class="badge ${cls}" id="md-state" title="${e(st)}">${e(shortState(st))}</span></div></div>
       <div id="md-live"></div><div id="md-tasks"></div></div><div class="md-hero-art" id="md-character" aria-hidden="true"></div></div>
       <div class="tabs vf-mtabs" role="group" aria-label="Các phần của trang máy"><button type="button" data-mt="status" aria-controls="mt-status" aria-pressed="${tab === "status"}">Trạng thái</button><button type="button" data-mt="adv" aria-controls="mt-adv" aria-pressed="${tab === "adv"}">Cài đặt nâng cao</button></div>
       <div id="mt-adv" ${tab === "adv" ? "" : "hidden"}>
@@ -1789,7 +1800,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const enabled = live(id) && !H.workerReadError && !H.reg[id]?.revoked;
     ["md-enter", "md-ai", "md-agent", "md-fetch"].forEach(key => { const b = q("#" + key); if (b && !b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
-    if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = t; }
+    if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = shortState(t); st.title = t; }
     if (box) {
       const techOpen = !!box.querySelector("details.vf-tech")?.open;  // stays open across the 10-second refresh
       const offHelp = H.reg[id]?.revoked ? '<p class="muted">Máy này đã bị thu hồi quyền.</p>'
@@ -1956,7 +1967,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
 
   // ---------------------------------------------------------------- the opening game: win it and pick the look, lose it and the look is drawn by lot
   // Once a day for each account on this device, after the opening screen: swat flies or shoot birds, chosen at random. It is meant to be
-  // hard (about one win in five; the numbers are in GAME). The look it gives holds for a day; a channel manager cannot change it meanwhile
+  // fair but not easy (about two wins in five; the numbers are in GAME). The look it gives holds for a day; a channel manager cannot change it meanwhile
   // (the show button is hidden). Only the portal's owner may skip it. The four looks are the show levels of studio.js.
   const GATE_THEMES = [
     { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-yorktownii.webp" },
@@ -1968,13 +1979,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   const GATE_ODDS = [0.01, 0.05, 0.24, 0.7];
   const gateDraw = () => { let r = Math.random(); for (let i = 0; i < GATE_ODDS.length; i++) { if ((r -= GATE_ODDS[i]) < 0) return i; } return GATE_ODDS.length - 1; };
   const GAME = {
-    secs: 8,
-    flies: { need: 6, alive: 4, speed: [260, 430], turn: [0.1, 0.32], dodge: 120, flee: 1.35, hit: 22 },
-    birds: { need: 5, shots: 8, speed: [340, 540], every: [0.45, 0.8], hit: 19 },
+    secs: 10,
+    flies: { need: 5, alive: 5, speed: [200, 340], turn: [0.14, 0.4], dodge: 90, flee: 1.15, hit: 28 },
+    birds: { need: 4, shots: 10, speed: [260, 420], every: [0.35, 0.65], hit: 25 },
   };
   const gateKey = () => `vf-gate1-${R().uid()}-${boss() ? "owner" : myKey()}`;
   const DAY = 86400000;
-  const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() ? g : null; } catch { return null; } };
+  const signInAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
+  const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() && (!g.login || !signInAt() || g.login === signInAt()) ? g : null; } catch { return null; } };
   const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
@@ -1985,6 +1997,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       return;
     }
     while (document.getElementById("vf-splash")) await new Promise((ok) => setTimeout(ok, 400));  // after the opening screen
+    H.gateAt = Date.now();
     const owner = R().role() === "owner", mode = Math.random() < 0.5 ? "flies" : "birds", G = GAME[mode];
     const d = document.createElement("dialog");
     d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.setAttribute("aria-labelledby", "gt-h");
@@ -2001,7 +2014,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     document.body.appendChild(d);
     d.addEventListener("cancel", (ev) => { if (!owner) ev.preventDefault(); });   // only the owner may leave without playing
     const done = (id) => {
-      try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY })); } catch {}
+      try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY, login: signInAt() })); } catch {}
       d.close(); d.remove();
       gateLock(!!id);
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
@@ -2623,6 +2636,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const groups = LIB_GROUPS.filter(([g]) => pool.some((x) => x.group === g));
     let tab = "lib", group = groups[0]?.[0] || "own", shown = 120;
     const picked = new Set();
+    // "AI tìm thêm": previews straight from the image sites (functions/finder.js), nothing kept until ticked and added
+    const F = { prompt: "", model: localStorage.getItem("vf-find-model") || "haiku", page: 1, items: [], note: "", by: "", failed: [], busy: false, picked: new Set(), asked: false };
     q("#md-modal")?.remove();
     const box = document.createElement("div");
     box.id = "md-modal"; box.className = "md-modal"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
@@ -2640,11 +2655,23 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const draw = () => {
       const list = pool.filter((x) => x.group === group);
       box.innerHTML = `<div class="md-modal-in"><div class="md-modal-head"><div><b>Thêm vào ${e(placeName(theme, slot))}</b><div class="muted">Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}</div></div><button type="button" class="btn small" data-x aria-label="Đóng">✕</button></div>
-        <div class="md-tabs" role="tablist">${[["lib", "Từ kho"], ["pc", "Từ máy tính"], ["link", "Từ link"]].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
+        <div class="md-tabs" role="tablist">${[["lib", "Từ kho"], ["ai", "🔎 AI tìm thêm"], ["pc", "Từ máy tính"], ["link", "Từ link"]].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
         ${tab === "lib" ? `<div class="md-tabs md-sub">${groups.map(([g, n]) => `<button data-group="${g}" aria-selected="${g === group}">${n} <span class="badge">${pool.filter((x) => x.group === g).length}</span></button>`).join("")}</div>
           <div class="md-pick md-pick-lg">${list.slice(0, shown).map((x) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e(x.name || "")}${have.has(x.src) ? " (đã có trong mục)" : ""}"><input type="checkbox" value="${e(x.src)}" ${have.has(x.src) ? "checked disabled" : picked.has(x.src) ? "checked" : ""}>${thumb(x)}${x.kind !== "img" ? `<i class="md-kind">${KIND_NAME[x.kind]}</i>` : ""}</label>`).join("") || '<p class="muted">Nhóm này trống.</p>'}</div>
           ${list.length > shown ? `<button type="button" class="btn small" data-more style="margin-top:8px">Xem thêm (${list.length - shown})</button>` : ""}
           <div class="md-modal-foot"><button type="button" class="btn primary" data-ok ${picked.size ? "" : "disabled"}>Thêm ${picked.size || ""} mục đã chọn</button></div>`
+        : tab === "ai" ? `<div class="md-drop">
+            <label for="md-ask">Muốn tìm gì? (để trống: AI tự tìm theo theme và mục này)</label>
+            <textarea id="md-ask" rows="2" placeholder="Ví dụ: cô gái mặc kimono dưới hoa anh đào, ánh đèn đêm…">${e(F.prompt)}</textarea>
+            <div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
+              <div style="max-width:260px"><label for="md-ai-model">AI đặt từ khoá</label><select id="md-ai-model">${[["haiku", "Claude Haiku 5.5 (rẻ nhất)"], ["sonnet", "Claude Sonnet 5.5"], ["none", "Không dùng AI (tìm đúng chữ bạn gõ)"]].map(([v, n]) => `<option value="${v}" ${F.model === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+              <button type="button" class="btn primary fit" data-find ${F.busy ? "disabled" : ""}>${F.busy ? "Đang tìm…" : F.asked ? "Tìm lại" : "Tìm"}</button></div>
+            <p class="muted" style="margin:0">Ảnh xem trước lấy thẳng từ Danbooru, Safebooru, Wallhaven (chỉ ảnh an toàn; theme セクシー thêm ảnh gợi cảm, không ảnh khoả thân). Chưa có gì vào kho cho tới khi bạn tích chọn và bấm Thêm. AI dùng Claude API key ở trang Tài khoản & dịch vụ AI.</p>
+            ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
+            </div>
+          <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
+          ${F.asked && F.items.length ? `<button type="button" class="btn small" data-find-more style="margin-top:8px" ${F.busy ? "disabled" : ""}>Tìm thêm (trang ${F.page + 1})</button>` : ""}
+          <div class="md-modal-foot"><span class="muted" data-status role="status" style="flex:1;align-self:center"></span><button type="button" class="btn primary" data-fi-ok ${F.picked.size ? "" : "disabled"}>Lấy ${F.picked.size || ""} ảnh đã chọn về kho và thêm vào mục</button></div>`
         : tab === "pc" ? `<div class="md-drop"><p>Chọn ${kinds.map((k) => KIND_NAME[k].toLowerCase()).join(", ")} trên máy. File sẽ vào kho, rồi vào mục này.</p><button type="button" class="btn primary" data-pc>Chọn file…</button><input type="file" accept="${accept}" multiple hidden data-file>
             <p class="muted">Ảnh WebP, PNG, JPEG, AVIF, GIF tối đa 6 MB${kinds.includes("clip") ? "; video MP4, WebM tối đa 7 MB, 5–10 giây, không tiếng (to hơn: dùng “Từ link”)" : ""}.</p><p class="muted" data-status role="status"></p></div>`
         : `<div class="md-drop"><label for="md-url">Link trực tiếp tới file ảnh, GIF hoặc video</label><input id="md-url" type="url" placeholder="https://…/anh.webp" autocomplete="off">
@@ -2659,6 +2686,31 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const t = ev.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; return void draw(); }
       const g = ev.target.closest("[data-group]"); if (g) { group = g.dataset.group; shown = 120; return void draw(); }
       if (ev.target.closest("[data-more]")) { shown += 240; return void draw(); }
+      const findBtn = ev.target.closest("[data-find], [data-find-more]");
+      if (findBtn) {
+        const more = findBtn.hasAttribute("data-find-more");
+        F.prompt = box.querySelector("#md-ask")?.value.trim() || ""; F.model = box.querySelector("#md-ai-model")?.value || F.model;
+        try { localStorage.setItem("vf-find-model", F.model); } catch {}
+        F.page = more ? F.page + 1 : 1; F.busy = true; F.asked = true; if (!more) { F.items = []; F.picked.clear(); } draw();
+        return void R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: F.model, page: F.page }).then((r) => {
+          const known = new Set(F.items.map((x) => x.src));
+          F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
+          F.note = r.note || ""; F.by = r.by || ""; F.failed = r.failed || []; F.queries = r.queries || [];
+        }).catch((err) => say(err.message, true)).finally(() => { F.busy = false; if (box.isConnected) draw(); });
+      }
+      if (ev.target.closest("[data-fi-ok]")) {
+        const list = [...F.picked].map((i) => F.items[i]).filter(Boolean);
+        busyBox(true);
+        return void (async () => {
+          const got = [], bad = [];
+          for (const [n, x] of list.entries()) {
+            status(`Đang lấy về kho ${n + 1}/${list.length}…`);
+            try { got.push(await libFromLink(x.src, kinds)); } catch (err) { bad.push(err.message); }
+          }
+          if (!got.length) { busyBox(false); status(""); return say(bad[0] || "Không lấy được ảnh nào.", true); }
+          await finish(got, `Đã lấy ${got.length} về kho và thêm vào ${placeName(theme, slot)}${bad.length ? `; ${bad.length} cái không lấy được` : ""}.`);
+        })().catch((err) => { busyBox(false); status(""); say(err.message, true); });
+      }
       if (ev.target.closest("[data-pc]")) return void box.querySelector("[data-file]").click();
       if (ev.target.closest("[data-ok]")) { const items = pool.filter((x) => picked.has(x.src)); busyBox(true); return void finish(items).catch((err) => { busyBox(false); say(err.message, true); }); }
       if (ev.target.closest("[data-link]")) {
@@ -2668,6 +2720,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       }
     };
     box.onchange = (ev) => {
+      const fi = ev.target.closest("input[data-fi]");
+      if (fi) { fi.checked ? F.picked.add(+fi.value) : F.picked.delete(+fi.value); const ok = box.querySelector("[data-fi-ok]"); if (ok) { ok.disabled = !F.picked.size; ok.textContent = `Lấy ${F.picked.size || ""} ảnh đã chọn về kho và thêm vào mục`; } return; }
       const c = ev.target.closest(".md-pk input");
       if (c) { c.checked ? picked.add(c.value) : picked.delete(c.value); const ok = box.querySelector("[data-ok]"); if (ok) { ok.disabled = !picked.size; ok.textContent = `Thêm ${picked.size || ""} mục đã chọn`; } return; }
       const f = ev.target.closest("[data-file]");
@@ -2863,7 +2917,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const avBtn = (k, label) => `<button type="button" class="av-btn" data-av="${e(k)}" data-av-label="${e(label)}" title="Đổi ảnh đại diện">${avatarImg(k, 48, label)}<span>Đổi ảnh</span></button>`;
     const state = (k, v) => {
       if (!v) return ["", "Chưa có ghi nhận"];
-      if (kicks[k] && kicks[k] > v.login && !(v.seen > kicks[k] + 60000)) return ["bad", "Đã bị buộc đăng xuất"];
+      if (kicks[k] && kicks[k] > v.login) return ["bad", v.seen > kicks[k] + 60000 ? "Đã bị buộc đăng xuất · trang cũ còn mở, chưa đăng nhập lại" : "Đã bị buộc đăng xuất"];
       if (v.out && v.out >= v.seen - 5000) return ["", "Đã đăng xuất"];
       return now() - v.seen < 150000 ? ["ok", "● Đang online"] : ["", "Offline"];
     };
@@ -2959,6 +3013,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   }
   async function refresh() {  // the rest of the pages: machines and their state every 20 s
     kicked().catch(() => {}); seen();
+    if (H.gate && !gateHeld() && !document.getElementById("vf-gate") && !document.hidden && Date.now() - (H.gateAt || 0) > 3600000) { H.gate = false; gate().catch(() => {}); }   // a page left open: the next day's check
     if (document.hidden || !H.active) return;
     latestBuild();
     await loadWorkers().catch(() => {});

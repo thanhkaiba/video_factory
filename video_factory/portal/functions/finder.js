@@ -1,0 +1,134 @@
+// "AI tìm thêm" in the theme library (Admin tổng): raw previews from open image sites for one place of one theme, nothing
+// imported. The owner ticks what they like; those go in through mediaFromLink (art.js), into the library and the place.
+//
+//   mediaSearch {theme, slot, prompt?, model?: "haiku" | "sonnet" | "none", page?}
+//     -> {items: [{src, preview, kind, w, h, site, page, tags}], queries: [...], note, by}
+//
+// A small, cheap model (Claude Haiku or Sonnet, the owner's own API key from the vault) only turns the place and the
+// owner's words into search terms for each site; the search itself is the sites' own public APIs:
+//   danbooru.donmai.us  anime art (tags), GIFs and short animations; only "general" and (for セクシー) "sensitive" ratings
+//   safebooru.org       anime art, safe only
+//   wallhaven.cc        wallpapers, SFW only
+// Without a key (or with "none") the owner's words and the place's usual terms are searched as they are.
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const admin = require("firebase-admin");
+const { ownerOnly } = require("./access");
+
+const THEMES = {
+  full: "セクシー (sexy): glamorous, alluring anime women, pin-up style, elegant poses, swimsuits and dresses; tasteful, never nude",
+  calm: "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
+  funny: "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
+};
+const SLOTS = {
+  anh: ["pictures behind the video cards (wide, landscape)", ["img", "gif"]],
+  loading: ["the picture in the loading screen frame (portrait or square)", ["img", "gif"]],
+  opening: ["the big clip of the opening screen (landscape, 5-10 s, loops)", ["clip"]],
+  gif: ["moving pictures for cut-ins and the cover", ["gif", "img"]],
+  sleep: ["the machines page when every machine is off: sleeping, resting, night (clip or picture)", ["clip", "img", "gif"]],
+  nhanvat: ["character pictures (one character, upper body, clear face)", ["img", "gif"]],
+  lounge: ["a wide film strip at the foot of a page (landscape)", ["clip", "img", "gif"]],
+  cutin: ["a character dashing across the screen: action, guns, racing, swords", ["clip", "img", "gif"]],
+};
+// a value of the vault's AI shelf (as links.js reads it): the portal's own entry wins over the machines' copy
+async function secret(uid, name) {
+  const db = admin.database(), set = (await db.ref(`vfs/${uid}/ai/set/${name}`).get()).val();
+  if (set && typeof set === "object" && "v" in set) return String(set.v || "");
+  try { return String(JSON.parse((await db.ref(`vfs/${uid}/ai/settings/data`).get()).val() || "{}")[name] || ""); } catch { return ""; }
+}
+const MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" };
+// left out whatever the rating says: anything sexual, and anything with a child in it
+const BLOCK = /(^|\s)(loli|shota|child|toddler|young|aged_down|petite|flat_chest|nude|completely_nude|nipples|areolae|pussy|penis|sex|cum|censored|uncensored|topless|bottomless|nsfw|underwear_only|groping|bdsm|bondage|lingerie_only|guro|blood|gore|vore|scat)(\s|$)/;
+const UA = "video-factory-portal/1.0 (personal studio picture library)";
+
+async function getJson(url, ms = 15000) {
+  const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error(`${new URL(url).hostname} ${r.status}`);
+  return r.json();
+}
+const kindOfExt = (ext) => (/^(mp4|webm)$/i.test(ext) ? "clip" : /^gif$/i.test(ext) ? "gif" : /^(jpe?g|png|webp|avif)$/i.test(ext) ? "img" : "");
+
+async function danbooru(tags, theme, kinds, page) {
+  const t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 2);   // an anonymous search takes two tags
+  if (kinds.length === 1 && kinds[0] === "gif" && !t.includes("animated_gif")) t.splice(1, 1, "animated_gif");
+  if (kinds.length === 1 && kinds[0] === "clip" && !t.includes("animated")) t.splice(1, 1, "animated");
+  const rows = await getJson(`https://danbooru.donmai.us/posts.json?limit=80&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
+  const ok = theme === "full" ? ["g", "s"] : ["g"];
+  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `))
+    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size }));
+}
+async function safebooru(tags, kinds, page) {
+  let t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
+  if (kinds.length === 1 && kinds[0] === "gif") t = [...t, "animated_gif"];
+  const rows = await getJson(`https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=60&pid=${page - 1}&tags=${encodeURIComponent([...t, "-rating:questionable", "-rating:explicit"].join(" "))}`);
+  return (Array.isArray(rows) ? rows : []).filter((p) => p && p.image && !BLOCK.test(` ${p.tags} `)).map((p) => {
+    const ext = String(p.image).split(".").pop(), file = p.file_url || `https://safebooru.org/images/${p.directory}/${p.image}`;
+    return { src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
+  });
+}
+async function wallhaven(q, page) {
+  const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance&page=${page}`);
+  return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size }));
+}
+
+const PLAN = {
+  type: "object",
+  properties: {
+    queries: { type: "array", items: { type: "object", properties: {
+      site: { type: "string", enum: ["danbooru", "safebooru", "wallhaven"] },
+      terms: { type: "string" },
+    }, required: ["site", "terms"], additionalProperties: false } },
+    note: { type: "string" },
+  },
+  required: ["queries", "note"], additionalProperties: false,
+};
+async function plan(key, model, theme, slot, prompt) {
+  const SDK = require("@anthropic-ai/sdk"), Anthropic = SDK.default || SDK;
+  const client = new Anthropic({ apiKey: key, timeout: 40000, maxRetries: 1 });
+  const [where, kinds] = SLOTS[slot];
+  const res = await client.messages.create({
+    model, max_tokens: 2000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: PLAN } },
+    system: "You turn a request for pictures into search terms for three image sites. danbooru: exactly one or two danbooru tags separated by a space (underscores inside a tag, e.g. 'hatsune_miku smile' or 'sleeping night'); "
+      + "safebooru: up to three danbooru-style tags; wallhaven: a short English keyword phrase. Give 3 to 6 queries, varied, most promising first; prefer danbooru for animated "
+      + "GIFs and clips (tags like animated_gif, animated). Never ask for nudity, sexual content or anyone who looks underage. `note`: one short sentence in Vietnamese saying what you searched for.",
+    messages: [{ role: "user", content: `Theme: ${THEMES[theme]}\nPlace: ${where}\nKinds wanted: ${kinds.join(", ")}\nThe owner's words (may be Vietnamese, may be empty): ${String(prompt || "").slice(0, 400) || "(none)"}` }],
+  });
+  if (res.stop_reason === "refusal") throw new Error("refused");
+  const text = (res.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const out = JSON.parse(text);
+  return { queries: (out.queries || []).slice(0, 6), note: String(out.note || "").slice(0, 300) };
+}
+function fallback(theme, slot, prompt) {
+  const words = String(prompt || "").trim();
+  const base = { full: ["1girl swimsuit", "1girl dress"], calm: ["scenery sky", "1girl sleeping"], funny: ["chibi", "comic reaction"] }[theme];
+  const anim = SLOTS[slot][1][0] === "clip" ? "animated" : SLOTS[slot][1][0] === "gif" ? "animated_gif" : "";
+  const tag = words.toLowerCase().replace(/[^\p{L}\p{N}\s_]/gu, "").trim().replace(/\s+/g, "_");
+  return { queries: [...(tag ? [{ site: "danbooru", terms: [tag, anim].filter(Boolean).join(" ") }, { site: "wallhaven", terms: words }] : []),
+    ...base.map((b) => ({ site: "danbooru", terms: anim ? `${b.split(" ")[0]} ${anim}` : b })), { site: "wallhaven", terms: `anime ${theme === "funny" ? "funny" : theme === "calm" ? "cozy" : "girl"}` }], note: "" };
+}
+
+exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (req) => {
+  const uid = await ownerOnly(req);
+  const { theme, slot } = req.data || {};
+  if (!THEMES[theme] || !SLOTS[slot]) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const prompt = String(req.data?.prompt || "").slice(0, 400), page = Math.max(1, Math.min(20, parseInt(req.data?.page, 10) || 1));
+  const kinds = SLOTS[slot][1], want = MODELS[req.data?.model];
+  let p = null, by = "";
+  if (want) {
+    const key = await secret(uid, "anthropic_api_key").catch(() => "");
+    if (key) { try { p = await plan(key, want, theme, slot, prompt); by = want; } catch (err) { console.warn("mediaSearch plan", err?.message); by = "keywords (AI lỗi)"; } }
+    else by = "keywords (chưa có Claude API key)";
+  }
+  if (!p || !p.queries.length) p = fallback(theme, slot, prompt);
+  const runs = await Promise.allSettled(p.queries.map((x) => x.site === "danbooru" ? danbooru(x.terms, theme, kinds, page) : x.site === "safebooru" ? safebooru(x.terms, kinds, page) : wallhaven(x.terms, page)));
+  const seen = new Set(), items = [];
+  for (const r of runs) for (const it of r.status === "fulfilled" ? r.value : []) {
+    if (!it.src || !it.preview || !kinds.includes(it.kind) || seen.has(it.src)) continue;
+    if (it.kind === "clip" ? it.bytes > 30 * 1048576 : it.bytes > 12 * 1048576) continue;
+    seen.add(it.src); items.push(it);
+  }
+  const failed = runs.map((r, i) => (r.status === "rejected" ? `${p.queries[i].site}: ${String(r.reason?.message || r.reason).slice(0, 80)}` : "")).filter(Boolean);
+  return { items: items.slice(0, 160), queries: p.queries, note: p.note, by: by || "keywords", failed };
+});
+
+exports._find = { danbooru, safebooru, wallhaven, fallback, plan };

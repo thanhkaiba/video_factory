@@ -2311,3 +2311,18 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-drop input[type=url] { width:100%; }
 @media (max-width:560px) { .md-modal { padding:0; } .md-modal-in { max-height:100svh; height:100svh; border-radius:0; border-width:0; } .md-lib { grid-template-columns:repeat(2,1fr); } }
 
+/* a machine's version and its update button: a strip of its own */
+.md-upd { display:flex; align-items:center; gap:12px; margin:14px 0 4px; padding:12px 14px; border-radius:12px; border:2px solid var(--border); background:var(--surface-2); flex-wrap:wrap; }
+.md-upd.warn { border-color:#f5b84b; background:color-mix(in srgb,#f5b84b 12%,var(--surface-2)); }
+.md-upd-ico { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:#f5b84b; color:#1a1200; font-weight:900; flex:0 0 auto; }
+.md-upd.ok .md-upd-ico { background:#3bb273; color:#fff; }
+.md-upd-t { display:grid; gap:2px; flex:1; min-width:200px; } .md-upd-t small { color:var(--muted); }
+.md-upd-btn { flex:0 0 auto; white-space:nowrap; }
+@media (max-width:560px) { .md-upd-btn { width:100%; } }
+.md-pk .md-src { position:absolute; right:4px; bottom:4px; display:grid; place-items:center; width:22px; height:22px; border-radius:6px; background:#000b; color:#fff; font-size:12px; text-decoration:none; }
+.md-drop textarea { width:100%; resize:vertical; }
+.md-modal-foot { gap:10px; }
+.md-upd.bad { border-color:#ff5d7a; background:color-mix(in srgb,#ff5d7a 12%,var(--surface-2)); } .md-upd.bad .md-upd-ico { background:#ff5d7a; color:#fff; }
+.md-upd .mg-bar { margin-top:4px; }
+#md-state { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+

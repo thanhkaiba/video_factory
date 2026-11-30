@@ -89,6 +89,38 @@ def hide_console() -> None:
         pass
 
 
+def stay_awake() -> None:
+    """A machine that makes videos must not fall asleep by itself (Windows puts an idle laptop to sleep after a
+    while, even mid-render, and the portal then sees it as gone). Asked for as long as the app runs; the screen
+    may still turn off. Closing a laptop's lid follows its own setting in Windows."""
+    if not config.IS_WINDOWS:
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def no_quick_edit() -> None:
+    """Windows freezes a console program while text is being selected in its window ("Select" in the title bar):
+    one click in the black window and every thread that writes a line waits, the heartbeat included, until Esc
+    or Enter. A worker then looks dead and has to be killed. Selecting in this window is turned off."""
+    if not config.IS_WINDOWS:
+        return
+    try:
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-10)  # STD_INPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if h and k.GetConsoleMode(h, ctypes.byref(mode)):
+            k.SetConsoleMode(h, (mode.value & ~0x0040) | 0x0080)  # off: ENABLE_QUICK_EDIT_MODE; on: ENABLE_EXTENDED_FLAGS
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ------------------------------------------------------------------ what happened on this machine
 # Every command from the portal, every install / download / AI task (start and end), every video taken from
 # the server: kept here (data/audit.jsonl, last 500) and the newest ones copied to the server for the portal.

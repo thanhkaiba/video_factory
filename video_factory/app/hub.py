@@ -231,7 +231,11 @@ def state(vids: list[dict] | None = None) -> dict:
 
     p = jobs.pause_state()
     alert = (p.get("reason") or "") if p.get("until") else ""
-    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300],
+    from . import updater
+
+    u = updater.status()   # an update under way (or one that failed): the portal shows how far it got
+    upd = {"step": str(u.get("step") or "")[:120], "percent": u.get("percent") or 0, "error": str(u.get("error") or "")[:200], "since": u.get("since") or 0} if u.get("running") or u.get("error") else None
+    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd,
             "doing": {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None}
 
 

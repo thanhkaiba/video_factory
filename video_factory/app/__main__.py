@@ -29,8 +29,13 @@ def _is_us(port: int) -> bool:
 
 
 def main() -> None:
+    from . import windowless
+
+    windowless.setup()  # no console window (the packaged app): output to data/logs/app.log, no window for child programs
     from . import remote
 
+    remote.no_quick_edit()  # a click in the console window must not freeze the app
+    remote.stay_awake()  # nor may Windows put the machine to sleep while it works
     quiet = remote.background()  # started with Windows / by an update: no window, no browser tab
     if quiet:
         remote.hide_console()
@@ -56,6 +61,7 @@ def main() -> None:
     if port != wanted:
         print(f"\n  Cong {wanted} dang bi chuong trinh khac dung, chuyen sang cong {port}.")
     print(f"\n  Video Factory dang chay tai {url}\n  (dong cua so nay de tat)\n")
+    windowless.tray(url)  # the icon by the clock: open, log folder, quit
     def open_when_ready() -> None:  # a cold first start can take a while; a fixed delay shows "connection refused"
         for _ in range(120):
             try:

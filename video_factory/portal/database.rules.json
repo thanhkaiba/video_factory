@@ -46,7 +46,7 @@
       "$owner": {
         ".read": "auth != null && auth.uid === $owner && root.child('vfo').child($owner).val() === true",
         "$who": {
-          ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
+          ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists() && (!root.child('vfkick').child($owner).child($who).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($owner).child($who).val())))",
           ".validate": "newData.hasChildren(['login', 'seen']) && newData.child('login').isNumber() && newData.child('seen').isNumber() && newData.child('seen').val() <= now && (!newData.child('out').exists() || newData.child('out').isNumber())"
         }
       }

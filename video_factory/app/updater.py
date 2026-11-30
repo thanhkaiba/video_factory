@@ -69,22 +69,30 @@ def found() -> dict:
 
 
 def install(url: str) -> dict:
-    """Pause the queue (the video being made goes back to it, finished steps kept), wait for the worker
-    to let go, then download and install. The queue carries on by itself in the new version."""
+    """Download the new version while the queue keeps going (on a slow line that is a long while), then pause the
+    queue (the video being made goes back to it, finished steps kept), wait for the worker to let go, and swap.
+    The queue carries on by itself in the new version."""
     from . import jobs
 
     if _status.get("running"):
         return status()
-    _status.update(running=True, done=False, error="", step="Đang tạm dừng hàng đợi...", percent=0)
+    _status.update(running=True, done=False, error="", step="Đang tải bản mới...", percent=0, since=int(time.time() * 1000))
 
     def go() -> None:
-        jobs.hold("Đang cập nhật chương trình: hàng đợi tự chạy tiếp sau khi bản mới khởi động.")
-        for _ in range(90):  # the step in progress is killed, so this is normally a few seconds
-            if not jobs.working():
-                break
-            time.sleep(1)
-        _apply(url)
-        if _status.get("error"):  # the update did not happen: do not leave the queue paused
+        held = False
+        try:
+            root = _fetch(url)
+            _status["step"] = "Đã tải xong: đang tạm dừng hàng đợi để cài..."
+            jobs.hold("Đang cập nhật chương trình: hàng đợi tự chạy tiếp sau khi bản mới khởi động.")
+            held = True
+            for _ in range(90):  # the step in progress is killed, so this is normally a few seconds
+                if not jobs.working():
+                    break
+                time.sleep(1)
+            _swap(root)
+        except Exception as e:  # noqa: BLE001 - never leave the queue held by an update that is not happening
+            _status.update(running=False, error=str(e)[:300])
+        if _status.get("error") and held:  # the update did not happen: do not leave the queue paused
             jobs.resume_now()
 
     threading.Thread(target=go, daemon=True).start()
@@ -188,6 +196,59 @@ def apply_async(url: str) -> dict:
 
 
 def _download(url: str, out: Path) -> None:
+    """The release zip, in small pieces eight at a time (one connection to GitHub's file host is often slow from Vietnam,
+    tens of KB/s; several together go many times faster). A host that does not answer ranges: one piece."""
+    import concurrent.futures as cf
+
+    req = urllib.request.Request(url, headers={"User-Agent": "VideoFactory", "Range": "bytes=0-0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        final, total = r.geturl(), 0
+        rng = r.headers.get("Content-Range") or ""
+        if r.status == 206 and "/" in rng:
+            total = int(rng.split("/")[-1] or 0)
+    if not total:
+        return _download_one(url, out)
+    parts, got = 24, [0] * 24   # small pieces, eight at a time: a slow connection holds up only a small piece
+    size = -(-total // parts)
+
+    def piece(i: int) -> Path:
+        start, end = i * size, min(total, (i + 1) * size) - 1
+        part = out.with_suffix(f".part{i}")
+        for attempt in range(6):   # a piece that breaks off carries on from where it stopped
+            have = part.stat().st_size if part.exists() else 0
+            got[i] = have
+            if start + have > end:
+                return part
+            try:
+                rq = urllib.request.Request(final, headers={"User-Agent": "VideoFactory", "Range": f"bytes={start + have}-{end}"})
+                with urllib.request.urlopen(rq, timeout=60) as r, open(part, "ab") as f:
+                    while True:
+                        chunk = r.read(256 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got[i] += len(chunk)
+                        done = sum(got)
+                        _status["percent"] = round(done / total * 100, 1)
+                        _status["step"] = f"Đang tải bản mới... {_status['percent']}% ({done // 1048576}/{total // 1048576} MB)"
+            except Exception:  # noqa: BLE001
+                if attempt == 5:
+                    raise
+                time.sleep(3)
+        return part
+
+    with cf.ThreadPoolExecutor(8) as pool:
+        files = list(pool.map(piece, range(parts)))
+    with open(out, "wb") as f:
+        for part in files:
+            with open(part, "rb") as src:
+                shutil.copyfileobj(src, f, 1024 * 1024)
+            part.unlink(missing_ok=True)
+    if out.stat().st_size != total:
+        raise RuntimeError("Bản tải về không đủ dung lượng; thử cập nhật lại.")
+
+
+def _download_one(url: str, out: Path) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": "VideoFactory"})
     with urllib.request.urlopen(req, timeout=60) as r, open(out, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
@@ -200,38 +261,48 @@ def _download(url: str, out: Path) -> None:
             got += len(chunk)
             if total:
                 _status["percent"] = round(got / total * 100, 1)
-                _status["step"] = f"Đang tải bản mới... {_status['percent']}%"
+                _status["step"] = f"Đang tải bản mới... {_status['percent']}% ({got // 1048576}/{total // 1048576} MB)"
+
+
+def _fetch(url: str) -> Path:
+    """Download and unpack the new version; the folder holding its VideoFactory.exe."""
+    if not is_frozen():
+        raise RuntimeError("Chỉ bản .exe mới tự cập nhật.")
+    if not url or not trusted(url):
+        raise RuntimeError("Không có địa chỉ tải bản mới hợp lệ.")
+    work = config.DATA / "update"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+    zip_path = work / "new.zip"
+    _download(url, zip_path)
+    _status.update(step="Đang giải nén...", percent=100)
+    newdir = work / "new"
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(newdir)
+    zip_path.unlink(missing_ok=True)
+    root = newdir if (newdir / "VideoFactory.exe").exists() else next((p.parent for p in newdir.rglob("VideoFactory.exe")), None)
+    if not root or not (root / "VideoFactory.exe").exists():
+        raise RuntimeError("Bản tải về không có VideoFactory.exe.")
+    return root
+
+
+def _swap(root: Path) -> None:
+    _status["step"] = "Đang cài và khởi động lại..."
+    _spawn_swapper(root)
+    _status.update(running=False, done=True, step="Đang khởi động lại — chờ vài giây rồi mở lại app.")
+    try:  # ComfyUI was started by this app: stop it too so nothing is left running
+        from .setup import comfy
+
+        comfy.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    time.sleep(1.5)  # let this HTTP response flush before the process exits
+    os._exit(0)  # release file locks so the swapper can overwrite the exe
 
 
 def _apply(url: str) -> None:
     try:
-        if not is_frozen():
-            raise RuntimeError("Chỉ bản .exe mới tự cập nhật.")
-        if not url or not trusted(url):
-            raise RuntimeError("Không có địa chỉ tải bản mới hợp lệ.")
-        work = config.DATA / "update"
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True, exist_ok=True)
-        zip_path = work / "new.zip"
-        _download(url, zip_path)
-        _status.update(step="Đang giải nén...", percent=100)
-        newdir = work / "new"
-        with zipfile.ZipFile(zip_path) as z:
-            z.extractall(newdir)
-        root = newdir if (newdir / "VideoFactory.exe").exists() else next((p.parent for p in newdir.rglob("VideoFactory.exe")), None)
-        if not root or not (root / "VideoFactory.exe").exists():
-            raise RuntimeError("Bản tải về không có VideoFactory.exe.")
-        _status["step"] = "Đang cài và khởi động lại..."
-        _spawn_swapper(root)
-        _status.update(running=False, done=True, step="Đang khởi động lại — chờ vài giây rồi mở lại app.")
-        try:  # ComfyUI was started by this app: stop it too so nothing is left running
-            from .setup import comfy
-
-            comfy.stop()
-        except Exception:  # noqa: BLE001
-            pass
-        time.sleep(1.5)  # let this HTTP response flush before the process exits
-        os._exit(0)  # release file locks so the swapper can overwrite the exe
+        _swap(_fetch(url))
     except Exception as e:  # noqa: BLE001
         _status.update(running=False, error=str(e)[:300])
 
