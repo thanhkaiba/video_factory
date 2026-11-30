@@ -2012,3 +2012,12 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 /* ---- a machine's version tile: the update button stays inside its tile on a narrow screen (it stuck out to the right) */
 .md-spec { min-width:0; } .md-spec i { display:block; min-width:0; overflow-wrap:anywhere; }
 .md-spec [data-update] { display:flex; justify-content:center; width:100%; max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; margin-top:8px; }
+
+/* ---- the admins page: the owner is not explained, only shown - the boss in black */
+.boss-card { position:relative; height:clamp(220px,34vw,320px); min-height:220px; margin:6px 0 14px; overflow:hidden; border:2px solid #000; border-radius:10px; background:radial-gradient(120% 90% at 70% 20%,#3a0d16,#0a0a0d 62%); box-shadow:6px 6px 0 #e11d48; }
+.boss-card img { position:absolute; right:clamp(0px,7%,120px); top:-3%; height:185%; width:auto; max-width:none; filter:contrast(1.08) saturate(.9) drop-shadow(-10px 0 0 rgba(225,29,72,.55)); }
+.boss-card::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,rgba(0,0,0,.7),transparent 45%); pointer-events:none; }
+.boss-tag { position:absolute; left:18px; bottom:14px; z-index:1; display:grid; line-height:1; color:#fff; }
+.boss-tag i { font:800 .8rem/1 var(--display,inherit); font-style:normal; letter-spacing:.3em; color:#fb7185; }
+.boss-tag b { font:900 clamp(2.4rem,9vw,4.2rem)/1 var(--display,inherit); font-style:italic; letter-spacing:.02em; text-shadow:4px 4px 0 #e11d48; }
+:root[data-focus="true"] .boss-card { display:none; }

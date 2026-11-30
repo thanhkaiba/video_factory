@@ -6,6 +6,7 @@ One research runs at a time on a machine; the portal starts it and asks for its 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 import time
@@ -151,14 +152,69 @@ def _advise_prompt(p: dict) -> str:
         hint=f"\nWhat the owner wants looked at in particular: {hint}\n" if hint else "")
 
 
-def _parse_advice(text: str, ids: set) -> dict:
-    start, end = text.find("{\"summary\""), text.rfind("}")
-    if start < 0:
-        start = text.find("{")
-    try:
-        data = json.loads(text[start : end + 1])
-    except (ValueError, json.JSONDecodeError):
-        raise llm.LLMError("AI không trả về kết quả đúng dạng. Thử lại.") from None
+def _mend(t: str) -> str:
+    """The same text with what models most often get wrong inside a JSON string put right: a quotation mark that does
+    not end the string (a video title quoted inside a sentence) is escaped, a line break is written as \\n."""
+    out, inside, i, n = [], False, 0, len(t)
+    while i < n:
+        c = t[i]
+        if not inside:
+            out.append(c); inside = c == '"'
+        elif c == "\\" and i + 1 < n:
+            out.append(c + t[i + 1]); i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and t[j] in " \t\r\n":
+                j += 1
+            if j >= n or t[j] in ",}]:":
+                out.append(c); inside = False
+            else:
+                out.append('\\"')
+        elif c in "\r\n\t":
+            out.append({"\r": "", "\n": "\\n", "\t": " "}[c])
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _loads(text: str, first: str) -> dict | None:
+    """The JSON object in a model's answer that starts with the key `first`, or None. Words before and after it, a code
+    fence, a comma before a closing bracket and loose quotation marks inside a string do not stop it being read."""
+    text = text.replace("\u201c", "“").replace("\ufeff", "")
+    starts = [i for i in range(len(text)) if text.startswith('{"' + first + '"', i)] or [m.start() for m in re.finditer(r"\{\s*\"" + re.escape(first) + r"\"", text)]
+    starts = starts[::-1] + ([text.find("{")] if "{" in text else [])  # the last one is the answer; earlier ones are drafts
+    dec = json.JSONDecoder(strict=False)
+    for at in starts:
+        piece = text[at:]
+        for fix in (lambda x: x, lambda x: re.sub(r",(\s*[}\]])", r"\1", x), lambda x: re.sub(r",(\s*[}\]])", r"\1", _mend(x))):
+            try:
+                data, _ = dec.raw_decode(fix(piece))
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                return data
+    return None
+
+
+def _read(text: str, first: str, again) -> dict:
+    """`_loads`, and when the answer cannot be read at all, the model is asked once to write the same answer out again
+    as plain JSON (no research is repeated)."""
+    data = _loads(text, first)
+    if data is None and again:
+        try:
+            data = _loads(again("Your answer below could not be read as JSON. Write the SAME answer again as ONE valid JSON object and nothing "
+                                "else: no code fence, no words before or after, every quotation mark inside a text value escaped as \\\", "
+                                "no line breaks inside a text value. Change no content.\n\n" + text[-60000:]), first)
+        except Exception:  # noqa: BLE001 - the first failure is the one reported
+            data = None
+    if data is None:
+        raise llm.LLMError("AI trả lời nhưng chương trình không đọc được kết quả (đã thử sửa và hỏi lại một lần). Bấm thử lại; nếu vẫn vậy, rút ngắn phần “muốn xem kỹ điều gì”.")
+    return data
+
+
+def _parse_advice(text: str, ids: set, again=None) -> dict:
+    data = _read(text, "summary", again)
     if not isinstance(data, dict) or not data.get("summary"):
         raise llm.LLMError("AI không đưa ra được nhận định nào. Thử lại.")
     # a video named for removal must be one of the channel's own: an id the model made up is dropped, not shown
@@ -183,17 +239,14 @@ def _prompt(p: dict) -> str:
     return PROMPT.format(market=market, lang=lang, fmt=fmt, hint=f"The owner's own leaning (use it as a direction, not a limit): {hint}\n" if hint else "")
 
 
-def _parse(text: str) -> dict:
-    start, end = text.find("{\"market\""), text.rfind("}")
-    if start < 0:
-        start = text.find("{")
-    try:
-        data = json.loads(text[start : end + 1])
-    except (ValueError, json.JSONDecodeError):
-        raise llm.LLMError("AI không trả về kết quả đúng dạng. Thử lại.") from None
+def _parse(text: str, again=None) -> dict:
+    data = _read(text, "market", again)
     if not isinstance(data, dict) or not isinstance(data.get("ideas"), list) or not data["ideas"]:
         raise llm.LLMError("AI không tìm ra ý tưởng nào. Thử lại hoặc đổi gợi ý.")
     return data
+
+
+REWRITE = "You rewrite a given answer as one valid JSON object. You output only that object."
 
 
 def _claude_code(prompt: str, system: str = SYSTEM) -> str:
@@ -227,12 +280,14 @@ def _run(tid: str, params: dict) -> None:
         prompt, system = (_advise_prompt(params), ADVISE_SYSTEM) if advise else (_prompt(params), SYSTEM)
         if llm.available("claude_code")[0]:
             text, t["by"] = _claude_code(prompt, system), f"Claude Code · {MODEL} · effort {EFFORT}"
+            again = lambda q: _claude_code(q, REWRITE)  # noqa: E731
         elif config.get("anthropic_api_key"):
             text, _ = llm._research(system, prompt, "anthropic", MODEL)
             t["by"] = f"Claude API · {MODEL}"
+            again = lambda q: llm._research(REWRITE, q, "anthropic", MODEL)[0]  # noqa: E731
         else:
             raise llm.LLMError("Máy này chưa dùng được Claude Code hay Claude API: không nghiên cứu được.")
-        t["result"] = _parse_advice(text, {str(v.get("id")) for v in (params.get("videos") or []) if isinstance(v, dict)}) if advise else _parse(text)
+        t["result"] = _parse_advice(text, {str(v.get("id")) for v in (params.get("videos") or []) if isinstance(v, dict)}, again) if advise else _parse(text, again)
         t["status"] = "done"
     except Exception as e:  # noqa: BLE001 - shown to the person who started it
         t["status"], t["error"] = "error", str(e)[:600]

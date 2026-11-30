@@ -311,20 +311,24 @@
     if (!d) {
       d = document.createElement('dialog'); d.id = 'wf-picker'; d.className = 'wf-picker';
       document.body.append(d);
+      d.addEventListener('close', () => { if (choosing) { const f = choosing; choosing = null; f(null); } });
       d.addEventListener('click', (ev) => {
         const del = ev.target.closest('[data-wf-del]');
         if (del) { ev.stopPropagation(); return remove(del.dataset.wfDel); }
         if (ev.target.closest('[data-wf-add]')) return importer();
         if (ev.target.closest('[data-wf-back]')) return picker();
         const b = ev.target.closest('[data-wf]');
-        if (b) { pick(b.dataset.wf); d.close(); return; }
+        if (b) { if (choosing) { const f = choosing; choosing = null; f(b.dataset.wf); } else pick(b.dataset.wf); d.close(); return; }
         if (ev.target === d || ev.target.closest('[data-close]')) d.close();
       });
     }
     return d;
   }
-  function picker() {
-    const d = dialog(), cur = current();
+  let choosing = null;  // set while the picker chooses for a channel or a machine: (id | null) => void
+  function picker(opt) {
+    const d = dialog(), ask = opt && typeof opt.done === 'function' ? opt : null, cur = (ask?.cur && all().find((m) => m.id === ask.cur)) || current();
+    if (choosing && !ask) { const f = choosing; choosing = null; f(null); }
+    choosing = ask ? ask.done : null;
     d.innerHTML = `<div class="wf-picker-head"><div><span class="mg-eyebrow">GACHA · 推しを選んで</span><h2>Chọn nhân vật đồng hành</h2></div><button type="button" class="btn icon-only" data-close aria-label="Đóng">×</button></div>
       <div class="wf-grid">${owner() ? '<button type="button" class="wf-add" data-wf-add><span>＋</span><strong>Thêm từ link</strong><small>ảnh hoặc GIF</small></button>' : ''}
       ${all().map((m, i) => `<button type="button" data-wf="${esc(m.id)}" aria-pressed="${m.id === cur.id}" style="--muse:${m.color}"><img src="${esc(thumbOf(m))}" alt="" width="270" height="360" loading="lazy" decoding="async">${gifOf(m) ? '<em class="wf-gif">GIF</em>' : ''}<b class="wf-rar" aria-hidden="true">★★★★★<i>${String(i + 1).padStart(2, '0')}</i></b>${m.id === cur.id ? '<em class="wf-on">✓ Đang chọn</em>' : ''}<span><strong>${esc(m.name)}</strong><small>${esc(m.series)}</small></span>${m.own && owner() ? `<i data-wf-del="${esc(m.id.slice(2))}" role="button" aria-label="Xoá ${esc(m.name)}" title="Xoá ảnh này">×</i>` : ''}</button>`).join('')}</div>`;
@@ -642,6 +646,8 @@
   // every channel and machine has its own cast member, always the same one (picked from its id among the built-in
   // cast, so it does not change when the owner adds pictures); a machine never takes the companion's place
   function paHostOf(key, notCurrent = false) {
+    const given = window.VF_HUB?.muse?.(key), fixed = given && all().find((x) => x.id === given);
+    if (fixed) return fixed;  // the owner's own choice for this channel or machine
     let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     // always the same face for the same key (a card is recognised by it); pictures without a clean cut-out (they carry
     // their own background and its edges) are kept for the cover, where they are framed
@@ -775,24 +781,24 @@
   // title, the machine's name, the number). {t} a video's title, {c} a channel, {m} a machine, {n} a number.
   // Screen readers keep the plain sentence: callers show these lines aria-hidden next to it.
   const SAY = {
-    review: ['Đạo diễn ơi~ tập “{t}” xong rồi nè, vào ngắm em… à nhầm, ngắm video đi ♡', '“{t}” đang hồi hộp chờ đạo diễn gật đầu đó~ đừng để em chờ lâu nha ♡', 'Bản dựng “{t}” lên bàn duyệt rồi! Đạo diễn mà khen là em đỏ mặt cho coi~'],
-    scriptReview: ['Kịch bản “{t}” em thức cả đêm viết đó~ đạo diễn đọc rồi xoa đầu em nha ♡', 'Đ-đạo diễn ơi… kịch bản “{t}” chờ duyệt nè, đừng chê em nhiều quá nha~'],
+    review: ['Đạo diễn ơi~ tập “{t}” xong rồi nè, vào ngắm em… à nhầm, ngắm video đi ♡', '“{t}” đang hồi hộp chờ đạo diễn gật đầu đó~ đừng để em chờ lâu nha ♡', 'Bản dựng “{t}” lên bàn duyệt rồi! Đạo diễn mà khen là em đỏ mặt cho coi~', 'Đạo diễn ơi~ “{t}” ra rồi nè… ý em là ra bản dựng! Vào xem liền đi ♡'],
+    scriptReview: ['Kịch bản “{t}” em thức cả đêm viết đó~ đạo diễn đọc rồi xoa đầu em nha ♡', 'Đ-đạo diễn ơi… kịch bản “{t}” chờ duyệt nè, đừng chê em nhiều quá nha~', 'Kịch bản “{t}” dài và… cứng cáp lắm đó đạo diễn~ đọc thử xem có vừa ý không ♡'],
     refs: ['“{t}” cần ảnh tham khảo~ đạo diễn chọn giúp em vài tấm thật xinh nha ♡', 'Em đang ngóng ảnh tham khảo cho “{t}” đó, đạo diễn đừng bắt em đợi mà~'],
-    published: ['Lên sóng rồi! “{t}” đã đăng trên kênh {c}~ thưởng cho em đi đạo diễn ♡', '“{t}” vừa ra mắt khán giả kênh {c}! Tim em đập thình thịch luôn nè~', 'Thêm một tập nữa: “{t}” đã lên {c}! Đạo diễn giỏi quá, em mê mất rồi ♡'],
+    published: ['Lên sóng rồi! “{t}” đã đăng trên kênh {c}~ thưởng cho em đi đạo diễn ♡', '“{t}” vừa ra mắt khán giả kênh {c}! Tim em đập thình thịch luôn nè~', 'Thêm một tập nữa: “{t}” đã lên {c}! Đạo diễn giỏi quá, em mê mất rồi ♡', '“{t}” lên rồi! Lên… sóng kênh {c} đó nha, đạo diễn nghĩ đi đâu vậy ♡'],
     scheduled: ['“{t}” đã hẹn giờ lên sóng trên {c}~ tới giờ là em gọi đạo diễn dậy liền ♡', 'Xếp lịch phát “{t}” cho kênh {c} rồi nha! Hẹn hò là phải đúng giờ đó~'],
-    done: ['“{t}” làm xong rồi nè đạo diễn~ khen em một câu đi ♡', 'Hoàn thành “{t}” rồi! Em mệt xỉu luôn… đạo diễn đỡ em với~'],
-    failed: ['Hức… “{t}” gặp lỗi rồi đạo diễn ơi, đừng giận em nha~ xem giúp em với!', 'Tập “{t}” phải dừng vì lỗi… em vụng quá à. Đạo diễn xem rồi cho em làm lại nha!', 'Em xin lỗi mà~ “{t}” chưa xong được, có lỗi cần đạo diễn ra tay cứu em!'],
-    machineOff: ['Máy {m} mất liên lạc rồi! Em gọi hoài không thấy trả lời… đạo diễn xem giúp mạng nha~', 'Em không gọi được máy {m} nữa! Bỏ em đi đâu mất tiêu rồi… tắt hay rớt mạng đó đạo diễn ơi!', 'Máy {m} vừa rời studio không nói một lời! Đạo diễn kiểm tra điện và mạng giúp em với~'],
-    machineBack: ['Máy {m} về lại studio rồi! Nhớ quá trời~ làm tiếp thôi đạo diễn ♡', 'Máy {m} kết nối lại rồi nè! Em giao việc tiếp liền nha~'],
-    machineHot: ['Nóng quá đạo diễn ơi~ GPU máy {m} lên {n}°C rồi, em muốn cởi bớt… tản nhiệt ra quá!', 'Máy {m}: GPU {n}°C! Người em nóng ran luôn… cho em nghỉ một chút nha~', 'GPU máy {m} đang {n}°C đó! Đạo diễn quạt cho em mát với~'],
+    done: ['“{t}” làm xong rồi nè đạo diễn~ khen em một câu đi ♡', 'Hoàn thành “{t}” rồi! Em mệt xỉu luôn… đạo diễn đỡ em với~', '“{t}” xong rồi~ đạo diễn làm em ra… sản phẩm nhanh ghê á ♡'],
+    failed: ['Hức… “{t}” gặp lỗi rồi đạo diễn ơi, đừng giận em nha~ xem giúp em với!', 'Tập “{t}” phải dừng vì lỗi… em vụng quá à. Đạo diễn xem rồi cho em làm lại nha!', 'Em xin lỗi mà~ “{t}” chưa xong được, có lỗi cần đạo diễn ra tay cứu em!', 'Hức… “{t}” vào không được, kẹt cứng luôn rồi! Đạo diễn nhẹ tay sửa giúp em nha~'],
+    machineOff: ['Máy {m} mất liên lạc rồi! Em gọi hoài không thấy trả lời… đạo diễn xem giúp mạng nha~', 'Em không gọi được máy {m} nữa! Bỏ em đi đâu mất tiêu rồi… tắt hay rớt mạng đó đạo diễn ơi!', 'Máy {m} vừa rời studio không nói một lời! Đạo diễn kiểm tra điện và mạng giúp em với~', 'Máy {m} rút ra… khỏi mạng mất rồi! Cắm lại cho em đi đạo diễn~'],
+    machineBack: ['Máy {m} về lại studio rồi! Nhớ quá trời~ làm tiếp thôi đạo diễn ♡', 'Máy {m} kết nối lại rồi nè! Em giao việc tiếp liền nha~', 'Máy {m} cắm lại rồi nè, vừa khít luôn~ mình làm tiếp nha đạo diễn ♡'],
+    machineHot: ['Nóng quá đạo diễn ơi~ GPU máy {m} lên {n}°C rồi, em muốn cởi bớt… tản nhiệt ra quá!', 'Máy {m}: GPU {n}°C! Người em nóng ran luôn… cho em nghỉ một chút nha~', 'GPU máy {m} đang {n}°C đó! Đạo diễn quạt cho em mát với~', 'Máy {m} nóng {n}°C rồi… đạo diễn làm mạnh quá đó, cho em thở chút đã~'],
     machinePaused: ['Máy {m} đang tạm dừng… em ngồi ngoan chờ đạo diễn xử lý nè~', 'Máy {m} phải dừng tay rồi! Đạo diễn xem lý do bên dưới giúp em nha~'],
-    diskLow: ['Máy {m} chỉ còn {n} GB ổ đĩa! Chật quá em thở không nổi… dọn bớt giúp em nha~', 'Ổ đĩa máy {m} sắp đầy rồi, còn {n} GB thôi! Đạo diễn nới chỗ cho em với~'],
-    ramHigh: ['Máy {m} gần hết RAM ({n} GB)! Em chạy hụt hơi luôn rồi đạo diễn ơi~', 'RAM máy {m} sắp đầy: {n} GB! Đầu em quay mòng mòng rồi nè…'],
-    queueEmpty: ['Lịch quay trống trơn à~ đạo diễn ơi, mình làm tập mới đi, em rảnh lắm đó ♡', 'Chưa có video nào trong hàng đợi… giao việc cho em đi, đừng để em buồn mà~', 'Studio đang rảnh: 0 video trong hàng đợi! Hay là… mình hẹn hò chút đi đạo diễn ♡'],
+    diskLow: ['Máy {m} chỉ còn {n} GB ổ đĩa! Chật quá em thở không nổi… dọn bớt giúp em nha~', 'Ổ đĩa máy {m} sắp đầy rồi, còn {n} GB thôi! Đạo diễn nới chỗ cho em với~', 'Ổ đĩa máy {m} còn {n} GB thôi! To quá nhét không vừa nữa rồi đạo diễn ơi~'],
+    ramHigh: ['Máy {m} gần hết RAM ({n} GB)! Em chạy hụt hơi luôn rồi đạo diễn ơi~', 'RAM máy {m} sắp đầy: {n} GB! Đầu em quay mòng mòng rồi nè…', 'RAM máy {m} đầy tới {n} GB rồi! Đạo diễn cho vào nhiều quá, em ôm không xuể~'],
+    queueEmpty: ['Lịch quay trống trơn à~ đạo diễn ơi, mình làm tập mới đi, em rảnh lắm đó ♡', 'Chưa có video nào trong hàng đợi… giao việc cho em đi, đừng để em buồn mà~', 'Studio đang rảnh: 0 video trong hàng đợi! Hay là… mình hẹn hò chút đi đạo diễn ♡', 'Hàng đợi trống trơn~ đạo diễn không… làm gì em sao? Ý em là làm video á ♡'],
     filterEmpty: ['Mục này chưa có video nào hết á~', 'Em lục tung lên rồi… 0 video ở mục này thôi đạo diễn ơi!'],
     noChannels: ['Studio chưa có kênh nào hết~ đạo diễn mở kênh đầu tiên cho em debut đi ♡', 'Chưa có kênh nào à… tạo một kênh đi, em nóng lòng lên sóng lắm rồi~'],
     noMachines: ['Chưa có máy nào trong tổ sản xuất hết! Đạo diễn thêm một máy cho em đỡ cô đơn nha~', 'Em chưa có máy nào để dựng video… ghép máy đầu tiên đi đạo diễn ♡'],
-    noReview: ['Không còn video nào chờ duyệt~ đạo diễn nghỉ tay, uống trà với em nha ♡', 'Bàn duyệt trống trơn rồi! Giờ đạo diễn chỉ cần ngắm em thôi~'],
+    noReview: ['Không còn video nào chờ duyệt~ đạo diễn nghỉ tay, uống trà với em nha ♡', 'Bàn duyệt trống trơn rồi! Giờ đạo diễn chỉ cần ngắm em thôi~', 'Hết video chờ duyệt rồi~ đạo diễn rảnh tay thì… xoa đầu em cũng được ♡'],
     noNotes: ['Chưa có thông báo nào hết~ có tin gì là em thì thầm với đạo diễn ngay ♡', 'Yên ắng quá à… 0 thông báo mới. Đạo diễn nhớ em không~'],
   };
   // one line under a machine's name, from the state the card already shows
@@ -823,7 +829,7 @@
     t = t.replace(/\.$/, '!').replace(/([^!?…♡.~])$/, '$1!');          // a flat ending becomes a shout; "?", "…" and "♡" keep theirs
     t = t.replace(/\. (?=[A-ZÀ-ỸĐ“])/g, '! ');                        // and so do the sentences inside
     const cry = variant(CRY[MOOD[kind]] || [], String(seed ?? '') + kind);
-    if (!cry || /^(Đạo diễn ơi|Đ-đạo diễn|Em xin lỗi|Hức|Lên sóng rồi|Nóng quá)/.test(t)) return t;   // these already open with a cry of their own
+    if (!cry || /^(Đạo diễn ơi|Đ-đạo diễn|Em xin lỗi|Hức|Lên sóng rồi|Nóng quá|Hết video)/.test(t)) return t;   // these already open with a cry of their own
     return `${cry} ${t}`;
   };
   const say = (kind, d, seed) => (SAY[kind] ? exclaim(kind, fill(variant(SAY[kind], seed), d), seed) : '');
@@ -846,14 +852,14 @@
   const balloon = (line, mood) => { const m = SFX[mood] ? mood : moodOf(line); return `<span class="fuki${m === 'bad' ? ' shout' : ''}" data-mood="${m}" aria-hidden="true">${esc(line)}<i class="fk-sfx" lang="ja">${variant(SFX[m], String(line))}</i>${MARK[m]}${STROKES[m] || ''}</span>`; };
   const machineLine = (state, d = {}, seed) => (MACHINE_SAY[state] ? fill(variant(MACHINE_SAY[state], seed), { ...d, stage: STAGE_SAY[d.stage] || 'đang làm video' }) : '');
   // her face, small and round, beside what she says
-  const face = (cls = '') => { const m = current(); return m ? `<span class="gv-face ${cls}" aria-hidden="true" style="--muse:${esc(m.color)}"><img src="${esc(srcOf(m))}" alt="" decoding="async"></span>` : ''; };
+  const face = (cls = '', who = '') => { const m = (who && paHostOf(who, String(who).startsWith('m') && !window.VF_HUB?.muse?.(who))) || current(); return m ? `<span class="gv-face ${cls}" aria-hidden="true" style="--muse:${esc(m.color)}"><img src="${esc(srcOf(m))}" alt="" decoding="async"></span>` : ''; };
   // a notice at the bottom of the screen, in her words; a screen reader hears the plain sentence
-  function toastSay(line, plain, link) {
+  function toastSay(line, plain, link, who = '') {
     const box = document.getElementById('toasts');
     if (!box || !line) return;
     const el = document.createElement(link ? 'a' : 'div');
     el.className = 'toast gv-toast'; if (link) el.href = link;
-    el.innerHTML = `${face()}${balloon(line)}<span class="sr-only">${esc(plain || line)}</span>`;
+    el.innerHTML = `${face('', who)}${balloon(line)}<span class="sr-only">${esc(plain || line)}</span>`;
     while (box.children.length > 3) box.firstChild.remove();
     box.append(el); setTimeout(() => el.remove(), 6000);
   }
@@ -978,7 +984,8 @@
     placeCard();
   }
   if (window.VFStudio) Object.assign(window.VFStudio, { hero, brand });
-  window.VFWaifu = { current, pick, picker, srcOf, all };
+  const choose = (title, cur) => new Promise((done) => { picker({ done, cur, title }); const h = document.querySelector('#wf-picker h2'); if (h && title) h.textContent = title; });
+  window.VFWaifu = { current, pick, picker, choose, srcOf, all };
   document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('--muse-img', `url("${srcOf(current())}")`);
     try { backdrop(); } catch {}

@@ -107,7 +107,16 @@
       return `<article class="worker-card" data-worker="${e(id)}" data-mood="${mood}"><div class="worker-card-art">${workerPortrait(id)}<span class="worker-kana" aria-hidden="true">${mood === "offline" ? "おやすみ" : mood === "running" ? "がんばる" : "準備OK"}</span></div><div class="worker-card-copy"><div class="head"><h3><a href="${href("m", id)}">${e(wname(id))}</a></h3><span class="badge ${cls}">${mood === "running" ? info.state === "setup" ? "Đang cài đặt" : "Đang chạy" : mood === "online" ? "Online" : "Offline"}</span></div><p class="worker-caption">${caption}</p><div class="worker-current">${e(label)}</div>${mood === "running" && doing ? `<progress max="100" value="${progress}" aria-label="Tiến độ video">${progress}%</progress>` : ""}<div class="worker-meta">${live(id) ? `${Number(info.queued) || 0} video chờ${info.m?.cpu != null ? ` · CPU ${Math.round(info.m.cpu)}%` : ""}` : info.at ? `Liên lạc cuối: ${ago(info.at)}` : "Chưa từng kết nối"}</div></div></article>`;
     }).join("")}</div>`;
   }
-  async function loadChannels() { H.channels = (await R().rest("GET", "channels")) || {}; }
+  const museKey = (key) => String(key || "").replace(/[.#$\[\]\/]/g, "_");
+  async function loadChannels() { const [c, m] = await Promise.all([R().rest("GET", "channels"), R().rest("GET", "hub/muse").catch(() => null)]); H.channels = c || {}; if (m !== null || !H.muse) H.muse = m || {}; }
+  // The owner gives a channel or a machine its own character; her face is then on its card, its page and its news.
+  async function giveMuse(key, title) {
+    if (!window.VFWaifu?.choose) return;
+    const id = await window.VFWaifu.choose(title, H.muse?.[museKey(key)] || window.VFPageArt?.hostOf?.(key, key[0] === "m")?.id);
+    if (!id) return;
+    try { await R().rest("PUT", `hub/muse/${encodeURIComponent(museKey(key))}`, id); H.muse = { ...(H.muse || {}), [museKey(key)]: id }; say("Đã giao nhân vật. Từ giờ tin về đây do cô ấy báo!"); render(); }
+    catch (err) { say(err.message || "Chưa lưu được. Thử lại sau ít phút.", true); }
+  }
   async function loadCatalog() {
     const c = await R().rest("GET", "hub/catalog");  // a failed read is the caller's to show; "no catalogue yet" is a clean null
     const hadCat = !!H.cat;
@@ -646,7 +655,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   function chanOverview(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), able = runners(key);
     $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
-        <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
+        <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}${boss() ? ' <button type="button" class="btn small" id="ch-muse" style="vertical-align:middle;margin-left:8px" title="Chọn nhân vật phụ trách kênh này: mặt cô ấy trên thẻ kênh, banner và mọi thông báo về kênh">✦ Nhân vật phụ trách</button>' : ""}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
       <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.likes), "Lượt thích")}${kpi(nf(yt.comments), "Bình luận")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(href("c", key, "videos"), "review"))}</div></div>
       <div class="card"><div class="head"><h2>YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
@@ -664,6 +673,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const box = q("[data-jobs]");
     drawJobList(box);
     advisorBox(key);
+    q("#ch-muse")?.addEventListener("click", () => giveMuse(key, `Chọn nhân vật phụ trách kênh ${c.name}`));
     $v().onclick = (ev) => {
       const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
       if (!b) return;
@@ -1430,7 +1440,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const tab = H.route.tab === "adv" ? "adv" : "status";
     const yes = (b) => (b ? '<span class="badge ok">Có</span>' : '<span class="badge">Chưa</span>');
     const btn = (key, label = "Cài") => `<button class="btn small" data-install="${e(key)}" ${on ? "" : 'disabled title="Máy đang tắt"'}>${label}</button>`;
-    $v().innerHTML = `<div class="card md-hero" id="md-hero"><div class="md-hero-main"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button><span class="badge ${cls}" id="md-state">${e(st)}</span></div></div>
+    $v().innerHTML = `<div class="card md-hero" id="md-hero"><div class="md-hero-main"><div class="head"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${e(wname(id))}</h2><button class="btn small fit" id="md-rename" title="Đổi tên máy">Đổi tên</button>${boss() ? '<button class="btn small fit" id="md-muse" title="Chọn nhân vật đại diện cho máy này: mặt cô ấy trên thẻ máy, trang máy và mọi thông báo về máy">✦ Nhân vật của máy</button>' : ""}<span class="badge ${cls}" id="md-state">${e(st)}</span></div></div>
       <div id="md-live"></div><div id="md-tasks"></div></div><div class="md-hero-art" id="md-character" aria-hidden="true"></div></div>
       <div class="tabs vf-mtabs" role="group" aria-label="Các phần của trang máy"><button type="button" data-mt="status" aria-controls="mt-status" aria-pressed="${tab === "status"}">Trạng thái</button><button type="button" data-mt="adv" aria-controls="mt-adv" aria-pressed="${tab === "adv"}">Cài đặt nâng cao</button></div>
       <div id="mt-adv" ${tab === "adv" ? "" : "hidden"}>
@@ -1489,6 +1499,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };
     drawMachineDefaults(id);
     q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
+    q("#md-muse")?.addEventListener("click", () => giveMuse("m" + id, `Chọn nhân vật cho máy ${wname(id)}`));
     q("#md-rename").onclick = () => {
       askText("Tên mới của máy", wname(id)).then((name) => {
       if (name === null || !name.trim()) return;
@@ -1715,14 +1726,17 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   H.alerts = [];
   // text: the plain fact (kept for screen readers and desktop notices). say: the same news in the character's words;
   // detail: a line worth reading in full under it (an error, the reason a machine paused).
+  // who tells a piece of news: the character of the channel the video belongs to, or of the machine it is about
+  const teller = (id) => { const jm = /^(?:r|d|e):([^:]+)/.exec(id), mm = /^(?:off|on|p|k|h|dk|ram):(.+?):[^:]*$/.exec(id); return jm ? H.jobs[jm[1]]?.channel || "" : mm ? "m" + mm[1] : ""; };
   function notify(id, text, kind, link, say = "", detail = "") {
     if (H.alerts.some((a) => a.id === id)) return;
-    H.alerts.unshift({ id, at: now(), text, kind, link, read: false, ...(say ? { say, detail } : {}) });
+    const who = teller(id);
+    H.alerts.unshift({ id, at: now(), text, kind, link, read: false, ...(who ? { who } : {}), ...(say ? { say, detail } : {}) });
     H.alerts = H.alerts.slice(0, 60);
     try { localStorage.setItem(NKEY(), JSON.stringify(H.alerts)); } catch {}
     drawBellHub();
     // she also says it at the bottom of the screen, but only for news that arrives while the page is open and in view
-    if (say && jobsBaseline && H.active && !document.hidden) window.VFVoice?.toast?.(say, text, link);
+    if (say && jobsBaseline && H.active && !document.hidden) window.VFVoice?.toast?.(say, text, link, who);
     if (window.Notification?.permission === "granted" && document.hidden && !pushFlag() /* with push on, the server's notice is the one shown */) try { new Notification("Video Factory", { body: text }); } catch {}
   }
   function drawBellHub() {
@@ -1735,7 +1749,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
     const V = window.VFVoice, desk = window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
     // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
-    const who = (a) => (V?.face ? `<span class="gv-who">${V.face()}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
+    const who = (a) => (V?.face ? `<span class="gv-who">${V.face("", a.who || teller(a.id))}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
     const body = (a) => (V ? `${V.balloon ? V.balloon(a.say || String(a.text || "").replace(/[.…]*$/, "!"), { error: "bad", off: "bad", hot: "bad", warn: "bad", done: "good", review: "ask" }[a.kind]) : `<span class="fuki" aria-hidden="true">${e(a.say || a.text)}</span>`}<span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
     panel.innerHTML = (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
       + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${desk}</div>`
@@ -2133,8 +2147,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
-      <div class="muted"><b>Admin tổng</b> (${e(R().email())}) có toàn quyền: máy, tài khoản &amp; dịch vụ AI, người quản trị và mọi kênh.
-        <b>Quản trị kênh</b> đăng nhập bằng tài khoản Google của họ và chỉ thấy, quản trị các kênh được giao dưới đây hoặc kênh họ tự tạo; họ xem được danh sách máy nhưng không điều khiển máy, không sửa key.</div>
+      ${(() => { const m = (window.VFWaifu?.all?.() || []).find((x) => x.id === "yor"), src = m && window.VFWaifu.srcOf(m); return src ? `<div class="boss-card" aria-label="Admin tổng"><img src="${e(src)}" alt="" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>` : ""; })()}
+      <div class="muted"><b>Quản trị kênh</b> đăng nhập bằng tài khoản Google của họ và chỉ thấy, quản trị các kênh được giao dưới đây hoặc kênh họ tự tạo; họ xem được danh sách máy nhưng không điều khiển máy, không sửa key.</div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
         ${list.map(([k, m]) => `<tr><td><b>${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
@@ -2242,5 +2256,5 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     });
     t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
-  window.VF_HUB = { open, commands, cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
+  window.VF_HUB = { open, commands, muse: (key) => H.muse?.[museKey(key)] || "", cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
 })();
