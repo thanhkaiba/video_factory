@@ -1813,3 +1813,11 @@ details.d-adv[open] > summary { margin-bottom:14px; }
 .vf-adv-score b { font:800 2rem/1 var(--display,inherit); } .vf-adv-score small { color:var(--text-2); margin-top:-22px; }
 .vf-adv-score.ok { border-color:var(--success); } .vf-adv-score.warn { border-color:var(--warning); } .vf-adv-score.bad { border-color:var(--danger); }
 .vf-adv-h { margin:22px 0 8px; padding-top:14px; border-top:2px dashed var(--border); font-size:1.02rem; }
+
+/* ---- focus mode on a phone: the cover was held to 280-340px while its words and three rows of buttons are taller,
+   so the first line was cut at the top edge. There it takes the height of what is in it. */
+@media (max-width:760px) {
+  :root[data-focus="true"] .kv.kv2 { height:auto; min-height:0; padding:18px 16px 16px; }
+  :root[data-focus="true"] .kv.kv2 .kv-copy:not(.kv-back) { position:relative; inset:auto; max-width:none; }
+  :root[data-focus="true"] .kv.kv2 .kv-switch { position:relative; inset:auto; margin-top:14px; }
+}
