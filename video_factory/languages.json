@@ -196,8 +196,10 @@
     },
     "thumbnail_uppercase": true,
     "latin": true,
-    "engines": [],
-    "default_engine": "elevenlabs",
+    "engines": [
+      "kokoro"
+    ],
+    "default_engine": "kokoro",
     "preview_text": "Once upon a time, in a small village by the river, a grandmother and her grandson lived together.",
     "strings": {
       "teaser_cta": "Full episode on the channel »",
@@ -263,7 +265,9 @@
     },
     "thumbnail_uppercase": true,
     "latin": true,
-    "engines": [],
+    "engines": [
+      "kokoro"
+    ],
     "default_engine": "elevenlabs",
     "preview_text": "Había una vez, en un pequeño pueblo junto al río, una abuela que vivía con su nieto.",
     "strings": {
@@ -330,7 +334,9 @@
     },
     "thumbnail_uppercase": true,
     "latin": true,
-    "engines": [],
+    "engines": [
+      "kokoro"
+    ],
     "default_engine": "elevenlabs",
     "preview_text": "Era uma vez, numa pequena aldeia à beira do rio, uma avó que vivia com o neto.",
     "strings": {
@@ -397,7 +403,9 @@
     },
     "thumbnail_uppercase": true,
     "latin": true,
-    "engines": [],
+    "engines": [
+      "kokoro"
+    ],
     "default_engine": "elevenlabs",
     "preview_text": "Il était une fois, dans un petit village au bord de la rivière, une grand-mère qui vivait avec son petit-fils.",
     "strings": {

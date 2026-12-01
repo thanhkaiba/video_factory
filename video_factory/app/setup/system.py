@@ -325,6 +325,25 @@ def install_vieneu(log) -> None:
     tts.vieneu_voices(refresh=True)
 
 
+def install_kokoro(log) -> None:
+    """Kokoro-82M: natural English voices on this machine (GPU when there is one), free, Apache 2.0."""
+    venv = config.TOOLS / "engines" / "kokoro" / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    _pip(py, ["torch", "--index-url", _torch_index()], log)
+    _pip(py, ["kokoro>=0.9.4", "misaki[en]", "soundfile", "numpy"], log)
+    # the English text model misaki reads with: it would fetch it with pip at the first line, and an environment
+    # made by uv has no pip
+    _pip(py, ["en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"], log)
+    log("Tải model Kokoro lần đầu và đọc thử một câu...")
+    test = config.DATA / "tmp" / "kokoro_test.wav"
+    test.parent.mkdir(parents=True, exist_ok=True)
+    tts._kokoro_synth([("This is a short test of the English voice.", test)], {"language": "en", "tts_voice": "af_heart"}, lambda n: None)
+    if not test.exists() or test.stat().st_size < 1000:
+        raise RuntimeError("Kokoro đã cài nhưng chưa đọc được câu thử.")
+    test.unlink(missing_ok=True)
+
+
 def install_fish(log) -> None:
     """Fish Audio S2 Pro, installed the way its project documents (uv sync), on this machine - Windows included,
     as an experiment: the project itself only lists Linux and WSL, and asks for a 24 GB card. Then its voices:
@@ -499,7 +518,7 @@ def setup_steps() -> dict:
     local = bool(rec["models"]) and "comfyui" in (config.get("image_backend"), config.get("music_backend"))
     local_models = rec["models"] if local else []
     core_missing = ([] if ff else ["FFmpeg"]) + ([] if not local or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in local_models if not m["installed"]]
-    voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox")}
+    voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox", "kokoro")}
     # Machines that do not generate images locally get one more step: the API key images (and music) go through.
     api_step = []
     if analysed and not rec["settings"].get("image_workflow"):
@@ -586,6 +605,7 @@ INSTALLERS = {
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
+    "tts_kokoro": ("Cài Kokoro (giọng tiếng Anh)", install_kokoro),
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
     "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),
@@ -959,6 +979,7 @@ def status() -> list[dict]:
         ],
         {"group": "Kênh sub video", "key": "vietsub", "title": "Tải video nguồn (yt-dlp) và nhận dạng lời nói (faster-whisper)", "ok": (config.TOOLS / "engines" / "vietsub" / ".venv").exists() or None,
          "detail": "Đã cài" if (config.TOOLS / "engines" / "vietsub" / ".venv").exists() else "Chưa cài - chỉ cần khi có kênh loại Sub video nước ngoài", "install": True, "optional": True},
+        {"group": "Giọng đọc tiếng Anh", "key": "tts_kokoro", "title": "Kokoro (giọng Mỹ và Anh tự nhiên, miễn phí, ~2,5 GB kèm PyTorch, chạy GPU NVIDIA hoặc CPU)", **engine("kokoro"), "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},

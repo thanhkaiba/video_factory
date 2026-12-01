@@ -26,6 +26,7 @@ ENGINES = {
     "voicevox": {"label": "VOICEVOX (tiếng Nhật, giọng nhân vật)"},
     "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)"},
     "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)"},
+    "kokoro": {"label": "Kokoro (tiếng Anh Mỹ/Anh, giọng tự nhiên, miễn phí, chạy trên máy)"},
     "fish": {"label": "Fish Audio S2 Pro (máy chủ riêng trong WSL/Docker, diễn cảm xúc theo chỉ dẫn; chỉ dùng cá nhân)"},
     "openai": {"label": "Server OpenAI-compatible tuỳ chọn (mọi ngôn ngữ)"},
     "dummy": {"label": "Giả lập (bíp, để chạy thử)"},
@@ -172,6 +173,47 @@ def _vieneu_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
     _run_worker("vieneu", "vieneu_worker.py", job, items[0][1].parent / "tts_job.json", tick)
 
 
+# --- Kokoro (English; a few voices of Spanish, French, Brazilian Portuguese): free, on this machine -----------
+# The first letter of a voice id is its language (a American, b British, e Spanish, f French, p Portuguese), the
+# second its gender. The best-rated voices are listed first.
+KOKORO_VOICES = [
+    ("af_heart", "Heart — nữ, Mỹ, ấm (giọng tốt nhất)"), ("af_bella", "Bella — nữ, Mỹ, truyền cảm"), ("am_michael", "Michael — nam, Mỹ, trầm"),
+    ("am_fenrir", "Fenrir — nam, Mỹ, mạnh"), ("am_puck", "Puck — nam, Mỹ, sáng"), ("bm_george", "George — nam, Anh (British), trầm kiểu phim tài liệu"),
+    ("bm_fable", "Fable — nam, Anh (British), kể chuyện"), ("bf_emma", "Emma — nữ, Anh (British)"), ("bm_lewis", "Lewis — nam, Anh (British)"),
+    ("bm_daniel", "Daniel — nam, Anh (British)"), ("bf_isabella", "Isabella — nữ, Anh (British)"), ("af_nicole", "Nicole — nữ, Mỹ, thì thầm"),
+    ("af_aoede", "Aoede — nữ, Mỹ"), ("af_kore", "Kore — nữ, Mỹ"), ("af_sarah", "Sarah — nữ, Mỹ"), ("af_nova", "Nova — nữ, Mỹ"), ("af_sky", "Sky — nữ, Mỹ"),
+    ("af_alloy", "Alloy — nữ, Mỹ"), ("af_jessica", "Jessica — nữ, Mỹ"), ("af_river", "River — nữ, Mỹ"), ("am_adam", "Adam — nam, Mỹ"),
+    ("am_echo", "Echo — nam, Mỹ"), ("am_eric", "Eric — nam, Mỹ"), ("am_liam", "Liam — nam, Mỹ"), ("am_onyx", "Onyx — nam, Mỹ"),
+    ("bf_alice", "Alice — nữ, Anh (British)"), ("bf_lily", "Lily — nữ, Anh (British)"),
+    ("ef_dora", "Dora — nữ, Tây Ban Nha"), ("em_alex", "Alex — nam, Tây Ban Nha"), ("ff_siwis", "Siwis — nữ, Pháp"),
+    ("pf_dora", "Dora — nữ, Bồ Đào Nha (Brazil)"), ("pm_alex", "Alex — nam, Bồ Đào Nha (Brazil)"),
+]
+_KOKORO_LANG = {"a": "en", "b": "en", "e": "es", "f": "fr", "p": "pt"}
+
+
+def kokoro_voices(lang: str = "") -> list[dict]:
+    return [{"id": v, "name": n} for v, n in KOKORO_VOICES if not lang or _KOKORO_LANG.get(v[0]) == lang]
+
+
+def _kokoro_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    voice = cfg.get("tts_voice") or ""
+    lang = str(cfg.get("language") or "en")
+    if voice not in {v for v, _ in KOKORO_VOICES} or _KOKORO_LANG.get(voice[0]) != lang:
+        voice = next((v for v, _ in KOKORO_VOICES if _KOKORO_LANG.get(v[0]) == lang), "af_heart")   # the language's first voice
+    job = {"items": [{"text": _plain(t), "out": str(o)} for t, o in items], "voice": voice,
+           "speed": float(cfg.get("tts_speed") or 1.0) * pace_factor(cfg), "cache": str(config.TOOLS / "engines" / "kokoro" / "hf")}
+    _run_worker("kokoro", "kokoro_worker.py", job, items[0][1].parent / "tts_job.json", tick)
+
+
+def ensure_engine(cfg: dict, log=print) -> None:
+    """An engine this machine can install by itself is installed the first time a channel needs it (Kokoro)."""
+    if engine_for(cfg) == "kokoro" and not engine_python("kokoro").exists():
+        from ...setup import system
+
+        log("Cài giọng đọc Kokoro lần đầu (tiếng Anh, miễn phí, vài phút)...")
+        system.install_kokoro(log)
+
+
 def vieneu_voices(refresh: bool = False) -> list[dict]:
     cache = config.DATA / "vieneu_voices.json"
     if refresh or not cache.exists():
@@ -247,6 +289,8 @@ def list_voices(engine: str) -> list[dict]:
         return _oa_voices(engine)
     if engine == "vieneu":
         return vieneu_voices()
+    if engine == "kokoro":
+        return kokoro_voices()
     return []
 
 
@@ -276,6 +320,8 @@ def health(engine: str) -> tuple[bool, str]:
             return (True, f"đang chạy, {n} giọng mẫu") if n else ((False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu") if engine == "fish_voices" else (True, "đang chạy, CHƯA có giọng mẫu"))
         if engine in ("f5vi", "vieneu"):
             return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài")
+        if engine == "kokoro":
+            return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài · tự cài khi kênh tiếng Anh cần, hoặc bấm Cài")
         return True, "sẵn sàng"
     except (http.HttpError, TTSError) as e:
         return False, "chưa chạy" if isinstance(e, http.HttpError) else str(e)[:80]
@@ -434,7 +480,7 @@ def pace_factor(cfg: dict) -> float:
 def native_speed(cfg: dict) -> bool:
     """True when the engine itself reads at the asked speed; for the others the app changes the tempo afterwards."""
     engine = engine_for(cfg)
-    return engine in ("aivis", "voicevox", "openai", "f5vi") or bool(_provider(engine))
+    return engine in ("aivis", "voicevox", "openai", "f5vi", "kokoro") or bool(_provider(engine))
 
 
 # how each delivery is asked of an engine that acts from tags
@@ -512,6 +558,8 @@ def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambd
             _oa_synth(engine, raw, cfg, on_item)
         elif engine == "vieneu":
             _vieneu_synth(raw, cfg, on_item)
+        elif engine == "kokoro":
+            _kokoro_synth(raw, cfg, on_item)
         elif engine == "f5vi":
             _f5_synth(raw, cfg, on_item)
         elif engine == "fish":

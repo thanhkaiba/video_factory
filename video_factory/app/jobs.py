@@ -1237,6 +1237,7 @@ def run_pipeline(vid: int) -> None:
             _check(vid)
             db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
 
+        tts.ensure_engine(cfg, log)   # an engine the app installs by itself (Kokoro), the first time a channel needs it
         cast_voices(ch, sb, scenes, log)
         save_storyboard(vid, sb)  # the voices of this video, before the first line is read
         try:
