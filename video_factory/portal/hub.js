@@ -2680,7 +2680,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     v.id = "md-view"; v.className = "md-view"; v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", "Xem cả ảnh");
     const show = () => {
       const b = all[i], src = b.dataset.zoom, kind = b.dataset.zkind;
-      v.innerHTML = `${kind === "clip" ? `<video src="${e(src)}" ${b.dataset.zposter ? `poster="${e(b.dataset.zposter)}"` : ""} controls autoplay loop playsinline></video>` : `<img src="${e(src)}" alt="" referrerpolicy="no-referrer">`}
+      v.innerHTML = `${kind === "clip" ? `<video src="${e(src)}" ${b.dataset.zposter ? `poster="${e(b.dataset.zposter)}"` : ""} controls autoplay loop playsinline></video>` : `<img class="md-zoom-img" src="${e(src)}" alt="" referrerpolicy="no-referrer">`}
         <button type="button" class="md-view-x" data-vx aria-label="Đóng">✕</button>${all.length > 1 ? `<button type="button" class="md-view-nav prev" data-vp aria-label="Ảnh trước">‹</button><button type="button" class="md-view-nav next" data-vn aria-label="Ảnh sau">›</button><span class="md-view-n">${i + 1}/${all.length}</span>` : ""}`;
     };
     const close = () => { v.remove(); removeEventListener("keydown", key); };

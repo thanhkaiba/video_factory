@@ -2235,7 +2235,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .gt-stat b { color:var(--c); font-weight:800; }
 @media (prefers-reduced-motion:reduce) { .gt-card { transition:none; } .gt-card .gt-face { animation:none!important; } }
 /* the "funny" look: every picture of a character is a funny anime reaction (art/funny), filling the frame it is put in */
-:root[data-show="funny"] img[src*="/static/art/funny/"] { left:0!important; top:0!important; width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:50% 35%!important;
+:root[data-show="funny"] img[src*="/static/art/funny/"]:not(.mx-card):not(.md-zoom-img) { left:0!important; top:0!important; width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:50% 35%!important;
   transform:none!important; translate:none!important; rotate:none!important; scale:none!important; -webkit-mask-image:none!important; mask-image:none!important; }
 :root[data-show="funny"] .vcard .vc-l.b img { filter:blur(18px) brightness(.4)!important; }
 /* ---- the theme library page (portal, hub.js drawMedia) */
