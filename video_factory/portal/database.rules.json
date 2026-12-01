@@ -80,7 +80,10 @@
     },
     "vfsess": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true"
+        ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",
+        "$who": {
+          ".indexOn": ["seen"]
+        }
       }
     },
     "vfav": {
@@ -142,7 +145,7 @@
             ".write": "auth != null && auth.token.owner === $uid && auth.token.worker === $worker && root.child('vfk').child($uid).child($worker).child('revoked').val() === false",
             "req": {
               "$id": {
-                ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || ((auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))) && (!newData.exists() || (newData.child('path').val().beginsWith('/api/videos') || newData.child('path').val().beginsWith('/files/') || newData.child('path').val().beginsWith('/api/voices') || newData.child('path').val().beginsWith('/api/research/niche') || (newData.child('method').val() === 'GET' && (newData.child('path').val().beginsWith('/api/state') || newData.child('path').val().beginsWith('/api/channels/')))) && !newData.child('path').val().contains('..'))))",
+                ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || ((auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))) && (!newData.exists() || (newData.child('path').val().beginsWith('/api/videos') || newData.child('path').val().beginsWith('/files/') || newData.child('path').val().beginsWith('/api/voices') || newData.child('path').val().beginsWith('/api/research/') || newData.child('path').val().beginsWith('/api/channel/art') || (newData.child('method').val() === 'GET' && (newData.child('path').val().beginsWith('/api/state') || newData.child('path').val().beginsWith('/api/channels/')))) && !newData.child('path').val().contains('..'))))",
                 ".validate": "!newData.exists() || (newData.child('path').isString() && newData.child('path').val().length < 2000 && newData.child('method').isString())"
               }
             },
