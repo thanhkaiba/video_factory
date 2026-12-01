@@ -2060,11 +2060,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = shortState(t); st.title = t; }
     if (box) {
-      const techOpen = !!box.querySelector("details.vf-tech")?.open;  // stays open across the 10-second refresh
+      const had = box.querySelector("details.vf-tech"), techOpen = had ? had.open : true;  // open at first, then as the owner left it across the refresh
       const offHelp = H.reg[id]?.revoked ? '<p class="muted">Máy này đã bị thu hồi quyền.</p>'
         : !w.info?.at ? note("<b>Máy này chưa kết nối lần nào.</b> Mở Video Factory trên máy đó và dán mã kết nối vào ô “Mã ghép nối”; mất mã thì thu hồi máy rồi tạo mã mới.", "warn")
         : note(`<b>Máy đang mất liên lạc.</b> Cách xử lý: mở Video Factory trên máy đó, hoặc kiểm tra mạng của máy. Khi máy kết nối lại, trang này tự cập nhật và các nút điều khiển mở lại.${w.info?.at ? ` Liên lạc cuối: ${ago(w.info.at)}.` : ""}`, "warn");
-      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + specView(id) + techView(id, techOpen);
+      // the technical details first: the hardware, the line, the battery and the electricity, then what the machine is doing
+      box.innerHTML = techView(id, techOpen) + (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + specView(id);
     }
     const lf = q("#md-logfiles");
     if (lf && !lf.querySelector(".note, [role=alert]")) {
