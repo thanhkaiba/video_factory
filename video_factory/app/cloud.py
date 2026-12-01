@@ -417,6 +417,30 @@ def _handle(cfg: dict, rid: str, req: dict) -> None:
         _finished(rid)
 
 
+# The same question asked again within a short while gets the same answer, kept here: its tag is then the one the page
+# already holds, so the answer travels as "same as you have" (a few bytes) instead of the whole list. This holds for every
+# page, also one opened before an update of the portal that still asks every few seconds: each answer that travels is
+# billed by the database. The machine's activity is kept 2 minutes, anything else 5 seconds; any change made from the
+# portal (a POST, PUT or DELETE) forgets them all.
+_ans_cache: dict = {}
+
+
+def _cached_local(method: str, path: str, body, files):
+    if method != "GET":
+        _ans_cache.clear()
+        return _local(method, path, body, files)
+    ttl = 120 if path.split("?")[0] == "/api/worker/activity" else 5
+    hit = _ans_cache.get(path)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    out = _local(method, path, body, files)
+    if out[0] == 200:
+        _ans_cache[path] = (time.time(), out)
+        if len(_ans_cache) > 200:
+            _ans_cache.pop(next(iter(_ans_cache)))
+    return out
+
+
 def _answer(cfg: dict, rid: str, req: dict) -> None:
     with _sem:
         try:
@@ -434,7 +458,7 @@ def _answer(cfg: dict, rid: str, req: dict) -> None:
                 if path.split("?")[0] == "/api/settings" and isinstance(req.get("body"), dict):
                     # how this machine is paired with its owner is changed only at the machine itself
                     req["body"] = {k: v for k, v in req["body"].items() if not k.startswith("cloud_")}
-                status, ctype, raw = _local(method, path, req.get("body"), req.get("files"))
+                status, ctype, raw = _cached_local(method, path, req.get("body"), req.get("files"))
                 text = raw.decode("utf-8", "replace") if "json" in ctype or "text" in ctype else json.dumps({"binary": True})
                 ans = {"status": status, "body": text}
                 if method == "GET" and status == 200:
