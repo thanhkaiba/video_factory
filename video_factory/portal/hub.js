@@ -2020,7 +2020,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   });
   const GATE_THEMES = [
     { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-yorktownii.webp" },
-    { id: "calm", jp: "まったり", sub: "静かな絵", vn: "Êm dịu · ảnh tĩnh", pic: "/static/art/waifu/al-illustrious-2.webp" },
+    { id: "calm", jp: "まったり", sub: "ほっこり", vn: "Êm dịu · chill, xinh, cute", pic: "/static/art/mood/s2.jpg" },
     { id: "none", jp: "集中", sub: "絵なし", vn: "Tập trung · không ảnh", pic: "" },
     { id: "funny", jp: "おもしろ", sub: "ネタ画像", vn: "Hài hước · ảnh anime hài", pic: "/static/art/funny/f01.webp" },
   ];
@@ -2054,7 +2054,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       gateLock(held.theme !== "skip");
       return;
     }
-    while (document.getElementById("vf-splash")) await new Promise((ok) => setTimeout(ok, 400));  // after the opening screen
+    // asked at once: the opening screen gives way, and the page behind shows nothing of a look until one is chosen
+    document.getElementById("vf-splash")?.remove();
+    document.documentElement.classList.remove("vf-sp-hold");
+    const was = document.documentElement.dataset.show;
+    document.documentElement.dataset.show = "none"; document.documentElement.dataset.focus = "true";
     H.gateAt = Date.now();
     // the way in, set by Admin tổng on the people page: the robot check (a game), or simply picking the look
     const pickOnly = ((await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}).mode !== "game";   // picking is the default; the game only when Admin tổng chose it
@@ -2066,21 +2070,21 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       : ["Bắn chim", `Bắn rơi ${G.need} con chim trong ${GAME.secs} giây!`, `Chỉ có ${G.shots} viên đạn, bắn trượt là mất.`];
     d.innerHTML = `<div class="gt-panel">
       <div class="gt-head"><span class="gt-eyebrow">XÁC THỰC ROBOT · <span lang="ja">ロボット認証</span></span><h2 id="gt-h">Xác thực: ${rules[0]}</h2>
-        ${owner ? '<button type="button" class="btn small gt-skip" title="Chỉ chủ portal được bỏ qua">Bỏ qua</button>' : ""}</div>
+</div>
       <div class="gt-stage"><canvas class="gt-cv" aria-label="${e(rules[2])}"></canvas>
         <div class="gt-cover"><p class="gt-note">Chứng minh bạn không phải robot để vào portal</p><p class="gt-rule">${e(rules[1])}</p><p class="gt-vn">${e(rules[2])}</p>
           <div class="gt-btns"><button type="button" class="btn primary gt-go">Bắt đầu</button><button type="button" class="btn gt-quit">Chịu thua, mở thẻ luôn</button></div></div></div>
       <div class="gt-result" hidden></div></div>`;
     document.body.appendChild(d);
-    d.addEventListener("cancel", (ev) => { if (!owner) ev.preventDefault(); });   // only the owner may leave without playing
+    d.addEventListener("cancel", (ev) => ev.preventDefault());   // nobody leaves without a theme for the day (no skipping, not even the owner)
     const done = (id) => {
+      document.documentElement.dataset.show = was || "full"; document.documentElement.dataset.focus = String(was === "none");   // the look of before, then the one chosen
       try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY, login: signInAt() })); } catch {}
       if (id) { try { localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf() })); } catch {} R().db("PUT", lastPath(), { theme: id, day: dayOf() }).catch(() => {}); }
       d.close(); d.remove();
       gateLock(!!id);
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
     };
-    d.querySelector(".gt-skip")?.addEventListener("click", () => done(""));
     d.showModal();
     if (pickOnly) {   // no game: the four looks face up at once
       d.querySelector("#gt-h").textContent = "Chọn theme hôm nay";
@@ -2645,7 +2649,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const sleeps = (moving) => [1, 2, 3, 4].map((n) => (moving ? { src: `/static/art/mood/s${n}.mp4`, kind: "clip", poster: `/static/art/mood/s${n}.jpg` } : img(`/static/art/mood/s${n}.jpg`)));
     return {
       full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), nhanvat: [], lounge: wide.map((n) => clipN(n, true)), cutin: [], opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
-      calm: { anh: lie, loading: cute, gif: [], opening: [], sleep: sleeps(false), nhanvat: [], lounge: wide.map((n) => clipN(n, false)), cutin: [] },
+      // まったり: chill, pretty and cute, nothing of fan service: the quiet sleeping stills and the cute chibi pictures
+      calm: { anh: [...sleeps(false), ...cute], loading: cute, gif: [], opening: [], sleep: sleeps(false), nhanvat: [], lounge: [...sleeps(false), ...cute.slice(0, 6)], cutin: [] },
       funny: { anh: funny, loading: cute, gif: [], opening: [], sleep: cute.slice(0, 4), nhanvat: [], lounge: funny.slice(0, 12), cutin: funny.slice(12, 24) },
     }[theme]?.[slot] || [];
   }
@@ -2963,8 +2968,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
 
   function drawLibrary(tok) {
     const use = mediaUsage(), all = mediaLibrary();
-    const f = H.libFilter || (H.libFilter = { kind: "", group: "", bg: "", shown: 120 });
-    const list = all.filter((x) => (!f.kind || x.kind === f.kind) && (!f.group || x.group === f.group) && (!f.bg || (f.bg === "alpha") === isAlpha(x)));
+    const f = H.libFilter || (H.libFilter = { kind: "", group: "", bg: "", use: "", shown: 120 });
+    const used = (x) => (use.get(x.src) || []).length > 0;
+    const list = all.filter((x) => (!f.kind || x.kind === f.kind) && (!f.group || x.group === f.group) && (!f.bg || (f.bg === "alpha") === isAlpha(x)) && (!f.use || (f.use === "used") === used(x)));
     const targets = (x) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([sl]) => fits(x, t, sl)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
     const chip = (key, val, label, n) => `<button data-lf="${key}" data-lv="${val}" aria-selected="${f[key] === val}">${label}${n != null ? ` <span class="badge">${n}</span>` : ""}</button>`;
     const card = (x, i) => { const u = use.get(x.src) || [];
@@ -2979,6 +2985,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <span class="row" style="gap:6px;flex:1;min-width:240px"><input id="lib-url" type="url" placeholder="Dán link ảnh, GIF hoặc video…" autocomplete="off" style="flex:1"><button class="btn fit" id="lib-link">Lấy về kho</button></span></div>
       <p class="muted" id="lib-status" role="status" style="margin:0"></p>
       <div class="md-tabs md-sub">${chip("kind", "", "Tất cả", all.length)}${["img", "gif", "clip"].map((k) => chip("kind", k, KIND_NAME[k], all.filter((x) => x.kind === k).length)).join("")}</div>
+      <div class="md-tabs md-sub">${chip("use", "", "Dùng hay chưa")}${chip("use", "used", "Đang dùng", all.filter(used).length)}${chip("use", "unused", "Chưa dùng ở mục nào", all.filter((x) => !used(x)).length)}</div>
+      ${f.use === "unused" && list.length ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><button class="btn small danger" id="lib-del-all">Xoá vĩnh viễn ${list.length} ảnh đang hiện</button><span class="muted">Chỉ những ảnh đang lọc ở dưới (chưa dùng ở mục nào). Ảnh “Của bạn” bị xoá cả file; ảnh có sẵn sẽ không hiện lại nữa.</span></div>` : ""}
       <div class="md-tabs md-sub">${chip("bg", "", "Mọi nền")}${chip("bg", "alpha", "Nền trong suốt", all.filter(isAlpha).length)}${chip("bg", "opaque", "Có nền", all.filter((x) => !isAlpha(x)).length)}</div>
       <div class="md-tabs md-sub">${chip("group", "", "Mọi nguồn")}${LIB_GROUPS.map(([g, n]) => chip("group", g, n, all.filter((x) => x.group === g).length)).join("")}</div>
       <div class="md-grid md-lib" style="margin-top:10px">${list.slice(0, f.shown).map(card).join("") || '<p class="muted">Không có gì ở đây.</p>'}</div>
@@ -2990,6 +2998,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       q("#lib-file").onchange = (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (files.length) run(async () => { await libUpload(files, null, st); await drawMedia(); }, `Đã thêm ${files.length} file vào kho.`); };
       q("#lib-link").onclick = () => { const url = q("#lib-url").value.trim(); if (!url) return say("Dán link vào ô bên cạnh.", true); st("Đang lấy file về kho…"); run(async () => { await libFromLink(url); await drawMedia(); }, "Đã lấy về kho."); };
       if (q("#lib-more")) q("#lib-more").onclick = () => { f.shown += 240; drawMedia(); };
+      // every picture shown by the "unused" filter, deleted for good in one go (asked first, with the count)
+      if (q("#lib-del-all")) q("#lib-del-all").onclick = () => sure(`Xoá VĨNH VIỄN ${list.length} ảnh/GIF/video chưa dùng ở mục nào? Ảnh của bạn bị xoá cả file khỏi kho lưu trữ, ảnh có sẵn sẽ không hiện lại. Không lấy lại được.`, `Xoá ${list.length} mục`).then((y) => y && run(async () => {
+        let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await R().fn("mediaDelete", { src: x.src }); }
+        st(""); await drawMedia();
+      }, `Đã xoá ${list.length} mục chưa dùng.`));
       v.onclick = (ev) => {
         const tabB = ev.target.closest("[data-md-top]"); if (tabB) { H.mediaTab = tabB.dataset.mdTop === "lib" ? "lib" : `${tabB.dataset.mdTop}:anh`; return void drawMedia(); }
         const c = ev.target.closest("[data-lf]"); if (c) { f[c.dataset.lf] = c.dataset.lv; f.shown = 120; return void drawMedia(); }
@@ -3135,7 +3148,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           <span class="badge ${live ? "ok" : out ? "bad" : ""}">${live ? "● Đang online" : out ? "Đã bị buộc đăng xuất" : "Offline"}</span>${here ? '<span class="badge">Thiết bị này</span>' : ""}</div>
         <dl class="ss-kv">
           <dt>Đăng nhập bằng</dt><dd>${e(PROVIDER_NAME[x.provider] || x.provider || "?")}${x.email ? ` · ${e(x.email)}` : ""}</dd>
-          <dt>Lúc</dt><dd>${x.at ? new Date(x.at).toLocaleString("vi-VN") : "?"} · hoạt động ${ago(x.seen)}</dd>
+          <dt>Online lần cuối</dt><dd><b>${x.seen ? new Date(x.seen).toLocaleString("vi-VN") : "?"}</b> (${ago(x.seen)})</dd>
+          <dt>Đăng nhập lúc</dt><dd>${x.at ? new Date(x.at).toLocaleString("vi-VN") : "?"}</dd>
           <dt>IP</dt><dd><code>${e(x.ip || "?")}</code>${ips.length ? ` <span class="muted">(trước đó: ${ips.map((v) => `<code>${e(v)}</code>`).join(", ")})</span>` : ""}</dd>
           <dt>Ở đâu</dt><dd>${e(where || "Không rõ")}${x.isp ? ` <span class="muted">· ${e(x.isp)}</span>` : ""}${x.tz ? ` <span class="muted">· giờ ${e(x.tz)}</span>` : ""}</dd>
         </dl>${x.ua ? `<details class="ss-ua"><summary>Chuỗi trình duyệt</summary><code>${e(x.ua)}</code></details>` : ""}</div>`;
@@ -3169,7 +3183,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const lastIn = (k) => {
       if (!owner) return "";
       const v = seens[k], [cls, label] = state(k, v);
-      return `<div class="muted ad-seen"><span class="badge ${cls}">${label}</span>${v ? ` Đăng nhập lần cuối: <b>${new Date(v.login).toLocaleString("vi-VN")}</b> · hoạt động ${ago(v.seen)}` : ""}</div>`;
+      return `<div class="muted ad-seen"><span class="badge ${cls}">${label}</span>${v ? ` Online lần cuối: <b>${new Date(v.seen).toLocaleString("vi-VN")}</b> (${ago(v.seen)}) · đăng nhập lần cuối: ${new Date(v.login).toLocaleString("vi-VN")}` : ""}</div>`;
     };   // when the owner last signed each one out
     const record = (k) => {
       if (!games) return "";
@@ -3300,6 +3314,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   async function boot() {
     busy(true);
     kicked().catch(() => {});   // signed out by the owner since this sign-in: back to the sign-in screen, whatever else fails
+    if (!H.gate) gate().catch(() => {});   // the day's theme: asked at once, before the first page
     try {
       await Promise.all([loadWorkers(), loadChannels(), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
       if (H.workerReadError) throw new Error("Chưa đọc được danh sách máy. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.");

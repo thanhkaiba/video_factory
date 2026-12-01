@@ -2178,7 +2178,7 @@ img.lie { position:absolute; max-width:none; height:auto; border-radius:0; --kk:
 #nv-list li { min-height:40px; clear:both; }
 /* ---- the opening game (hub.js gate): a manga panel over a dark room, the game on a canvas, then the four theme cards */
 dialog.gt { width:min(880px,calc(100vw - 12px)); max-width:none; max-height:calc(100dvh - 12px); padding:12px 16px 18px 12px; border:0; background:transparent; color:var(--text); overflow:auto; }
-dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07040df2); backdrop-filter:blur(6px); }
+dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3a,#07040d); }   /* opaque: nothing of the page (or of a look) shows behind the day's question */
 .gt-panel { position:relative; padding:18px 18px 20px; background:var(--surface); border:3px solid var(--ink); border-radius:16px 6px 18px 8px; box-shadow:8px 8px 0 var(--primary); }
 .gt-panel::before { content:''; position:absolute; inset:-7px -5px -4px -8px; z-index:-1; border:1.5px solid color-mix(in srgb,var(--text) 35%,transparent); border-radius:20px 9px 14px 12px; rotate:-.4deg; pointer-events:none; }
 .gt-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }

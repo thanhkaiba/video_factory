@@ -618,7 +618,7 @@ def research_channel(body: dict):
 #     (Claude Code on its subscription, say) so the portal needs no API key. The search itself runs on the portal's server.
 _MEDIA_THEMES = {
     "full": "セクシー (sexy): alluring adult anime women, fan-service and pin-up style; suggestive is wanted (curves, thighs, hips, butt, cleavage, swimsuits, tight or revealing outfits, poses from behind), never nude or explicit",
-    "calm": "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
+    "calm": "まったり (calm): chill, pretty and cute: cozy everyday scenes, cute girls in casual or cosy clothes, smiles, pets, cafes, rain, pastel colours; wholesome, no fan service",
     "funny": "おもしろ (funny): comedic anime moments in good quality: smug, surprised, crying, laughing or panicking faces, chibi, parody, gag scenes",
 }
 _MEDIA_PLAN = {
