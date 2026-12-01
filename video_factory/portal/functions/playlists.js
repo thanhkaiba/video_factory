@@ -159,3 +159,41 @@ exports.playlistOnJob = onValueWritten({ ref: "/vf/{uid}/hub/jobs/{id}/status", 
 });
 
 exports._pl = { pillarOf, seasonOf, pillarsOf, plain };
+
+// The playlists the server made that are of no use: the season ones (no longer made) and a second copy of the same
+// title, and only when empty. The owner only; returns what was deleted.
+exports.linkPlaylistsTidy = onCall({ timeoutSeconds: 120, memory: "256MiB" }, async (req) => {
+  const { channel } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (req.auth.uid !== uid) throw new HttpsError("permission-denied", "Chỉ Admin tổng dọn được danh sách phát.");
+  if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const token = await access(uid, channel);
+  const ref = db().ref(`vf/${uid}/channels/${channel}/playlists`);
+  const mine = (await ref.get()).val() || {};
+  const keep = new Set(Object.values(mine.pillars || {}));
+  const seasons = new Set(Object.values(mine.seasons || {}));
+  const all = [];
+  let page = "";
+  for (let i = 0; i < 4; i++) {
+    const d = await yt(token, "GET", `playlists?part=snippet,contentDetails&mine=true&maxResults=50${page ? `&pageToken=${page}` : ""}`);
+    all.push(...(d.items || []));
+    page = d.nextPageToken || ""; if (!page) break;
+  }
+  const byTitle = {};
+  for (const p of all) (byTitle[p.snippet?.title || ""] ||= []).push(p);
+  const gone = [];
+  try {
+    for (const p of all) {
+      if (+(p.contentDetails?.itemCount || 0) > 0) continue;   // never one with videos in it
+      const twins = byTitle[p.snippet?.title || ""] || [];
+      const dup = twins.length > 1 && !keep.has(p.id) && twins.some((x) => x.id !== p.id && (keep.has(x.id) || twins.indexOf(x) < twins.indexOf(p)));
+      if (!(seasons.has(p.id) || dup)) continue;
+      await yt(token, "DELETE", `playlists?id=${p.id}`).catch((e) => { if (!/did not return|Unexpected end/i.test(e.message)) throw e; });
+      gone.push(p.snippet?.title || p.id);
+    }
+  } catch (e) {
+    throw new HttpsError(e.quota ? "resource-exhausted" : "unavailable", `${e.message}${gone.length ? ` (Đã xoá ${gone.length}: ${gone.join(", ")})` : ""}`);
+  }
+  await ref.update({ seasons: null });
+  return { gone };
+});
