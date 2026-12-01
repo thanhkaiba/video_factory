@@ -172,7 +172,9 @@
     b.textContent = text;
   }
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const online = (w) => now() - ((w.info || {}).at || 0) < 100000;  // heard from within 100 s (a heartbeat comes every 30 s), by the server's clock
+  // heard from within 5 minutes, by the server's clock. A heartbeat comes every 30 s, but a machine busy drawing pictures
+  // or rendering can miss a few: "offline" only after 5 minutes of silence, so a busy machine is not called lost.
+  const online = (w) => now() - ((w.info || {}).at || 0) < 300000;
 
   async function chooseWorker() {
     const all = (await rest("GET", "workers")) || {};

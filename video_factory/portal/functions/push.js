@@ -27,7 +27,7 @@ const db = () => admin.database();
 const now = () => Date.now();
 
 const REVIEW = ["script_review", "refs", "review"], DONE = ["published", "scheduled", "done"];
-const OFF_MS = 3 * 60000;        // silent this long = off (a heartbeat comes every 30 s; the portal page says "offline" after 100 s)
+const OFF_MS = 5 * 60000;        // silent this long = off (a heartbeat comes every 30 s; the portal page says "offline" after 5 minutes too)
 const OFF_NEWS_MS = 20 * 60000;  // an outage older than this is no longer news (the first run after deploy, a long stop of the schedule)
 const HOT_AGAIN_MS = 3 * 3600000, DISK_AGAIN_MS = 24 * 3600000, ALERT_AGAIN_MS = 6 * 3600000, SAME_STATUS_MS = 60000;
 // only the browsers' own push services are ever called: an address stored by a client is not trusted to be one

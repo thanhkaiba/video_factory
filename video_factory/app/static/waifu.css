@@ -2419,4 +2419,22 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .yt-banner { position:relative; display:block; margin-top:8px; border-radius:10px; overflow:hidden; border:2px solid var(--border); aspect-ratio:16/4.2; background:#0003; }
 .yt-banner img { width:100%; height:100%; object-fit:cover; display:block; }
 .yt-banner i { position:absolute; left:8px; bottom:6px; padding:1px 8px; border-radius:6px; background:#000b; color:#fff; font:700 11px/1.6 var(--font,system-ui); font-style:normal; }
+/* the waiting line: the videos a machine already took, sealed with a key, above the ones that can still be moved */
+.turns-col { display:grid; gap:8px; align-content:start; min-width:0; }
+.turns li.turn-taken { border-style:dashed; background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,color-mix(in srgb,var(--surface-2) 86%,#ffd36e) 12px 24px); }
+.turns li.turn-taken.run { border-color:var(--primary); border-style:solid; }
+.turns li.turn-taken .turn-t b { color:var(--text-2); }
+.turn-key { flex:none; width:30px; height:30px; color:#ffd36e; filter:drop-shadow(0 0 5px #ffd36e99) drop-shadow(0 1px 0 #000); animation:turn-key 2.6s ease-in-out infinite; }
+@keyframes turn-key { 0%,100% { rotate:-14deg; } 50% { rotate:10deg; translate:0 -2px; } }
+.turn-seal { margin-left:auto; flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right; }
+.turn-seal b { padding:1px 8px; border:2px solid var(--ink,#111); border-radius:6px; background:#ff4fa3; color:#fff; font:900 13px/1.4 var(--display,system-ui); letter-spacing:.12em; rotate:-3deg; box-shadow:2px 2px 0 var(--ink,#111); }
+.turns li.turn-taken.run .turn-seal b { background:var(--primary); }
+.turn-seal i { font:700 11px/1.3 var(--font,system-ui); font-style:normal; color:var(--text-2); }
+@media (prefers-reduced-motion:reduce) { .turn-key { animation:none; } }
+/* Trò chơi & theme */
+.gm-rules { margin:12px 0 0; padding-left:20px; display:grid; gap:4px; color:var(--text-2); }
+.gm-th { font:900 15px/1.3 var(--display,system-ui); }
+.gm-th.t-full { color:#ff4fa3; } .gm-th.t-calm { color:#2dd4bf; } .gm-th.t-funny { color:#fbbf24; }
+/* another channel's video in the line: only how far it is */
+.vc-x-step { margin:4px 0 8px; font:700 13px/1.4 var(--font,system-ui); color:var(--text-2); } .vc-x-step b { color:var(--text); font-variant-numeric:tabular-nums; }
 

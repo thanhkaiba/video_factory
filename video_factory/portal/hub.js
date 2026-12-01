@@ -221,7 +221,7 @@
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
-    return { page: ["queue", "machines", "new", "import", "keys", "admins", "opening"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
+    return { page: ["queue", "machines", "new", "import", "keys", "admins", "games", "opening"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
   }
   const href = (...parts) => "#/" + ["hub", ...parts].map(encodeURIComponent).join("/");
   const go = (...parts) => { location.hash = href(...parts); };
@@ -302,7 +302,7 @@
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${item("Tổng quan kênh", "chart", href("c", k, "overview"), r.tab === "overview") + item("Video", "film", href("c", k, "videos"), r.tab === "videos", n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")
         + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
+    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
     html += `<div class="side-me"><div class="side-me-who">${avatarOf(meWho()) ? `<button type="button" class="av-me" data-av-pick="${e(meWho())}" title="Đổi ảnh đại diện">${avatarImg(meWho(), 40)}</button>` : `<button type="button" class="av-me av-face" data-av-pick="${e(meWho())}" title="Đặt ảnh đại diện">${window.VFVoice?.face?.("") || ""}</button>`}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
       <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
@@ -315,7 +315,7 @@
     // installed as an app: the same count sits on its icon (where the system has such a badge)
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
-  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
+  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
   const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
@@ -341,7 +341,7 @@
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     if (r.page === "channel" && !mine(H.channels[r.key])) { v.innerHTML = `<div class="card">${emptyState("Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
-    if ((!boss() && ["keys", "admins", "import"].includes(r.page)) || (r.page === "opening" && R().role() !== "owner")) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
+    if ((!boss() && ["keys", "admins", "import"].includes(r.page)) || (["opening", "games"].includes(r.page) && R().role() !== "owner")) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     // The page before is cleared at once and the loading blocks shown; a page that draws from what is already here
     // replaces them in the same instant, one that must ask the server first (keys, admins) when its answer comes.
     busy(true);
@@ -349,7 +349,7 @@
     const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); };
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
-      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, admins: drawAdmins, opening: drawMedia })[r.page]();
+      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, games: drawGames, admins: drawAdmins, opening: drawMedia })[r.page]();
       if (out?.then) out.then(done, fail); else done();
     } catch (err) { console.error(err); fail(err); }
   }
@@ -525,7 +525,7 @@
       if (!list.length) { box.innerHTML = `<div class="muted" style="padding:8px 0">Không có video nào khớp với “${e(H.filter.q.trim())}”. Thử từ khác, hoặc xoá ô tìm.</div>`; return; }
     }
     // the whole queue, for a channel manager: other channels' videos in the line, masked
-    if (mode === "all" && !key && !hid && !find && ["", "active"].includes(H.filter.st || "")) list = [...list, ...othersJobs()].sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+    if (mode === "all" && !key && !hid && !find && ["", "now", "active", "all"].includes(H.filter.st || "")) list = [...list, ...othersJobs()];   // ordered below with the rest
     if (mode === "all" || mode === "channel") list = byTurn(list);
     if (!list.length && hid) { box.innerHTML = '<div class="muted" style="padding:8px 0">Chưa ẩn video nào. Video bạn ẩn khỏi danh sách sẽ nằm ở đây và hiện lại được bất cứ lúc nào.</div>'; return; }
     if (!list.length) {
@@ -543,7 +543,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const [art, kind, col, p, was] = vcArt(j, id), st = `--p:${was};${col ? `--m:${e(col)};` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
       const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>`;
       if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
-        <h3 class="vc-title">${X_NAME}</h3><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
+        <h3 class="vc-title">${X_NAME}</h3><div class="vc-x-step">${["running", "uploading"].includes(j.status) ? `Đang ${e((STAGE[j.stage] || j.stage || "làm").toLowerCase())} · <b>${p}%</b>` : j.worker ? "Máy đã nhận, chờ tới lượt" : "Chờ máy nhận"}</div><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
       const where = j.worker ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
       const twin = j.moved ? H.jobs[j.moved] : null;   // handed to another machine, but its first machine still makes it
       const twinNote = j.moved ? `<div class="vc-mach" style="color:var(--warn,#fbbf24)" title="Video này từng được giao cho máy khác làm lại; máy cũ bật lại và vẫn làm bản của nó">Bản cũ vẫn chạy · đã có bản giao lại${twin ? ` (“${e(jobName(twin).slice(0, 30))}”)` : ""}: huỷ một bản nếu không cần hai video</div>` : "";
@@ -712,12 +712,18 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function drawTurns() {
     const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger
     const list = turnOrder(), had = document.activeElement?.closest?.("#turns li")?.dataset.id;
-    box.hidden = !list.length; if (!list.length) { box.innerHTML = ""; return; }
-    box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
-      <div class="muted" style="margin-bottom:10px">Bấm <b>▲ ▼</b> để đổi chỗ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>.</div>
-      <div class="turns-wrap"><ol class="turns">${list.map(([id, j], i) => foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`).join("")}</ol>${turnArt(list[0][1])}</div>`;
-    const ol = box.querySelector("ol"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
-    const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1; });
+    // the videos a machine already took: first in the line, in the order the machines make them, sealed with a key (a
+    // machine makes its own line in its own order: they cannot be moved from here)
+    const taken = byTurn([...jobsOf(), ...othersJobs()].filter(([, j]) => j.worker && ["running", "uploading", "claimed", "waiting"].includes(j.status))), off = taken.length;
+    box.hidden = !list.length && !off; if (box.hidden) { box.innerHTML = ""; return; }
+    const KEY = '<svg viewBox="0 0 64 64" class="turn-key" aria-hidden="true"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 4 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z" fill="#fff"/></svg>';
+    const takenRow = ([id, j], i) => { const run = ["running", "uploading"].includes(j.status), x = foreign(j);
+      return `<li data-id="${e(id)}" class="turn-taken ${run ? "run" : ""}" title="${run ? "Máy đang làm video này" : "Máy đã nhận video này vào hàng đợi riêng của máy: không đổi chỗ được"}">${KEY}<span class="turn-n" aria-hidden="true">${i + 1}</span>${x ? xAvatar(26) : avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${x ? X_NAME : e(jobName(j))}</b><small>${x ? "Kênh khác" : e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-seal"><b lang="ja">${run ? "作業中" : "受付済"}</b><i>${run ? `Đang làm${j.progress != null ? ` ${Math.round((+j.progress || 0) * 100)}%` : ""}` : "Máy đã nhận"} · ${e(wname(j.worker))}</i></span></li>`; };
+    box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${off ? `${off} máy đã nhận · ` : ""}${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
+      <div class="muted" style="margin-bottom:10px">${off ? "Video có 🔑 máy đã nhận (受付済) hoặc đang làm (作業中): không đổi chỗ được. " : ""}${list.length ? "Bấm <b>▲ ▼</b> để đổi chỗ các video chờ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>." : ""}</div>
+      <div class="turns-wrap"><div class="turns-col">${off ? `<ol class="turns turns-locked">${taken.map(takenRow).join("")}</ol>` : ""}<ol class="turns turns-free">${list.map(([id, j], i0) => { const i = i0 + off; return ( foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i0 ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i0 < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i0 > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`); }).join("")}</ol></div>${turnArt((list[0] || taken[0])[1])}</div>`;
+    const ol = box.querySelector("ol.turns-free"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
+    const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1 + off; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
     q("#turns-auto")?.addEventListener("click", async () => {
       const set = jobsOf().filter(([, j]) => j.status === "queued" && j.prio); Object.values(DEMO).forEach((j) => { delete j.prio; });
@@ -3216,13 +3222,61 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     }).join("")}</div><p class="muted" style="font-size:12px">Vị trí đoán theo IP: thường đúng tới tỉnh/thành, có thể lệch. Giữ 40 phiên gần nhất mỗi người.</p>`;
   }
 
+  const gameRecord = (games, k) => {
+    if (!games) return "";
+    const every = Object.values(games[k] || {}).filter(Boolean);
+    const chars = every.filter((g) => g.mode === "char"), picks = every.filter((g) => g.mode === "pick" || g.mode === "unlock");
+    const name = (id) => (window.VFWaifu?.all?.() || []).find((m) => m.id === id)?.name || id;
+    const top = (list, key, label) => { const n = {}; list.forEach((g) => { if (g[key]) n[g[key]] = (n[g[key]] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, c]) => `${e(label(v))} ×${c}`).join(" · "); };
+    const lastChar = chars.sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+    const pickLine = picks.length || chars.length ? `<div class="gt-stats"><span class="badge">Tự chọn: ${picks.length} lần${picks.length ? ` · ${top(picks, "theme", (t) => GATE_THEMES.find((x) => x.id === t)?.jp || t)}` : ""}</span>${chars.length ? `<span class="badge">Nhân vật chính: ${e(name(lastChar.char))} (đổi lúc ${new Date(lastChar.at).toLocaleString("vi-VN")}) · đã chọn ${top(chars, "char", name)}</span>` : ""}</div>` : "";
+    const all = every.filter((g) => g.mode !== "char" && g.mode !== "pick"), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
+    if (!all.length) return pickLine + '<div class="gt-stats"><span class="muted">Xác thực robot: chưa chơi</span></div>';
+    const pct = (n) => `${Math.round((n / all.length) * 100)}%`;
+    const looks = GATE_THEMES.map((t) => { const n = all.filter((g) => g.theme === t.id).length; return `<span class="gt-stat t-${t.id}" title="${e(t.vn)}"><b lang="ja">${t.jp}</b> ${n} · ${pct(n)}</span>`; }).join("");
+    return pickLine + `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">Xác thực robot: thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
+  };
+
+  // Trò chơi & theme (Admin tổng): how everyone comes in each day, the rules of the day's theme, and each person's theme now,
+  // its cool-down, and what they chose and played
+  async function drawGames() {
+    const uid = encodeURIComponent(R().uid()), tok = H.tok;
+    const [list, games, cfg, last] = await Promise.all([R().db("GET", `vfm/${uid}`), R().db("GET", `vfgate/${uid}`).catch(() => null), R().db("GET", `vfgatecfg/${uid}`).catch(() => null), R().db("GET", `vfgatelast/${uid}`).catch(() => null)]);
+    await loadAvatars();
+    if (!fresh(tok) || H.route.page !== "games") return;
+    const gateMode = (cfg || {}).mode || "pick", people = [["owner", R().email(), "Admin tổng"], ...Object.entries(list || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).map(([k, m]) => [k, m.email, "Quản trị kênh"])];
+    const tm = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+    const theme = (id) => GATE_THEMES.find((x) => x.id === id);
+    const nowTheme = (k) => {
+      const l = (last || {})[k];
+      if (!l?.theme) return '<span class="muted">Chưa chọn lần nào</span>';
+      const t = theme(l.theme), until = +l.until || 0, name = `<b lang="ja" class="gm-th t-${e(l.theme)}">${t?.jp || e(l.theme)}</b> <span class="muted">${e(t?.vn || "")}</span>`;
+      if (!until) return `${name}<div class="muted">chọn ngày ${e(l.day || "")}</div>`;
+      if (now() < until) return `${name}<div><span class="badge ok">Đang dùng</span> <span class="muted">tới ${tm(until)} (còn ${Math.ceil((until - now()) / 3600000)} giờ)</span></div>`;
+      if (now() < until + 4 * 3600000) return `${name}<div><span class="badge warn">🔑 封印中 · hồi chiêu</span> <span class="muted">mở lại lúc ${tm(until + 4 * 3600000)}</span></div>`;
+      return `${name}<div class="muted">hết hạn ${tm(until)} · đã hết hồi chiêu</div>`;
+    };
+    $v().innerHTML = `<div class="card"><h2>Cách vào portal mỗi ngày</h2>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><select id="ad-gate" style="max-width:420px"><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme mỗi ngày (mặc định)</option><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option></select>
+        <span class="muted">Áp dụng từ lần vào portal tiếp theo của mỗi người.</span></div>
+        <ul class="gm-rules">
+          <li>Mỗi lần vào, bảng chọn theme hiện ngay, nền tối hẳn, <b>không bỏ qua được</b> (kể cả Admin tổng).</li>
+          <li>Một theme dùng <b>tối đa 24 giờ</b> kể từ lúc chọn. Hết hạn thì phải chọn lại.</li>
+          <li>Theme vừa hết hạn bị <b>niêm phong 4 giờ</b> (🔑 封印中, đếm ngược trên thẻ). Muốn dùng ngay thì phải <b>qua trò chơi</b>.</li>
+          <li>Đăng nhập lại trong ngày (máy khác) mà chọn lại đúng theme đang dùng: vẫn được, hạn giữ nguyên.</li>
+        </ul></div>
+      <div class="card"><h2>Theme và trò chơi của từng người</h2>
+        <div class="table-wrap"><table><thead><tr><th>Người</th><th>Theme hiện tại</th><th>Lựa chọn và trò chơi</th></tr></thead><tbody>
+        ${people.map(([k, mail, role]) => `<tr><td><div class="ad-who">${avatarImg(k, 40, mail)}<div><b class="ad-mail">${e(mail)}</b><div class="muted">${role}</div></div></div></td><td>${nowTheme(k)}</td><td>${gameRecord(games || {}, k)}</td></tr>`).join("")}
+        </tbody></table></div></div>`;
+    pageHead();
+    q("#ad-gate").addEventListener("change", (ev) => run(async () => { await R().db("PUT", `vfgatecfg/${uid}`, { mode: ev.target.value }); }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
+  }
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
     const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
     // the robot check at the door (the opening game): wins and losses per account, read by the owner only
-    const games = owner ? (await R().db("GET", `vfgate/${uid}`).catch(() => null)) || {} : null;
-    const gateMode = owner ? (((await R().db("GET", `vfgatecfg/${uid}`).catch(() => null)) || {}).mode || "pick") : "pick";
     const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
     const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
     const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
@@ -3245,29 +3299,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const v = seens[k], [cls, label] = state(k, v);
       return `<div class="muted ad-seen"><span class="badge ${cls}">${label}</span>${v ? ` Online lần cuối: <b>${new Date(v.seen).toLocaleString("vi-VN")}</b> (${ago(v.seen)}) · đăng nhập lần cuối: ${new Date(v.login).toLocaleString("vi-VN")}` : ""}</div>`;
     };   // when the owner last signed each one out
-    const record = (k) => {
-      if (!games) return "";
-      const every = Object.values(games[k] || {}).filter(Boolean);
-      const chars = every.filter((g) => g.mode === "char"), picks = every.filter((g) => g.mode === "pick" || g.mode === "unlock");
-      const name = (id) => (window.VFWaifu?.all?.() || []).find((m) => m.id === id)?.name || id;
-      const top = (list, key, label) => { const n = {}; list.forEach((g) => { if (g[key]) n[g[key]] = (n[g[key]] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([v, c]) => `${e(label(v))} ×${c}`).join(" · "); };
-      const lastChar = chars.sort((a, b) => (b.at || 0) - (a.at || 0))[0];
-      const pickLine = picks.length || chars.length ? `<div class="gt-stats"><span class="badge">Tự chọn: ${picks.length} lần${picks.length ? ` · ${top(picks, "theme", (t) => GATE_THEMES.find((x) => x.id === t)?.jp || t)}` : ""}</span>${chars.length ? `<span class="badge">Nhân vật chính: ${e(name(lastChar.char))} (đổi lúc ${new Date(lastChar.at).toLocaleString("vi-VN")}) · đã chọn ${top(chars, "char", name)}</span>` : ""}</div>` : "";
-      const all = every.filter((g) => g.mode !== "char" && g.mode !== "pick"), w = all.filter((g) => g.won).length, l = all.length - w, gave = all.filter((g) => g.mode === "giveup").length;
-      if (!all.length) return pickLine + '<div class="gt-stats"><span class="muted">Xác thực robot: chưa chơi</span></div>';
-      const pct = (n) => `${Math.round((n / all.length) * 100)}%`;
-      const looks = GATE_THEMES.map((t) => { const n = all.filter((g) => g.theme === t.id).length; return `<span class="gt-stat t-${t.id}" title="${e(t.vn)}"><b lang="ja">${t.jp}</b> ${n} · ${pct(n)}</span>`; }).join("");
-      return pickLine + `<div class="gt-stats"><span class="badge ${w ? "ok" : ""}" title="Màn xác thực robot lúc vào portal">Xác thực robot: thắng ${w} · thua ${l} (${pct(w)})${gave ? ` · chịu thua ${gave}` : ""}</span><div class="gt-looks">${looks}</div></div>`;
-    };
     if (!fresh(tok) || H.route.page !== "admins") return;  // the user went elsewhere while this was loading
     $v().innerHTML = `<div class="card"><h2>Người quản trị</h2>
-      ${owner ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0 12px;flex-wrap:wrap"><label for="ad-gate" style="margin:0">Cách vào portal mỗi ngày</label>
-        <select id="ad-gate" style="max-width:360px"><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme mỗi ngày (mặc định)</option><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option></select>
-        <span class="muted">Áp dụng từ lần vào portal tiếp theo của mỗi người. Mọi lựa chọn theme và nhân vật chính đều được ghi lại bên dưới.</span></div>` : ""}
+      ${owner ? `<div class="muted" style="margin:4px 0 10px">Cách vào portal, theme từng người đang dùng và kết quả trò chơi: ở trang <a href="${href("games")}">Trò chơi &amp; theme</a>.</div>` : ""}
       <div class="boss-card" aria-label="Admin tổng"><img src="/static/art/boss/lust.webp" alt="" width="720" height="998" decoding="async"><span class="boss-tag"><i>ボス</i><b>BOSS</b></span></div>
       <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Quản trị kênh</th><th>Kênh được giao</th><th></th></tr></thead><tbody>
-        ${owner ? `<tr><td><div class="ad-who">${avBtn("owner", R().email())}<div><b>${e(R().email())}</b><div class="muted">Admin tổng</div></div></div>${lastIn("owner")}${record("owner")}${sessBox("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
-        ${list.map(([k, m]) => `<tr><td><div class="ad-who">${owner ? avBtn(k, m.email) : avatarImg(k, 48, m.email)}<div><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></div></div>${lastIn(k)}${record(k)}${sessBox(k)}</td>
+        ${owner ? `<tr><td><div class="ad-who">${avBtn("owner", R().email())}<div><b>${e(R().email())}</b><div class="muted">Admin tổng</div></div></div>${lastIn("owner")}${sessBox("owner")}</td><td class="muted">Mọi kênh</td><td></td></tr>` : ""}
+        ${list.map(([k, m]) => `<tr><td><div class="ad-who">${owner ? avBtn(k, m.email) : avatarImg(k, 48, m.email)}<div><b class="ad-mail">${e(m.email)}</b><div class="muted">thêm ${m.at ? new Date(m.at).toLocaleString("vi-VN") : ""}</div></div></div>${lastIn(k)}${sessBox(k)}</td>
           <td><div style="display:flex;flex-wrap:wrap;gap:4px 14px">${chans().map(([ck, c]) => `<label class="check" style="margin:0"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}> ${e(c.name)}</label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div></td>
           <td>${owner ? `<div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn small" data-kick="${e(k)}" title="Đăng xuất người này khỏi mọi thiết bị ngay; họ đăng nhập lại được">Buộc đăng xuất</button><button class="btn small danger" data-rm="${e(k)}">Gỡ</button></div>${kicks[k] ? `<div class="muted" style="font-size:12px;margin-top:4px;text-align:right">buộc đăng xuất lúc ${new Date(kicks[k]).toLocaleString("vi-VN")}</div>` : ""}` : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Chưa có ai ngoài Admin tổng.</td></tr>'}
       </tbody></table></div>
@@ -3283,7 +3321,6 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       await R().db("PUT", `vfmember/${k}`, R().uid()).catch(async (err) => { await R().db("DELETE", `vfm/${uid}/${k}`).catch(() => {}); throw new Error(/quyền/.test(err?.message || "") ? "Email này đã là người quản trị của một portal khác." : err.message); });  // a refusal means the email is taken; a network failure is said as what it is
       await drawAdmins();
     }, "Đã thêm. Giao kênh cho họ ở bảng trên; họ đăng nhập portal bằng email này.");
-    q("#ad-gate")?.addEventListener("change", (ev) => run(async () => { await R().db("PUT", `vfgatecfg/${uid}`, { mode: ev.target.value }); }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
     $v().onchange = (ev) => {  // hand a channel to a manager, or take it back
       const b = ev.target.closest("[data-assign]"); if (!b) return;
       const path = `channels/${b.dataset.ch}/managers/${b.dataset.assign}`, on = b.checked;
