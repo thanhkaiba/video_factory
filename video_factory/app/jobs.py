@@ -94,7 +94,9 @@ def enqueue(vid: int) -> None:
 def cancel(vid: int) -> None:
     _cancel.add(vid)
     v = db.get_video(vid)
-    if v and v["status"] == "queued":
+    # a video stopped for the owner (script, reference pictures, final check) or not started is cancelled at once:
+    # nothing runs that could be interrupted, and leaving it waiting kept it on the portal as if nothing happened
+    if v and v["status"] in ("queued", "script_review", "refs", "review", "error"):
         db.update_video(vid, status="cancelled")
     elif vid in busy():
         _interrupt(vid)
