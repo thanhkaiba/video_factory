@@ -2424,14 +2424,14 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .turns li.turn-taken { border-style:dashed; background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,color-mix(in srgb,var(--surface-2) 86%,#ffd36e) 12px 24px); }
 .turns li.turn-taken.run { border-color:var(--primary); border-style:solid; }
 .turns li.turn-taken .turn-t b { color:var(--text-2); }
-.turns-locked { gap:26px !important; margin:16px 0 18px; }
+.turns-locked { gap:34px !important; margin:22px 0 24px; }
 .turns li.turn-taken { position:relative; overflow:visible; height:64px !important; min-height:64px !important; box-sizing:border-box; }
 .turns li.turn-taken > * { position:relative; z-index:2; }
 .turns li.turn-taken .turn-t, .turns li.turn-taken .turn-seal { padding:3px 10px; border-radius:8px; background:color-mix(in srgb,var(--surface) 92%,transparent); box-shadow:0 0 0 2px var(--border); min-width:0; }
 .turns li.turn-taken .turn-t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* the chains: crossed over the card, looped round its top and bottom edges (3D), the padlock where they meet; no motion */
-.turns li.turn-taken .turn-chains { position:absolute !important; left:50%; top:50%; translate:-50% -50%; width:380px; height:92px; z-index:1 !important; pointer-events:none; overflow:visible; }
-.turn-lockbig { position:absolute !important; left:50%; top:50%; translate:-50% -56%; width:64px; height:74px; z-index:4 !important; filter:drop-shadow(3px 4px 0 #000) drop-shadow(0 0 10px #ffd36e66); }
+.turns li.turn-taken .turn-chains { position:absolute !important; left:50%; top:50%; translate:-50% -50%; width:440px; height:104px; z-index:1 !important; pointer-events:none; overflow:visible; }
+.turn-lockbig { position:absolute !important; left:50%; top:50%; translate:-50% calc(4px - 20px); width:64px; height:74px; z-index:4 !important; filter:drop-shadow(3px 5px 0 #000) drop-shadow(0 0 12px #ffd36e55); }
 @media (max-width:900px) { .turns li.turn-taken .turn-chains { scale:.62; } .turn-lockbig { width:48px; height:56px; } .turns li.turn-taken .turn-t { max-width:38%; } }
 .turn-seal { margin-left:auto; flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right; }
 .turn-seal b { padding:1px 8px; border:2px solid var(--ink,#111); border-radius:6px; background:#ff4fa3; color:#fff; font:900 13px/1.4 var(--display,system-ui); letter-spacing:.12em; rotate:-3deg; box-shadow:2px 2px 0 var(--ink,#111); }
