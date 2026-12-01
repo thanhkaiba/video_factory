@@ -496,6 +496,7 @@ def _heartbeat(cfg: dict) -> None:
     sent = time.time()
     got = _db("PATCH", f"{cfg['base']}/info", {
         "name": str(config.get("cloud_worker_name") or worker_id()), "at": SERVER_TIME, "version": getattr(_version, "VERSION", ""),
+        "port": int(getattr(config, "RUN_PORT", 0) or config.get("port") or 8765),   # the portal's link to this machine's own screen
         "roles": roles(), "mode": mode(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
         **hub.state(vids),  # setup / busy / available, and what it is doing

@@ -79,6 +79,7 @@ def main() -> None:
     # inside a PyInstaller .exe. (No reload/workers here, so the object form is fine.)
     from .main import app as asgi_app
 
+    config.RUN_PORT = port   # told to the portal with the heartbeat: its link to this machine's screen uses it
     uvicorn.run(asgi_app, host="127.0.0.1", port=port, log_level="warning")
 
 

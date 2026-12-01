@@ -34,17 +34,23 @@ async function token() {
 
 // Bytes the database sent between two times (payload, protocol and encryption: what is billed), summed over the span.
 async function sentBytes(access, start, end) {
+  const step = end - start > 6 * 3600000 ? 3600 : 300;
   const q = new URLSearchParams({
     filter: 'metric.type="firebasedatabase.googleapis.com/network/sent_bytes_count"',
     "interval.startTime": new Date(start).toISOString(), "interval.endTime": new Date(end).toISOString(),
-    "aggregation.alignmentPeriod": `${Math.max(60, Math.ceil((end - start) / 1000))}s`, "aggregation.perSeriesAligner": "ALIGN_SUM",
+    // small buckets, then only the ones that lie inside the span: one bucket as long as the whole span reached back
+    // before it (a day counted part of the day before, a month part of the month before)
+    "aggregation.alignmentPeriod": `${step}s`, "aggregation.perSeriesAligner": "ALIGN_SUM",
     "aggregation.crossSeriesReducer": "REDUCE_SUM",
   });
   const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${PROJECT}/timeSeries?${q}`, { headers: { Authorization: `Bearer ${access}` } });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Cloud Monitoring: ${d.error?.message || r.status}`);
   let sum = 0;
-  for (const ts of d.timeSeries || []) for (const p of ts.points || []) sum += +(p.value?.int64Value ?? p.value?.doubleValue ?? 0);
+  for (const ts of d.timeSeries || []) for (const p of ts.points || []) {
+    const e = Date.parse(p.interval?.endTime || "");
+    if (e - step * 1000 >= start - 1000 && e <= end + 1000) sum += +(p.value?.int64Value ?? p.value?.doubleValue ?? 0);
+  }
   return sum;
 }
 

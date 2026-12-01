@@ -2239,26 +2239,30 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // For an admin who is not the owner: the machine's screen is opened on the machine itself, from a link (free: nothing
   // goes through the database)
   function localLink(id, video = 0) {
-    const url = `http://127.0.0.1:8765/${video ? `#/v/${video}` : ""}`;
+    const port = +(H.workers[id]?.info?.port || 8765);   // the machine says which port its screen answers on
+    const url = `http://127.0.0.1:${port}/${video ? `#/v/${video}` : ""}`;
+    // always the same character here: Noir, in her black bunny suit (the owner's choice)
+    let pic = "/static/art/waifu/nk-noir.webp";
+    try { const m = window.VFWaifu?.all?.().find((x) => x.id === "nk-noir"); if (m) pic = window.VFWaifu.srcOf(m); } catch { /* the plain path */ }
     const box = document.createElement("div");
-    box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
-    box.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="ll-h" style="width:min(580px,100%);margin:0">
-      <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
-      <p><b>Copy link dưới đây và mở bằng trình duyệt ngay trên máy ${e(wname(id))}</b>${video ? " — link mở thẳng video này để xem và duyệt" : ""}. App Video Factory phải đang chạy trên máy đó.</p>
-      <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="ll-url" readonly value="${e(url)}" style="flex:1;min-width:0" aria-label="Link mở trên máy"><button class="btn primary small fit" id="ll-copy">Copy link</button></div>
-      <p class="muted" style="font-size:12px;margin-bottom:0">Link chỉ mở được trên chính máy đó (127.0.0.1 nghĩa là "máy này"). Nếu app trên máy báo đang chạy ở cổng khác 8765, đổi số cổng trong link.</p>
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn small fit" id="ll-close">Đóng</button></div></div>`;
+    box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px";
+    box.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="ll-h" style="width:min(600px,100%);margin:0;overflow:hidden">
+      <div style="display:flex;gap:16px;align-items:flex-end">
+        ${pic ? `<img src="${e(pic)}" alt="" aria-hidden="true" style="flex:0 0 auto;width:min(36%,190px);max-height:280px;object-fit:contain;align-self:flex-end;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))">` : ""}
+        <div style="flex:1;min-width:0">
+          <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
+          <p style="margin:0 0 12px">Mở link này ngay trên máy ${e(wname(id))}${video ? " để xem và duyệt video" : ""} nha~</p>
+          <input id="ll-url" readonly value="${e(url)}" style="width:100%;margin-bottom:10px" aria-label="Link mở trên máy">
+          <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn small fit" id="ll-close">Đóng</button><button class="btn primary small fit" id="ll-open">Mở link</button></div>
+        </div>
+      </div></div>`;
     document.body.appendChild(box);
     const close = () => box.remove();
     box.onclick = (ev) => { if (ev.target === box) close(); };
     box.querySelector("#ll-close").onclick = close;
     box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
-    const inp = box.querySelector("#ll-url");
-    box.querySelector("#ll-copy").onclick = async () => {
-      try { await navigator.clipboard.writeText(url); say("Đã copy link. Mở link này trên máy " + wname(id) + "."); }
-      catch { inp.select(); document.execCommand?.("copy"); say("Đã chọn link: bấm Ctrl+C (hoặc giữ để sao chép)."); }
-    };
-    inp.focus(); inp.select();
+    box.querySelector("#ll-open").onclick = () => { window.open(url, "_blank", "noopener"); close(); };
+    box.querySelector("#ll-open").focus();
   }
 
   // The machine's own screen is never opened through the portal (every picture and list of it went through the
