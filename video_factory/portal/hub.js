@@ -168,7 +168,9 @@
   // holds the stream (the first one; when it closes, the next in line takes over by itself) and tells the others what
   // changed. A browser without the two features this needs falls back to a stream per tab, closed while the tab is hidden.
   let bc = null, lead = null, soloTimer = 0, heard = 0;
-  function shareJobs() { if (bc && H.es && H.jobsReady) try { bc.postMessage({ t: "jobs", jobs: H.jobs }); } catch {} }
+  // the list goes with the moment the stream last heard the server: a tab that holds a dead stream (a phone tab asleep)
+  // must not pass its old list off as fresh
+  function shareJobs() { if (bc && H.es && H.jobsReady) try { bc.postMessage({ t: "jobs", jobs: H.jobs, beat: H.jobsBeat || 0 }); } catch {} }
   function joinJobs() {  // a tab that does not hold the stream asks for the list; if nobody answers it opens its own
     if (lead) return;
     if (!bc) return listenJobs();
@@ -184,7 +186,9 @@
     bc.onmessage = (ev) => {
       const m = ev.data || {};
       if (m.t === "hello") return shareJobs();
+      if (m.t === "beat") { if (now() - (m.beat || 0) < 75000) heard = now(); return; }   // the holder is alive and hears the server
       if (m.t !== "jobs" || H.es || !H.active) return;  // a tab with its own stream already knows
+      if (m.beat && now() - m.beat > 75000) { if (!document.hidden) listenJobs(); return; }   // an old list from a dead stream: its own
       heard = now(); H.jobs = m.jobs || {}; H.jobsReady = true;
       watchJobs(); jobsChanged();
     };
@@ -202,6 +206,10 @@
     if (document.hidden || !H.active) return;
     const quiet = 75000;
     if (H.es && now() - (H.jobsBeat || 0) > quiet) listenJobs();
+    // the tab holding the shared stream says it is alive; a tab that hears nothing from it (it sleeps hidden, or its
+    // stream died) opens its own
+    if (lead && H.es && bc) try { bc.postMessage({ t: "beat", beat: H.jobsBeat || 0 }); } catch {}
+    if (!H.es && !lead && bc && H.started && now() - heard > quiet) listenJobs();
     for (const [id, es] of Object.entries(H.beatEs || {})) if (now() - (es._beat || 0) > quiet) { es.close(); delete H.beatEs[id]; }
     if (H.beatEs && Object.keys(H.workers || {}).some((id) => !H.beatEs[id])) watchBeats();
   }
