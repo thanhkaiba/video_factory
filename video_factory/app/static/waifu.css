@@ -2476,4 +2476,10 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .av-road li { display:flex; gap:12px; align-items:flex-start; padding:10px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); }
 .av-gain { flex:none; min-width:44px; text-align:center; padding:4px 6px; border:2px solid var(--ink,#111); border-radius:8px; background:#22c55e; color:#04130a; font:900 15px/1.2 var(--display,system-ui); box-shadow:2px 2px 0 var(--ink,#111); }
 .av-how { margin-top:4px; font-size:12px; color:var(--primary); font-weight:700; }
+.av-road li.done { border-color:#22c55e66; } .av-road li.done .av-gain { background:#86efac; }
+.av-acts { gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center; }
+.av-rule { margin-top:4px; font-size:12px; color:var(--text-2); font-style:italic; }
+/* Chi phí Firebase on the overview */
+.cost-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+.cost-k.ok .n { color:#22c55e; } .cost-k.warn .n { color:#fbbf24; } .cost-k.bad .n { color:#f87171; }
 

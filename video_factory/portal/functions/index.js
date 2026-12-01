@@ -76,3 +76,7 @@ Object.assign(exports, people);
 // News pushed to the owner's devices even with the portal closed: a video to review, done, failed; a machine in trouble (see push.js)
 const { _test, ...push } = require("./push");
 Object.assign(exports, push);
+
+// What the portal costs, on the portal (Admin tổng): the database's downloads now, the budget's own figures
+const { _cost, ...cost } = require("./cost");
+Object.assign(exports, cost);

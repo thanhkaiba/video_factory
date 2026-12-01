@@ -33,7 +33,7 @@ import uuid
 from . import config
 
 SCOPES = ["https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/devstorage.read_write"]
-INLINE_MAX = 900_000  # a file up to this size travels inside the answer; a larger one goes to Storage
+INLINE_MAX = 150_000  # a file up to this size travels inside the answer; a larger one goes to Storage (cheaper to download)
 _state = {"running": False, "connected": False, "error": "", "since": 0.0, "served": 0, "ok_at": 0.0, "denied": False}
 _creds = {"obj": None, "key": ""}
 _stop = threading.Event()
@@ -156,16 +156,57 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
     return urllib.request.Request(url, data=data, method=method, headers=headers)
 
 
-def _db(method: str, url: str, data=None, timeout: float = 30, params: dict | None = None, seen: dict | None = None):
+# The database bills every byte it sends, the TLS handshake included (its certificates are a few KB): a new
+# connection for each of the thousands of small calls a day cost more than the data itself. So each thread keeps
+# its connection open and reuses it; and a write asks for no echo of what it wrote (print=silent).
+_conns = threading.local()
+
+
+def _send(req: urllib.request.Request, timeout: float):
+    """(status, headers, body) over this thread's kept connection to that host (opened again once if it dropped)."""
+    import http.client
+
+    u = urllib.parse.urlsplit(req.full_url)
+    pool = getattr(_conns, "pool", None)
+    if pool is None:
+        pool = _conns.pool = {}
+    path = u.path + (f"?{u.query}" if u.query else "")
+    for attempt in (0, 1):
+        c = pool.get(u.netloc)
+        if c is None:
+            c = pool[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+        try:
+            c.timeout = timeout
+            if c.sock is not None:
+                c.sock.settimeout(timeout)
+            c.request(req.get_method(), path, body=req.data, headers=dict(req.header_items()))
+            r = c.getresponse()
+            return r.status, r.headers, r.read()
+        except (http.client.HTTPException, OSError):
+            c.close()
+            pool.pop(u.netloc, None)
+            if attempt:
+                raise
+
+
+def _db(method: str, url: str, data=None, timeout: float = 30, params: dict | None = None, seen: dict | None = None, echo: bool = False):
     """One REST call. `params` are query options such as {"orderBy": '"status"', "equalTo": '"queued"'}.
-    `seen`, when given, receives the answer's "Date" header (the server's own time, see _set_clock)."""
+    `seen`, when given, receives the answer's "Date" header (the server's own time, see _set_clock).
+    A PUT, PATCH or DELETE answers nothing (None) unless `echo` asks for what was written."""
     body = None if data is None else json.dumps(data).encode()
+    params = dict(params or {})
+    if method in ("PUT", "PATCH", "DELETE") and not echo:
+        params["print"] = "silent"
     query = ("?" + urllib.parse.urlencode(params)) if params else ""
     req = _request(url + ".json" + query, method, body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        if seen is not None:
-            seen["date"] = r.headers.get("Date", "")
-        return json.loads(r.read() or b"null")
+    status, headers, raw = _send(req, timeout)
+    if status >= 400:
+        import io as _io
+
+        raise urllib.error.HTTPError(req.full_url.split("?")[0], status, headers.get("Status", "") or str(status), headers, _io.BytesIO(raw))
+    if seen is not None:
+        seen["date"] = headers.get("Date", "")
+    return json.loads(raw or b"null")
 
 
 # ---------------------------------------------------------------- one clock for everybody: the server's
@@ -431,7 +472,7 @@ def _heartbeat(cfg: dict) -> None:
         "roles": roles(), "mode": mode(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
         **hub.state(vids),  # setup / busy / available, and what it is doing
-    }, seen=seen)
+    }, seen=seen, echo=True)   # the echo carries the server's time
     _set_clock(got.get("at") if isinstance(got, dict) else None, seen.get("date", ""), sent, time.time())
 
 
@@ -580,12 +621,30 @@ def server_login(channel_name_key: str, what: str):
 _ai_seen = {"at": 0.0, "names": []}
 
 
+def _workers_parts(cfg: dict, parts: tuple) -> dict:
+    """The other machines, light: their ids (shallow), then only the parts needed. Reading the whole branch also pulled
+    every pending answer (pictures inline), log lists and history of every machine, twice a minute: gigabytes a month."""
+    top = cfg["base"].rsplit("/", 1)[0]
+    ids = list((_db("GET", top, params={"shallow": "true"}) or {}).keys())
+    out: dict = {}
+    for wid in ids:
+        out[wid] = {}
+        for p in parts:
+            try:
+                v = _db("GET", f"{top}/{urllib.parse.quote(wid, safe='')}/{p}")
+            except Exception:  # noqa: BLE001
+                v = None
+            if v is not None:
+                out[wid][p] = v
+    return out
+
+
 def ai_machines() -> list[str]:
     """Names of the AI machines that are on and logged in right now (checked at most every 20 s)."""
-    if time.time() - _ai_seen["at"] > 20:
+    if time.time() - _ai_seen["at"] > 120:
         try:
             cfg = _settings()
-            allw = _db("GET", cfg["base"].rsplit("/", 1)[0]) or {}
+            allw = _workers_parts(cfg, ("info",))
             _ai_seen["names"] = [str((w.get("info") or {}).get("name") or k) for k, w in allw.items() if isinstance(w, dict)
                                  and "ai" in ((w.get("info") or {}).get("roles") or []) and (w.get("info") or {}).get("ai_ready")
                                  and now_ms() - float((w.get("info") or {}).get("at") or 0) < 100_000]
@@ -679,10 +738,10 @@ _logins_seen = {"at": 0.0, "data": {}}
 
 def remote_logins() -> dict:
     """{channel key: {"youtube", "facebook", ..., "by"}}: what the AI machines that are on are signed in to."""
-    if time.time() - _logins_seen["at"] > 30:
+    if time.time() - _logins_seen["at"] > 120:
         try:
             cfg = _settings()
-            allw = _db("GET", cfg["base"].rsplit("/", 1)[0]) or {}
+            allw = _workers_parts(cfg, ("info", "logins"))
             merged: dict = {}
             for wid, w in allw.items():
                 info = (w or {}).get("info") or {}
@@ -833,6 +892,31 @@ def _in_thread(cfg: dict, rid: str, job: dict) -> None:
         _busy.discard(rid)
 
 
+_llm_wake = threading.Event()
+_llm_watching = {"on": False}
+
+
+def _llm_watch() -> None:
+    """A stream on the AI inbox: any new call wakes the AI loop at once (it then reads the inbox)."""
+    while not _stop.is_set():
+        try:
+            cfg = _settings()
+            req = _request(f"{_llm_base(cfg)}/req.json", headers={"Accept": "text/event-stream"})
+            with urllib.request.urlopen(req, timeout=75) as r:
+                started = time.time()
+                for raw in r:
+                    if _stop.is_set() or time.time() - started > 3000 or "ai" not in roles():
+                        break
+                    line = raw.decode("utf-8", "replace")
+                    if line.startswith("data:") and '"data":null' not in line and line.strip() != "data: null":
+                        _llm_wake.set()
+        except Exception:  # noqa: BLE001 - the loop still looks every two minutes without it
+            _stop.wait(20)
+        if "ai" not in roles():
+            _llm_watching["on"] = False
+            return
+
+
 def _ai_loop() -> None:
     """On an AI machine: take the AI calls other machines ask for, one at a time."""
     while not _stop.is_set():
@@ -840,6 +924,9 @@ def _ai_loop() -> None:
             if "ai" not in roles():
                 _stop.wait(15)
                 continue
+            if not _llm_watching["on"]:
+                _llm_watching["on"] = True
+                threading.Thread(target=_llm_watch, daemon=True, name="llm-watch").start()
             cfg = _settings()
             jobs = _db("GET", f"{_llm_base(cfg)}/req") or {}
             todo = sorted(((rid, j) for rid, j in jobs.items() if isinstance(j, dict) and j.get("from") != worker_id()), key=lambda x: x[1].get("at") or 0)
@@ -852,7 +939,11 @@ def _ai_loop() -> None:
                         threading.Thread(target=_in_thread, args=(cfg, rid, job), daemon=True).start()
                     continue
                 _serve_llm(cfg, rid, job)
-            _stop.wait(2 if todo else 3)
+            if todo:
+                _stop.wait(2)
+            else:   # nothing to do: wait for the stream to say something came (or two minutes, in case it is down)
+                _llm_wake.wait(120)
+            _llm_wake.clear()
         except Exception as e:  # noqa: BLE001
             _state["error"] = f"AI: {str(e)[:160]}"
             _stop.wait(10)

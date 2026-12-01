@@ -50,6 +50,10 @@
         }
       }
     },
+    "vfcost": {
+      ".read": "auth != null && root.child('vfo').child(auth.uid).val() === true",
+      ".write": false
+    },
     "vfkick": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",
@@ -172,6 +176,9 @@
         "hub": {
           ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))",
           "rev": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))))"
+          },
+          "qrev": {
             ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))))"
           },
           "jobs": {

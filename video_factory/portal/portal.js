@@ -49,6 +49,18 @@
     return r.json();
   }
   const base = () => `workers/${st.worker}`;
+  // The machines, light: their ids (shallow), then only the parts asked for (default: heartbeat, abilities, channel fit).
+  // Reading "workers" whole also pulled every pending answer (pictures inline), every log list and history, each time.
+  async function workersLite(parts = ["info", "caps", "fit"]) {
+    const r = await net(url("workers") + "&shallow=true");
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Phiên đăng nhập hết hạn hoặc tài khoản này không có quyền." : `Không đọc được danh sách máy (lỗi ${r.status}).`);
+    const ids = Object.keys((await r.json()) || {}), out = {};
+    await Promise.all(ids.map(async (id) => {
+      out[id] = {};
+      await Promise.all(parts.map(async (p) => { const v = await rest("GET", `workers/${encodeURIComponent(id)}/${p}`).catch(() => null); if (v != null) out[id][p] = v; }));
+    }));
+    return out;
+  }
   // The clock of this phone or computer can be minutes off, and so can a machine's. So every time that two sides compare
   // is the server's: a request and a machine's heartbeat are stamped by the database itself ({".sv": "timestamp"}), and
   // "now" here is counted from the server's clock. To learn it the page has the server write its time at vf/<uid>/clock
@@ -177,7 +189,7 @@
   const online = (w) => now() - ((w.info || {}).at || 0) < 300000;
 
   async function chooseWorker() {
-    const all = (await rest("GET", "workers")) || {};
+    const all = (await workersLite(["info"])) || {};
     const list = Object.entries(all).map(([id, w]) => ({ id, ...(w.info || {}), on: online(w) }));
     const saved = localStorage.getItem("vf-worker");
     const pick = list.find((w) => w.id === saved && w.on) || (list.filter((w) => w.on).length === 1 ? list.find((w) => w.on) : null);
@@ -194,7 +206,7 @@
     try {
       const r = await net(root(`vfk/${encodeURIComponent(st.uid)}`));
       if (!r.ok) throw new Error(`Lỗi ${r.status}`);
-      reg = (await r.json()) || {}; live = (await rest("GET", "workers")) || {};
+      reg = (await r.json()) || {}; live = (await workersLite(["info"])) || {};
     } catch (e) { bad = e.message; }
     if (bad) {
       overlay(`<div class="err" role="alert">Chưa tải được danh sách máy. ${esc(bad)}</div><div class="row" style="margin-top:12px"><button class="btn primary small" id="vf-mretry">Thử lại</button><button class="btn small" id="vf-mback">Quay lại</button><span></span></div>`);
@@ -335,7 +347,7 @@
     // for the admin pages (hub.js)
     rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
-    fn, fnBase, pair, ask, online, now, banner, role: () => st.role || "owner", email: () => st.email || "",
+    fn, fnBase, pair, ask, online, now, banner, workersLite, role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
     test: !!C.test,
   };

@@ -1,0 +1,112 @@
+// What the portal costs, on the portal itself (Admin tổng only).
+//
+//   costNow      (owner)            -> the Realtime Database's downloads this month and today, from Cloud Monitoring
+//                                     (a few minutes behind), priced at what the invoice charged per GB; plus the
+//                                     last figure Google Billing sent for the whole project (vfcost/bill)
+//   costTick     every hour         -> the same estimate kept in vfcost/est; a push to the owner when the month heads
+//                                     past the target (once a day)
+//   costBudget   Pub/Sub "billing-budget" -> the budget's own messages (Google sends them several times a day with
+//                                     the month's cost so far): kept in vfcost/bill, a push when a threshold is crossed
+//
+// Data (read by owners only, written only here):
+//   vfcost/est   {month_b, today_b, month_vnd, today_vnd, projected_vnd, target_vnd, at}
+//   vfcost/bill  {cost, budget, currency, start, threshold, at}
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onMessagePublished } = require("firebase-functions/v2/pubsub");
+const admin = require("firebase-admin");
+const { actingOwner } = require("./access");
+
+const db = () => admin.database();
+const now = () => Date.now();
+const PROJECT = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "video-factory-portal-4343";
+// What the November 2026 invoice charged: ₫234,419 for 9.77 GiB of Realtime Database downloads.
+const VND_PER_GIB = 23993;
+const TARGET_VND = 20000;   // what the owner wants the database to stay under in a month
+const GIB = 1024 ** 3;
+
+async function token() {
+  const r = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", { headers: { "Metadata-Flavor": "Google" } });
+  if (!r.ok) throw new Error(`metadata ${r.status}`);
+  return (await r.json()).access_token;
+}
+
+// Bytes the database sent between two times (payload, protocol and encryption: what is billed), summed over the span.
+async function sentBytes(access, start, end) {
+  const q = new URLSearchParams({
+    filter: 'metric.type="firebasedatabase.googleapis.com/network/sent_bytes_count"',
+    "interval.startTime": new Date(start).toISOString(), "interval.endTime": new Date(end).toISOString(),
+    "aggregation.alignmentPeriod": `${Math.max(60, Math.ceil((end - start) / 1000))}s`, "aggregation.perSeriesAligner": "ALIGN_SUM",
+    "aggregation.crossSeriesReducer": "REDUCE_SUM",
+  });
+  const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${PROJECT}/timeSeries?${q}`, { headers: { Authorization: `Bearer ${access}` } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Cloud Monitoring: ${d.error?.message || r.status}`);
+  let sum = 0;
+  for (const ts of d.timeSeries || []) for (const p of ts.points || []) sum += +(p.value?.int64Value ?? p.value?.doubleValue ?? 0);
+  return sum;
+}
+
+// Vietnam's day and month (UTC+7): what "today" and "this month" mean on the invoice
+function spans(t = now()) {
+  const vn = new Date(t + 7 * 3600000);
+  const y = vn.getUTCFullYear(), m = vn.getUTCMonth(), d = vn.getUTCDate();
+  const monthStart = Date.UTC(y, m, 1) - 7 * 3600000, dayStart = Date.UTC(y, m, d) - 7 * 3600000;
+  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return { monthStart, dayStart, days, elapsed: Math.max(1 / 24, (t - monthStart) / 86400000) };
+}
+
+async function estimate() {
+  const t = now(), s = spans(t), access = await token();
+  const [month_b, today_b] = await Promise.all([sentBytes(access, s.monthStart, t), sentBytes(access, s.dayStart, t)]);
+  const month_vnd = Math.round((month_b / GIB) * VND_PER_GIB), today_vnd = Math.round((today_b / GIB) * VND_PER_GIB);
+  const est = { month_b, today_b, month_vnd, today_vnd, projected_vnd: Math.round((month_vnd / s.elapsed) * s.days), target_vnd: TARGET_VND, rate: VND_PER_GIB, at: t };
+  await db().ref("vfcost/est").set(est);
+  return est;
+}
+
+async function pushOwners(msg, key) {
+  // once per key (a day, a threshold): told once, not every hour
+  const mark = db().ref(`vfcost/said/${key}`);
+  if ((await mark.get()).exists()) return;
+  await mark.set(now());
+  const { _test } = require("./push");
+  const subs = (await db().ref("vfsub").get()).val() || {};
+  for (const [uid, people] of Object.entries(subs)) {
+    if (!people?.owner || (await db().ref(`vfo/${uid}`).get()).val() !== true) continue;
+    await _test.send(uid, _test.pickTargets({ owner: people.owner }, null, null, true), { ...msg, url: "/#/hub", tag: "vf-cost" }, 86400).catch(() => {});
+  }
+}
+
+exports.costNow = onCall({ memory: "256MiB", timeoutSeconds: 30, maxInstances: 2 }, async (req) => {
+  const uid = await actingOwner(req);
+  if (uid !== req.auth.uid) throw new HttpsError("permission-denied", "Chỉ Admin tổng xem được chi phí.");
+  const [cur, bill] = await Promise.all([db().ref("vfcost/est").get(), db().ref("vfcost/bill").get()]);
+  let est = cur.val();
+  if (!est || now() - (est.at || 0) > 10 * 60000 || req.data?.fresh) {
+    try { est = await estimate(); } catch (e) { if (!est) throw new HttpsError("unavailable", String(e.message || e).slice(0, 300)); est = { ...est, stale: String(e.message || e).slice(0, 200) }; }
+  }
+  return { est, bill: bill.val() || null };
+});
+
+exports.costTick = onSchedule({ schedule: "every 60 minutes", memory: "256MiB", timeoutSeconds: 60, maxInstances: 1, retryCount: 0 }, async () => {
+  const est = await estimate();
+  if (est.projected_vnd > TARGET_VND && est.month_vnd > 2000) {
+    const day = new Date(now() + 7 * 3600000).toISOString().slice(0, 10);
+    await pushOwners({ title: "Chi phí Firebase đang vượt mục tiêu", body: `Database tháng này ~${est.month_vnd.toLocaleString("vi-VN")} ₫, theo đà này cả tháng ~${est.projected_vnd.toLocaleString("vi-VN")} ₫ (mục tiêu dưới ${TARGET_VND.toLocaleString("vi-VN")} ₫). Hôm nay ${(est.today_b / 1e6).toFixed(0)} MB.` }, `over-${day}`);
+  }
+});
+
+// The budget's own messages: https://cloud.google.com/billing/docs/how-to/budgets-programmatic-notifications
+exports.costBudget = onMessagePublished({ topic: "billing-budget", memory: "256MiB", timeoutSeconds: 30, maxInstances: 1, retryCount: 0 }, async (ev) => {
+  const m = ev.data?.message?.json || {};
+  if (typeof m.costAmount !== "number") return;
+  const bill = { cost: m.costAmount, budget: m.budgetAmount ?? null, currency: m.currencyCode || "", start: m.costIntervalStart || "", threshold: m.alertThresholdExceeded ?? null, name: m.budgetDisplayName || "", at: now() };
+  await db().ref("vfcost/bill").set(bill);
+  if (bill.threshold != null) {
+    const pct = Math.round(bill.threshold * 100);
+    await pushOwners({ title: `Firebase đã tiêu ${pct}% ngân sách tháng`, body: `${Math.round(bill.cost).toLocaleString("vi-VN")} ${bill.currency} / ${Math.round(bill.budget || 0).toLocaleString("vi-VN")} ${bill.currency} (${bill.name || "ngân sách"}).` }, `budget-${(bill.start || "").slice(0, 7)}-${pct}`);
+  }
+});
+
+exports._cost = { spans, VND_PER_GIB };

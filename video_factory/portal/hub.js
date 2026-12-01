@@ -93,7 +93,14 @@
   const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
   async function loadWorkers() {
     try {
-      const [reg, workers] = await Promise.all([R().db("GET", `vfk/${encodeURIComponent(R().uid())}`), R().rest("GET", "workers")]);
+      const [reg, workers] = await Promise.all([R().db("GET", `vfk/${encodeURIComponent(R().uid())}`), R().workersLite()]);
+      // a machine's page also shows its log files and history: read for that machine only, when it is open
+      const open = H.route?.page === "machine" && H.route.id && workers[H.route.id] ? H.route.id : "";
+      if (open) {
+        const at = `workers/${encodeURIComponent(open)}`;
+        const [logs, audit] = await Promise.all([R().rest("GET", `${at}/logs`).catch(() => null), R().rest("GET", `${at}/audit`).catch(() => null)]);
+        Object.assign(workers[open], logs ? { logs } : {}, audit ? { audit } : {});
+      }
       H.reg = reg || {}; H.workers = workers || {}; H.workerReadError = false;
     } catch {
       // Preserve the last snapshot on a failed request; a network error is not an empty fleet.
@@ -149,6 +156,7 @@
     if (!hadCat && H.cat && H.active && H.started && ["dash", "new"].includes(H.route?.page)) setTimeout(() => { if (!isDirty()) render(); }, 0);
   }
   async function bump() { await R().rest("PUT", "hub/rev", now()); }
+  const qbump = () => R().rest("PUT", "hub/qrev", now()).catch(() => {});   // machines look for new videos only when this moves
   // One live connection for every tab of this browser. The database answers over HTTP/1.1, where a browser allows
   // six connections to one site for ALL its tabs together, and an open stream keeps one for as long as it lives: six
   // tabs, six streams, and a seventh tab could not even start (it stayed blank until another tab closed). So one tab
@@ -466,10 +474,28 @@
       <div id="dash-review"></div>
       <section class="mg-sec">${secHead("01", "Kênh của bạn", "チャンネル", `${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
         ${cs.length ? `<div class="mg-chans">${cs.map(chanPanel).join("")}</div>` : emptyState(H.cat ? "Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server." : "Chưa có kênh nào. Trước hết cần một máy làm video đang bật, rồi mới tạo kênh được.", H.cat ? `<a class="btn primary" href="${href("new")}">Tạo kênh</a>` : `<a class="btn primary" href="${href("machines")}">Bước 1: Thêm máy làm video</a>`, "noChannels")}</section>
-      <section class="mg-sec">${secHead("02", "Máy làm video", "マシン", `<a class="btn small" href="${href("machines")}">Quản lý máy ▸</a>`)}<div id="dash-machines"></div></section>`;
+      <section class="mg-sec">${secHead("02", "Máy làm video", "マシン", `<a class="btn small" href="${href("machines")}">Quản lý máy ▸</a>`)}<div id="dash-machines"></div></section>
+      ${R().role() === "owner" ? `<section class="mg-sec">${secHead("03", "Chi phí Firebase", "コスト", '<button type="button" class="btn small" id="cost-fresh">Cập nhật</button>')}<div id="dash-cost" class="muted">Đang tính…</div></section>` : ""}`;
     if (q("#view > .kv") && q("#dash-body")) q("#dash-body").innerHTML = body;
     else $v().innerHTML = `${VFStudio.hero(true)}<div id="dash-body" style="display:contents">${body}</div>`;
     drawDashLive();
+    if (R().role() === "owner") { drawCost(); q("#cost-fresh")?.addEventListener("click", () => drawCost(true)); }
+  }
+  // What the portal costs: the database's downloads (a few minutes behind) and the budget's own figure (a few hours behind)
+  async function drawCost(fresh = false) {
+    const box = q("#dash-cost"); if (!box) return;
+    if (fresh) box.innerHTML = '<span class="muted">Đang tính…</span>';
+    let r;
+    try { r = await R().fn("costNow", fresh ? { fresh: true } : {}); } catch (err) { if (q("#dash-cost") === box) box.innerHTML = `<span class="err">Chưa tính được: ${e(err.message || "")}</span>`; return; }
+    if (q("#dash-cost") !== box) return;
+    const x = r.est || {}, b = r.bill, vnd = (n) => `${Math.round(n || 0).toLocaleString("vi-VN")} ₫`, mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${Math.round((n || 0) / 1e6)} MB`);
+    const tgt = x.target_vnd || 20000, pct = Math.min(100, Math.round(((x.projected_vnd || 0) / tgt) * 100)), tone = x.projected_vnd > tgt ? "bad" : x.projected_vnd > tgt * 0.7 ? "warn" : "ok";
+    box.innerHTML = `<div class="cost-grid">
+      <div class="kpi cost-k ${tone}"><div class="n">${vnd(x.projected_vnd)}</div><div class="l">Database cả tháng (dự đoán theo đà hiện tại) · mục tiêu dưới ${vnd(tgt)}</div><div class="cs-bar"><i style="width:${pct}%"></i></div></div>
+      <div class="kpi"><div class="n">${vnd(x.month_vnd)}</div><div class="l">Database từ đầu tháng · ${mb(x.month_b)} tải xuống</div></div>
+      <div class="kpi"><div class="n">${vnd(x.today_vnd)}</div><div class="l">Hôm nay · ${mb(x.today_b)}</div></div>
+      <div class="kpi" title="Con số Google Billing gửi cho ngân sách (cả dự án, mọi dịch vụ), cập nhật vài lần mỗi ngày">${b ? `<div class="n">${Math.round(b.cost).toLocaleString("vi-VN")} ${e(b.currency)}</div><div class="l">Google Billing tháng này / ngân sách ${Math.round(b.budget || 0).toLocaleString("vi-VN")} ${e(b.currency)} · ${ago(b.at)}</div>` : '<div class="n">—</div><div class="l">Google Billing: chưa nhận số nào (Google gửi vài lần mỗi ngày)</div>'}</div></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">Database tính ${vnd(x.rate)}/GB tải xuống (giá trên hoá đơn tháng 11). Số Database cập nhật ${x.at ? ago(x.at) : "?"}${x.stale ? ` · lần đo mới lỗi: ${e(x.stale)}` : ""}.</div>`;
   }
   const setHtml = (el, html) => { if (el.__html === html && el.firstChild) return false; el.__html = html; el.innerHTML = html; return true; };
   // The cover's own words are news: its headline is the most pressing thing, its running tape the rest. Written into the
@@ -659,7 +685,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const half = ["running", "waiting", "uploading"].includes(j.status);
         if (half && !(await sure(`Giao “${jobName(j).slice(0, 80)}” cho máy khác làm lại từ đầu?\nMáy ${wname(j.worker)} đang giữ bản làm dở. Nếu máy đó bật lại, nó có thể làm tiếp bản của nó và ra hai video: khi ấy hãy huỷ một bản.`, "Giao máy khác", false))) return;
         return run(async () => {
-        const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
+        qbump(); const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
         await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name });
       }, "Đã đưa lại vào hàng đợi chung."); })();
     };
@@ -942,6 +968,22 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         return;
       }
     };
+    // One step of the road to the target. What applying it means, said honestly: a step the advice below carries out
+    // (settings, description, pictures, removals, next videos) leads there and shows when it is done; a step about how
+    // the videos are written is added to the channel's script rules, so every new video follows it; a step only the owner
+    // can do outside (a playlist, a post elsewhere) says so and can be ticked off.
+    const SECT = { settings: ["Thiết lập kênh nên chỉnh", "settings"], description: ["Mô tả kênh trên YouTube", "desc"], avatar: ["Ảnh đại diện", "avatar"], banner: ["Ảnh bìa kênh", "banner"], remove: ["Video nên gỡ khỏi kênh", "gone"], videos: ["Video nên làm tiếp", ""] };
+    const roadStep = (x, i) => {
+      const road = saved.road || {}, sec = SECT[x.apply], done = road[i] || (sec && sec[1] && (sec[1] === "gone" ? (saved.gone || []).length : saved.sent?.[sec[1]]));
+      const rule = x.apply !== "manual" && !(sec && x.apply !== "videos");   // what is about writing the videos goes into the script rules
+      const acts = [
+        sec ? `<button type="button" class="btn small" data-road-go="${e(sec[0])}">↓ ${x.apply === "videos" ? "Tạo video" : "Làm"} ở mục “${e(sec[0])}”</button>` : "",
+        rule ? `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}" title="Thêm vào ô “Yêu cầu riêng cho AI khi viết” của kênh: mọi video làm sau sẽ theo">${road[i] ? "Thêm lại vào quy tắc" : "Áp dụng vào kịch bản các video sau"}</button>` : "",
+        x.apply === "manual" || !rule && !sec ? `<span class="badge">Việc làm tay</span><button type="button" class="btn small" data-road-done="${i}">${road[i] ? "Bỏ đánh dấu" : "Đánh dấu đã làm"}</button>` : "",
+      ].join("");
+      return `<li class="${done ? "done" : ""}"><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}${done ? ' <span class="badge ok">✓ Đã áp dụng</span>' : ""}
+        <div class="muted">${e(x.how || "")}</div>${x.rule ? `<div class="av-rule">Quy tắc sẽ thêm: “${e(x.rule)}”</div>` : ""}<div class="row av-acts">${acts}</div></div></li>`;
+    };
     const draw = (r) => {
       if (!r) { out.innerHTML = ""; return; }
       const cfg = cfgNow(), pot = r.potential || {}, set = r.settings || {}, why = r.settings_why || {}, vids = saved.vids || {};
@@ -968,7 +1010,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
 
         ${(r.roadmap || []).length ? `<h3 class="vf-adv-h">Lộ trình${saved.target ? ` lên ${saved.target}/100` : " tăng điểm"} <small class="muted">${sc} → ${Math.min(100, sc + (r.roadmap || []).reduce((n, x) => n + (+x.gain || 0), 0))} nếu làm hết</small></h3>
           ${r.target_note ? `<div class="muted" style="margin-bottom:8px;max-width:900px">${e(r.target_note)}</div>` : ""}
-          <ol class="av-road">${(r.roadmap || []).map((x) => `<li><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}<div class="muted">${e(x.how || "")}</div>${{ settings: "Áp dụng ở mục Thiết lập kênh bên dưới", description: "Áp dụng ở mục Mô tả kênh bên dưới", avatar: "Áp dụng ở mục Ảnh đại diện bên dưới", banner: "Áp dụng ở mục Ảnh bìa bên dưới", remove: "Áp dụng ở mục Video nên gỡ bên dưới", videos: "Tạo ở mục Video nên làm tiếp bên dưới" }[x.apply] ? `<div class="av-how">↓ ${({ settings: "Áp dụng ở mục Thiết lập kênh bên dưới", description: "Áp dụng ở mục Mô tả kênh bên dưới", avatar: "Áp dụng ở mục Ảnh đại diện bên dưới", banner: "Áp dụng ở mục Ảnh bìa bên dưới", remove: "Áp dụng ở mục Video nên gỡ bên dưới", videos: "Tạo ở mục Video nên làm tiếp bên dưới" })[x.apply]}</div>` : ""}</div></li>`).join("")}</ol>` : ""}
+          <ol class="av-road">${(r.roadmap || []).map((x, i) => roadStep(x, i)).join("")}</ol>` : ""}
 
         <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
         ${changed.length ? `<div class="table-wrap"><table class="av-set"><thead><tr><th>Mục</th><th>Đang đặt</th><th>AI đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
@@ -1007,6 +1049,20 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     out.onclick = (ev) => {
       const r = saved.result; if (!r) return;
+      const go = ev.target.closest("[data-road-go]");
+      if (go) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(go.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+      const rr = ev.target.closest("[data-road-rule]"), rd = ev.target.closest("[data-road-done]");
+      if (rd) { const k = rd.dataset.roadDone, road = { ...(saved.road || {}) }; if (road[k]) delete road[k]; else road[k] = now(); store({ road }); return void draw(saved.result); }
+      if (rr) {
+        const x = (r.roadmap || [])[+rr.dataset.roadRule]; if (!x) return;
+        const line = `- ${String(x.rule || `${x.step}${x.how ? `: ${x.how}` : ""}`).replace(/\s+/g, " ").trim()}`;
+        return run(async () => {
+          const cfg = cfgNow(), cur = String(cfg.script_rules || "");
+          if (!cur.includes(line)) await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfg, script_rules: (cur ? cur.replace(/\s+$/, "") + "\n" : "") + line }), at: now(), from: "portal" });
+          store({ road: { ...(saved.road || {}), [rr.dataset.roadRule]: now() }, sent: { ...(saved.sent || {}), rules: now() } });
+          await loadChannels(); draw(saved.result);
+        }, "Đã thêm vào “Yêu cầu riêng cho AI khi viết” của kênh: các video làm từ giờ sẽ theo. Xem hoặc sửa ở Thiết lập kênh.");
+      }
       const setB = ev.target.closest("[data-av-set]");
       if (setB) {
         const cfg = cfgNow(), ks = setB.dataset.avSet === "*" ? FIELDS.map(([k]) => k).filter((k) => r.settings?.[k] && asText(k, r.settings[k]) !== asText(k, cfg[k])) : [setB.dataset.avSet];
@@ -1077,7 +1133,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản theo lộ trình", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }
@@ -1166,7 +1222,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)
     q("#nv-go").onclick = () => { const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
-      const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x });
+      qbump(); const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x });
       // a line leaves the box as soon as its video is in the queue: if one fails half way, pressing again sends only the rest
       if (topics.length) for (const t of topics) { await add({ topic: t }); const box = q("#nv-topics"); if (box) { const rest = box.value.split("\n"); const at = rest.findIndex((l) => l.trim() === t); if (at >= 0) { rest.splice(at, 1); box.value = rest.join("\n"); } } }
       else if (type === "vietsub") await add({ kind: "crawl", count: n, topic: `Quét nguồn lấy ${n} video mới` });
@@ -3461,12 +3517,42 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const since = Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
     if (typeof at === "number" && at > since) { say("Chủ portal đã đăng xuất tài khoản này. Đăng nhập lại để tiếp tục.", true); setTimeout(() => R().signOut(), 1500); }
   }
-  async function refresh() {  // the rest of the pages: machines and their state every 20 s
+  // Each machine's heartbeat as a stream: the database sends only what changed (about 1 KB every 30 s), instead of
+  // the page reading every machine every 20 s. Closed while the tab is hidden.
+  function closeBeats() { Object.values(H.beatEs || {}).forEach((x) => x.close()); H.beatEs = {}; }
+  function watchBeats() {
+    if (document.hidden || !H.active) return;
+    H.beatEs = H.beatEs || {};
+    for (const id of Object.keys(H.workers || {})) {
+      if (H.beatEs[id]) continue;
+      const es = (H.beatEs[id] = R().stream(`workers/${encodeURIComponent(id)}/info`));
+      const on = (ev) => {
+        const m = JSON.parse(ev.data || "null"); if (!m) return;
+        const w = (H.workers[id] = H.workers[id] || {}), parts = String(m.path || "/").split("/").filter(Boolean);
+        if (!parts.length) w.info = ev.type === "patch" ? { ...(w.info || {}), ...(m.data || {}) } : m.data;
+        else { w.info = w.info || {}; let o = w.info; for (const k of parts.slice(0, -1)) o = o[k] = o[k] || {}; o[parts[parts.length - 1]] = m.data; }
+        clearTimeout(H.beatT); H.beatT = setTimeout(() => { if (!H.active) return; watchMachines(); drawSide(); if (H.route.page === "machines") { refreshMachineOverview(); viewOnly(); } if (H.route.page === "dash") drawDashLive(); }, 400);
+      };
+      es.addEventListener("put", on); es.addEventListener("patch", on);
+      es.onerror = () => { if (es.readyState === 2 && H.beatEs[id] === es) { delete H.beatEs[id]; setTimeout(watchBeats, 10000); } };
+    }
+  }
+  // the channels change rarely: a stream on hub/rev (a few bytes) says when to read them again
+  function watchRev() {
+    if (document.hidden || !H.active || H.revEs) return;
+    let first = true;
+    const es = (H.revEs = R().stream("hub/rev"));
+    es.addEventListener("put", () => { if (first) { first = false; return; } loadChannels().then(() => { drawSide(); if (!isDirty() && ["channel", "dash"].includes(H.route.page)) render(); }).catch(() => {}); });
+    es.onerror = () => { if (es.readyState === 2 && H.revEs === es) { H.revEs = null; setTimeout(watchRev, 15000); } };
+  }
+  async function refresh() {  // the rest of the pages: what the streams do not carry
     kicked().catch(() => {}); seen();
     if (H.gate && !gateHeld() && !document.getElementById("vf-gate") && !document.hidden && Date.now() - (H.gateAt || 0) > 3600000) { H.gate = false; gate().catch(() => {}); }   // a page left open: the next day's check
     if (document.hidden || !H.active) return;
     latestBuild();
-    await loadWorkers().catch(() => {});
+    // the whole machine list (abilities, channel fit, a new machine) only every 10 minutes, or on a machine's own page every 2
+    const every = H.route.page === "machine" ? 120000 : 600000;
+    if (Date.now() - (H.workersAt || 0) > every) { H.workersAt = Date.now(); await loadWorkers().catch(() => {}); watchBeats(); }
     if (!H.active) return;
     watchMachines();
     drawSide();
@@ -3518,7 +3604,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       mediaLoad().then(() => qa("[data-jobs]").forEach((b) => drawJobList(b))).catch(() => {});  // the theme library: pictures for the cards, and the loading screen's lists for the next visit
       startJobs();
       setInterval(refresh, 20000);
-      setInterval(() => { if (!document.hidden && H.active) loadChannels().then(drawSide).catch(() => {}); }, 60000);
+      watchBeats(); watchRev();
+      document.addEventListener("visibilitychange", () => { if (document.hidden) { closeBeats(); H.revEs?.close(); H.revEs = null; } else if (H.active) { watchBeats(); watchRev(); } });
+      setInterval(() => { if (!document.hidden && H.active) loadChannels().then(drawSide).catch(() => {}); }, 900000);   // the stream on hub/rev says when; this is only a safety net
     }
     render();
     freshStats();
@@ -3552,5 +3640,5 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     });
     t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
-  window.VF_HUB = { open, commands, dirty: () => !!isDirty(), muse: (key) => H.muse?.[museKey(key)] || "", cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); } };
+  window.VF_HUB = { open, commands, dirty: () => !!isDirty(), muse: (key) => H.muse?.[museKey(key)] || "", cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); if (H.active && !document.hidden) { closeBeats(); H.revEs?.close(); H.revEs = null; watchBeats(); watchRev(); } } };   // the streams carry the sign-in in their address: opened again with the fresh one
 })();

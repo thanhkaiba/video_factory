@@ -120,7 +120,8 @@ End your answer with ONE JSON object (no code fence) in exactly this shape:
 {{"summary": "3-4 sentences: where the channel stands and the one thing that matters most",
  "score_parts": {{"demand": 0-25, "gap": 0-20, "fit": 0-20, "packaging": 0-15, "traction": 0-20}},
  "roadmap": [{{"step": "what to do, one line", "part": "demand|gap|fit|packaging|traction", "gain": points it adds,
-   "how": "concretely how, 1-2 sentences", "apply": "settings|description|avatar|banner|remove|videos|none", "when": "now|1-2 tuần|1-3 tháng"}}],
+   "how": "concretely how, 1-2 sentences", "apply": "settings|description|avatar|banner|remove|videos|rules|manual",
+   "rule": "for apply=rules: ONE line to add to the channel's script rules, in Vietnamese, an instruction the script writer can follow in every episode", "when": "now|1-2 tuần|1-3 tháng"}}],
  "target_note": "how realistic the owner's target is and in how long",
  "potential": {{"score": 0-100, "verdict": "giữ hướng" | "chỉnh hướng" | "đổi hướng",
    "demand": "evidence of demand, with numbers when found", "competition": "thấp" | "vừa" | "cao",
@@ -165,8 +166,10 @@ def _advise_prompt(p: dict) -> str:
     target = ""
     if 50 <= tgt <= 100:
         target = (f"\nThe owner's target is {tgt}/100. `roadmap`: the steps, most points first, whose `gain`s take the score from now to {tgt}; "
-                  "each step names the rubric part it raises; mark `apply` when the portal can do it from this advice (settings, description, "
-                  "avatar, banner, remove) or `videos` when it is about what to make next. Be honest in `target_note` when the target needs months of "
+                  "each step names the rubric part it raises; mark `apply` honestly: settings, description, avatar, banner, remove when the portal "
+                  "does it from this advice; `videos` only for making the videos in `next_videos`; `rules` when it is about how every episode is written "
+                  "(recurring characters, a fixed world, structure, hooks, length, titles) and give the exact `rule` line; `manual` for what only the owner can "
+                  "do outside (playlists, community posts, other platforms). Be honest in `target_note` when the target needs months of "
                   "traction rather than changes made today.\n")
     else:
         target = "\n`roadmap`: the 3-6 steps that would raise the score most, most points first.\n"

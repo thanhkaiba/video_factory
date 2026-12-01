@@ -546,6 +546,12 @@ def claim_next() -> bool:
         return False  # installing (or not allowed to work): not free for new videos
     cfg = cloud._settings()
     base = _base(cfg)
+    # The portal stamps hub/qrev whenever it puts a video in the queue: when the stamp has not moved, there is nothing
+    # new to take (a full look still every 10 minutes, for videos released by another machine).
+    qrev = cloud._db("GET", f"{base}/hub/qrev")
+    if qrev == _claim.get("qrev") and time.time() - _claim.get("full", 0) < 600:
+        return False
+    _claim.update(qrev=qrev, full=time.time())
     with _lock:
         if not _mem["channels"]:
             _mem["channels"] = cloud._db("GET", f"{base}/channels") or {}
