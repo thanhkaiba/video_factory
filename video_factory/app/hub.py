@@ -188,9 +188,11 @@ def _media_problems(cfg: dict, c: dict, out: list[dict]) -> None:
         out.append(_p(f"Ngôn ngữ {cfg.get('language')} chưa có trên bản app của máy này"))
     voice_alts = [(e, tts.ENGINES.get(e, {}).get("label", e)) for e in lang_engines if e != eng] + [(p["id"], p["label"]) for p in api_of("voice") if p["id"] != eng]
     if eng in c["voices"]:
-        if not c["voices"][eng]:
+        # Kokoro is installed by the machine itself the first time a video needs it (tts.ensure_engine): a machine
+        # without it yet still takes the channel's videos, or it never gets one to install it for
+        if not c["voices"][eng] and eng != "kokoro":
             alt = voice_alts[0] if voice_alts else None
-            out.append(_p(f"Giọng đọc: chưa cài/chưa chạy {eng}", f"tts_{eng}" if eng in ("vieneu", "f5vi") else "",
+            out.append(_p(f"Giọng đọc: chưa cài/chưa chạy {eng}", f"tts_{eng}" if eng in ("vieneu", "f5vi", "kokoro") else "",
                           {"tts_engine": alt[0], "tts_voice": ""} if alt else {}, f"Đọc bằng {alt[1]} (máy có sẵn)" if alt else ""))
         ref = cfg.get("tts_ref_audio")
         if ref and eng in ("vieneu", "f5vi") and not (config.DATA / "voices" / ref).exists():
