@@ -433,6 +433,7 @@ def _repair(who: str) -> bool:
         if not npm:
             return False
         remote.audit("task", f"{who} trên máy bị hỏng file chương trình: đang cài lại ({pkg})", "running")
+        system._unlock_npm_package(pkg, lambda _m: None)   # a copy still running would lock the old file (EBUSY)
         r = subprocess.run([npm, "install", "-g", pkg], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,
                            creationflags=0x08000000 if config.IS_WINDOWS else 0)
         ok = r.returncode == 0

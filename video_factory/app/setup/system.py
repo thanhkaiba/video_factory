@@ -445,6 +445,7 @@ def install_claude_code(log) -> None:
     npm = _npm()
     if not npm:
         raise RuntimeError("Đã cài Node.js nhưng chưa tìm thấy npm. Đóng chương trình, chạy lại run.bat rồi bấm cài lại.")
+    _unlock_npm_package("@anthropic-ai/claude-code", log)
     tasks.shell([npm, "install", "-g", "@anthropic-ai/claude-code"], log)
     if not llm.available("claude_code")[0]:
         raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh claude. Đóng chương trình và chạy lại run.bat.")
@@ -527,11 +528,41 @@ def _fish_row(vram: float) -> dict:
             "install": True, "optional": True, "link": "https://huggingface.co/fishaudio/s2-pro", "link_text": "Trang model và giấy phép"}
 
 
+def _unlock_npm_package(pkg: str, log) -> None:
+    """A program of the package still running (a Claude Code left open, a call that hung) locks its .exe and npm cannot
+    replace it (EBUSY). Windows lets a running program file be renamed: it is moved aside, npm writes a fresh one, and
+    the old one is deleted at the next install once nothing uses it any more."""
+    if not config.IS_WINDOWS:
+        return
+    import os
+    import time as _t
+
+    root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "npm" / "node_modules" / Path(pkg)
+    if not root.exists():
+        return
+    moved = 0
+    for f in list(root.rglob("*.exe")) + list(root.rglob("*.exe.old-*")):
+        if ".old-" in f.name:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+            continue
+        try:
+            f.rename(f.with_name(f"{f.name}.old-{int(_t.time())}"))
+            moved += 1
+        except OSError:
+            pass
+    if moved:
+        log(f"Đã dời {moved} file chương trình cũ đang bị giữ sang bên để cài bản mới.")
+
+
 def install_codex(log) -> None:
     """The Codex CLI (npm), installed again over a broken one too."""
     npm = _npm()
     if not npm:
         raise RuntimeError("Chưa có Node.js/npm: cài Claude Code trước (nó cài Node.js), hoặc cài Node.js LTS ở https://nodejs.org.")
+    _unlock_npm_package("@openai/codex", log)
     tasks.shell([npm, "install", "-g", "@openai/codex"], log)
     if not llm.available("codex")[0]:
         raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh codex. Đóng chương trình rồi mở lại.")
