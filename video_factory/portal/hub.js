@@ -489,13 +489,20 @@
   // What the portal costs: the database's downloads (a few minutes behind) and the budget's own figure (a few hours behind)
   async function drawCost(fresh = false) {
     const box = q("#dash-cost"); if (!box) return;
-    if (fresh) box.innerHTML = '<span class="muted">Đang tính…</span>';
-    let r;
-    try { r = await R().fn("costNow", fresh ? { fresh: true } : {}); } catch (err) { if (q("#dash-cost") === box) box.innerHTML = `<span class="err">Chưa tính được: ${e(err.message || "")}</span>`; return; }
-    if (q("#dash-cost") !== box) return;
+    // the overview is drawn again at every job update: the figures are asked for at most every 5 minutes, else the last ones shown
+    let r = H.cost;
+    if (fresh || !r || Date.now() - (H.costAt || 0) > 300000) {
+      if (fresh || !r) box.innerHTML = '<span class="muted">Đang tính…</span>';
+      if (H.costBusy) return; H.costBusy = true;
+      try { r = H.cost = await R().fn("costNow", fresh ? { fresh: true } : {}); H.costAt = Date.now(); }
+      catch (err) { if (q("#dash-cost") === box && !H.cost) box.innerHTML = `<span class="err">Chưa tính được: ${e(err.message || "")}</span>`; H.costAt = Date.now(); if (!H.cost) return; r = H.cost; }
+      finally { H.costBusy = false; }
+    }
+    if (!q("#dash-cost")) return;
+    const cbox = q("#dash-cost");
     const x = r.est || {}, b = r.bill, vnd = (n) => `${Math.round(n || 0).toLocaleString("vi-VN")} ₫`, mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${Math.round((n || 0) / 1e6)} MB`);
     const tgt = x.target_vnd || 20000, pct = Math.min(100, Math.round(((x.projected_vnd || 0) / tgt) * 100)), tone = x.projected_vnd > tgt ? "bad" : x.projected_vnd > tgt * 0.7 ? "warn" : "ok";
-    box.innerHTML = `<div class="cost-grid">
+    cbox.innerHTML = `<div class="cost-grid">
       <div class="kpi cost-k ${tone}"><div class="n">${vnd(x.projected_vnd)}</div><div class="l">Database cả tháng (dự đoán theo đà hiện tại) · mục tiêu dưới ${vnd(tgt)}</div><div class="cs-bar"><i style="width:${pct}%"></i></div></div>
       <div class="kpi"><div class="n">${vnd(x.month_vnd)}</div><div class="l">Database từ đầu tháng · ${mb(x.month_b)} tải xuống</div></div>
       <div class="kpi"><div class="n">${vnd(x.today_vnd)}</div><div class="l">Hôm nay · ${mb(x.today_b)}</div></div>

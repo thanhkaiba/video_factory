@@ -432,6 +432,7 @@ def _release_stale(base: str) -> None:
     for jid, j in mine.items():
         if isinstance(j, dict) and j.get("status") == "claimed" and not j.get("moved") and jid not in here and _ms() - int(j.get("claimed") or 0) > STALE_CLAIM * 1000:
             cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "queued", "worker": None, "claimed": None, "q": j.get("channel"), "updated": _ms()})
+            cloud._db("PUT", f"{base}/hub/qrev", _ms())   # back in the queue: the machines look again
 
 
 # ------------------------------------------------------------------ one episode / source video made once

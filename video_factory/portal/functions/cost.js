@@ -124,7 +124,11 @@ async function keepReady() {
     const jobs = (await db().ref(`vf/${uid}/hub/jobs`).orderByKey().limitToLast(400).get()).val() || {};
     for (const [key, n] of want) {
       const t = now();
-      const ready = Object.values(jobs).filter((j) => j && j.channel === key && !j.hidden && !j.moved && (NOT_OUT.includes(j.status) || (j.status === "scheduled" && (!j.publish_at || Date.parse(j.publish_at) > t)))).length;
+      const mine = Object.values(jobs).filter((j) => j && j.channel === key);
+      const ready = mine.filter((j) => !j.hidden && !j.moved && (NOT_OUT.includes(j.status) || (j.status === "scheduled" && (!j.publish_at || Date.parse(j.publish_at) > t)))).length;
+      // videos that keep failing (a machine off its AI, a broken setting): nothing more is added until someone looks
+      const failing = mine.filter((j) => j.status === "error" && t - (+j.updated || 0) < 12 * 3600000).length;
+      if (failing >= 2) { console.warn(`keep_ready ${key}: ${failing} failed in 12 h, nothing added`); continue; }
       const add = Math.min(3, n - ready);
       for (let i = 0; i < add; i++) {
         await db().ref(`vf/${uid}/hub/jobs`).push({ channel: key, q: key, notes: "", status: "queued", by: "keep_ready", kind: "video", topic: "", created: t, updated: t });
