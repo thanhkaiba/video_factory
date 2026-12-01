@@ -2506,7 +2506,8 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .kv-char { height:100% !important; }
 /* a channel's or machine's card: its character whole, standing at the right edge, not a crop of her face */
 .mg-host.pa { width:190px !important; }
-.mg-host.pa img { left:auto !important; right:0 !important; top:0 !important; width:100% !important; height:100% !important; transform:none !important; object-fit:contain !important; object-position:right bottom !important; }
+.mg-host.pa img { transform:none !important; max-width:none !important; }
+.mg-host.pa img:not(.fig) { visibility:hidden; }   /* until it is placed (fitFigures in hub.js) */
 /* the cost warning, on every page for Admin tổng */
 #vf-cost-bar { position:fixed; left:50%; top:8px; translate:-50% 0; z-index:9997; max-width:min(900px,calc(100vw - 24px)); padding:8px 40px 8px 14px; border:2px solid #111; border-radius:10px; background:#b91c1c; color:#fff; font:600 13px/1.45 var(--font,system-ui); box-shadow:4px 4px 0 #111; }
 #vf-cost-bar a { color:#fde68a; font-weight:800; } #vf-cost-bar button { position:absolute; right:8px; top:6px; border:0; background:none; color:#fff; font-size:16px; cursor:pointer; }

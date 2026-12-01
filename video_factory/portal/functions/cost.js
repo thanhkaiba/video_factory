@@ -23,6 +23,7 @@ const PROJECT = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "video-
 // What the November 2026 invoice charged: ₫234,419 for 9.77 GiB of Realtime Database downloads.
 const VND_PER_GIB = 23993;
 const TARGET_VND = 20000;   // what the owner wants the database to stay under in a month
+const LOCK_VND = 60000;     // past this in a month, the database is locked (Google's spend caps do not cover the Realtime Database)
 const GIB = 1024 ** 3;
 
 async function token() {
@@ -92,8 +93,41 @@ exports.costNow = onCall({ memory: "256MiB", timeoutSeconds: 30, maxInstances: 2
   return { est, bill: bill.val() || null };
 });
 
+// ---------------------------------------------------------------- the lock
+// Past LOCK_VND of database downloads in a month, its rules are replaced by rules that let nobody read or write anything
+// (the portal and the machines stop), but vflock, which the portal reads to say why. The rules in force are kept in
+// vfcost/rules to be put back by costUnlock (Admin tổng), or by themselves on the first of the next month.
+const LOCKED_RULES = { rules: { ".read": false, ".write": false, vflock: { ".read": "auth != null" } } };
+async function lock(est) {
+  const cur = await db().ref("vflock").get();
+  if (cur.exists()) return false;
+  const rules = await db().getRules();
+  await db().ref("vfcost/rules").set({ json: rules, at: now() });
+  await db().ref("vflock").set({ at: now(), month_vnd: est.month_vnd, limit: LOCK_VND, month: new Date(now() + 7 * 3600000).toISOString().slice(0, 7) });
+  await db().setRules(JSON.stringify(LOCKED_RULES));
+  return true;
+}
+async function unlock() {
+  const kept = (await db().ref("vfcost/rules").get()).val();
+  if (!kept?.json) throw new HttpsError("failed-precondition", "Không thấy bản luật cũ để mở lại: deploy lại luật Database từ máy (firebase deploy --only database).");
+  await db().setRules(kept.json);
+  await db().ref("vflock").remove();
+  return true;
+}
+exports.costUnlock = onCall({ memory: "256MiB", timeoutSeconds: 30, maxInstances: 1 }, async (req) => {
+  if (!req.auth || (await db().ref(`vfo/${req.auth.uid}`).get()).val() !== true) throw new HttpsError("permission-denied", "Chỉ Admin tổng mở khoá được.");
+  await unlock();
+  return { ok: true };
+});
+
 exports.costTick = onSchedule({ schedule: "every 60 minutes", memory: "256MiB", timeoutSeconds: 60, maxInstances: 1, retryCount: 0 }, async () => {
+  const locked = (await db().ref("vflock").get()).val();
+  if (locked?.month && locked.month !== new Date(now() + 7 * 3600000).toISOString().slice(0, 7)) await unlock();   // a new month: open again
   const est = await estimate();
+  if (est.month_vnd >= LOCK_VND && await lock(est)) {
+    await pushOwners({ title: "Đã khoá Database: vượt 60.000 ₫ tháng này", body: `Database tháng này ~${est.month_vnd.toLocaleString("vi-VN")} ₫. Portal và các máy tạm ngừng. Mở lại ở portal (nút Mở khoá) hoặc tự mở ngày 1 tháng sau.` }, `lock-${new Date().toISOString().slice(0, 7)}`);
+    return;
+  }
   if (est.projected_vnd > TARGET_VND && est.month_vnd > 2000) {
     const day = new Date(now() + 7 * 3600000).toISOString().slice(0, 10);
     await pushOwners({ title: "Chi phí Firebase đang vượt mục tiêu", body: `Database tháng này ~${est.month_vnd.toLocaleString("vi-VN")} ₫, theo đà này cả tháng ~${est.projected_vnd.toLocaleString("vi-VN")} ₫ (mục tiêu dưới ${TARGET_VND.toLocaleString("vi-VN")} ₫). Hôm nay ${(est.today_b / 1e6).toFixed(0)} MB.` }, `over-${day}`);

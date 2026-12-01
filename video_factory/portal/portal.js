@@ -278,6 +278,18 @@
     throw new Error("Máy không trả lời. Kiểm tra máy còn bật và còn mạng.");
   }
 
+  // The database locked for its cost (functions/cost.js): reads are refused everywhere; this says why, and opens it again.
+  async function lockedNote() {
+    try {
+      const r = await net(root("vflock"));
+      const l = r.ok ? await r.json() : null;
+      if (!l) return false;
+      overlay(`<div class="err" role="alert"><b>Database đang bị khoá</b> vì chi phí tháng ${esc(l.month)} đã tới ~${Number(l.month_vnd || 0).toLocaleString("vi-VN")} ₫ (giới hạn ${Number(l.limit || 0).toLocaleString("vi-VN")} ₫). Portal và các máy tạm ngừng; ngày 1 tháng sau tự mở lại.</div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="vf-unlock">Mở khoá ngay (Admin tổng)</button></div>`);
+      $("#vf-unlock").onclick = async () => { try { await fn("costUnlock", {}); location.reload(); } catch (e) { alert(e.message); } };
+      return true;
+    } catch { return false; }
+  }
   async function start() {
     if (!C.databaseURL) return overlay('<div class="err">Thiếu cấu hình: sửa file portal-config.js (xem hướng dẫn trong portal/README.md).</div>');
     busy();  // the page's own frame shows it is loading from the first moment, whatever the network does
@@ -304,7 +316,7 @@
     $("#vf-retry").onclick = () => { overlay('<div class="muted" role="status">Đang thử lại…</div>'); again(); };
     $("#vf-retry").focus();
   }
-  const goHome = () => home().catch((e) => failed(e.message, goHome));
+  const goHome = async () => { if (await lockedNote()) return; return home().catch((e) => failed(e.message, goHome)); };   // a locked database says so first
   async function enter(user) {
       let who;
       // Whose portal this is: the owner's own, or (for a member) the owner who added this email. Anyone else: nothing.

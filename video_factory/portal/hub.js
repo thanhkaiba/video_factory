@@ -3761,6 +3761,49 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     es.addEventListener("put", () => { if (first) { first = false; return; } loadChannels().then(() => { drawSide(); if (!isDirty() && ["channel", "dash"].includes(H.route.page)) render(); }).catch(() => {}); });
     es.onerror = () => { if (es.readyState === 2 && H.revEs === es) { H.revEs = null; setTimeout(watchRev, 15000); } };
   }
+  // The character on a channel's or a machine's card, the same size on every card: the figure itself (what is not
+  // transparent in the picture, found once on a small canvas) fills the card's height from head to feet, at its right
+  // edge. A picture with a background (nothing transparent) fills the card from the top instead.
+  const FIG = new Map();
+  function figBox(img) {
+    const key = img.currentSrc || img.src;
+    if (FIG.has(key)) return FIG.get(key);
+    let box = null;
+    try {
+      const w = 64, h = Math.max(8, Math.round((img.naturalHeight / img.naturalWidth) * 64));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(img, 0, 0, w, h);
+      const d = cx.getImageData(0, 0, w, h).data;
+      let t = h, b = -1, l = w, r = -1, clear = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const a = d[(y * w + x) * 4 + 3];
+        if (a < 200) clear++;
+        if (a > 40) { if (y < t) t = y; if (y > b) b = y; if (x < l) l = x; if (x > r) r = x; }
+      }
+      if (b >= 0 && clear > w * h * 0.08) box = { t: t / h, b: (b + 1) / h, l: l / w, r: (r + 1) / w };   // a cut-out figure
+    } catch { box = null; }   // a picture from elsewhere that cannot be read: left as it is
+    FIG.set(key, box);
+    return box;
+  }
+  function fitFigures(root = document) {
+    for (const img of root.querySelectorAll(".mg-host.pa img")) {
+      const go = () => {
+        const host = img.closest(".mg-host"), H0 = host?.clientHeight || 0, W0 = host?.clientWidth || 0;
+        if (!H0 || !img.naturalWidth) return;
+        const box = figBox(img);
+        img.classList.add("fig");
+        if (!box) { Object.assign(img.style, { height: "100%", width: "100%", objectFit: "cover", objectPosition: "center top", left: "0", top: "0" }); return; }
+        const fh = (box.b - box.t) || 1, fw = (box.r - box.l) || 1, ar = img.naturalWidth / img.naturalHeight;
+        let hpx = (H0 * 0.94) / fh, wpx = hpx * ar;
+        if (fw * wpx > W0 * 1.15) { wpx = (W0 * 1.15) / fw; hpx = wpx / ar; }   // a figure lying down or very wide: as wide as the card allows
+        // the figure's feet on the card's bottom edge, its right side a little in from the card's right edge
+        Object.assign(img.style, { height: `${hpx}px`, width: `${wpx}px`, objectFit: "fill", top: `${H0 - box.b * hpx}px`, left: `${W0 - box.r * wpx - 6}px` });
+      };
+      if (img.complete) go(); else img.addEventListener("load", go, { once: true });
+    }
+  }
+  new MutationObserver(() => { clearTimeout(fitFigures.t); fitFigures.t = setTimeout(() => fitFigures(), 150); }).observe(document.body, { childList: true, subtree: true });
+  addEventListener("resize", () => fitFigures());
   // A bar on every page for Admin tổng when the database is on its way past the month's target (or the budget sent an
   // alert): what it costs, and a link to the overview's cost card. Read from vfcost every 10 minutes (a few hundred bytes).
   async function costWarn() {
