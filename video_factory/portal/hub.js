@@ -2118,7 +2118,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       }
       const ch = ev.target.closest("[data-fix-ch]"); if (ch) return onFix(ev, ch.dataset.fixCh);
       const up = ev.target.closest("[data-update]");
-      if (up) return void sure(`Cập nhật máy “${wname(id)}” lên bản ${H.latest?.tag || "mới nhất"}?\nHàng đợi của máy tạm dừng, video đang làm quay lại hàng đợi (giữ phần đã xong); app tự khởi động lại rồi làm tiếp. Máy đang đăng video lên YouTube thì phải chờ đăng xong.`, "Cập nhật", false)
+      const doing = H.workers[id]?.info?.doing;
+      if (up) return void sure(`Cập nhật máy “${wname(id)}” lên bản ${H.latest?.tag || "mới nhất"}?${doing ? `\nMáy đang làm “${String(doing.title || "video").slice(0, 70)}” (${STAGE[doing.stage] || doing.stage || ""} ${Math.round((+doing.progress || 0) * 100)}%): video dừng lại, khởi động xong làm tiếp đúng video này từ bước đang dở. Không gấp thì để máy tự cập nhật ngay sau khi xong video.` : ""}\nMáy đang đăng video lên YouTube thì phải chờ đăng xong.`, "Cập nhật", false)
         .then((y) => y && (up.focus(), run(async () => { await R().ask(id, "/api/update/apply", "POST", { by: "portal" }, 60000); }, "Máy đang tải bản mới và sẽ tự khởi động lại. Phiên bản trên trang này đổi sau vài phút.")));
       const b = ev.target.closest("[data-install]"); if (!b) return;
       const k = b.dataset.install;

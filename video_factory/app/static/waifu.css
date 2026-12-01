@@ -2430,7 +2430,7 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .turns li.turn-taken .turn-t, .turns li.turn-taken .turn-seal { padding:3px 10px; border-radius:8px; background:color-mix(in srgb,var(--surface) 92%,transparent); box-shadow:0 0 0 2px var(--border); min-width:0; }
 .turns li.turn-taken .turn-t b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* the chains: crossed over the card, looped round its top and bottom edges (3D), the padlock where they meet; no motion */
-.turns li.turn-taken .turn-chains { position:absolute !important; left:50%; top:50%; translate:-50% -50%; width:440px; height:104px; z-index:1 !important; pointer-events:none; overflow:visible; }
+.turns li.turn-taken .turn-chains { position:absolute !important; left:50%; top:50%; translate:-50% -50%; width:440px; height:104px; z-index:3 !important; pointer-events:none; overflow:visible; }   /* over the name and the stamp: the row is chained shut */
 .turn-lockbig { position:absolute !important; left:50%; top:50%; translate:-50% calc(4px - 20px); width:64px; height:74px; z-index:4 !important; filter:drop-shadow(3px 5px 0 #000) drop-shadow(0 0 12px #ffd36e55); }
 @media (max-width:900px) { .turns li.turn-taken .turn-chains { scale:.62; } .turn-lockbig { width:48px; height:56px; } .turns li.turn-taken .turn-t { max-width:38%; } }
 .turn-seal { margin-left:auto; flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right; }

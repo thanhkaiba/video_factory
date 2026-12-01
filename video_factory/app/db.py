@@ -298,7 +298,9 @@ def delete_video(vid: int) -> None:
 
 def next_queued() -> dict | None:
     with conn() as c:
-        r = c.execute("SELECT * FROM videos WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+        # a video already under way (a stage reached, some progress) first: one a restart sent back to the queue carries on
+        # before a new one starts; then the oldest
+        r = c.execute("SELECT * FROM videos WHERE status='queued' ORDER BY CASE WHEN COALESCE(stage, '') != '' OR COALESCE(progress, 0) > 0 THEN 0 ELSE 1 END, id LIMIT 1").fetchone()
         return _video(r) if r else None
 
 
