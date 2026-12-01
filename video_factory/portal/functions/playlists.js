@@ -187,7 +187,8 @@ exports.linkPlaylistsTidy = onCall({ timeoutSeconds: 120, memory: "256MiB" }, as
       if (+(p.contentDetails?.itemCount || 0) > 0) continue;   // never one with videos in it
       const twins = byTitle[p.snippet?.title || ""] || [];
       const dup = twins.length > 1 && !keep.has(p.id) && twins.some((x) => x.id !== p.id && (keep.has(x.id) || twins.indexOf(x) < twins.indexOf(p)));
-      if (!(seasons.has(p.id) || dup)) continue;
+      const seasonTitle = SEASONS.some(([n]) => (p.snippet?.title || "").endsWith(` · ${n}`));   // made by an earlier click and not recorded
+      if (!(seasons.has(p.id) || seasonTitle || dup)) continue;
       await yt(token, "DELETE", `playlists?id=${p.id}`).catch((e) => { if (!/did not return|Unexpected end/i.test(e.message)) throw e; });
       gone.push(p.snippet?.title || p.id);
     }
