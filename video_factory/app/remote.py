@@ -234,6 +234,76 @@ def metrics() -> dict:
     except Exception:  # noqa: BLE001 - psutil missing: the rest still goes
         pass
     out.update(network())
+    out.update(power())
+    return out
+
+
+# ------------------------------------------------------------------ battery, mains, and when Windows would put it to sleep
+_pw: dict = {}
+
+
+def _sleep_after() -> tuple:
+    """(on mains, on battery) seconds of no use before Windows sleeps (0 = never), from the power plan; read at most every 10 min."""
+    if time.time() - _pw.get("at", 0) < 600:
+        return _pw.get("v", (None, None))
+    v = (None, None)
+    try:
+        import re
+        import subprocess
+
+        r = subprocess.run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_SLEEP", "STANDBYIDLE"], capture_output=True, text=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        hexes = re.findall(r":\s*0x([0-9a-fA-F]+)\s*$", r.stdout or "", re.M)
+        if len(hexes) >= 2:   # the last two are the plan's own values: on mains, then on battery (labels are in the system's language)
+            v = (int(hexes[-2], 16), int(hexes[-1], 16))
+    except Exception:  # noqa: BLE001
+        pass
+    _pw.update(at=time.time(), v=v)
+    return v
+
+
+def _idle_s() -> float | None:
+    """Seconds since the last key press or mouse move on this machine."""
+    try:
+        import ctypes
+
+        class LII(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+        li = LII(); li.cbSize = ctypes.sizeof(LII)
+        if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+            return max(0.0, (ctypes.windll.kernel32.GetTickCount() - li.dwTime) / 1000)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def power() -> dict:
+    """{battery_pct, plugged, battery_left_s, sleep_s, idle_s, awake_hold}: a laptop's battery and whether it is on mains,
+    how long Windows lets it sit unused before sleeping (for the source it is on now), how long it has been unused, and
+    whether this app is holding it awake (it is, while it runs: see stay_awake)."""
+    out: dict = {}
+    if not config.IS_WINDOWS:
+        return out
+    plugged = None
+    try:
+        import psutil
+
+        b = psutil.sensors_battery()
+        if b is not None:
+            plugged = bool(b.power_plugged)
+            out.update(battery_pct=round(b.percent), plugged=plugged)
+            if not plugged and b.secsleft not in (None, psutil.POWER_TIME_UNLIMITED, psutil.POWER_TIME_UNKNOWN) and b.secsleft > 0:
+                out["battery_left_s"] = int(b.secsleft)
+    except Exception:  # noqa: BLE001
+        pass
+    ac, dc = _sleep_after()
+    t = dc if plugged is False else ac
+    if t is not None:
+        out["sleep_s"] = t
+    idle = _idle_s()
+    if idle is not None:
+        out["idle_s"] = int(idle)
+    out["awake_hold"] = True   # SetThreadExecutionState(ES_SYSTEM_REQUIRED) since the app started: no sleep from idling
     return out
 
 

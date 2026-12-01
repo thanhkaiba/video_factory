@@ -84,6 +84,7 @@ async function ytChannel(access) {
     let page = "";
     for (let i = 0; uploads && i < 4; i++) {
       const pl = await get(`https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${uploads}${page ? `&pageToken=${page}` : ""}`);
+      if (!i) sum.last = (pl.items || []).map((x) => x.contentDetails?.videoPublishedAt).filter(Boolean).sort().pop() || "";   // the latest upload
       const ids = (pl.items || []).map((x) => x.contentDetails?.videoId).filter(Boolean);
       if (!ids.length) break;
       const vs = await get(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ids.join(",")}`);
@@ -91,10 +92,27 @@ async function ytChannel(access) {
       page = pl.nextPageToken || ""; if (!page) break;
     }
   } catch { /* the channel's own numbers still go */ }
-  return { title: c.snippet?.title || "", channel_id: c.id, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
+  // Hours watched (YouTube Analytics, a day or two behind): all time, and the last 365 days (what the Partner Programme
+  // counts, 4,000 hours). Never fatal: without them the other numbers still go, with the reason kept for the page.
+  const watch = {};
+  try {
+    const day = (t) => new Date(t).toISOString().slice(0, 10), end = day(Date.now());
+    const q = async (start, metrics = "estimatedMinutesWatched") => {
+      const r = await fetch(`https://youtubeanalytics.googleapis.com/v2/reports?ids=channel%3D%3DMINE&startDate=${start}&endDate=${end}&metrics=${metrics}`, { headers: { Authorization: `Bearer ${access}` } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error?.message || `YouTube Analytics ${r.status}`);
+      return (d.rows?.[0] || []).map((x) => +x || 0);
+    };
+    const [[all], [year], m28] = await Promise.all([q("2005-04-23"), q(day(Date.now() - 365 * 86400000)),
+      q(day(Date.now() - 28 * 86400000), "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost")]);
+    const [v28 = 0, min28 = 0, avd = 0, gain = 0, lost = 0] = m28;
+    Object.assign(watch, { watch_h: Math.round((all || 0) / 6) / 10, watch_h365: Math.round((year || 0) / 6) / 10,
+      d28: { views: v28, watch_h: Math.round(min28 / 6) / 10, avg_view_s: Math.round(avd), subs_net: gain - lost, subs_gained: gain, subs_lost: lost }, watch_err: null });
+  } catch (e) { watch.watch_err = String(e.message || e).slice(0, 200); }
+  return { title: c.snippet?.title || "", channel_id: c.id, ...watch, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
     banner: c.brandingSettings?.image?.bannerExternalUrl || "",   // the channel's banner as it is on YouTube now
     subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: Math.max(+st.viewCount || 0, sum.views), videos: +st.videoCount || 0,
-    ...(sum.n ? { comments: sum.comments, likes: sum.likes } : {}), stats_at: now() };
+    ...(sum.n ? { comments: sum.comments, likes: sum.likes } : {}), ...(sum.last ? { last_upload: Date.parse(sum.last) || null } : {}), stats_at: now() };
 }
 // A channel's public face (avatar, name) from its public page, for a channel whose login is not on the server yet
 async function ytPublic(channelId) {

@@ -109,13 +109,27 @@
     const mood = workerMood(id);
     return mood ? "" : "";  // no picture: the cards say the state in words
   }
+  // a machine's battery, mains and sleep, and its line speed, in one short line each (what the machine's app reports)
+  const dur = (s) => { s = Math.max(0, Math.round(s / 60)); return s >= 60 ? `${Math.floor(s / 60)} giờ${s % 60 ? ` ${s % 60} phút` : ""}` : `${s} phút`; };
+  const powerLines = (m) => {
+    if (!m) return [];
+    const out = [];
+    if (m.battery_pct != null) out.push(`<span class="${m.plugged ? "" : m.battery_pct <= 20 ? "pw-low" : "pw-bat"}">${m.plugged ? "🔌" : "🔋"} Pin ${m.battery_pct}% · ${m.plugged ? "đang cắm nguồn" : `<b>đang dùng pin</b>${m.battery_left_s ? `, còn ~${dur(m.battery_left_s)}` : ""}`}</span>`);
+    else if (m.awake_hold) out.push("<span>🔌 Máy bàn / không có pin</span>");
+    if (m.sleep_s != null) {
+      const left = m.sleep_s && m.idle_s != null ? m.sleep_s - m.idle_s : null;
+      out.push(`<span title="Thời gian Windows cho máy ngồi không trước khi ngủ, theo nguồn đang dùng${m.idle_s != null ? `; máy không ai dùng ${dur(m.idle_s)}` : ""}">😴 ${!m.sleep_s ? "Windows: không bao giờ tự ngủ" : `Windows ngủ sau ${dur(m.sleep_s)} không dùng${left != null ? ` (còn ${dur(Math.max(0, left))})` : ""}`}${m.awake_hold && m.sleep_s ? " · <b>app đang giữ máy thức</b>, không tự ngủ" : ""}</span>`);
+    }
+    if (m.speed_down_mbps != null) out.push(`<span>🚀 Mạng ↓ ${mbps(m.speed_down_mbps)} · ↑ ${mbps(m.speed_up_mbps)} Mbps${m.speed_ping_ms != null ? ` · ping ${m.speed_ping_ms} ms` : ""}</span>`);
+    return out;
+  };
   function workerCards(ids) {
     const warning = H.workerReadError ? '<p class="note warn" role="status">Chưa tải được trạng thái mới. Đang giữ thông tin lần gần nhất; hãy kiểm tra kết nối mạng.</p>' : "";
     return warning + `<div class="worker-cards">${ids.map(id => {
       const mood = workerMood(id), w = H.workers[id] || {}, info = w.info || {}, [label, cls] = stateOf(id);
       const doing = info.doing, raw = Number(doing?.progress), progress = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw * 100))) : 0;
       const caption = info.alert && live(id) ? "Đợi bạn xử lý để tiếp tục nhé." : mood === "offline" ? (info.at ? "Ngủ một chút… chờ tín hiệu trở lại." : "Chờ lần chào đầu tiên của bạn.") : info.state === "setup" ? "Đang chuẩn bị đồ nghề cho studio!" : mood === "running" ? "Đang biến ý tưởng thành thước phim ✦" : "Mình sẵn sàng rồi, cùng sáng tạo nhé!";
-      return `<article class="worker-card" data-worker="${e(id)}" data-mood="${mood}"><div class="worker-card-art">${workerPortrait(id)}<span class="worker-kana" aria-hidden="true">${mood === "offline" ? "おやすみ" : mood === "running" ? "がんばる" : "準備OK"}</span></div><div class="worker-card-copy"><div class="head"><h3><a href="${href("m", id)}">${e(wname(id))}</a></h3><span class="badge ${cls}">${mood === "running" ? info.state === "setup" ? "Đang cài đặt" : "Đang chạy" : mood === "online" ? "Online" : "Offline"}</span></div><p class="worker-caption">${caption}</p><div class="worker-current">${e(label)}</div>${mood === "running" && doing ? `<progress max="100" value="${progress}" aria-label="Tiến độ video">${progress}%</progress>` : ""}<div class="worker-meta">${live(id) ? `${Number(info.queued) || 0} video chờ${info.m?.cpu != null ? ` · CPU ${Math.round(info.m.cpu)}%` : ""}` : info.at ? `Liên lạc cuối: ${ago(info.at)}` : "Chưa từng kết nối"}</div></div></article>`;
+      return `<article class="worker-card" data-worker="${e(id)}" data-mood="${mood}"><div class="worker-card-art">${workerPortrait(id)}<span class="worker-kana" aria-hidden="true">${mood === "offline" ? "おやすみ" : mood === "running" ? "がんばる" : "準備OK"}</span></div><div class="worker-card-copy"><div class="head"><h3><a href="${href("m", id)}">${e(wname(id))}</a></h3><span class="badge ${cls}">${mood === "running" ? info.state === "setup" ? "Đang cài đặt" : "Đang chạy" : mood === "online" ? "Online" : "Offline"}</span></div><p class="worker-caption">${caption}</p><div class="worker-current">${e(label)}</div>${mood === "running" && doing ? `<progress max="100" value="${progress}" aria-label="Tiến độ video">${progress}%</progress>` : ""}<div class="worker-meta">${live(id) ? `${Number(info.queued) || 0} video chờ${info.m?.cpu != null ? ` · CPU ${Math.round(info.m.cpu)}%` : ""}` : info.at ? `Liên lạc cuối: ${ago(info.at)}` : "Chưa từng kết nối"}</div>${powerLines(info.m).length ? `<div class="worker-power">${powerLines(info.m).join("")}</div>` : ""}</div></article>`;
     }).join("")}</div>`;
   }
   const museKey = (key) => String(key || "").replace(/[.#$\[\]\/]/g, "_");
@@ -209,6 +223,32 @@
   const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
   const jobName = (j) => j.title || j.topic || (j.kind === "crawl" ? "Quét nguồn" : j.status === "queued" ? "AI sẽ tự chọn chủ đề" : "AI đang chọn chủ đề…");
 
+  // A channel's numbers, by where they come from: YouTube (all time, the last 28 days, the Partner Programme's 12 months),
+  // its Facebook page if it has one, and the studio's own work on it
+  function chanStats(c, key, yt, f, js) {
+    const sec = (cls, title, sub, body) => `<section class="cs-sec ${cls}"><h3 class="cs-h">${title}${sub ? ` <small class="muted">${sub}</small>` : ""}</h3><div class="kpis cs-kpis">${body}</div></section>`;
+    const dash = (label, why) => `<div class="kpi" title="${e(why)}"><div class="n">—</div><div class="l">${label}</div></div>`;
+    const sgn = (n) => (n > 0 ? `+${nf(n)}` : nf(n));
+    const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+    const d = yt.d28, pct = Math.min(100, Math.round(((yt.watch_h365 || 0) / 4000) * 100));
+    const ypp = yt.watch_h365 != null ? `<div class="kpi cs-ypp" title="YouTube Partner Program cần 1.000 người đăng ký và 4.000 giờ xem công khai trong 12 tháng (hoặc 10 triệu lượt xem Shorts trong 90 ngày)"><div class="n">${nf(Math.round(yt.watch_h365))}<small>/4.000 giờ</small></div><div class="l">Giờ xem 12 tháng (bật kiếm tiền)</div><div class="cs-bar"><i style="width:${pct}%"></i></div><div class="l">${nf(yt.subs)}/1.000 người đăng ký</div></div>` : "";
+    const why = yt.watch_err ? `YouTube chưa trả số liệu Analytics: ${yt.watch_err}` : "Bấm “Cập nhật thông số” để lấy";
+    const ytBody = !yt.title ? '<div class="muted">Chưa kết nối YouTube.</div>'
+      : kpi(nf(yt.subs), "Người đăng ký") + kpi(nf(yt.views), "Lượt xem (tổng)") + (yt.watch_h != null ? kpi(`${nf(Math.round(yt.watch_h))} giờ`, "Giờ xem (tổng)") : dash("Giờ xem (tổng)", why))
+        + kpi(nf(yt.videos), "Video trên YouTube") + (yt.videos ? kpi(nf(Math.round((yt.views || 0) / yt.videos)), "Lượt xem TB / video") : "")
+        + kpi(nf(yt.likes), "Lượt thích") + kpi(nf(yt.comments), "Bình luận")
+        + (yt.last_upload ? kpi(ago(yt.last_upload), "Video mới nhất đăng") : "") + ypp;
+    const d28 = d ? kpi(nf(d.views), "Lượt xem") + kpi(`${nf(d.watch_h)} giờ`, "Giờ xem") + kpi(sgn(d.subs_net), `Người đăng ký mới (+${nf(d.subs_gained)} / −${nf(d.subs_lost)})`) + kpi(mmss(d.avg_view_s || 0), "Thời gian xem TB mỗi lượt")
+      : dash("28 ngày qua", why);
+    const fbBody = kpi(nf(f.followers), "Người theo dõi") + (f.fans != null ? kpi(nf(f.fans), "Lượt thích Trang") : "") + (f.stats_at ? kpi(ago(f.stats_at), "Cập nhật") : "");
+    const vids = href("c", key, "videos");
+    const studio = kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", vids) + kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(vids, "review"))
+      + kpi(js.filter((j) => GROUPS.done.includes(j.status)).length, "Đã đăng / xong", withFilter(vids, "done")) + kpi(js.filter((j) => j.status === "error").length, "Lỗi", withFilter(vids, "bad"));
+    return `<div class="cs-wrap">${sec("cs-yt", `${SVC.yt} YouTube`, yt.stats_at ? `cập nhật ${ago(yt.stats_at)}` : "", ytBody)}
+      ${yt.title ? sec("cs-yt cs-28", `${SVC.yt} 28 ngày qua`, "YouTube Analytics, chậm 1–2 ngày", d28) : ""}
+      ${c.facebook ? sec("cs-fb", `${SVC.fb} Facebook`, e(c.facebook), fbBody) : ""}
+      ${sec("cs-st", "🎬 Trong studio", "video portal đang làm cho kênh", studio)}</div>`;
+  }
   // ---------------------------------------------------------------- routes: #/hub, #/hub/queue, #/hub/machines, #/hub/m/<id>,
   // #/hub/c/<key>/<overview|videos|settings|machines>, #/hub/new, #/hub/import, #/hub/keys, #/hub/admins
   function parse() {
@@ -803,7 +843,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}${boss() ? ' <button type="button" class="btn small" id="ch-muse" style="vertical-align:middle;margin-left:8px" title="Chọn nhân vật phụ trách kênh này: mặt cô ấy trên thẻ kênh, banner và mọi thông báo về kênh">✦ Nhân vật phụ trách</button>' : ""}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div>
-      <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.likes), "Lượt thích")}${kpi(nf(yt.comments), "Bình luận")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(href("c", key, "videos"), "review"))}</div></div>
+      ${chanStats(c, key, yt, f, js)}</div>
       <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
         <div class="grid">
           <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
@@ -1852,7 +1892,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const row = (k, v) => (v ? `<div><div class="muted" style="font-size:12px">${k}</div><div>${v}</div></div>` : "");
     return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin:10px 0 4px;padding-top:10px;border-top:1px solid var(--border)">
       ${row("🌐 IP công cộng", e(m.public_ip || ""))}${row("🏠 IP trong mạng (LAN)", e(m.lan_ip || ""))}${row("📍 Vị trí", e(m.location || ""))}${row("📡 Nhà mạng", e(m.isp || ""))}
-      ${row(`🚀 Tốc độ mạng${m.net_at ? ` <span style="font-size:11px">(đo ${ago(m.net_at)})</span>` : ""}`, speed)}${row("📶 Đang dùng", now.replace("đang dùng ", ""))}</div>`;
+      ${row(`🚀 Tốc độ mạng${m.net_at ? ` <span style="font-size:11px">(đo ${ago(m.net_at)})</span>` : ""}`, speed)}${row("📶 Đang dùng", now.replace("đang dùng ", ""))}</div>
+      ${powerLines(m).length ? `<div class="worker-power" style="margin-top:8px">${powerLines(m).filter((x) => !x.includes("🚀")).join("")}</div>` : ""}`;
   }
   // the list's view of a machine's load: small bars, one per resource
   function miniLoad(m) {

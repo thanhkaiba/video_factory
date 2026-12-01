@@ -2456,4 +2456,15 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .gm-sw input:focus-visible + .gm-tog { outline:3px solid var(--primary); outline-offset:2px; }
 .gm-in { display:flex; align-items:center; gap:6px; font-weight:700; } .gm-in input { width:84px; text-align:right; }
 .gt-head .gt-skip { margin-left:auto; }
+/* a machine's battery, mains, sleep and line speed */
+.worker-power { display:flex; flex-direction:column; gap:2px; margin-top:6px; font-size:12px; line-height:1.45; color:var(--text-2); }
+.worker-power .pw-bat { color:#fbbf24; } .worker-power .pw-low { color:#f87171; font-weight:700; }
+/* a channel's numbers, by source */
+.cs-wrap { display:grid; gap:4px; margin-top:14px; }
+.cs-h { display:flex; align-items:center; gap:8px; margin:10px 0 0; font-size:15px; } .cs-h small { font-weight:500; font-size:12px; }
+.cs-h svg { width:20px; height:20px; }
+.cs-kpis { margin:8px 0 6px !important; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)) !important; }
+.cs-yt .kpi { border-left:5px solid #ff0033; } .cs-fb .kpi { border-left:5px solid #1877f2; } .cs-st .kpi { border-left:5px solid var(--primary); }
+.cs-ypp { grid-column:span 2; } .cs-ypp .n small { font-size:.5em; opacity:.7; margin-left:4px; }
+.cs-bar { height:8px; border-radius:99px; background:var(--border); overflow:hidden; margin:6px 0 4px; } .cs-bar i { display:block; height:100%; background:linear-gradient(90deg,#ff0033,#fbbf24); }
 
