@@ -971,7 +971,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const artPoll = async (kind) => {
       for (;;) {
         const a = saved.art?.[kind]; if (!a?.task || !q("#av-state") || q("#av-state") !== state) return;
-        await new Promise((z) => setTimeout(z, 4000));
+        await new Promise((z) => setTimeout(z, 5000));
         let r; try { r = await R().ask(a.wid, `/api/channel/art/${a.id}`, "GET", undefined, 30000); } catch { continue; }
         const st = q(`[data-art-state="${kind}"]`);
         if (r?.status === "running") { if (st) st.innerHTML = `<span class="badge run">Máy đang vẽ… ${mmss(r.elapsed || 0)}</span>`; continue; }
@@ -1479,7 +1479,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       await R().ask(wid, `/api/system/install/${encodeURIComponent(k)}`, "POST", {});
       const started = now();
       while (open) {
-        await new Promise((r) => setTimeout(r, 3000));
+        await new Promise((r) => setTimeout(r, 5000));
         let r; try { r = await R().ask(wid, "/api/system/tasks", "GET", undefined, 20000); } catch { continue; }
         const t = (r.tasks || []).find((x) => x.status === "running") || (r.tasks || [])[0];
         if (!open) break;
@@ -2220,7 +2220,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const list = (r.tasks || []).slice(0, 4), box = q("#md-tasks"); if (!box) break;
         box.innerHTML = list.length ? `<h3>Việc cài đặt</h3>${list.map((t) => `<div style="margin-bottom:8px"><b>${e(t.title)}</b> <span class="badge ${t.status === "running" ? "run" : t.status === "done" ? "ok" : "bad"}">${t.status === "running" ? "đang chạy" : t.status === "done" ? "xong" : "lỗi"}</span><pre style="white-space:pre-wrap;max-height:120px;overflow:auto;font-size:12px;margin:4px 0 0">${e((t.log || []).slice(-6).join("\n"))}</pre></div>`).join("")}` : "";
         if (!list.some((t) => t.status === "running") && now() - (H.tasks[id] || 0) > 15000) break;
-        await new Promise((res) => setTimeout(res, 3000));
+        await new Promise((res) => setTimeout(res, 5000));
       }
     } finally { pollTasks.on = ""; }
   }

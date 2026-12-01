@@ -116,8 +116,14 @@
   }
 
   const b64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+  const GAP = (path) => (/^\/api\/worker\/activity/.test(path) ? 120000 : 5000);
+  const lastAns = new Map();   // GET path -> {at, data}
   async function api(path, method = "GET", body) {
     await ready;
+    if (method === "GET") {
+      const was = lastAns.get(path);
+      if (was && Date.now() - was.at < GAP(path)) return was.data;
+    } else lastAns.clear();   // something changed on the machine: the next looks ask again
     const req = { method, path };
     if (body instanceof FormData) {
       req.body = {}; req.files = []; let size = 0;
@@ -130,10 +136,11 @@
     const held = method === "GET" ? st.seen.get(path) : null;
     if (held) req.etag = held.etag;
     const r = await call(req);
-    if (r.status === 304 && held) return JSON.parse(held.body);
+    if (r.status === 304 && held) { const d0 = JSON.parse(held.body); lastAns.set(path, { at: Date.now(), data: d0 }); return d0; }
     if (method === "GET" && r.etag) { st.seen.set(path, { etag: r.etag, body: r.body }); if (st.seen.size > 60) st.seen.delete(st.seen.keys().next().value); }
     let data; try { data = JSON.parse(r.body); } catch { data = {}; }
     if (r.status >= 400) { const d = data.detail; throw new Error(typeof d === "string" ? d : d ? JSON.stringify(d).slice(0, 200) : `Lỗi ${r.status}`); }
+    if (method === "GET") { lastAns.set(path, { at: Date.now(), data }); if (lastAns.size > 80) lastAns.delete(lastAns.keys().next().value); }
     return data;
   }
 

@@ -545,7 +545,7 @@ async function renderSetup(force = false) {
   on("st-vieneu", () => install("tts_vieneu"));
   on("st-finish", () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); go("home"); }, "Đã xong phần cài đặt ban đầu."));
   clearInterval(setupTimer);
-  setupTimer = setInterval(() => (tab === "setup" ? (window.VF_REMOTE && document.hidden ? null : renderSetup()) : clearInterval(setupTimer)), window.VF_REMOTE ? 15000 : 3000);
+  setupTimer = setInterval(() => (tab === "setup" ? (window.VF_REMOTE && document.hidden ? null : renderSetup()) : clearInterval(setupTimer)), window.VF_REMOTE ? 5000 : 3000);
 }
 
 // ---------------------------------------------------------------------- home
@@ -583,7 +583,7 @@ function renderHome(el) {
       const bar = s.running && s.percent != null ? `<div class="bar" style="margin-top:4px"><i style="width:${s.percent}%"></i></div>` : "";
       st.innerHTML = (s.error ? `<span class="err">Lỗi: ${esc(s.error)}</span>` : esc(s.step || "")) + bar;
       if (!s.running) { clearInterval(poll); if (s.done) { toast("Đã chép xong dữ liệu và model!"); await loadState(); render(); } }
-    }, 1200);
+    }, window.VF_REMOTE ? 5000 : 1200);
   });
   const table = el.querySelector("table");
   if (table) table.onclick = (e) => { const tr = e.target.closest("tr[data-cid]"); if (tr && !e.target.closest("a")) go("channel", +tr.dataset.cid); };
@@ -673,7 +673,7 @@ async function drawActivity() {
     <div class="card"><h2>Lịch sử</h2>${a.audit.length ? `<div class="table-wrap"><table><tbody>${a.audit.map((x) => `<tr><td class="muted" style="white-space:nowrap">${when(x.at)}</td><td style="white-space:nowrap">${esc(AUDIT_KIND[x.kind] || x.kind)}</td><td>${esc(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${esc(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có gì.</div>'}</div>`;
   // through the portal each look is an answer billed by the database: every 30 s there (and not while the tab is hidden),
   // every 5 s on the machine itself
-  drawActivity.t = setTimeout(function again() { if (window.VF_REMOTE && document.hidden) { drawActivity.t = setTimeout(again, 30000); return; } drawActivity(); }, window.VF_REMOTE ? 30000 : 5000);
+  drawActivity.t = setTimeout(function again() { if (window.VF_REMOTE && document.hidden) { drawActivity.t = setTimeout(again, 30000); return; } drawActivity(); }, window.VF_REMOTE ? 120000 : 5000);
 }
 
 // ------------------------------------------------------------- AI usage meter
@@ -1144,7 +1144,7 @@ async function renderBook(el, ch) {
     drawBook(ch, d, running);
   };
   await load(true);
-  bookTimer = setInterval(() => { if (!(window.VF_REMOTE && document.hidden)) load(); }, window.VF_REMOTE ? 10000 : 3000);
+  bookTimer = setInterval(() => { if (!(window.VF_REMOTE && document.hidden)) load(); }, window.VF_REMOTE ? 5000 : 3000);
 }
 function drawBook(ch, d, running) {
   const c = ch.config, info = d.info, plan = d.plan, kind = d.task?.title?.startsWith("Lập kế hoạch") ? "plan" : "convert";
@@ -2108,7 +2108,7 @@ async function renderSystem() {
   let sysLast = 0;
   sysTimer = setInterval(async () => {
     if (tab !== "system") return clearInterval(sysTimer);
-    if (window.VF_REMOTE && (document.hidden || Date.now() - sysLast < (running.size ? 6000 : 20000))) return;
+    if (window.VF_REMOTE && (document.hidden || Date.now() - sysLast < 5000)) return;
     sysLast = Date.now();
     const t = (await api("/api/system/tasks")).tasks;
     const before = running.size;
