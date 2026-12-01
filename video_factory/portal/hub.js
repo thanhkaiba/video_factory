@@ -2678,16 +2678,21 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     q("#md-view")?.remove();
     const v = document.createElement("div");
     v.id = "md-view"; v.className = "md-view"; v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", "Xem cả ảnh");
+    // a picture with a tick in its list (the search results, the library picker) can be picked from here too
+    const tickOf = (b) => b.closest(".md-pk")?.querySelector('input[type="checkbox"]');
+    const pickBtn = (b) => { const c = tickOf(b); if (!c) return ""; return c.disabled ? '<span class="md-view-pick off">Đã có trong mục</span>'
+      : `<button type="button" class="md-view-pick ${c.checked ? "on" : ""}" data-vpick aria-pressed="${c.checked}">${c.checked ? "✓ Đã chọn · bấm để bỏ" : "＋ Chọn ảnh này"}</button>`; };
     const show = () => {
       const b = all[i], src = b.dataset.zoom, kind = b.dataset.zkind;
       v.innerHTML = `${kind === "clip" ? `<video src="${e(src)}" ${b.dataset.zposter ? `poster="${e(b.dataset.zposter)}"` : ""} controls autoplay loop playsinline></video>` : `<img class="md-zoom-img" src="${e(src)}" alt="" referrerpolicy="no-referrer">`}
-        <button type="button" class="md-view-x" data-vx aria-label="Đóng">✕</button>${all.length > 1 ? `<button type="button" class="md-view-nav prev" data-vp aria-label="Ảnh trước">‹</button><button type="button" class="md-view-nav next" data-vn aria-label="Ảnh sau">›</button><span class="md-view-n">${i + 1}/${all.length}</span>` : ""}`;
+        <button type="button" class="md-view-x" data-vx aria-label="Đóng">✕</button>${all.length > 1 ? `<button type="button" class="md-view-nav prev" data-vp aria-label="Ảnh trước">‹</button><button type="button" class="md-view-nav next" data-vn aria-label="Ảnh sau">›</button><span class="md-view-n">${i + 1}/${all.length}</span>` : ""}${pickBtn(b)}`;
     };
+    const toggle = () => { const c = tickOf(all[i]); if (!c || c.disabled) return; c.checked = !c.checked; c.dispatchEvent(new Event("change", { bubbles: true })); show(); };
     const close = () => { v.remove(); removeEventListener("keydown", key); };
     const step = (d) => { i = (i + d + all.length) % all.length; show(); };
-    function key(ev) { if (ev.key === "Escape") close(); else if (ev.key === "ArrowRight") step(1); else if (ev.key === "ArrowLeft") step(-1); }
+    function key(ev) { if (ev.key === "Escape") close(); else if (ev.key === "ArrowRight") step(1); else if (ev.key === "ArrowLeft") step(-1); else if (ev.key === " " || ev.key === "Enter") { if (tickOf(all[i])) { ev.preventDefault(); toggle(); } } }
     addEventListener("keydown", key);
-    v.onclick = (ev) => { if (ev.target.closest("[data-vp]")) return step(-1); if (ev.target.closest("[data-vn]")) return step(1); if (ev.target === v || ev.target.closest("[data-vx]")) close(); };
+    v.onclick = (ev) => { if (ev.target.closest("[data-vpick]")) return toggle(); if (ev.target.closest("[data-vp]")) return step(-1); if (ev.target.closest("[data-vn]")) return step(1); if (ev.target === v || ev.target.closest("[data-vx]")) close(); };
     let x0 = null;
     v.addEventListener("touchstart", (ev) => { x0 = ev.touches[0].clientX; }, { passive: true });
     v.addEventListener("touchend", (ev) => { if (x0 == null) return; const dx = ev.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); });
@@ -2791,7 +2796,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             ${F.warn ? `<div class="job-off" role="alert" style="margin:0">${e(F.warn)}</div>` : ""}
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả${F.dropped ? ` (đã lọc bỏ ${F.dropped} ảnh nhỏ, mờ hoặc ít người thích)` : ""} · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
-          <div class="md-pick md-pick-lg">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${zoomBtn(x.view || x.src, x.kind)}<i class="md-kind">${KIND_NAME[x.kind]} · ${e(x.site)}${x.w ? ` · ${x.w}×${x.h}` : ""}</i><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
+          ${F.items.length ? `<div class="row md-ai-sel" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><span class="muted">Bấm vào ảnh để chọn, ⛶ để xem to.</span><button type="button" class="btn small" data-fi-all>Chọn tất cả</button><button type="button" class="btn small" data-fi-none>Bỏ chọn</button></div>` : ""}
+          <div class="md-pick md-pick-lg md-pick-ai">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${zoomBtn(x.view || x.src, x.kind)}<i class="md-kind">${e(x.site)}${x.w ? ` · ${x.w}×${x.h}` : ""}${x.kind !== "img" ? ` · ${KIND_NAME[x.kind]}` : ""}</i><b class="md-tick" aria-hidden="true">✓</b><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
           ${F.asked && F.items.length ? `<button type="button" class="btn small" data-find-more style="margin-top:8px" ${F.busy ? "disabled" : ""}>Tìm thêm (trang ${F.page + 1})</button>` : ""}
           <div class="md-modal-foot"><span class="muted" data-status role="status" style="flex:1;align-self:center"></span><button type="button" class="btn primary" data-fi-ok ${F.picked.size ? "" : "disabled"}>Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}</button></div>`
         : tab === "pc" ? `<div class="md-drop"><p>Chọn ${kinds.map((k) => KIND_NAME[k].toLowerCase()).join(", ")} trên máy. File sẽ vào kho, rồi vào mục này.</p><button type="button" class="btn primary" data-pc>Chọn file…</button><input type="file" accept="${accept}" multiple hidden data-file>
@@ -2836,6 +2842,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
           F.note = r.note || ""; F.by = r.by || ""; F.failed = r.failed || []; F.queries = r.queries || []; F.dropped = (more ? F.dropped || 0 : 0) + (r.dropped || 0);
         }).catch((err) => { F.warn = `Chưa tìm được: ${err.message}`; say(err.message, true); }).finally(() => { F.busy = false; if (box.isConnected) draw(); });
+      }
+      const sel = ev.target.closest("[data-fi-all], [data-fi-none]");
+      if (sel) {   // all of what is shown (except what is already in the place), or none
+        const all = sel.hasAttribute("data-fi-all");
+        box.querySelectorAll("input[data-fi]:not(:disabled)").forEach((c) => { c.checked = all; all ? F.picked.add(+c.value) : F.picked.delete(+c.value); });
+        const ok = box.querySelector("[data-fi-ok]"); if (ok) { ok.disabled = !F.picked.size; ok.textContent = `Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}`; }
+        return;
       }
       if (ev.target.closest("[data-fi-ok]")) {
         const list = [...F.picked].map((i) => F.items[i]).filter(Boolean);
