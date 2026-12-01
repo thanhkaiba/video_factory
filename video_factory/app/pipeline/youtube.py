@@ -324,3 +324,21 @@ def _reason(e) -> str:
         return json.loads(e.content)["error"]["message"]
     except Exception:
         return str(e)[:300]
+
+
+def add_to_named_playlist(channel_id: int, video_id: str, name: str) -> str:
+    """Add a video to the channel's playlist of that name, making the playlist (public) the first time. Returns its id."""
+    if _elsewhere(channel_id):   # the login is on the AI machine: filed there by the server's playlists instead
+        raise YouTubeError("đăng nhập YouTube của kênh nằm ở máy AI")
+    yt = _service(channel_id)
+    pid = ""
+    req = yt.playlists().list(part="snippet", mine=True, maxResults=50)
+    while req is not None and not pid:
+        res = req.execute()
+        pid = next((it["id"] for it in res.get("items", []) if (it.get("snippet") or {}).get("title") == name), "")
+        req = yt.playlists().list_next(req, res)
+    if not pid:
+        pid = yt.playlists().insert(part="snippet,status", body={"snippet": {"title": name[:150]}, "status": {"privacyStatus": "public"}}).execute()["id"]
+    yt.playlistItems().insert(part="snippet", body={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+    return pid
+

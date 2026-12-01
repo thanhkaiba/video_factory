@@ -1067,8 +1067,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       }
       if (pl) {   // playlists by pillar and by season, made and kept by the server
         const P = (H.channels[key] || {}).playlists;   // read fresh: the channel was loaded again after the button
-        extra += `<div class="av-rule">${P?.on ? `✓ Đang tự xếp video vào ${Object.keys(P.pillars || {}).length} danh sách phát theo trụ cột và 4 theo mùa.` : "Server tạo một danh sách phát cho mỗi trụ cột (Các tuyến chủ đề của kênh) và 4 danh sách theo mùa, xếp 40 video gần nhất vào, rồi tự xếp mọi video đăng sau này."}</div>`;
-        acts += `<button type="button" class="btn small ${P?.on ? "" : "primary"}" data-road-pl="${i}" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>${P?.on ? "Tạo thêm danh sách còn thiếu" : "Tạo danh sách phát và tự xếp video"}</button>`;
+        extra += `<div class="av-rule">${P?.on ? `✓ Đang bật: mỗi video đăng tự vào danh sách phát của trụ cột của nó (${Object.keys(P.pillars || {}).length} danh sách đã có). Danh sách của trụ cột chỉ được tạo khi trụ cột đó có video đầu tiên, không tạo danh sách rỗng.` : "Bật lên: mỗi video đăng tự vào danh sách phát của trụ cột (Các tuyến chủ đề của kênh); danh sách của trụ cột chỉ được tạo khi có video đầu tiên, không tạo danh sách rỗng. 40 video gần nhất cũng được xếp vào."}</div>`;
+        acts += `<button type="button" class="btn small ${P?.on ? "" : "primary"}" data-road-pl="${i}" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>${P?.on ? "Xếp lại các video gần đây" : "Bật tự xếp video vào danh sách phát"}</button>`;
       }
       return `<li class="${done ? "done" : ""}"><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}${done ? ' <span class="badge ok">✓ Đã áp dụng</span>' : ""}
         <div class="muted">${e(x.how || "")}</div>${extra}<div class="row av-acts">${acts}</div></div></li>`;
@@ -1174,7 +1174,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           store({ road: { ...(saved.road || {}), [rp.dataset.roadPl]: now() }, sent: { ...(saved.sent || {}), playlists: now() } });
           await loadChannels(); draw(saved.result);
           if (res.failed) say(`Đã tạo danh sách phát; xếp video cũ chưa xong: ${res.failed}`, true);
-        }, "Đã tạo danh sách phát theo trụ cột và theo mùa. Video đăng từ giờ tự vào đúng danh sách.").finally(() => { rp.disabled = false; });
+        }, "Đã bật: video đăng từ giờ tự vào danh sách phát của trụ cột (danh sách tạo khi có video đầu tiên).").finally(() => { rp.disabled = false; });
       }
       const rvs = ev.target.closest("[data-road-vs]");
       if (rvs) {

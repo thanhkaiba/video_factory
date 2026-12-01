@@ -1081,7 +1081,8 @@ def run_pipeline(vid: int) -> None:
         if sources:
             desc += "\n\nGiọng đọc dựa trên dữ liệu mở: " + "; ".join(f"{d} ({lic.upper()}) {u}" for d, lic, u in sources)
         desc += f"\n\n{tags_line}" if tags_line else ""
-        v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", [])}
+        v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", []),
+                     **({"pillar": str(sb["pillar"])[:200]} if sb.get("pillar") else {})}   # the director's choice: the video's playlist
         db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])
     scenes = sb["scenes"]
     n = len(scenes)
@@ -1748,6 +1749,10 @@ def compile_week(ch: dict, log=print) -> str | None:
     thumb = project_dir(eps[0]["id"]) / "thumbnail.jpg"
     yid = youtube.upload(ch["id"], out, title[:100], desc[:4900], (eps[0]["meta"].get("tags") or [])[:15], cfg, publish_at, thumb if thumb.exists() else None, None, log, lambda f: None)
     done[str(ch["id"])] = {"at": time.time(), "week": dt.date.today().isocalendar()[:2], "youtube_id": yid, "episodes": [v["id"] for v in eps], "publish_at": publish_at}
+    try:   # into the channel's "Trọn bộ" playlist (made the first time), when the channel files its videos in playlists
+        youtube.add_to_named_playlist(ch["id"], yid, {"ja": "総集編", "en": "Full collections"}.get(lang, "Trọn bộ các tập"))
+    except Exception as e:  # noqa: BLE001
+        log(f"Bản gộp chưa vào danh sách phát: {e}")
     _compile_file().write_text(_json.dumps(done), encoding="utf-8")
     try:
         out.unlink()  # the episodes stay; the joined copy is on YouTube now

@@ -42,6 +42,7 @@ META_PROPS = {
     "thumbnail_prompt": {"type": "string"},
     "music_mood": {"type": "string"},
     "music_prompt": {"type": "string"},
+    "pillar": {"type": "string"},
 }
 
 OUTLINE_SCHEMA = {
@@ -205,6 +206,9 @@ def _system(ch: dict) -> str:
         "words, captions or logos anywhere in the image. "
         + (f"This channel's thumbnail template (it wins over the advice above, keep every thumbnail recognisably the same): {cfg['thumb_template']}. " if cfg.get("thumb_template") else "")
         + (f"The character {cfg['thumb_face']} is on every thumbnail: name them in `thumbnail_cast` and describe them in `thumbnail_prompt`. " if cfg.get("thumb_face") else "")
+        + ("`pillar` is the channel's content pillar this video belongs to: exactly one line of the channel's content pillars, copied as "
+           "written; it decides the playlist the video goes into. A viewer's memory (a topic starting with the viewer-story series name) belongs "
+           "to the pillar about viewers' stories when the channel has one. '' only when the channel has no pillars. ")
         + "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic. `music_prompt` is an English "
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",

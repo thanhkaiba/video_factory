@@ -45,6 +45,7 @@ async function yt(token, method, path, body) {
 }
 
 // words without accents, for matching a video to its pillar
+const pk = (p) => String(p).replace(/[.#$/\[\]]/g, "_").slice(0, 300);   // a pillar as a database key
 const plain = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
 const words = (s) => new Set(plain(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2));
 function pillarOf(pillars, text) {
@@ -98,8 +99,8 @@ exports.linkPlaylists = onCall({ timeoutSeconds: 300, memory: "256MiB" }, async 
   try {
     const onTube = await existing(token);
     // each playlist kept as soon as it exists: a stop half way (the daily allowance) loses nothing and makes nothing twice
-    for (const p of pillars) { const id = await ensure(token, out.pillars[p], p, `${ch.name}: ${p}`, onTube); if (id !== out.pillars[p]) { made.push(p); out.pillars[p] = id; await ref.set(out); } }
-    for (const [s] of SEASONS) { const id = await ensure(token, out.seasons[s], `${ch.name} · ${s}`, `Các tập của ${ch.name} đăng vào ${s.toLowerCase()}.`, onTube); if (id !== out.seasons[s]) { made.push(s); out.seasons[s] = id; await ref.set(out); } }
+    await ref.set(out);   // turned on: each pillar gets its playlist when its first video is filed (none made empty)
+    void onTube;
   } catch (e) {
     await ref.set(out);
     throw new HttpsError(e.quota ? "resource-exhausted" : "unavailable", `${e.message}${made.length ? ` (Lần này đã tạo được ${made.length} danh sách.)` : ""}`);
@@ -109,6 +110,7 @@ exports.linkPlaylists = onCall({ timeoutSeconds: 300, memory: "256MiB" }, async 
   let filed = 0, failed = "";
   if (req.data?.backfill !== false) {
     try {
+      const onTube2 = await existing(token);
       const me = await yt(token, "GET", "channels?part=contentDetails&mine=true");
       const uploads = me.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       const pl = uploads ? await yt(token, "GET", `playlistItems?part=snippet,contentDetails&maxResults=40&playlistId=${uploads}`) : { items: [] };
@@ -116,8 +118,11 @@ exports.linkPlaylists = onCall({ timeoutSeconds: 300, memory: "256MiB" }, async 
         const vid = it.contentDetails?.videoId, title = it.snippet?.title || "", at = Date.parse(it.contentDetails?.videoPublishedAt || it.snippet?.publishedAt || "") || now();
         if (!vid) continue;
         const p = pillarOf(pillars, `${title} ${it.snippet?.description || ""}`);
-        if (p && out.pillars[p]) await file(token, out.pillars[p], vid);
-        await file(token, out.seasons[seasonOf(at)], vid);
+        if (!p) continue;
+        out.pillars[pk(p)] = await ensure(token, out.pillars[pk(p)], p, `${ch.name}: ${p}`, onTube2);
+        await ref.set(out);
+        await file(token, out.pillars[pk(p)], vid);
+        void at;
         filed++;
       }
     } catch (e) { failed = String(e.message || e).slice(0, 300); }
@@ -137,10 +142,18 @@ exports.playlistOnJob = onValueWritten({ ref: "/vf/{uid}/hub/jobs/{id}/status", 
   let cfg = {}; try { cfg = JSON.parse((await db().ref(`vf/${uid}/channels/${job.channel}/config`).get()).val() || "{}"); } catch { /* empty */ }
   try {
     const token = await access(uid, job.channel);
-    const p = pillarOf(pillarsOf(cfg).filter((x) => pls.pillars?.[x]), `${job.title || ""} ${job.topic || ""} ${job.notes || ""}`);
-    if (p) await file(token, pls.pillars[p], job.youtube_id);
-    const s = seasonOf(job.publish_at ? Date.parse(job.publish_at) : now());
-    if (pls.seasons?.[s]) await file(token, pls.seasons[s], job.youtube_id);
+    const pls_ = pillarsOf(cfg);
+    // the director chose the pillar when it wrote the video; the words of the title only for a video made before that
+    const p = (job.pillar && (pls_.find((x) => x === job.pillar) || pls_.find((x) => plain(x) === plain(job.pillar)))) || pillarOf(pls_, `${job.title || ""} ${job.topic || ""} ${job.notes || ""}`);
+    if (p) {   // the pillar's playlist, made now if this is its first video
+      if (!pls.pillars?.[pk(p)]) {
+        const name = (await db().ref(`vf/${uid}/channels/${job.channel}/name`).get()).val() || "";
+        const id = await ensure(token, "", p, `${name}: ${p}`, await existing(token));
+        await db().ref(`vf/${uid}/channels/${job.channel}/playlists/pillars/${pk(p)}`).set(id);
+        pls.pillars = { ...(pls.pillars || {}), [pk(p)]: id };
+      }
+      await file(token, pls.pillars[pk(p)], job.youtube_id);
+    }
     await db().ref(`vf/${uid}/hub/jobs/${id}/playlisted`).set(true);
   } catch (e) { console.warn("playlist", job.channel, String(e.message || e).slice(0, 200)); }
 });
