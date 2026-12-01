@@ -804,6 +804,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${off ? `${off} máy đã nhận · ` : ""}${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
       <div class="muted" style="margin-bottom:10px">${off ? "Video bị xích: máy đã nhận vào hàng đợi riêng của máy (受付済), không đổi chỗ được. " : ""}${list.length ? "Bấm <b>▲ ▼</b> để đổi chỗ các video chờ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>." : ""}</div>
       <div class="turns-wrap"><div class="turns-col">${off ? `<ol class="turns turns-locked">${taken.map(takenRow).join("")}</ol>` : ""}<ol class="turns turns-free">${list.map(([id, j], i0) => { const i = i0 + off; return ( foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i0 ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i0 < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i0 > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`); }).join("")}</ol></div>${turnArt((list[0] || taken[0])[1])}</div>`;
+    // the "next" panel follows the pointer: where it is over the panel is the part of the picture shown
+    const art = box.querySelector(".turn-art");
+    if (art) {
+      const im = art.querySelector("img");
+      art.onpointermove = (ev) => { if (!im) return; const r = art.getBoundingClientRect(); art.classList.add("look"); im.style.objectPosition = `${Math.round(((ev.clientX - r.left) / r.width) * 100)}% ${Math.round(((ev.clientY - r.top) / r.height) * 100)}%`; };
+      art.onpointerleave = () => { art.classList.remove("look"); if (im) im.style.objectPosition = ""; };
+    }
     const ol = box.querySelector("ol.turns-free"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1 + off; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
@@ -3359,7 +3366,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       <p class="muted" id="lib-status" role="status" style="margin:0"></p>
       <div class="md-tabs md-sub">${chip("kind", "", "Tất cả", all.length)}${["img", "gif", "clip"].map((k) => chip("kind", k, KIND_NAME[k], all.filter((x) => x.kind === k).length)).join("")}</div>
       <div class="md-tabs md-sub">${chip("use", "", "Dùng hay chưa")}${chip("use", "used", "Đang dùng", all.filter(used).length)}${chip("use", "unused", "Chưa dùng ở mục nào", all.filter((x) => !used(x)).length)}</div>
-      ${f.use === "unused" && list.length ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><button class="btn small danger" id="lib-del-all">Xoá vĩnh viễn ${list.length} ảnh đang hiện</button><span class="muted">Chỉ những ảnh đang lọc ở dưới (chưa dùng ở mục nào). Ảnh “Của bạn” bị xoá cả file; ảnh có sẵn sẽ không hiện lại nữa.</span></div>` : ""}
+      ${f.use === "unused" && list.length ? `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><button class="btn small primary" id="lib-auto">Tự xếp ${list.length} mục chưa dùng vào mục phù hợp</button><button class="btn small danger" id="lib-del-all">Xoá vĩnh viễn ${list.length} ảnh đang hiện</button><span class="muted">Chỉ những ảnh đang lọc ở dưới (chưa dùng ở mục nào). Ảnh “Của bạn” bị xoá cả file; ảnh có sẵn sẽ không hiện lại nữa.</span></div>` : ""}
       <div class="md-tabs md-sub">${chip("bg", "", "Mọi nền")}${chip("bg", "alpha", "Nền trong suốt", all.filter(isAlpha).length)}${chip("bg", "opaque", "Có nền", all.filter((x) => !isAlpha(x)).length)}</div>
       <div class="md-tabs md-sub">${chip("group", "", "Mọi nguồn")}${LIB_GROUPS.map(([g, n]) => chip("group", g, n, all.filter((x) => x.group === g).length)).join("")}</div>
       <div class="md-grid md-lib" style="margin-top:10px">${list.slice(0, f.shown).map(card).join("") || '<p class="muted">Không có gì ở đây.</p>'}</div>
@@ -3371,6 +3378,33 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       q("#lib-file").onchange = (ev) => { const files = [...ev.target.files]; ev.target.value = ""; if (files.length) run(async () => { await libUpload(files, null, st); await drawMedia(); }, `Đã thêm ${files.length} file vào kho.`); };
       q("#lib-link").onclick = () => { const url = q("#lib-url").value.trim(); if (!url) return say("Dán link vào ô bên cạnh.", true); st("Đang lấy file về kho…"); run(async () => { await libFromLink(url); await drawMedia(); }, "Đã lấy về kho."); };
       if (q("#lib-more")) q("#lib-more").onclick = () => { f.shown += 240; drawMedia(); };
+      // every file the "unused" filter shows, put into the places that suit it: the theme by where it comes from (the
+      // characters, their GIFs and clips to セクシー, the funny pictures to おもしろ, the sleeping clips to まったり), the
+      // place by kind and background (a cut-out figure where a figure stands, a full picture where a frame is filled),
+      // spread over the places of that theme that have the fewest. The owner's own files say no theme: left to choose.
+      if (q("#lib-auto")) q("#lib-auto").onclick = () => {
+        const THEME_OF = { waifu: "full", gif: "full", clip: "full", funny: "funny", mood: "calm" };
+        const plan = new Map(), skipped = [];
+        const size = (t, sl) => mediaList(t, sl).length + (plan.get(`${t}:${sl}`)?.length || 0);
+        for (const x of list) {
+          const t = THEME_OF[x.group];
+          const slots = t ? MEDIA_SLOTS.map(([sl]) => sl).filter((sl) => fits(x, t, sl) && !(t === "full" && sl === "sleep")) : [];
+          if (!slots.length) { skipped.push(x); continue; }
+          const sl = slots.sort((a, b) => size(t, a) - size(t, b))[0];
+          const k = `${t}:${sl}`; if (!plan.has(k)) plan.set(k, []); plan.get(k).push(x);
+        }
+        if (!plan.size) return void say(skipped.length ? `${skipped.length} mục là ảnh của bạn, chưa biết thuộc theme nào: chọn mục cho từng ảnh ở ô “Thêm vào mục…”.` : "Không có gì để xếp.", true);
+        const lines = [...plan].map(([k, xs]) => `• ${placeName(...k.split(":"))}: ${xs.length}`).join("\n");
+        sure(`Xếp ${[...plan.values()].reduce((n, xs) => n + xs.length, 0)} mục chưa dùng vào:\n${lines}${skipped.length ? `\n\n${skipped.length} ảnh của bạn chưa rõ theme: để bạn tự chọn.` : ""}\n\nMục nào đang dùng danh sách có sẵn sẽ thành danh sách riêng (giữ các ảnh đang có, thêm ảnh mới). Bỏ ra lúc nào cũng được.`, "Xếp vào mục", false).then((y) => y && run(async () => {
+          let n = 0;
+          for (const [k, xs] of plan) {
+            const [t, sl] = k.split(":"), have = mediaList(t, sl);
+            st(`Đang xếp ${++n}/${plan.size}: ${placeName(t, sl)}…`);
+            await mediaSave(t, sl, [...have.map(asItem), ...xs.filter((x) => !have.some((h) => h.src === x.src)).map(asItem)]);
+          }
+          st(""); await drawMedia();
+        }, "Đã xếp các mục chưa dùng vào mục phù hợp."));
+      };
       // every picture shown by the "unused" filter, deleted for good in one go (asked first, with the count)
       if (q("#lib-del-all")) q("#lib-del-all").onclick = () => sure(`Xoá VĨNH VIỄN ${list.length} ảnh/GIF/video chưa dùng ở mục nào? Ảnh của bạn bị xoá cả file khỏi kho lưu trữ, ảnh có sẵn sẽ không hiện lại. Không lấy lại được.`, `Xoá ${list.length} mục`).then((y) => y && run(async () => {
         let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await R().fn("mediaDelete", { src: x.src }); }

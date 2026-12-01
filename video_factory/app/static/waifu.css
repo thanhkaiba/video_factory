@@ -2498,3 +2498,11 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
   .turns li.turn-taken .turn-seal i { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 }
 .turn-seal b { white-space:nowrap; }
+/* the "next" panel shows the whole picture over time: it pans slowly from top to bottom and back; under the pointer it
+   follows the pointer (move up and down, left and right to look around) */
+.turn-art { pointer-events:auto; cursor:crosshair; }
+.turn-art img.lie { left:0 !important; top:0 !important; width:100% !important; height:100% !important; transform:none !important; object-fit:cover; object-position:50% 0%;
+  animation:turn-pan 22s ease-in-out infinite alternate; transition:object-position .25s ease-out; }
+.turn-art.look img.lie { animation:none; }
+@keyframes turn-pan { 0% { object-position:50% 0%; } 100% { object-position:50% 100%; } }
+@media (prefers-reduced-motion:reduce) { .turn-art img.lie { animation:none; object-position:50% 25%; } }
