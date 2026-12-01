@@ -64,9 +64,12 @@
   // A channel manager also sees that other channels have videos waiting or being made (the real length of the line), but
   // never whose or what: no title, no channel name, and a masked stranger for a picture.
   const foreign = (j) => !boss() && !!j && !mine(H.channels[j.channel]);
-  const othersJobs = () => (boss() ? [] : Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && j.kind !== "crawl" && GROUPS.active.includes(j.status) && foreign(j)).sort((a, b) => (b[1].created || 0) - (a[1].created || 0)));
+  // a video handed to another machine is left out, unless its first machine came back and is still making it (two copies then:
+  // both are shown, so either can be cancelled)
+  const gone = (j) => j.moved && !(j.worker && ["running", "waiting", "uploading", "claimed"].includes(j.status));
+  const othersJobs = () => (boss() ? [] : Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !gone(j) && j.kind !== "crawl" && GROUPS.active.includes(j.status) && foreign(j)).sort((a, b) => (b[1].created || 0) - (a[1].created || 0)));
   const X_NAME = "Video của kênh khác", xAvatar = (size = 26) => `<img class="x-ava" src="/static/art/thumb/2b.webp" alt="" style="width:${size}px;height:${size}px">`;
-  const jobsOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !j.moved && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+  const jobsOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && !j.hidden && !gone(j) && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
 
   // ---------------------------------------------------------------- data
   const live = (id) => { const w = H.workers[id]; return !!w && R().online(w); };
@@ -468,7 +471,7 @@
   // ---------------------------------------------------------------- the video list (everywhere: queue, a channel, the dashboard)
   const FILTERS = [["now", "Đang làm & chờ"], ["all", "Tất cả"], ["active", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng / xong"], ["bad", "Lỗi / đã huỷ"], ["hidden", "Đã ẩn"]];
   // Hidden videos are not gone: the "Đã ẩn" list shows them, each with "Hiện lại".
-  const hiddenOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && j.hidden && !j.moved && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+  const hiddenOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && j.hidden && !gone(j) && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   // Hiding (or showing again) is seen at once and written at once, a few rows at a time: closing the tab loses nothing,
   // and what could not be written goes back to how it was, with a message.
   async function setHidden(ids, on) {
@@ -492,6 +495,21 @@
   const keepFilter = () => { const r = H.route; if (r.page !== "queue" && !(r.page === "channel" && r.tab === "videos")) return; r.f = H.filter.st; history.replaceState(null, "", withFilter(r.page === "queue" ? href("queue") : href("c", r.key, "videos"), r.f)); };
   const plain = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
   function bindFilter() { const t = q("#jf"); if (t) t.onclick = (ev) => { const b = ev.target.closest("[data-f]"); if (!b) return; H.filter.st = b.dataset.f; keepFilter(); qa("#jf button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.f === H.filter.st)); qa("[data-jobs]").forEach(drawJobList); }; }
+  // The order of a list of videos: those being made first, then those on a machine's own line (in its order), then the
+  // ones waiting for a machine in the order they will be taken (the "Thứ tự làm tiếp" rule), then those waiting for a
+  // review, then the finished ones and the failed ones, the latest finished first.
+  const byTurn = (list) => {
+    const turns = new Map(turnOrder().map(([id], i) => [id, i]));
+    const rank = (id, j) => {
+      const s = j.status, at = +j.updated || +j.created || 0, lid = +j.local_id || 0;
+      if (["running", "uploading"].includes(s)) return [0, +j.claimed || at, 0];
+      if (["claimed", "waiting"].includes(s)) return [1, lid || +j.claimed || at, 0];
+      if (s === "queued") return [2, turns.has(id) ? turns.get(id) : 1e6, +j.created || 0];
+      if (GROUPS.review.includes(s)) return [3, -at, -lid];
+      return [4, -at, -lid];
+    };
+    return list.map(([id, j]) => [id, j, rank(id, j)]).sort((a, b) => a[2][0] - b[2][0] || a[2][1] - b[2][1] || a[2][2] - b[2][2]).map(([id, j]) => [id, j]);
+  };
   function drawJobList(box) {
     if (!box) return;
     const mode = box.dataset.jobs, key = box.dataset.key || "";
@@ -508,6 +526,7 @@
     }
     // the whole queue, for a channel manager: other channels' videos in the line, masked
     if (mode === "all" && !key && !hid && !find && ["", "active"].includes(H.filter.st || "")) list = [...list, ...othersJobs()].sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+    if (mode === "all" || mode === "channel") list = byTurn(list);
     if (!list.length && hid) { box.innerHTML = '<div class="muted" style="padding:8px 0">Chưa ẩn video nào. Video bạn ẩn khỏi danh sách sẽ nằm ở đây và hiện lại được bất cứ lúc nào.</div>'; return; }
     if (!list.length) {
       // an empty list, said by the character, with the next thing to do (without her: the plain line as before)
@@ -517,6 +536,7 @@
       return;
     }
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
+    givePics(list);
         const notes = [], note = (h) => (h ? (notes.push(h), `\x01${notes.length - 1}\x01`) : "");
         const raw = `<div class="vcards">${list.map(([id, j]) => {
       const name = jobName(j), chName = H.channels[j.channel]?.name || j.channel || "(không rõ)";
@@ -525,6 +545,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
         <h3 class="vc-title">${X_NAME}</h3><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
       const where = j.worker ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
+      const twin = j.moved ? H.jobs[j.moved] : null;   // handed to another machine, but its first machine still makes it
+      const twinNote = j.moved ? `<div class="vc-mach" style="color:var(--warn,#fbbf24)" title="Video này từng được giao cho máy khác làm lại; máy cũ bật lại và vẫn làm bản của nó">Bản cũ vẫn chạy · đã có bản giao lại${twin ? ` (“${e(jobName(twin).slice(0, 30))}”)` : ""}: huỷ một bản nếu không cần hai video</div>` : "";
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
       const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
@@ -558,7 +580,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
-        <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}<div class="vc-acts">${acts.join("")}</div></div></article>`;
+        <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     }).join("")}</div>`;
     // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
     const said = {}; notes.forEach((n) => { said[n] = (said[n] || 0) + 1; });
@@ -634,15 +656,31 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     "al-prinzeugen-2": [.43, .47, .7, .45, .45, .5], "al-taihou-3": [.5, .5, .6, .47, .48, .45], "al-grafzeppelin": [.52, .43, .55, .45, .5, .5] };
   const LIE_POOL = Object.keys(LIE).filter((k) => k !== "al-grafzeppelin");  // she, in black, is kept for another channel's video
   // every channel has its own picture, always the same one; [the picture's <img>, the channel's colour]
+  const artPool = (theme) => { const p = mediaList(theme, "anh").filter((m) => m.kind !== "clip"); return p.length ? p : mediaDefault(theme, "anh"); };
+  // The pictures of a list of videos: each keeps the one it had, unless one of the few cards just above has the same; then
+  // the next picture of the theme that none of them has. A small theme (few pictures) still never shows two alike side by side.
+  const picOf = new Map();
+  const givePics = (list) => {
+    const look = document.documentElement.dataset.show, theme = ["full", "calm", "funny"].includes(look) ? look : "full", pool = artPool(theme).map((m) => m.src);
+    if (pool.length < 2) return;
+    const near = Math.min(pool.length - 1, 3), recent = [];
+    for (const [id, j] of list) {
+      if (foreign(j) && theme === "full") { recent.push(""); continue; }
+      let at = pool.indexOf(picOf.get(id));
+      if (at < 0) { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; at = h % pool.length; }
+      for (let n = 0; n < pool.length && recent.slice(-near).includes(pool[at]); n++) at = (at + 1) % pool.length;
+      picOf.set(id, pool[at]); recent.push(pool[at]);
+    }
+  };
   const artOf = (j, row = false, vid = "") => {
     const x = foreign(j), col = x ? "#94a3b8" : window.VFPageArt?.hostOf?.(j.channel || "x")?.color || "";
     const look = document.documentElement.dataset.show, theme = ["full", "calm", "funny"].includes(look) ? look : "full";
-    let pool = mediaList(theme, "anh").filter((m) => m.kind !== "clip");
-    if (!pool.length) pool = mediaDefault(theme, "anh");
+    const pool = artPool(theme);
     // the same picture for the same video (or channel); another channel's video in セクシー keeps the masked stranger
     const key = vid || (x ? "x" : j.channel || "x");
     let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const pick = x && theme === "full" ? { src: "/static/art/waifu/al-grafzeppelin.webp" } : pool[h % pool.length] || { src: "/static/art/waifu/al-amagi.webp" };
+    const given = vid && picOf.get(vid), mine_ = given && pool.find((m) => m.src === given);   // the picture the list gave it (no two neighbours alike)
+    const pick = x && theme === "full" ? { src: "/static/art/waifu/al-grafzeppelin.webp" } : mine_ || pool[h % pool.length] || { src: "/static/art/waifu/al-amagi.webp" };
     const lie = /\/static\/art\/waifu\/([\w-]+)\.webp$/.exec(pick.src)?.[1], crop = LIE[lie];
     const [cx, cy, w] = crop ? crop.slice(row ? 3 : 0) : [0.5, 0.42, 0.75];
     return [`<img class="lie" src="${e(pick.src)}" alt="" decoding="sync" style="--cx:${cx};--cy:${cy};--w:${w}">`, col];
