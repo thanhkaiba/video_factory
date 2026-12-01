@@ -2398,4 +2398,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-like-bar img { width:44px; height:58px; object-fit:cover; border-radius:6px; } .md-like-bar span { flex:1; }
 .md-view-like { position:absolute; left:50%; bottom:96px; translate:-50% 0; padding:8px 18px; border-radius:999px; border:2px solid #fff; background:#000b; color:#fff; font:800 14px var(--font,system-ui); cursor:pointer; }
 .md-view-like:hover { background:var(--neon,#ff4fa3); }
+/* おもしろ: a small picture shown whole, over a blurred copy of itself */
+.fz-bg { position:absolute; inset:0; z-index:0; background:center/cover no-repeat; filter:blur(18px) brightness(.62) saturate(1.15); transform:scale(1.15); pointer-events:none; }
+img.fz-small { z-index:1; }
 

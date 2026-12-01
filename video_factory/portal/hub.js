@@ -2606,7 +2606,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
   function mediaDefault(theme, slot, own = [], hidden = []) {
     const m = MANIFEST || { funny: [], gif: [], waifu: [], clips: 0 };
     const lie = Object.keys(LIE).map((id) => img(`/static/art/waifu/${id}.webp`));
-    const funny = m.funny.map((f) => img(`/static/art/funny/${f}`));
+    // the reaction pictures that come with the portal are small; the smallest (under 250 px on the short side) are left out
+    const big = (f) => { const z = m.funnySize?.[f]; return !z || Math.min(z[0], z[1]) >= 250; };
+    const funny = m.funny.filter(big).map((f) => img(`/static/art/funny/${f}`));
     const cute = CUTE_LOADING.map((n) => img(`/static/art/funny/f${String(n).padStart(2, "0")}.webp`));
     // she sleeps: the four quiet clips (セクシー), their stills (まったり: nothing moves)
     const wide = [2, 11, 37, 27, 20, 22, 41, 3, 32, 7, 19], cuts = [25, 26, 22, 19, 20, 38];

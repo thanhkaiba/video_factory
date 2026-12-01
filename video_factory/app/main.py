@@ -619,7 +619,7 @@ def research_channel(body: dict):
 _MEDIA_THEMES = {
     "full": "セクシー (sexy): alluring adult anime women, fan-service and pin-up style; suggestive is wanted (curves, thighs, hips, butt, cleavage, swimsuits, tight or revealing outfits, poses from behind), never nude or explicit",
     "calm": "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
-    "funny": "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
+    "funny": "おもしろ (funny): comedic anime moments in good quality: smug, surprised, crying, laughing or panicking faces, chibi, parody, gag scenes",
 }
 _MEDIA_PLAN = {
     "type": "object",

@@ -48,6 +48,11 @@ def main() -> None:
     manifest = {"funny": sorted(p.name for p in (art / "funny").glob("*.webp")), "gif": sorted(p.name for p in (art / "gif").glob("*.webp")),
                 "waifu": sorted(p.name for p in (art / "waifu").glob("*.webp")), "clips": clips}
     import json as _json
+    try:   # the size of each funny picture (the library leaves the smallest out of its defaults)
+        from PIL import Image
+        manifest["funnySize"] = {p.name: list(Image.open(p).size) for p in (art / "funny").glob("*.webp")}
+    except Exception:  # noqa: BLE001 - without Pillow: no sizes, every picture kept
+        pass
     (OUT / "static" / "art" / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
     # This build's mark: every page asks /version.json now and then and reloads itself when the portal has changed
     # (a tab left open for days would otherwise run the old code), and the scripts and styles carry it in their address.

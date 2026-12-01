@@ -249,6 +249,21 @@
     return own.length ? own[hashOf(key) % own.length].src : `/static/art/funny/f${String((hashOf(key) % FUNNY_N) + 1).padStart(2, '0')}.webp`;
   };
   window.VFFunny = { on: funnyOn, of: funnyOf };
+  // The funny pictures are small (reaction screenshots, a few hundred pixels): stretched over a big frame they break up.
+  // One that would be blown up more than 1.8 times is shown whole instead, over a blurred copy of itself that fills the frame.
+  function fitSmall(img) {
+    if (!funnyOn() || img.closest('.md-pk, .md-card, .md-view, .av-pick, .wf-grid, .md-like-bar')) return;
+    const nw = img.naturalWidth, nh = img.naturalHeight, cw = img.clientWidth, ch = img.clientHeight;
+    if (!nw || !nh || !cw || !ch || Math.max(cw / nw, ch / nh) < 1.8) return;
+    img.style.setProperty('object-fit', 'contain', 'important');
+    img.classList.add('fz-small');
+    if (img.previousElementSibling?.classList.contains('fz-bg')) return;
+    const bg = document.createElement('i');
+    bg.className = 'fz-bg'; bg.setAttribute('aria-hidden', 'true');
+    bg.style.backgroundImage = `url("${(img.currentSrc || img.src).replace(/"/g, '%22')}")`;
+    img.before(bg);
+  }
+  document.addEventListener('load', (ev) => { const t = ev.target; if (t?.tagName === 'IMG' && /\/static\/art\/funny\//.test(t.getAttribute('src') || '')) fitSmall(t); }, true);
   const gifOf = (m) => {
     if (funnyOn()) return '';
     const look = document.documentElement.dataset.show, own = (window.VFMedia?.own?.(look === 'calm' ? 'calm' : 'full', 'gif')?.items || []).filter((x) => x.kind !== 'clip');

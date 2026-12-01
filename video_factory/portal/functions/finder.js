@@ -18,7 +18,7 @@ const { ownerOnly } = require("./access");
 const THEMES = {
   full: "セクシー (sexy): alluring adult anime women, fan-service and pin-up style; suggestive is wanted (curves, thighs, hips, butt, cleavage, swimsuits, tight or revealing outfits, poses from behind), never nude or explicit",
   calm: "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
-  funny: "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
+  funny: "おもしろ (funny): comedic anime moments in good quality: smug, surprised, crying, laughing or panicking faces, chibi, parody, gag scenes",
 };
 const SLOTS = {
   anh: ["pictures behind the video cards (wide, landscape)", ["img", "gif"]],
@@ -158,7 +158,7 @@ async function plan(key, model, theme, slot, prompt) {
 }
 function fallback(theme, slot, prompt) {
   const words = String(prompt || "").trim();
-  const base = { full: ["1girl swimsuit", "1girl dress"], calm: ["scenery sky", "1girl sleeping"], funny: ["chibi", "comic reaction"] }[theme];
+  const base = { full: ["1girl swimsuit", "1girl dress"], calm: ["scenery sky", "1girl sleeping"], funny: ["chibi", "parody", "smug", "surprised", "laughing", "crying"] }[theme];
   const anim = SLOTS[slot][1][0] === "clip" ? "animated" : SLOTS[slot][1][0] === "gif" ? "animated_gif" : "";
   const tag = words.toLowerCase().replace(/[^\p{L}\p{N}\s_]/gu, "").trim().replace(/\s+/g, "_");
   return { queries: [...(tag ? [{ site: "danbooru", terms: [tag, anim].filter(Boolean).join(" ") }, { site: "wallhaven", terms: words }] : []),
