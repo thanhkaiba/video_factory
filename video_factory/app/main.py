@@ -617,7 +617,7 @@ def research_channel(body: dict):
 # --- the portal's "AI tìm ảnh" (theme library): search terms for the open image sites, written by this machine's AI
 #     (Claude Code on its subscription, say) so the portal needs no API key. The search itself runs on the portal's server.
 _MEDIA_THEMES = {
-    "full": "セクシー (sexy): glamorous, alluring anime women, pin-up style, elegant poses, swimsuits and dresses; tasteful, never nude",
+    "full": "セクシー (sexy): alluring adult anime women, fan-service and pin-up style; suggestive is wanted (curves, thighs, hips, butt, cleavage, swimsuits, tight or revealing outfits, poses from behind), never nude or explicit",
     "calm": "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
     "funny": "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
 }
@@ -639,11 +639,12 @@ def media_plan(body: dict):
     provider, _, model = str(body.get("ai") or "").partition("/")
     try:
         out = llm.ask(
-            "You turn a request for pictures into search terms for three image sites. danbooru: exactly one or two danbooru tags separated by a "
-            "space (underscores inside a tag, e.g. 'hatsune_miku smile' or 'sleeping night'); safebooru: up to three danbooru-style tags; wallhaven: "
-            "a short English keyword phrase. Give 3 to 6 queries, varied, most promising first; prefer danbooru for animated GIFs and clips (tags like "
-            "animated_gif, animated). Never ask for nudity, sexual content or anyone who looks underage. `note`: one short sentence in Vietnamese "
-            "saying what you searched for.",
+            "You turn a request for pictures into search terms for image sites. danbooru: exactly one or two real danbooru tags separated by a space "
+            "(underscores inside a tag, e.g. 'thick_thighs ass' or 'hatsune_miku smile'); safebooru: up to three danbooru-style tags; wallhaven: a short English "
+            "keyword phrase. Follow the owner's words closely: translate each wish (often Vietnamese) into the nearest real tags and keep its intent and strength; "
+            "do not soften it, do not swap in a different subject. Never add rating:, order: or score: terms: the server filters ratings by the theme itself. Give "
+            "4 to 6 queries, varied, the closest first; prefer danbooru for GIFs and clips (animated_gif, animated). Never ask for nudity, sex or anyone who looks "
+            "underage. `note`: one short sentence in Vietnamese saying what you searched for.",
             f"Theme: {_MEDIA_THEMES[theme]}" + chr(10) + f"Place: {where or '-'}" + chr(10) + f"Kinds wanted: {', '.join(kinds) or 'img'}" + chr(10)
             + f"The owner's words (may be Vietnamese, may be empty): {str(body.get('prompt') or '')[:400] or '(none)'}",
             _MEDIA_PLAN, role="writer", max_tokens=2000, provider=provider or None, model=model or None)

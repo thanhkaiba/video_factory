@@ -16,7 +16,7 @@ const admin = require("firebase-admin");
 const { ownerOnly } = require("./access");
 
 const THEMES = {
-  full: "セクシー (sexy): glamorous, alluring anime women, pin-up style, elegant poses, swimsuits and dresses; tasteful, never nude",
+  full: "セクシー (sexy): alluring adult anime women, fan-service and pin-up style; suggestive is wanted (curves, thighs, hips, butt, cleavage, swimsuits, tight or revealing outfits, poses from behind), never nude or explicit",
   calm: "まったり (calm): gentle, cozy, soft-coloured anime scenes, relaxing, quiet, pastel",
   funny: "おもしろ (funny): funny anime reaction faces, chibi, comedic expressions, meme-like moments",
 };
@@ -122,6 +122,12 @@ async function wallhaven(q, page, big = true) {
   return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size, score: Math.round((+p.favorites || 0) / 5) }));
 }
 
+// how the search terms are written (the same text on the machines: main.py /api/media/plan)
+const PLAN_SYSTEM = "You turn a request for pictures into search terms for image sites. danbooru: exactly one or two real danbooru tags separated by a space "
+  + "(underscores inside a tag, e.g. 'thick_thighs ass' or 'hatsune_miku smile'); safebooru: up to three danbooru-style tags; wallhaven: a short English keyword phrase. "
+  + "Follow the owner's words closely: translate each wish (often Vietnamese) into the nearest real tags and keep its intent and strength; do not soften it, do not swap "
+  + "in a different subject. Never add rating:, order: or score: terms: the server filters ratings by the theme itself. Give 4 to 6 queries, varied, the closest first; "
+  + "prefer danbooru for GIFs and clips (animated_gif, animated). Never ask for nudity, sex or anyone who looks underage. `note`: one short sentence in Vietnamese saying what you searched for.";
 const PLAN = {
   type: "object",
   properties: {
@@ -140,9 +146,7 @@ async function plan(key, model, theme, slot, prompt) {
   const res = await client.messages.create({
     model, max_tokens: 2000,
     output_config: { effort: "low", format: { type: "json_schema", schema: PLAN } },
-    system: "You turn a request for pictures into search terms for three image sites. danbooru: exactly one or two danbooru tags separated by a space (underscores inside a tag, e.g. 'hatsune_miku smile' or 'sleeping night'); "
-      + "safebooru: up to three danbooru-style tags; wallhaven: a short English keyword phrase. Give 3 to 6 queries, varied, most promising first; prefer danbooru for animated "
-      + "GIFs and clips (tags like animated_gif, animated). Never ask for nudity, sexual content or anyone who looks underage. `note`: one short sentence in Vietnamese saying what you searched for.",
+    system: PLAN_SYSTEM,
     messages: [{ role: "user", content: `Theme: ${THEMES[theme]}\nPlace: ${where}\nKinds wanted: ${kinds.join(", ")}\nThe owner's words (may be Vietnamese, may be empty): ${String(prompt || "").slice(0, 400) || "(none)"}` }],
   });
   if (res.stop_reason === "refusal") throw new Error("refused");
@@ -207,13 +211,15 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
   const kinds = SLOTS[slot][1], want = MODELS[req.data?.model];
   let p = null, by = "";
   // the search terms may come already written by a machine's own AI (Claude Code / Codex on its subscription: main.py /api/media/plan)
-  const given = Array.isArray(req.data?.queries) ? req.data.queries.filter((x) => x && ["danbooru", "safebooru", "wallhaven"].includes(x.site) && typeof x.terms === "string").slice(0, 6).map((x) => ({ site: x.site, terms: x.terms.slice(0, 100) })) : [];
+  const clean = (t) => String(t || "").split(/\s+/).filter((w) => w && !/^-?(rating|order|score|limit):/i.test(w)).join(" ").slice(0, 100);
+  const given = Array.isArray(req.data?.queries) ? req.data.queries.filter((x) => x && ["danbooru", "safebooru", "wallhaven"].includes(x.site) && typeof x.terms === "string").slice(0, 6).map((x) => ({ site: x.site, terms: clean(x.terms) })).filter((x) => x.terms) : [];
   if (given.length) { p = { queries: given, note: String(req.data?.note || "").slice(0, 300) }; by = String(req.data?.by || "máy").slice(0, 80); }
   else if (want) {
     const key = await secret(uid, "anthropic_api_key").catch(() => "");
     if (key) { try { p = await plan(key, want, theme, slot, prompt); by = want; } catch (err) { console.warn("mediaSearch plan", err?.message); by = "keywords (AI lỗi)"; } }
     else by = "keywords (chưa có Claude API key)";
   }
+  if (p) p.queries = p.queries.map((x) => ({ ...x, terms: clean(x.terms) })).filter((x) => x.terms);
   if (!p || !p.queries.length) p = fallback(theme, slot, prompt);
   // every query goes to the sites that read it: Danbooru's tags also to Konachan and yande.re, Wallhaven's words also to Openverse
   const f = filterOf(req.data?.filters), on = (k) => f.sites.includes(k), jobs = [];
