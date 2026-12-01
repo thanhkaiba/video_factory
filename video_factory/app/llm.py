@@ -412,7 +412,49 @@ def _refused(p: subprocess.CompletedProcess) -> bool:
     return bool(failed and _AUTH.search(tail) and not _quota(tail))
 
 
+# A CLI whose program file is broken (an update of it cut short leaves a half-written claude.exe, and Windows then says
+# "is not compatible with the version of Windows" or "not a valid Win32 application"): it is installed again, once in a
+# while at most, and the call is tried again.
+_BROKEN = re.compile(r"not compatible with the version of Windows|not a valid Win32 application|WinError 216|WinError 193|Exec format error", re.I)
+_PKG = {"Claude Code": "@anthropic-ai/claude-code", "Codex": "@openai/codex"}
+_repaired: dict = {}
+
+
+def _repair(who: str) -> bool:
+    pkg = _PKG.get(who)
+    if not pkg or time.time() - _repaired.get(who, 0) < 1800:
+        return False
+    _repaired[who] = time.time()
+    try:
+        from . import remote
+        from .setup import system
+
+        npm = system._npm()
+        if not npm:
+            return False
+        remote.audit("task", f"{who} trên máy bị hỏng file chương trình: đang cài lại ({pkg})", "running")
+        r = subprocess.run([npm, "install", "-g", pkg], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,
+                           creationflags=0x08000000 if config.IS_WINDOWS else 0)
+        ok = r.returncode == 0
+        remote.audit("task", f"Cài lại {who}: {'xong' if ok else 'lỗi ' + (r.stderr or '')[-200:]}", "done" if ok else "lỗi")
+        return ok
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
+    try:
+        p = _run_cli_once(cmd, stdin, cwd, who)
+    except OSError as e:   # the program file itself would not start
+        if _BROKEN.search(str(e)) and _repair(who):
+            return _run_cli_once(cmd, stdin, cwd, who)
+        raise
+    if p.returncode != 0 and _BROKEN.search((p.stderr or "") + (p.stdout or "")) and _repair(who):
+        p = _run_cli_once(cmd, stdin, cwd, who)
+    return p
+
+
+def _run_cli_once(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
     """Run the tool with the sign-in the server hands out; if that sign-in is missing or refused, with the
     machine's own login instead (whatever `claude` / `codex` was logged in with on this machine)."""
     from . import proc as procs
