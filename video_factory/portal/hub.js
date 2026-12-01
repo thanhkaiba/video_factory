@@ -852,6 +852,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       out.innerHTML = `
         <div class="vf-adv-top"><div class="vf-adv-score ${tone}"><b>${sc}</b><small>/100</small></div>
           <div><div><span class="badge ${tone}">${e(pot.verdict || "")}</span> <span class="badge">cạnh tranh ${e(pot.competition || "?")}</span> <span class="muted" style="font-size:12px">${saved.at ? `tư vấn lúc ${new Date(saved.at).toLocaleString("vi-VN")}` : ""}${saved.by ? ` · ${e(saved.by)}` : ""}</span></div>
+            ${(() => {   // changes made after this score: it was given to the channel as it was then
+              const done = [saved.sent?.desc && "mô tả", saved.sent?.avatar && "ảnh đại diện", saved.sent?.banner && "ảnh bìa", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+              const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length;
+              if (made) done.push(`${made} video mới`);
+              return done.length ? `<div class="job-off" style="margin:8px 0 0;max-width:900px">Điểm này chấm cho kênh <b>lúc ${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "trước"}</b>. Sau đó đã có: ${e(done.join(", "))}. Điểm không tự đổi: bấm <b>Tư vấn lại</b> để AI chấm theo kênh bây giờ. Mô tả và ảnh đổi ngay; lượt xem và người đăng ký thì cần vài ngày mới lên.</div>` : "";
+            })()}
             <p style="margin:8px 0 0;max-width:900px">${e(r.summary || "")}</p>
             ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
 
@@ -1522,7 +1528,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const pos = /\/mood\/s(\d)\./.exec(x.src)?.[1], at = pos ? `${[24, 68, 74, 66][pos - 1]}% 50%` : "50% 40%";
     const zzz = '<span class="mx-zzz"><i>Z</i><i>z</i><i>z</i></span>';
     return (x.kind === "clip" ? `<video src="${e(x.src)}" ${x.poster ? `poster="${e(x.poster)}"` : ""} style="object-position:${at}" autoplay muted loop playsinline disablepictureinpicture></video>`
-      : `<img class="mx-still" src="${e(x.src)}" alt="" style="object-position:${at}">`) + zzz;
+      : `<img class="mx-photo" src="${e(x.src)}" alt="">`) + zzz;   // a picture with its own background: a framed photo, not the whole area
   };
   function standArt() {
     const W = window.VFWaifu, l = (W?.all?.() || []).filter((m) => m.cut && !m.fx && !m.wide && !m.own);

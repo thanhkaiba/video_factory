@@ -252,7 +252,7 @@
   // The funny pictures are small (reaction screenshots, a few hundred pixels): stretched over a big frame they break up.
   // One that would be blown up more than 1.8 times is shown whole instead, over a blurred copy of itself that fills the frame.
   function fitSmall(img) {
-    if (!funnyOn() || img.closest('.md-pk, .md-card, .md-view, .av-pick, .wf-grid, .md-like-bar')) return;
+    if (!funnyOn() || img.classList.contains('mx-photo') || img.closest('.md-pk, .md-card, .md-view, .av-pick, .wf-grid, .md-like-bar')) return;
     const nw = img.naturalWidth, nh = img.naturalHeight, cw = img.clientWidth, ch = img.clientHeight;
     if (!nw || !nh || !cw || !ch || Math.max(cw / nw, ch / nh) < 1.8) return;
     // at most 1.5 times its own size, in the middle of the frame

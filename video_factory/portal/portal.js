@@ -14,14 +14,30 @@
   const fnBase = () => (C.functionsURL || `https://us-central1-${C.firebase?.projectId}.cloudfunctions.net`).replace(/\/$/, "");
   // Every request to the database gives up after a while and says so in plain words: a request that waits for ever
   // is a blank page. (Reads 8 s; writes 20 s, as a write cut short may or may not have landed.)
-  async function net(u, opt = {}, ms) {
+  // The sign-in token lasts an hour. A page left open (a tab in the background does not run its timers on time) could ask
+  // with an old one and be told "the session ran out": every request takes the current token first (Firebase keeps it,
+  // and renews it when it is about to run out), and one refused as unauthorised is asked again with a new one.
+  async function tok(force = false) {
+    const u = !C.test && window.firebase?.auth?.().currentUser;
+    if (!u) return;
+    try { st.token = await u.getIdToken(force); } catch { /* offline: the request says so */ }
+  }
+  const withTok = (u) => (u.includes("auth=") ? u.replace(/auth=[^&]*/, `auth=${encodeURIComponent(st.token)}`) : u);
+  async function net(u, opt = {}, ms, again = true) {
+    await tok();
+    u = withTok(u);
     const c = new AbortController(), wait = ms || (opt.method && opt.method !== "GET" ? 20000 : 8000);
     const t = setTimeout(() => c.abort(), wait);
-    try { return await fetch(u, { ...opt, signal: c.signal }); }
+    try {
+      const r = await fetch(u, { ...opt, signal: c.signal });
+      if (r.status === 401 && again && u.includes("auth=")) { clearTimeout(t); await tok(true); return net(u, opt, ms, false); }
+      return r;
+    }
     catch (e) { throw new Error(c.signal.aborted ? `Server chưa trả lời sau ${Math.round(wait / 1000)} giây. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.` : "Không kết nối được tới server. Kiểm tra mạng rồi thử lại."); }
     finally { clearTimeout(t); }
   }
   async function fn(name, data) {
+    await tok();
     const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data: { ...(data || {}), owner: st.uid } }) });  // a member acts for the owner
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
