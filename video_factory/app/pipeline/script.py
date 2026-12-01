@@ -155,6 +155,27 @@ def _ask(system: str, content: str, schema: dict, max_tokens: int = 32000, role:
     return llm.ask(system, content, schema, role=role, images=images, max_tokens=max_tokens)
 
 
+TEASER_SCHEMA = {"type": "object", "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}, "why": {"type": "string"}},
+                 "required": ["first", "last", "why"], "additionalProperties": False}
+
+
+def pick_teaser(scenes: list[dict], lo: float, hi: float, title: str = "") -> dict:
+    """scenes: [{start, dur, text}] of a finished long video. The run of scenes that makes the best Short pointing to it:
+    {first, last, why} (indexes, inclusive)."""
+    lines = "\n".join(f"[{i}] {s['start']:.0f}-{s['start'] + s['dur']:.0f}s: {s['text']}" for i, s in enumerate(scenes))
+    system = (
+        "You cut a YouTube Shorts teaser out of a long narrated episode; its only job is to bring viewers to the full "
+        f"episode. Pick ONE run of consecutive scenes lasting between {lo:.0f} and {hi:.0f} seconds in total that works "
+        "for someone who has never seen the episode: its FIRST line grabs at once (a surprise, a conflict, a strange "
+        "detail, a question), it carries a feeling (funny, tense, moving), it is understandable without what came "
+        "before, and it ENDS on a turn or an open question that the full episode answers. Never the ending, never the "
+        "twist or the line that resolves the story. The episode's opening is a fine choice only when it truly is the "
+        "strongest stretch."
+    )
+    return _ask(system, f"Episode: {title}\n\nScenes (index, time, narration):\n{lines}\n\nReturn the index of the first and of the last scene of the run, and in one short sentence why it works.",
+                TEASER_SCHEMA, max_tokens=1200)
+
+
 def _system(ch: dict) -> str:
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
@@ -912,17 +933,19 @@ DIRECT_SCHEMA = {
             "sfx_at": {"type": "number"},
             "sfx_beat": {"type": "number"},
             "place_sound": {"type": "string"},
+            "place": {"type": "string"},
             "speakers": {"type": "array", "items": {"type": "string"}},
             "speech": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "delivery": {"type": "string", "enum": DELIVERIES}}, "required": ["who", "delivery"], "additionalProperties": False}},
             "shot": {"type": "string", "enum": list(SHOTS)},
             "motion": {"type": "string", "enum": list(MOTIONS)},
-        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion"], "additionalProperties": False}},
+        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion", "place"], "additionalProperties": False}},
+        "places": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
         "hook_text": {"type": "string"},
         "period_look": {"type": "string"},
         "anachronisms": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms"],
+    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places"],
     "additionalProperties": False,
 }
 
@@ -984,6 +1007,11 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "so do not repeat it word for word. `anachronisms`: up to 10 short English phrases naming things an image "
         "model is likely to add that would be wrong here ('stainless steel pot', 'turned wooden balusters', 'glass "
         "windows', 'plastic chairs', 'paved road', 'curved upturned eaves', 'Chinese-style barrel roof tiles'). For a present-day setting both are empty.\n\n"
+        "PLACES. For each scene `place`: the short English name of where it happens, in the SAME words every time "
+        "the story is in that place ('Teo's family kitchen', 'the village pond'); an empty string when the place does "
+        "not show (a close object, hands, a face filling the frame). `places`: every place named in two or more scenes, "
+        "once, with `look`: 30-60 words of English a painter could follow to draw that same place again and again - "
+        "its layout, building materials, colours, light and the fixed objects in it; no people.\n\n"
         "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
         "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
         "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "
@@ -1095,6 +1123,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             beat = 0.0
         sc["sfx_beat"] = round(max(1.2, min(3.0, beat)), 1) if beat >= 0.5 and str(item.get("sfx") or "").strip() and story else 0.0
         sc["place_sound"] = str(item.get("place_sound") or "").strip()[:200] if story else ""
+        sc["place"] = str(item.get("place") or "").strip()[:80]
         try:
             sc["pause"] = round(max(0.0, min(1.2, float(item.get("pause") or 0))), 2)
         except (TypeError, ValueError):
@@ -1123,6 +1152,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["cast"] = [{"name": str(c.get("name", "")), "look": str(c.get("look", "")), "voice": str(c.get("voice", "")).strip()[:300],
                    "timbre": c.get("timbre") if c.get("timbre") in TIMBRES else ""} for c in out.get("cast") or [] if isinstance(c, dict)]
     sb["ambience"] = str(out.get("ambience") or "").strip()[:200] if cfg.get("content_type") in STORY_KINDS else ""
+    sb["places"] = [{"name": str(p["name"]).strip()[:80], "look": str(p.get("look") or "").strip()[:600]}
+                    for p in out.get("places") or [] if isinstance(p, dict) and str(p.get("name") or "").strip()][:8]
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
     sb["period_look"] = " ".join(str(out.get("period_look") or "").split()[:45])
@@ -1241,7 +1272,7 @@ def title_brief(cfg: dict) -> str:
 def numbered_title(cfg: dict, name: str, number: int, series: str = "") -> str:
     """'Tập 12: name' (or 'Chương 3: name', in the channel's language), with ' | series' for a book adaptation."""
     lang = cfg.get("language") or "vi"
-    ep, chap = _NUM_WORDS.get(lang, ("Episode {n}", "Chapter {n}"))
+    ep, chap = _NUM_WORDS.get(lang) or (languages.text(lang, "episode"), languages.text(lang, "chapter"))
     label = (chap if title_style(cfg) == "chapter" else ep).format(n=number)
     name = _NUM_PREFIX.sub("", str(name or "")).strip(" :-–|")
     if series and name.endswith(f"| {series}"):

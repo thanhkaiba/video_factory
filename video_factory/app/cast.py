@@ -93,6 +93,11 @@ def portrait(cid: int, name: str) -> Path:
     return _dir(cid) / f"{slug(name)}.jpg"
 
 
+def body(cid: int, name: str) -> Path:
+    """The character standing, head to shoes (drawn from the portrait): keeps build and clothes the same in wider shots."""
+    return _dir(cid) / f"{slug(name)}_body.jpg"
+
+
 def find(cid: int | None, name: str) -> dict | None:
     return next((c for c in load(cid) if slug(c["name"]) == slug(name)), None)
 

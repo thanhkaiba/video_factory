@@ -21,7 +21,23 @@ _DEFAULTS = {
     "demo": [],
     "demo_thumbnail": [],
     "fonts": {"download": [], "system": []},
+    "strings": {},  # words the app itself puts in a video or a post (see text() below)
 }
+
+# The app's own words, in English, for a language that does not give its own (never Vietnamese in a Spanish video).
+_TEXT_EN = {"teaser_cta": "Full episode on the channel »", "compile_title": "{n} episodes in one: {title} ({mins} min)",
+            "compile_desc": "This week's episodes, one after another.", "compile_playlist": "Full collections", "said": "{name} said:",
+            "episode": "Episode {n}", "chapter": "Chapter {n}"}
+
+
+def text(code: str, key: str, **values) -> str:
+    """One of the app's own phrases in the channel's language (English when the language has none)."""
+    try:
+        s = get(code).get("strings", {}).get(key)
+    except LanguageError:
+        s = None
+    s = s or _TEXT_EN.get(key, "")
+    return s.format(**values) if values else s
 _cache: tuple[float, dict] | None = None
 
 

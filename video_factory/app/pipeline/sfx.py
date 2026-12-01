@@ -7,7 +7,12 @@ attribution; what was used is still written to data/sfx/web/credits.json.
 A sound is never taken just because the search returned it. For every cue the candidates (title, tags,
 length) are shown to the AI sound editor together with the line of the story, and it either picks the one
 that IS that sound or rejects them all - a scene without an effect is better than a scene with the wrong one.
-The chosen file is then cut to start on the sound itself and brought to a common level.
+Then the machine LISTENS (listen(), CLAP on this machine's GPU): each of the editor's picks is heard and compared
+with the wanted sound and with what it must not be (music, a voice, a game effect, beeps...); only a recording that
+clearly is the wanted sound is used, and a sound heard alone (the narrator waits for it) must be surer still. A
+machine with nothing to listen with keeps the editor's choice but never lets a sound play alone.
+The chosen file is then cut to start on the sound itself, cleaned (no rumble, no harsh top, no click) and brought to
+a common loudness - by its average, so a long sound is never as loud as the voice.
 """
 from __future__ import annotations
 
@@ -17,7 +22,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import config, costs, http, llm, providers
+from .. import config, costs, http, llm, proc, providers
 
 API = "https://api.openverse.org/v1/audio/"
 _STOP = set(
@@ -73,8 +78,8 @@ def _ask(source: str, fn, *args) -> list[dict]:
         return []
 
 
-def _openverse(q: str) -> list[dict]:
-    results = _get(API, {"q": q, "license": "cc0,pdm", "page_size": 20}).get("results") or []
+def _openverse(q: str, page: int = 1) -> list[dict]:
+    results = _get(API, {"q": q, "license": "cc0,pdm", "page_size": 20, "page": page}).get("results") or []
     return [{"id": r["id"], "title": str(r.get("title") or "")[:90], "seconds": round((r.get("duration") or 0) / 1000, 1), "url": r.get("url") or "",
              "tags": [t.get("name", "") for t in (r.get("tags") or [])][:10], "creator": r.get("creator") or "", "license": r.get("license") or "",
              "page": r.get("foreign_landing_url") or "", "source": r.get("source") or "openverse"} for r in results]
@@ -124,7 +129,7 @@ def local(text: str, ambience: bool = False, limit: int = 6) -> list[dict]:
     want = _stems(text)
     if not want:
         return []
-    rows = [{**x, "path": str(PACK / x["file"])} for x in _json(PACK / "index.json", []) if x.get("file")] + _json(_store() / "credits.json", [])
+    rows = [{**x, "path": str(PACK / x["file"])} for x in _json(PACK / "index.json", []) if x.get("file")] + _json(_store() / "credits.json", []) + _own_files()
     scored = []
     for x in rows:
         if bool(x.get("ambience", ambience)) != ambience or not _fits(x, ambience):
@@ -142,9 +147,35 @@ def local(text: str, ambience: bool = False, limit: int = 6) -> list[dict]:
     return out[:limit]
 
 
-def search(text: str, ambience: bool = False, limit: int = 8) -> list[dict]:
+def _own_files() -> list[dict]:
+    """Sounds the owner copied into data/sfx (named after what they are, e.g. door_slam.mp3)."""
+    folder = config.DATA / "sfx"
+    if not folder.exists():
+        return []
+    memo_file = _store() / "own.json"
+    memo, rows, changed = _json(memo_file, {}), [], False
+    for p in folder.iterdir():
+        if p.suffix.lower() not in (".mp3", ".wav", ".ogg", ".m4a", ".flac") or not p.is_file():
+            continue
+        key = f"{p.name}:{int(p.stat().st_mtime)}"
+        if key not in memo:
+            try:
+                memo[key] = round(proc.media_duration(p), 1)
+            except Exception:  # noqa: BLE001 - an unreadable file is not offered
+                memo[key] = 0.0
+            changed = True
+        title = re.sub(r"[_\-]+", " ", p.stem)
+        rows.append({"id": f"own_{p.stem}", "title": title, "tags": [], "seconds": memo[key], "path": str(p), "source": "own", "license": "own"})
+    if changed:
+        memo_file.write_text(json.dumps(memo), encoding="utf-8")
+    return rows
+
+
+def search(text: str, ambience: bool = False, limit: int = 8, deeper: bool = False) -> list[dict]:
     """Public-domain sounds for a description from the web: Freesound (with a key) or Openverse, then
-    Wikimedia Commons. Answers are remembered on disk, so the same search is never sent twice."""
+    Wikimedia Commons. Answers are remembered on disk, so the same search is never sent twice.
+    `deeper`: the second try when nothing found the first time was right - other words of the description and the
+    next page of results."""
     words = _words(text)
     if not words:
         return []
@@ -153,21 +184,26 @@ def search(text: str, ambience: bool = False, limit: int = 8) -> list[dict]:
     cache_file = _store() / "search.json"
     cache = _json(cache_file, {})
     key = providers.key_for(providers.get("freesound") or {"key": "freesound"})
-    for q in dict.fromkeys(" ".join(t) for t in (words[:3], words[:2]) if t):
-        got = cache.get(q) or []
-        if q not in cache:
-            got = _ask("freesound", _freesound, q, key) if key else []
+    if deeper:
+        tries = [(words[1:3], 1), (words[-2:], 1), (words[:2], 2), ([words[0], words[-1]], 1), (words[:1], 1)]
+    else:
+        tries = [(words[:3], 1), (words[:2], 1)]
+    for q, page in dict.fromkeys((" ".join(t), pg) for t, pg in tries if t):
+        ck = q if page == 1 else f"{q} #p{page}"
+        got = cache.get(ck) or []
+        if ck not in cache:
+            got = (_ask("freesound", _freesound, q, key) if key else []) if page == 1 else []
             if not got:  # no Freesound key (or it did not answer): the library that needs no account
-                got = _ask("openverse", _openverse, q)
+                got = _ask("openverse", _openverse, q, page)
             if len([x for x in got if fits(x)]) < 3:
                 got = got + _ask("wikimedia", _commons, q)
             if got or all(t <= time.time() for t in _throttled.values()):  # an empty answer caused by a refusal is not remembered
-                cache[q] = got
+                cache[ck] = got
                 cache_file.write_text(json.dumps(dict(list(cache.items())[-400:]), ensure_ascii=False), encoding="utf-8")
         for x in got:
             if fits(x):
                 found.setdefault(x["id"], x)
-        if len(found) >= 4:
+        if len(found) >= (8 if deeper else 4):
             break
     return list(found.values())[:limit]
 
@@ -175,16 +211,17 @@ def search(text: str, ambience: bool = False, limit: int = 8) -> list[dict]:
 PICK_SCHEMA = {
     "type": "object",
     "properties": {"picks": {"type": "array", "items": {"type": "object", "properties": {
-        "cue": {"type": "integer"}, "choice": {"type": "integer"}, "why": {"type": "string"},
-    }, "required": ["cue", "choice", "why"], "additionalProperties": False}}},
+        "cue": {"type": "integer"}, "choices": {"type": "array", "items": {"type": "integer"}}, "why": {"type": "string"},
+    }, "required": ["cue", "choices", "why"], "additionalProperties": False}}},
     "required": ["picks"], "additionalProperties": False,
 }
 
 
-def choose(cues: list[dict]) -> dict[int, dict]:
-    """cues: [{want, line, seconds, ambience, candidates}] -> {cue number: chosen candidate}. The sound editor
-    decides; with no AI configured the closest title wins, and only when it shares real words with the cue."""
-    out: dict[int, dict] = {}
+def choose(cues: list[dict]) -> dict[int, list[dict]]:
+    """cues: [{want, line, seconds, ambience, candidates}] -> {cue number: up to 3 candidates, best first}. The sound
+    editor ranks the ones that clearly are the sound (the machine then listens to them); with no AI configured the
+    closest title is the only one, and only when it shares real words with the cue."""
+    out: dict[int, list[dict]] = {}
     if llm.ready("writer"):
         listing = []
         for k, c in enumerate(cues):
@@ -203,16 +240,20 @@ def choose(cues: list[dict]) -> dict[int, dict]:
                 "title names exactly the action; for an effect prefer a short one (the first seconds are what is "
                 "used, so a long field recording where the sound may come late is a bad choice); for a sound that "
                 "plays alone it must last at least as long as stated; for a background bed prefer a long, steady "
-                "recording with no sudden events and no speech. `why`: a few words.",
+                "recording with no sudden events and no speech. `choices`: up to THREE candidate numbers that clearly are "
+                "that sound, best first (each will be listened to before use), or an empty list when none is. `why`: a few words.",
                 "\n\n".join(listing), PICK_SCHEMA, role="writer", max_tokens=4000,
             )
             for p in got.get("picks") or []:
                 try:
-                    k, n = int(p["cue"]), int(p["choice"])
+                    k = int(p["cue"])
+                    ns = [int(x) for x in (p.get("choices") if p.get("choices") is not None else [p.get("choice")]) if x is not None]
                 except (KeyError, TypeError, ValueError):
                     continue
-                if 0 <= k < len(cues) and 1 <= n <= len(cues[k]["candidates"]):
-                    out[k] = cues[k]["candidates"][n - 1]
+                if 0 <= k < len(cues):
+                    got_k = [cues[k]["candidates"][n - 1] for n in dict.fromkeys(ns) if 1 <= n <= len(cues[k]["candidates"])][:3]
+                    if got_k:
+                        out[k] = got_k
             return out
         except llm.QuotaError:
             raise
@@ -222,8 +263,102 @@ def choose(cues: list[dict]) -> dict[int, dict]:
         want = set(_words(c["want"]))
         best = max(c["candidates"], key=lambda x: len(want & set(_words(x["title"] + " " + " ".join(x["tags"])))), default=None)
         if best and len(want & set(_words(best["title"]))) >= min(2, len(want)):
-            out[k] = best
+            out[k] = [best]
     return out
+
+
+# ---------------------------------------------------------------- listening
+# What a sound effect must not be, unless the wanted sound itself says so (a wanted "electronic beep" keeps beeps).
+NOT_EFFECT = ["music", "people talking", "a video game or cartoon sound effect", "electronic beeps", "static noise", "a crowd cheering",
+              "birds singing", "rain falling", "an engine running", "wind blowing", "an animal",
+              # sounds easily taken for one another (a heartbeat for footsteps on stairs): each must beat its look-alikes
+              "a heartbeat", "a drum beat", "footsteps", "knocking on a door", "running water", "a bell ringing", "paper rustling"]
+NOT_BED = ["music", "people talking", "a loud bang", "electronic beeps", "a video game sound effect", "a siren"]
+P_EFFECT, P_ALONE, COS_MIN = 0.45, 0.62, 0.15   # how sure the listener must be: for an effect, for one heard alone
+_EARS: dict = {}
+
+
+def _negatives(want: str, ambience: bool) -> list[str]:
+    have = _stems(want)
+    return [x for x in (NOT_BED if ambience else NOT_EFFECT) if not (_stems(x) & have)]
+
+
+def _probe(py: Path) -> bool:
+    try:
+        r = subprocess.run([str(py), "-c", "import torch, transformers; from transformers import ClapModel"], stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ears() -> Path | None:
+    """A Python on this machine that can run the listener (an engine's own, with torch and transformers), or None."""
+    if config.get("sfx_listen") is False:
+        return None
+    if "py" in _EARS and time.time() - _EARS.get("at", 0) < 3600:
+        return _EARS["py"]
+    cands: list[Path] = []
+    try:
+        from ..setup import comfy
+
+        if comfy.python_exe():
+            cands.append(Path(comfy.python_exe()))
+    except Exception:  # noqa: BLE001
+        pass
+    for name in ("musicgen", "vieneu", "f5", "f5vi", "vietsub"):
+        v = config.TOOLS / "engines" / name / ".venv"
+        cands.append(v / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python"))
+    seen_file = _store() / "ears.json"
+    seen = _json(seen_file, {})
+    found = None
+    for py in cands:
+        if not py.exists():
+            continue
+        was = seen.get(str(py)) or {}
+        if was.get("ok") is False and time.time() - float(was.get("at") or 0) < 3 * 86400:
+            continue
+        ok = bool(was.get("ok")) or _probe(py)
+        seen[str(py)] = {"ok": ok, "at": time.time()}
+        if ok:
+            found = py
+            break
+    seen_file.write_text(json.dumps(seen), encoding="utf-8")
+    _EARS.update(py=found, at=time.time())
+    return found
+
+
+def listen(items: list[dict], log=print) -> dict | None:
+    """items: [{key, path, want, ambience}] -> {key: {p, cos} or {error}}; None when this machine cannot listen."""
+    py = ears()
+    if not py or not items:
+        return None
+    work = _store() / "listen"
+    work.mkdir(exist_ok=True)
+    job = {"ffmpeg": config.find_tool("ffmpeg"), "model": config.get("sfx_listen_model") or "laion/clap-htsat-unfused",
+           "cache": str(config.TOOLS / "engines" / "clap" / "hf"), "out": str(work / "scores.json"),
+           "items": [{"key": it["key"], "path": it["path"], "want": it["want"], "negatives": _negatives(it["want"], it.get("ambience", False)),
+                      "start": 1.0 if it.get("ambience") else 0.0, "seconds": 10.0 if it.get("ambience") else 6.0} for it in items]}
+    (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+    (work / "scores.json").unlink(missing_ok=True)
+    p = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / "clap_worker.py"), str(work / "job.json")], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    tail: list[str] = []
+    try:
+        with proc.tracked(p):   # killed at once when the video is cancelled
+            for line in p.stdout:
+                if line.strip() and not line.startswith("DONE "):
+                    tail = (tail + [line.strip()])[-8:]
+        p.wait(timeout=1800)
+    except BaseException:
+        p.kill()
+        raise
+    proc.check()
+    scores = _json(work / "scores.json", None)
+    if p.returncode != 0 or not isinstance(scores, dict):
+        log("Chưa nghe thử được tiếng động (" + (" ".join(tail)[-200:] or f"mã lỗi {p.returncode}") + "): chỉ dùng tiếng AI chọn theo tên, không để tiếng nào vang một mình.")
+        _EARS.update(py=None, at=time.time())   # do not try again for this video
+        return None
+    return scores
 
 
 def _level(path: Path) -> tuple[float, float]:
@@ -238,6 +373,11 @@ def _level(path: Path) -> tuple[float, float]:
 def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
     """Download the chosen sound (kept in data/sfx/web), cut it to start on the sound itself, bring it to the
     level every effect shares, and write it to `out`."""
+    return shape(raw_file(cand, ambience), out, seconds, ambience)
+
+
+def raw_file(cand: dict, ambience: bool = False) -> Path:
+    """The recording itself on this machine: a file of the pack or the owner's, or downloaded once into data/sfx/web."""
     store = _store()
     ext = Path(str(cand.get("url") or "").split("?")[0]).suffix.lower()
     raw = store / f"{cand['id']}{ext if ext in ('.mp3', '.ogg', '.oga', '.wav', '.flac', '.opus', '.m4a') else '.mp3'}"
@@ -257,16 +397,25 @@ def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
         rows = [r for r in _json(credits, []) if r.get("id") != cand["id"]]
         rows.append({**{k: cand.get(k, "") for k in ("id", "title", "creator", "license", "source", "page", "url", "seconds", "tags")}, "ambience": ambience, "wants": []})
         credits.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    return raw
+
+
+def shape(raw: Path, out: Path, seconds: float, ambience: bool) -> Path:
+    """Cut to start on the sound, cleaned (no rumble under 70 Hz, no harsh top over 12 kHz, no click at the start),
+    brought to a common loudness by its average (a long sound is never as loud as the voice; the peak is capped)."""
     ff = config.find_tool("ffmpeg")
     out.parent.mkdir(parents=True, exist_ok=True)
     cut = out.with_suffix(".cut.wav")
     # a bed skips the first second (handling noise) and keeps a long stretch; an effect starts exactly where
     # the sound starts, so it lands on the moment the director placed it
-    shape = f"atrim=start=1:end={1 + max(20.0, seconds):.1f},asetpts=PTS-STARTPTS" if ambience else f"silenceremove=start_periods=1:start_threshold=-42dB,atrim=0:{max(1.0, seconds):.1f}"
+    trim = f"atrim=start=1:end={1 + max(20.0, seconds):.1f},asetpts=PTS-STARTPTS" if ambience else f"silenceremove=start_periods=1:start_threshold=-42dB,atrim=0:{max(1.0, seconds):.1f}"
+    clean = "highpass=f=70,lowpass=f=12000" + ("" if ambience else ",afade=t=in:d=0.015")
     try:
-        subprocess.run([ff, "-y", "-v", "error", "-i", str(raw), "-af", shape + ",aresample=48000", "-ac", "2", "-c:a", "pcm_s16le", str(cut)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
+        subprocess.run([ff, "-y", "-v", "error", "-i", str(raw), "-af", trim + "," + clean + ",aresample=48000", "-ac", "2", "-c:a", "pcm_s16le", str(cut)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
         mean, peak = _level(cut)
-        gain = min(-24.0 - mean, -6.0 - peak) if ambience else min(-3.0 - peak, 30.0)  # beds by average level, effects by their peak
+        # beds and effects alike by their average level (effects a little louder), the peak never past -6 dB: an effect
+        # used to be pushed to its peak, so a long sound came out as loud as the narrator
+        gain = min(-24.0 - mean, -6.0 - peak) if ambience else min(-21.0 - mean, -6.0 - peak, 30.0)
         subprocess.run([ff, "-y", "-v", "error", "-i", str(cut), "-af", f"volume={gain:.1f}dB", "-c:a", "libmp3lame", "-q:a", "3", str(out)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
     except subprocess.CalledProcessError as e:
         raise SfxError("không xử lý được file tiếng động tải về") from e
@@ -288,41 +437,84 @@ def _remember(cand: dict, want: str) -> None:
             return
 
 
-def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log) -> None:
-    """One pass of the sound editor over the cues still open, with candidates from `lookup`."""
+def _forget(cand: dict, want: str) -> None:
+    """A sound the listener found NOT to be what it was once chosen for: it is no longer offered for that."""
+    credits = _store() / "credits.json"
+    rows = _json(credits, [])
+    for r in rows:
+        if r.get("id") == cand.get("id") and want in (r.get("wants") or []):
+            r["wants"] = [w for w in r["wants"] if w != want]
+            credits.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+            return
+
+
+def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log, heard: dict | None = None) -> None:
+    """One pass of the sound editor over the cues still open, with candidates from `lookup`: the editor ranks the
+    ones that clearly are the sound, the machine listens to them, and the best one it hears as that sound is used."""
     todo = []
     for k in left:
         c = cues[k]
         cands = lookup(c["want"], c.get("ambience", False))
         if c.get("beat"):  # heard alone: it must last
             cands = [x for x in cands if x["seconds"] >= c["seconds"] - 0.5]
+        cands = [x for x in cands if x["id"] not in (c.get("tried") or [])]   # already heard (and turned down) for this cue
         if cands:
             todo.append((k, {**c, "candidates": cands}))
     if not todo:
         return
     picks = choose([c for _, c in todo])
+    tries: list[tuple[int, dict, dict, Path]] = []
     for n, (k, c) in enumerate(todo):
-        cand = picks.get(n)
-        if not cand:
+        for cand in picks.get(n) or []:
+            cues[k].setdefault("tried", []).append(cand["id"])
+            try:
+                tries.append((k, c, cand, raw_file(cand, c.get("ambience", False))))
+            except SfxError as e:
+                log(f"Bỏ qua một bản của tiếng \"{c['want'][:50]}\": {e}")
+    if not tries:
+        return
+    scores = listen([{"key": f"{k}:{t}", "path": str(raw), "want": c["want"], "ambience": c.get("ambience", False)} for t, (k, c, _, raw) in enumerate(tries)], log)
+    best: dict[int, tuple] = {}
+    for t, (k, c, cand, raw) in enumerate(tries):
+        if scores is None:   # nothing to listen with: the editor's first choice, never one heard alone (see find)
+            best.setdefault(k, (0.0, cand, raw, None))
             continue
+        s = scores.get(f"{k}:{t}") or {}
+        need = P_ALONE if c.get("beat") else P_EFFECT
+        if "error" in s or float(s.get("p") or 0) < need or float(s.get("cos") or 0) < COS_MIN:
+            _forget(cand, c["want"])
+            continue
+        if k not in best or s["p"] > best[k][0]:
+            best[k] = (float(s["p"]), cand, raw, s)
+    for k, (p, cand, raw, s) in best.items():
+        c = cues[k]
         try:
-            out[k] = fetch(cand, Path(c["out"]), c["seconds"], c.get("ambience", False))
+            out[k] = shape(raw, Path(c["out"]), c["seconds"], c.get("ambience", False))
             _remember(cand, c["want"])
+            if heard is not None:
+                heard[k] = s
         except SfxError as e:
             log(f"Bỏ qua tiếng \"{c['want'][:50]}\": {e}")
+    if scores is not None:
+        lost = [cues[k]["want"] for k in dict.fromkeys(k for k, *_ in tries) if k not in best]
+        if lost:
+            log(f"Nghe thử: bỏ {len(lost)} tiếng không đúng là tiếng cần ({'; '.join(w[:40] for w in lost[:4])}).")
 
 
-def find(cues: list[dict], log=print) -> dict[int, Path]:
+def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Path]:
     """cues: [{want, line, seconds, ambience, beat, out}] -> {cue number: file ready for the mix}.
     The sounds on this machine come first (the pack shipped with the app, and everything downloaded for
     earlier videos); the web is only asked for what is still missing. Never raises for a missing sound:
     a cue nothing fits simply gets no file."""
     out: dict[int, Path] = {}
-    _round(cues, list(range(len(cues))), local, out, log)
+    _round(cues, list(range(len(cues))), local, out, log, heard)
     here = len(out)
     left = [k for k in range(len(cues)) if k not in out]
     if left and enabled():
-        _round(cues, left, search, out, log)
+        _round(cues, left, search, out, log, heard)
+        left = [k for k in range(len(cues)) if k not in out]
+        if left:   # still missing (nothing right was found, or nothing was heard as right): other words, the next page
+            _round(cues, left, lambda text, amb: search(text, amb, deeper=True), out, log, heard)
         if len(out) == here and all(t > time.time() for k, t in _throttled.items() if k != "freesound"):
             log("Thư viện tiếng động miễn phí trên mạng đang giới hạn lượt tìm (nhập API key Freesound miễn phí ở trang Kết nối để có hạn mức lớn hơn).")
     skipped = len(cues) - len(out)

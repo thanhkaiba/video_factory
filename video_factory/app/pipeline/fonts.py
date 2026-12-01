@@ -69,7 +69,11 @@ def can_draw(code: str) -> bool:
 
 
 def latin(lang: str) -> bool:
-    return lang != "ja"
+    """Written in Latin letters (the display fonts for thumbnails cover only those)."""
+    try:
+        return bool(languages.get(lang).get("latin", lang != "ja"))
+    except Exception:  # noqa: BLE001
+        return lang != "ja"
 
 
 def _all_downloads(lang: str) -> list[list[str]]:

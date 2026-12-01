@@ -164,7 +164,11 @@ CHANNEL_DEFAULTS = {
     "publish_time": "",  # HH:MM local; empty = publish immediately on approval
     "publish_days": "",  # the weekdays a video goes public, e.g. "3,5,7" (thứ Ba, Năm, Bảy; CN = Sunday); empty = every day
     "keep_ready": 0,  # the server keeps this many videos made or being made ahead of the posting days (0 = off)
-    "shorts_teaser": False,  # each long video also posts a vertical Short cut from its opening, linking to the full episode
+    "shorts_teaser": False,  # each long video also posts a vertical Short cut from it, linking to the full episode
+    "teaser_pick": "best",  # which stretch the Short is: "best" = the one the AI finds strongest, "opening" = the start
+    "sub_numbers": True,  # amounts, prices, percentages and dates in the subtitles kept whole and in the highlight colour
+    "video_check": True,  # the finished file is checked (black picture, long silence, level, cut short); a problem holds it back
+    "scene_refs": True,  # with faces kept on this machine: full-length pictures of the cast and pictures of recurring places
     "shorts_seconds": 50,  # how long that Short is (20-59 s)
     "compile_day": "",  # a weekly compilation of the week's episodes on that day: "CN", "7"... ("" = none)
     "compile_count": 5,  # how many of the latest episodes go into it (2-10)

@@ -280,15 +280,30 @@ def _market(language: str, market: str) -> tuple[str, str]:
         name = lang.get("name") or lang.get("label") or language
     except Exception:
         name = language or "Vietnamese"
-    default = {"vi": "Việt Nam", "ja": "Nhật Bản", "en": "Hoa Kỳ", "ko": "Hàn Quốc"}.get(language, name)
+    try:
+        default = languages.get(language).get("market") or name
+    except Exception:  # noqa: BLE001
+        default = name
     return (market or default).strip()[:80], str(name)
 
 
 def _prompt(p: dict) -> str:
-    market, lang = _market(p.get("language", "vi"), p.get("market", ""))
     fmt = {"long": "long videos (8-20 minutes, 16:9)", "short": "Shorts (under 60 seconds, 9:16)"}.get(p.get("format"), "either long videos or Shorts, whichever fits the niche")
     hint = str(p.get("hint") or "").strip()[:800]
-    return PROMPT.format(market=market, lang=lang, fmt=fmt, hint=f"The owner's own leaning (use it as a direction, not a limit): {hint}\n" if hint else "")
+    lean = f"The owner's own leaning (use it as a direction, not a limit): {hint}\n" if hint else ""
+    if p.get("language") == "auto":   # no language chosen yet: the AI weighs the audiences this app can make videos for
+        offer = "; ".join(f"{code} = {l['name']} ({l.get('market') or l['name']})" for code, l in languages.all().items())
+        market = str(p.get("market") or "").strip()[:80]
+        text = PROMPT.format(market=market or "the one you judge best (see below)", lang="that market's language", fmt=fmt, hint=lean)
+        text = text.replace("Write every text field in Vietnamese", (
+            "The owner has NOT chosen a language. The channel can be made in any of these: " + offer + ". "
+            + (f"Stay in this market: {market}. " if market else "Weigh the markets against each other: ")
+            + "for each idea choose the market and language where it has the best chance - demand against supply, what "
+            "advertisers pay per view there, how natural an AI voice sounds in that language - and say why in `why_win`. "
+            "Ideas may differ in language.\n\nWrite every text field in Vietnamese"))
+        return text.replace('"format": "long" or "short",', '"language": one of the codes above, the language of this idea\'s videos,\n   "market": "the country or audience it targets",\n   "format": "long" or "short",')
+    market, lang = _market(p.get("language", "vi"), p.get("market", ""))
+    return PROMPT.format(market=market, lang=lang, fmt=fmt, hint=lean)
 
 
 def _parse(text: str, again=None) -> dict:

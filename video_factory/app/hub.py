@@ -224,7 +224,7 @@ def state(vids: list[dict] | None = None) -> dict:
 
     vids = db.list_videos() if vids is None else vids
     setup = _setting_up()
-    cur = int(jobs._worker.get("vid") or 0)
+    cur = int(jobs.working() or 0)
     v = next((x for x in vids if x["id"] == cur), None) if cur else None
     st = "setup" if setup else "busy" if cur or any(x["status"] == "queued" for x in vids) else "available"
     from . import remote

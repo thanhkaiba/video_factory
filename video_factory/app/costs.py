@@ -31,7 +31,9 @@ AI_LABELS = {"anthropic": "Claude API", "claude_code": "Claude Code", "codex": "
 SPEND_FILE = config.DATA / "spend.json"
 
 _lock = threading.Lock()
-_run: dict | None = None  # {"thread": ident, "stage": str, "steps": {stage: entry}}
+# {thread ident: {"stage": str, "since": float, "steps": {stage: entry}}}: one per video being worked on (a video in its
+# GPU steps and the one before it finishing its render can run at the same time, each in its own thread)
+_runs: dict[int, dict] = {}
 
 
 def _entry() -> dict:
@@ -40,47 +42,46 @@ def _entry() -> dict:
 
 def begin() -> None:
     """Start recording for the video this thread is about to work on."""
-    global _run
     with _lock:
-        _run = {"thread": threading.get_ident(), "stage": "", "steps": {}, "since": time.time()}
+        _runs[threading.get_ident()] = {"stage": "", "steps": {}, "since": time.time()}
 
 
-def _close_stage() -> None:
+def _close_stage(r: dict | None) -> None:
     """Book the time spent in the stage that is ending (caller holds _lock)."""
-    if _run and _run["stage"]:
-        s = _run["steps"].setdefault(_run["stage"], _entry())
-        s["sec"] = round(s.get("sec", 0.0) + time.time() - _run["since"], 1)
+    if r and r["stage"]:
+        s = r["steps"].setdefault(r["stage"], _entry())
+        s["sec"] = round(s.get("sec", 0.0) + time.time() - r["since"], 1)
 
 
 def stage(name: str) -> None:
     with _lock:
-        if _run and _run["thread"] == threading.get_ident():
-            _close_stage()
-            _run["stage"] = name
-            _run["since"] = time.time()
+        r = _runs.get(threading.get_ident())
+        if r:
+            _close_stage(r)
+            r["stage"] = name
+            r["since"] = time.time()
 
 
-def current() -> tuple[str, float]:
-    """(stage the worker is in, seconds it has been there) - for the time-left estimate."""
+def current(ident: int | None = None) -> tuple[str, float]:
+    """(stage that video's thread is in, seconds it has been there) - for the time-left estimate."""
     with _lock:
-        return (_run["stage"], time.time() - _run["since"]) if _run else ("", 0.0)
+        r = _runs.get(ident or threading.get_ident())
+        return (r["stage"], time.time() - r["since"]) if r else ("", 0.0)
 
 
 def end() -> dict:
     """Stop recording and return {stage: entry} for the segment that just ran."""
-    global _run
     with _lock:
-        _close_stage()
-        steps, _run = (_run or {}).get("steps", {}), None
-    return steps
+        r = _runs.pop(threading.get_ident(), None)
+        _close_stage(r)
+    return (r or {}).get("steps", {})
 
 
 def _step() -> dict | None:
     # Only calls made by the pipeline's own thread belong to the video; a request handler asking
     # the AI for topic ideas meanwhile is counted for the provider but not for this video.
-    if _run and _run["thread"] == threading.get_ident():
-        return _run["steps"].setdefault(_run["stage"] or "other", _entry())
-    return None
+    r = _runs.get(threading.get_ident())
+    return r["steps"].setdefault(r["stage"] or "other", _entry()) if r else None
 
 
 def ai_price(model: str) -> tuple[float, float] | None:

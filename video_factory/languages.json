@@ -75,7 +75,19 @@
           "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
         ]
       ]
-    }
+    },
+    "market": "Việt Nam",
+    "latin": true,
+    "strings": {
+      "teaser_cta": "Xem tập đầy đủ trên kênh »",
+      "compile_title": "Trọn bộ {n} tập: {title} ({mins} phút)",
+      "compile_desc": "Các tập trong tuần, nghe liền một mạch.",
+      "compile_playlist": "Trọn bộ các tập",
+      "said": "{name} nói:",
+      "episode": "Tập {n}",
+      "chapter": "Chương {n}"
+    },
+    "pace_ceiling": 4.3
   },
   "ja": {
     "label": "Tiếng Nhật",
@@ -155,6 +167,593 @@
           "NotoSansCJKjp-Black.otf",
           "Noto Sans CJK JP Black",
           "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Japanese/NotoSansCJKjp-Black.otf"
+        ]
+      ]
+    },
+    "market": "Nhật Bản",
+    "latin": false,
+    "strings": {
+      "teaser_cta": "フル版はチャンネルで »",
+      "compile_title": "【総集編】{title} ほか{n}話（{mins}分）",
+      "compile_desc": "今週のお話をまとめてどうぞ。",
+      "compile_playlist": "総集編",
+      "said": "{name}：",
+      "episode": "第{n}話",
+      "chapter": "第{n}章"
+    }
+  },
+  "en": {
+    "label": "Tiếng Anh",
+    "name": "English",
+    "market": "Hoa Kỳ",
+    "unit": "words",
+    "units_per_sec": 2.5,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a English text-to-speech engine: write every number, date, time, unit, currency and symbol out in English words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose English pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Once upon a time, in a small village by the river, a grandmother and her grandson lived together.",
+    "strings": {
+      "teaser_cta": "Full episode on the channel »",
+      "compile_title": "{n} episodes in one: {title} ({mins} min)",
+      "compile_desc": "This week's episodes, one after another.",
+      "compile_playlist": "Full collections",
+      "said": "{name} said:",
+      "episode": "Episode {n}",
+      "chapter": "Chapter {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 2.9
+  },
+  "es": {
+    "label": "Tiếng Tây Ban Nha",
+    "name": "Spanish",
+    "market": "Mexico và các nước nói tiếng Tây Ban Nha",
+    "unit": "words",
+    "units_per_sec": 2.7,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Spanish text-to-speech engine: write every number, date, time, unit, currency and symbol out in Spanish words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Spanish pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Había una vez, en un pequeño pueblo junto al río, una abuela que vivía con su nieto.",
+    "strings": {
+      "teaser_cta": "Episodio completo en el canal »",
+      "compile_title": "{n} episodios en uno: {title} ({mins} min)",
+      "compile_desc": "Los episodios de la semana, uno tras otro.",
+      "compile_playlist": "Colecciones completas",
+      "said": "{name} dijo:",
+      "episode": "Episodio {n}",
+      "chapter": "Capítulo {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 3.2
+  },
+  "pt": {
+    "label": "Tiếng Bồ Đào Nha",
+    "name": "Portuguese",
+    "market": "Brazil",
+    "unit": "words",
+    "units_per_sec": 2.6,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Portuguese text-to-speech engine: write every number, date, time, unit, currency and symbol out in Portuguese words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Portuguese pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Era uma vez, numa pequena aldeia à beira do rio, uma avó que vivia com o neto.",
+    "strings": {
+      "teaser_cta": "Episódio completo no canal »",
+      "compile_title": "{n} episódios em um: {title} ({mins} min)",
+      "compile_desc": "Os episódios da semana, um após o outro.",
+      "compile_playlist": "Coleções completas",
+      "said": "{name} disse:",
+      "episode": "Episódio {n}",
+      "chapter": "Capítulo {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 3.1
+  },
+  "fr": {
+    "label": "Tiếng Pháp",
+    "name": "French",
+    "market": "Pháp",
+    "unit": "words",
+    "units_per_sec": 2.6,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a French text-to-speech engine: write every number, date, time, unit, currency and symbol out in French words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose French pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Il était une fois, dans un petit village au bord de la rivière, une grand-mère qui vivait avec son petit-fils.",
+    "strings": {
+      "teaser_cta": "Épisode complet sur la chaîne »",
+      "compile_title": "{n} épisodes en un : {title} ({mins} min)",
+      "compile_desc": "Les épisodes de la semaine, à la suite.",
+      "compile_playlist": "Intégrales",
+      "said": "{name} a dit :",
+      "episode": "Épisode {n}",
+      "chapter": "Chapitre {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 3.1
+  },
+  "de": {
+    "label": "Tiếng Đức",
+    "name": "German",
+    "market": "Đức",
+    "unit": "words",
+    "units_per_sec": 2.2,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a German text-to-speech engine: write every number, date, time, unit, currency and symbol out in German words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose German pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 40,
+      "short": 18
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Es war einmal, in einem kleinen Dorf am Fluss, eine Großmutter, die mit ihrem Enkel lebte.",
+    "strings": {
+      "teaser_cta": "Ganze Folge auf dem Kanal »",
+      "compile_title": "{n} Folgen am Stück: {title} ({mins} Min.)",
+      "compile_desc": "Die Folgen der Woche, eine nach der anderen.",
+      "compile_playlist": "Ganze Sammlungen",
+      "said": "{name} sagte:",
+      "episode": "Folge {n}",
+      "chapter": "Kapitel {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 2.6
+  },
+  "id": {
+    "label": "Tiếng Indonesia",
+    "name": "Indonesian",
+    "market": "Indonesia",
+    "unit": "words",
+    "units_per_sec": 2.4,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Indonesian text-to-speech engine: write every number, date, time, unit, currency and symbol out in Indonesian words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Indonesian pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 44,
+      "short": 20
+    },
+    "thumbnail_uppercase": true,
+    "latin": true,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "Dahulu kala, di sebuah desa kecil di tepi sungai, hiduplah seorang nenek bersama cucunya.",
+    "strings": {
+      "teaser_cta": "Episode lengkap di channel »",
+      "compile_title": "{n} episode sekaligus: {title} ({mins} menit)",
+      "compile_desc": "Episode minggu ini, berurutan.",
+      "compile_playlist": "Koleksi lengkap",
+      "said": "{name} berkata:",
+      "episode": "Episode {n}",
+      "chapter": "Bab {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "BeVietnamPro-ExtraBold.ttf",
+          "Be Vietnam Pro ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-ExtraBold.ttf"
+        ],
+        [
+          "BeVietnamPro-Bold.ttf",
+          "Be Vietnam Pro",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/segoeuib.ttf",
+          "Segoe UI"
+        ],
+        [
+          "C:/Windows/Fonts/arialbd.ttf",
+          "Arial"
+        ],
+        [
+          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "DejaVu Sans"
+        ],
+        [
+          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+          "Arial"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "BeVietnamPro-Black.ttf",
+          "Be Vietnam Pro Black",
+          "https://github.com/google/fonts/raw/main/ofl/bevietnampro/BeVietnamPro-Black.ttf"
+        ]
+      ]
+    },
+    "pace_ceiling": 2.9
+  },
+  "ko": {
+    "label": "Tiếng Hàn",
+    "name": "Korean",
+    "market": "Hàn Quốc",
+    "unit": "characters",
+    "units_per_sec": 6.5,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Korean text-to-speech engine: write every number, date, time, unit, currency and symbol out in Korean words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Korean pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 26,
+      "short": 14
+    },
+    "thumbnail_uppercase": false,
+    "latin": false,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "옛날 옛적, 강가의 작은 마을에 할머니와 손자가 함께 살았습니다.",
+    "strings": {
+      "teaser_cta": "전체 에피소드는 채널에서 »",
+      "compile_title": "{n}편 몰아보기: {title} ({mins}분)",
+      "compile_desc": "이번 주 에피소드를 한 번에.",
+      "compile_playlist": "전체 모음",
+      "said": "{name}:",
+      "episode": "{n}화",
+      "chapter": "{n}장"
+    },
+    "fonts": {
+      "download": [
+        [
+          "NotoSansCJKkr-Black.otf",
+          "Noto Sans CJK KR Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Black.otf"
+        ],
+        [
+          "NotoSansCJKkr-Bold.otf",
+          "Noto Sans CJK KR",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Bold.otf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/malgunbd.ttf",
+          "Malgun Gothic"
+        ],
+        [
+          "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+          "Noto Sans CJK KR"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "NotoSansCJKkr-Black.otf",
+          "Noto Sans CJK KR Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Black.otf"
+        ]
+      ]
+    }
+  },
+  "zh": {
+    "label": "Tiếng Trung (giản thể)",
+    "name": "Simplified Chinese",
+    "market": "Trung Quốc, Đài Loan, Singapore và người Hoa",
+    "unit": "characters",
+    "units_per_sec": 4.5,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Simplified Chinese text-to-speech engine: write every number, date, time, unit, currency and symbol out in Simplified Chinese words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Simplified Chinese pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "chars",
+    "subtitle_chars": {
+      "long": 22,
+      "short": 12
+    },
+    "thumbnail_uppercase": false,
+    "latin": false,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "从前，在河边的一个小村庄里，住着一位奶奶和她的孙子。",
+    "strings": {
+      "teaser_cta": "完整剧集请看频道 »",
+      "compile_title": "{n}集连播：{title}（{mins}分钟）",
+      "compile_desc": "本周剧集，一次看完。",
+      "compile_playlist": "完整合集",
+      "said": "{name}说：",
+      "episode": "第{n}集",
+      "chapter": "第{n}章"
+    },
+    "fonts": {
+      "download": [
+        [
+          "NotoSansCJKsc-Black.otf",
+          "Noto Sans CJK SC Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Black.otf"
+        ],
+        [
+          "NotoSansCJKsc-Bold.otf",
+          "Noto Sans CJK SC",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/msyhbd.ttc",
+          "Microsoft YaHei"
+        ],
+        [
+          "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+          "Noto Sans CJK SC"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "NotoSansCJKsc-Black.otf",
+          "Noto Sans CJK SC Black",
+          "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Black.otf"
+        ]
+      ]
+    }
+  },
+  "th": {
+    "label": "Tiếng Thái",
+    "name": "Thai",
+    "market": "Thái Lan",
+    "unit": "characters",
+    "units_per_sec": 11.0,
+    "spoken_rule": "`spoken` is the same sentence rewritten for a Thai text-to-speech engine: write every number, date, time, unit, currency and symbol out in Thai words as a narrator reads them aloud, expand abbreviations, and respell any foreign name or word whose Thai pronunciation is not obvious. Keep the punctuation, since it drives the pauses.",
+    "word_mode": "space",
+    "subtitle_chars": {
+      "long": 40,
+      "short": 20
+    },
+    "thumbnail_uppercase": false,
+    "latin": false,
+    "engines": [],
+    "default_engine": "elevenlabs",
+    "preview_text": "กาลครั้งหนึ่งนานมาแล้ว ในหมู่บ้านเล็กๆ ริมแม่น้ำ มีคุณยายกับหลานชายอาศัยอยู่ด้วยกัน",
+    "strings": {
+      "teaser_cta": "ดูตอนเต็มได้ที่ช่อง »",
+      "compile_title": "รวม {n} ตอน: {title} ({mins} นาที)",
+      "compile_desc": "ตอนของสัปดาห์นี้ ดูต่อเนื่อง",
+      "compile_playlist": "รวมทุกตอน",
+      "said": "{name} พูดว่า:",
+      "episode": "ตอนที่ {n}",
+      "chapter": "บทที่ {n}"
+    },
+    "fonts": {
+      "download": [
+        [
+          "Kanit-ExtraBold.ttf",
+          "Kanit ExtraBold",
+          "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-ExtraBold.ttf"
+        ],
+        [
+          "Kanit-Bold.ttf",
+          "Kanit",
+          "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf"
+        ]
+      ],
+      "system": [
+        [
+          "C:/Windows/Fonts/LeelUIsl.ttf",
+          "Leelawadee UI"
+        ],
+        [
+          "C:/Windows/Fonts/tahomabd.ttf",
+          "Tahoma"
+        ]
+      ],
+      "thumbnail": [
+        [
+          "Kanit-Black.ttf",
+          "Kanit Black",
+          "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Black.ttf"
         ]
       ]
     }

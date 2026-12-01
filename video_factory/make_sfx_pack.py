@@ -69,7 +69,7 @@ def main() -> None:
             continue
         picks = sfx.choose(batch)
         for n, c in enumerate(batch):
-            cand = picks.get(n)
+            cand = (picks.get(n) or [None])[0]   # the editor's first choice
             if not cand:
                 print(f"  - {c['want']}: nothing right")
                 continue

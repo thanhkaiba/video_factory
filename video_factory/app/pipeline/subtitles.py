@@ -14,6 +14,44 @@ from . import fonts
 
 _PUNCT_VI = re.compile(r"(?<=[,.;:!?…])\s+")
 
+# What a viewer's eye looks for in a line: an amount, a price, a percentage, an age, a date, a time. Kept on one page
+# (the space inside "5 triệu" becomes unbreakable) and drawn in the highlight colour.
+_UNIT_VI = (r"(?:nghìn|ngàn|triệu|tỷ|tỉ)(?:\s(?:đồng|USD|đô))?|%|₫|đ|đồng|k|USD|đô|tuổi|năm|tháng|ngày|giờ|phút|giây|tuần"
+            r"|km|kg|cm|mm|m|lít|độ|lần|người")
+NUM_SPACE = re.compile(r"(?<![\w.,])(\$?\d{1,3}(?:[.,]\d{3})+|\$?\d+(?:[.,]\d+)?(?:/\d{1,2}(?:/\d{2,4})?)?)(?:(\s?)(" + _UNIT_VI + r")(?!\w))?", re.I)
+NUM_JA = re.compile(r"[0-9０-９][0-9０-９,，.．]*(?:万円|億円|円|万元|亿元|元|块|万|億|亿|歳|岁|年|か月|ヶ月|个月|月|日|号|時間|小时|時|点|分|秒|%|％|人|回|次)?")
+# a page should not end on a word that leans on the next one ("của", "và", "những"...): it moves to the next page
+_LEAN_VI = {"và", "của", "là", "thì", "mà", "những", "các", "một", "với", "để", "bởi", "rằng", "nhưng", "hoặc", "tại", "khi", "nếu",
+            "vì", "đã", "đang", "sẽ", "the", "a", "an", "of", "and", "to"}
+
+
+def _glue_numbers(text: str) -> str:
+    """'5 triệu' -> '5\u00a0triệu': the page splitter breaks on ordinary spaces only."""
+    return NUM_SPACE.sub(lambda m: m.group(1) + (("\u00a0" if m.group(2) else "") + m.group(3).replace(" ", "\u00a0") if m.group(3) else ""), text)
+
+
+def light_numbers(text: str, lang: str, on: str, off: str) -> str:
+    """The numbers of a subtitle line wrapped in colour overrides (ASS): `on` before, `off` after."""
+    rx = NUM_SPACE if languages.get(lang)["word_mode"] == "space" else NUM_JA
+    return rx.sub(lambda m: f"{on}{m.group(0)}{off}" if m.group(0).strip() else m.group(0), text)
+
+
+def _no_tails(parts: list[str], limit: int) -> list[str]:
+    """Inside one clause: a last page of one or two words takes a word from the page before; a page ending on a word
+    that leans on the next one gives that word to the next page - as long as the pages still fit."""
+    room = limit + 6
+    for k in range(len(parts) - 1):
+        a, b = parts[k].split(" "), parts[k + 1].split(" ")
+        while len(a) > 2 and a[-1].lower().strip(",.") in _LEAN_VI and len(" ".join([a[-1], *b])) <= room:
+            b.insert(0, a.pop())
+        parts[k], parts[k + 1] = " ".join(a), " ".join(b)
+    if len(parts) >= 2:
+        a, b = parts[-2].split(" "), parts[-1].split(" ")
+        while len(b) <= 2 and len(a) >= 5 and len(" ".join([a[-1], *b])) <= room:
+            b.insert(0, a.pop())
+        parts[-2], parts[-1] = " ".join(a), " ".join(b)
+    return [p for p in parts if p.strip()]
+
 
 def _ja_phrases(text: str) -> list[str]:
     try:
@@ -47,18 +85,20 @@ def chunk(text: str, lang: str, max_chars: int) -> list[str]:
                 out.append(cur)
         return [c.rstrip("、。") for c in out if c.strip("、。 ")]
     out = []
+    text = _glue_numbers(text)
     for clause in _PUNCT_VI.split(text):
         # balanced pages: a long clause is cut into equal parts, not "full line + two leftover words"
         target = len(clause) / math.ceil(len(clause) / max_chars)
-        cur = ""
+        cur, parts = "", []
         for word in clause.split(" "):
             if cur and (len(cur) + 1 + len(word) > max_chars or len(cur) >= target):
-                out.append(cur)
+                parts.append(cur)
                 cur = word
             else:
                 cur = f"{cur} {word}".strip()
         if cur:
-            out.append(cur)
+            parts.append(cur)
+        out += _no_tails(parts, max_chars)
     # merge a very short tail into the previous page when it fits
     merged: list[str] = []
     for c in out:
@@ -126,10 +166,12 @@ def write_ass(events, out: Path, cfg: dict, width: int, height: int, hook: str |
     outline = max(2, size // 12)
     pop = r"{\fscx85\fscy85\t(0,90,\fscx100\fscy100)}" if fmt == "short" or style == "word" else r"{\fad(60,40)}"
 
+    lit = cfg.get("sub_numbers") is not False   # numbers in the highlight colour (not in karaoke, where colour shows the timing)
+
     def body(a: float, b: float, text: str) -> str:
         text = text.replace("{", "(").replace("}", ")")
         if style != "karaoke":
-            return pop + text
+            return pop + (light_numbers(text, lang, "{\\1c" + accent + "&}", "{\\1c" + primary + "&}") if lit else text)
         parts = tokens(text, lang)
         total = sum(max(1, len(p.strip())) for p in parts) or 1
         return "".join(f"{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for p in parts).rstrip()
@@ -153,6 +195,40 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if hook and hook.strip():
         lines.insert(0, f"Dialogue: 1,{_ts(0.15)},{_ts(3.3)},Hook,,0,0,0,,{{\\fad(150,300)}}{hook.strip().replace('{', '(').replace('}', ')')}")
     out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, family: str, accent: str = "#FFE600", bottom: int = 470) -> int:
+    """Captions of a vertical Short (1080 x 1920) cut from a long video at t0: the lines said in that stretch, large, each
+    word filling with the accent colour as it is spoken, in the band under the picture. Returns how many lines."""
+    size, outline = 74, 6
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{family},{size},{_ass_color(accent)},&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,70,70,{bottom},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = []
+    for a, b, text in events:
+        if b <= t0 or a >= t0 + length:
+            continue
+        a, b = max(0.0, a - t0), min(length, b - t0)
+        if b - a < 0.25:
+            continue
+        text = text.replace("{", "(").replace("}", ")")
+        parts = tokens(text, lang)
+        total = sum(max(1, len(p.strip())) for p in parts) or 1
+        k = "".join(f"{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for p in parts).rstrip()
+        lines.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{\\fscx90\\fscy90\\t(0,80,\\fscx100\\fscy100)}}{k}")
+    out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+    return len(lines)
 
 
 def write_srt(events, out: Path) -> None:

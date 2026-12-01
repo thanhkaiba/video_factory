@@ -163,7 +163,7 @@ def core() -> None:
     status, rec = api("/api/system/recommend/rule", "POST")
     ok("hardware is detected (RAM, disk)", status == 200 and rec["machine"]["ram_gb"] > 0 and rec["machine"]["disk_free_gb"] > 0, str(rec.get("machine")))
     status, setup = api("/api/setup")
-    ok("setup guide state loads", status == 200 and len(setup["steps"]) == 6, str(setup)[:200])
+    ok("setup guide state loads", status == 200 and len(setup["steps"]) == 7, str(setup)[:200])
 
     # a file download from Hugging Face through the app's own downloader (resume + redirect handling)
     snippet = (

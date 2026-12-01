@@ -25,20 +25,30 @@ from pathlib import Path
 from . import config
 
 # --- token/usage accounting --------------------------------------------------
-# The worker runs one video at a time, so a single running total is enough. jobs.py
-# resets this before a video's turn and reads it after, to store per-video token use.
+# A running total per thread: two videos can be worked on at once (one in its GPU steps, the one before it finishing its
+# render), each in its own thread. jobs.py resets it before a video's turn and reads it after, to store per-video token use.
 _usage_lock = threading.Lock()
-_usage = {"input": 0, "output": 0, "calls": 0, "cost_usd": 0.0}
+_usages: dict[int, dict] = {}
+
+
+def _usage_here() -> dict:
+    return _usages.setdefault(threading.get_ident(), {"input": 0, "output": 0, "calls": 0, "cost_usd": 0.0})
 
 
 def reset_usage() -> None:
     with _usage_lock:
-        _usage.update(input=0, output=0, calls=0, cost_usd=0.0)
+        _usage_here().update(input=0, output=0, calls=0, cost_usd=0.0)
 
 
 def get_usage() -> dict:
     with _usage_lock:
-        return dict(_usage)
+        return dict(_usage_here())
+
+
+def drop_usage() -> None:
+    """The thread is done with its video: forget its total."""
+    with _usage_lock:
+        _usages.pop(threading.get_ident(), None)
 
 
 def _count(inp=0, out=0, cost=0.0, provider="", model="") -> None:
@@ -46,10 +56,11 @@ def _count(inp=0, out=0, cost=0.0, provider="", model="") -> None:
 
     cost = costs.add_ai(provider or "anthropic", model, inp, out, cost)  # per-step and per-provider ledgers
     with _usage_lock:
-        _usage["input"] += int(inp or 0)
-        _usage["output"] += int(out or 0)
-        _usage["cost_usd"] += float(cost or 0.0)
-        _usage["calls"] += 1
+        u = _usage_here()
+        u["input"] += int(inp or 0)
+        u["output"] += int(out or 0)
+        u["cost_usd"] += float(cost or 0.0)
+        u["calls"] += 1
 
 
 # Latest rate-limit snapshot from a Claude API response (per-window buckets the API returns in

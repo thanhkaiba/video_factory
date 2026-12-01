@@ -172,10 +172,10 @@ def activity() -> dict:
     from .setup import tasks
 
     vids = [v for v in db.list_videos() if v["status"] in ("queued", "running", "uploading")]
-    cur = int(jobs._worker.get("vid") or 0)
+    now_ = set(jobs.busy())
     return {
         "videos": [{"id": v["id"], "title": v.get("title") or v.get("topic") or "(AI tự chọn chủ đề)", "status": v["status"], "stage": v.get("stage") or "",
-                    "progress": round(float(v.get("progress") or 0), 2), "now": v["id"] == cur, "hub": bool(v["meta"].get("hub"))} for v in sorted(vids, key=lambda x: x["id"])],
+                    "progress": round(float(v.get("progress") or 0), 2), "now": v["id"] in now_, "hub": bool(v["meta"].get("hub"))} for v in sorted(vids, key=lambda x: x["id"])],
         "tasks": [{"title": t["title"], "status": t["status"], "started": t["started"], "last": (t["log"] or [""])[-1][:200]} for t in tasks.all_tasks()],
         "audit": audit_tail(40),
         "m": metrics(),

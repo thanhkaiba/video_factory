@@ -130,7 +130,7 @@ const STATUS = {
 const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
 const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
-const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video" };
+const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
@@ -1786,7 +1786,8 @@ const CH_FIELDS = [
   ["Các bước duyệt (bỏ chọn bước nào thì bước đó tự chạy qua)", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
     F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
-    F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check")]],
+    F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check"),
+    F("video_check", "Kiểm tra file video cuối trước khi đăng (đoạn hình đen, mất tiếng, âm lượng quá nhỏ hoặc quá to, video bị cắt cụt); có vấn đề thì không tự đăng mà chờ tôi xem", "check")]],
   ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),
     F("topics", "② Các mảng nội dung con của chủ đề chính (không bắt buộc, mỗi dòng một mảng)", "area"),
     F("script_rules", "③ Yêu cầu riêng cho AI khi viết (không bắt buộc)", "area"),
@@ -1797,7 +1798,8 @@ const CH_FIELDS = [
     F("look", "Tông màu toàn video", "select", "none:Giữ nguyên|cinematic:Điện ảnh (tương phản, tối góc, hạt phim)|warm:Ấm|cool:Lạnh|vintage:Hoài cổ|bw:Đen trắng"),
     F("motion_strength", "Độ mạnh zoom/pan trên ảnh", "select", "subtle:Nhẹ|normal:Vừa|strong:Mạnh"),
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
-    F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
+    F("subtitle_highlight", "Màu nhấn của phụ đề (chữ chạy kiểu karaoke, con số được tô)", "color"),
+    F("sub_numbers", "Tô màu con số trong phụ đề: số tiền, phần trăm, tuổi, ngày tháng (vd 5 triệu đồng, 40%), luôn giữ nguyên một dòng", "check"),
     F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh"),
     F("thumb_template", "Mẫu thumbnail của kênh (AI luôn theo, để mọi thumbnail nhận ra ngay), vd: mặt Tèo cận cảnh bên phải, một đồ vật to, tối đa 4 chữ", "area"),
     F("thumb_face", "Nhân vật luôn có mặt trên thumbnail (đúng tên trong dàn nhân vật, vẽ theo ảnh chân dung của nhân vật đó)"),
@@ -1835,12 +1837,14 @@ const CH_FIELDS = [
     F("credit_text", "Dòng ghi nguồn trên video và trong mô tả (trống = tự viết bằng ngôn ngữ phụ đề; dùng được {uploader}, {platform}, {url}, {title})"),
     F("rights_ok", "Tôi xác nhận có quyền dùng nội dung nguồn của kênh này: đăng lại video từ các nguồn trên, hoặc chuyển thể cuốn sách đã tải lên (của tôi, hết hạn bảo hộ, có giấy phép hoặc được chủ sở hữu đồng ý)", "check"),
     F("book_episodes", "Kênh chuyển thể sách: số tập khi lập kế hoạch (0 = AI tự quyết)", "number")]],
-  ["Hình ảnh", [F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
+  ["Hình ảnh", [F("scene_refs", "Khi giữ mặt nhân vật bằng ComfyUI trên máy: vẽ thêm ảnh toàn thân của từng nhân vật và ảnh các bối cảnh lặp lại (căn bếp, sân nhà…) làm mẫu, để dáng người, quần áo và nơi chốn giống nhau giữa các cảnh", "check"),
+    F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],
   ["YouTube", [F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
     F("keep_ready", "Giữ sẵn bao nhiêu video (server tự tạo thêm khi số video đã làm hoặc đang làm chờ đăng ít hơn số này; 0 = tắt)", "number"),
-    F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc từ đoạn mở đầu, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts (20–59 giây)", "number"),
+    F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc, phụ đề chữ lớn chạy theo lời đọc, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts tối đa (20–59 giây)", "number"),
+    F("teaser_pick", "Shorts cắt từ đoạn nào", "select", "best:Đoạn hay nhất (AI đọc cả tập, chọn đoạn mở đầu cuốn, có cảm xúc, dừng ở chỗ còn bỏ ngỏ; không lộ kết)|opening:Đoạn mở đầu tập"),
     F("compile_day", "Bản gộp hằng tuần vào thứ (vd CN; để trống = không gộp): máy ghép các tập mới trong tuần thành một video dài, có chương mục"),
     F("compile_count", "Bản gộp lấy tối đa bao nhiêu tập (2–10)", "number"), F("compile_time", "Giờ đăng bản gộp (HH:MM)"),
     F("viewer_story_day", "“Chuyện bạn kể” mỗi tuần vào thứ (vd 6; để trống = tắt): máy đọc bình luận, AI chọn một ký ức người xem kể, làm thành tập có ghi tên người gửi"),

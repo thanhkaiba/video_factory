@@ -15,8 +15,8 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, license, llm, proc
-from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, youtube, sfx, facebook
+from . import cast, config, costs, db, languages, license, llm, proc
+from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook
 from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
@@ -27,7 +27,30 @@ _cancel: set[int] = set()
 
 Cancelled = proc.Cancelled  # raised inside the worker when a video is cancelled or the queue is put on hold
 
-_worker = {"ident": 0, "vid": 0}  # the worker thread and the video it is on (0 = idle)
+_worker = {"ident": 0, "vid": 0}  # the video in its GPU steps (script to music) and its thread (0 = none)
+# Videos past their GPU steps (rendering, checking, handing over to the upload): {video id: thread}. The next video starts
+# its GPU steps meanwhile; at most one render at a time, and at most two videos at once.
+_tails: dict[int, int] = {}
+_render_lock = threading.Lock()
+
+
+def _ident_of(vid: int) -> int:
+    return _worker["ident"] if _worker["vid"] == vid else _tails.get(vid, 0)
+
+
+def busy() -> list[int]:
+    """Every video being worked on right now: the one in its GPU steps first, then the ones finishing."""
+    return ([_worker["vid"]] if _worker["vid"] else []) + [v for v in list(_tails) if v != _worker["vid"]]
+
+
+def gpu_done(vid: int) -> None:
+    """Called by the pipeline once this video needs the GPU no more (pictures, voice, music all made): it goes on
+    rendering in its own thread and the next video may start."""
+    if config.get("overlap_jobs") is False or _worker["vid"] != vid:   # the machine's setting (on unless turned off)
+        return
+    _tails[vid] = _worker["ident"]
+    _worker.update(vid=0, ident=0)
+    _wake.set()
 _stopping: dict[int, dict] = {}  # video id -> {"since", "wait"} while a cancel is taking effect
 
 
@@ -73,7 +96,7 @@ def cancel(vid: int) -> None:
     v = db.get_video(vid)
     if v and v["status"] == "queued":
         db.update_video(vid, status="cancelled")
-    elif _worker["vid"] == vid:
+    elif vid in busy():
         _interrupt(vid)
 
 
@@ -81,25 +104,27 @@ def _interrupt(vid: int) -> None:
     """Stop the step the worker is in right now: the program it waits for (AI CLI, voice engine, FFmpeg)
     is killed, so the stop takes a few seconds. Only a request to a web API cannot be cut short - then
     the worker stops as soon as that request answers."""
-    killed = proc.abort(_worker["ident"])
+    killed = proc.abort(_ident_of(vid))
     _stopping[vid] = {"since": time.time(), "wait": 8 if killed else 45}
 
 
 def stopping(vid: int) -> dict | None:
     """{"since", "wait"} while this video is being stopped (for the countdown on screen)."""
-    return _stopping.get(vid) if _worker["vid"] == vid else None
+    return _stopping.get(vid) if vid in busy() else None
 
 
 def working() -> int:
-    return _worker["vid"]
+    """A video being worked on (0 = none): the one in its GPU steps, else one finishing its render."""
+    b = busy()
+    return b[0] if b else 0
 
 
 def hold(reason: str = "") -> None:
     """Pause the queue by hand (to update the app, to free the machine): the video being made stops at
     once and goes back to the queue with everything finished so far kept; nothing new starts until resume."""
     _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True)
-    if _worker["vid"]:
-        _interrupt(_worker["vid"])
+    for v in busy():
+        _interrupt(v)
 
 
 def _check(vid: int) -> None:
@@ -226,7 +251,7 @@ def _stage_seconds(name: str, scenes: int, cfg: dict, pace: dict) -> float:
 
 def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
     """Seconds until this running video stops (finished, or waiting for the owner), and where it stops."""
-    stage, elapsed = costs.current()
+    stage, elapsed = costs.current(_ident_of(v["id"]) or None) if v["id"] in busy() else ("", 0.0)
     if v["status"] != "running" or stage not in STAGES:
         return None
     sb = load_storyboard(v["id"])
@@ -442,14 +467,48 @@ def _run_vietsub(vid: int, v: dict, ch: dict, proj: Path, log, stage) -> None:
     if not evs:
         raise RuntimeError("Không có dòng phụ đề nào sau khi dịch.")
     log(f"Ghép {len(evs)} dòng phụ đề và dòng nguồn vào video ({dur / 60:.1f} phút)...")
-    vietsub.burn(proj, src, evs, cfg, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)))
+    gpu_done(vid)
+    with _render_lock:
+        _check(vid)
+        vietsub.burn(proj, src, evs, cfg, credit_line, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)))
+        problems = _final_check(vid, proj / "final.mp4", dur, cfg, log)
+    _check(vid)
     meta = dict(db.get_video(vid)["meta"])
     meta.update(duration=round(dur, 1), scenes=len(evs))
+    if problems:
+        _held_for_check(vid, meta, problems, log)
+        return
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
     log("Xong. Video đã gắn phụ đề, đang chờ bạn duyệt.")
     db.notify(vid, "done", f"Đã gắn phụ đề xong: {db.get_video(vid)['title']}")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
+
+
+def _final_check(vid: int, path: Path, expected: float, cfg: dict, log) -> list[str]:
+    """The finished file looked at once more (black picture, long silence, level, cut short). Empty = fine or switched off."""
+    if cfg.get("video_check") is False or not path.exists():
+        return []
+    db.update_video(vid, stage="check")
+    log("Kiểm tra file video cuối: hình đen, mất tiếng, âm lượng...")
+    try:
+        problems, found = videocheck.check(path, expected)
+    except (Cancelled, KeyboardInterrupt):
+        raise
+    except Exception as e:  # noqa: BLE001 - a check that could not run never holds a good video back
+        log(f"Chưa kiểm tra được file video ({e}); bỏ qua bước này.")
+        return []
+    if not problems:
+        log("File video ổn" + (f" (âm lượng {found['lufs']:.0f} LUFS)." if "lufs" in found else "."))
+    return problems
+
+
+def _held_for_check(vid: int, meta: dict, problems: list[str], log) -> None:
+    why = "; ".join(problems)
+    db.update_video(vid, status="review", stage="", progress=1.0, meta=meta,
+                    error=f"Kiểm tra file video thấy: {why}. Video không tự đăng: bạn xem lại, ổn thì bấm Đăng, không thì bấm làm lại.")
+    log(f"Kiểm tra file video thấy vấn đề: {why}. Video chờ bạn xem, không tự đăng.")
+    db.notify(vid, "error", f"Video cần xem lại trước khi đăng: {db.get_video(vid)['title']}")
 
 
 def refresh_stats(cid: int) -> int:
@@ -529,6 +588,66 @@ def make_portrait(ch: dict, who: dict, backend: str | None = None, sb: dict | No
     return path
 
 
+def make_body(ch: dict, who: dict, portrait: Path, sb: dict | None = None) -> Path:
+    """The character standing, whole body from head to shoes, drawn from their portrait (same face) on this machine."""
+    from PIL import Image
+
+    cfg = ch["config"]
+    path = cast.body(ch["id"], who["name"])
+    tmp = path.with_suffix(".tmp.png")
+    era = (sb or {}).get("period_look") or ""
+    dressed = f", dressed as people really were in this time and place ({era})" if era else ""
+    prompt = (f"The reference image shows {who['look'].split(',')[0]}. Full-length character reference of this same person - identical face, "
+              f"hair and age - {who['look']}{dressed}: standing straight, the WHOLE body from the top of the head to the shoes in frame, "
+              "front view, arms relaxed at the sides, everyday clothes fully visible, plain light grey studio background, soft even light")
+    images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 832, 1216, tmp, backend="comfyui", refs=[portrait])
+    Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
+    tmp.unlink(missing_ok=True)
+    return path
+
+
+def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
+    """Full-length pictures of the cast this video shows (made once per channel, from the portraits)."""
+    out: dict[str, Path] = {}
+    for name, portrait in faces.items():
+        who = cast.find(ch["id"], name)
+        path = cast.body(ch["id"], name)
+        if who and not path.exists():
+            try:
+                make_body(ch, who, portrait, sb)
+                log(f"Tạo ảnh toàn thân chuẩn cho nhân vật: {name} (giữ dáng người và quần áo ở các cảnh rộng).")
+            except Exception as e:  # noqa: BLE001 - without it the portrait is used, as before
+                log(f"Chưa tạo được ảnh toàn thân {name}: {e}")
+                continue
+        if path.exists():
+            out[name] = path
+    return out
+
+
+def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log) -> dict[str, Path]:
+    """One picture of each place the story comes back to (two scenes or more), empty of people: every scene there is
+    drawn from it, so the kitchen stays the same kitchen. Made per video, on this machine."""
+    looks = {p["name"]: p["look"] for p in sb.get("places") or [] if p.get("look")}
+    count: dict[str, int] = {}
+    for sc in scenes:
+        if sc.get("place") in looks and sc.get("shot") not in ("close", "object", "hands"):
+            count[sc["place"]] = count.get(sc["place"], 0) + 1
+    out: dict[str, Path] = {}
+    (proj / "places").mkdir(exist_ok=True)
+    for name in [n for n, c in sorted(count.items(), key=lambda x: -x[1]) if c >= 2][:4]:
+        path = proj / "places" / f"{cast.slug(name)}.png"
+        if not path.exists():
+            prompt = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
+            try:
+                images.generate(_full_prompt(cfg, prompt, sb), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui")
+                log(f"Vẽ ảnh bối cảnh chuẩn: {name} (các cảnh ở đây giữ cùng một nơi).")
+            except Exception as e:  # noqa: BLE001
+                log(f"Chưa vẽ được ảnh bối cảnh {name}: {e}")
+                continue
+        out[name] = path
+    return out
+
+
 def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, log=print) -> None:
     """The thumbnail picture, drawn from the cast's portraits when the channel keeps faces."""
     cfg = ch["config"]
@@ -567,13 +686,20 @@ def design_thumb(sb: dict, cfg: dict, bg: Path, log, feedback: str = "") -> None
         log(f"Thiết kế thumbnail: chữ {' / '.join(d['lines'])} đặt {d['align']} tại {d['box']} ({d['reason']}).")
 
 
-def _with_faces(prompt: str, who: list[str], ch: dict) -> str:
+def _with_faces(prompt: str, who: list[str], ch: dict, place: str = "", whole: bool = False) -> str:
     looks = [(cast.find(ch["id"], name) or {}).get("look", name).split(",")[0] for name in who]
-    if len(who) == 1:
-        lead = f"The reference image shows {looks[0]}. Draw this same person - identical face, hair and age - in a new scene:"
+    same = "identical face, hair, build, clothes and age" if whole else "identical face, hair and age"
+    if not who and place:
+        return (f"The reference image shows {place}, the place where this scene happens. Draw this same place - same layout, "
+                f"materials, colours and objects - seen from the angle the scene needs: {prompt}")
+    if len(who) == 1 and not place:
+        lead = f"The reference image shows {looks[0]}. Draw this same person - {same} - in a new scene:"
     else:
-        lead = "The reference images show, in order, " + "; ".join(f"({k + 1}) {x}" for k, x in enumerate(looks)) + ". Draw these same people - identical faces, hair and ages - together in a new scene:"
-    return f"{lead} {prompt} Do not copy the pose or the plain background of the reference."
+        named = [f"({k + 1}) {x}" for k, x in enumerate(looks)] + ([f"({len(looks) + 1}) {place}, the place where this scene happens"] if place else [])
+        lead = ("The reference images show, in order, " + "; ".join(named) + ". Draw "
+                + (f"these same people - {same} -" if len(who) > 1 else f"this same person - {same} -")
+                + (" in that same place, seen from the angle the scene needs:" if place else " together in a new scene:"))
+    return f"{lead} {prompt} Do not copy the pose or the plain background of the character references."
 
 
 _QUOTE = re.compile(r'("[^"]+"|“[^”]+”|「[^」]+」|『[^』]+』)')
@@ -819,8 +945,7 @@ def preview_character(ch: dict, who: dict, line: str, out: Path) -> Path:
     """How a character sounds in a video, for the channel page: the narrator says who speaks, then the character
     says one line, read and joined exactly as a scene with dialogue is (same voices, levels, pace and room)."""
     cfg = ch["config"]
-    lang = str(cfg.get("language") or "vi")[:2]
-    intro = {"vi": f"{who['name']} nói:", "en": f"{who['name']} said:"}.get(lang, f"{who['name']}:")
+    intro = languages.text(str(cfg.get("language") or "vi"), "said", name=who["name"])
     out.parent.mkdir(parents=True, exist_ok=True)
     n_wav, c_wav = out.with_name(out.stem + "_n.wav"), out.with_name(out.stem + "_c.wav")
     tts.synthesize([(intro, n_wav)], cfg)
@@ -854,7 +979,10 @@ PACE_CEILING = {"vi": 4.3, "en": 2.9}
 
 def _pace_guard(cfg: dict, items: list[tuple[str, Path]], base: float, log) -> float:
     """A tempo factor (<= 1) that brings a voice reading faster than the ceiling for its language back under it."""
-    top = PACE_CEILING.get(str(cfg.get("language") or "")[:2])
+    try:
+        top = languages.get(str(cfg.get("language") or "vi")).get("pace_ceiling") or PACE_CEILING.get(str(cfg.get("language") or "")[:2])
+    except Exception:  # noqa: BLE001
+        top = None
     if not top:
         return 1.0
     words = seconds = 0.0
@@ -887,11 +1015,8 @@ def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
 
     if not text:
         return None
-    words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
-    folder = config.DATA / "sfx"
-    for p in sorted(folder.glob("ambience*")) + sorted(folder.glob("amb_*")) if folder.exists() else []:
-        if words & set(re.findall(r"[a-z]+", p.stem.lower())):
-            return p
+    # (the owner's files in data/sfx are offered to the sound editor and listened to like the others: a file was taken
+    # here on a single shared word before, so "night crickets" could get a "night city traffic" bed)
     target = proj / "sfx" / f"{name}.mp3"
     api = next((p["id"] for p in providers.catalog("sfx") if p.get("driver") == "elevenlabs_sfx" and providers.key_for(p)), None)  # a generator, not a library
     if not target.exists() and api:
@@ -905,25 +1030,23 @@ def _ambience(proj: Path, text: str, name: str, log) -> Path | None:
     return target if target.exists() else None
 
 
-def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
-    """A sound for each scene the director marked: from data/sfx when a file name matches, else generated
-    by an API provider that has a key. Scenes without a usable source simply stay silent."""
+def _sound_effects(proj: Path, scenes: list[dict], log) -> tuple[dict[int, Path], set[int]]:
+    """A sound for each scene the director marked, and the scenes whose sound is sure enough to be heard alone (the
+    narrator waits for it): generated by an API provider that has a key, else found by the sound editor among the
+    sounds on this machine (the pack, the owner's data/sfx, earlier downloads) and the free library on the web, and
+    LISTENED to before use. Scenes without a sound that is clearly right stay silent."""
     from . import providers
 
     wanted = {i: sc["sfx"] for i, sc in enumerate(scenes) if sc.get("sfx")}
     if not wanted:
-        return {}
-    library = [p for p in (config.DATA / "sfx").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a")] if (config.DATA / "sfx").exists() else []
+        return {}, set()
     api = next((p["id"] for p in providers.catalog("sfx") if p.get("driver") == "elevenlabs_sfx" and providers.key_for(p)), None)  # a generator, not a library
     out: dict[int, Path] = {}
+    sure: set[int] = set()
     folder = proj / "sfx"
-    web: list[int] = []  # cues left for the free library on the web
+    folder.mkdir(exist_ok=True)
+    web: list[int] = []  # cues for the sound editor (this machine's sounds first, then the web)
     for i, text in wanted.items():
-        words = {x for x in re.findall(r"[a-z]+", text.lower()) if len(x) > 3}
-        best = max(library, key=lambda p: len(words & set(re.findall(r"[a-z]+", p.stem.lower()))), default=None)
-        if best and words & set(re.findall(r"[a-z]+", best.stem.lower())):
-            out[i] = best
-            continue
         target = folder / f"{i:03d}.mp3"
         if not target.exists() and api:
             try:
@@ -932,20 +1055,24 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> dict[int, Path]:
             except Exception as e:  # sound effects are a garnish: never fail the video over one
                 log(f"Bỏ qua tiếng động cảnh {i + 1} ({text}): {e}")
                 continue
-        if target.exists():
+        if target.exists() and api:
             out[i] = target
+            sure.add(i)   # made for exactly this description
         elif not api:
             web.append(i)
     if web:  # the sounds on this machine first, then (when allowed) the free library on the web
         cues = [{"want": wanted[i], "line": scenes[i]["narration"], "seconds": max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
                  "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")} for i in web]
-        for k, path in sfx.find(cues, log).items():
+        heard: dict = {}
+        for k, path in sfx.find(cues, log, heard).items():
             out[web[k]] = path
+            if (heard.get(k) or {}).get("p", 0) >= sfx.P_ALONE:
+                sure.add(web[k])
     if out:
-        log(f"Thêm tiếng động cho {len(out)} cảnh.")
-    elif not api and not library and not sfx.enabled():
+        log(f"Thêm tiếng động cho {len(out)} cảnh" + (f" ({len(sure)} tiếng đủ chắc để vang một mình)." if sure else "."))
+    elif not api and not sfx.enabled():
         log("Đạo diễn có đặt tiếng động nhưng chưa có nguồn: nhập API key ElevenLabs ở trang Kết nối, hoặc chép file vào data/sfx (đặt tên theo tiếng, vd door_slam.mp3).")
-    return out
+    return out, sure
 
 
 def run_pipeline(vid: int) -> None:
@@ -1192,6 +1319,17 @@ def run_pipeline(vid: int) -> None:
     local_faces = cfg.get("face_provider") == "comfyui"  # free on this machine: every shot that shows faces
     ref_budget = 10 ** 6 if local_faces else int(config.get("face_max_shots") or 0)
     face_shots = ("close", "medium") if local_faces else ("close",)
+    # on this machine (free): a full-length picture of each character for the wider shots, and a picture of each place
+    # the story comes back to; every scene there is drawn from them (switch: "scene_refs" in the channel's settings)
+    sheets = local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
+    if sheets and img_backend != "comfyui":
+        from .setup import comfy
+
+        comfy.ensure_running(log)
+    bodies = _bodies(ch, sb, faces, log) if sheets and faces else {}
+    places = _place_refs(sb, scenes, proj, cfg, log) if sheets else {}
+    if bodies:
+        face_shots = ("close", "medium", "wide")
     ref_scenes: set[int] = set()
     for i, sc in enumerate(scenes):
         if any(name in faces for name in sc.get("cast") or []) and (not planned or sc.get("shot") in face_shots):
@@ -1205,12 +1343,17 @@ def run_pipeline(vid: int) -> None:
         tmp = img.with_suffix(".tmp.png")
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb)
-        if who:  # draw the scene from the characters' portraits so their faces stay the same
-            prompt = _with_faces(prompt, who, ch)
+        whole = bool(bodies) and sc.get("shot") != "close"   # anything wider than a face: the full-length picture
+        refs = [(bodies.get(x) if whole else None) or faces[x] for x in who]
+        place = sc.get("place") if sc.get("place") in places and sc.get("shot") not in ("close", "object", "hands") else ""
+        if place:
+            refs.append(places[place])
+        if who or place:  # draw the scene from the characters' pictures (and the place's) so they stay the same
+            prompt = _with_faces(prompt, who, ch, place=place, whole=whole)
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
         tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
         for attempt in range(tries):
-            images.generate(prompt, _negative(cfg, sb), w, h, tmp, backend=cfg["face_provider"] if who else img_backend, refs=[faces[x] for x in who] or None)
+            images.generate(prompt, _negative(cfg, sb), w, h, tmp, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
             if not qa:
                 accepted = True
                 break
@@ -1333,14 +1476,16 @@ def run_pipeline(vid: int) -> None:
     # 5. render -----------------------------------------------------------------
     stage("render", 0.74)
     fps = int(config.get("fps") or 30)
+    # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
+    chosen, sure = _sound_effects(proj, scenes, log) if cfg.get("sfx", True) else ({}, set())
     timeline, t = [], 0.0
     for i, sc in enumerate(scenes):
         audio, img = scene_files(vid, i)
         a = media_duration(audio)
         pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
-        if cfg.get("sfx", True) and sc.get("sfx") and float(sc.get("sfx_at") or 0) >= 0.9:
+        if i in chosen and float(sc.get("sfx_at") or 0) >= 0.9:
             pause = max(pause, 0.7)  # the sound lands in the silence after the line
-        beat = float(sc.get("sfx_beat") or 0) if cfg.get("sfx", True) and cfg.get("voice_direction", True) and sc.get("sfx") else 0.0
+        beat = float(sc.get("sfx_beat") or 0) if cfg.get("voice_direction", True) and i in sure else 0.0
         opens = beat and float(sc.get("sfx_at") or 0) <= 0.1  # the sound first, then the line
         lead = VOICE_LEAD + (beat if opens else 0)
         if beat and not opens:
@@ -1354,7 +1499,7 @@ def run_pipeline(vid: int) -> None:
     subtitles.write_srt(events, proj / "subs.srt")
     track = _music(vid, proj, cfg, sb, t, log)
     if cfg.get("sfx", True):
-        for i, path in _sound_effects(proj, scenes, log).items():
+        for i, path in chosen.items():
             timeline[i]["sfx"] = path
             # on the word that names the action, not at the cut (the director gives the position inside the narration)
             at = float(scenes[i].get("sfx_at") or 0)
@@ -1376,12 +1521,25 @@ def run_pipeline(vid: int) -> None:
                 beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
         if beds:
             timeline[0]["ambience"] = beds
-    render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
+    gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
+    with _render_lock:
+        _check(vid)
+        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
+        problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
+    # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
+    try:
+        (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
+        (proj / "scenes_at.json").write_text(json.dumps([[round(tl["start"], 2), round(tl["dur"], 2)] for tl in timeline]), encoding="utf-8")
+    except OSError:
+        pass
 
     meta = dict(db.get_video(vid)["meta"])
     meta.update(duration=round(t, 1), scenes=n, chapters=_chapters(scenes, timeline))
+    if problems:   # not published by itself: the owner sees why and decides
+        _held_for_check(vid, meta, problems, log)
+        return
     db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
     log("Xong. Video đang chờ bạn duyệt.")
     db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
@@ -1574,10 +1732,35 @@ def retry_quota_uploads() -> int:
     return n
 
 
+def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tuple[float, float, str]:
+    """(start, length, why) of the Short: the stretch the AI finds strongest (whole scenes, never more than `secs`), or
+    the opening when it cannot say or the channel asked for the opening."""
+    if cfg.get("teaser_pick") == "opening" or not (proj / "scenes_at.json").exists() or not script.has_key():
+        return 0.0, float(secs), ""
+    spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
+    sb = load_storyboard(vid) or {}
+    scenes = sb.get("scenes") or []
+    if len(scenes) != len(spans) or len(scenes) < 4:
+        return 0.0, float(secs), ""
+    items = [{"start": a, "dur": d, "text": sc.get("narration", "")} for (a, d), sc in zip(spans, scenes)]
+    with llm.channel(cfg):
+        got = script.pick_teaser(items, max(15.0, secs * 0.55), float(secs), title)
+    first, last = int(got.get("first", -1)), int(got.get("last", -1))
+    if not (0 <= first <= last < len(items)):
+        return 0.0, float(secs), ""
+    while last > first and items[last]["start"] + items[last]["dur"] - items[first]["start"] > secs:
+        last -= 1   # longer than a Short may be: end a scene earlier
+    while last + 1 < len(items) and items[last + 1]["start"] + items[last + 1]["dur"] - items[first]["start"] <= secs * 0.55:
+        last += 1   # too short to carry anything: take the next scene too
+    t0 = max(0.0, items[first]["start"] - 0.1)
+    return t0, min(float(secs), items[last]["start"] + items[last]["dur"] - t0), str(got.get("why") or "")[:200]
+
+
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
-    """A Short cut from a long video's opening (its hook): vertical 1080 x 1920, the picture in the middle over a blurred
-    copy of itself, the title above and "full episode on the channel" below; posted with the full episode's link, at the
-    same time as the episode. Never a reason for the episode itself to fail."""
+    """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
+    picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
+    word as they are said, "full episode on the channel" at the bottom; posted with the full episode's link, at the same
+    time as the episode. Never a reason for the episode itself to fail."""
     from .pipeline import fonts
     from .proc import run
 
@@ -1590,7 +1773,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
         font, _ = fonts.pick(cfg.get("language") or "vi", heavy=True)
         title = (v["title"] or "")[:80]
-        cta = {"ja": "フル版はチャンネルで »", "en": "Full episode on the channel »"}.get(cfg.get("language"), "Xem tập đầy đủ trên kênh »")
+        cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
         import textwrap
 
         # plain "\n" line ends: a carriage return from Windows text mode would be drawn as a box
@@ -1601,11 +1784,29 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         if font:
             txt = (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_title.txt')}':fontsize=60:line_spacing=12:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=230"
                    f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize=54:fontcolor=yellow:borderw=5:bordercolor=black:x=(w-text_w)/2:y=h-380")
+        # which stretch: the strongest one the AI finds (or the opening)
+        try:
+            t0, length, why = _teaser_window(vid, proj, cfg, secs, title)
+        except Exception as e:  # noqa: BLE001 - the opening is always there
+            db.log(vid, f"Shorts: AI chưa chọn được đoạn ({e}); dùng đoạn mở đầu.")
+            t0, length, why = 0.0, float(secs), ""
+        # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
+        # subtitles at the bottom of its picture are cut off so the words are not shown twice
+        caps = ""
+        burned = cfg.get("subtitle_enabled", True)
+        if (proj / "subs.json").exists():
+            import os
+
+            events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
+            fam = fonts.pick(cfg.get("language") or "vi", heavy=True)[1]
+            if subtitles.write_teaser_ass(events, t0, length, proj / "teaser.ass", cfg.get("language") or "vi", fam, cfg.get("subtitle_highlight") or "#FFE600"):
+                caps = f",ass=teaser.ass:fontsdir={os.path.relpath(config.FONTS, proj).replace(os.sep, '/')}"
+        keep = "crop=iw:ih*0.78:0:0," if burned and caps else ""
         vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2,eq=brightness=-0.12[bg];"
-              f"[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{txt}[v]")
-        db.log(vid, f"Cắt Shorts {secs} giây từ đầu tập...")
-        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", "0", "-t", str(secs), "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)])
+              f"[b]{keep}scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{txt}{caps}[v]")
+        db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj)
         desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{(v['meta'].get('description') or '')[:600]}\n\n#shorts"
         tid = youtube.upload(ch["id"], out, f"{title} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
@@ -1741,16 +1942,16 @@ def compile_week(ch: dict, log=print) -> str | None:
             t += 480
     mins = int(t // 60)
     lang = cfg.get("language") or "vi"
-    title = {"ja": f"【総集編】{eps[0]['title'][:40]} ほか{len(eps)}話（{mins}分）", "en": f"{len(eps)} episodes in one: {eps[0]['title'][:50]} ({mins} min)"}.get(
-        lang, f"Trọn bộ {len(eps)} tập: {eps[0]['title'][:55]}… ({mins} phút)")
-    desc = ({"ja": "今週のお話をまとめてどうぞ。", "en": "This week's episodes, one after another."}.get(lang, "Các tập trong tuần, nghe liền một mạch.") + "\n\n" + "\n".join(chapters)
+    first = eps[0]["title"] if len(eps[0]["title"]) <= 50 else eps[0]["title"][:50].rstrip() + "…"
+    title = languages.text(lang, "compile_title", n=len(eps), title=first, mins=mins)
+    desc = (languages.text(lang, "compile_desc") + "\n\n" + "\n".join(chapters)
             + "\n\n" + "\n".join(f"{v['title']}: https://youtu.be/{v['youtube_id']}" for v in eps))
     publish_at = next_slot(ch["id"], cfg.get("compile_time") or cfg.get("publish_time") or "20:00", cfg.get("compile_day") or "")
     thumb = project_dir(eps[0]["id"]) / "thumbnail.jpg"
     yid = youtube.upload(ch["id"], out, title[:100], desc[:4900], (eps[0]["meta"].get("tags") or [])[:15], cfg, publish_at, thumb if thumb.exists() else None, None, log, lambda f: None)
     done[str(ch["id"])] = {"at": time.time(), "week": dt.date.today().isocalendar()[:2], "youtube_id": yid, "episodes": [v["id"] for v in eps], "publish_at": publish_at}
     try:   # into the channel's "Trọn bộ" playlist (made the first time), when the channel files its videos in playlists
-        youtube.add_to_named_playlist(ch["id"], yid, {"ja": "総集編", "en": "Full collections"}.get(lang, "Trọn bộ các tập"))
+        youtube.add_to_named_playlist(ch["id"], yid, languages.text(lang, "compile_playlist"))
     except Exception as e:  # noqa: BLE001
         log(f"Bản gộp chưa vào danh sách phát: {e}")
     _compile_file().write_text(_json.dumps(done), encoding="utf-8")
@@ -1941,7 +2142,7 @@ def resume_now() -> None:
 
 
 STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "thumbnail": "làm thumbnail",
-               "render": "dựng video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
+               "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
 
 
 def _where(vid: int) -> str:
@@ -1956,6 +2157,11 @@ def _where(vid: int) -> str:
 def _work_once() -> None:
     from . import cloud
 
+    # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
+    if _worker["vid"] or len(_tails) >= 2:
+        _wake.wait(timeout=3)
+        _wake.clear()
+        return
     why = cloud.gate()  # a locked worker makes videos only while the server accepts it
     if why:
         _pause.update(until=time.time() + 120, reason=why, known=False, manual=False, gate=True)
@@ -1965,10 +2171,10 @@ def _work_once() -> None:
         _wake.wait(timeout=5)
         _wake.clear()
         return
-    try:  # a new build is installed between two videos, like a job of its own (updater.between_jobs)
+    try:  # a new build is installed between two videos, like a job of its own (updater.between_jobs) - never under a render
         from . import updater
 
-        if updater.between_jobs():
+        if not _tails and updater.between_jobs():
             _wake.wait(timeout=5)
             _wake.clear()
             return
@@ -1992,9 +2198,20 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
         time.sleep(5)
         return
-    _worker.update(ident=threading.get_ident(), vid=vid)
-    proc.clear(_worker["ident"])
+    # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
+    _worker.update(ident=0, vid=vid)
     db.update_video(vid, status="running", error="")
+    started = threading.Event()
+    threading.Thread(target=_run_job, args=(vid, v, started), daemon=True, name=f"video-{vid}").start()
+    started.wait(timeout=10)
+
+
+def _run_job(vid: int, v: dict, started: threading.Event) -> None:
+    if _worker["vid"] == vid:
+        _worker["ident"] = threading.get_ident()
+    started.set()
+    me = threading.get_ident()
+    proc.clear(me)
     llm.reset_usage()
     costs.begin()
     seg_start = time.time()
@@ -2031,12 +2248,16 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
-        _worker["vid"] = 0
+        if _worker["vid"] == vid:
+            _worker.update(vid=0, ident=0)
+        _tails.pop(vid, None)
         config.use_channel(None)
-        proc.clear(_worker["ident"])
+        proc.clear(me)
         _stopping.pop(vid, None)
         _cancel.discard(vid)
         _record_cost(vid, time.time() - seg_start, llm.get_usage(), costs.end())
+        llm.drop_usage()
+        _wake.set()
         try:
             from . import updater
 

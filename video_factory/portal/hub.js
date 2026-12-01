@@ -768,7 +768,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // one picture in a panel beside the waiting line: the channel of the video that is next
   const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}"><span class="turn-art-bg">${img}</span>${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
   // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
-  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3 };
+  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
   const jobPct = (j) => {
     const s = j.status, at = SB_AT[j.stage] ?? 0, part = Math.max(0, Math.min(1, +j.progress || 0));
     const n = s === "running" || s === "error" ? at + (s === "running" ? part : 0) : { script_review: 1, refs: 2.5, review: 4.5, uploading: 5.5, scheduled: 6, published: 6, done: 6 }[s] || 0;
@@ -1054,7 +1054,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-comp="${i}">${cfg.compile_day ? "Lưu bản gộp hằng tuần" : "Bật bản gộp hằng tuần"}</button>`;
       } else if (k === "shorts") {
         const cfg = cfgNow();
-        extra = `<div class="av-rule">${cfg.shorts_teaser ? "✓ Đang bật: mỗi tập dài tự có một Shorts dọc cắt từ đoạn mở đầu, đăng cùng giờ, mô tả có link về tập." : "Bật lên: mỗi tập dài tự cắt một Shorts dọc từ đoạn mở đầu (khung 9:16, tên tập ở trên, “Xem tập đầy đủ” ở dưới), đăng cùng giờ với tập, mô tả có link về tập."}${/tiktok|reels?|facebook/i.test(t0) ? " Đăng lại lên TikTok / Facebook Reels: làm tay bằng file Shorts (TikTok và Reels chưa cho đăng tự động từ ứng dụng ngoài)." : ""}</div>`;
+        extra = `<div class="av-rule">${cfg.shorts_teaser ? "✓ Đang bật: mỗi tập dài tự có một Shorts dọc cắt từ đoạn hay nhất AI chọn, phụ đề chữ lớn chạy theo lời đọc, đăng cùng giờ, mô tả có link về tập." : "Bật lên: mỗi tập dài tự cắt một Shorts dọc từ đoạn hay nhất AI chọn trong tập (khung 9:16, tên tập ở trên, phụ đề chữ lớn chạy theo lời đọc, “Xem tập đầy đủ” ở dưới), đăng cùng giờ với tập, mô tả có link về tập."}${/tiktok|reels?|facebook/i.test(t0) ? " Đăng lại lên TikTok / Facebook Reels: làm tay bằng file Shorts (TikTok và Reels chưa cho đăng tự động từ ứng dụng ngoài)." : ""}</div>`;
         acts = `<button type="button" class="btn small ${cfg.shorts_teaser ? "" : "primary"}" data-road-shorts="${i}" ${cfg.shorts_teaser ? "disabled" : ""}>${cfg.shorts_teaser ? "Đã bật tự cắt Shorts" : "Bật tự cắt Shorts từ mỗi tập"}</button>`;
       } else if (k === "schedule") {
         const sc = schedOf(x), cfg = cfgNow();
@@ -1519,7 +1519,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   ];
   const SECTION_OF = {
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
-    ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review",
+    ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
     title_style: "title", title_rules: "title",
     transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
@@ -1574,7 +1574,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function nicheBox() {
     const box = q("#niche"); if (!box) return;
     let saved = {}; try { saved = JSON.parse(localStorage.getItem(NKEY_R()) || "{}"); } catch {}
-    const marketOf = (l) => ({ vi: "Việt Nam", ja: "Nhật Bản", en: "Hoa Kỳ", ko: "Hàn Quốc" })[l] || "";
+    const marketOf = (l) => (l === "auto" ? "Để trống: AI tự chọn thị trường và ngôn ngữ" : ({ vi: "Việt Nam", ja: "Nhật Bản", en: "Hoa Kỳ", ko: "Hàn Quốc", es: "Mexico, Tây Ban Nha…", pt: "Brazil", fr: "Pháp", de: "Đức", id: "Indonesia", zh: "Đài Loan, Singapore…", th: "Thái Lan" })[l] || "");
     box.innerHTML = `<section class="vf-niche" id="sec-niche" aria-labelledby="niche-h"><div class="head">${window.VFPageArt?.portrait?.() || ""}<h3 id="niche-h" style="margin:0">✨ Chưa biết làm kênh gì? Để AI tìm ý tưởng</h3><details class="vf-more"><summary>Chi tiết</summary><div class="muted">Chạy bằng Claude Opus 5.5 (mức suy nghĩ cao), có tìm trên web, trên một máy của bạn đang bật.</div></details></div>
       <div class="lead">AI tìm trên YouTube và web: nội dung khán giả ở thị trường này đang xem nhiều nhưng <b>ít kênh làm, hoặc làm chưa tốt</b>, hợp với kênh làm bằng AI. Mỗi ý tưởng có bằng chứng, mức cạnh tranh và điểm khả năng thành công; bấm <b>Dùng ý tưởng này</b> để điền sẵn form. Mất khoảng 5–15 phút.</div>
       <div class="grid">
@@ -1589,7 +1589,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       <div class="row" style="margin-top:10px;align-items:center;gap:10px"><button class="btn primary fit" id="n-go">Tìm ý tưởng</button><span class="muted" id="n-state"></span></div>
       <div id="n-out" style="margin-top:12px"></div></section>`;
     if (saved.format) q("#n-format").value = saved.format;
-    q("#c-language").addEventListener("change", () => { q("#n-market").placeholder = marketOf(q("#c-language").value) || "Việt Nam"; });
+    q("#c-language").addEventListener("change", () => {
+      q("#n-market").placeholder = marketOf(q("#c-language").value) || "Việt Nam";
+      if (q("#c-language").value === "auto") { VFStudio.reveal?.(q("#sec-niche")); toast("Bấm ✨ Tìm ý tưởng: AI chọn thị trường và ngôn ngữ cho từng ý tưởng."); }
+    });
     const state = q("#n-state"), out = q("#n-out"), go = q("#n-go");
     const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(NKEY_R(), JSON.stringify(saved)); } catch {} };
     const comp = { "thấp": "ok", "vừa": "warn", "cao": "bad" };
@@ -1598,7 +1601,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       out.innerHTML = `${res.summary ? `<div class="note" style="margin-bottom:10px"><b>${e(res.market || "")}</b> — ${e(res.summary)}</div>` : ""}
         <div style="display:grid;gap:12px">${ideas.map((x, i) => `<div class="card" style="margin:0">
           <div class="head"><div><h2 style="margin:0">${i + 1}. ${e(x.name || x.niche || "Ý tưởng")}</h2><div class="muted" style="margin-top:2px">${e(x.niche || "")}</div></div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.score != null ? `<span class="badge ${x.score >= 70 ? "ok" : x.score >= 50 ? "warn" : ""}">Khả năng ${e(x.score)}/100</span>` : ""}${x.competition ? `<span class="badge ${comp[x.competition] || ""}">Cạnh tranh ${e(x.competition)}</span>` : ""}<span class="badge">${x.format === "short" ? "Short" : `Video dài${x.duration_min ? ` ~${e(x.duration_min)} phút` : ""}`}</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${x.language && H.cat?.languages?.[x.language] ? `<span class="badge run" title="${e(x.market || "")}">${e(H.cat.languages[x.language].label)}${x.market ? ` · ${e(x.market)}` : ""}</span>` : ""}${x.score != null ? `<span class="badge ${x.score >= 70 ? "ok" : x.score >= 50 ? "warn" : ""}">Khả năng ${e(x.score)}/100</span>` : ""}${x.competition ? `<span class="badge ${comp[x.competition] || ""}">Cạnh tranh ${e(x.competition)}</span>` : ""}<span class="badge">${x.format === "short" ? "Short" : `Video dài${x.duration_min ? ` ~${e(x.duration_min)} phút` : ""}`}</span>
             <button class="btn primary small" data-use="${i}">Dùng ý tưởng này</button></div></div>
           <div class="grid" style="margin-top:8px">
             ${[["Góc riêng", x.angle], ["Khán giả", x.audience], ["Nhu cầu", x.demand], ["Đối thủ", x.competition_note], ["Vì sao kênh mới thắng được", x.why_win], ["Rủi ro", x.risks]].filter(([, v]) => v).map(([t, v]) => `<div><div class="muted" style="font-size:12px">${t}</div><div>${e(v)}</div></div>`).join("")}</div>
@@ -1609,6 +1612,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       out.onclick = (ev) => {
         const b = ev.target.closest("[data-use]"); if (!b) return;
         const x = ideas[+b.dataset.use] || {}, set = (id, v) => { const el = q("#c-" + id); if (el && v != null && v !== "") { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); } };
+        if (x.language && H.cat?.languages?.[x.language]) set("language", x.language);   // the language the AI chose for this idea
         set("name", x.name); set("niche", x.niche); set("audience", x.audience); set("tone", x.tone);
         set("topics", (x.pillars || []).join("\n"));
         if (x.format === "long" || x.format === "short") set("format", x.format);
@@ -1673,7 +1677,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
               ${c.facebook ? `<span><b>${e(c.facebook)}</b> <span class="muted">Facebook</span></span><a class="btn small" href="${e(c.fb?.page_id ? `https://www.facebook.com/${c.fb.page_id}/settings/?tab=page_info` : c.fb?.link || "https://www.facebook.com/pages/?category=your_pages")}" target="_blank" rel="noopener">Đổi tên Trang trên Facebook ↗</a>` : ""}
             </div>
             <div class="muted" style="margin-top:6px;font-size:.85rem">YouTube: Tuỳ chỉnh kênh → Hồ sơ → Tên (tối đa 2 lần trong 14 ngày). Facebook: Cài đặt → Thiết lập Trang → Tên (Facebook duyệt, có thể mất vài ngày).</div></div>` : ""}
-          ${sel("language", "Ngôn ngữ", Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]))}
+          ${sel("language", "Ngôn ngữ", [...Object.entries(cat.languages || {}).map(([k, l]) => [k, l.label]), ...(key ? [] : [["auto", "Chưa biết — để AI gợi ý"]])], key ? "" : "Chưa biết thì chọn “Chưa biết — để AI gợi ý”, rồi bấm ✨ Tìm ý tưởng ở dưới: AI chọn thị trường và ngôn ngữ hợp nhất cho từng ý tưởng, bấm Dùng ý tưởng này là điền sẵn.")}
           ${sel("format", "Định dạng", [["long", "Video dài 16:9"], ["short", "Short dọc 9:16"]])}
           <div data-when-format="long"><label for="c-duration_min">Thời lượng (phút)</label><input id="c-duration_min" type="number" min="1" max="30" value="${e(cfg.duration_min)}"></div>
           <div data-when-format="short"><label for="c-duration_sec">Thời lượng (giây)</label><input id="c-duration_sec" type="number" min="15" max="180" value="${e(cfg.duration_sec)}"></div></div>
@@ -1801,6 +1805,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     q("#c-save").onclick = () => run(async () => {
       const name = q("#c-name").value.trim();
       if (!name) missing(q("#c-name"), "Còn thiếu Tên kênh: đặt tên cho kênh rồi bấm lại.");
+      if (q("#c-language")?.value === "auto") missing(q("#c-language"), "Chưa chọn ngôn ngữ: chọn một ngôn ngữ, hoặc bấm ✨ Tìm ý tưởng ở dưới rồi Dùng ý tưởng này để AI điền ngôn ngữ.");
       if (!key && nicheEl && !nicheEl.value.trim()) missing(nicheEl, "Còn thiếu Chủ đề chính của kênh: viết một câu kênh làm về cái gì (mục Cơ bản).");
       const slot = String(q("#c-publish_time")?.value || "").trim();
       if (slot && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(slot)) { VFStudio.reveal(q("#sec-youtube")); throw new Error("Giờ công khai phải có dạng HH:MM, ví dụ 19:30."); }
@@ -2268,7 +2273,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // work in). Done steps are lit, the one in hand opens up with its name and percentage, and the usual badge stays
   // underneath. A status that has no place on the road (cancelled, a source scan, something new) gets null: the badge alone.
   const SB = [["kịch bản", "✎"], ["giọng", "♪"], ["ảnh", "▣"], ["dựng", "✂︎"], ["duyệt", "◉"], ["lên sóng", "▶︎"]];
-  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3 };
+  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
   function storyboard(j) {
     if (!window.VFVoice || j.kind === "crawl") return null;
     const s = j.status, at = SB_STAGE[j.stage];
