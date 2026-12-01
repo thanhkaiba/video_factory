@@ -1521,10 +1521,56 @@ def publish(vid: int) -> None:
             meta = dict(db.get_video(vid)["meta"])
             back = meta.pop("was", "") or "review"  # a re-upload that failed: the earlier copy is still the live one
             _keep_old_facebook(meta)  # (the owner's choice about the old copies stays for the next try)
+            if _quota_error(e):
+                # YouTube's daily allowance (or the channel's daily upload limit) is used up: not this video's fault. It is
+                # posted again by itself just after the allowance comes back (midnight Pacific time), into its next free slot.
+                meta["upload_retry_at"] = _quota_reset()
+                meta["upload_retries"] = int(meta.get("upload_retries") or 0) + 1
+                when = dt.datetime.fromtimestamp(meta["upload_retry_at"]).strftime("%H:%M %d/%m")
+                db.update_video(vid, status=back, error=f"Hết hạn mức YouTube hôm nay: máy tự đăng lại lúc {when}.", meta=meta)
+                db.log(vid, f"Hết hạn mức YouTube: xếp đăng lại lúc {when}.")
+                db.notify(vid, "error", f"Hết hạn mức YouTube, sẽ tự đăng lại lúc {when}: {v['title']}")
+                return
             db.update_video(vid, status=back, error=f"Upload lỗi: {e}", meta=meta)
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
+
+
+def _quota_error(e: Exception) -> bool:
+    import re as _re
+
+    return bool(_re.search(r"quotaExceeded|quota|uploadLimitExceeded|exceeded the number of videos|exhausted|rateLimitExceeded|dailyLimit", str(e), _re.I))
+
+
+def _quota_reset() -> float:
+    """When YouTube's daily allowance comes back: midnight Pacific time (UTC-8 in winter, UTC-7 in summer), plus a margin."""
+    now = dt.datetime.now(dt.timezone.utc)
+    off = 7 if 3 <= now.month <= 10 else 8   # near enough to daylight saving (second Sunday of March to first of November)
+    reset = now.replace(hour=off, minute=10, second=0, microsecond=0)
+    if reset <= now:
+        reset += dt.timedelta(days=1)
+    return reset.timestamp()
+
+
+def retry_quota_uploads() -> int:
+    """Videos whose upload stopped on YouTube's daily allowance: posted again once it is back (at most 5 tries each)."""
+    n = 0
+    for v in db.list_videos():
+        at = float(v["meta"].get("upload_retry_at") or 0)
+        if not at or at > time.time() or v["status"] not in ("review", "done") or v.get("youtube_id") and v["status"] != "review":
+            continue
+        meta = {**v["meta"]}
+        meta.pop("upload_retry_at", None)
+        if int(meta.get("upload_retries") or 0) > 5:
+            db.update_video(v["id"], meta=meta, error="Đăng lại nhiều lần vẫn hết hạn mức YouTube: bấm Đăng lại khi muốn.")
+            continue
+        db.update_video(v["id"], meta=meta, error="")
+        db.log(v["id"], "Hạn mức YouTube đã có lại: đăng lại.")
+        publish(v["id"])
+        n += 1
+        time.sleep(5)
+    return n
 
 
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
@@ -1846,6 +1892,10 @@ def _facebook_loop() -> None:
             if cloud.gate():
                 time.sleep(120)
                 continue
+            try:
+                retry_quota_uploads()   # uploads stopped by YouTube's daily allowance: again once it is back
+            except Exception:  # noqa: BLE001
+                pass
             for ch in db.list_channels():
                 if ch["config"].get("handed_over") or not facebook.info(ch["id"])["connected"]:
                     continue

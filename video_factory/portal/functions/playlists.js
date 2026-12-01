@@ -31,10 +31,16 @@ async function access(uid, key) {
   if (!r.ok) throw new HttpsError("unavailable", `Google: ${d.error_description || d.error || r.status}`);
   return d.access_token;
 }
+const QUOTA = "Hết hạn mức YouTube API của hôm nay (10.000 đơn vị/ngày, dùng chung với việc đăng video: mỗi video đăng tốn 1.600). Hạn mức đặt lại lúc 15:00 giờ Việt Nam: bấm lại sau giờ đó, các danh sách đã tạo được giữ, không tạo trùng.";
 async function yt(token, method, path, body) {
   const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`YouTube: ${d.error?.message || r.status}`);
+  if (!r.ok) {
+    const why = d.error?.errors?.[0]?.reason || "";
+    const e = new Error(/quota|exhausted|rateLimit/i.test(`${why} ${d.error?.message || ""}`) ? QUOTA : `YouTube: ${d.error?.message || r.status}`);
+    e.quota = /quota|exhausted|rateLimit/i.test(`${why} ${d.error?.message || ""}`);
+    throw e;
+  }
   return d;
 }
 
@@ -53,9 +59,22 @@ function pillarOf(pillars, text) {
 const seasonOf = (t) => { const m = new Date(t + 7 * 3600000).getUTCMonth() + 1; return SEASONS.find(([, ms]) => ms.includes(m))[0]; };
 const pillarsOf = (cfg) => (Array.isArray(cfg.topics) ? cfg.topics : String(cfg.topics || "").split(/\n|;/)).map((x) => String(x).replace(/^[-•\s]+/, "").trim()).filter(Boolean).slice(0, 8);
 
-async function ensure(token, have, title, desc) {
+async function existing(token) {
+  const out = {};
+  let page = "";
+  for (let i = 0; i < 4; i++) {
+    const d = await yt(token, "GET", `playlists?part=snippet&mine=true&maxResults=50${page ? `&pageToken=${page}` : ""}`);
+    for (const it of d.items || []) out[it.snippet?.title || ""] = it.id;
+    page = d.nextPageToken || ""; if (!page) break;
+  }
+  return out;
+}
+async function ensure(token, have, title, desc, onTube) {
   if (have) return have;
-  const d = await yt(token, "POST", "playlists?part=snippet,status", { snippet: { title: title.slice(0, 150), description: desc.slice(0, 4000) }, status: { privacyStatus: "public" } });
+  const t = title.slice(0, 150);
+  if (onTube[t]) return onTube[t];   // made by an earlier click that stopped half way
+  const d = await yt(token, "POST", "playlists?part=snippet,status", { snippet: { title: t, description: desc.slice(0, 4000) }, status: { privacyStatus: "public" } });
+  onTube[t] = d.id;
   return d.id;
 }
 async function file(token, playlistId, videoId) {
@@ -75,10 +94,17 @@ exports.linkPlaylists = onCall({ timeoutSeconds: 300, memory: "256MiB" }, async 
   const token = await access(uid, channel);
   const cur = (await db().ref(`vf/${uid}/channels/${channel}/playlists`).get()).val() || {};
   const out = { on: true, pillars: { ...(cur.pillars || {}) }, seasons: { ...(cur.seasons || {}) }, at: now() };
-  const made = [];
-  for (const p of pillars) { const id = await ensure(token, out.pillars[p], p, `${ch.name}: ${p}`); if (id !== out.pillars[p]) made.push(p); out.pillars[p] = id; }
-  for (const [s] of SEASONS) { const id = await ensure(token, out.seasons[s], `${ch.name} · ${s}`, `Các tập của ${ch.name} đăng vào ${s.toLowerCase()}.`); if (id !== out.seasons[s]) made.push(s); out.seasons[s] = id; }
-  await db().ref(`vf/${uid}/channels/${channel}/playlists`).set(out);
+  const made = [], ref = db().ref(`vf/${uid}/channels/${channel}/playlists`);
+  try {
+    const onTube = await existing(token);
+    // each playlist kept as soon as it exists: a stop half way (the daily allowance) loses nothing and makes nothing twice
+    for (const p of pillars) { const id = await ensure(token, out.pillars[p], p, `${ch.name}: ${p}`, onTube); if (id !== out.pillars[p]) { made.push(p); out.pillars[p] = id; await ref.set(out); } }
+    for (const [s] of SEASONS) { const id = await ensure(token, out.seasons[s], `${ch.name} · ${s}`, `Các tập của ${ch.name} đăng vào ${s.toLowerCase()}.`, onTube); if (id !== out.seasons[s]) { made.push(s); out.seasons[s] = id; await ref.set(out); } }
+  } catch (e) {
+    await ref.set(out);
+    throw new HttpsError(e.quota ? "resource-exhausted" : "unavailable", `${e.message}${made.length ? ` (Lần này đã tạo được ${made.length} danh sách.)` : ""}`);
+  }
+  await ref.set(out);
   // the videos already posted: filed too (the latest 40, the allowance is shared with the uploads)
   let filed = 0, failed = "";
   if (req.data?.backfill !== false) {
@@ -94,7 +120,7 @@ exports.linkPlaylists = onCall({ timeoutSeconds: 300, memory: "256MiB" }, async 
         await file(token, out.seasons[seasonOf(at)], vid);
         filed++;
       }
-    } catch (e) { failed = String(e.message || e).slice(0, 200); }
+    } catch (e) { failed = String(e.message || e).slice(0, 300); }
   }
   return { made, filed, pillars: Object.keys(out.pillars), failed };
 });
