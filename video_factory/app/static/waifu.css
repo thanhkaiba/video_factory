@@ -2370,8 +2370,17 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3a,#0704
   .wf-grid > button[data-wf]:hover::after { background-position:130% 0; }
 }
 /* the way in by picking: yesterday's theme is locked behind the game */
-.gt-card.gt-locked { position:relative; filter:grayscale(.85) brightness(.7); }
-.gt-card.gt-locked::after { content:"🔒 Hôm qua đã dùng · chơi để mở"; position:absolute; left:6px; right:6px; bottom:6px; z-index:5; padding:4px 6px; border-radius:6px; background:#000c; color:#fff; font:800 11px/1.3 var(--font,system-ui); text-align:center; }
+.gt-card.gt-locked { position:relative; }
+.gt-card.gt-locked .gt-face { filter:grayscale(.9) brightness(.45) blur(1px); }
+/* the seal of a theme on cool-down: an anime key, 封印中, the time left */
+.gt-seal { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:8px; text-align:center; color:#fff; pointer-events:none;
+  background:radial-gradient(circle at 50% 38%,#ff4fa355,transparent 60%); }
+.gt-seal .gt-key { width:54px; height:54px; color:#ffd36e; filter:drop-shadow(0 0 8px #ffd36e) drop-shadow(0 2px 0 #000); animation:gt-key 2.4s ease-in-out infinite; }
+@keyframes gt-key { 0%,100% { rotate:-12deg; translate:0 0; } 50% { rotate:12deg; translate:0 -4px; } }
+.gt-seal b { font:900 18px/1 var(--display,system-ui); letter-spacing:.1em; color:#ff4fa3; -webkit-text-stroke:1px #fff; text-shadow:0 2px 0 #000; }
+.gt-seal span { font:800 12px/1.3 var(--font,system-ui); } .gt-seal i { font-style:normal; font-variant-numeric:tabular-nums; color:#ffd36e; }
+.gt-seal small { font:600 10px/1.3 var(--font,system-ui); opacity:.85; }
+@media (prefers-reduced-motion:reduce) { .gt-seal .gt-key { animation:none; } }
 /* the search results: big pictures, a tap anywhere on one picks it, the labels kept small and out of the way */
 .md-pick-ai { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:10px; }
 .md-pick-ai .md-pk { aspect-ratio:3/4; border:3px solid transparent; border-radius:10px; }

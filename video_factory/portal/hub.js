@@ -2037,13 +2037,20 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const signInAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
   const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() && (!g.login || !signInAt() || g.login === signInAt()) ? g : null; } catch { return null; } };
   const dayOf = (t = Date.now()) => { const x = new Date(t); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
-  // "pick" way in: the theme of the day before is locked (one day each); to keep it, the game has to be passed
+  // "pick" way in: a theme holds one day at most (24 hours from the choice); then the day's question comes again and the
+  // theme that just ran out is sealed for a 4-hour cool-down (a key on its card, the time left counting down). To take it
+  // again before that, the game has to be passed.
   // kept on the server (vfgatelast/<owner>/<who>), so another phone or computer knows it too; this browser's copy if the server does not answer
   const lastPath = () => `vfgatelast/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`;
-  const yesterdayTheme = async () => {
+  const COOL = 4 * 3600000;
+  const sealedTheme = async () => {   // {theme, open}: the theme that ran out and when it opens again; null when none is sealed
     let l = await R().db("GET", lastPath()).catch(() => undefined);
     if (l === undefined) try { l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); } catch { l = null; }
-    return l && l.day === dayOf(Date.now() - DAY) ? l.theme : "";
+    if (!l?.theme) return null;
+    const ended = +l.until || (() => { const [y, m, d] = String(l.day || "").split("-").map(Number); return y ? new Date(y, m - 1, d + 1).getTime() : 0; })();   // an older record: its day's end
+    if (Date.now() < ended) return { cur: { theme: l.theme, until: ended } };   // its day still runs: free to keep (until that day ends)
+    const open = ended + COOL;
+    return Date.now() < open ? { theme: l.theme, open } : null;
   };
   const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
@@ -2077,10 +2084,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       <div class="gt-result" hidden></div></div>`;
     document.body.appendChild(d);
     d.addEventListener("cancel", (ev) => ev.preventDefault());   // nobody leaves without a theme for the day (no skipping, not even the owner)
+    let cur = null;   // the theme of the running day, if one runs
     const done = (id) => {
       document.documentElement.dataset.show = was || "full"; document.documentElement.dataset.focus = String(was === "none");   // the look of before, then the one chosen
-      try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until: Date.now() + DAY, login: signInAt() })); } catch {}
-      if (id) { try { localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf() })); } catch {} R().db("PUT", lastPath(), { theme: id, day: dayOf() }).catch(() => {}); }
+      // the same theme again while its day still runs (a new sign-in): its day keeps its end; any other choice starts a new day
+      const until = id && cur?.theme === id && cur.until > Date.now() ? cur.until : Date.now() + DAY;
+      try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until, login: signInAt() })); } catch {}
+      if (id) { const rec = { theme: id, day: dayOf(), until }; try { localStorage.setItem(gateKey() + "-last", JSON.stringify(rec)); } catch {} R().db("PUT", lastPath(), rec).catch(() => {}); }
       d.close(); d.remove();
       gateLock(!!id);
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
@@ -2089,7 +2099,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (pickOnly) {   // no game: the four looks face up at once
       d.querySelector("#gt-h").textContent = "Chọn theme hôm nay";
       d.querySelector(".gt-eyebrow").textContent = "THEME · テーマ";
-      result(d, true, done, { lock: await yesterdayTheme() });
+      const sealed = await sealedTheme(); cur = sealed?.cur || null;
+      result(d, true, done, { lock: sealed?.theme || "", open: sealed?.open || 0 });
       return;
     }
     d.querySelector(".gt-go").focus();
@@ -2221,26 +2232,37 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function result(d, won, done, opt = {}) {
     const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage"), pick = d.dataset.mode === "pick";
     stage.hidden = true; box.hidden = false;
-    const lock = pick ? opt.lock || "" : "";
-    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won ? "" : "disabled"} ${t.id === lock ? `title="Hôm qua đã dùng theme này: chơi qua trò chơi để dùng tiếp"` : ""}>
+    const lock = pick ? opt.lock || "" : "", opensAt = +opt.open || 0;
+    const left = () => { const ms = Math.max(0, opensAt - Date.now()), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), sec = Math.floor((ms % 60000) / 1000); return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`; };
+    const seal = `<span class="gt-seal" aria-hidden="true"><svg viewBox="0 0 64 64" class="gt-key"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 6 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z M54 10 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2z" fill="#fff"/></svg><b lang="ja">封印中</b><span>Hồi chiêu · mở sau <i data-cd>${left()}</i></span><small>hoặc bấm để chơi, mở ngay</small></span>`;
+    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won ? "" : "disabled"} ${t.id === lock ? `title="Theme này vừa dùng hết một ngày: hồi 4 giờ, hoặc chơi qua trò chơi để mở ngay"` : ""}>${t.id === lock ? seal : ""}
       <span class="gt-face">${t.pic ? `<img src="${e(t.pic)}" alt="" decoding="async">` : '<span class="gt-enso" aria-hidden="true" lang="ja">集</span>'}<b lang="ja">${t.jp}</b><small lang="ja">${t.sub}</small><i>${e(t.vn)}</i></span>
       <span class="gt-back" aria-hidden="true"><b lang="ja">運</b></span></button>`;
-    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> đã dùng hôm qua: muốn dùng tiếp thì phải qua trò chơi.` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
+    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> vừa dùng hết một ngày nên đang <b>hồi chiêu 4 giờ</b> (mở lúc ${new Date(opensAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}). Muốn dùng ngay thì phải qua trò chơi.` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
       <div class="gt-cards ${won ? "" : "down"}">${GATE_THEMES.map(card).join("")}</div><div class="gt-end"></div>`;
     const cards = [...box.querySelectorAll(".gt-card")];
-    // yesterday's theme: the same game as the robot check; passed, it is taken; not passed, another theme or another go
+    // the cool-down counts down on the card; at zero the seal comes off
+    if (lock && opensAt) {
+      clearInterval(d._cd);
+      d._cd = setInterval(() => {
+        if (!d.isConnected || !box.querySelector("[data-cd]")) return clearInterval(d._cd);
+        if (Date.now() >= opensAt) { clearInterval(d._cd); return result(d, true, done, { note: "Theme đã hết hồi chiêu: chọn lại được rồi." }); }
+        box.querySelectorAll("[data-cd]").forEach((x) => (x.textContent = left()));
+      }, 1000);
+    }
+    // the sealed theme: the same game as the robot check; passed, it is taken; not passed, another theme or another go
     const unlock = (i) => {
       const t = GATE_THEMES[i], cover = d.querySelector(".gt-cover");
       box.hidden = true; stage.hidden = false; cover.hidden = false;
-      cover.querySelector(".gt-note").innerHTML = `Theme <b lang="ja">${t.jp}</b> đã dùng hôm qua. Qua trò chơi để dùng tiếp hôm nay.`;
+      cover.querySelector(".gt-note").innerHTML = `Theme <b lang="ja">${t.jp}</b> đang hồi chiêu (còn ${left()}). Qua trò chơi để mở ngay.`;
       const go = cover.querySelector(".gt-go"), quit = cover.querySelector(".gt-quit");
       quit.textContent = "Thôi, chọn theme khác";
       go.onclick = () => { cover.hidden = true; play(d, d.dataset.game || "flies", (ok) => {
         if (ok) return result(d, true, done, { pre: i, unlocked: t.id, note: `Qua rồi! Theme <b lang="ja">${t.jp}</b> dùng tiếp hôm nay.` });
         R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won: false, mode: d.dataset.game || "", theme: t.id, at: now() }).catch(() => {});
-        result(d, true, done, { lock: t.id, note: `Chưa qua… Chọn một theme khác, hoặc bấm lại <b lang="ja">${t.jp}</b> để chơi lần nữa.` });
+        result(d, true, done, { lock: t.id, open: opensAt, note: `Chưa qua… Chọn một theme khác, hoặc bấm lại <b lang="ja">${t.jp}</b> để chơi lần nữa.` });
       }); };
-      quit.onclick = () => result(d, true, done, { lock: t.id });
+      quit.onclick = () => result(d, true, done, { lock: t.id, open: opensAt });
       go.focus();
     };
     const settle = (i, how = "") => {
