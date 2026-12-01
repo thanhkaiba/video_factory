@@ -527,8 +527,19 @@ def _fish_row(vram: float) -> dict:
             "install": True, "optional": True, "link": "https://huggingface.co/fishaudio/s2-pro", "link_text": "Trang model và giấy phép"}
 
 
+def install_codex(log) -> None:
+    """The Codex CLI (npm), installed again over a broken one too."""
+    npm = _npm()
+    if not npm:
+        raise RuntimeError("Chưa có Node.js/npm: cài Claude Code trước (nó cài Node.js), hoặc cài Node.js LTS ở https://nodejs.org.")
+    tasks.shell([npm, "install", "-g", "@openai/codex"], log)
+    if not llm.available("codex")[0]:
+        raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh codex. Đóng chương trình rồi mở lại.")
+
+
 INSTALLERS = {
     "claude_code": ("Cài Claude Code", install_claude_code),
+    "codex": ("Cài Codex CLI", install_codex),
     "ffmpeg": ("Cài FFmpeg", install_ffmpeg),
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),

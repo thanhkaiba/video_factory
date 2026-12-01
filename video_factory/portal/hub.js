@@ -1613,7 +1613,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (!m) return "";
     return `<span class="md-pa" style="--muse:${e(m.color)}">${A.face(m, false)}</span><b class="md-art-tag"><i lang="ja">${mood === "running" ? "がんばる" : "準備OK"}</i>${mood === "running" ? "đang làm" : "sẵn sàng"}</b>`;
   }
-  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", tts_fish: "Giọng Fish Audio S2 Pro (thử nghiệm)", tts_fish_voices: "Giọng mẫu cho Fish", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", ffmpeg: "FFmpeg" };
+  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", tts_fish: "Giọng Fish Audio S2 Pro (thử nghiệm)", tts_fish_voices: "Giọng mẫu cho Fish", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", codex: "Codex CLI (lệnh codex)", ffmpeg: "FFmpeg" };
   // What a machine does when a channel says "Theo máy": its own defaults, changed from here
   function drawMachineDefaults(id) {
     const box = q("#md-defaults"); if (!box) return;
@@ -1681,7 +1681,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         ${c.voices && !("fish" in c.voices) ? `<tr><td>Giọng: Fish Audio S2 Pro <span class="badge">thử nghiệm</span></td><td><span class="muted">—</span></td><td><span class="muted">Máy này chạy bản app cũ: cập nhật app rồi cài được ở đây</span></td></tr>` : ""}
         <tr><td>MusicGen (nhạc nền trên máy)</td><td>${yes(c.musicgen)}</td><td>${c.musicgen ? "" : btn("music_local")}</td></tr>
         <tr><td>Sub video nước ngoài (yt-dlp + faster-whisper)</td><td>${yes(c.vietsub)}</td><td>${c.vietsub ? "" : btn("vietsub")}</td></tr>
-        ${Object.entries(c.llm || {}).map(([p, ok]) => `<tr><td>AI: ${e(cat.llm?.[p] || p)}</td><td>${yes(ok)}</td><td>${!ok && p === "claude_code" ? btn("claude_code") : ""}</td></tr>`).join("")}
+        ${Object.entries(c.llm || {}).map(([p, ok]) => `<tr><td>AI: ${e(cat.llm?.[p] || p)}</td><td>${yes(ok)}</td><td>${["claude_code", "codex"].includes(p) ? btn(p, ok ? "Cài lại" : "Cài") : ""}</td></tr>`).join("")}
         <tr><td>API dùng được (có key)</td><td colspan="2">${(c.providers || []).map((p) => `<span class="badge ok">${e(p)}</span>`).join(" ") || `<span class="muted">Chưa có — nhập ở <a href="${href("keys")}">Tài khoản &amp; dịch vụ AI</a></span>`}</td></tr>
       </tbody></table></div></div>
       ${H.reg[id] && !H.reg[id].revoked ? `<div class="card vf-danger"><h2>Vùng nguy hiểm</h2><div class="muted"><b>Thu hồi máy</b>: máy mất quyền ngay, không nhận việc và không đọc được key nào nữa. Muốn dùng lại phải tạo mã kết nối mới cho máy.</div>
