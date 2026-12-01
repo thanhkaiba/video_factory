@@ -3796,9 +3796,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         if (!box) { Object.assign(img.style, { height: "100%", width: "100%", objectFit: "cover", objectPosition: "center top", left: "0", top: "0" }); return; }
         const fh = (box.b - box.t) || 1, fw = (box.r - box.l) || 1, ar = img.naturalWidth / img.naturalHeight;
         let hpx = (H0 * 0.94) / fh, wpx = hpx * ar;
-        if (fw * wpx > W0 * 1.15) { wpx = (W0 * 1.15) / fw; hpx = wpx / ar; }   // a figure lying down or very wide: as wide as the card allows
+        if (fw * wpx > W0 - 12) { wpx = (W0 - 12) / fw; hpx = wpx / ar; }   // never wider than the card: the whole figure inside it, nothing cut
         // the figure's feet on the card's bottom edge, its right side a little in from the card's right edge
-        Object.assign(img.style, { height: `${hpx}px`, width: `${wpx}px`, objectFit: "fill", top: `${H0 - box.b * hpx}px`, left: `${W0 - box.r * wpx - 6}px` });
+        Object.assign(img.style, { height: `${hpx}px`, width: `${wpx}px`, objectFit: "fill", top: `${H0 - box.b * hpx}px`, left: `${W0 - box.r * wpx - 6}px`, right: "auto", bottom: "auto" });
       };
       if (img.complete) go(); else img.addEventListener("load", go, { once: true });
     }
