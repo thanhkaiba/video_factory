@@ -109,6 +109,10 @@ PROVIDERS = {
 }
 _FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5-5")
 _TMP = config.DATA / "tmp"
+# Claude Code updates itself in the background after a run; with npm 11 that update skips the package's install script
+# and leaves a stub claude.exe ("not compatible with the version of Windows"). The app keeps the version it installed:
+# no self-update for the CLIs it starts (an update goes through "Cài lại", which allows the script).
+os.environ.setdefault("DISABLE_AUTOUPDATER", "1")
 _MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 CLI_TIMEOUT = 1800
 
@@ -413,8 +417,7 @@ def _refused(p: subprocess.CompletedProcess) -> bool:
 
 
 # A CLI whose program file is broken (an update of it cut short leaves a half-written claude.exe, and Windows then says
-# "is not compatible with the version of Windows" or "not a valid Win32 application"): it is installed again, once in a
-# while at most, and the call is tried again.
+# "is not compatible with the version of Windows" or "not a valid Win32 application"): it is installed again (at most every five minutes), and the call is tried again.
 _BROKEN = re.compile(r"not compatible with the version of Windows|not a valid Win32 application|WinError 216|WinError 193|Exec format error", re.I)
 _PKG = {"Claude Code": "@anthropic-ai/claude-code", "Codex": "@openai/codex"}
 _repaired: dict = {}
@@ -422,7 +425,7 @@ _repaired: dict = {}
 
 def _repair(who: str) -> bool:
     pkg = _PKG.get(who)
-    if not pkg or time.time() - _repaired.get(who, 0) < 1800:
+    if not pkg or time.time() - _repaired.get(who, 0) < 300:
         return False
     _repaired[who] = time.time()
     try:
@@ -434,6 +437,8 @@ def _repair(who: str) -> bool:
             return False
         remote.audit("task", f"{who} trên máy bị hỏng file chương trình: đang cài lại ({pkg})", "running")
         system._unlock_npm_package(pkg, lambda _m: None)   # a copy still running would lock the old file (EBUSY)
+        subprocess.run([npm, "config", "set", f"allow-scripts={pkg}", "--location=user"], capture_output=True, timeout=60, stdin=subprocess.DEVNULL,
+                       creationflags=0x08000000 if config.IS_WINDOWS else 0)   # remembered: an update elsewhere keeps it whole
         r = subprocess.run([npm, "install", "-g", f"--allow-scripts={pkg}", pkg], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,   # npm 11 runs the install script (the real program file) only when allowed
                            creationflags=0x08000000 if config.IS_WINDOWS else 0)
         ok = r.returncode == 0

@@ -1003,11 +1003,22 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const PR = { public: ["Công khai", "ok"], private: ["Riêng tư", ""], unlisted: ["Không công khai", "warn"] };
       const vs = r.videos || [], tot = vs.reduce((a, v) => ({ views: a.views + v.views, likes: a.likes + v.likes, comments: a.comments + v.comments }), { views: 0, likes: 0, comments: 0 });
       q("#yt-list").innerHTML = vs.length ? `<div class="muted" style="margin-bottom:8px"><b>${vs.length}</b> video · <b>${nf(tot.views)}</b> lượt xem · <b>${nf(tot.likes)}</b> thích · <b>${nf(tot.comments)}</b> bình luận · ${vs.filter((v) => !mine.has(v.id)).length} video ngoài server</div>
-        <div class="table-wrap"><table><thead><tr><th>Video</th><th>Trạng thái</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Đăng lúc</th></tr></thead><tbody>${vs.map((v) => {
+        <div class="table-wrap"><table><thead><tr><th>Video</th><th>Trạng thái</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Đăng lúc</th>${boss() ? "<th></th>" : ""}</tr></thead><tbody>${vs.map((v) => {
           const [pl, pc] = v.privacy === "private" && v.publish_at ? [`Hẹn giờ ${new Date(v.publish_at).toLocaleString("vi-VN")}`, "run"] : PR[v.privacy] || [v.privacy, ""];
           return `<tr><td><div style="display:flex;gap:10px;align-items:center">${v.thumb ? `<img src="${e(v.thumb)}" alt="" loading="lazy" style="width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;flex:0 0 auto">` : ""}<div><a href="https://youtu.be/${e(v.id)}" target="_blank" rel="noopener"><b>${e(v.title)}</b></a><div class="muted" style="font-size:12px">${dur(v.duration)}${mine.has(v.id) ? "" : ' · <span class="badge">ngoài server</span>'}</div></div></div></td>
-            <td><span class="badge ${pc}">${e(pl)}</span></td><td class="num">${nf(v.views)}</td><td class="num">${nf(v.likes)}</td><td class="num">${nf(v.comments)}</td><td class="muted" style="white-space:nowrap">${v.at ? new Date(v.at).toLocaleDateString("vi-VN") : ""}</td></tr>`; }).join("")}</tbody></table></div>` : '<div class="muted">Kênh chưa có video nào trên YouTube.</div>';
+            <td><span class="badge ${pc}">${e(pl)}</span></td><td class="num">${nf(v.views)}</td><td class="num">${nf(v.likes)}</td><td class="num">${nf(v.comments)}</td><td class="muted" style="white-space:nowrap">${v.at ? new Date(v.at).toLocaleDateString("vi-VN") : ""}</td>${boss() ? `<td><button type="button" class="btn small danger" data-yt-del="${e(v.id)}" data-yt-title="${e(v.title)}">Xoá khỏi YouTube</button></td>` : ""}</tr>`; }).join("")}</tbody></table></div>` : '<div class="muted">Kênh chưa có video nào trên YouTube.</div>';
     }, "");
+    // a video of the channel deleted from YouTube for good (Admin tổng), after saying plainly what goes with it
+    q("#yt-list").onclick = (ev) => {
+      const b = ev.target.closest("[data-yt-del]"); if (!b) return;
+      sure(`Xoá VĨNH VIỄN video “${b.dataset.ytTitle}” khỏi YouTube?
+
+Lượt xem, bình luận và đường link của video mất hẳn, không khôi phục được.`, "Xoá khỏi YouTube", true, "Không, giữ lại").then((y) => y && run(async () => {
+        const res = await R().fn("linkVideoDelete", { channel: key, ids: [b.dataset.ytDel] });
+        if (res.failed?.length) throw new Error(`Chưa xoá được: ${res.failed[0].error}`);
+        b.closest("tr")?.remove();
+      }, "Đã xoá video khỏi YouTube."));
+    };
     bindFilter(); drawJobList(q("[data-jobs]"));
     const lines = () => q("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean);
     const sync = () => {

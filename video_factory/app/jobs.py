@@ -1008,11 +1008,19 @@ def run_pipeline(vid: int) -> None:
         elif auto:
             if script.has_key():
                 v["topic"] = script.suggest_topics(ch, 1, [x["topic"] for x in db.list_videos(ch["id"])])[0]["topic"]
+            elif v["meta"].get("hub") or ch.get("yt_connected") or cfg.get("auto_publish"):
+                raise RuntimeError("Chưa có AI dùng được trên máy để chọn chủ đề (Claude Code / Codex / Claude API): video chờ, không làm bản mẫu. "
+                                   "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
             else:
-                v["topic"] = f"Video mẫu {vid}"
+                v["topic"] = f"Video mẫu {vid}"   # a channel of this machine alone, not on YouTube: the trial run
             db.update_video(vid, topic=v["topic"])
     research_text = research_file.read_text(encoding="utf-8") if research_file.exists() else ""
     stage("script", 0.04)
+    if not sb and not script.has_key() and (v["meta"].get("hub") or ch.get("yt_connected") or cfg.get("auto_publish")):
+        # No AI that writes on this machine right now (not set up, or Claude Code broken or being installed again): a video of
+        # a real channel waits for it instead of becoming a sample with a sample script, which would then be published.
+        raise RuntimeError("Chưa có AI viết kịch bản dùng được trên máy (Claude Code / Codex / Claude API): video chờ, không làm bản mẫu. "
+                           "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
         sb["_todo"] = ["fit", "review", "direct", "market"]  # steps still owed to this draft; each is ticked off when done

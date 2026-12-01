@@ -79,9 +79,11 @@ def ai_clip(clip: Path, out: Path, frames: int, width: int, height: int, fps: in
 
 def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14) -> None:
     z, x, y = _motion(motion, frames, zoom)
-    # Rendering the zoom on a 2x canvas removes the visible stepping of zoompan.
+    # zoompan crops at whole pixels of its input: on a 2x canvas each frame could still land half an output pixel off the
+    # last one, which shows as a shake while zooming. On a 4x canvas (3x above 1080p) a step is a quarter pixel: smooth.
+    k = 4 if max(width, height) <= 1920 else 3
     vf = (
-        f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,crop={width * 2}:{height * 2},"
+        f"scale={width * k}:{height * k}:force_original_aspect_ratio=increase:flags=lanczos,crop={width * k}:{height * k},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},setsar=1"
     )
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *_venc(15), "-an", str(out)])

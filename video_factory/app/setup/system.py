@@ -448,6 +448,11 @@ def install_claude_code(log) -> None:
     _unlock_npm_package("@anthropic-ai/claude-code", log)
     # npm 11 no longer runs a package's install script unless told to; Claude Code's puts the real claude.exe in place,
     # and without it a stub stays that Windows refuses ("not compatible with the version of Windows")
+    # npm remembers it too, so an update of Claude Code made outside the app does not break it again
+    try:
+        tasks.shell([npm, "config", "set", "allow-scripts=@anthropic-ai/claude-code", "--location=user"], log)
+    except Exception:  # noqa: BLE001 - an npm too old to know the setting runs scripts anyway
+        pass
     tasks.shell([npm, "install", "-g", "--allow-scripts=@anthropic-ai/claude-code", "@anthropic-ai/claude-code"], log)
     if not llm.available("claude_code")[0]:
         raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh claude. Đóng chương trình và chạy lại run.bat.")
