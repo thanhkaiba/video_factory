@@ -65,6 +65,21 @@ MODEL_SETS = {
             ("black-forest-labs/flux-3-image-klein-comfy", "vae/flux2-vae.safetensors", "vae"),
         ],
     },
+    # the same model compressed to 8 bits by its makers: about half the memory (fits a 16 GB card with room for reference
+    # pictures), pictures nearly the same
+    "flux3_int8": {
+        "workflow": "flux3_klein_int8.json",
+        "size_gb": 10,
+        "title": "FLUX 3 Klein int8 (ảnh, giữ mặt nhân vật, ~10 GB, hợp card 16 GB, cần token Hugging Face)",
+        "min_vram": 12,
+        "keeps_faces": True,
+        "gated": "black-forest-labs/flux-3-image-klein-comfy",
+        "files": [
+            ("black-forest-labs/flux-3-image-klein-comfy", "diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "vae/flux2-vae.safetensors", "vae"),
+        ],
+    },
     "flux3_base": {
         "workflow": "flux3_klein_base.json",
         "size_gb": 11,

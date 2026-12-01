@@ -149,7 +149,7 @@ OBJECT_NEG = "eyes on objects, face on an object, cartoon eyes on a thing, googl
 
 # Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
 # family): with them the characters' portraits keep faces the same on this machine, at no cost.
-REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json")
+REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.json")
 
 
 def comfy_takes_refs(name: str | None = None) -> bool:
