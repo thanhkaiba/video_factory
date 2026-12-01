@@ -215,7 +215,7 @@
     // after "?": the video list's filter (f=review…), so going back or reloading keeps it
     const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
     const safe = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
-    const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || f0 === "hidden" ? f0 : "";
+    const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || ["hidden", "all"].includes(f0) ? f0 : "";
     if (p[0] !== "hub") return { page: "dash" };
     if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: ["overview", "videos", "settings", "machines"].includes(p[3]) ? p[3] : "overview", f };
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
