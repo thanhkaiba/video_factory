@@ -3271,6 +3271,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       return `${name}<div class="muted">hết hạn ${tm(until)} · đã hết hồi chiêu</div>`;
     };
     const C = gateCfgOf(cfg);
+    const at = (h) => { const d = Math.floor(h / 24), hh = h % 24; return `${hh}:00 ${["hôm nay", "ngày mai", "ngày kia"][d] || `sau ${d} ngày`}`; };   // an hour of the example, from today's midnight
     const sw = (k, label, hint) => `<label class="gm-sw"><input type="checkbox" data-gc="${k}" ${C[k] ? "checked" : ""}><span class="gm-tog" aria-hidden="true"></span><span><b>${label}</b><small class="muted">${hint}</small></span></label>`;
     const nb = (k, label, min, max, hint) => `<label class="gm-num"><span><b>${label}</b><small class="muted">${hint}</small></span><span class="gm-in"><input type="number" data-gn="${k}" min="${min}" max="${max}" step="1" value="${C[k]}"> giờ</span></label>`;
     $v().innerHTML = `<div class="card"><h2>Cách vào portal mỗi ngày</h2>
@@ -3282,7 +3283,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           ${nb("hold", "Một theme dùng tối đa", 1, 168, "Hết hạn thì bảng chọn hiện lại (1–168 giờ).")}
           ${nb("cool", "Hồi chiêu sau khi hết hạn", 0, 72, "Theme vừa hết hạn bị niêm phong 🔑 封印中 trong chừng ấy giờ. 0 = không hồi chiêu.")}
           ${sw("unlock", "Qua trò chơi để mở theme đang hồi chiêu", "Tắt: theme đang hồi chiêu không mở sớm được, phải chờ hết giờ.")}
-          ${sw("keep", "Vào lại giữa chừng không làm theme dùng lâu hơn", `Khi một người đăng nhập lại (máy khác, trình duyệt khác) mà chọn lại đúng theme đang dùng. Ví dụ chọn セクシー lúc 8:00, hạn tới 8:00 sau ${C.hold} giờ; 15:00 vào lại trên điện thoại và chọn セクシー. <b>Bật:</b> vẫn hết hạn ở mốc cũ. <b>Tắt:</b> hạn tính lại từ 15:00, nên theme dùng được lâu hơn.`)}
+          ${sw("keep", "Vào lại giữa chừng không làm theme dùng lâu hơn", `Khi một người đăng nhập lại (máy khác, trình duyệt khác) mà chọn lại đúng theme đang dùng. Ví dụ (một theme dùng ${C.hold} giờ): chọn セクシー lúc 8:00 hôm nay, hạn tới ${at(8 + C.hold)}. Cùng ngày, 15:00 vào lại trên điện thoại và chọn セクシー. <b>Bật:</b> vẫn hết hạn lúc ${at(8 + C.hold)}. <b>Tắt:</b> hạn tính lại từ 15:00, tới ${at(15 + C.hold)}, nên theme dùng được lâu hơn.`)}
         </div></div>
       <div class="card"><h2>Theme và trò chơi của từng người</h2>
         <div class="table-wrap"><table><thead><tr><th>Người</th><th>Theme hiện tại</th><th>Lựa chọn và trò chơi</th></tr></thead><tbody>
