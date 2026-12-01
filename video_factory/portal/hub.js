@@ -716,11 +716,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // machine makes its own line in its own order: they cannot be moved from here)
     const taken = byTurn([...jobsOf(), ...othersJobs()].filter(([, j]) => j.worker && ["running", "uploading", "claimed", "waiting"].includes(j.status))), off = taken.length;
     box.hidden = !list.length && !off; if (box.hidden) { box.innerHTML = ""; return; }
-    const KEY = '<svg viewBox="0 0 64 64" class="turn-key" aria-hidden="true"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 4 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z" fill="#fff"/></svg>';
+    // a big padlock, hung on the chain that runs across the row: the line of a machine, not to be moved from here
+    const KEY = '<svg viewBox="0 0 64 72" class="turn-lockbig" aria-hidden="true"><path d="M18 30 V20 a14 14 0 0 1 28 0 V30" fill="none" stroke="#c9ced8" stroke-width="7" stroke-linecap="round"/><path d="M18 30 V20 a14 14 0 0 1 28 0 V30" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round" transform="translate(-2 -1)"/><rect x="8" y="28" width="48" height="38" rx="7" fill="#ffd36e" stroke="#111" stroke-width="3.5"/><rect x="12" y="32" width="40" height="7" rx="3" fill="#fff" fill-opacity=".45"/><circle cx="32" cy="46" r="6" fill="#111"/><path d="M29 49 h6 l-1.5 10 h-3z" fill="#111"/></svg>';
     const takenRow = ([id, j], i) => { const run = ["running", "uploading"].includes(j.status), x = foreign(j);
       return `<li data-id="${e(id)}" class="turn-taken ${run ? "run" : ""}" title="${run ? "Máy đang làm video này" : "Máy đã nhận video này vào hàng đợi riêng của máy: không đổi chỗ được"}">${KEY}<span class="turn-n" aria-hidden="true">${i + 1}</span>${x ? xAvatar(26) : avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${x ? X_NAME : e(jobName(j))}</b><small>${x ? "Kênh khác" : e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-seal"><b lang="ja">${run ? "作業中" : "受付済"}</b><i>${run ? `Đang làm${j.progress != null ? ` ${Math.round((+j.progress || 0) * 100)}%` : ""}` : "Máy đã nhận"} · ${e(wname(j.worker))}</i></span></li>`; };
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${off ? `${off} máy đã nhận · ` : ""}${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
-      <div class="muted" style="margin-bottom:10px">${off ? "Video có 🔑 máy đã nhận (受付済) hoặc đang làm (作業中): không đổi chỗ được. " : ""}${list.length ? "Bấm <b>▲ ▼</b> để đổi chỗ các video chờ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>." : ""}</div>
+      <div class="muted" style="margin-bottom:10px">${off ? "Video có 🔒 bị xích: máy đã nhận (受付済) hoặc đang làm (作業中): không đổi chỗ được. " : ""}${list.length ? "Bấm <b>▲ ▼</b> để đổi chỗ các video chờ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>." : ""}</div>
       <div class="turns-wrap"><div class="turns-col">${off ? `<ol class="turns turns-locked">${taken.map(takenRow).join("")}</ol>` : ""}<ol class="turns turns-free">${list.map(([id, j], i0) => { const i = i0 + off; return ( foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i0 ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i0 < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i0 > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`); }).join("")}</ol></div>${turnArt((list[0] || taken[0])[1])}</div>`;
     const ol = box.querySelector("ol.turns-free"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1 + off; });
@@ -2086,19 +2087,29 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // again before that, the game has to be passed.
   // kept on the server (vfgatelast/<owner>/<who>), so another phone or computer knows it too; this browser's copy if the server does not answer
   const lastPath = () => `vfgatelast/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`;
-  const COOL = 4 * 3600000;
+  // The rules of the way in, set by Admin tổng on the "Trò chơi & theme" page (vfgatecfg/<owner>); these are the defaults
+  const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 24, cool: 4, unlock: true, keep: true };
+  const gateCfgOf = (c) => {
+    const x = { ...GATE_DEF, ...(c || {}) }, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+    return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: num(x.cool, 0, 72, 4), unlock: x.unlock !== false, keep: x.keep !== false };
+  };
+  let GC = gateCfgOf(null);
+  const gateCfg = async () => (GC = gateCfgOf(await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)));
   const sealedTheme = async () => {   // {theme, open}: the theme that ran out and when it opens again; null when none is sealed
     let l = await R().db("GET", lastPath()).catch(() => undefined);
     if (l === undefined) try { l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); } catch { l = null; }
     if (!l?.theme) return null;
     const ended = +l.until || (() => { const [y, m, d] = String(l.day || "").split("-").map(Number); return y ? new Date(y, m - 1, d + 1).getTime() : 0; })();   // an older record: its day's end
     if (Date.now() < ended) return { cur: { theme: l.theme, until: ended } };   // its day still runs: free to keep (until that day ends)
-    const open = ended + COOL;
+    if (!GC.cool) return null;   // no cool-down: every theme free again at once
+    const open = ended + GC.cool * 3600000;
     return Date.now() < open ? { theme: l.theme, open } : null;
   };
   const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
+    await gateCfg();
+    if (!GC.on) { gateLock(false); return; }   // Admin tổng turned the day's question off: the look stays as each person set it
     const held = gateHeld();
     if (held) {   // played today: the look it gave stays
       if (held.theme !== "skip" && window.VFStudio?.show && window.VFStudio.show.get() !== held.theme) window.VFStudio.show.set(held.theme);
@@ -2112,7 +2123,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     document.documentElement.dataset.show = "none"; document.documentElement.dataset.focus = "true";
     H.gateAt = Date.now();
     // the way in, set by Admin tổng on the people page: the robot check (a game), or simply picking the look
-    const pickOnly = ((await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)) || {}).mode !== "game";   // picking is the default; the game only when Admin tổng chose it
+    const pickOnly = GC.mode !== "game";   // picking is the default; the game only when Admin tổng chose it
     const owner = R().role() === "owner", game = Math.random() < 0.5 ? "flies" : "birds", mode = pickOnly ? "pick" : game, G = GAME[game];
     const d = document.createElement("dialog");
     d.id = "vf-gate"; d.className = "gt"; d.dataset.mode = mode; d.dataset.game = game; d.setAttribute("aria-labelledby", "gt-h");
@@ -2127,12 +2138,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           <div class="gt-btns"><button type="button" class="btn primary gt-go">Bắt đầu</button><button type="button" class="btn gt-quit">Chịu thua, mở thẻ luôn</button></div></div></div>
       <div class="gt-result" hidden></div></div>`;
     document.body.appendChild(d);
-    d.addEventListener("cancel", (ev) => ev.preventDefault());   // nobody leaves without a theme for the day (no skipping, not even the owner)
+    d.addEventListener("cancel", (ev) => { if (!GC.skip) ev.preventDefault(); else { ev.preventDefault(); done(""); } });   // no theme, no way in: unless Admin tổng allows skipping
     let cur = null;   // the theme of the running day, if one runs
     const done = (id) => {
       document.documentElement.dataset.show = was || "full"; document.documentElement.dataset.focus = String(was === "none");   // the look of before, then the one chosen
       // the same theme again while its day still runs (a new sign-in): its day keeps its end; any other choice starts a new day
-      const until = id && cur?.theme === id && cur.until > Date.now() ? cur.until : Date.now() + DAY;
+      const until = id && GC.keep && cur?.theme === id && cur.until > Date.now() ? cur.until : Date.now() + GC.hold * 3600000;
       try { localStorage.setItem(gateKey(), JSON.stringify({ theme: id || "skip", until, login: signInAt() })); } catch {}
       if (id) { const rec = { theme: id, day: dayOf(), until }; try { localStorage.setItem(gateKey() + "-last", JSON.stringify(rec)); } catch {} R().db("PUT", lastPath(), rec).catch(() => {}); }
       d.close(); d.remove();
@@ -2140,6 +2151,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
     };
     d.showModal();
+    if (GC.skip) { const b = document.createElement("button"); b.type = "button"; b.className = "btn small gt-skip"; b.textContent = "Bỏ qua"; b.title = "Vào portal không chọn theme (giữ giao diện như cũ)"; b.onclick = () => done(""); d.querySelector(".gt-head").appendChild(b); }
     if (pickOnly) {   // no game: the four looks face up at once
       d.querySelector("#gt-h").textContent = "Chọn theme hôm nay";
       d.querySelector(".gt-eyebrow").textContent = "THEME · テーマ";
@@ -2278,11 +2290,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     stage.hidden = true; box.hidden = false;
     const lock = pick ? opt.lock || "" : "", opensAt = +opt.open || 0;
     const left = () => { const ms = Math.max(0, opensAt - Date.now()), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), sec = Math.floor((ms % 60000) / 1000); return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`; };
-    const seal = `<span class="gt-seal" aria-hidden="true"><svg viewBox="0 0 64 64" class="gt-key"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 6 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z M54 10 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2z" fill="#fff"/></svg><b lang="ja">封印中</b><span>Hồi chiêu · mở sau <i data-cd>${left()}</i></span><small>hoặc bấm để chơi, mở ngay</small></span>`;
-    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won ? "" : "disabled"} ${t.id === lock ? `title="Theme này vừa dùng hết một ngày: hồi 4 giờ, hoặc chơi qua trò chơi để mở ngay"` : ""}>${t.id === lock ? seal : ""}
+    const seal = `<span class="gt-seal" aria-hidden="true"><svg viewBox="0 0 64 64" class="gt-key"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 6 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z M54 10 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2z" fill="#fff"/></svg><b lang="ja">封印中</b><span>Hồi chiêu · mở sau <i data-cd>${left()}</i></span>${GC.unlock ? "<small>hoặc bấm để chơi, mở ngay</small>" : ""}</span>`;
+    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won && !(t.id === lock && !GC.unlock) ? "" : "disabled"} ${t.id === lock ? `title="Theme này vừa hết hạn: hồi ${GC.cool} giờ${GC.unlock ? ", hoặc chơi qua trò chơi để mở ngay" : ""}"` : ""}>${t.id === lock ? seal : ""}
       <span class="gt-face">${t.pic ? `<img src="${e(t.pic)}" alt="" decoding="async">` : '<span class="gt-enso" aria-hidden="true" lang="ja">集</span>'}<b lang="ja">${t.jp}</b><small lang="ja">${t.sub}</small><i>${e(t.vn)}</i></span>
       <span class="gt-back" aria-hidden="true"><b lang="ja">運</b></span></button>`;
-    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> vừa dùng hết một ngày nên đang <b>hồi chiêu 4 giờ</b> (mở lúc ${new Date(opensAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}). Muốn dùng ngay thì phải qua trò chơi.` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
+    box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> vừa hết hạn nên đang <b>hồi chiêu ${GC.cool} giờ</b> (mở lúc ${new Date(opensAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}).${GC.unlock ? " Muốn dùng ngay thì phải qua trò chơi." : " Chọn theme khác trong lúc chờ."}` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
       <div class="gt-cards ${won ? "" : "down"}">${GATE_THEMES.map(card).join("")}</div><div class="gt-end"></div>`;
     const cards = [...box.querySelectorAll(".gt-card")];
     // the cool-down counts down on the card; at zero the seal comes off
@@ -2318,7 +2330,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     if (won) {
       cards.forEach((c, i) => { c.onclick = () => {
-        if (GATE_THEMES[i].id === lock) return unlock(i);   // yesterday's theme: the game first
+        if (GATE_THEMES[i].id === lock) return GC.unlock ? unlock(i) : undefined;   // the sealed theme: the game first (or not at all, when Admin tổng turned that off)
         cards.forEach((x) => (x.disabled = true)); settle(i, opt.unlocked === GATE_THEMES[i].id ? "unlock" : "");
       }; });
       if (opt.pre != null) { cards.forEach((x) => (x.disabled = true)); settle(opt.pre, "unlock"); } else (cards.find((c) => !c.classList.contains("gt-locked")) || cards[0]).focus();
@@ -3253,24 +3265,35 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const t = theme(l.theme), until = +l.until || 0, name = `<b lang="ja" class="gm-th t-${e(l.theme)}">${t?.jp || e(l.theme)}</b> <span class="muted">${e(t?.vn || "")}</span>`;
       if (!until) return `${name}<div class="muted">chọn ngày ${e(l.day || "")}</div>`;
       if (now() < until) return `${name}<div><span class="badge ok">Đang dùng</span> <span class="muted">tới ${tm(until)} (còn ${Math.ceil((until - now()) / 3600000)} giờ)</span></div>`;
-      if (now() < until + 4 * 3600000) return `${name}<div><span class="badge warn">🔑 封印中 · hồi chiêu</span> <span class="muted">mở lại lúc ${tm(until + 4 * 3600000)}</span></div>`;
+      if (C.cool && now() < until + C.cool * 3600000) return `${name}<div><span class="badge warn">🔑 封印中 · hồi chiêu</span> <span class="muted">mở lại lúc ${tm(until + C.cool * 3600000)}</span></div>`;
       return `${name}<div class="muted">hết hạn ${tm(until)} · đã hết hồi chiêu</div>`;
     };
+    const C = gateCfgOf(cfg);
+    const sw = (k, label, hint) => `<label class="gm-sw"><input type="checkbox" data-gc="${k}" ${C[k] ? "checked" : ""}><span class="gm-tog" aria-hidden="true"></span><span><b>${label}</b><small class="muted">${hint}</small></span></label>`;
+    const nb = (k, label, min, max, hint) => `<label class="gm-num"><span><b>${label}</b><small class="muted">${hint}</small></span><span class="gm-in"><input type="number" data-gn="${k}" min="${min}" max="${max}" step="1" value="${C[k]}"> giờ</span></label>`;
     $v().innerHTML = `<div class="card"><h2>Cách vào portal mỗi ngày</h2>
-        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><select id="ad-gate" style="max-width:420px"><option value="pick" ${gateMode === "pick" ? "selected" : ""}>Cho chọn theme mỗi ngày (mặc định)</option><option value="game" ${gateMode === "game" ? "selected" : ""}>Trò chơi xác thực robot (thắng thì chọn theme, thua thì bốc thăm)</option></select>
-        <span class="muted">Áp dụng từ lần vào portal tiếp theo của mỗi người.</span></div>
-        <ul class="gm-rules">
-          <li>Mỗi lần vào, bảng chọn theme hiện ngay, nền tối hẳn, <b>không bỏ qua được</b> (kể cả Admin tổng).</li>
-          <li>Một theme dùng <b>tối đa 24 giờ</b> kể từ lúc chọn. Hết hạn thì phải chọn lại.</li>
-          <li>Theme vừa hết hạn bị <b>niêm phong 4 giờ</b> (🔑 封印中, đếm ngược trên thẻ). Muốn dùng ngay thì phải <b>qua trò chơi</b>.</li>
-          <li>Đăng nhập lại trong ngày (máy khác) mà chọn lại đúng theme đang dùng: vẫn được, hạn giữ nguyên.</li>
-        </ul></div>
+        <div class="muted" style="margin-bottom:10px">Áp dụng từ lần vào portal tiếp theo của mỗi người. Mỗi thay đổi được lưu ngay.</div>
+        <div class="gm-set">
+          ${sw("on", "Hỏi chọn theme khi vào portal", "Tắt: không hiện bảng chọn theme, ai cũng vào thẳng và giữ giao diện đang dùng.")}
+          <label class="gm-num"><span><b>Cách chọn</b><small class="muted">Chọn luôn, hoặc phải chơi xác thực robot trước (thắng thì chọn, thua thì bốc thăm).</small></span><select id="ad-gate" style="max-width:320px"><option value="pick" ${C.mode === "pick" ? "selected" : ""}>Chọn theme luôn (mặc định)</option><option value="game" ${C.mode === "game" ? "selected" : ""}>Trò chơi xác thực robot trước</option></select></label>
+          ${sw("skip", "Cho phép bỏ qua", "Bật: bảng chọn có nút “Bỏ qua” (và phím Esc), vào portal không cần chọn theme.")}
+          ${nb("hold", "Một theme dùng tối đa", 1, 168, "Hết hạn thì bảng chọn hiện lại (1–168 giờ).")}
+          ${nb("cool", "Hồi chiêu sau khi hết hạn", 0, 72, "Theme vừa hết hạn bị niêm phong 🔑 封印中 trong chừng ấy giờ. 0 = không hồi chiêu.")}
+          ${sw("unlock", "Qua trò chơi để mở theme đang hồi chiêu", "Tắt: theme đang hồi chiêu không mở sớm được, phải chờ hết giờ.")}
+          ${sw("keep", "Đăng nhập lại chọn đúng theme đang dùng thì giữ hạn cũ", "Tắt: mỗi lần chọn lại tính hạn mới từ đầu.")}
+        </div></div>
       <div class="card"><h2>Theme và trò chơi của từng người</h2>
         <div class="table-wrap"><table><thead><tr><th>Người</th><th>Theme hiện tại</th><th>Lựa chọn và trò chơi</th></tr></thead><tbody>
         ${people.map(([k, mail, role]) => `<tr><td><div class="ad-who">${avatarImg(k, 40, mail)}<div><b class="ad-mail">${e(mail)}</b><div class="muted">${role}</div></div></div></td><td>${nowTheme(k)}</td><td>${gameRecord(games || {}, k)}</td></tr>`).join("")}
         </tbody></table></div></div>`;
     pageHead();
-    q("#ad-gate").addEventListener("change", (ev) => run(async () => { await R().db("PUT", `vfgatecfg/${uid}`, { mode: ev.target.value }); }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
+    const save = (patch, msg) => run(async () => { Object.assign(C, patch); await R().db("PUT", `vfgatecfg/${uid}`, { ...C }); GC = gateCfgOf(C); }, msg);
+    q("#ad-gate").addEventListener("change", (ev) => save({ mode: ev.target.value }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
+    $v().onchange = (ev) => {
+      const b = ev.target.closest("[data-gc]"), n = ev.target.closest("[data-gn]");
+      if (b) save({ [b.dataset.gc]: b.checked }, b.checked ? "Đã bật." : "Đã tắt.");
+      if (n) { const v = Math.round(+n.value); if (!Number.isFinite(v) || v < +n.min || v > +n.max) { n.value = C[n.dataset.gn]; return say(`Nhập số từ ${n.min} tới ${n.max}.`, true); } save({ [n.dataset.gn]: v }, "Đã lưu."); }
+    };
   }
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;

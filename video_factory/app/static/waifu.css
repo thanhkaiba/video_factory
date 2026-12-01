@@ -2424,17 +2424,33 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .turns li.turn-taken { border-style:dashed; background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,color-mix(in srgb,var(--surface-2) 86%,#ffd36e) 12px 24px); }
 .turns li.turn-taken.run { border-color:var(--primary); border-style:solid; }
 .turns li.turn-taken .turn-t b { color:var(--text-2); }
-.turn-key { flex:none; width:30px; height:30px; color:#ffd36e; filter:drop-shadow(0 0 5px #ffd36e99) drop-shadow(0 1px 0 #000); animation:turn-key 2.6s ease-in-out infinite; }
-@keyframes turn-key { 0%,100% { rotate:-14deg; } 50% { rotate:10deg; translate:0 -2px; } }
+.turns li.turn-taken { position:relative; overflow:hidden; min-height:64px; padding-left:64px; }
+/* the chain across the row, and the big padlock hung on it (no motion) */
+.turns li.turn-taken::before { content:""; position:absolute; left:0; right:0; top:50%; height:22px; translate:0 -50%; rotate:-2deg; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='22' viewBox='0 0 44 22'%3E%3Crect x='3' y='5' width='22' height='12' rx='6' fill='none' stroke='%23111' stroke-width='5'/%3E%3Crect x='3' y='5' width='22' height='12' rx='6' fill='none' stroke='%23aab2c0' stroke-width='3'/%3E%3Crect x='25' y='8.5' width='16' height='5' rx='2.5' fill='%23aab2c0' stroke='%23111' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x left center / 44px 22px; opacity:.85; pointer-events:none; z-index:0; }
+.turns li.turn-taken > * { position:relative; z-index:1; }
+.turns li.turn-taken .turn-t { padding:2px 8px; border-radius:6px; background:color-mix(in srgb,var(--surface-2) 88%,transparent); }
+.turn-lockbig { position:absolute !important; left:6px; top:50%; translate:0 -50%; width:52px; height:58px; z-index:2 !important; filter:drop-shadow(2px 3px 0 #000); }
 .turn-seal { margin-left:auto; flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right; }
 .turn-seal b { padding:1px 8px; border:2px solid var(--ink,#111); border-radius:6px; background:#ff4fa3; color:#fff; font:900 13px/1.4 var(--display,system-ui); letter-spacing:.12em; rotate:-3deg; box-shadow:2px 2px 0 var(--ink,#111); }
 .turns li.turn-taken.run .turn-seal b { background:var(--primary); }
 .turn-seal i { font:700 11px/1.3 var(--font,system-ui); font-style:normal; color:var(--text-2); }
-@media (prefers-reduced-motion:reduce) { .turn-key { animation:none; } }
 /* Trò chơi & theme */
 .gm-rules { margin:12px 0 0; padding-left:20px; display:grid; gap:4px; color:var(--text-2); }
 .gm-th { font:900 15px/1.3 var(--display,system-ui); }
 .gm-th.t-full { color:#ff4fa3; } .gm-th.t-calm { color:#2dd4bf; } .gm-th.t-funny { color:#fbbf24; }
 /* another channel's video in the line: only how far it is */
 .vc-x-step { margin:4px 0 8px; font:700 13px/1.4 var(--font,system-ui); color:var(--text-2); } .vc-x-step b { color:var(--text); font-variant-numeric:tabular-nums; }
+/* Trò chơi & theme: the switches and numbers of the way in */
+.gm-set { display:grid; gap:4px; }
+.gm-sw, .gm-num { display:flex; align-items:center; gap:12px; margin:0; padding:10px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); cursor:pointer; }
+.gm-num { justify-content:space-between; flex-wrap:wrap; cursor:default; }
+.gm-sw > span:last-child, .gm-num > span:first-child { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.gm-sw small, .gm-num small { font-size:12px; line-height:1.4; }
+.gm-sw input { position:absolute; opacity:0; width:1px; height:1px; }
+.gm-tog { flex:none; position:relative; width:46px; height:26px; border:2px solid var(--ink,#111); border-radius:99px; background:var(--surface); transition:background .15s; }
+.gm-tog::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--text-2); transition:transform .15s, background .15s; }
+.gm-sw input:checked + .gm-tog { background:var(--primary); } .gm-sw input:checked + .gm-tog::after { transform:translateX(20px); background:#fff; }
+.gm-sw input:focus-visible + .gm-tog { outline:3px solid var(--primary); outline-offset:2px; }
+.gm-in { display:flex; align-items:center; gap:6px; font-weight:700; } .gm-in input { width:84px; text-align:right; }
+.gt-head .gt-skip { margin-left:auto; }
 
