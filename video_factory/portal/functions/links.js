@@ -70,7 +70,7 @@ async function googleAccess(token) {
   return d.access_token;
 }
 async function ytChannel(access) {
-  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true", { headers: { Authorization: `Bearer ${access}` } });
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails,brandingSettings&mine=true", { headers: { Authorization: `Bearer ${access}` } });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`YouTube: ${d.error?.message || r.status}`);
   const c = (d.items || [])[0];
@@ -92,6 +92,7 @@ async function ytChannel(access) {
     }
   } catch { /* the channel's own numbers still go */ }
   return { title: c.snippet?.title || "", channel_id: c.id, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
+    banner: c.brandingSettings?.image?.bannerExternalUrl || "",   // the channel's banner as it is on YouTube now
     subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: Math.max(+st.viewCount || 0, sum.views), videos: +st.videoCount || 0,
     ...(sum.n ? { comments: sum.comments, likes: sum.likes } : {}), stats_at: now() };
 }
@@ -103,7 +104,10 @@ async function ytPublic(channelId) {
   const meta = (p) => (html.match(new RegExp(`<meta property="${p}" content="([^"]+)"`)) || [])[1] || "";
   const avatar = meta("og:image").replace(/&amp;/g, "&"), title = meta("og:title").replace(/&amp;/g, "&");
   if (!avatar) throw new Error("Không đọc được ảnh đại diện từ trang kênh YouTube.");
-  return { avatar, title, public_at: now() };
+  // the banner: the first picture of the page's "banner" block (on yt3.googleusercontent.com)
+  const bm = /"banner":\{[^]{0,600}?"url":"(https:\/\/yt3\.(?:googleusercontent|ggpht)\.com\/[^"]+)"/.exec(html);
+  const banner = bm ? bm[1].replace(/\\u0026/g, "&").replace(/=w\d+.*$/, "") : "";
+  return { avatar, title, banner, public_at: now() };
 }
 async function fbPage(page) {
   const d = await fb(page.page_id, { fields: "name,picture.type(large){url},followers_count,fan_count,link", access_token: page.token });
@@ -261,6 +265,7 @@ exports.linkChannelBanner = onCall({ timeoutSeconds: 120, memory: "512MiB" }, as
     body: JSON.stringify({ id: c.id, brandingSettings: { ...c.brandingSettings, image: { ...(c.brandingSettings?.image || {}), bannerExternalUrl: got.url } } }) });
   const out = await put.json().catch(() => ({}));
   if (!put.ok) throw new HttpsError("unavailable", `YouTube: ${out.error?.message || put.status}`);
+  await db().ref(`vf/${uid}/channels/${channel}/youtube/banner`).set(out.brandingSettings?.image?.bannerExternalUrl || got.url).catch(() => {});   // the overview shows the new one
   return { channel_id: c.id };
 });
 
@@ -302,7 +307,7 @@ exports.linkStats = onCall(async (req) => {
   } else {  // no login on the server yet: at least the avatar and name, from the channel's public page
     const known = (await db().ref(`vf/${uid}/channels/${channel}/youtube`).get()).val() || {};
     if (known.channel_id && /^UC[\w-]{20,}$/.test(known.channel_id)) {
-      try { const pub = await ytPublic(known.channel_id); out.youtube = { ...known, avatar: pub.avatar, title: known.title || pub.title, public_at: pub.public_at }; await db().ref(`vf/${uid}/channels/${channel}/youtube`).update({ avatar: pub.avatar, public_at: pub.public_at, ...(known.title ? {} : { title: pub.title }) }); } catch (e) { errors.push(e.message); }
+      try { const pub = await ytPublic(known.channel_id); out.youtube = { ...known, avatar: pub.avatar, title: known.title || pub.title, public_at: pub.public_at }; await db().ref(`vf/${uid}/channels/${channel}/youtube`).update({ avatar: pub.avatar, public_at: pub.public_at, ...(pub.banner ? { banner: pub.banner } : {}), ...(known.title ? {} : { title: pub.title }) }); } catch (e) { errors.push(e.message); }
     }
   }
   if (cur.facebook?.token) {

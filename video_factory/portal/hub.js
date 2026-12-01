@@ -545,6 +545,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (["running", "waiting", "claimed"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
+      if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const V = window.VFVoice, d = { t: name, c: chName };
       // her words, only when there is news: being made, waiting for the owner, stopped, just on air
@@ -572,13 +573,22 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
-      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt, j = H.jobs[id];
+      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
       if (t.dataset.open) { try { sessionStorage.setItem("vf-back", location.hash); } catch {} leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
       if (t.dataset.del) return sure(`Huỷ video “${jobName(j).slice(0, 80)}”? Video đang chờ này sẽ bị xoá khỏi hàng đợi và không lấy lại được.`, "Huỷ video").then((y) => y && run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ video."));
       if (t.dataset.hide) return hideJobs([id]);
+      // the video taken off YouTube for good (Admin tổng), then the card hidden from the list
+      if (t.dataset.ytrm) return sure(`Xoá VĨNH VIỄN video “${jobName(j).slice(0, 80)}” khỏi YouTube?
+
+Lượt xem, bình luận và đường link của video mất hẳn, không khôi phục được.`, "Xoá khỏi YouTube", true, "Không, giữ lại").then((y) => y && run(async () => {
+        const res = await R().fn("linkVideoDelete", { channel: j.channel, ids: [j.youtube_id] });
+        if (res.failed?.length) throw new Error(`Chưa xoá được: ${res.failed[0].error}`);
+        await R().rest("PATCH", `hub/jobs/${id}`, { status: "cancelled", error: "Đã xoá khỏi YouTube", updated: now() }).catch(() => {});
+        await setHidden([id], true).catch(() => {});
+      }, "Đã xoá video khỏi YouTube."));
       if (t.dataset.show) return run(() => setHidden([id], false), "Đã hiện lại video.");
       if (t.dataset.retry) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}), "Máy đó làm lại video (giữ phần đã xong).");
       if (t.dataset.cancel) return sure(`Huỷ video “${jobName(j).slice(0, 80)}” trên máy ${wname(j.worker)}? Máy dừng làm video này; phần đã làm vẫn nằm trên máy.`, "Huỷ video").then((y) => y && run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ."));
@@ -749,7 +759,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       <div class="kpis" style="margin-top:14px">${kpi(nf(yt.subs), "Người đăng ký")}${kpi(nf(yt.views), "Lượt xem")}${kpi(nf(yt.likes), "Lượt thích")}${kpi(nf(yt.comments), "Bình luận")}${kpi(nf(yt.videos), "Video trên YouTube")}${c.facebook ? kpi(nf(f.followers), "Theo dõi Facebook") : ""}${kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", href("c", key, "videos"))}${kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(href("c", key, "videos"), "review"))}</div></div>
       <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
         <div class="grid">
-          <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div>` : '<div class="muted">Chưa kết nối</div>'}
+          <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
+            ${yt.banner ? `<a class="yt-banner" href="${e(yt.banner)}=w2560" target="_blank" rel="noopener noreferrer" title="Ảnh bìa đang dùng trên YouTube (bấm để xem cỡ lớn)"><img src="${e(yt.banner)}=w1280" alt="Ảnh bìa YouTube hiện tại" referrerpolicy="no-referrer" loading="lazy"><i>Ảnh bìa hiện tại</i></a>` : `<div class="muted" style="font-size:12px;margin-top:4px">Chưa có ảnh bìa: bấm “Cập nhật thông số” để lấy từ YouTube.</div>`}` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title ? "" : "primary"}" data-link="youtube">${yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
           <div><label class="svc-lbl">${SVC.fb} Trang Facebook</label>${c.facebook ? `<div><b>${e(c.facebook)}</b></div>` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${c.facebook ? "" : "primary"}" data-link="facebook">${c.facebook ? "Đổi Trang" : "Kết nối Facebook"}</button>${c.facebook ? '<button class="btn small" data-unlink="facebook">Ngắt</button>' : ""}</div></div>
