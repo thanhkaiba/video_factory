@@ -2028,9 +2028,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       <div class="tabs vf-mtabs" role="group" aria-label="Các phần của trang máy"><button type="button" data-mt="status" aria-controls="mt-status" aria-pressed="${tab === "status"}">Trạng thái</button><button type="button" data-mt="adv" aria-controls="mt-adv" aria-pressed="${tab === "adv"}">Cài đặt nâng cao</button></div>
       <div id="mt-adv" ${tab === "adv" ? "" : "hidden"}>
       <div class="card"><h2>Điều khiển &amp; người phụ trách</h2><div class="muted">Mở màn hình của chính máy này để làm việc trực tiếp trên máy: xem video nó giữ, sửa cài đặt riêng của máy.</div>
-        <div class="row" style="margin-top:8px">${R().role() === "owner"
-          ? `<button class="btn primary small fit" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button>`
-          : `<button class="btn primary small fit" id="md-enter">Lấy link mở trên máy này</button>`}</div>
+        <div class="row" style="margin-top:8px"><button class="btn primary small fit" id="md-enter">Lấy link mở trên máy này</button></div>
         <div class="row" style="margin:12px 0 0;align-items:center;gap:8px"><label for="md-admin" style="margin:0" class="fit">Người phụ trách</label><select id="md-admin" class="fit" style="max-width:280px">${adminOptions(H.reg[id]?.admin)}</select><span class="muted fit">(chỉ để biết ai lo máy này)</span></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;align-items:start">
         <div class="card" style="margin:0"><h2>AI phân tích máy</h2><div class="muted">AI trên máy đọc phần cứng, model đã có và lịch sử làm video (bước nào chậm, lỗi gì) rồi đề xuất cấu hình nên dùng.</div>
@@ -2246,7 +2244,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
     box.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="ll-h" style="width:min(580px,100%);margin:0">
       <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
-      <p>Màn hình của máy chỉ chủ portal mới mở được qua portal. Bạn <b>copy link dưới đây và mở bằng trình duyệt ngay trên máy ${e(wname(id))}</b>${video ? " — link mở thẳng video này để xem và duyệt" : ""}. App Video Factory phải đang chạy trên máy đó.</p>
+      <p><b>Copy link dưới đây và mở bằng trình duyệt ngay trên máy ${e(wname(id))}</b>${video ? " — link mở thẳng video này để xem và duyệt" : ""}. App Video Factory phải đang chạy trên máy đó.</p>
       <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="ll-url" readonly value="${e(url)}" style="flex:1;min-width:0" aria-label="Link mở trên máy"><button class="btn primary small fit" id="ll-copy">Copy link</button></div>
       <p class="muted" style="font-size:12px;margin-bottom:0">Link chỉ mở được trên chính máy đó (127.0.0.1 nghĩa là "máy này"). Nếu app trên máy báo đang chạy ở cổng khác 8765, đổi số cổng trong link.</p>
       <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn small fit" id="ll-close">Đóng</button></div></div>`;
@@ -2263,13 +2261,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     inp.focus(); inp.select();
   }
 
-  async function enterMachine(id, video = 0) {
-    if (R().role() !== "owner") return localLink(id, video);
-    // (opened at once: a tab left on it goes to sleep by itself after 5 minutes without use, see portal.js)
-    try { sessionStorage.setItem("vf-back", location.hash); } catch {}
-    leave();
-    R().enter(id, wname(id), video || undefined);
-  }
+  // The machine's own screen is never opened through the portal (every picture and list of it went through the
+  // database): everyone, the owner too, gets the link to open it on the machine itself.
+  function enterMachine(id, video = 0) { return localLink(id, video); }
 
   function adminOptions(cur) {
     const people = [["", "— Chưa giao —"], ...(R().role() === "owner" && R().email() ? [[R().email(), `${R().email()} (chủ sở hữu)`]] : []), ...Object.values(H.members || {}).filter((m) => m?.email).map((m) => [m.email, m.email])];

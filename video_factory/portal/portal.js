@@ -430,7 +430,7 @@
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, now, banner, workersLite, role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => {
-      if ((st.role || "owner") !== "owner") return banner("Chỉ chủ portal mới mở được màn hình của máy.");
+      return banner("Màn hình của máy chỉ mở trên chính máy đó (bấm Xem để lấy link).");   // never through the portal any more
       if (openVideo) localStorage.setItem("vf-open", String(openVideo));
       use(worker, name);
     },
