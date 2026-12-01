@@ -195,6 +195,18 @@
   function stopJobs() { clearTimeout(soloTimer); H.es?.close(); H.es = null; lead?.(); lead = null; bc?.close(); bc = null; }
   // A tab hidden for a moment (a phone switching to another app and back) keeps its stream: closing it at once meant the
   // whole list of jobs was read again on every return. Hidden for 2 minutes, it lets the connection go.
+  // A phone that slept or switched to another app keeps streams that look open but hear nothing (the system cut them
+  // without telling the page): a card stayed at 74% for half an hour. Silent past the server's keep-alive (every ~30 s),
+  // a stream is opened again - checked every 20 s and as soon as the tab is looked at again.
+  function reviveStreams() {
+    if (document.hidden || !H.active) return;
+    const quiet = 75000;
+    if (H.es && now() - (H.jobsBeat || 0) > quiet) listenJobs();
+    for (const [id, es] of Object.entries(H.beatEs || {})) if (now() - (es._beat || 0) > quiet) { es.close(); delete H.beatEs[id]; }
+    if (H.beatEs && Object.keys(H.workers || {}).some((id) => !H.beatEs[id])) watchBeats();
+  }
+  setInterval(reviveStreams, 20000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(reviveStreams, 300); });
   let hideTimer = 0;
   document.addEventListener("visibilitychange", () => {
     if (!H.active || !H.started || lead) return;  // the tab holding the shared stream keeps it for the others
@@ -219,6 +231,8 @@
       jobsChanged();
     };
     es.addEventListener("put", on); es.addEventListener("patch", on);
+    H.jobsBeat = now();
+    for (const t of ["put", "patch", "keep-alive"]) es.addEventListener(t, () => { if (H.es === es) H.jobsBeat = now(); });
     es.onerror = () => {
       if (H.es !== es) return;  // an old stream, closed on purpose
       R().banner("Mất kết nối tới server, đang thử lại…");
@@ -3806,6 +3820,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         clearTimeout(H.beatT); H.beatT = setTimeout(() => { if (!H.active) return; watchMachines(); drawSide(); if (H.route.page === "machines") { refreshMachineOverview(); viewOnly(); } if (H.route.page === "dash") drawDashLive(); }, 400);
       };
       es.addEventListener("put", on); es.addEventListener("patch", on);
+      es._beat = now();
+      for (const t of ["put", "patch", "keep-alive"]) es.addEventListener(t, () => { es._beat = now(); });
       es.onerror = () => { if (es.readyState === 2 && H.beatEs[id] === es) { delete H.beatEs[id]; setTimeout(watchBeats, 10000); } };
     }
   }
