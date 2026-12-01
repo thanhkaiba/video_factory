@@ -1797,6 +1797,8 @@ const CH_FIELDS = [
     F("subtitle_style", "Kiểu phụ đề", "select", "page:Từng dòng|karaoke:Chạy màu theo lời đọc|word:Vài chữ một, cỡ lớn"),
     F("subtitle_highlight", "Màu chạy chữ (kiểu karaoke)", "color"),
     F("thumb_font", "Font chữ thumbnail", "select", ":Mặc định (Anton)|" + "anton:Anton - cao, đặc, kiểu giật tít YouTube|barlow:Barlow Condensed Black - gọn, hiện đại|bevietnam:Be Vietnam Pro Black - tròn, dễ đọc|paytone:Paytone One - mập, thân thiện|bangers:Bangers - nghiêng, kiểu truyện tranh"),
+    F("thumb_template", "Mẫu thumbnail của kênh (AI luôn theo, để mọi thumbnail nhận ra ngay), vd: mặt Tèo cận cảnh bên phải, một đồ vật to, tối đa 4 chữ", "area"),
+    F("thumb_face", "Nhân vật luôn có mặt trên thumbnail (đúng tên trong dàn nhân vật, vẽ theo ảnh chân dung của nhân vật đó)"),
     F("thumb_layout", "Vị trí chữ trên thumbnail (giữ một kiểu cho cả kênh để dễ nhận diện)", "select", ":Để nhà thiết kế AI chọn theo từng ảnh|left:Luôn bên trái|right:Luôn bên phải|bottom:Luôn ở dưới"),
     F("marketing", "Đội marketing: viết lại tiêu đề theo kiểu đã chọn (6 phương án, chọn 1), thiết kế và soát thumbnail", "check"),
     F("character_voices", "Lồng tiếng nhân vật: câu thoại được đọc bằng giọng riêng của người nói (hoặc giọng người kể đổi tông)", "check"),
@@ -1839,6 +1841,8 @@ const CH_FIELDS = [
     F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc từ đoạn mở đầu, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts (20–59 giây)", "number"),
     F("compile_day", "Bản gộp hằng tuần vào thứ (vd CN; để trống = không gộp): máy ghép các tập mới trong tuần thành một video dài, có chương mục"),
     F("compile_count", "Bản gộp lấy tối đa bao nhiêu tập (2–10)", "number"), F("compile_time", "Giờ đăng bản gộp (HH:MM)"),
+    F("viewer_story_day", "“Chuyện bạn kể” mỗi tuần vào thứ (vd 6; để trống = tắt): máy đọc bình luận, AI chọn một ký ức người xem kể, làm thành tập có ghi tên người gửi"),
+    F("viewer_story_name", "Tên mục (vd Chuyện bạn kể)"),
     F("category_id", "Mã danh mục (27 = Giáo dục, 24 = Giải trí, 22 = Con người & Blog)"), F("made_for_kids", "Nội dung dành cho trẻ em", "check")]],
 ];
 const HINT = {

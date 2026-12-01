@@ -203,7 +203,9 @@ def _system(ch: dict) -> str:
         "that fits the story — shot close, dramatic lighting, bold saturated colours, strong depth with a blurred or simple "
         "high-contrast background, and deliberate empty space on the LEFT third for the text to sit. No text, letters, "
         "words, captions or logos anywhere in the image. "
-        "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic. `music_prompt` is an English "
+        + (f"This channel's thumbnail template (it wins over the advice above, keep every thumbnail recognisably the same): {cfg['thumb_template']}. " if cfg.get("thumb_template") else "")
+        + (f"The character {cfg['thumb_face']} is on every thumbnail: name them in `thumbnail_cast` and describe them in `thumbnail_prompt`. " if cfg.get("thumb_face") else "")
+        + "`music_mood` is one of: calm, dramatic, upbeat, mysterious, emotional, epic. `music_prompt` is an English "
         "description for an AI music generator of instrumental background music that fits under narration: genre, "
         "instruments, mood, tempo. No vocals, nothing busy.",
     ]

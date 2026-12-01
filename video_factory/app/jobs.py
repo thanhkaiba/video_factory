@@ -535,8 +535,11 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
     img_backend = img_backend or cfg.get("image_provider") or config.get("image_backend")
     tw, th = (768, 1344) if cfg["format"] == "short" else (1280, 720)
     prompt = _full_prompt(cfg, sb.get("thumbnail_prompt") or sb["scenes"][0]["image_prompt"], sb)
-    faces = _portraits(ch, sb, [{"cast": sb.get("thumbnail_cast") or []}], img_backend, log) if sb.get("thumbnail_cast") else {}
-    who = [n for n in sb.get("thumbnail_cast") or [] if n in faces]
+    want = list(sb.get("thumbnail_cast") or [])
+    if cfg.get("thumb_face") and cfg["thumb_face"] not in want:   # the channel's face on every thumbnail
+        want.insert(0, cfg["thumb_face"])
+    faces = _portraits(ch, sb, [{"cast": want}], img_backend, log) if want else {}
+    who = [n for n in want if n in faces]
     if who:
         images.generate(_with_faces(prompt, who, ch), _negative(cfg, sb), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
     else:
@@ -1709,6 +1712,74 @@ def compile_week(ch: dict, log=print) -> str | None:
     return yid
 
 
+# ------------------------------------------------------------------ 'Chuyện bạn kể'
+# On the channel's chosen weekday: the comments under its latest videos are read, the AI picks the one memory that makes
+# the best episode (a real, vivid story, nothing private or hurtful), and a video is queued from it, crediting the viewer
+# by their display name. A memory is used once (data/viewer_stories.json). The viewer is thanked under their comment when
+# the channel answers comments by itself.
+_STORY_PICK = {
+    "type": "object",
+    "properties": {"pick": {"type": "string"}, "why": {"type": "string"}, "topic": {"type": "string"}, "notes": {"type": "string"}, "thanks": {"type": "string"}},
+    "required": ["pick", "why", "topic", "notes", "thanks"], "additionalProperties": False,
+}
+
+
+def viewer_story(ch: dict, log=print) -> int | None:
+    import json as _json
+    from . import comments, llm
+
+    cfg = ch["config"]
+    f = config.DATA / "viewer_stories.json"
+    try:
+        used = _json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        used = {}
+    seen = set(used.get(str(ch["id"]), {}).get("ids") or [])
+    vids = sorted([v for v in db.list_videos(ch["id"]) if v.get("youtube_id") and v["status"] in ("published", "scheduled")], key=lambda v: v["id"])[-15:]
+    cands = []
+    for v in vids:
+        try:
+            for t in youtube.comment_threads(ch["id"], v["youtube_id"], limit=100):
+                text = str(t.get("text") or "").strip()
+                if t.get("own") or t["id"] in seen or len(text) < 150:
+                    continue
+                cands.append({"id": t["id"], "author": str(t.get("author_name") or t.get("name") or t.get("author") or "")[:60], "text": text[:1500], "under": v["title"], "vid": v["id"]})
+        except Exception as e:  # noqa: BLE001 - one video's comments failing does not stop the rest
+            log(f"Chuyện bạn kể: chưa đọc được bình luận ({e})")
+    if not cands:
+        log(f"Chuyện bạn kể {ch['name']}: chưa có bình luận kể chuyện nào đủ dài (từ 150 ký tự).")
+        return None
+    name = cfg.get("viewer_story_name") or "Chuyện bạn kể"
+    out = llm.ask(
+        "You run a storytelling channel. From viewers' comments, pick the ONE that is a real personal memory and would make the best episode "
+        "for this channel: vivid, warm, fits the channel's world. Never pick one with private details (full names of others, addresses, phone "
+        "numbers), hate, or anything that could hurt someone; if none fits, `pick` is \"\". `topic`: the episode's subject in the channel's "
+        f"language, starting with '{name}: '. `notes`: instructions for the script writer, in Vietnamese: retell this memory faithfully in the "
+        "channel's style, keep its key details, change nothing that makes it someone else's story, and at the start and the end thank the viewer "
+        "by their display name as the one who sent it. `thanks`: a short reply to post under their comment, in their language, saying their "
+        "memory became this week's episode.",
+        "Channel: " + ch["name"] + chr(10) + "Niche: " + str(cfg.get("niche") or "") + chr(10) + "Comments (JSON):" + chr(10) + _json.dumps(cands[:60], ensure_ascii=False),
+        _STORY_PICK, role="writer", max_tokens=3000)
+    pick = next((c for c in cands if c["id"] == out.get("pick")), None)
+    if not pick:
+        log(f"Chuyện bạn kể {ch['name']}: AI không thấy bình luận nào hợp ({out.get('why', '')[:200]}).")
+        return None
+    notes = f"{out.get('notes', '')}{chr(10)}Người gửi: {pick['author']}. Ký ức gốc (giữ đúng tinh thần):{chr(10)}{pick['text']}"
+    vid = db.create_video(ch["id"], str(out.get("topic") or f"{name}: {pick['under']}")[:200], notes[:4000])
+    enqueue(vid)
+    used.setdefault(str(ch["id"]), {"ids": []})["ids"] = list(seen | {pick["id"]})[-500:]
+    used[str(ch["id"])]["week"] = list(dt.date.today().isocalendar()[:2])
+    f.write_text(_json.dumps(used), encoding="utf-8")
+    log(f"Chuyện bạn kể {ch['name']}: đã xếp tập từ ký ức của {pick['author']} (video {vid}).")
+    db.notify(vid, "published", f"{name}: tập mới từ ký ức của {pick['author']}")
+    if (cfg.get("auto_reply") or "off") == "auto" and out.get("thanks"):
+        try:
+            comments._post(ch["id"], pick["id"], str(out["thanks"])[:500])
+        except Exception as e:  # noqa: BLE001
+            log(f"Chuyện bạn kể: chưa gửi được lời cảm ơn ({e})")
+    return vid
+
+
 def _compile_loop() -> None:
     """Once an hour: the channels whose compile day is today, and that have no compilation this week yet."""
     import json as _json
@@ -1738,9 +1809,31 @@ def _compile_loop() -> None:
                         print(f"Bản gộp {ch['name']} lỗi: {e}")
                     done = {**done, str(ch["id"]): {**(done.get(str(ch["id"])) or {}), "week": week}}   # tried this week: not again every hour
                     _compile_file().write_text(_json.dumps(done), encoding="utf-8")
+                _viewer_stories_due(week)
         except Exception:  # noqa: BLE001
             pass
         time.sleep(3600)
+
+
+def _viewer_stories_due(week: list) -> None:
+    import json as _json
+
+    try:
+        used = _json.loads((config.DATA / "viewer_stories.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        used = {}
+    for ch in db.list_channels():
+        cfg = ch["config"]
+        if cfg.get("handed_over") or not cfg.get("viewer_story_day") or dt.date.today().weekday() not in posting_days(cfg["viewer_story_day"]):
+            continue
+        if list((used.get(str(ch["id"])) or {}).get("week") or []) == week:
+            continue
+        try:
+            viewer_story(ch, lambda m: print(m))
+        except Exception as e:  # noqa: BLE001
+            print(f"Chuyện bạn kể {ch['name']} lỗi: {e}")
+        used = {**used, str(ch["id"]): {**(used.get(str(ch["id"])) or {}), "week": week}}   # tried this week
+        (config.DATA / "viewer_stories.json").write_text(_json.dumps(used), encoding="utf-8")
 
 
 def _facebook_loop() -> None:

@@ -155,6 +155,8 @@ CHANNEL_DEFAULTS = {
     "music_mood": "",
     "thumb_color": "#FFE600",
     "thumb_font": "",  # display font of the thumbnail text: a key of fonts.THUMB_FONTS ("" = default)
+    "thumb_template": "",  # the channel's own rule for every thumbnail (what is in it, how many words), in the owner's words
+    "thumb_face": "",  # a character of the cast whose face is on every thumbnail (drawn from their portrait)
     "thumb_layout": "",  # where thumbnail text sits on every video of the channel: "" (designer decides) | left | right | bottom
     "privacy": "private",  # private | unlisted | public
     "category_id": "27",
@@ -167,6 +169,8 @@ CHANNEL_DEFAULTS = {
     "compile_day": "",  # a weekly compilation of the week's episodes on that day: "CN", "7"... ("" = none)
     "compile_count": 5,  # how many of the latest episodes go into it (2-10)
     "compile_time": "20:00",  # when it goes public that day
+    "viewer_story_day": "",  # 'Chuyện bạn kể': on that weekday an episode is made from a viewer's memory in the comments ("" = off)
+    "viewer_story_name": "Chuyện bạn kể",  # what that series is called (in titles and the thank-you)
     "made_for_kids": False,
 }
 

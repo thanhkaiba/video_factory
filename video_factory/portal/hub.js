@@ -1018,6 +1018,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const t0 = `${x.step || ""} ${x.how || ""}`, pl = /danh sách phát|playlist/i.test(t0);
       let k = kindOf(x);
       if (pl && k === "manual") k = /nhân vật|thế giới|cố định/i.test(t0) ? "rules" : "playlists";   // the playlist half has its own button below
+      if (/thumbnail|hình thu nhỏ|ảnh thu nhỏ/i.test(t0)) k = "thumbs";
+      if (/người xem (gửi|kể)|bạn kể|ký ức người xem|chuyện (của )?khán giả/i.test(t0)) k = "viewer";
       // what the system now does by itself: the weekly compilation and the Shorts cut from each episode
       if (k === "manual" && /bản gộp|gộp \d|tổng hợp|trọn bộ/i.test(t0)) k = "compile";
       else if (k === "manual" && /shorts?\b|reels?\b|cắt .*(clip|dọc)/i.test(t0) && !/nhóm|group/i.test(t0)) k = "shorts";
@@ -1031,6 +1033,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}">${road[i] ? "Thêm lại" : k === "titles" ? "Áp dụng vào tiêu đề các video sau" : "Áp dụng vào kịch bản các video sau"}</button>`;
       } else if (k === "playlists") {
         acts = "";
+      } else if (k === "viewer") {
+        const cfg = cfgNow(), nm = cfg.viewer_story_name && cfg.viewer_story_name !== "Chuyện bạn kể" ? cfg.viewer_story_name : (t0.match(/['‘“"]([^'’”"]{3,40})['’”"]/)?.[1] || "Chuyện bạn kể");
+        extra = `<div class="av-sched" data-vs="${i}"><label>Mỗi tuần vào thứ <input data-vd value="${e(cfg.viewer_story_day || "6")}" style="width:60px"></label><label>Tên mục <input data-vn value="${e(nm)}" style="width:180px"></label>
+          <div class="muted" style="font-size:12px">Tới ngày đó, máy đọc bình luận dưới 15 video gần nhất, AI chọn một ký ức người xem kể (dài, có thật, không có thông tin riêng tư) và xếp một tập mới kể lại ký ức đó, cảm ơn người gửi theo tên hiển thị. Kênh bật trả lời bình luận tự động thì máy còn cảm ơn ngay dưới bình luận. Nên nhắc người xem kể ký ức ở cuối mỗi tập (thêm vào “Yêu cầu riêng cho AI khi viết”).${cfg.viewer_story_day ? ` Đang bật: thứ ${e(cfg.viewer_story_day)}.` : ""}</div></div>`;
+        acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-vs="${i}">${cfg.viewer_story_day ? "Lưu mục người xem kể" : "Bật mục người xem kể mỗi tuần"}</button>`;
+      } else if (k === "thumbs") {
+        const cfg = cfgNow(), face = cfg.thumb_face || (t0.match(/mặt (?:thằng |cô |bé |ông |bà )?([A-ZĐ][\p{L}]+)/u)?.[1] || "");
+        extra = `<div class="av-sched" data-thumb="${i}"><label style="flex:1 1 100%">Mẫu thumbnail <textarea data-tt rows="2" style="width:100%">${e(cfg.thumb_template || `${x.step}${x.how ? `. ${x.how}` : ""}`)}</textarea></label>
+          <label>Nhân vật luôn có mặt <input data-tf value="${e(face)}" placeholder="tên trong dàn nhân vật" style="width:140px"></label>
+          <div class="muted" style="font-size:12px">Áp dụng: AI vẽ mọi thumbnail theo mẫu này${face ? `, có mặt ${e(face)} vẽ theo ảnh chân dung của nhân vật (cần “Giữ mặt nhân vật” bật ở kênh)` : ""}; chữ trên thumbnail vốn đã giới hạn 2–4 chữ.${cfg.thumb_template ? " Đang có mẫu: sửa rồi bấm lưu." : ""}</div></div>`;
+        acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-thumb="${i}">${cfg.thumb_template ? "Lưu mẫu thumbnail" : "Áp dụng mẫu thumbnail cho mọi video sau"}</button>`;
       } else if (k === "compile") {
         const cfg = cfgNow(), day = (t0.match(/chủ nhật|\bCN\b/i) ? "CN" : (t0.match(/thứ (hai|ba|tư|năm|sáu|bảy)/i)?.[1] ? { hai: 2, ba: 3, "tư": 4, "năm": 5, "sáu": 6, "bảy": 7 }[t0.match(/thứ (hai|ba|tư|năm|sáu|bảy)/i)[1].toLowerCase()] : "CN"));
         const cnt = Math.min(10, Math.max(2, +(t0.match(/(\d+)\s*[–-]\s*(\d+)\s*tập/)?.[2] || t0.match(/(\d+)\s*tập/)?.[1] || 5)));
@@ -1125,8 +1138,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     out.onclick = (ev) => {
       const r = saved.result; if (!r) return;
-      const go = ev.target.closest("[data-road-go]");
-      if (go) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(go.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+      const rgo = ev.target.closest("[data-road-go]");   // (not "go": that is the page's own go() used below)
+      if (rgo) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(rgo.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const rr = ev.target.closest("[data-road-rule]"), rd = ev.target.closest("[data-road-done]");
       if (rd) { const k = rd.dataset.roadDone, road = { ...(saved.road || {}) }; if (road[k]) delete road[k]; else road[k] = now(); store({ road }); return void draw(saved.result); }
       const rp = ev.target.closest("[data-road-pl]");
@@ -1138,6 +1151,28 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           await loadChannels(); draw(saved.result);
           if (res.failed) say(`Đã tạo danh sách phát; xếp video cũ chưa xong: ${res.failed}`, true);
         }, "Đã tạo danh sách phát theo trụ cột và theo mùa. Video đăng từ giờ tự vào đúng danh sách.").finally(() => { rp.disabled = false; });
+      }
+      const rvs = ev.target.closest("[data-road-vs]");
+      if (rvs) {
+        const b4 = out.querySelector(`[data-vs="${rvs.dataset.roadVs}"]`), day = b4.querySelector("[data-vd]").value.trim(), nm = b4.querySelector("[data-vn]").value.trim().slice(0, 40) || "Chuyện bạn kể";
+        if (!/^[\s\d,CNcn]+$/.test(day)) return void say("Thứ ghi bằng số 2–7 hoặc CN, vd 6 = thứ Sáu.", true);
+        return run(async () => {
+          const cfg = cfgNow(), ask = `- Cuối mỗi tập mời người xem kể ký ức của họ trong phần bình luận để lên mục “${nm}”.`;
+          await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfg, viewer_story_day: day, viewer_story_name: nm, script_rules: String(cfg.script_rules || "").includes(ask) ? cfg.script_rules : (cfg.script_rules ? String(cfg.script_rules).replace(/\s+$/, "") + "\n" : "") + ask }), at: now(), from: "portal" });
+          await bump().catch(() => {});
+          store({ road: { ...(saved.road || {}), [rvs.dataset.roadVs]: now() }, sent: { ...(saved.sent || {}), viewer: now() } });
+          await loadChannels(); draw(saved.result);
+        }, `Đã bật “${nm}” vào thứ ${day} mỗi tuần, và thêm lời mời người xem kể ký ức ở cuối mỗi tập (cần bản app mới trên máy).`);
+      }
+      const rth = ev.target.closest("[data-road-thumb]");
+      if (rth) {
+        const b3 = out.querySelector(`[data-thumb="${rth.dataset.roadThumb}"]`), tpl = b3.querySelector("[data-tt]").value.trim().slice(0, 600), face = b3.querySelector("[data-tf]").value.trim().slice(0, 60);
+        return run(async () => {
+          await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), thumb_template: tpl, thumb_face: face }), at: now(), from: "portal" });
+          await bump().catch(() => {});
+          store({ road: { ...(saved.road || {}), [rth.dataset.roadThumb]: now() }, sent: { ...(saved.sent || {}), thumbs: now() } });
+          await loadChannels(); draw(saved.result);
+        }, `Đã lưu mẫu thumbnail${face ? ` (luôn có ${face})` : ""}: mọi video làm từ giờ theo mẫu này (cần bản app mới trên máy).`);
       }
       const rcm = ev.target.closest("[data-road-comp]"), rsh = ev.target.closest("[data-road-shorts]");
       if (rcm) {
@@ -1250,7 +1285,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", saved.sent?.compile && "bật bản gộp hằng tuần", saved.sent?.shorts && "bật tự cắt Shorts từ mỗi tập", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", saved.sent?.compile && "bật bản gộp hằng tuần", saved.sent?.thumbs && "đặt mẫu thumbnail nhận diện", saved.sent?.viewer && "bật mục người xem kể mỗi tuần", saved.sent?.shorts && "bật tự cắt Shorts từ mỗi tập", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }
@@ -1460,10 +1495,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
     ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review",
     title_style: "title", title_rules: "title",
-    transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
+    transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
     character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
-    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", compile_day: "youtube", compile_count: "youtube", compile_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
+    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", compile_day: "youtube", compile_count: "youtube", compile_time: "youtube", viewer_story_day: "youtube", viewer_story_name: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
   // "Theo máy" says what that is: each machine that may make the channel reports its own defaults
