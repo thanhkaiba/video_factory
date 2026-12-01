@@ -434,7 +434,7 @@ def _repair(who: str) -> bool:
             return False
         remote.audit("task", f"{who} trên máy bị hỏng file chương trình: đang cài lại ({pkg})", "running")
         system._unlock_npm_package(pkg, lambda _m: None)   # a copy still running would lock the old file (EBUSY)
-        r = subprocess.run([npm, "install", "-g", pkg], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,
+        r = subprocess.run([npm, "install", "-g", f"--allow-scripts={pkg}", pkg], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,   # npm 11 runs the install script (the real program file) only when allowed
                            creationflags=0x08000000 if config.IS_WINDOWS else 0)
         ok = r.returncode == 0
         remote.audit("task", f"Cài lại {who}: {'xong' if ok else 'lỗi ' + (r.stderr or '')[-200:]}", "done" if ok else "lỗi")

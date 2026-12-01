@@ -446,9 +446,16 @@ def install_claude_code(log) -> None:
     if not npm:
         raise RuntimeError("Đã cài Node.js nhưng chưa tìm thấy npm. Đóng chương trình, chạy lại run.bat rồi bấm cài lại.")
     _unlock_npm_package("@anthropic-ai/claude-code", log)
-    tasks.shell([npm, "install", "-g", "@anthropic-ai/claude-code"], log)
+    # npm 11 no longer runs a package's install script unless told to; Claude Code's puts the real claude.exe in place,
+    # and without it a stub stays that Windows refuses ("not compatible with the version of Windows")
+    tasks.shell([npm, "install", "-g", "--allow-scripts=@anthropic-ai/claude-code", "@anthropic-ai/claude-code"], log)
     if not llm.available("claude_code")[0]:
         raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh claude. Đóng chương trình và chạy lại run.bat.")
+    exe = llm._exe("claude")
+    r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, creationflags=0x08000000 if config.IS_WINDOWS else 0)
+    if r.returncode != 0:
+        raise RuntimeError(f"Đã cài nhưng lệnh claude chưa chạy được: {((r.stderr or r.stdout or '').strip())[-300:]}")
+    log(f"Claude Code chạy được: {(r.stdout or '').strip()[:80]}")
     log("Đã cài Claude Code. Bước tiếp: bấm \"Mở cửa sổ đăng nhập\".")
 
 
@@ -563,7 +570,7 @@ def install_codex(log) -> None:
     if not npm:
         raise RuntimeError("Chưa có Node.js/npm: cài Claude Code trước (nó cài Node.js), hoặc cài Node.js LTS ở https://nodejs.org.")
     _unlock_npm_package("@openai/codex", log)
-    tasks.shell([npm, "install", "-g", "@openai/codex"], log)
+    tasks.shell([npm, "install", "-g", "--allow-scripts=@openai/codex", "@openai/codex"], log)
     if not llm.available("codex")[0]:
         raise RuntimeError("Đã cài xong nhưng chưa thấy lệnh codex. Đóng chương trình rồi mở lại.")
 
