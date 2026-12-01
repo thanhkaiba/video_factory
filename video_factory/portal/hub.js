@@ -503,8 +503,8 @@
     const x = r.est || {}, b = r.bill, vnd = (n) => `${Math.round(n || 0).toLocaleString("vi-VN")} ₫`, mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${Math.round((n || 0) / 1e6)} MB`);
     const tgt = x.target_vnd || 20000, pct = Math.min(100, Math.round(((x.projected_vnd || 0) / tgt) * 100)), tone = x.projected_vnd > tgt ? "bad" : x.projected_vnd > tgt * 0.7 ? "warn" : "ok";
     cbox.innerHTML = `<div class="cost-grid">
-      <div class="kpi cost-k ${tone}"><div class="n">${vnd(x.projected_vnd)}</div><div class="l">Database cả tháng (dự đoán: đã tiêu + phần còn lại theo tốc độ 6 giờ qua) · mục tiêu dưới ${vnd(tgt)}</div><div class="cs-bar"><i style="width:${pct}%"></i></div></div>
-      ${x.per_hour_b != null ? `<div class="kpi"><div class="n">${vnd(x.day_vnd)}<small>/ngày</small></div><div class="l">Tốc độ hiện tại (6 giờ qua) · ${mb(x.per_hour_b)}/giờ</div></div>` : ""}
+      <div class="kpi cost-k ${tone}"><div class="n">${vnd(x.projected_vnd)}</div><div class="l">Database cả tháng (dự đoán: đã tiêu + phần còn lại theo tốc độ 1 giờ qua) · mục tiêu dưới ${vnd(tgt)}</div><div class="cs-bar"><i style="width:${pct}%"></i></div></div>
+      ${x.per_hour_b != null ? `<div class="kpi"><div class="n">${vnd(x.day_vnd)}<small>/ngày</small></div><div class="l">Tốc độ hiện tại (1 giờ qua) · ${mb(x.per_hour_b)}/giờ</div></div>` : ""}
       <div class="kpi"><div class="n">${vnd(x.month_vnd)}</div><div class="l">Database từ đầu tháng · ${mb(x.month_b)} tải xuống</div></div>
       <div class="kpi"><div class="n">${vnd(x.today_vnd)}</div><div class="l">Hôm nay · ${mb(x.today_b)}</div></div>
       <div class="kpi" title="Con số Google Billing gửi cho ngân sách (cả dự án, mọi dịch vụ), cập nhật vài lần mỗi ngày">${b ? `<div class="n">${Math.round(b.cost).toLocaleString("vi-VN")} ${e(b.currency)}</div><div class="l">Google Billing ${b.start && new Date(b.start).getMonth() !== new Date().getMonth() ? `kỳ ${new Date(b.start).getMonth() + 1}/${new Date(b.start).getFullYear()} (Google chưa gửi số tháng này)` : "tháng này"} / ngân sách ${Math.round(b.budget || 0).toLocaleString("vi-VN")} ${e(b.currency)} · ${ago(b.at)}</div>` : '<div class="n">—</div><div class="l">Google Billing: chưa nhận số nào (Google gửi vài lần mỗi ngày)</div>'}</div></div>
@@ -766,7 +766,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   };
 
   // one picture in a panel beside the waiting line: the channel of the video that is next
-  const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}">${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
+  const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}"><span class="turn-art-bg">${img}</span>${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
   // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
   const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3 };
   const jobPct = (j) => {
@@ -805,13 +805,6 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     box.innerHTML = `<div class="head"><h2 style="margin:0">Thứ tự làm tiếp <span class="badge">${off ? `${off} máy đã nhận · ` : ""}${list.length} video chờ</span></h2>${list.some(([, j]) => j.prio) ? '<button type="button" class="btn small" id="turns-auto" title="Bỏ mọi chỗ đã xếp tay: các kênh lại thay phiên nhau">↺ Về thứ tự tự động</button>' : ""}</div>
       <div class="muted" style="margin-bottom:10px">${off ? "Video bị xích: máy đã nhận vào hàng đợi riêng của máy (受付済), không đổi chỗ được. " : ""}${list.length ? "Bấm <b>▲ ▼</b> để đổi chỗ các video chờ (<b>⤒</b>: lên đầu), hoặc kéo <b>≡</b>." : ""}</div>
       <div class="turns-wrap"><div class="turns-col">${off ? `<ol class="turns turns-locked">${taken.map(takenRow).join("")}</ol>` : ""}<ol class="turns turns-free">${list.map(([id, j], i0) => { const i = i0 + off; return ( foreign(j) ? `<li data-id="${e(id)}" class="x-turn"><span class="turn-lock" aria-hidden="true">🔒</span><span class="turn-n" aria-hidden="true">${i + 1}</span>${xAvatar(26)}<span class="turn-t"><b>${X_NAME}</b><small>Kênh khác</small></span></li>` : `<li data-id="${e(id)}" class="${j.prio > 0 ? "hand" : ""}"><button type="button" class="turn-grip" aria-label="Đổi chỗ “${e(jobName(j).slice(0, 60))}”, đang ở vị trí ${i + 1}: kéo, hoặc bấm mũi tên lên, xuống" title="Kéo để đổi chỗ">≡</button><span class="turn-n" aria-hidden="true">${i + 1}</span>${avatar(H.channels[j.channel] || {}, 26)}<span class="turn-t"><b>${e(jobName(j))}</b><small>${e(H.channels[j.channel]?.name || j.channel || "")}</small></span><span class="turn-mv"><button type="button" data-mv="-1" ${i0 ? "" : "disabled"} aria-label="Lên một bậc" title="Lên một bậc">▲</button><button type="button" data-mv="1" ${i0 < list.length - 1 ? "" : "disabled"} aria-label="Xuống một bậc" title="Xuống một bậc">▼</button>${i0 > 1 ? '<button type="button" data-mv="top" aria-label="Lên đầu" title="Lên đầu">⤒</button>' : ""}</span></li>`); }).join("")}</ol></div>${turnArt((list[0] || taken[0])[1])}</div>`;
-    // the "next" panel follows the pointer: where it is over the panel is the part of the picture shown
-    const art = box.querySelector(".turn-art");
-    if (art) {
-      const im = art.querySelector("img");
-      art.onpointermove = (ev) => { if (!im) return; const r = art.getBoundingClientRect(); art.classList.add("look"); im.style.objectPosition = `${Math.round(((ev.clientX - r.left) / r.width) * 100)}% ${Math.round(((ev.clientY - r.top) / r.height) * 100)}%`; };
-      art.onpointerleave = () => { art.classList.remove("look"); if (im) im.style.objectPosition = ""; };
-    }
     const ol = box.querySelector("ol.turns-free"), ids = () => [...ol.children].map((li) => li.dataset.id), before = ids().join();
     const renumber = () => [...ol.children].forEach((li, i) => { li.querySelector(".turn-n").textContent = i + 1 + off; });
     if (had) ol.querySelector(`li[data-id="${CSS.escape(had)}"] .turn-grip`)?.focus({ preventScroll: true });
@@ -3768,11 +3761,28 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     es.addEventListener("put", () => { if (first) { first = false; return; } loadChannels().then(() => { drawSide(); if (!isDirty() && ["channel", "dash"].includes(H.route.page)) render(); }).catch(() => {}); });
     es.onerror = () => { if (es.readyState === 2 && H.revEs === es) { H.revEs = null; setTimeout(watchRev, 15000); } };
   }
+  // A bar on every page for Admin tổng when the database is on its way past the month's target (or the budget sent an
+  // alert): what it costs, and a link to the overview's cost card. Read from vfcost every 10 minutes (a few hundred bytes).
+  async function costWarn() {
+    if (R().role() !== "owner" || Date.now() - (H.costWarnAt || 0) < 600000) return;
+    H.costWarnAt = Date.now();
+    const est = await R().db("GET", "vfcost/est").catch(() => null), bill = await R().db("GET", "vfcost/bill").catch(() => null);
+    let bar = document.getElementById("vf-cost-bar");
+    const thisMonth = bill?.start && new Date(bill.start).getMonth() === new Date().getMonth();
+    const over = est && est.target_vnd && est.projected_vnd > est.target_vnd, billOver = thisMonth && bill.budget && bill.cost >= bill.budget * 0.9;
+    if (!over && !billOver) { bar?.remove(); return; }
+    if (sessionStorage.getItem("vf-cost-hide") === String(Math.round((est?.projected_vnd || 0) / 10000))) return;
+    if (!bar) { bar = document.createElement("div"); bar.id = "vf-cost-bar"; document.body.appendChild(bar); }
+    const vnd = (n) => `${Math.round(n || 0).toLocaleString("vi-VN")} ₫`;
+    bar.innerHTML = `<b>⚠ Chi phí Firebase:</b> ${billOver ? `Google tính ${vnd(bill.cost)} / ngân sách ${vnd(bill.budget)}.` : ""} ${over ? `Database theo đà hiện tại sẽ ~${vnd(est.projected_vnd)} tháng này (mục tiêu dưới ${vnd(est.target_vnd)}), đang ${vnd(est.day_vnd)}/ngày.` : ""} <a href="${href()}">Xem thẻ chi phí</a> <button type="button" aria-label="Ẩn">✕</button>`;
+    bar.querySelector("button").onclick = () => { sessionStorage.setItem("vf-cost-hide", String(Math.round((est?.projected_vnd || 0) / 10000))); bar.remove(); };
+  }
   async function refresh() {  // the rest of the pages: what the streams do not carry
     kicked().catch(() => {}); seen();
     if (H.gate && !gateHeld() && !document.getElementById("vf-gate") && !document.hidden && Date.now() - (H.gateAt || 0) > 3600000) { H.gate = false; gate().catch(() => {}); }   // a page left open: the next day's check
     if (document.hidden || !H.active) return;
     latestBuild();
+    costWarn();
     // the whole machine list (abilities, channel fit, a new machine) only every 10 minutes, or on a machine's own page every 2
     const every = H.route.page === "machine" ? 120000 : 600000;
     if (Date.now() - (H.workersAt || 0) > every) { H.workersAt = Date.now(); await loadWorkers().catch(() => {}); watchBeats(); }

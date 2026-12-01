@@ -58,9 +58,9 @@ function spans(t = now()) {
 
 async function estimate() {
   const t = now(), s = spans(t), access = await token();
-  const [month_b, today_b, recent_b] = await Promise.all([sentBytes(access, s.monthStart, t), sentBytes(access, s.dayStart, t), sentBytes(access, t - 6 * 3600000, t)]);
+  const [month_b, today_b, recent_b] = await Promise.all([sentBytes(access, s.monthStart, t), sentBytes(access, s.dayStart, t), sentBytes(access, t - 65 * 60000, t - 5 * 60000)]);
   const month_vnd = Math.round((month_b / GIB) * VND_PER_GIB), today_vnd = Math.round((today_b / GIB) * VND_PER_GIB);
-  const per_hour_b = recent_b / 6, left_h = Math.max(0, s.days * 24 - s.elapsed * 24);
+  const per_hour_b = recent_b, left_h = Math.max(0, s.days * 24 - s.elapsed * 24);
   const day_vnd = Math.round(((per_hour_b * 24) / GIB) * VND_PER_GIB);   // at the pace of the last 6 hours
   const est = { month_b, today_b, month_vnd, today_vnd, recent_b, per_hour_b, day_vnd,
     projected_vnd: Math.round(month_vnd + ((per_hour_b * left_h) / GIB) * VND_PER_GIB), target_vnd: TARGET_VND, rate: VND_PER_GIB, at: t };
