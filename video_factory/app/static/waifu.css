@@ -2489,3 +2489,11 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .worker-power .pw-kwh { color:var(--text); } .worker-power .pw-kwh b { color:#fbbf24; }
 .av-voice { display:grid; gap:6px; padding:10px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); max-width:900px; }
 
+/* the locked rows on a phone: the name on one line, the machine's stamp on its own line below, the row as tall as it needs */
+.turns li.turn-taken .turn-t small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:700px) {
+  .turns li.turn-taken { height:auto !important; min-height:64px !important; flex-wrap:wrap; row-gap:6px; padding:8px 10px; }
+  .turns li.turn-taken .turn-t { max-width:none !important; flex:1 1 0; min-width:0; }
+  .turns li.turn-taken .turn-seal { margin-left:0; flex:1 1 100%; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; }
+  .turns li.turn-taken .turn-seal i { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+}

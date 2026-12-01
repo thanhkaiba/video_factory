@@ -1978,7 +1978,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!m) return "";
     return `<span class="md-pa" style="--muse:${e(m.color)}">${A.face(m, false)}</span><b class="md-art-tag"><i lang="ja">${mood === "running" ? "がんばる" : "準備OK"}</i>${mood === "running" ? "đang làm" : "sẵn sàng"}</b>`;
   }
-  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", tts_fish: "Giọng Fish Audio S2 Pro (thử nghiệm)", tts_fish_voices: "Giọng mẫu cho Fish", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", codex: "Codex CLI (lệnh codex)", ffmpeg: "FFmpeg" };
+  const INSTALL = { comfyui: "ComfyUI", tts_vieneu: "Giọng VieNeu-TTS", tts_f5vi: "Giọng F5-TTS", tts_fish: "Giọng Fish Audio S2 Pro (thử nghiệm)", tts_fish_voices: "Giọng mẫu cho Fish", tts_aivis: "Giọng tiếng Nhật AivisSpeech", tts_voicevox: "Giọng tiếng Nhật VOICEVOX", music_local: "MusicGen", vietsub: "Sub video (yt-dlp + faster-whisper)", claude_code: "Claude Code (lệnh claude)", codex: "Codex CLI (lệnh codex)", ffmpeg: "FFmpeg" };
   // What a machine does when a channel says "Theo máy": its own defaults, changed from here
   function drawMachineDefaults(id) {
     const box = q("#md-defaults"); if (!box) return;

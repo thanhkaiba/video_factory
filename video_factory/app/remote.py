@@ -277,7 +277,7 @@ def energy(m: dict) -> dict:
     except OSError:
         pass
     return {"power_w": round(watts), "gpu_w": round(gpu_w), "kwh_day": round(float(_en.get("day_wh") or 0) / 1000, 3),
-            "kwh_month": round(float(_en.get("month_wh") or 0) / 1000, 2), "kwh_total": round(float(_en.get("total_wh") or 0) / 1000, 1)}
+            "kwh_month": round(float(_en.get("month_wh") or 0) / 1000, 3), "kwh_total": round(float(_en.get("total_wh") or 0) / 1000, 1)}
 
 
 # ------------------------------------------------------------------ battery, mains, and when Windows would put it to sleep
