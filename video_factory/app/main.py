@@ -59,6 +59,17 @@ def _startup() -> None:
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
+    threading.Timer(20, _jp_voices).start()   # the Japanese voice engines the app installed come up with it (hidden)
+
+
+def _jp_voices() -> None:
+    from .setup import jpvoice
+
+    for k in jpvoice.ENGINES:
+        try:
+            jpvoice.start(k)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _fail(e: Exception, code: int = 400):

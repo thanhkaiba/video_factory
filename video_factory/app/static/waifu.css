@@ -2467,4 +2467,13 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .cs-yt .kpi { border-left:5px solid #ff0033; } .cs-fb .kpi { border-left:5px solid #1877f2; } .cs-st .kpi { border-left:5px solid var(--primary); }
 .cs-ypp { grid-column:span 2; } .cs-ypp .n small { font-size:.5em; opacity:.7; margin-left:4px; }
 .cs-bar { height:8px; border-radius:99px; background:var(--border); overflow:hidden; margin:6px 0 4px; } .cs-bar i { display:block; height:100%; background:linear-gradient(90deg,#ff0033,#fbbf24); }
+/* the adviser: the five parts of the score, and the road to the target */
+.av-parts { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:6px 14px; margin:10px 0 0; max-width:900px; }
+.av-part { display:grid; grid-template-columns:86px 1fr 42px; align-items:center; gap:8px; font-size:12px; }
+.av-part i { height:8px; border-radius:99px; background:var(--border); overflow:hidden; } .av-part i b { display:block; height:100%; background:linear-gradient(90deg,var(--primary),#fbbf24); }
+.av-part em { font-style:normal; font-variant-numeric:tabular-nums; text-align:right; color:var(--text-2); }
+.av-road { list-style:none; margin:0 0 6px; padding:0; display:grid; gap:8px; max-width:900px; }
+.av-road li { display:flex; gap:12px; align-items:flex-start; padding:10px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); }
+.av-gain { flex:none; min-width:44px; text-align:center; padding:4px 6px; border:2px solid var(--ink,#111); border-radius:8px; background:#22c55e; color:#04130a; font:900 15px/1.2 var(--display,system-ui); box-shadow:2px 2px 0 var(--ink,#111); }
+.av-how { margin-top:4px; font-size:12px; color:var(--primary); font-weight:700; }
 

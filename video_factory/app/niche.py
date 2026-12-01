@@ -92,6 +92,14 @@ How to work:
 2. Read the channel's own numbers: which videos did better than its typical video and why (topic, title, length,
    age), which did worse.
 3. Decide honestly: keep the direction, sharpen it, or change it. Then say exactly what to set.
+{anchor}{target}
+Scoring (the same rubric every time, so two runs on the same channel give the same score; `potential.score` is the
+sum of the five parts in `score_parts`):
+- demand 0-25: how many people want this niche in this market now (evidence, numbers).
+- gap 0-20: room against the competition (few good channels, or a clear angle they miss).
+- fit 0-20: how well the channel's settings, topics and tone match that demand and that angle.
+- packaging 0-15: titles, thumbnails, description and keywords, avatar and banner, upload rhythm.
+- traction 0-20: the channel's own numbers: views per video, retention signs, growth, against channels of its size.
 
 Rules:
 - `settings` are the channel's settings as they should be from now on. Repeat a value unchanged when it is already
@@ -110,6 +118,10 @@ Rules:
 
 End your answer with ONE JSON object (no code fence) in exactly this shape:
 {{"summary": "3-4 sentences: where the channel stands and the one thing that matters most",
+ "score_parts": {{"demand": 0-25, "gap": 0-20, "fit": 0-20, "packaging": 0-15, "traction": 0-20}},
+ "roadmap": [{{"step": "what to do, one line", "part": "demand|gap|fit|packaging|traction", "gain": points it adds,
+   "how": "concretely how, 1-2 sentences", "apply": "settings|description|avatar|banner|remove|videos|none", "when": "now|1-2 tuần|1-3 tháng"}}],
+ "target_note": "how realistic the owner's target is and in how long",
  "potential": {{"score": 0-100, "verdict": "giữ hướng" | "chỉnh hướng" | "đổi hướng",
    "demand": "evidence of demand, with numbers when found", "competition": "thấp" | "vừa" | "cao",
    "note": "who the channel is up against and where it can win"}},
@@ -141,7 +153,24 @@ def _advise_prompt(p: dict) -> str:
     if isinstance(topics, list):
         topics = ", ".join(_clip(t, 80) for t in topics)
     hint = _clip(p.get("hint"), 800)
-    return ADVISE_PROMPT.format(
+    prev, tgt = p.get("prev") if isinstance(p.get("prev"), dict) else {}, int(p.get("target") or 0)
+    anchor = ""
+    if prev.get("score") is not None:
+        parts = prev.get("parts") if isinstance(prev.get("parts"), dict) else {}
+        anchor = (f"\nLast advice ({_clip(prev.get('at'), 30)}): score {int(prev.get('score') or 0)}"
+                  + (f" (demand {parts.get('demand')}, gap {parts.get('gap')}, fit {parts.get('fit')}, packaging {parts.get('packaging')}, traction {parts.get('traction')})" if parts else "")
+                  + f". Since then the owner did: {_clip(prev.get('changes'), 400) or 'nothing recorded'}.\n"
+                  "Start from that score: move a part only where something changed (the owner's changes, new numbers, new market facts) "
+                  "and say which part moved and why in `summary`. Do not re-score from nothing.\n")
+    target = ""
+    if 50 <= tgt <= 100:
+        target = (f"\nThe owner's target is {tgt}/100. `roadmap`: the steps, most points first, whose `gain`s take the score from now to {tgt}; "
+                  "each step names the rubric part it raises; mark `apply` when the portal can do it from this advice (settings, description, "
+                  "avatar, banner, remove) or `videos` when it is about what to make next. Be honest in `target_note` when the target needs months of "
+                  "traction rather than changes made today.\n")
+    else:
+        target = "\n`roadmap`: the 3-6 steps that would raise the score most, most points first.\n"
+    return ADVISE_PROMPT.format(anchor=anchor, target=target,
         name=_clip(p.get("name"), 100) or "(chưa đặt tên)", market=market, lang=lang,
         fmt={"long": f"long videos (about {p.get('duration_min') or '8-20'} minutes, 16:9)", "short": "Shorts (under 60 seconds, 9:16)"}.get(p.get("format"), "videos"),
         ctype=_clip(p.get("content_type"), 30) or "facts", niche=_clip(p.get("niche"), 400) or "(not set)", audience=_clip(p.get("audience"), 300) or "(not set)",

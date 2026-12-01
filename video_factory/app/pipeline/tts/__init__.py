@@ -51,7 +51,15 @@ def _vv_voices(engine: str) -> list[dict]:
     return [{"id": str(st["id"]), "name": f"{sp['name']} - {st['name']}"} for sp in speakers for st in sp.get("styles", [])]
 
 
+def _vv_ensure(engine: str, log=lambda *_: None) -> None:
+    """The engine installed by the app is started when a voice is needed."""
+    from ...setup import jpvoice
+
+    jpvoice.ensure_running(engine, log)
+
+
 def _vv_synth(engine: str, items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    _vv_ensure(engine)
     base = _vv_url(engine)
     voice = cfg.get("tts_voice")
     if not voice:
@@ -245,6 +253,10 @@ def list_voices(engine: str) -> list[dict]:
 def health(engine: str) -> tuple[bool, str]:
     try:
         if engine in ("aivis", "voicevox"):
+            from ...setup import jpvoice
+
+            if jpvoice.local(engine) and not jpvoice.alive(engine):
+                return (True, "đã cài (tự bật khi cần)") if jpvoice.installed(engine) else (False, "chưa cài · bấm Cài để app tự tải và bật")
             v = http.request(_vv_url(engine) + "/version", timeout=3).decode().strip('"\n ')
             return True, f"đang chạy (v{v})"
         if engine == "openai":

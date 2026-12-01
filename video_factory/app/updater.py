@@ -294,6 +294,9 @@ def _swap(root: Path) -> None:
         from .setup import comfy
 
         comfy.stop()
+        from .setup import jpvoice
+
+        jpvoice.stop_all()   # and the Japanese voice engines, so their files are not held either
     except Exception:  # noqa: BLE001
         pass
     time.sleep(1.5)  # let this HTTP response flush before the process exits

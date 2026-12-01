@@ -906,6 +906,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div style="flex:1;min-width:220px"><label for="av-hint">Muốn AI xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
         <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy AI</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có AI</option>'}</select></div>
         <div class="fit" style="min-width:200px"><label for="av-ai">AI và model</label><select id="av-ai">${aiChoices(pick, saved.ai)}</select></div>
+        <div class="fit" style="min-width:150px"><label for="av-target">Mục tiêu điểm</label><select id="av-target">${[0, 70, 80, 90, 100].map((t) => `<option value="${t}" ${(saved.target ?? 80) === t ? "selected" : ""}>${t ? `Lên ${t}/100` : "Không đặt"}</option>`).join("")}</select></div>
         <button class="btn primary fit" id="av-go" ${can.length ? "" : "disabled"}>${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
       ${can.length ? "" : `<div class="job-off" role="note" style="margin-top:8px">Chưa tư vấn lại được: không có máy nào đang bật có AI${machines().length ? ` (máy ${machines().map((id) => `<b>${e(wname(id))}</b>`).join(", ")} đang tắt)` : ""}. Bật máy rồi bấm lại.${saved.result ? ` Kết quả bên dưới là của lần tư vấn trước (${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "cũ"}), chưa theo thông số mới.` : ""}</div>`}
       ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: AI chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
@@ -957,7 +958,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
               return done.length ? `<div class="job-off" style="margin:8px 0 0;max-width:900px">Điểm này chấm cho kênh <b>lúc ${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "trước"}</b>. Sau đó đã có: ${e(done.join(", "))}. Điểm không tự đổi: bấm <b>Tư vấn lại</b> để AI chấm theo kênh bây giờ. Mô tả và ảnh đổi ngay; lượt xem và người đăng ký thì cần vài ngày mới lên.</div>` : "";
             })()}
             <p style="margin:8px 0 0;max-width:900px">${e(r.summary || "")}</p>
+            ${(() => {   // the five parts of the score, the same rubric every time
+              const P = r.score_parts; if (!P) return "";
+              const parts = [["demand", "Nhu cầu", 25], ["gap", "Khoảng trống", 20], ["fit", "Độ khớp", 20], ["packaging", "Đóng gói", 15], ["traction", "Sức kéo", 20]];
+              return `<div class="av-parts">${parts.map(([k, l, max]) => `<div class="av-part" title="${l}: ${+P[k] || 0}/${max}"><span>${l}</span><i><b style="width:${Math.round(((+P[k] || 0) / max) * 100)}%"></b></i><em>${+P[k] || 0}/${max}</em></div>`).join("")}</div>`;
+            })()}
             ${pot.demand ? `<p class="muted" style="margin:6px 0 0;max-width:900px"><b>Nhu cầu:</b> ${e(pot.demand)}</p>` : ""}${pot.note ? `<p class="muted" style="margin:4px 0 0;max-width:900px"><b>Đối thủ:</b> ${e(pot.note)}</p>` : ""}</div></div>
+
+        ${(r.roadmap || []).length ? `<h3 class="vf-adv-h">Lộ trình${saved.target ? ` lên ${saved.target}/100` : " tăng điểm"} <small class="muted">${sc} → ${Math.min(100, sc + (r.roadmap || []).reduce((n, x) => n + (+x.gain || 0), 0))} nếu làm hết</small></h3>
+          ${r.target_note ? `<div class="muted" style="margin-bottom:8px;max-width:900px">${e(r.target_note)}</div>` : ""}
+          <ol class="av-road">${(r.roadmap || []).map((x) => `<li><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}<div class="muted">${e(x.how || "")}</div>${{ settings: "Áp dụng ở mục Thiết lập kênh bên dưới", description: "Áp dụng ở mục Mô tả kênh bên dưới", avatar: "Áp dụng ở mục Ảnh đại diện bên dưới", banner: "Áp dụng ở mục Ảnh bìa bên dưới", remove: "Áp dụng ở mục Video nên gỡ bên dưới", videos: "Tạo ở mục Video nên làm tiếp bên dưới" }[x.apply] ? `<div class="av-how">↓ ${({ settings: "Áp dụng ở mục Thiết lập kênh bên dưới", description: "Áp dụng ở mục Mô tả kênh bên dưới", avatar: "Áp dụng ở mục Ảnh đại diện bên dưới", banner: "Áp dụng ở mục Ảnh bìa bên dưới", remove: "Áp dụng ở mục Video nên gỡ bên dưới", videos: "Tạo ở mục Video nên làm tiếp bên dưới" })[x.apply]}</div>` : ""}</div></li>`).join("")}</ol>` : ""}
 
         <h3 class="vf-adv-h">Thiết lập kênh nên chỉnh</h3>
         ${changed.length ? `<div class="table-wrap"><table class="av-set"><thead><tr><th>Mục</th><th>Đang đặt</th><th>AI đề xuất</th><th></th></tr></thead><tbody>${changed.map(([k, label]) => `<tr><td><b>${label}</b></td>
@@ -1000,7 +1010,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (setB) {
         const cfg = cfgNow(), ks = setB.dataset.avSet === "*" ? FIELDS.map(([k]) => k).filter((k) => r.settings?.[k] && asText(k, r.settings[k]) !== asText(k, cfg[k])) : [setB.dataset.avSet];
         const change = Object.fromEntries(ks.map((k) => [k, asText(k, r.settings[k])]));
-        return run(async () => { await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), ...change }), at: now(), from: "portal" }); await loadChannels(); draw(saved.result); }, ks.length > 1 ? `Đã áp dụng ${ks.length} mục vào thiết lập kênh.` : "Đã áp dụng vào thiết lập kênh. Video làm từ giờ sẽ theo thiết lập mới.");
+        return run(async () => { await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), ...change }), at: now(), from: "portal" }); store({ sent: { ...(saved.sent || {}), settings: now() } }); await loadChannels(); draw(saved.result); }, ks.length > 1 ? `Đã áp dụng ${ks.length} mục vào thiết lập kênh.` : "Đã áp dụng vào thiết lập kênh. Video làm từ giờ sẽ theo thiết lập mới.");
       }
       const artGo = ev.target.closest("[data-art-go]"), artSave = ev.target.closest("[data-art-save]"), artPut = ev.target.closest("[data-art-put]");
       if (artGo) {
@@ -1053,7 +1063,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     ask.onclick = () => run(async () => {
       const wid = q("#av-machine").value;
       if (!wid || !nicheCan(wid)) throw new Error("Cần một máy đang bật có AI (Claude Code, Claude API hoặc Codex) để tư vấn.");
-      const cfg = cfgNow(), hint = q("#av-hint").value.trim(), ai = q("#av-ai")?.value || "";
+      const cfg = cfgNow(), hint = q("#av-hint").value.trim(), ai = q("#av-ai")?.value || "", target = +(q("#av-target")?.value || 0);
       let videos = [], cur = {};
       if (yt.title) {
         state.innerHTML = '<span class="badge run">Đang đọc video và mô tả của kênh trên YouTube…</span>';
@@ -1063,8 +1073,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const body = { channel: key, name: c.name, language: cfg.language, format: cfg.format, duration_min: cfg.duration_min, content_type: cfg.content_type, niche: cfg.niche, audience: cfg.audience, tone: cfg.tone, topics: cfg.topics,
         youtube: { subs: yt.subs, views: yt.views, videos: yt.videos }, description: cur.description || "", keywords: cur.keywords || "", hint,
         videos: videos.map((v) => ({ id: v.id, at: (v.at || "").slice(0, 10), privacy: v.privacy, views: v.views, likes: v.likes, comments: v.comments, duration: v.duration, title: v.title })) };
-      body.ai = ai;
-      store({ hint, ai, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
+      body.ai = ai; body.target = target;
+      // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
+      if (saved.result?.potential?.score != null) {
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
+        body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
+      }
+      store({ hint, ai, target, machine: wid, vids: Object.fromEntries(videos.map((v) => [v.id, [v.views, (v.at || "").slice(0, 10), v.title]])), cur: cur.description !== undefined ? { description: cur.description, keywords: cur.keywords } : undefined });
       const r = await R().ask(wid, "/api/research/channel", "POST", body, 60000).catch((err) => {
         state.textContent = "";
         throw /404|not found|10053|10054|aborted|connection|reset/i.test(err.message) ? new Error(`Máy ${wname(wid)} chưa nhận được yêu cầu: nó đang chạy bản app cũ chưa có tính năng tư vấn kênh${behind(wid) ? ` (bản ${verOf(wid)}, mới nhất là ${H.latest.tag})` : ""}, hoặc đang khởi động lại. Mở trang Máy → Cập nhật máy này, chờ vài phút rồi thử lại.`) : err;

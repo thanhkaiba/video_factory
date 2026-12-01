@@ -591,6 +591,8 @@ INSTALLERS = {
     "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),
     "tts_fish_voices": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
+    "tts_aivis": ("Cài AivisSpeech Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("aivis")(log)),
+    "tts_voicevox": ("Cài VOICEVOX Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("voicevox")(log)),
 }
 
 
@@ -962,8 +964,8 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
         _fish_row(vram),
         {"group": "Giọng đọc diễn cảm (thử nghiệm)", "key": "tts_fish_voices", "title": "Giọng mẫu cho Fish, mượn từ các giọng VieNeu (Fish không có giọng sẵn)", **engine("fish_voices"), "install": True, "optional": True},
-        {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "link": "https://aivis-project.com/", "hint": "Tải và mở AivisSpeech; engine tự chạy ở cổng 10101."},
-        {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "link": "https://voicevox.hiroshiba.jp/", "hint": "Tải và mở VOICEVOX; engine tự chạy ở cổng 50021."},
+        {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "install": True, "link": "https://aivis-project.com/", "hint": "Bấm Cài: app tự tải AivisSpeech Engine (~0,3 GB + giọng mặc định), giải nén và tự bật ở cổng 10101 khi cần."},
+        {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "install": True, "link": "https://voicevox.hiroshiba.jp/", "hint": "Bấm Cài: app tự tải VOICEVOX Engine (bản NVIDIA ~3 GB nếu máy có card NVIDIA, bản CPU ~1,9 GB), giải nén và tự bật ở cổng 50021 khi cần."},
         *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],
         {"group": "Nhạc nền", "key": "music", "title": "Thư viện nhạc có sẵn (dự phòng)", "ok": None if not tracks else True, "detail": f"{tracks} file trong data/music" if tracks else "Trống: chép file nhạc vào data/music/<mood>/ (không bắt buộc)"},
         {"group": "YouTube", "key": "youtube", "title": "OAuth client của Google", "ok": bool(config.get("youtube_client_secret")), "detail": "Đã nhập" if config.get("youtube_client_secret") else "Chưa nhập client_secret.json", "settings": True},
