@@ -3413,7 +3413,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const card = (x, i) => `<figure class="md-card" data-i="${i}">${thumb(x)}
       <figcaption><span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind] || "Ảnh"}</span><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}</span></span>
         <select class="md-to" aria-label="Chép hoặc chuyển sang"><option value="">Sang mục khác…</option>${targets(x)}</select>
-        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Mục kia cũng dùng ảnh này, ở đây vẫn giữ">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này; ảnh vẫn ở trong kho">Bỏ khỏi mục</button></span></figcaption></figure>`;
+        <span class="md-acts"><button class="btn small" data-copy="${i}" title="Mục kia cũng dùng ảnh này, ở đây vẫn giữ">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này; ảnh vẫn ở trong kho">Bỏ khỏi mục</button>${R().role() === "owner" ? `<button class="btn small danger" data-kill="${i}" title="Xoá hẳn khỏi kho và khỏi mọi mục đang dùng">Xoá vĩnh viễn</button>` : ""}</span></figcaption></figure>`;
     $v().innerHTML = `${head}
       <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([sl, name]) => `<button role="tab" data-md-slot="${sl}" aria-selected="${sl === slot}">${name} <span class="badge">${mediaList(theme, sl).length}</span></button>`).join("")}</div>
       <div class="muted" style="margin:8px 0">${what}. Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}${bgRule(theme, slot) ? ` · <b>chỉ ${BG_NAME[bgRule(theme, slot)]}</b>` : ""}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
@@ -3431,6 +3431,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     $v().onclick = (ev) => {
       const topB = ev.target.closest("[data-md-top]"); if (topB) { H.mediaTab = topB.dataset.mdTop === "lib" ? "lib" : `${topB.dataset.mdTop}:${slot}`; return void drawMedia(); }
       const tab = ev.target.closest("[data-md-slot]"); if (tab) { H.mediaTab = `${theme}:${tab.dataset.mdSlot}`; return void drawMedia(); }
+      const kill = ev.target.closest("[data-kill]");
+      if (kill) {   // out of the library for good, and out of every place that uses it
+        const x = list[+kill.dataset.kill]; if (!x) return;
+        const u = (mediaUsage().get(x.src) || []).length, own = /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.src);
+        return void sure(`Xoá VĨNH VIỄN ${KIND_NAME[x.kind].toLowerCase()} này?${u > 1 ? ` Nó đang dùng ở ${u} mục và sẽ bị bỏ khỏi cả ${u} mục.` : ""} ${own ? "File của bạn bị xoá khỏi kho lưu trữ, không lấy lại được." : "Ảnh có sẵn này sẽ không hiện lại ở đâu nữa."}`, "Xoá vĩnh viễn")
+          .then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await mediaLoad(); await drawMedia(); }, "Đã xoá vĩnh viễn."));
+      }
       const b = ev.target.closest("[data-copy], [data-move], [data-drop]"); if (!b) return;
       const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.drop), x = list[i];
       if (b.dataset.drop !== undefined) return void run(async () => { await mediaSave(theme, slot, list.filter((_, k) => k !== i)); await drawMedia(); }, "Đã bỏ khỏi mục này (vẫn còn trong kho).");
