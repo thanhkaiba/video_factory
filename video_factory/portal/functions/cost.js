@@ -23,7 +23,7 @@ const PROJECT = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "video-
 // What the November 2026 invoice charged: ₫234,419 for 9.77 GiB of Realtime Database downloads.
 const VND_PER_GIB = 23993;
 const TARGET_VND = 20000;   // what the owner wants the database to stay under in a month
-const LOCK_VND = 60000;     // past this in a month, the database is locked (Google's spend caps do not cover the Realtime Database)
+const LOCK_VND = 70000;     // past this in a month, the database is locked (Google's spend caps do not cover the Realtime Database)
 const GIB = 1024 ** 3;
 
 async function token() {
@@ -125,7 +125,7 @@ exports.costTick = onSchedule({ schedule: "every 60 minutes", memory: "256MiB", 
   if (locked?.month && locked.month !== new Date(now() + 7 * 3600000).toISOString().slice(0, 7)) await unlock();   // a new month: open again
   const est = await estimate();
   if (est.month_vnd >= LOCK_VND && await lock(est)) {
-    await pushOwners({ title: "Đã khoá Database: vượt 60.000 ₫ tháng này", body: `Database tháng này ~${est.month_vnd.toLocaleString("vi-VN")} ₫. Portal và các máy tạm ngừng. Mở lại ở portal (nút Mở khoá) hoặc tự mở ngày 1 tháng sau.` }, `lock-${new Date().toISOString().slice(0, 7)}`);
+    await pushOwners({ title: `Đã khoá Database: vượt ${LOCK_VND.toLocaleString("vi-VN")} ₫ tháng này`, body: `Database tháng này ~${est.month_vnd.toLocaleString("vi-VN")} ₫. Portal và các máy tạm ngừng. Mở lại ở portal (nút Mở khoá) hoặc tự mở ngày 1 tháng sau.` }, `lock-${new Date().toISOString().slice(0, 7)}`);
     return;
   }
   if (est.projected_vnd > TARGET_VND && est.month_vnd > 2000) {
