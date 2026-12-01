@@ -120,8 +120,11 @@ End your answer with ONE JSON object (no code fence) in exactly this shape:
 {{"summary": "3-4 sentences: where the channel stands and the one thing that matters most",
  "score_parts": {{"demand": 0-25, "gap": 0-20, "fit": 0-20, "packaging": 0-15, "traction": 0-20}},
  "roadmap": [{{"step": "what to do, one line", "part": "demand|gap|fit|packaging|traction", "gain": points it adds,
-   "how": "concretely how, 1-2 sentences", "apply": "settings|description|avatar|banner|remove|videos|rules|manual",
-   "rule": "for apply=rules: ONE line to add to the channel's script rules, in Vietnamese, an instruction the script writer can follow in every episode", "when": "now|1-2 tuần|1-3 tháng"}}],
+   "how": "concretely how, 1-2 sentences", "apply": "settings|description|avatar|banner|remove|videos|rules|titles|schedule|manual",
+   "rule": "for apply=rules or titles: ONE line to add to the channel's script rules (or title rules), in Vietnamese",
+   "schedule": {{"days": "for apply=schedule: posting weekdays in Vietnamese numbering, e.g. '3,5,7' (CN = Sunday), '' = every day", "time": "HH:MM", "keep_ready": videos to keep made ahead (0-20)}},
+   "guide": ["for apply=manual: the numbered steps a person follows, concrete (where to click, what to type), in Vietnamese"],
+   "when": "now|1-2 tuần|1-3 tháng"}}],
  "target_note": "how realistic the owner's target is and in how long",
  "potential": {{"score": 0-100, "verdict": "giữ hướng" | "chỉnh hướng" | "đổi hướng",
    "demand": "evidence of demand, with numbers when found", "competition": "thấp" | "vừa" | "cao",
@@ -166,10 +169,11 @@ def _advise_prompt(p: dict) -> str:
     target = ""
     if 50 <= tgt <= 100:
         target = (f"\nThe owner's target is {tgt}/100. `roadmap`: the steps, most points first, whose `gain`s take the score from now to {tgt}; "
-                  "each step names the rubric part it raises; mark `apply` honestly: settings, description, avatar, banner, remove when the portal "
-                  "does it from this advice; `videos` only for making the videos in `next_videos`; `rules` when it is about how every episode is written "
-                  "(recurring characters, a fixed world, structure, hooks, length, titles) and give the exact `rule` line; `manual` for what only the owner can "
-                  "do outside (playlists, community posts, other platforms). Be honest in `target_note` when the target needs months of "
+                  "each step names the rubric part it raises; mark `apply` honestly, by what the system can do: settings, description, avatar, banner, remove when the portal "
+                  "does it from this advice; `videos` only for making the videos in `next_videos`; `rules` for how every episode is written (recurring "
+                  "characters, a fixed world, structure, hooks, length) with the exact `rule` line; `titles` for how titles are written, with the `rule` line; "
+                  "`schedule` for the posting rhythm and keeping videos made ahead, with `schedule` filled; `manual` for anything else (playlists, Shorts cut "
+                  "from episodes, compilations, community posts, other platforms), with a concrete `guide` a person can follow step by step. Be honest in `target_note` when the target needs months of "
                   "traction rather than changes made today.\n")
     else:
         target = "\n`roadmap`: the 3-6 steps that would raise the score most, most points first.\n"
@@ -336,9 +340,12 @@ def _run(tid: str, params: dict) -> None:
 
 def start(params: dict, kind: str = "niche") -> dict:
     with _lock:
-        running = [k for k, v in _tasks.items() if v["status"] == "running"]
-        if running:
-            return {"id": running[0], "already": True}
+        # The same channel asked again while its research runs: that one is the answer. Another channel gets its own
+        # (handing it the running one gave a channel the other channel's advice).
+        same = [k for k, v in _tasks.items() if v["status"] == "running" and v.get("kind") == kind
+                and (v.get("params") or {}).get("channel") == params.get("channel")]
+        if same:
+            return {"id": same[0], "already": True}
         for k in [k for k, v in _tasks.items() if time.time() - v.get("ended", time.time()) > 6 * 3600]:
             _tasks.pop(k, None)
         tid = uuid.uuid4().hex[:10]

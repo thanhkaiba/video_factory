@@ -109,4 +109,35 @@ exports.costBudget = onMessagePublished({ topic: "billing-budget", memory: "256M
   }
 });
 
-exports._cost = { spans, VND_PER_GIB };
+// ---------------------------------------------------------------- videos kept ready ahead of the posting days
+// A channel with keep_ready = N (set from the adviser's road or the channel's settings) always has N videos made or being
+// made that are not public yet: made ahead, then posted on its days. Fewer, and the server adds the missing ones (the AI
+// picks each topic), at most 3 per channel each half hour so a fault never floods the queue.
+const NOT_OUT = ["queued", "claimed", "waiting", "running", "uploading", "script_review", "refs", "review", "done"];
+async function keepReady() {
+  const owners = Object.entries((await db().ref("vfo").get()).val() || {}).filter(([, v]) => v === true).map(([k]) => k);
+  let made = 0;
+  for (const uid of owners) {
+    const chans = (await db().ref(`vf/${uid}/channels`).get()).val() || {};
+    const want = Object.entries(chans).map(([key, c]) => { let cfg = {}; try { cfg = JSON.parse(c?.config || "{}"); } catch { /* unreadable: skipped */ } return [key, Math.min(20, Math.max(0, +cfg.keep_ready || 0)), c]; }).filter(([, n]) => n > 0);
+    if (!want.length) continue;
+    const jobs = (await db().ref(`vf/${uid}/hub/jobs`).orderByKey().limitToLast(400).get()).val() || {};
+    for (const [key, n] of want) {
+      const t = now();
+      const ready = Object.values(jobs).filter((j) => j && j.channel === key && !j.hidden && !j.moved && (NOT_OUT.includes(j.status) || (j.status === "scheduled" && (!j.publish_at || Date.parse(j.publish_at) > t)))).length;
+      const add = Math.min(3, n - ready);
+      for (let i = 0; i < add; i++) {
+        await db().ref(`vf/${uid}/hub/jobs`).push({ channel: key, q: key, notes: "", status: "queued", by: "keep_ready", kind: "video", topic: "", created: t, updated: t });
+        made++;
+      }
+      if (add > 0) await db().ref(`vf/${uid}/hub/qrev`).set(t);
+    }
+  }
+  return made;
+}
+exports.keepReadyTick = onSchedule({ schedule: "every 30 minutes", region: "asia-southeast1", memory: "256MiB", timeoutSeconds: 60, maxInstances: 1, retryCount: 0 }, async () => {
+  const n = await keepReady();
+  if (n) console.log(`keep_ready: ${n} video(s) queued`);
+});
+
+exports._cost = { spans, VND_PER_GIB, keepReady };

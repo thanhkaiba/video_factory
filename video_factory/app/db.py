@@ -160,6 +160,8 @@ CHANNEL_DEFAULTS = {
     "category_id": "27",
     "auto_publish": False,
     "publish_time": "",  # HH:MM local; empty = publish immediately on approval
+    "publish_days": "",  # the weekdays a video goes public, e.g. "3,5,7" (thứ Ba, Năm, Bảy; CN = Sunday); empty = every day
+    "keep_ready": 0,  # the server keeps this many videos made or being made ahead of the posting days (0 = off)
     "made_for_kids": False,
 }
 

@@ -1446,19 +1446,36 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Pa
     return track
 
 
-def next_slot(channel_id: int, hhmm: str) -> str | None:
-    """Next free daily slot at HH:MM local time, as an RFC3339 UTC string."""
+def posting_days(spec: str) -> set[int]:
+    """The weekdays (Monday = 0) in a channel's "publish_days": Vietnamese numbering, 2..7 = thứ Hai..thứ Bảy, CN / 8 / 1 =
+    Sunday; also T2..T7. Empty = every day."""
+    import re
+
+    out: set[int] = set()
+    for part in re.split(r"[,\s;/]+", str(spec or "").strip().upper()):
+        p = part.replace("THỨ", "").replace("T", "", 1) if part.startswith(("T", "THỨ")) else part
+        if part in ("CN", "CHỦNHẬT", "8", "1") or p in ("CN", "8", "1"):
+            out.add(6)
+        elif p.isdigit() and 2 <= int(p) <= 7:
+            out.add(int(p) - 2)
+    return out
+
+
+def next_slot(channel_id: int, hhmm: str, days: str = "") -> str | None:
+    """Next free slot at HH:MM local time on one of the posting days (every day when none), as an RFC3339 UTC string."""
     try:
         hour, minute = (int(x) for x in hhmm.split(":"))
     except ValueError:
         return None
+    wanted = posting_days(days)
     taken = {v["publish_at"] for v in db.list_videos(channel_id) if v["publish_at"]}
     slot = dt.datetime.now().astimezone().replace(hour=hour, minute=minute, second=0, microsecond=0)
-    while True:
+    for _ in range(800):
         iso = slot.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if slot > dt.datetime.now().astimezone() + dt.timedelta(minutes=20) and iso not in taken:
+        if slot > dt.datetime.now().astimezone() + dt.timedelta(minutes=20) and iso not in taken and (not wanted or slot.weekday() in wanted):
             return iso
         slot += dt.timedelta(days=1)
+    return None
 
 
 def publish(vid: int) -> None:
@@ -1478,7 +1495,7 @@ def publish(vid: int) -> None:
                     db.log(vid, "Giờ hẹn cũ đã qua hoặc quá sát, xếp lại lịch.")
                     publish_at = None
             if not publish_at and cfg.get("publish_time"):
-                publish_at = next_slot(ch["id"], cfg["publish_time"])
+                publish_at = next_slot(ch["id"], cfg["publish_time"], cfg.get("publish_days") or "")
                 if not publish_at:
                     raise RuntimeError("Giờ công khai của kênh không đúng dạng HH:MM.")
             db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)

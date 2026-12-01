@@ -127,6 +127,7 @@
       const left = m.sleep_s && m.idle_s != null ? m.sleep_s - m.idle_s : null;
       out.push(`<span title="Thời gian Windows cho máy ngồi không trước khi ngủ, theo nguồn đang dùng${m.idle_s != null ? `; máy không ai dùng ${dur(m.idle_s)}` : ""}">😴 ${!m.sleep_s ? "Windows: không bao giờ tự ngủ" : `Windows ngủ sau ${dur(m.sleep_s)} không dùng${left != null ? ` (còn ${dur(Math.max(0, left))})` : ""}`}${m.awake_hold && m.sleep_s ? " · <b>app đang giữ máy thức</b>, không tự ngủ" : ""}</span>`);
     }
+    if (m.kwh_month != null) out.push(`<span title="Ước tính: công suất card đồ hoạ đo được + phần còn lại của máy theo tải CPU">⚡ Điện ~${m.power_w ?? "?"} W lúc này · hôm nay ${(+m.kwh_day || 0).toFixed(2)} kWh · tháng này ${(+m.kwh_month || 0).toFixed(1)} kWh (~${Math.round((+m.kwh_month || 0) * 3000).toLocaleString("vi-VN")} ₫)</span>`);
     if (m.speed_down_mbps != null) out.push(`<span>🚀 Mạng ↓ ${mbps(m.speed_down_mbps)} · ↑ ${mbps(m.speed_up_mbps)} Mbps${m.speed_ping_ms != null ? ` · ping ${m.speed_ping_ms} ms` : ""}</span>`);
     return out;
   };
@@ -685,8 +686,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const half = ["running", "waiting", "uploading"].includes(j.status);
         if (half && !(await sure(`Giao “${jobName(j).slice(0, 80)}” cho máy khác làm lại từ đầu?\nMáy ${wname(j.worker)} đang giữ bản làm dở. Nếu máy đó bật lại, nó có thể làm tiếp bản của nó và ra hai video: khi ấy hãy huỷ một bản.`, "Giao máy khác", false))) return;
         return run(async () => {
-        qbump(); const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
-        await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name });
+        const r = await R().rest("POST", "hub/jobs", { channel: j.channel, q: j.channel, topic: j.topic || "", notes: j.notes || "", kind: j.kind || "video", status: "queued", by: "portal", created: now(), updated: now(), ...(j.source ? { source: j.source } : {}), ...(j.episode ? { episode: j.episode } : {}) });
+        await R().rest("PATCH", `hub/jobs/${id}`, { moved: r.name }); qbump();
       }, "Đã đưa lại vào hàng đợi chung."); })();
     };
   }
@@ -973,16 +974,54 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // the videos are written is added to the channel's script rules, so every new video follows it; a step only the owner
     // can do outside (a playlist, a post elsewhere) says so and can be ticked off.
     const SECT = { settings: ["Thiết lập kênh nên chỉnh", "settings"], description: ["Mô tả kênh trên YouTube", "desc"], avatar: ["Ảnh đại diện", "avatar"], banner: ["Ảnh bìa kênh", "banner"], remove: ["Video nên gỡ khỏi kênh", "gone"], videos: ["Video nên làm tiếp", ""] };
+    const DAYN = { 2: "Hai", 3: "Ba", 4: "Tư", 5: "Năm", 6: "Sáu", 7: "Bảy", CN: "CN" };
+    // What a step is, also for advice written before the AI said it: read from its words
+    const kindOf = (x) => {
+      const t = `${x.step || ""} ${x.how || ""}`;
+      if (["settings", "description", "avatar", "banner", "remove", "rules", "titles", "schedule", "manual"].includes(x.apply) && !(x.apply === "rules" && /hẹn giờ|lịch đăng|bản gộp|shorts?\b/i.test(t))) return x.apply;
+      if (/hẹn giờ|lịch đăng|đăng đều|làm sẵn|giữ đều|mỗi tuần \d|\b\d+\s*(tập|video)\s*\/\s*tuần|thứ (hai|ba|tư|năm|sáu|bảy)|chủ nhật/i.test(t) && !/bản gộp/i.test(t)) return "schedule";
+      if (/bản gộp|gộp \d|tổng hợp|shorts?\b|cắt .*(clip|đoạn)|danh sách phát|playlist|cộng đồng|community|tiktok|facebook/i.test(t)) return "manual";
+      if (/tiêu đề|title/i.test(t) && !/mô tả/i.test(t)) return "titles";
+      return x.apply === "videos" ? "videos" : "rules";
+    };
+    // the posting days and time a step names (its own `schedule`, else its words: "Ba, Năm, Bảy", "20h", "6–9 tập")
+    const schedOf = (x) => {
+      const t = `${x.step || ""} ${x.how || ""}`, s0 = x.schedule || {};
+      let days = String(s0.days || "");
+      if (!days) { const m = [...t.matchAll(/\b(Hai|Ba|Tư|Năm|Sáu|Bảy|CN|Chủ nhật)\b/gi)].map((z) => z[1].toLowerCase()); const map = { hai: 2, ba: 3, "tư": 4, "năm": 5, "sáu": 6, "bảy": 7, cn: "CN", "chủ nhật": "CN" }; days = [...new Set(m.map((z) => map[z]).filter(Boolean))].join(","); }
+      let time = String(s0.time || ""); if (!time) { const m = t.match(/\b(\d{1,2})\s*(?:h|giờ|:)(\d{2})?/i); if (m && +m[1] < 24) time = `${String(m[1]).padStart(2, "0")}:${m[2] || "00"}`; }
+      let keep = +s0.keep_ready || 0; if (!keep) { const m = t.match(/(\d+)\s*[–-]\s*(\d+)\s*(tập|video)/i) || t.match(/(\d+)\s*(tập|video)\b/i); if (m) keep = Math.min(20, +(m[2] && /\d/.test(m[2]) ? m[2] : m[1]) || 0); }
+      return { days, time: time || cfgNow().publish_time || "19:00", keep: keep || 6 };
+    };
+    // the concrete steps for what needs a person, when the advice did not write them
+    const GUIDE = {
+      shorts: ["Mở video tập dài trên YouTube Studio → Nội dung → chọn video → Chỉnh sửa → Cắt (hoặc dùng CapCut).", "Chọn 40–60 giây hài nhất ở đầu tập, xuất dạng dọc 9:16.", "Đăng làm Shorts: tiêu đề có tên nhân vật và câu hỏi gợi tò mò, thêm chữ “Xem tập đầy đủ” trên video.", "Trong Shorts → chọn “Video liên quan” trỏ về tập dài (YouTube Studio → Chi tiết → Video liên quan)."],
+      gop: ["Chọn 4–6 tập cùng chủ đề đã đăng (mục Video của kênh → Tất cả video trên YouTube).", "Tải các tập đó từ máy làm video (trang video → Xem → Tải) hoặc YouTube Studio → Tải xuống.", "Ghép nối tiếp trong CapCut / Clipchamp, chèn tiêu đề từng tập ở đầu mỗi phần, xuất 16:9.", "Đăng Chủ nhật, tiêu đề dạng “Mùa rét ở làng – Trọn bộ 5 tập”, thêm chương (00:00 Tập 1 …) trong mô tả."],
+      playlist: ["YouTube Studio → Danh sách phát → Danh sách phát mới.", "Đặt tên theo trụ cột / mùa (vd “Tết ở làng”), chế độ Công khai.", "Thêm các tập cùng chủ đề, sắp xếp theo thứ tự xem.", "Ở trang Tuỳ chỉnh kênh → Bố cục, thêm mục danh sách phát này lên trang chủ kênh."],
+      other: ["Làm theo mô tả của bước này.", "Xong thì bấm “Đánh dấu đã làm” để lần Tư vấn lại AI tính điểm cho bước này."],
+    };
+    const guideOf = (x) => (Array.isArray(x.guide) && x.guide.length ? x.guide : GUIDE[/shorts?\b|cắt/i.test(`${x.step} ${x.how}`) ? "shorts" : /bản gộp|gộp|tổng hợp/i.test(`${x.step} ${x.how}`) ? "gop" : /danh sách phát|playlist/i.test(`${x.step} ${x.how}`) ? "playlist" : "other"]);
     const roadStep = (x, i) => {
-      const road = saved.road || {}, sec = SECT[x.apply], done = road[i] || (sec && sec[1] && (sec[1] === "gone" ? (saved.gone || []).length : saved.sent?.[sec[1]]));
-      const rule = x.apply !== "manual" && !(sec && x.apply !== "videos");   // what is about writing the videos goes into the script rules
-      const acts = [
-        sec ? `<button type="button" class="btn small" data-road-go="${e(sec[0])}">↓ ${x.apply === "videos" ? "Tạo video" : "Làm"} ở mục “${e(sec[0])}”</button>` : "",
-        rule ? `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}" title="Thêm vào ô “Yêu cầu riêng cho AI khi viết” của kênh: mọi video làm sau sẽ theo">${road[i] ? "Thêm lại vào quy tắc" : "Áp dụng vào kịch bản các video sau"}</button>` : "",
-        x.apply === "manual" || !rule && !sec ? `<span class="badge">Việc làm tay</span><button type="button" class="btn small" data-road-done="${i}">${road[i] ? "Bỏ đánh dấu" : "Đánh dấu đã làm"}</button>` : "",
-      ].join("");
+      const road = saved.road || {}, k = kindOf(x), sec = SECT[k];
+      const done = road[i] || (sec && sec[1] && (sec[1] === "gone" ? (saved.gone || []).length : saved.sent?.[sec[1]]));
+      let acts = "", extra = "";
+      if (sec) acts = `<button type="button" class="btn small primary" data-road-go="${e(sec[0])}">↓ ${k === "videos" ? "Tạo video" : "Làm"} ở mục “${e(sec[0])}”</button>`;
+      else if (k === "rules" || k === "titles") {
+        const line = String(x.rule || `${x.step}${x.how ? `: ${x.how}` : ""}`).replace(/\s+/g, " ").trim();
+        extra = `<div class="av-rule">Sẽ thêm vào ô “${k === "titles" ? "Quy tắc đặt tiêu đề" : "Yêu cầu riêng cho AI khi viết"}”: “${e(line)}”. Mọi video làm sau sẽ theo.</div>`;
+        acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}">${road[i] ? "Thêm lại" : k === "titles" ? "Áp dụng vào tiêu đề các video sau" : "Áp dụng vào kịch bản các video sau"}</button>`;
+      } else if (k === "schedule") {
+        const sc = schedOf(x), cfg = cfgNow();
+        extra = `<div class="av-sched" data-sched="${i}"><label>Đăng vào các thứ <input data-sd value="${e(sc.days)}" placeholder="vd 3,5,7 · để trống = mỗi ngày" style="width:180px"></label>
+          <label>lúc <input data-st value="${e(sc.time)}" style="width:80px"></label><label>giữ sẵn <input data-sk type="number" min="0" max="20" value="${sc.keep}" style="width:70px"> video</label>
+          <div class="muted" style="font-size:12px">Bấm áp dụng: kênh bật hẹn giờ đăng vào ${e(sc.days ? sc.days.split(",").map((d) => `thứ ${DAYN[d.trim()] || d}`).join(", ") : "mỗi ngày")} lúc ${e(sc.time)}; server luôn giữ ${sc.keep} video đã làm hoặc đang làm, thiếu thì tự tạo thêm (AI chọn chủ đề). Đang đặt: ${cfg.publish_time ? `${e(cfg.publish_time)}${cfg.publish_days ? ` vào ${e(cfg.publish_days)}` : " mỗi ngày"}` : "đăng ngay khi duyệt"}${+cfg.keep_ready ? `, giữ sẵn ${+cfg.keep_ready}` : ""}.</div></div>`;
+        acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-sched="${i}">${road[i] ? "Áp dụng lại lịch này" : "Áp dụng lịch đăng và giữ sẵn video"}</button>`;
+      } else {
+        extra = `<div class="av-guide"><b>Hệ thống chưa tự làm được việc này. Cách làm:</b><ol>${guideOf(x).map((g) => `<li>${e(g)}</li>`).join("")}</ol></div>`;
+        acts = `<span class="badge">Việc làm tay</span><button type="button" class="btn small" data-road-done="${i}">${road[i] ? "Bỏ đánh dấu" : "Đánh dấu đã làm"}</button>`;
+      }
       return `<li class="${done ? "done" : ""}"><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}${done ? ' <span class="badge ok">✓ Đã áp dụng</span>' : ""}
-        <div class="muted">${e(x.how || "")}</div>${x.rule ? `<div class="av-rule">Quy tắc sẽ thêm: “${e(x.rule)}”</div>` : ""}<div class="row av-acts">${acts}</div></div></li>`;
+        <div class="muted">${e(x.how || "")}</div>${extra}<div class="row av-acts">${acts}</div></div></li>`;
     };
     const draw = (r) => {
       if (!r) { out.innerHTML = ""; return; }
@@ -1053,15 +1092,28 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (go) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(go.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const rr = ev.target.closest("[data-road-rule]"), rd = ev.target.closest("[data-road-done]");
       if (rd) { const k = rd.dataset.roadDone, road = { ...(saved.road || {}) }; if (road[k]) delete road[k]; else road[k] = now(); store({ road }); return void draw(saved.result); }
+      const rs = ev.target.closest("[data-road-sched]");
+      if (rs) {
+        const box = out.querySelector(`[data-sched="${rs.dataset.roadSched}"]`), days = box.querySelector("[data-sd]").value.trim(), time = box.querySelector("[data-st]").value.trim(), keep = Math.max(0, Math.min(20, Math.round(+box.querySelector("[data-sk]").value || 0)));
+        if (!/^\d{1,2}:\d{2}$/.test(time)) return void say("Giờ đăng dạng HH:MM, vd 20:00.", true);
+        if (days && !/^[\s\d,CNcn]+$/.test(days)) return void say("Các thứ ghi bằng số, cách nhau dấu phẩy: 2–7 là thứ Hai–Bảy, CN là Chủ nhật. Vd 3,5,7.", true);
+        return run(async () => {
+          await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), publish_time: time.padStart(5, "0"), publish_days: days, keep_ready: keep }), at: now(), from: "portal" });
+          await bump().catch(() => {});
+          store({ road: { ...(saved.road || {}), [rs.dataset.roadSched]: now() }, sent: { ...(saved.sent || {}), schedule: now() } });
+          await loadChannels(); draw(saved.result);
+        }, `Đã đặt lịch: ${days ? `thứ ${days}` : "mỗi ngày"} lúc ${time}${keep ? `, server giữ sẵn ${keep} video` : ""}. Video làm xong tự hẹn giờ vào khung trống kế tiếp.`);
+      }
       if (rr) {
         const x = (r.roadmap || [])[+rr.dataset.roadRule]; if (!x) return;
+        const field = kindOf(x) === "titles" ? "title_rules" : "script_rules";
         const line = `- ${String(x.rule || `${x.step}${x.how ? `: ${x.how}` : ""}`).replace(/\s+/g, " ").trim()}`;
         return run(async () => {
-          const cfg = cfgNow(), cur = String(cfg.script_rules || "");
-          if (!cur.includes(line)) await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfg, script_rules: (cur ? cur.replace(/\s+$/, "") + "\n" : "") + line }), at: now(), from: "portal" });
+          const cfg = cfgNow(), cur = String(cfg[field] || "");
+          if (!cur.includes(line)) await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfg, [field]: (cur ? cur.replace(/\s+$/, "") + "\n" : "") + line }), at: now(), from: "portal" });
           store({ road: { ...(saved.road || {}), [rr.dataset.roadRule]: now() }, sent: { ...(saved.sent || {}), rules: now() } });
           await loadChannels(); draw(saved.result);
-        }, "Đã thêm vào “Yêu cầu riêng cho AI khi viết” của kênh: các video làm từ giờ sẽ theo. Xem hoặc sửa ở Thiết lập kênh.");
+        }, field === "title_rules" ? "Đã thêm vào “Quy tắc đặt tiêu đề” của kênh: các video làm từ giờ sẽ theo." : "Đã thêm vào “Yêu cầu riêng cho AI khi viết” của kênh: các video làm từ giờ sẽ theo. Xem hoặc sửa ở Thiết lập kênh.");
       }
       const setB = ev.target.closest("[data-av-set]");
       if (setB) {
@@ -1109,6 +1161,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           if (!q("#av-state") || q("#av-state") !== state) return;  // left the page: the research keeps running, it is picked up on return
           let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
           if (!q("#av-state") || q("#av-state") !== state) return;
+          if (r && r.params?.channel && r.params.channel !== key) { store({ task: null }); state.innerHTML = '<span class="err">Máy trả về kết quả của một kênh khác (bản app cũ chạy chung một lượt tư vấn). Bấm Tư vấn lại sau khi máy cập nhật.</span>'; return; }
           if (r?.status === "done") { store({ result: r.result, task: null, at: now(), by: r.by || "", gone: [], sent: {}, art: {} }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)}`; ask.textContent = "Tư vấn lại"; draw(r.result); return; }
           if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
           if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Xin tư vấn để chạy lại."; return; }
@@ -1133,7 +1186,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản theo lộ trình", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }
@@ -1222,7 +1275,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)
     q("#nv-go").onclick = () => { const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
-      qbump(); const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x });
+      const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
       // a line leaves the box as soon as its video is in the queue: if one fails half way, pressing again sends only the rest
       if (topics.length) for (const t of topics) { await add({ topic: t }); const box = q("#nv-topics"); if (box) { const rest = box.value.split("\n"); const at = rest.findIndex((l) => l.trim() === t); if (at >= 0) { rest.splice(at, 1); box.value = rest.join("\n"); } } }
       else if (type === "vietsub") await add({ kind: "crawl", count: n, topic: `Quét nguồn lấy ${n} video mới` });
@@ -1346,7 +1399,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
     character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
-    privacy: "youtube", publish_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
+    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
   // "Theo máy" says what that is: each machine that may make the channel reports its own defaults

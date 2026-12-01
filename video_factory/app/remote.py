@@ -235,7 +235,49 @@ def metrics() -> dict:
         pass
     out.update(network())
     out.update(power())
+    out.update(energy(out))
     return out
+
+
+# ------------------------------------------------------------------ electricity used (an estimate)
+# The graphics card reports its own draw (nvidia-smi); the rest of the machine does not, so it is estimated: a base for
+# the board, memory, disk and screen, plus the processor by its load. Counted between two heartbeats and kept in
+# data/energy.json, by day and by month (the machine's local time).
+BASE_W, CPU_W = 25.0, 45.0
+_en: dict = {}
+
+
+def energy(m: dict) -> dict:
+    import datetime as _dt
+
+    gpu_w = sum(float(g.get("power_w") or 0) for g in (m.get("gpus") or []))
+    watts = gpu_w + BASE_W + CPU_W * float(m.get("cpu") or 0) / 100
+    f = config.DATA / "energy.json"
+    if not _en:
+        try:
+            _en.update(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    now = time.time()
+    day, month = _dt.datetime.now().strftime("%Y-%m-%d"), _dt.datetime.now().strftime("%Y-%m")
+    last = float(_en.get("at") or 0)
+    if last and 0 < now - last < 600:   # a gap longer than ten minutes (the app was closed) is not counted
+        wh = (float(_en.get("w") or watts) + watts) / 2 * (now - last) / 3600
+        _en["total_wh"] = float(_en.get("total_wh") or 0) + wh
+        _en["month_wh"] = (float(_en.get("month_wh") or 0) if _en.get("month") == month else 0) + wh
+        _en["day_wh"] = (float(_en.get("day_wh") or 0) if _en.get("day") == day else 0) + wh
+    else:
+        if _en.get("month") != month:
+            _en["month_wh"] = 0.0
+        if _en.get("day") != day:
+            _en["day_wh"] = 0.0
+    _en.update(at=now, w=watts, day=day, month=month)
+    try:
+        f.write_text(json.dumps(_en), encoding="utf-8")
+    except OSError:
+        pass
+    return {"power_w": round(watts), "gpu_w": round(gpu_w), "kwh_day": round(float(_en.get("day_wh") or 0) / 1000, 3),
+            "kwh_month": round(float(_en.get("month_wh") or 0) / 1000, 2), "kwh_total": round(float(_en.get("total_wh") or 0) / 1000, 1)}
 
 
 # ------------------------------------------------------------------ battery, mains, and when Windows would put it to sleep
