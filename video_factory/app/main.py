@@ -726,12 +726,31 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     return v
 
 
+# What the list of videos leaves out: the detail dialog reads it from /api/videos/{id} (the description, tags and chapters
+# alone were half of the list, and through the portal every byte of it is billed by the database each time it is asked)
+_LIST_DROP = ("description", "tags", "chapters", "feedback_log", "feedback")
+
+
+def _list_meta(meta: dict) -> dict:
+    m = {k: v for k, v in (meta or {}).items() if k not in _LIST_DROP}
+    c = m.get("cost")
+    if isinstance(c, dict):   # the totals and, per step, only what the API providers cost (costTotals in app.js)
+        m["cost"] = {**{k: v for k, v in c.items() if k != "steps"},
+                     "steps": {name: {"api": s.get("api") or {}} for name, s in (c.get("steps") or {}).items() if isinstance(s, dict) and s.get("api")}}
+    return m
+
+
+ACTIVE = ("queued", "running", "uploading")
+
+
 @app.get("/api/videos")
-def list_videos():
+def list_videos(active: int = 0):
+    """Every video (lighter than the detail), with the notifications. active=1: only the videos being made or waiting
+    (a few hundred bytes: what a page through the portal asks every few seconds), without the notifications."""
     videos = db.list_videos()
     pace = jobs.stage_pace(videos)
     chans = {c["id"]: c["config"] for c in db.list_channels()}
-    out = [_video_out(v) for v in videos]
+    out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {})} for v in videos if not active or v["status"] in ACTIVE]
     ahead = 0.0  # seconds of work in front of each queued video (the running one, then earlier queued ones)
     for v in sorted(out, key=lambda x: x["id"]):
         cfg = chans.get(v["channel_id"])
@@ -743,6 +762,8 @@ def list_videos():
         elif v["status"] == "queued" and not jobs.pause_state()["until"]:
             v["eta"] = {"wait": round(ahead), "rough": not pace}
             ahead += sum(s for s, _ in pace.values()) or 600
+    if active:
+        return {"videos": out, "active": True}
     return {"videos": out, "notifications": db.list_notifications()}
 
 

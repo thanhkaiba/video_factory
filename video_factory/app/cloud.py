@@ -33,7 +33,10 @@ import uuid
 from . import config
 
 SCOPES = ["https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/devstorage.read_write"]
-INLINE_MAX = 150_000  # a file up to this size travels inside the answer; a larger one goes to Storage (cheaper to download)
+# A file up to this size travels inside the answer; anything larger goes to Storage and only its link travels. The
+# database bills every byte it sends (about 1 USD a GB, to every tab listening): a video's scene pictures sent inline
+# (150 KB allowed before) were most of the bill - Storage downloads are far cheaper and mostly free.
+INLINE_MAX = 8_000
 _state = {"running": False, "connected": False, "error": "", "since": 0.0, "served": 0, "ok_at": 0.0, "denied": False}
 _creds = {"obj": None, "key": ""}
 _stop = threading.Event()

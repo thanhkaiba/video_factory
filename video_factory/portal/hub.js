@@ -193,9 +193,13 @@
     joinJobs();
   }
   function stopJobs() { clearTimeout(soloTimer); H.es?.close(); H.es = null; lead?.(); lead = null; bc?.close(); bc = null; }
+  // A tab hidden for a moment (a phone switching to another app and back) keeps its stream: closing it at once meant the
+  // whole list of jobs was read again on every return. Hidden for 2 minutes, it lets the connection go.
+  let hideTimer = 0;
   document.addEventListener("visibilitychange", () => {
     if (!H.active || !H.started || lead) return;  // the tab holding the shared stream keeps it for the others
-    if (document.hidden) { clearTimeout(soloTimer); H.es?.close(); H.es = null; }
+    clearTimeout(hideTimer);
+    if (document.hidden) { clearTimeout(soloTimer); hideTimer = setTimeout(() => { if (document.hidden && !lead) { H.es?.close(); H.es = null; } }, 120000); }
     else if (!H.es) joinJobs();
   });
   function listenJobs() {
@@ -677,7 +681,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
-      if (t.dataset.open) { try { sessionStorage.setItem("vf-back", location.hash); } catch {} leave(); return R().enter(j.worker, wname(j.worker), j.local_id); }
+      if (t.dataset.open) return void enterMachine(j.worker, j.local_id);
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
       if (t.dataset.del) return sure(`Huỷ video “${jobName(j).slice(0, 80)}”? Video đang chờ này sẽ bị xoá khỏi hàng đợi và không lấy lại được.`, "Huỷ video").then((y) => y && run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ video."));
       if (t.dataset.hide) return hideJobs([id]);
@@ -2024,7 +2028,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       <div class="tabs vf-mtabs" role="group" aria-label="Các phần của trang máy"><button type="button" data-mt="status" aria-controls="mt-status" aria-pressed="${tab === "status"}">Trạng thái</button><button type="button" data-mt="adv" aria-controls="mt-adv" aria-pressed="${tab === "adv"}">Cài đặt nâng cao</button></div>
       <div id="mt-adv" ${tab === "adv" ? "" : "hidden"}>
       <div class="card"><h2>Điều khiển &amp; người phụ trách</h2><div class="muted">Mở màn hình của chính máy này để làm việc trực tiếp trên máy: xem video nó giữ, sửa cài đặt riêng của máy.</div>
-        <div class="row" style="margin-top:8px"><button class="btn primary small fit" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button></div>
+        <div class="row" style="margin-top:8px">${R().role() === "owner"
+          ? `<button class="btn primary small fit" id="md-enter" ${on ? "" : "disabled"}>Điều khiển máy này</button>`
+          : `<button class="btn primary small fit" id="md-enter">Lấy link mở trên máy này</button>`}</div>
         <div class="row" style="margin:12px 0 0;align-items:center;gap:8px"><label for="md-admin" style="margin:0" class="fit">Người phụ trách</label><select id="md-admin" class="fit" style="max-width:280px">${adminOptions(H.reg[id]?.admin)}</select><span class="muted fit">(chỉ để biết ai lo máy này)</span></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;align-items:start">
         <div class="card" style="margin:0"><h2>AI phân tích máy</h2><div class="muted">AI trên máy đọc phần cứng, model đã có và lịch sử làm video (bước nào chậm, lỗi gì) rồi đề xuất cấu hình nên dùng.</div>
@@ -2077,7 +2083,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       b.disabled = false; b.textContent = old;
     };
     drawMachineDefaults(id);
-    q("#md-enter").onclick = () => { leave(); R().enter(id, wname(id)); };
+    if (q("#md-enter")) q("#md-enter").onclick = () => enterMachine(id);
     q("#md-muse")?.addEventListener("click", () => giveMuse("m" + id, `Chọn nhân vật cho máy ${wname(id)}`));
     q("#md-rename").onclick = () => {
       askText("Tên mới của máy", wname(id)).then((name) => {
@@ -2228,6 +2234,41 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         await new Promise((res) => setTimeout(res, 5000));
       }
     } finally { pollTasks.on = ""; }
+  }
+
+  // The machine's own screen through the portal (the owner only): everything on it travels through the database, which
+  // bills every byte, so it is said before it opens
+  // For an admin who is not the owner: the machine's screen is opened on the machine itself, from a link (free: nothing
+  // goes through the database)
+  function localLink(id, video = 0) {
+    const url = `http://127.0.0.1:8765/${video ? `#/v/${video}` : ""}`;
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9995;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px";
+    box.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="ll-h" style="width:min(580px,100%);margin:0">
+      <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
+      <p>Màn hình của máy chỉ chủ portal mới mở được qua portal. Bạn <b>copy link dưới đây và mở bằng trình duyệt ngay trên máy ${e(wname(id))}</b>${video ? " — link mở thẳng video này để xem và duyệt" : ""}. App Video Factory phải đang chạy trên máy đó.</p>
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="ll-url" readonly value="${e(url)}" style="flex:1;min-width:0" aria-label="Link mở trên máy"><button class="btn primary small fit" id="ll-copy">Copy link</button></div>
+      <p class="muted" style="font-size:12px;margin-bottom:0">Link chỉ mở được trên chính máy đó (127.0.0.1 nghĩa là "máy này"). Nếu app trên máy báo đang chạy ở cổng khác 8765, đổi số cổng trong link.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn small fit" id="ll-close">Đóng</button></div></div>`;
+    document.body.appendChild(box);
+    const close = () => box.remove();
+    box.onclick = (ev) => { if (ev.target === box) close(); };
+    box.querySelector("#ll-close").onclick = close;
+    box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
+    const inp = box.querySelector("#ll-url");
+    box.querySelector("#ll-copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(url); say("Đã copy link. Mở link này trên máy " + wname(id) + "."); }
+      catch { inp.select(); document.execCommand?.("copy"); say("Đã chọn link: bấm Ctrl+C (hoặc giữ để sao chép)."); }
+    };
+    inp.focus(); inp.select();
+  }
+
+  async function enterMachine(id, video = 0) {
+    if (R().role() !== "owner") return localLink(id, video);
+    // (opened at once: a tab left on it goes to sleep by itself after 5 minutes without use, see portal.js)
+    try { sessionStorage.setItem("vf-back", location.hash); } catch {}
+    leave();
+    R().enter(id, wname(id), video || undefined);
   }
 
   function adminOptions(cur) {
@@ -3740,7 +3781,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     sessAt = Date.now();
     const hints = { screen: `${screen.width}×${screen.height}`, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "", lang: navigator.language || "", mobile: !!navigator.userAgentData?.mobile, app: matchMedia("(display-mode: standalone)").matches };
     try { const h = await navigator.userAgentData?.getHighEntropyValues?.(["model", "platformVersion"]); if (h) { hints.model = h.model || ""; hints.platformVersion = h.platformVersion || ""; } } catch {}
-    await R().fn("sessionLog", { dev: devId(), hints }).catch(() => { sessAt = 0; });
+    await R().fn("sessionLog", { dev: devId(), hints }).catch(() => { sessAt = Date.now() - 300000; });   // failed: again in 5 minutes
   }
   const signedOut = () => R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" }, out: { ".sv": "timestamp" } }).catch(() => {});
   addEventListener("visibilitychange", () => { if (!document.hidden && H.active) seen(); });

@@ -91,10 +91,12 @@ exports.sessionLog = onCall({ memory: "256MiB", timeoutSeconds: 20, maxInstances
     ips: { ...(old?.ips || {}), [crypto.createHash("sha1").update(ip || "-").digest("hex").slice(0, 10)]: ip || "-" },
   };
   await ref.set(rec);
-  // keep the latest ones
-  const all = (await db.ref(`vfsess/${uid}/${who}`).orderByChild("seen").get()).val() || {};
-  const ids = Object.entries(all).sort((a, b) => (b[1]?.seen || 0) - (a[1]?.seen || 0)).map(([k]) => k);
-  if (ids.length > KEEP) await db.ref(`vfsess/${uid}/${who}`).update(Object.fromEntries(ids.slice(KEEP).map((k) => [k, null])));
+  // keep the latest ones: looked at only when a new sign-in was added (every read here is billed by the database)
+  if (!old) {
+    const all = (await db.ref(`vfsess/${uid}/${who}`).orderByChild("seen").get()).val() || {};
+    const ids = Object.entries(all).sort((a, b) => (b[1]?.seen || 0) - (a[1]?.seen || 0)).map(([k]) => k);
+    if (ids.length > KEEP) await db.ref(`vfsess/${uid}/${who}`).update(Object.fromEntries(ids.slice(KEEP).map((k) => [k, null])));
+  }
   // a member's new sign-in: the owner hears of it
   if (!old && who !== "owner") {
     try {

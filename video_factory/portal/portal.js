@@ -258,7 +258,12 @@
       <span style="width:9px;height:9px;border-radius:50%;background:#ef4444;animation:vfpulse 1.6s infinite"></span><b style="letter-spacing:.08em;color:#ef4444">LIVE</b>
       <span class="vf-live-name"><span class="vf-live-pre">Đang điều khiển máy </span><b>${esc(name || id)}</b></span>
       <button class="btn small primary" style="border-radius:999px">← <span class="vf-live-long">Về trang </span>Quản trị</button>`;
-    bar.querySelector("button").onclick = () => { localStorage.setItem("vf-mode", "hub"); let back = ""; try { back = sessionStorage.getItem("vf-back") || ""; sessionStorage.removeItem("vf-back"); } catch {} location.hash = back.startsWith("#/hub") ? back : ""; location.reload(); };
+    const leaveLive = () => { localStorage.setItem("vf-mode", "hub"); let back = ""; try { back = sessionStorage.getItem("vf-back") || ""; sessionStorage.removeItem("vf-back"); } catch {} location.hash = back.startsWith("#/hub") ? back : ""; location.reload(); };
+    bar.querySelector("button").onclick = leaveLive;
+    // a hidden tab left on a machine's screen keeps costing: after 5 minutes hidden it goes back to the admin pages
+    let hiddenAt = 0;
+    document.addEventListener("visibilitychange", () => { hiddenAt = document.hidden ? Date.now() : 0; });
+    setInterval(() => { if (hiddenAt && Date.now() - hiddenAt > 300000) leaveLive(); }, 30000);
     document.body.appendChild(bar);
     document.body.style.paddingTop = "44px";  // the app's own header stays visible under the bar
     setInterval(async () => { try { const w = await rest("GET", `${base()}/info`); banner(w && online({ info: w }) ? "" : "Máy worker đang tắt hoặc mất mạng. Các thao tác sẽ không được thực hiện cho tới khi nó bật lại."); } catch {} }, 45000);
@@ -297,8 +302,67 @@
       return true;
     } catch { return false; }
   }
+  // ---------------------------------------------------------------- a tab nobody uses lets the database go
+  // Every open tab keeps streams on the database (the jobs, the machines' heartbeats), and the database bills every byte
+  // it sends. A tab hidden for 3 minutes, or left in view with nobody touching it for 15, goes to sleep: the page is
+  // reloaded into a screen that opens no connection at all, and "Tiếp tục" brings it back. Never with a form being
+  // filled or a dialog open (nothing typed is lost). Hidden: 3 minutes; in view with nobody touching it: 5.
+  const SLEEP_HIDDEN = 3 * 60000, SLEEP_IDLE = 5 * 60000;
+  let lastInput = Date.now(), hiddenSince = document.hidden ? Date.now() : 0;
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "scroll"]) addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => { hiddenSince = document.hidden ? Date.now() : 0; if (!document.hidden) lastInput = Date.now(); });
+  const asleepNow = () => { try { return sessionStorage.getItem("vf-sleep") || ""; } catch { return ""; } };
+  function goSleep(why) { try { sessionStorage.setItem("vf-sleep", why); } catch { return; } location.reload(); }
+  setInterval(() => {
+    if (!st.token || asleepNow()) return;
+    const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";   // on screen, not a hidden container
+    const busyNow = (typeof window.VF_HUB?.dirty === "function" && window.VF_HUB.dirty()) || [...document.querySelectorAll("dialog[open], #vf-gate, [role=dialog][aria-modal=true], [role=alertdialog]")].some(shown);
+    if (busyNow) return;
+    if (hiddenSince && Date.now() - hiddenSince > SLEEP_HIDDEN) return goSleep("hidden");
+    if (!hiddenSince && Date.now() - lastInput > SLEEP_IDLE) return goSleep("idle");
+  }, 20000);
+  function asleep(why) {
+    document.title = "😤 Video Factory";
+    document.getElementById("vf-splash")?.remove();   // the opening screen waits for a page that a sleeping tab never draws
+    // the owner's companion, sulking because she was left alone (a picture of the portal itself: nothing is read from
+    // the database while the tab sleeps)
+    let pic = "";
+    try { const m = window.VFWaifu?.current?.(); pic = m ? window.VFWaifu.srcOf(m) : ""; } catch { pic = ""; }
+    const o = overlay(`<style>
+        .vf-zz{display:flex;gap:18px;align-items:flex-end}
+        .vf-zz-art{position:relative;flex:0 0 200px;height:310px;display:flex;align-items:flex-end;justify-content:center}
+        .vf-zz-art img{max-height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 0 14px rgba(239,68,68,.55)) drop-shadow(0 10px 20px rgba(0,0,0,.45));animation:vfmad 3.2s ease-in-out infinite;transform-origin:50% 100%}
+        .vf-zz-art b{position:absolute;font-weight:900;line-height:1;pointer-events:none}
+        .vf-zz-art .v1{left:18px;top:30px;font-size:38px;animation:vfvein 1.1s ease-in-out infinite}
+        .vf-zz-art .v2{right:14px;top:62px;font-size:26px;animation:vfvein 1.1s ease-in-out .5s infinite}
+        .vf-zz-art .p1{left:-6px;top:120px;font-size:26px;opacity:0;animation:vfpuff 2.6s ease-out infinite}
+        .vf-zz-art .p2{right:-8px;top:128px;font-size:26px;opacity:0;animation:vfpuff 2.6s ease-out 1.3s infinite;transform:scaleX(-1)}
+        @keyframes vfvein{0%,100%{transform:scale(.85);opacity:.75}50%{transform:scale(1.15);opacity:1}}
+        @keyframes vfpuff{0%{opacity:0;translate:0 0}25%{opacity:1}100%{opacity:0;translate:0 -18px}}
+        @keyframes vfmad{0%,82%,100%{transform:rotate(0)}85%{transform:rotate(-1.4deg)}88%{transform:rotate(1.4deg)}91%{transform:rotate(-1deg)}94%{transform:rotate(.8deg)}}
+        .vf-zz-say{flex:1;min-width:0}
+        .vf-zz-bubble{background:rgba(239,68,68,.12);border:2px solid rgba(239,68,68,.55);border-radius:18px;padding:14px 16px;margin-bottom:16px;font-size:17px;line-height:1.45}
+        @media (max-width:560px){.vf-zz{flex-direction:column;align-items:center;text-align:center}.vf-zz-art{flex-basis:auto;height:240px;width:180px}}
+        @media (prefers-reduced-motion:reduce){.vf-zz-art img,.vf-zz-art b{animation:none}.vf-zz-art .p1,.vf-zz-art .p2{opacity:.8}}
+      </style>
+      <div class="vf-zz">
+        ${pic ? `<div class="vf-zz-art" aria-hidden="true"><img src="${esc(pic)}" alt=""><b class="v1">💢</b><b class="v2">💢</b><b class="p1">💨</b><b class="p2">💨</b></div>` : ""}
+        <div class="vf-zz-say">
+          <div class="vf-zz-bubble"><b>Hứ! Đạo diễn bỏ em một mình lâu thế à? 💢</b><br>Em tắt hết rồi đấy, không thèm chạy nữa!</div>
+          <button class="btn primary" id="vf-wake">Dỗ em làm tiếp 🥺</button>
+        </div>
+      </div>`);
+    // a plain dark room over the whole page, centred (the studio theme styles this box for its sign-in screen)
+    o.style.setProperty("background", "radial-gradient(1100px 560px at 50% 110%, rgba(239,68,68,.18), transparent 60%), #0b0712", "important");
+    o.style.setProperty("place-items", "center", "important");
+    const card = o.querySelector(".card"); if (card) { card.style.maxWidth = "600px"; card.querySelector("h2")?.remove(); }
+    $("#vf-wake").onclick = () => { try { sessionStorage.removeItem("vf-sleep"); } catch {} location.reload(); };
+    $("#vf-wake").focus();
+  }
+
   async function start() {
     if (!C.databaseURL) return overlay('<div class="err">Thiếu cấu hình: sửa file portal-config.js (xem hướng dẫn trong portal/README.md).</div>');
+    if (asleepNow()) return asleep(asleepNow());   // asleep: no sign-in, no stream, no read
     busy();  // the page's own frame shows it is loading from the first moment, whatever the network does
     if (C.test) { st.uid = C.test.uid; st.token = C.test.token; return goHome(); }  // local testing without Firebase sign-in
     firebase.initializeApp(C.firebase);
@@ -351,11 +415,9 @@
   // Where a signed-in owner lands: back on the machine they were controlling (if it is still on), else the admin pages.
   async function home() {
     await syncClock();  // before the first "is this machine on?"
-    const saved = localStorage.getItem("vf-worker");
-    if (localStorage.getItem("vf-mode") === "remote" && saved) {
-      const w = await rest("GET", `workers/${encodeURIComponent(saved)}/info`).catch(() => null);
-      if (w && online({ info: w })) return use(saved, w.name);
-    }
+    // a machine's own screen is never reopened by itself (after a reload or a new portal version): it costs database
+    // money for as long as it is open, so it is opened only when the owner asks
+    localStorage.setItem("vf-mode", "hub");
     overlay(null);
     if (window.VF_HUB) return window.VF_HUB.open();
     return chooseWorker();
@@ -367,7 +429,11 @@
     rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, now, banner, workersLite, role: () => st.role || "owner", email: () => st.email || "",
-    enter: (worker, name, openVideo) => { if (openVideo) localStorage.setItem("vf-open", String(openVideo)); use(worker, name); },
+    enter: (worker, name, openVideo) => {
+      if ((st.role || "owner") !== "owner") return banner("Chỉ chủ portal mới mở được màn hình của máy.");
+      if (openVideo) localStorage.setItem("vf-open", String(openVideo));
+      use(worker, name);
+    },
     test: !!C.test,
   };
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();

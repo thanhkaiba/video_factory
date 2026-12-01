@@ -1330,12 +1330,28 @@ function stopTicker() {
   tick();
   stopTimer = setInterval(() => { tick(); pollVideos(); }, 1000);
 }
-async function pollVideos() {
+// Through the portal the whole list (tens of KB) travels through the database, billed each time: every few seconds
+// only the videos being made or waiting are asked (a few hundred bytes), the whole list every 3 minutes or as soon as
+// one of them finishes or a new one appears.
+let fullAt = 0;
+async function pollVideos(full = false) {
   try {
     const sig = JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp, !!v.stopping]));
-    const res = await api("/api/videos");
-    S.videos = res.videos;
-    onNotifications(res.notifications || []);
+    const ACT = ["queued", "running", "uploading"];
+    let res;
+    if (window.VF_REMOTE && !full && Date.now() - fullAt < 180000) {
+      const part = await api("/api/videos?active=1");
+      const now = new Map((part.videos || []).map((v) => [v.id, v]));
+      const was = S.videos.filter((v) => ACT.includes(v.status)).map((v) => v.id);
+      if (was.some((id) => !now.has(id)) || [...now.keys()].some((id) => !S.videos.some((v) => v.id === id))) return pollVideos(true);   // one finished or a new one: the whole list
+      S.videos = S.videos.map((v) => now.get(v.id) || v);
+      res = { videos: S.videos };
+    } else {
+      res = await api("/api/videos");
+      fullAt = Date.now();
+      S.videos = res.videos;
+      onNotifications(res.notifications || []);
+    }
     if (sig !== JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp, !!v.stopping]))) refreshLive();
     if (S.videos.some((v) => v.stopping) && !document.querySelector("[data-stop-until]")?.dataset.ticking) { const e = document.querySelector("[data-stop-until]"); if (e) { e.dataset.ticking = 1; stopTicker(); } }
     if (openVideo) refreshDetail();
@@ -2439,10 +2455,13 @@ async function drawHandover() {
   await loadState();
   const res = await api("/api/videos");
   S.videos = res.videos;
+  // a link given by the portal to an admin, opened on this machine: http://127.0.0.1:8765/#/v/<video id>
+  const deep = +((/^#\/v\/(\d+)/.exec(location.hash) || [])[1] || 0);
+  if (deep) history.replaceState(null, "", "#/queue");
   route = parseHash();
   if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
-  const asked = window.VF_REMOTE?.takeOpen?.();  // the portal's video list sent us here to look at one video
+  const asked = window.VF_REMOTE?.takeOpen?.() || deep;  // the portal's video list sent us here to look at one video
   if (asked && S.videos.some((v) => v.id === asked)) openDetail(asked);
   onNotifications(res.notifications || []);
   // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden

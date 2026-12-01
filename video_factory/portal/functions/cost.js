@@ -149,7 +149,8 @@ exports.costBudget = onMessagePublished({ topic: "billing-budget", memory: "256M
 // ---------------------------------------------------------------- videos kept ready ahead of the posting days
 // A channel with keep_ready = N (set from the adviser's road or the channel's settings) always has N videos made or being
 // made that are not public yet: made ahead, then posted on its days. Fewer, and the server adds the missing ones (the AI
-// picks each topic), at most 3 per channel each half hour so a fault never floods the queue.
+// picks each topic), at most 3 per channel each look (every 2 hours: each look reads every channel) so a fault never
+// floods the queue.
 const NOT_OUT = ["queued", "claimed", "waiting", "running", "uploading", "script_review", "refs", "review", "done"];
 async function keepReady() {
   const owners = Object.entries((await db().ref("vfo").get()).val() || {}).filter(([, v]) => v === true).map(([k]) => k);
@@ -176,7 +177,7 @@ async function keepReady() {
   }
   return made;
 }
-exports.keepReadyTick = onSchedule({ schedule: "every 30 minutes", region: "asia-southeast1", memory: "256MiB", timeoutSeconds: 60, maxInstances: 1, retryCount: 0 }, async () => {
+exports.keepReadyTick = onSchedule({ schedule: "every 120 minutes", region: "asia-southeast1", memory: "256MiB", timeoutSeconds: 60, maxInstances: 1, retryCount: 0 }, async () => {
   const n = await keepReady();
   if (n) console.log(`keep_ready: ${n} video(s) queued`);
 });
