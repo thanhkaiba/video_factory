@@ -118,6 +118,7 @@
   }
   // a machine's battery, mains and sleep, and its line speed, in one short line each (what the machine's app reports)
   const dur = (s) => { s = Math.max(0, Math.round(s / 60)); return s >= 60 ? `${Math.floor(s / 60)} giờ${s % 60 ? ` ${s % 60} phút` : ""}` : `${s} phút`; };
+  const KWH_VND = 3000;   // about EVN's middle household tier, VAT included
   const powerLines = (m) => {
     if (!m) return [];
     const out = [];
@@ -127,7 +128,10 @@
       const left = m.sleep_s && m.idle_s != null ? m.sleep_s - m.idle_s : null;
       out.push(`<span title="Thời gian Windows cho máy ngồi không trước khi ngủ, theo nguồn đang dùng${m.idle_s != null ? `; máy không ai dùng ${dur(m.idle_s)}` : ""}">😴 ${!m.sleep_s ? "Windows: không bao giờ tự ngủ" : `Windows ngủ sau ${dur(m.sleep_s)} không dùng${left != null ? ` (còn ${dur(Math.max(0, left))})` : ""}`}${m.awake_hold && m.sleep_s ? " · <b>app đang giữ máy thức</b>, không tự ngủ" : ""}</span>`);
     }
-    if (m.kwh_month != null) out.push(`<span title="Ước tính: công suất card đồ hoạ đo được + phần còn lại của máy theo tải CPU">⚡ Điện ~${m.power_w ?? "?"} W lúc này · hôm nay ${(+m.kwh_day || 0).toFixed(2)} kWh · tháng này ${(+m.kwh_month || 0).toFixed(1)} kWh (~${Math.round((+m.kwh_month || 0) * 3000).toLocaleString("vi-VN")} ₫)</span>`);
+    if (m.kwh_month != null) {
+      const vnd = (k) => `${Math.round((+k || 0) * KWH_VND).toLocaleString("vi-VN")} ₫`, kw = (k, d) => (+k || 0).toLocaleString("vi-VN", { maximumFractionDigits: d });
+      out.push(`<span class="pw-kwh" title="Ước tính: công suất card đồ hoạ do card tự báo + phần còn lại của máy theo tải CPU (nền ${25} W + tới 45 W). Giá điện tính ${KWH_VND.toLocaleString("vi-VN")} ₫/kWh (giá sinh hoạt bậc giữa của EVN). Đếm từ lúc máy chạy bản app có tính năng này.">⚡ Điện: đang dùng ~${m.power_w ?? "?"} W${m.gpu_w ? ` (card ${m.gpu_w} W)` : ""} · hôm nay <b>${kw(m.kwh_day, 2)} kWh ≈ ${vnd(m.kwh_day)}</b> · tháng này <b>${kw(m.kwh_month, 1)} kWh ≈ ${vnd(m.kwh_month)}</b>${m.kwh_total ? ` · tổng ${kw(m.kwh_total, 1)} kWh` : ""}</span>`);
+    }
     if (m.speed_down_mbps != null) out.push(`<span>🚀 Mạng ↓ ${mbps(m.speed_down_mbps)} · ↑ ${mbps(m.speed_up_mbps)} Mbps${m.speed_ping_ms != null ? ` · ping ${m.speed_ping_ms} ms` : ""}</span>`);
     return out;
   };
@@ -1002,7 +1006,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     const guideOf = (x) => (Array.isArray(x.guide) && x.guide.length ? x.guide : GUIDE[/shorts?\b|cắt/i.test(`${x.step} ${x.how}`) ? "shorts" : /bản gộp|gộp|tổng hợp/i.test(`${x.step} ${x.how}`) ? "gop" : /danh sách phát|playlist/i.test(`${x.step} ${x.how}`) ? "playlist" : "other"]);
     const roadStep = (x, i) => {
-      const road = saved.road || {}, k = kindOf(x), sec = SECT[k];
+      const t0 = `${x.step || ""} ${x.how || ""}`, pl = /danh sách phát|playlist/i.test(t0);
+      let k = kindOf(x);
+      if (pl && k === "manual") k = /nhân vật|thế giới|cố định/i.test(t0) ? "rules" : "playlists";   // the playlist half has its own button below
+      const road = saved.road || {}, sec = SECT[k];
       const done = road[i] || (sec && sec[1] && (sec[1] === "gone" ? (saved.gone || []).length : saved.sent?.[sec[1]]));
       let acts = "", extra = "";
       if (sec) acts = `<button type="button" class="btn small primary" data-road-go="${e(sec[0])}">↓ ${k === "videos" ? "Tạo video" : "Làm"} ở mục “${e(sec[0])}”</button>`;
@@ -1010,6 +1017,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const line = String(x.rule || `${x.step}${x.how ? `: ${x.how}` : ""}`).replace(/\s+/g, " ").trim();
         extra = `<div class="av-rule">Sẽ thêm vào ô “${k === "titles" ? "Quy tắc đặt tiêu đề" : "Yêu cầu riêng cho AI khi viết"}”: “${e(line)}”. Mọi video làm sau sẽ theo.</div>`;
         acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}">${road[i] ? "Thêm lại" : k === "titles" ? "Áp dụng vào tiêu đề các video sau" : "Áp dụng vào kịch bản các video sau"}</button>`;
+      } else if (k === "playlists") {
+        acts = "";
       } else if (k === "schedule") {
         const sc = schedOf(x), cfg = cfgNow();
         extra = `<div class="av-sched" data-sched="${i}"><label>Đăng vào các thứ <input data-sd value="${e(sc.days)}" placeholder="vd 3,5,7 · để trống = mỗi ngày" style="width:180px"></label>
@@ -1019,6 +1028,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       } else {
         extra = `<div class="av-guide"><b>Hệ thống chưa tự làm được việc này. Cách làm:</b><ol>${guideOf(x).map((g) => `<li>${e(g)}</li>`).join("")}</ol></div>`;
         acts = `<span class="badge">Việc làm tay</span><button type="button" class="btn small" data-road-done="${i}">${road[i] ? "Bỏ đánh dấu" : "Đánh dấu đã làm"}</button>`;
+      }
+      if (pl) {   // playlists by pillar and by season, made and kept by the server
+        const P = (H.channels[key] || {}).playlists;   // read fresh: the channel was loaded again after the button
+        extra += `<div class="av-rule">${P?.on ? `✓ Đang tự xếp video vào ${Object.keys(P.pillars || {}).length} danh sách phát theo trụ cột và 4 theo mùa.` : "Server tạo một danh sách phát cho mỗi trụ cột (Các tuyến chủ đề của kênh) và 4 danh sách theo mùa, xếp 40 video gần nhất vào, rồi tự xếp mọi video đăng sau này."}</div>`;
+        acts += `<button type="button" class="btn small ${P?.on ? "" : "primary"}" data-road-pl="${i}" ${yt.title ? "" : 'disabled title="Kênh chưa kết nối YouTube"'}>${P?.on ? "Tạo thêm danh sách còn thiếu" : "Tạo danh sách phát và tự xếp video"}</button>`;
       }
       return `<li class="${done ? "done" : ""}"><span class="av-gain">+${+x.gain || 0}</span><div><b>${e(x.step || "")}</b>${x.when ? ` <span class="badge">${e(x.when)}</span>` : ""}${done ? ' <span class="badge ok">✓ Đã áp dụng</span>' : ""}
         <div class="muted">${e(x.how || "")}</div>${extra}<div class="row av-acts">${acts}</div></div></li>`;
@@ -1092,6 +1106,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (go) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(go.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const rr = ev.target.closest("[data-road-rule]"), rd = ev.target.closest("[data-road-done]");
       if (rd) { const k = rd.dataset.roadDone, road = { ...(saved.road || {}) }; if (road[k]) delete road[k]; else road[k] = now(); store({ road }); return void draw(saved.result); }
+      const rp = ev.target.closest("[data-road-pl]");
+      if (rp) {
+        rp.disabled = true;
+        return run(async () => {
+          const res = await R().fn("linkPlaylists", { channel: key });
+          store({ road: { ...(saved.road || {}), [rp.dataset.roadPl]: now() }, sent: { ...(saved.sent || {}), playlists: now() } });
+          await loadChannels(); draw(saved.result);
+          if (res.failed) say(`Đã tạo danh sách phát; xếp video cũ chưa xong: ${res.failed}`, true);
+        }, "Đã tạo danh sách phát theo trụ cột và theo mùa. Video đăng từ giờ tự vào đúng danh sách.").finally(() => { rp.disabled = false; });
+      }
       const rs = ev.target.closest("[data-road-sched]");
       if (rs) {
         const box = out.querySelector(`[data-sched="${rs.dataset.roadSched}"]`), days = box.querySelector("[data-sd]").value.trim(), time = box.querySelector("[data-st]").value.trim(), keep = Math.max(0, Math.min(20, Math.round(+box.querySelector("[data-sk]").value || 0)));
@@ -1186,7 +1210,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }
@@ -1399,7 +1423,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
     character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
-    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", category_id: "youtube", made_for_kids: "youtube",
+    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
   // "Theo máy" says what that is: each machine that may make the channel reports its own defaults

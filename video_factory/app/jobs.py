@@ -1507,6 +1507,8 @@ def publish(vid: int) -> None:
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0, meta={**db.get_video(vid)["meta"], "published_at": time.time()})
+            if cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id"):
+                threading.Thread(target=post_teaser, args=(vid, yid, publish_at), daemon=True).start()
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
             if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
                 publish_facebook(vid, publish_at)
@@ -1520,6 +1522,47 @@ def publish(vid: int) -> None:
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
+
+
+def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
+    """A Short cut from a long video's opening (its hook): vertical 1080 x 1920, the picture in the middle over a blurred
+    copy of itself, the title above and "full episode on the channel" below; posted with the full episode's link, at the
+    same time as the episode. Never a reason for the episode itself to fail."""
+    from .pipeline import fonts
+    from .proc import run
+
+    try:
+        v = db.get_video(vid)
+        ch = db.get_channel(v["channel_id"])
+        cfg = ch["config"]
+        proj = project_dir(vid)
+        src, out = proj / "final.mp4", proj / "teaser.mp4"
+        secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
+        font, _ = fonts.pick(cfg.get("language") or "vi", heavy=True)
+        title = (v["title"] or "")[:80]
+        cta = {"ja": "フル版はチャンネルで »", "en": "Full episode on the channel »"}.get(cfg.get("language"), "Xem tập đầy đủ trên kênh »")
+        import textwrap
+
+        # plain "\n" line ends: a carriage return from Windows text mode would be drawn as a box
+        (proj / "teaser_title.txt").write_text("\n".join(textwrap.wrap(title, 26)[:3]), encoding="utf-8", newline="\n")
+        (proj / "teaser_cta.txt").write_text(cta, encoding="utf-8", newline="\n")
+        p = lambda f: str(f).replace("\\", "/").replace(":", "\\:")  # noqa: E731 - a path inside the filter
+        txt = ""
+        if font:
+            txt = (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_title.txt')}':fontsize=60:line_spacing=12:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=230"
+                   f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize=54:fontcolor=yellow:borderw=5:bordercolor=black:x=(w-text_w)/2:y=h-380")
+        vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2,eq=brightness=-0.12[bg];"
+              f"[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{txt}[v]")
+        db.log(vid, f"Cắt Shorts {secs} giây từ đầu tập...")
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", "0", "-t", str(secs), "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)])
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{(v['meta'].get('description') or '')[:600]}\n\n#shorts"
+        tid = youtube.upload(ch["id"], out, f"{title} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
+                             lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
+        db.log(vid, f"Đã đăng Shorts dẫn về tập: https://youtube.com/shorts/{tid}")
+    except Exception as e:  # noqa: BLE001
+        db.log(vid, f"Chưa đăng được Shorts từ tập này: {e}")
 
 
 def _drop_old_uploads(vid: int, new_youtube_id: str) -> None:

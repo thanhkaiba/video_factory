@@ -80,3 +80,7 @@ Object.assign(exports, push);
 // What the portal costs, on the portal (Admin tổng): the database's downloads now, the budget's own figures
 const { _cost, ...cost } = require("./cost");
 Object.assign(exports, cost);
+
+// A channel's playlists by pillar and by season, kept by the server; each video it posts filed in them
+const { _pl, ...playlists } = require("./playlists");
+Object.assign(exports, playlists);

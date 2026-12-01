@@ -162,6 +162,8 @@ CHANNEL_DEFAULTS = {
     "publish_time": "",  # HH:MM local; empty = publish immediately on approval
     "publish_days": "",  # the weekdays a video goes public, e.g. "3,5,7" (thứ Ba, Năm, Bảy; CN = Sunday); empty = every day
     "keep_ready": 0,  # the server keeps this many videos made or being made ahead of the posting days (0 = off)
+    "shorts_teaser": False,  # each long video also posts a vertical Short cut from its opening, linking to the full episode
+    "shorts_seconds": 50,  # how long that Short is (20-59 s)
     "made_for_kids": False,
 }
 
