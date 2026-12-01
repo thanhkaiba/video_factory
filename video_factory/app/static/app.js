@@ -1837,6 +1837,8 @@ const CH_FIELDS = [
   ["YouTube", [F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
     F("keep_ready", "Giữ sẵn bao nhiêu video (server tự tạo thêm khi số video đã làm hoặc đang làm chờ đăng ít hơn số này; 0 = tắt)", "number"),
     F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc từ đoạn mở đầu, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts (20–59 giây)", "number"),
+    F("compile_day", "Bản gộp hằng tuần vào thứ (vd CN; để trống = không gộp): máy ghép các tập mới trong tuần thành một video dài, có chương mục"),
+    F("compile_count", "Bản gộp lấy tối đa bao nhiêu tập (2–10)", "number"), F("compile_time", "Giờ đăng bản gộp (HH:MM)"),
     F("category_id", "Mã danh mục (27 = Giáo dục, 24 = Giải trí, 22 = Con người & Blog)"), F("made_for_kids", "Nội dung dành cho trẻ em", "check")]],
 ];
 const HINT = {

@@ -164,6 +164,9 @@ CHANNEL_DEFAULTS = {
     "keep_ready": 0,  # the server keeps this many videos made or being made ahead of the posting days (0 = off)
     "shorts_teaser": False,  # each long video also posts a vertical Short cut from its opening, linking to the full episode
     "shorts_seconds": 50,  # how long that Short is (20-59 s)
+    "compile_day": "",  # a weekly compilation of the week's episodes on that day: "CN", "7"... ("" = none)
+    "compile_count": 5,  # how many of the latest episodes go into it (2-10)
+    "compile_time": "20:00",  # when it goes public that day
     "made_for_kids": False,
 }
 

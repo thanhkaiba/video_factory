@@ -1647,6 +1647,102 @@ def refresh_facebook(cid: int) -> int:
     return count
 
 
+# ------------------------------------------------------------------ the weekly compilation
+# On the channel's compile day, the latest episodes posted since the last compilation (made on this machine, their
+# final.mp4 still here) are joined into one long video, with chapters in its description, the first episode's
+# thumbnail, and posted at the channel's compile time. Kept in data/compilations.json: one per channel per week.
+def _compile_file() -> Path:
+    return config.DATA / "compilations.json"
+
+
+def compile_week(ch: dict, log=print) -> str | None:
+    import json as _json
+    from .proc import run
+
+    cfg = ch["config"]
+    n = max(2, min(10, int(cfg.get("compile_count") or 5)))
+    try:
+        done = _json.loads(_compile_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        done = {}
+    mine = done.get(str(ch["id"])) or {}
+    since = float(mine.get("at") or 0)
+    eps = [v for v in db.list_videos(ch["id"]) if v["status"] in ("published", "scheduled") and v.get("youtube_id") and not v["meta"].get("compilation")
+           and float(v["meta"].get("published_at") or 0) > since and (project_dir(v["id"]) / "final.mp4").exists()]
+    eps = sorted(eps, key=lambda v: float(v["meta"].get("published_at") or 0))[-n:]
+    if len(eps) < 2:
+        log(f"Bản gộp {ch['name']}: chưa đủ tập mới (cần ít nhất 2 tập đăng sau bản gộp trước).")
+        return None
+    out_dir = config.DATA / "compilations" / str(ch["id"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d")
+    lst, out = out_dir / f"{stamp}.txt", out_dir / f"{stamp}.mp4"
+    lst.write_text("".join(f"file '{str(project_dir(v['id']) / 'final.mp4').replace(chr(92), '/')}'\n" for v in eps), encoding="utf-8", newline="\n")
+    log(f"Bản gộp {ch['name']}: ghép {len(eps)} tập...")
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)])
+    # chapters: where each episode starts
+    t, chapters = 0.0, []
+    for v in eps:
+        chapters.append(f"{int(t // 3600):02d}:{int(t % 3600 // 60):02d}:{int(t % 60):02d} {v['title']}" if t >= 3600 else f"{int(t // 60):02d}:{int(t % 60):02d} {v['title']}")
+        try:
+            t += float(run([config.find_tool("ffprobe") or "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(project_dir(v["id"]) / "final.mp4")]).strip() or 0)
+        except Exception:  # noqa: BLE001 - a chapter list a little off is better than none
+            t += 480
+    mins = int(t // 60)
+    lang = cfg.get("language") or "vi"
+    title = {"ja": f"【総集編】{eps[0]['title'][:40]} ほか{len(eps)}話（{mins}分）", "en": f"{len(eps)} episodes in one: {eps[0]['title'][:50]} ({mins} min)"}.get(
+        lang, f"Trọn bộ {len(eps)} tập: {eps[0]['title'][:55]}… ({mins} phút)")
+    desc = ({"ja": "今週のお話をまとめてどうぞ。", "en": "This week's episodes, one after another."}.get(lang, "Các tập trong tuần, nghe liền một mạch.") + "\n\n" + "\n".join(chapters)
+            + "\n\n" + "\n".join(f"{v['title']}: https://youtu.be/{v['youtube_id']}" for v in eps))
+    publish_at = next_slot(ch["id"], cfg.get("compile_time") or cfg.get("publish_time") or "20:00", cfg.get("compile_day") or "")
+    thumb = project_dir(eps[0]["id"]) / "thumbnail.jpg"
+    yid = youtube.upload(ch["id"], out, title[:100], desc[:4900], (eps[0]["meta"].get("tags") or [])[:15], cfg, publish_at, thumb if thumb.exists() else None, None, log, lambda f: None)
+    done[str(ch["id"])] = {"at": time.time(), "week": dt.date.today().isocalendar()[:2], "youtube_id": yid, "episodes": [v["id"] for v in eps], "publish_at": publish_at}
+    _compile_file().write_text(_json.dumps(done), encoding="utf-8")
+    try:
+        out.unlink()  # the episodes stay; the joined copy is on YouTube now
+    except OSError:
+        pass
+    log(f"Đã đăng bản gộp {ch['name']}: https://youtu.be/{yid} ({'hẹn ' + publish_at if publish_at else 'ngay'})")
+    db.notify(eps[-1]["id"], "published", f"Bản gộp {len(eps)} tập: {title[:80]}")
+    return yid
+
+
+def _compile_loop() -> None:
+    """Once an hour: the channels whose compile day is today, and that have no compilation this week yet."""
+    import json as _json
+
+    time.sleep(300)
+    while True:
+        try:
+            from . import cloud
+
+            if not cloud.gate():
+                try:
+                    done = _json.loads(_compile_file().read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    done = {}
+                week = list(dt.date.today().isocalendar()[:2])
+                for ch in db.list_channels():
+                    cfg = ch["config"]
+                    if cfg.get("handed_over") or not cfg.get("compile_day") or cfg.get("format") == "short":
+                        continue
+                    if dt.date.today().weekday() not in posting_days(cfg["compile_day"]) or list((done.get(str(ch["id"])) or {}).get("week") or []) == week:
+                        continue
+                    if working():   # after the video in hand
+                        break
+                    try:
+                        compile_week(ch, lambda m: print(m))
+                    except Exception as e:  # noqa: BLE001
+                        print(f"Bản gộp {ch['name']} lỗi: {e}")
+                    done = {**done, str(ch["id"]): {**(done.get(str(ch["id"])) or {}), "week": week}}   # tried this week: not again every hour
+                    _compile_file().write_text(_json.dumps(done), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(3600)
+
+
 def _facebook_loop() -> None:
     """Keep the Facebook numbers of recent videos fresh (the automatic boost decides on them)."""
     time.sleep(100)
@@ -1838,4 +1934,5 @@ def start() -> None:
     requeue_interrupted()
     threading.Thread(target=_loop, daemon=True).start()
     threading.Thread(target=_facebook_loop, daemon=True).start()
+    threading.Thread(target=_compile_loop, daemon=True).start()
     time.sleep(0)

@@ -1009,13 +1009,18 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       shorts: ["Mở video tập dài trên YouTube Studio → Nội dung → chọn video → Chỉnh sửa → Cắt (hoặc dùng CapCut).", "Chọn 40–60 giây hài nhất ở đầu tập, xuất dạng dọc 9:16.", "Đăng làm Shorts: tiêu đề có tên nhân vật và câu hỏi gợi tò mò, thêm chữ “Xem tập đầy đủ” trên video.", "Trong Shorts → chọn “Video liên quan” trỏ về tập dài (YouTube Studio → Chi tiết → Video liên quan)."],
       gop: ["Chọn 4–6 tập cùng chủ đề đã đăng (mục Video của kênh → Tất cả video trên YouTube).", "Tải các tập đó từ máy làm video (trang video → Xem → Tải) hoặc YouTube Studio → Tải xuống.", "Ghép nối tiếp trong CapCut / Clipchamp, chèn tiêu đề từng tập ở đầu mỗi phần, xuất 16:9.", "Đăng Chủ nhật, tiêu đề dạng “Mùa rét ở làng – Trọn bộ 5 tập”, thêm chương (00:00 Tập 1 …) trong mô tả."],
       playlist: ["YouTube Studio → Danh sách phát → Danh sách phát mới.", "Đặt tên theo trụ cột / mùa (vd “Tết ở làng”), chế độ Công khai.", "Thêm các tập cùng chủ đề, sắp xếp theo thứ tự xem.", "Ở trang Tuỳ chỉnh kênh → Bố cục, thêm mục danh sách phát này lên trang chủ kênh."],
+      groups: ["Facebook không cho ứng dụng nào đăng vào nhóm (đã bỏ từ 2024), nên việc này cần người.", "Vào 3–5 nhóm hoài niệm / đồng hương đúng khán giả, đọc luật nhóm (nhiều nhóm cấm link).", "Mỗi tuần 2–3 bài: kể một đoạn truyện bằng chữ, kèm 1 tranh trong tập, link tập để ở bình luận đầu tiên.", "Trả lời bình luận trong ngày đầu; không đăng một bài vào nhiều nhóm cùng lúc (dễ bị coi là spam)."],
+      tiktok: ["TikTok chỉ cho đăng tự động với ứng dụng đã được TikTok duyệt, nên việc này cần người.", "Lấy file Shorts máy đã cắt (trang video → Xem → Tải) hoặc tải từ YouTube Studio.", "Đăng lên TikTok với 3–5 hashtag đúng chủ đề, ghi “tập đầy đủ trên YouTube: tên kênh” ở mô tả."],
       other: ["Làm theo mô tả của bước này.", "Xong thì bấm “Đánh dấu đã làm” để lần Tư vấn lại AI tính điểm cho bước này."],
     };
-    const guideOf = (x) => (Array.isArray(x.guide) && x.guide.length ? x.guide : GUIDE[/shorts?\b|cắt/i.test(`${x.step} ${x.how}`) ? "shorts" : /bản gộp|gộp|tổng hợp/i.test(`${x.step} ${x.how}`) ? "gop" : /danh sách phát|playlist/i.test(`${x.step} ${x.how}`) ? "playlist" : "other"]);
+    const guideOf = (x) => (Array.isArray(x.guide) && x.guide.length ? x.guide : GUIDE[/nhóm|group/i.test(`${x.step} ${x.how}`) ? "groups" : /tiktok/i.test(`${x.step} ${x.how}`) ? "tiktok" : /shorts?\b|cắt/i.test(`${x.step} ${x.how}`) ? "shorts" : /bản gộp|gộp|tổng hợp/i.test(`${x.step} ${x.how}`) ? "gop" : /danh sách phát|playlist/i.test(`${x.step} ${x.how}`) ? "playlist" : "other"]);
     const roadStep = (x, i) => {
       const t0 = `${x.step || ""} ${x.how || ""}`, pl = /danh sách phát|playlist/i.test(t0);
       let k = kindOf(x);
       if (pl && k === "manual") k = /nhân vật|thế giới|cố định/i.test(t0) ? "rules" : "playlists";   // the playlist half has its own button below
+      // what the system now does by itself: the weekly compilation and the Shorts cut from each episode
+      if (k === "manual" && /bản gộp|gộp \d|tổng hợp|trọn bộ/i.test(t0)) k = "compile";
+      else if (k === "manual" && /shorts?\b|reels?\b|cắt .*(clip|dọc)/i.test(t0) && !/nhóm|group/i.test(t0)) k = "shorts";
       const road = saved.road || {}, sec = SECT[k];
       const done = road[i] || (sec && sec[1] && (sec[1] === "gone" ? (saved.gone || []).length : saved.sent?.[sec[1]]));
       let acts = "", extra = "";
@@ -1026,6 +1031,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-rule="${i}">${road[i] ? "Thêm lại" : k === "titles" ? "Áp dụng vào tiêu đề các video sau" : "Áp dụng vào kịch bản các video sau"}</button>`;
       } else if (k === "playlists") {
         acts = "";
+      } else if (k === "compile") {
+        const cfg = cfgNow(), day = (t0.match(/chủ nhật|\bCN\b/i) ? "CN" : (t0.match(/thứ (hai|ba|tư|năm|sáu|bảy)/i)?.[1] ? { hai: 2, ba: 3, "tư": 4, "năm": 5, "sáu": 6, "bảy": 7 }[t0.match(/thứ (hai|ba|tư|năm|sáu|bảy)/i)[1].toLowerCase()] : "CN"));
+        const cnt = Math.min(10, Math.max(2, +(t0.match(/(\d+)\s*[–-]\s*(\d+)\s*tập/)?.[2] || t0.match(/(\d+)\s*tập/)?.[1] || 5)));
+        const tm = (t0.match(/\b(\d{1,2})\s*(?:h|giờ)\b/i)?.[1] ? `${t0.match(/\b(\d{1,2})\s*(?:h|giờ)\b/i)[1].padStart(2, "0")}:00` : cfg.publish_time || "20:00");
+        extra = `<div class="av-sched" data-comp="${i}"><label>Gộp vào <input data-cd value="${e(cfg.compile_day || day)}" style="width:60px"></label><label>tối đa <input data-cn type="number" min="2" max="10" value="${+cfg.compile_count || cnt}" style="width:60px"> tập</label><label>đăng lúc <input data-ct value="${e(cfg.compile_time || tm)}" style="width:80px"></label>
+          <div class="muted" style="font-size:12px">Máy tự ghép các tập mới đăng trong tuần thành một video dài (có chương mục, ảnh bìa của tập đầu) và hẹn giờ đăng vào ngày đó.${cfg.compile_day ? ` Đang bật: ${e(cfg.compile_day)} lúc ${e(cfg.compile_time || "20:00")}.` : ""}</div></div>`;
+        acts = `<button type="button" class="btn small ${road[i] ? "" : "primary"}" data-road-comp="${i}">${cfg.compile_day ? "Lưu bản gộp hằng tuần" : "Bật bản gộp hằng tuần"}</button>`;
+      } else if (k === "shorts") {
+        const cfg = cfgNow();
+        extra = `<div class="av-rule">${cfg.shorts_teaser ? "✓ Đang bật: mỗi tập dài tự có một Shorts dọc cắt từ đoạn mở đầu, đăng cùng giờ, mô tả có link về tập." : "Bật lên: mỗi tập dài tự cắt một Shorts dọc từ đoạn mở đầu (khung 9:16, tên tập ở trên, “Xem tập đầy đủ” ở dưới), đăng cùng giờ với tập, mô tả có link về tập."}${/tiktok|reels?|facebook/i.test(t0) ? " Đăng lại lên TikTok / Facebook Reels: làm tay bằng file Shorts (TikTok và Reels chưa cho đăng tự động từ ứng dụng ngoài)." : ""}</div>`;
+        acts = `<button type="button" class="btn small ${cfg.shorts_teaser ? "" : "primary"}" data-road-shorts="${i}" ${cfg.shorts_teaser ? "disabled" : ""}>${cfg.shorts_teaser ? "Đã bật tự cắt Shorts" : "Bật tự cắt Shorts từ mỗi tập"}</button>`;
       } else if (k === "schedule") {
         const sc = schedOf(x), cfg = cfgNow();
         extra = `<div class="av-sched" data-sched="${i}"><label>Đăng vào các thứ <input data-sd value="${e(sc.days)}" placeholder="vd 3,5,7 · để trống = mỗi ngày" style="width:180px"></label>
@@ -1123,6 +1139,23 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           if (res.failed) say(`Đã tạo danh sách phát; xếp video cũ chưa xong: ${res.failed}`, true);
         }, "Đã tạo danh sách phát theo trụ cột và theo mùa. Video đăng từ giờ tự vào đúng danh sách.").finally(() => { rp.disabled = false; });
       }
+      const rcm = ev.target.closest("[data-road-comp]"), rsh = ev.target.closest("[data-road-shorts]");
+      if (rcm) {
+        const b2 = out.querySelector(`[data-comp="${rcm.dataset.roadComp}"]`), day = b2.querySelector("[data-cd]").value.trim(), cnt = Math.max(2, Math.min(10, Math.round(+b2.querySelector("[data-cn]").value || 5))), tm = b2.querySelector("[data-ct]").value.trim();
+        if (!/^\d{1,2}:\d{2}$/.test(tm)) return void say("Giờ đăng dạng HH:MM, vd 20:00.", true);
+        return run(async () => {
+          await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), compile_day: day, compile_count: cnt, compile_time: tm.padStart(5, "0") }), at: now(), from: "portal" });
+          await bump().catch(() => {});
+          store({ road: { ...(saved.road || {}), [rcm.dataset.roadComp]: now() }, sent: { ...(saved.sent || {}), compile: now() } });
+          await loadChannels(); draw(saved.result);
+        }, `Đã bật bản gộp: ${day || "—"} lúc ${tm}, tối đa ${cnt} tập. Máy làm bản gộp vào ngày đó (cần bản app mới).`);
+      }
+      if (rsh) return run(async () => {
+        await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), shorts_teaser: true, shorts_seconds: +cfgNow().shorts_seconds || 50 }), at: now(), from: "portal" });
+        await bump().catch(() => {});
+        store({ road: { ...(saved.road || {}), [rsh.dataset.roadShorts]: now() }, sent: { ...(saved.sent || {}), shorts: now() } });
+        await loadChannels(); draw(saved.result);
+      }, "Đã bật: mỗi tập dài từ giờ tự có một Shorts dẫn về tập (cần bản app mới trên máy).");
       const rs = ev.target.closest("[data-road-sched]");
       if (rs) {
         const box = out.querySelector(`[data-sched="${rs.dataset.roadSched}"]`), days = box.querySelector("[data-sd]").value.trim(), time = box.querySelector("[data-st]").value.trim(), keep = Math.max(0, Math.min(20, Math.round(+box.querySelector("[data-sk]").value || 0)));
@@ -1217,7 +1250,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", saved.sent?.compile && "bật bản gộp hằng tuần", saved.sent?.shorts && "bật tự cắt Shorts từ mỗi tập", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }
@@ -1430,7 +1463,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
     character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
-    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", category_id: "youtube", made_for_kids: "youtube",
+    privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", compile_day: "youtube", compile_count: "youtube", compile_time: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",
   };
   // "Theo máy" says what that is: each machine that may make the channel reports its own defaults
