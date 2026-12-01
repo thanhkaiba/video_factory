@@ -136,6 +136,8 @@ End your answer with ONE JSON object (no code fence) in exactly this shape:
  "avatar": {{"idea": "what the picture shows and why it fits", "prompt": "..."}},
  "banner": {{"idea": "what the channel banner should show and say", "prompt": "English prompt for an image model: a wide 16:9 scene, subject in the middle band, no text"}},
  "remove": [{{"id": "video id", "title": "its title", "why": "..."}}],
+ "voice": {{"id": "the exact id of the narrator to use, from the voice list (or the current one when it is already the best)", "accent": "Bắc | Trung | Nam | (other language: '')",
+   "pace": "calm | natural | brisk", "why": "in Vietnamese: why this accent, gender, style and pace fit this audience and these stories"}},
  "next_videos": ["5 strong next video titles"],
  "sources": [{{"title": "...", "url": "https://..."}}]}}"""
 
@@ -157,6 +159,20 @@ def _advise_prompt(p: dict) -> str:
     if isinstance(topics, list):
         topics = ", ".join(_clip(t, 80) for t in topics)
     hint = _clip(p.get("hint"), 800)
+    # the narrators this machine has for the channel's engine, and the one in use: the AI picks among them
+    voice_list = ""
+    try:
+        from .pipeline import tts
+
+        eng = p.get("tts_engine") or tts.engine_for({"language": p.get("language", "vi"), **({"tts_engine": p.get("tts_engine")} if p.get("tts_engine") else {})})
+        vs = tts.list_voices(eng)[:60]
+        if vs:
+            voice_list = (f"\nNarrator voices available (engine {eng}; id | description: gender, accent, style):\n" + "\n".join(f"{v.get('id')} | {v.get('name')}" for v in vs)
+                          + f"\nIn use now: {p.get('tts_voice') or '(the engine default)'}, pace {p.get('voice_pace') or 'default'}. Choose `voice` from this list: "
+                          "the accent the audience feels at home with (a story set in the North wants a Northern voice), the gender and age that fit the "
+                          "narrator of these stories, a storytelling style for stories.\n")
+    except Exception:  # noqa: BLE001 - without the list the advice leaves the voice out
+        voice_list = ""
     prev, tgt = p.get("prev") if isinstance(p.get("prev"), dict) else {}, int(p.get("target") or 0)
     anchor = ""
     if prev.get("score") is not None:
@@ -177,7 +193,7 @@ def _advise_prompt(p: dict) -> str:
                   "traction rather than changes made today.\n")
     else:
         target = "\n`roadmap`: the 3-6 steps that would raise the score most, most points first.\n"
-    return ADVISE_PROMPT.format(anchor=anchor, target=target,
+    return ADVISE_PROMPT.format(anchor=anchor + voice_list, target=target,
         name=_clip(p.get("name"), 100) or "(chưa đặt tên)", market=market, lang=lang,
         fmt={"long": f"long videos (about {p.get('duration_min') or '8-20'} minutes, 16:9)", "short": "Shorts (under 60 seconds, 9:16)"}.get(p.get("format"), "videos"),
         ctype=_clip(p.get("content_type"), 30) or "facts", niche=_clip(p.get("niche"), 400) or "(not set)", audience=_clip(p.get("audience"), 300) or "(not set)",

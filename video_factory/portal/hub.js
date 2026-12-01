@@ -1108,6 +1108,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           ${changed.length > 1 ? `<div style="margin-top:8px"><button class="btn small primary" data-av-set="*" ${lock}>Áp dụng cả ${changed.length} mục</button></div>` : ""}`
           : '<div class="muted">Các thiết lập chủ đề, khán giả, giọng kể và tuyến chủ đề đã khớp với đề xuất.</div>'}
 
+        ${r.voice?.id ? (() => {
+          const cfg = cfgNow(), same = r.voice.id === cfg.tts_voice && (!r.voice.pace || r.voice.pace === (cfg.voice_pace || ""));
+          const PACE = { calm: "chậm rãi", natural: "tự nhiên", brisk: "nhanh" };
+          return `<h3 class="vf-adv-h">Giọng đọc</h3>
+            <div class="av-voice"><div><span class="muted">Đang dùng:</span> <b>${e(cfg.tts_voice || "giọng mặc định")}</b>${cfg.voice_pace ? ` · ${e(PACE[cfg.voice_pace] || cfg.voice_pace)}` : ""}</div>
+            <div><span class="muted">AI đề xuất:</span> <b>${e(r.voice.id)}</b>${r.voice.accent ? ` <span class="badge">giọng ${e(r.voice.accent)}</span>` : ""}${r.voice.pace ? ` <span class="badge">${e(PACE[r.voice.pace] || r.voice.pace)}</span>` : ""}</div>
+            ${r.voice.why ? `<div class="muted" style="max-width:900px">${e(r.voice.why)}</div>` : ""}
+            <div class="row av-acts"><button type="button" class="btn small" id="av-voice-try">▶ Nghe thử</button><button type="button" class="btn small ${same ? "" : "primary"}" id="av-voice-go" ${same ? "disabled" : ""} ${c.owner ? `disabled title="Kênh này chạy trên máy ${e(wname(c.owner))}: đổi giọng trên máy đó"` : ""}>${same ? "✓ Đang dùng giọng này" : "Dùng giọng này cho các video sau"}</button><audio id="av-voice-audio" controls hidden style="height:32px"></audio></div></div>`;
+        })() : ""}
+
         <h3 class="vf-adv-h">Mô tả kênh trên YouTube</h3>
         ${saved.sent?.desc ? `<div class="av-done"><span class="badge ok">✓ Đã cập nhật lên YouTube</span> <span class="muted">${ago(saved.sent.desc)}</span></div><details class="vf-more" style="margin-top:6px"><summary>Xem hoặc sửa rồi gửi lại</summary><div style="margin-top:8px">` : ""}
         ${r.description_why ? `<div class="muted" style="margin-bottom:6px">${e(r.description_why)}</div>` : ""}
@@ -1138,6 +1148,20 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     out.onclick = (ev) => {
       const r = saved.result; if (!r) return;
+      if (ev.target.closest("#av-voice-try")) {
+        const wid = q("#av-machine")?.value, btn = ev.target.closest("#av-voice-try");
+        if (!wid || !live(wid)) return void say("Chọn một máy đang bật ở ô “Máy chạy AI” phía trên để đọc thử.", true);
+        btn.disabled = true; btn.textContent = "Đang đọc thử…";
+        return void R().ask(wid, "/api/voices/preview", "POST", { config: { ...cfgNow(), tts_voice: r.voice.id, ...(r.voice.pace ? { voice_pace: r.voice.pace } : {}) }, b64: true }, 120000)
+          .then((res) => { const a = q("#av-voice-audio"); if (a && res?.audio) { a.src = res.audio; a.hidden = false; a.play().catch(() => {}); } })
+          .catch((err) => say(err.message || "Chưa đọc thử được.", true)).finally(() => { btn.disabled = false; btn.textContent = "▶ Nghe thử"; });
+      }
+      if (ev.target.closest("#av-voice-go")) return run(async () => {
+        await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify({ ...cfgNow(), tts_voice: r.voice.id, ...(r.voice.pace ? { voice_pace: r.voice.pace } : {}) }), at: now(), from: "portal" });
+        await bump().catch(() => {});
+        store({ sent: { ...(saved.sent || {}), voice: now() } });
+        await loadChannels(); draw(saved.result);
+      }, `Đã đổi giọng đọc sang ${r.voice.id}: các video làm từ giờ dùng giọng này.`);
       const rgo = ev.target.closest("[data-road-go]");   // (not "go": that is the page's own go() used below)
       if (rgo) { const h = [...out.querySelectorAll("h3.vf-adv-h")].find((x) => x.textContent.trim().startsWith(rgo.dataset.roadGo)); h?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
       const rr = ev.target.closest("[data-road-rule]"), rd = ev.target.closest("[data-road-done]");
@@ -1281,11 +1305,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       }
       const body = { channel: key, name: c.name, language: cfg.language, format: cfg.format, duration_min: cfg.duration_min, content_type: cfg.content_type, niche: cfg.niche, audience: cfg.audience, tone: cfg.tone, topics: cfg.topics,
         youtube: { subs: yt.subs, views: yt.views, videos: yt.videos }, description: cur.description || "", keywords: cur.keywords || "", hint,
+        tts_engine: cfg.tts_engine || "", tts_voice: cfg.tts_voice || "", voice_pace: cfg.voice_pace || "",
         videos: videos.map((v) => ({ id: v.id, at: (v.at || "").slice(0, 10), privacy: v.privacy, views: v.views, likes: v.likes, comments: v.comments, duration: v.duration, title: v.title })) };
       body.ai = ai; body.target = target;
       // the last score is the anchor: the AI moves only the parts something changed, so the score does not wander from run to run
       if (saved.result?.potential?.score != null) {
-        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", saved.sent?.compile && "bật bản gộp hằng tuần", saved.sent?.thumbs && "đặt mẫu thumbnail nhận diện", saved.sent?.viewer && "bật mục người xem kể mỗi tuần", saved.sent?.shorts && "bật tự cắt Shorts từ mỗi tập", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
+        const done = [saved.sent?.settings && "chỉnh thiết lập kênh", saved.sent?.desc && "cập nhật mô tả và từ khoá", saved.sent?.avatar && "đổi ảnh đại diện", saved.sent?.banner && "đổi ảnh bìa", saved.sent?.rules && "thêm quy tắc kịch bản/tiêu đề theo lộ trình", saved.sent?.schedule && "đặt lịch đăng và giữ sẵn video", saved.sent?.playlists && "tạo danh sách phát theo trụ cột và mùa, tự xếp video", saved.sent?.compile && "bật bản gộp hằng tuần", saved.sent?.thumbs && "đặt mẫu thumbnail nhận diện", saved.sent?.viewer && "bật mục người xem kể mỗi tuần", saved.sent?.voice && "đổi giọng đọc theo đề xuất", saved.sent?.shorts && "bật tự cắt Shorts từ mỗi tập", (saved.gone || []).length && `gỡ ${(saved.gone || []).length} video`].filter(Boolean);
         const made = jobsOf(key).filter(([, j]) => (+j.created || 0) > (saved.at || 0)).length; if (made) done.push(`${made} video mới`);
         body.prev = { score: saved.result.potential.score, parts: saved.result.score_parts || null, at: saved.at ? new Date(saved.at).toISOString() : "", changes: done.join(", ") };
       }

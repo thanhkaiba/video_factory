@@ -2487,4 +2487,5 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 .av-guide { margin-top:6px; padding:8px 10px; border-left:3px solid #fbbf24; background:color-mix(in srgb,#fbbf24 8%,transparent); border-radius:6px; font-size:13px; }
 .av-guide ol { margin:4px 0 0; padding-left:20px; }
 .worker-power .pw-kwh { color:var(--text); } .worker-power .pw-kwh b { color:#fbbf24; }
+.av-voice { display:grid; gap:6px; padding:10px 12px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); max-width:900px; }
 
