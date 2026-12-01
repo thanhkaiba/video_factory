@@ -545,7 +545,7 @@ async function renderSetup(force = false) {
   on("st-vieneu", () => install("tts_vieneu"));
   on("st-finish", () => act(async () => { await api("/api/system/setup_done", "POST"); await loadState(); go("home"); }, "Đã xong phần cài đặt ban đầu."));
   clearInterval(setupTimer);
-  setupTimer = setInterval(() => (tab === "setup" ? renderSetup() : clearInterval(setupTimer)), 3000);
+  setupTimer = setInterval(() => (tab === "setup" ? (window.VF_REMOTE && document.hidden ? null : renderSetup()) : clearInterval(setupTimer)), window.VF_REMOTE ? 15000 : 3000);
 }
 
 // ---------------------------------------------------------------------- home
@@ -961,8 +961,8 @@ async function updateNow() {
     await api("/api/update/apply", "POST", {});
     const poll = setInterval(async () => {
       let st; try { st = await api("/api/update/status"); } catch { clearInterval(poll); toast("Đang khởi động lại… chờ vài giây rồi mở lại app (Ctrl+F5).", 0); return; }
-      if (st.error) { clearInterval(poll); toast("Cập nhật lỗi: " + st.error, 0, true); loadState(); } else toast(st.step, 2500);
-    }, 2000);
+      if (st.error) { clearInterval(poll); toast("Cập nhật lỗi: " + st.error, 0, true); loadState(); } else if (!st.running && !st.done) clearInterval(poll); else toast(st.step, 2500);
+    }, window.VF_REMOTE ? 5000 : 2000);
   });
 }
 async function loadState() {
@@ -1142,7 +1142,7 @@ async function renderBook(el, ch) {
     drawBook(ch, d, running);
   };
   await load(true);
-  bookTimer = setInterval(load, 3000);
+  bookTimer = setInterval(() => { if (!(window.VF_REMOTE && document.hidden)) load(); }, window.VF_REMOTE ? 10000 : 3000);
 }
 function drawBook(ch, d, running) {
   const c = ch.config, info = d.info, plan = d.plan, kind = d.task?.title?.startsWith("Lập kế hoạch") ? "plan" : "convert";
@@ -2089,8 +2089,8 @@ async function renderSystem() {
       const poll = setInterval(async () => {
         let s; try { s = await api("/api/update/status"); } catch { clearInterval(poll); st.innerHTML = "<b>Đang khởi động lại…</b> chờ vài giây rồi mở lại app (Ctrl+F5)."; return; }
         st.textContent = s.error ? "Lỗi: " + s.error : s.step;
-        if (s.error) clearInterval(poll);
-      }, 1500);
+        if (s.error || (!s.running && !s.done && s.step === "")) clearInterval(poll);
+      }, window.VF_REMOTE ? 5000 : 1500);
     }); };
   });
   $("#rec-apply").onclick = () => applyRec(false, renderSystem);
@@ -2103,8 +2103,11 @@ async function renderSystem() {
     if (d.comfy) act(async () => { await api("/api/system/comfy/" + d.comfy, "POST"); setTimeout(renderSystem, 4000); }, d.comfy === "start" ? "Đang bật ComfyUI (mất khoảng một phút)..." : "Đã tắt ComfyUI.");
   };
   clearInterval(sysTimer);
+  let sysLast = 0;
   sysTimer = setInterval(async () => {
     if (tab !== "system") return clearInterval(sysTimer);
+    if (window.VF_REMOTE && (document.hidden || Date.now() - sysLast < (running.size ? 6000 : 20000))) return;
+    sysLast = Date.now();
     const t = (await api("/api/system/tasks")).tasks;
     const before = running.size;
     drawTasks(t);

@@ -3143,13 +3143,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const max = k === "clip" ? 7 : 6;
       if (f.size > max * 1048576) throw new Error(`${f.name} nặng ${(f.size / 1048576).toFixed(1)} MB; tải từ máy tối đa ${max} MB${k === "clip" ? " (video to hơn: đưa lên mạng rồi dùng “Từ link”, tối đa 30 MB)" : ""}.`);
       tell?.(`Đang tải lên ${n + 1}/${files.length}: ${f.name}`);
-      const r = await R().fn("mediaUpload", { data: await readB64(f), name: f.name.slice(0, 80) });
+      const r = await R().fn("mediaUpload", { data: await readB64(f), name: f.name.slice(0, 80) }); H.mediaAt = 0;   // the library changed on the server: read again
       added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80), alpha: !!r.alpha });
     }
     return added;
   }
   async function libFromLink(url, kinds) {
-    const r = await R().fn("mediaFromLink", { url });
+    const r = await R().fn("mediaFromLink", { url }); H.mediaAt = 0;
 
     return { src: r.url, kind: r.kind, alpha: !!r.alpha };
   }
@@ -3403,7 +3403,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       };
       // every picture shown by the "unused" filter, deleted for good in one go (asked first, with the count)
       if (q("#lib-del-all")) q("#lib-del-all").onclick = () => sure(`Xoá VĨNH VIỄN ${list.length} ảnh/GIF/video chưa dùng ở mục nào? Ảnh của bạn bị xoá cả file khỏi kho lưu trữ, ảnh có sẵn sẽ không hiện lại. Không lấy lại được.`, `Xoá ${list.length} mục`).then((y) => y && run(async () => {
-        let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await R().fn("mediaDelete", { src: x.src }); }
+        let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await R().fn("mediaDelete", { src: x.src }); } H.mediaAt = 0;
         st(""); await drawMedia();
       }, `Đã xoá ${list.length} mục chưa dùng.`));
       v.onclick = (ev) => {
@@ -3411,7 +3411,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const c = ev.target.closest("[data-lf]"); if (c) { f[c.dataset.lf] = c.dataset.lv; f.shown = 120; return void drawMedia(); }
         const del = ev.target.closest("[data-lib-del]");
         if (del) { const x = list[+del.dataset.libDel], u = use.get(x.src) || [];
-          return void sure(`Xoá vĩnh viễn ${KIND_NAME[x.kind].toLowerCase()} này khỏi kho? ${u.length ? `Nó đang dùng ở ${u.length} mục và sẽ bị bỏ khỏi cả ${u.length} mục. ` : ""}${x.group === "own" ? "File cũng bị xoá khỏi kho lưu trữ." : "Ảnh có sẵn này sẽ không hiện lại nữa."} Không lấy lại được.`, "Xoá vĩnh viễn").then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await drawMedia(); }, "Đã xoá khỏi kho.")); }
+          return void sure(`Xoá vĩnh viễn ${KIND_NAME[x.kind].toLowerCase()} này khỏi kho? ${u.length ? `Nó đang dùng ở ${u.length} mục và sẽ bị bỏ khỏi cả ${u.length} mục. ` : ""}${x.group === "own" ? "File cũng bị xoá khỏi kho lưu trữ." : "Ảnh có sẵn này sẽ không hiện lại nữa."} Không lấy lại được.`, "Xoá vĩnh viễn").then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await drawMedia(true); }, "Đã xoá khỏi kho.")); }
         const add = ev.target.closest("[data-lib-add]");
         if (add) { const x = list[+add.dataset.libAdd], to = add.closest(".md-card").querySelector(".md-to").value;
           if (!to) return say("Chọn mục ở ô “Thêm vào mục…” trước.", true);
@@ -3422,9 +3422,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     } };
   }
 
-  async function drawMedia() {
+  async function drawMedia(fresh_ = false) {
     const tok = H.tok;
-    await mediaLoad();
+    // the library is read once (about 50 KB) and kept: clicking a tab or a filter no longer reads it all again
+    if (fresh_ || !H.mediaAt || Date.now() - H.mediaAt > 600000) { await mediaLoad(); H.mediaAt = Date.now(); }
     if (!fresh(tok) || H.route.page !== "opening") return;
     const top = H.mediaTab === "lib" || !H.mediaTab ? "lib" : "";
     let [theme, slot] = (top ? "full:anh" : H.mediaTab).split(":");
@@ -3466,7 +3467,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const x = list[+kill.dataset.kill]; if (!x) return;
         const u = (mediaUsage().get(x.src) || []).length, own = /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.src);
         return void sure(`Xoá VĨNH VIỄN ${KIND_NAME[x.kind].toLowerCase()} này?${u > 1 ? ` Nó đang dùng ở ${u} mục và sẽ bị bỏ khỏi cả ${u} mục.` : ""} ${own ? "File của bạn bị xoá khỏi kho lưu trữ, không lấy lại được." : "Ảnh có sẵn này sẽ không hiện lại ở đâu nữa."}`, "Xoá vĩnh viễn")
-          .then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await mediaLoad(); await drawMedia(); }, "Đã xoá vĩnh viễn."));
+          .then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await drawMedia(true); }, "Đã xoá vĩnh viễn."));
       }
       const b = ev.target.closest("[data-copy], [data-move], [data-drop]"); if (!b) return;
       const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.drop), x = list[i];
