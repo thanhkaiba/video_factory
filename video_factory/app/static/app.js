@@ -671,7 +671,9 @@ async function drawActivity() {
       ${a.videos.length ? `<div class="table-wrap"><table><tbody>${a.videos.map((v) => `<tr><td>${v.now ? '<span class="badge run">đang làm</span>' : `<span class="badge">${esc(STATUS[v.status]?.[0] || v.status)}</span>`}</td><td><b>${esc(v.title)}</b>${v.hub ? ' <span class="muted">(từ server)</span>' : ""}</td><td class="muted">${v.now || v.status === "running" ? `${esc(STAGE[v.stage] || v.stage || "bắt đầu")} ${Math.round(v.progress * 100)}%` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Không có video nào trong hàng đợi của máy.</div>'}
       ${running.length ? `<h3>Cài đặt, tải về, AI trên máy</h3>${running.map((t) => `<div style="margin-bottom:6px"><b>${esc(t.title)}</b> <span class="badge run">đang chạy</span><div class="muted" style="font-family:monospace;font-size:12px">${esc(t.last)}</div></div>`).join("")}` : ""}</div>
     <div class="card"><h2>Lịch sử</h2>${a.audit.length ? `<div class="table-wrap"><table><tbody>${a.audit.map((x) => `<tr><td class="muted" style="white-space:nowrap">${when(x.at)}</td><td style="white-space:nowrap">${esc(AUDIT_KIND[x.kind] || x.kind)}</td><td>${esc(x.text)}</td><td>${x.status ? `<span class="badge ${/lỗi|error/.test(x.status) ? "bad" : x.status === "running" ? "run" : "ok"}">${esc(x.status === "running" ? "bắt đầu" : x.status === "done" ? "xong" : x.status)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<div class="muted">Chưa có gì.</div>'}</div>`;
-  drawActivity.t = setTimeout(drawActivity, 5000);
+  // through the portal each look is an answer billed by the database: every 30 s there (and not while the tab is hidden),
+  // every 5 s on the machine itself
+  drawActivity.t = setTimeout(function again() { if (window.VF_REMOTE && document.hidden) { drawActivity.t = setTimeout(again, 30000); return; } drawActivity(); }, window.VF_REMOTE ? 30000 : 5000);
 }
 
 // ------------------------------------------------------------- AI usage meter
