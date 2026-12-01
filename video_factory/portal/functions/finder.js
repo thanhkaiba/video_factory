@@ -49,7 +49,7 @@ const SITES = ["danbooru", "safebooru", "wallhaven", "konachan", "yandere", "ope
 function filterOf(raw) {
   const f = raw && typeof raw === "object" ? raw : {};
   const sites = Array.isArray(f.sites) ? f.sites.filter((x) => SITES.includes(x)) : SITES;
-  return { sites: sites.length ? sites : SITES, small: f.small !== false, minSide: [600, 1000, 1500, 2000].includes(+f.minSide) ? +f.minSide : 1000, poor: f.poor !== false, votes: f.votes !== false };
+  return { sites: sites.length ? sites : SITES, small: f.small !== false, minSide: [600, 1000, 1500, 2000].includes(+f.minSide) ? +f.minSide : 1000, poor: f.poor !== false, votes: f.votes !== false, bg: ["alpha", "opaque"].includes(f.bg) ? f.bg : "" };
 }
 function good(it, f = filterOf()) {
   const m = MIN[it.kind]; if (!m) return false;
@@ -59,6 +59,8 @@ function good(it, f = filterOf()) {
     if (!w || !h || Math.min(w, h) < side || (it.kind === "img" && w * h < side * side * 1.2)) return false;
   }
   if (f.poor && it.poor) return false;
+  if (f.bg === "alpha" && !it.alpha) return false;          // a place for cut-out pictures only
+  if (f.bg === "opaque" && it.alpha) return false;          // a place that wants a picture filling its frame
   // votes: Danbooru, Konachan and yande.re have enough of them to go by (Safebooru too few; Wallhaven sorts by its own)
   if (f.votes && ["Danbooru", "Konachan", "yande.re"].includes(it.site) && (it.score || 0) < m.score) return false;
   return true;
@@ -78,7 +80,7 @@ async function danbooru(tags, theme, kinds, page) {
   const rows = await getJson(`https://danbooru.donmai.us/posts.json?limit=80&page=${page}&tags=${encodeURIComponent(t.join(" "))}`);
   const ok = theme === "full" ? ["g", "s"] : ["g"];
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.file_url && ok.includes(p.rating) && !BLOCK.test(` ${p.tag_string} `))
-    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size, score: +p.score || 0, poor: POOR.test(` ${p.tag_string} `) }));
+    .map((p) => ({ src: p.file_url, preview: p.preview_file_url || p.large_file_url, sample: p.large_file_url || p.file_url, kind: kindOfExt(p.file_ext), w: p.image_width, h: p.image_height, site: "Danbooru", pid: p.id, sim: { artist: String(p.tag_string_artist || "").slice(0, 80), character: String(p.tag_string_character || "").slice(0, 120), copyright: String(p.tag_string_copyright || "").slice(0, 120), general: String(p.tag_string_general || "").slice(0, 400) }, page: `https://danbooru.donmai.us/posts/${p.id}`, tags: String(p.tag_string_character || p.tag_string_copyright || "").slice(0, 120), bytes: p.file_size, score: +p.score || 0, poor: POOR.test(` ${p.tag_string} `), alpha: /(^|\s)transparent_background(\s|$)/.test(p.tag_string || "") }));
 }
 async function safebooru(tags, kinds, page) {
   let t = String(tags || "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
@@ -86,7 +88,7 @@ async function safebooru(tags, kinds, page) {
   const rows = await getJson(`https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=60&pid=${page - 1}&tags=${encodeURIComponent([...t, "-rating:questionable", "-rating:explicit"].join(" "))}`);
   return (Array.isArray(rows) ? rows : []).filter((p) => p && p.image && !BLOCK.test(` ${p.tags} `)).map((p) => {
     const ext = String(p.image).split(".").pop(), file = p.file_url || `https://safebooru.org/images/${p.directory}/${p.image}`;
-    return { score: +p.score || 0, poor: POOR.test(` ${p.tags} `), src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
+    return { score: +p.score || 0, poor: POOR.test(` ${p.tags} `), alpha: /(^|\s)transparent_background(\s|$)/.test(p.tags || ""), pid: p.id, sim: { tags: String(p.tags || "").trim().slice(0, 400) }, src: file, preview: p.preview_url || `https://safebooru.org/thumbnails/${p.directory}/thumbnail_${p.image.replace(/\.\w+$/, ".jpg")}`, kind: kindOfExt(ext), w: p.width, h: p.height, site: "Safebooru", page: `https://safebooru.org/index.php?page=post&s=view&id=${p.id}`, tags: "" };
   }).filter(Boolean);
 }
 // Konachan (.net: its safe half) and yande.re: anime wallpapers and scans, Moebooru boards that take Danbooru's tags; only
@@ -108,18 +110,18 @@ async function moebooru(host, tags, kinds, page) {
     const heavy = (+p.file_size || 0) > 12 * 1048576 && p.jpeg_url;
     const src = heavy ? p.jpeg_url : p.file_url;
     return { src, preview: p.preview_url, sample: p.sample_url || src, kind: kindOfExt(String(p.file_ext || src.split("?")[0].split(".").pop())), w: p.width, h: p.height,
-      site: name, page: `https://${host}/post/show/${p.id}`, tags: "", bytes: heavy ? +p.jpeg_file_size || 0 : +p.file_size || 0, score: +p.score || 0, poor: POOR.test(` ${p.tags} `) };
+      site: name, pid: p.id, sim: { tags: String(p.tags || "").slice(0, 400) }, page: `https://${host}/post/show/${p.id}`, tags: "", bytes: heavy ? +p.jpeg_file_size || 0 : +p.file_size || 0, score: +p.score || 0, poor: POOR.test(` ${p.tags} `), alpha: /(^|\s)(transparent_png|transparent_background|transparent)(\s|$)/.test(p.tags || "") };
   });
 }
 // Openverse: pictures under free licences (photos mostly: scenery, nature, cosy rooms), the licence shown with each
 async function openverse(q, page) {
   const d = await getJson(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(String(q || "").slice(0, 100))}&page=${page}&page_size=20&mature=false&size=large`);
   return (d?.results || []).filter((p) => p.url && p.thumbnail).map((p) => ({ src: p.url, preview: p.thumbnail, kind: kindOfExt(String(p.filetype || p.url.split("?")[0].split(".").pop() || "jpg")) || "img",
-    w: p.width, h: p.height, site: "Openverse", page: p.foreign_landing_url || p.url, tags: `${p.license ? `CC ${String(p.license).toUpperCase()}` : ""}${p.creator ? ` · ${p.creator}` : ""}`.trim(), bytes: +p.filesize || 0, score: 0, poor: false }));
+    w: p.width, h: p.height, site: "Openverse", pid: p.id, page: p.foreign_landing_url || p.url, tags: `${p.license ? `CC ${String(p.license).toUpperCase()}` : ""}${p.creator ? ` · ${p.creator}` : ""}`.trim(), bytes: +p.filesize || 0, score: 0, poor: false }));
 }
 async function wallhaven(q, page, big = true) {
   const d = await getJson(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(String(q || "").slice(0, 100))}&categories=110&purity=100&sorting=relevance${big ? "&atleast=1600x900" : ""}&page=${page}`);
-  return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", page: p.url, tags: "", bytes: p.file_size, score: Math.round((+p.favorites || 0) / 5) }));
+  return (d?.data || []).filter((p) => p.purity === "sfw").map((p) => ({ src: p.path, preview: p.thumbs?.large || p.thumbs?.small, kind: kindOfExt(String(p.file_type || "").split("/")[1] || "jpg"), w: p.dimension_x, h: p.dimension_y, site: "Wallhaven", pid: p.id, page: p.url, tags: "", bytes: p.file_size, score: Math.round((+p.favorites || 0) / 5) }));
 }
 
 // how the search terms are written (the same text on the machines: main.py /api/media/plan)
@@ -203,6 +205,44 @@ exports.mediaPeek = onRequest({ memory: "256MiB", timeoutSeconds: 60, maxInstanc
   } catch { res.status(504).send("no"); }
 });
 
+// "Tìm ảnh giống": what makes a picture itself on its site. Danbooru: its artist, its character, its series with a
+// telling tag; the other boards: their telling tags (not the head counts, hair colours and the like that every picture has);
+// Wallhaven and Openverse: their own "similar" and "related".
+const COMMON = new Set(("1girl 1boy 2girls 3girls multiple_girls solo solo_focus long_hair short_hair medium_hair very_long_hair looking_at_viewer blush smile open_mouth closed_mouth "
+  + "breasts small_breasts medium_breasts large_breasts huge_breasts simple_background white_background highres absurdres commentary_request commentary english_commentary bangs "
+  + "blue_eyes brown_eyes red_eyes green_eyes purple_eyes yellow_eyes black_hair brown_hair blonde_hair white_hair grey_hair pink_hair red_hair blue_hair silver_hair hair_ornament "
+  + "shirt skirt dress long_sleeves jewelry earrings holding standing sitting cowboy_shot full_body upper_body day outdoors indoors tagme translated translation_request "
+  + "navel cleavage collarbone thighs bare_shoulders gloves hat ribbon bow animal_ears tail wings").split(" "));
+const telling = (tags) => String(tags || "").split(/\s+/).filter((t) => t && !COMMON.has(t) && !/^(rating|order|score|width|height|user):/.test(t) && !/_request$|^highres|^absurdres|resolution/.test(t));
+function similarJobs(like, theme, kinds, page, on) {
+  const jobs = [], q = [], add = (site, name, go) => { if (on(site)) jobs.push([name, go]); };
+  const first = (str) => String(str || "").split(/\s+/).filter(Boolean)[0] || "";
+  if (like.site === "Wallhaven" && like.pid) { add("wallhaven", "Wallhaven", () => wallhaven(`like:${like.pid}`, page, false)); q.push({ site: "wallhaven", terms: `like:${like.pid}` }); }
+  else if (like.site === "Openverse" && like.pid) {
+    add("openverse", "Openverse", async () => { const d = await getJson(`https://api.openverse.org/v1/images/${encodeURIComponent(like.pid)}/related/?page_size=20`); return (d?.results || []).filter((p) => p.url && p.thumbnail).map((p) => ({ src: p.url, preview: p.thumbnail, kind: "img", w: p.width, h: p.height, site: "Openverse", pid: p.id, page: p.foreign_landing_url || p.url, tags: p.license ? `CC ${String(p.license).toUpperCase()}` : "", bytes: +p.filesize || 0, score: 0, poor: false })); });
+    q.push({ site: "openverse", terms: "related" });
+  } else {
+    const sim = like.sim || {};
+    const artist = first(sim.artist), character = first(sim.character), copyright = first(sim.copyright);
+    const general = telling(sim.general || sim.tags).filter((t) => t !== artist && t !== character && t !== copyright);
+    const named = telling(sim.tags).filter((t) => /_\(/.test(t));   // other boards: "name_(series)" tags are characters and series
+    const sets = [];
+    if (artist) sets.push(artist);                                  // the same hand: the closest likeness
+    if (character) sets.push(character + (general[0] ? ` ${general[0]}` : ""));
+    if (copyright && copyright !== "original") sets.push(copyright + (general[1] ? ` ${general[1]}` : general[0] ? ` ${general[0]}` : ""));
+    named.slice(0, 2).forEach((t) => sets.push(t));
+    if (sets.length < 3) sets.push(general.slice(0, 2).join(" "), general.slice(2, 4).join(" "));
+    for (const t of [...new Set(sets.filter(Boolean))].slice(0, 4)) {
+      q.push({ site: "danbooru", terms: t });
+      add("danbooru", "Danbooru", () => danbooru(t, theme, kinds, page));
+      add("konachan", "Konachan", () => moebooru("konachan.net", t, kinds, page));
+      add("yandere", "yande.re", () => moebooru("yande.re", t, kinds, page));
+    }
+    if (general.length) { const t = general.slice(0, 3).join(" "); q.push({ site: "safebooru", terms: t }); add("safebooru", "Safebooru", () => safebooru(t, kinds, page)); }
+  }
+  return { jobs, queries: q };
+}
+
 exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (req) => {
   const uid = await ownerOnly(req);
   const { theme, slot } = req.data || {};
@@ -219,11 +259,25 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
     if (key) { try { p = await plan(key, want, theme, slot, prompt); by = want; } catch (err) { console.warn("mediaSearch plan", err?.message); by = "keywords (AI lỗi)"; } }
     else by = "keywords (chưa có Claude API key)";
   }
+  const like = req.data?.like && typeof req.data.like === "object" ? { site: String(req.data.like.site || "").slice(0, 20), pid: String(req.data.like.pid ?? "").slice(0, 60), sim: req.data.like.sim && typeof req.data.like.sim === "object" ? Object.fromEntries(Object.entries(req.data.like.sim).map(([k, v]) => [k, String(v || "").slice(0, 400)])) : {} } : null;
+  if (like) p = { queries: [], note: "" };
   if (p) p.queries = p.queries.map((x) => ({ ...x, terms: clean(x.terms) })).filter((x) => x.terms);
-  if (!p || !p.queries.length) p = fallback(theme, slot, prompt);
+  if (!like && (!p || !p.queries.length)) p = fallback(theme, slot, prompt);
   // every query goes to the sites that read it: Danbooru's tags also to Konachan and yande.re, Wallhaven's words also to Openverse
-  const f = filterOf(req.data?.filters), on = (k) => f.sites.includes(k), jobs = [];
-  for (const x of p.queries) {
+  const f = filterOf(req.data?.filters), on = (k) => f.sites.includes(k);
+  let jobs = [];
+  if (like) { const sj = similarJobs(like, theme, kinds, page, on); jobs = sj.jobs; p.queries = sj.queries; p.note = "Ảnh giống ảnh bạn chọn: cùng họa sĩ, nhân vật, bộ truyện hoặc nhãn đặc trưng."; by = "tìm ảnh giống"; }
+  const cutOnly = f.bg === "alpha";
+  const withTag = (t, tag) => [tag, ...String(t).split(/\s+/).filter(Boolean)].slice(0, 2).join(" ");   // Danbooru takes two tags: the transparent one first
+  for (const x of like ? [] : p.queries) {
+    if (cutOnly && x.site === "danbooru") {
+      if (on("danbooru")) jobs.push(["Danbooru", () => danbooru(withTag(x.terms, "transparent_background"), theme, kinds, page)]);
+      if (on("konachan")) jobs.push(["Konachan", () => moebooru("konachan.net", `${x.terms} transparent`, kinds, page)]);   // its tag is "transparent"
+      if (on("yandere")) jobs.push(["yande.re", () => moebooru("yande.re", `${x.terms} transparent_png`, kinds, page)]);
+      continue;
+    }
+    if (cutOnly && x.site !== "safebooru") continue;
+    if (cutOnly) { if (on("safebooru")) jobs.push(["Safebooru", () => safebooru(`${x.terms} transparent_background`, kinds, page)]); continue; }
     if (x.site === "danbooru") {
       if (on("danbooru")) jobs.push(["Danbooru", () => danbooru(x.terms, theme, kinds, page)]);
       if (on("konachan")) jobs.push(["Konachan", () => moebooru("konachan.net", x.terms, kinds, page)]);
@@ -238,7 +292,7 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
   const seen = new Set(), items = [];
   let dropped = 0;
   for (const r of runs) for (const it of r.status === "fulfilled" ? r.value : []) {
-    if (!it.src || !it.preview || !kinds.includes(it.kind) || seen.has(it.src)) continue;
+    if (!it.src || !it.preview || !kinds.includes(it.kind) || seen.has(it.src) || (like && it.site === like.site && String(it.pid) === like.pid)) continue;
     if (it.kind === "clip" ? it.bytes > 30 * 1048576 : it.bytes > 12 * 1048576) continue;
     if (!good(it, f)) { dropped++; continue; }
     seen.add(it.src); items.push(it);
@@ -253,4 +307,4 @@ exports.mediaSearch = onCall({ memory: "512MiB", timeoutSeconds: 90 }, async (re
   return { items: await forBrowser(mixed), queries: p.queries, note: p.note, by: by || "keywords", failed, dropped };
 });
 
-exports._find = { danbooru, safebooru, wallhaven, moebooru, openverse, fallback, plan, good, filterOf };
+exports._find = { danbooru, safebooru, wallhaven, moebooru, openverse, fallback, plan, good, filterOf, similarJobs };

@@ -2391,4 +2391,11 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-view-pick { position:absolute; left:50%; bottom:44px; translate:-50% 0; padding:10px 20px; border-radius:999px; border:2px solid #fff; background:#000b; color:#fff; font:800 15px var(--font,system-ui); cursor:pointer; }
 .md-view-pick.on { background:var(--neon,#ff4fa3); }
 .md-view-pick.off { cursor:default; opacity:.8; }
+/* "≈ Tìm ảnh giống" */
+.md-pick-ai .md-like { position:absolute; z-index:3; right:6px; top:42px; display:grid; place-items:center; width:30px; height:30px; padding:0; border-radius:8px; border:2px solid #fff; background:#000a; color:#fff; font:900 17px/1 system-ui; cursor:pointer; }
+.md-pick-ai .md-like:hover, .md-pick-ai .md-like:focus-visible { background:var(--neon,#ff4fa3); }
+.md-like-bar { display:flex; align-items:center; gap:10px; padding:6px 10px; border:2px solid var(--neon,#ff4fa3); border-radius:10px; }
+.md-like-bar img { width:44px; height:58px; object-fit:cover; border-radius:6px; } .md-like-bar span { flex:1; }
+.md-view-like { position:absolute; left:50%; bottom:96px; translate:-50% 0; padding:8px 18px; border-radius:999px; border:2px solid #fff; background:#000b; color:#fff; font:800 14px var(--font,system-ui); cursor:pointer; }
+.md-view-like:hover { background:var(--neon,#ff4fa3); }
 

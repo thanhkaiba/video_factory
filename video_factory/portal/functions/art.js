@@ -151,13 +151,29 @@ function sniff(buf) {
     : head.slice(4, 8).toString() === "ftyp" ? ["mp4", "video/mp4", "clip"]
     : buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3 ? ["webm", "video/webm", "clip"] : null;
 }
+// A picture with see-through parts (a character cut out of its background): PNG with an alpha channel, WebP whose header
+// says so, GIF with a transparent colour. JPEG, AVIF (not read here) and clips: solid.
+function hasAlpha(buf, ext) {
+  try {
+    if (ext === "png") return [4, 6].includes(buf[25]) || buf.includes(Buffer.from("tRNS"));
+    if (ext === "webp") {
+      const chunk = buf.slice(12, 16).toString();
+      if (chunk === "VP8X") return (buf[20] & 0x10) !== 0;
+      if (chunk === "VP8L") return ((buf[24] >> 4) & 1) === 1;   // the alpha_is_used bit of the lossless header
+      return false;
+    }
+    if (ext === "gif") { for (let i = 13; i < Math.min(buf.length - 3, 2000); i++) if (buf[i] === 0x21 && buf[i + 1] === 0xf9) return (buf[i + 3] & 1) === 1; }
+  } catch { /* unreadable: solid */ }
+  return false;
+}
 async function keepInLibrary(uid, buf, type, extra) {
   const id = crypto.randomBytes(6).toString("hex"), token = crypto.randomUUID();
   const bucket = admin.storage().bucket(), path = `art/${uid}/media-${id}.${type[0]}`;
   await bucket.file(path).save(buf, { contentType: type[1], resumable: false, metadata: { cacheControl: "public, max-age=31536000", metadata: { firebaseStorageDownloadTokens: token } } });
   const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
-  await admin.database().ref(`vf/${uid}/medialib/${id}`).set({ src: url, kind: type[2], at: now(), bytes: buf.length, ...extra });
-  return { url, kind: type[2], id };
+  const alpha = type[2] !== "clip" && hasAlpha(buf, type[0]);
+  await admin.database().ref(`vf/${uid}/medialib/${id}`).set({ src: url, kind: type[2], at: now(), bytes: buf.length, alpha, ...extra });
+  return { url, kind: type[2], id, alpha };
 }
 const fileName = (x) => String(x || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
 
@@ -200,7 +216,7 @@ exports.mediaSet = onCall(async (req) => {
   const bucket = admin.storage().bucket().name;
   const ok = (u) => typeof u === "string" && u.length < 600 && (/^\/static\/art\/[\w./-]+$/.test(u) || u.startsWith(`https://firebasestorage.googleapis.com/v0/b/${bucket}/o/`));
   const items = (Array.isArray(req.data?.items) ? req.data.items : []).slice(0, 300).filter((x) => x && ok(x.src) && ["img", "gif", "clip"].includes(x.kind))
-    .map((x) => ({ src: x.src, kind: x.kind, ...(ok(x.poster) ? { poster: x.poster } : {}), ...(x.name ? { name: String(x.name).slice(0, 80) } : {}) }));
+    .map((x) => ({ src: x.src, kind: x.kind, ...(ok(x.poster) ? { poster: x.poster } : {}), ...(x.name ? { name: String(x.name).slice(0, 80) } : {}), ...(x.alpha ? { alpha: true } : {}) }));
   await admin.database().ref(`vf/${uid}/media/${theme}/${slot}`).set(req.data?.reset ? null : { at: now(), items });   // kept even when empty: an emptied place stays empty
   return { ok: true, count: items.length };
 });

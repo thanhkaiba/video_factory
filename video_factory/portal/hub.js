@@ -2614,7 +2614,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const cast = (window.VFWaifu?.all?.() || []).filter((x) => !x.src).map((x) => img(`/static/art/waifu/${x.id}.webp`, x.name));
     const sleeps = (moving) => [1, 2, 3, 4].map((n) => (moving ? { src: `/static/art/mood/s${n}.mp4`, kind: "clip", poster: `/static/art/mood/s${n}.jpg` } : img(`/static/art/mood/s${n}.jpg`)));
     return {
-      full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), nhanvat: [], lounge: wide.map((n) => clipN(n, true)), cutin: cuts.map((n) => clipN(n, true)), opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
+      full: { anh: lie, loading: [], gif: [], sleep: sleeps(true), nhanvat: [], lounge: wide.map((n) => clipN(n, true)), cutin: [], opening: [...own.map((u) => ({ src: u, kind: "clip" })), ...Array.from({ length: m.clips }, (_, i) => i + 1).filter((i) => !hidden.includes(i)).map((i) => ({ src: `/static/art/clip/c${i}.mp4`, kind: "clip", poster: `/static/art/clip/c${i}.jpg` }))] },
       calm: { anh: lie, loading: cute, gif: [], opening: [], sleep: sleeps(false), nhanvat: [], lounge: wide.map((n) => clipN(n, false)), cutin: [] },
       funny: { anh: funny, loading: cute, gif: [], opening: [], sleep: cute.slice(0, 4), nhanvat: [], lounge: funny.slice(0, 12), cutin: funny.slice(12, 24) },
     }[theme]?.[slot] || [];
@@ -2650,7 +2650,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const m = MANIFEST || { funny: [], gif: [], waifu: [], clips: 0 }, gone = mediaGone(), out = new Map();
     const names = Object.fromEntries((window.VFWaifu?.all?.() || []).map((x) => [x.id, x.name]));
     const add = (x, group) => { if (x?.src && !gone.has(x.src) && !out.has(x.src)) out.set(x.src, { kind: kindOf(x.src), ...x, group }); };
-    Object.entries(H.mediaLib || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0)).forEach(([id, x]) => x && add({ src: x.src, kind: x.kind, name: x.name || "", from: x.from, link: x.link, id }, "own"));
+    Object.entries(H.mediaLib || {}).sort((a, b) => (b[1]?.at || 0) - (a[1]?.at || 0)).forEach(([id, x]) => x && add({ src: x.src, kind: x.kind, name: x.name || "", from: x.from, link: x.link, id, alpha: !!x.alpha }, "own"));
     H.mediaOld.own.forEach((u) => add({ src: u, kind: "clip" }, "own"));   // clips of the old opening-screen list
     for (const [t, slots] of Object.entries(H.media || {})) if (t !== "_gone" && slots) for (const sl of Object.values(slots)) for (const x of sl?.items || []) if (x?.src && !x.src.startsWith("/static/")) add(x, "own");
     m.waifu.forEach((f) => add({ src: `/static/art/waifu/${f}`, name: names[f.replace(/\.\w+$/, "")] || "" }, "waifu"));
@@ -2680,7 +2680,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     v.id = "md-view"; v.className = "md-view"; v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", "Xem cả ảnh");
     // a picture with a tick in its list (the search results, the library picker) can be picked from here too
     const tickOf = (b) => b.closest(".md-pk")?.querySelector('input[type="checkbox"]');
-    const pickBtn = (b) => { const c = tickOf(b); if (!c) return ""; return c.disabled ? '<span class="md-view-pick off">Đã có trong mục</span>'
+    const likeOf = (b) => b.closest(".md-pk")?.querySelector("[data-like]");
+    const pickBtn = (b) => { const l = likeOf(b), c = tickOf(b); return (l ? '<button type="button" class="md-view-like" data-vlike>≈ Tìm ảnh giống</button>' : "") + pickOne(c); };
+    const pickOne = (c) => { if (!c) return ""; return c.disabled ? '<span class="md-view-pick off">Đã có trong mục</span>'
       : `<button type="button" class="md-view-pick ${c.checked ? "on" : ""}" data-vpick aria-pressed="${c.checked}">${c.checked ? "✓ Đã chọn · bấm để bỏ" : "＋ Chọn ảnh này"}</button>`; };
     const show = () => {
       const b = all[i], src = b.dataset.zoom, kind = b.dataset.zkind;
@@ -2692,14 +2694,34 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const step = (d) => { i = (i + d + all.length) % all.length; show(); };
     function key(ev) { if (ev.key === "Escape") close(); else if (ev.key === "ArrowRight") step(1); else if (ev.key === "ArrowLeft") step(-1); else if (ev.key === " " || ev.key === "Enter") { if (tickOf(all[i])) { ev.preventDefault(); toggle(); } } }
     addEventListener("keydown", key);
-    v.onclick = (ev) => { if (ev.target.closest("[data-vpick]")) return toggle(); if (ev.target.closest("[data-vp]")) return step(-1); if (ev.target.closest("[data-vn]")) return step(1); if (ev.target === v || ev.target.closest("[data-vx]")) close(); };
+    v.onclick = (ev) => { if (ev.target.closest("[data-vlike]")) { const l = likeOf(all[i]); close(); l?.click(); return; } if (ev.target.closest("[data-vpick]")) return toggle(); if (ev.target.closest("[data-vp]")) return step(-1); if (ev.target.closest("[data-vn]")) return step(1); if (ev.target === v || ev.target.closest("[data-vx]")) close(); };
     let x0 = null;
     v.addEventListener("touchstart", (ev) => { x0 = ev.touches[0].clientX; }, { passive: true });
     v.addEventListener("touchend", (ev) => { if (x0 == null) return; const dx = ev.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); });
     show(); document.body.append(v); v.querySelector("[data-vx]").focus();
   }
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-zoom]"); if (!b) return; ev.preventDefault(); ev.stopPropagation(); mediaView(b); }, true);
-  const asItem = (x) => ({ src: x.src, kind: x.kind, ...(x.poster ? { poster: x.poster } : {}), ...(x.name ? { name: x.name } : {}) });
+  const asItem = (x) => ({ src: x.src, kind: x.kind, ...(x.poster ? { poster: x.poster } : {}), ...(x.name ? { name: x.name } : {}), ...(isAlpha(x) ? { alpha: true } : {}) });
+  // Where a picture goes by its background: the character places want a figure cut out of its background (it stands on the
+  // page), the card and frame places a picture that fills its frame. "" = either.
+  const BG_RULE = {
+    full: { nhanvat: "alpha", cutin: "alpha", loading: "alpha", anh: "opaque", lounge: "opaque", sleep: "opaque" },
+    calm: { nhanvat: "alpha", cutin: "alpha", anh: "opaque", lounge: "opaque", sleep: "opaque" },
+    funny: { anh: "opaque", lounge: "opaque", sleep: "opaque" },
+  };
+  const bgRule = (theme, slot) => BG_RULE[theme]?.[slot] || "";
+  const BG_NAME = { alpha: "ảnh nền trong suốt (nhân vật tách nền)", opaque: "ảnh có nền (lấp đầy khung)" };
+  const cutIds = () => (H.cutIds ||= new Set((window.VFWaifu?.all?.() || []).filter((m) => m.cut && !m.src).map((m) => m.id)));
+  const isAlpha = (x) => {
+    if (!x || x.kind === "clip") return false;
+    if (x.alpha != null) return !!x.alpha;
+    const w = /^\/static\/art\/waifu\/([\w-]+)\.webp$/.exec(x.src || "");
+    return !!(w && cutIds().has(w[1]));
+  };
+  const fits = (x, theme, slot) => {
+    const k = MEDIA_SLOTS.find((z) => z[0] === slot)?.[3] || [], r = bgRule(theme, slot);
+    return k.includes(x.kind) && (r === "alpha" ? isAlpha(x) : r === "opaque" ? !isAlpha(x) : true);
+  };
   const readB64 = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(new Error("Không đọc được file.")); fr.readAsDataURL(f); });
   // files from the computer -> the library; each one's new item
   async function libUpload(files, kinds, tell) {
@@ -2711,14 +2733,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (f.size > max * 1048576) throw new Error(`${f.name} nặng ${(f.size / 1048576).toFixed(1)} MB; tải từ máy tối đa ${max} MB${k === "clip" ? " (video to hơn: đưa lên mạng rồi dùng “Từ link”, tối đa 30 MB)" : ""}.`);
       tell?.(`Đang tải lên ${n + 1}/${files.length}: ${f.name}`);
       const r = await R().fn("mediaUpload", { data: await readB64(f), name: f.name.slice(0, 80) });
-      added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80) });
+      added.push({ src: r.url, kind: r.kind, name: f.name.slice(0, 80), alpha: !!r.alpha });
     }
     return added;
   }
   async function libFromLink(url, kinds) {
     const r = await R().fn("mediaFromLink", { url });
-    if (kinds && !kinds.includes(r.kind)) throw new Error(`Đã thêm vào kho, nhưng mục này không nhận ${KIND_NAME[r.kind].toLowerCase()}.`);
-    return { src: r.url, kind: r.kind };
+
+    return { src: r.url, kind: r.kind, alpha: !!r.alpha };
   }
 
   // "＋ Thêm": from the library, from the computer, from a link. Whatever is new joins the library; the picked ones join the place.
@@ -2746,7 +2768,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     let [, slotName, , kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
     if (libOnly) kinds = [opt.kind || "img"];
     const have = new Set(libOnly ? mediaLibrary().map((x) => x.src) : mediaList(theme, slot).map((x) => x.src));
-    const pool = mediaLibrary().filter((x) => kinds.includes(x.kind));
+    const rule = libOnly ? "" : bgRule(theme, slot);
+    const pool = mediaLibrary().filter((x) => (libOnly ? kinds.includes(x.kind) : fits(x, theme, slot)));
     const groups = LIB_GROUPS.filter(([g]) => pool.some((x) => x.group === g));
     let tab = libOnly ? "ai" : opt.tab || "lib", group = groups[0]?.[0] || "own", shown = 120;
     const picked = new Set();
@@ -2762,6 +2785,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     addEventListener("keydown", esc);
     const accept = [kinds.includes("clip") ? "video/mp4,video/webm" : "", kinds.includes("img") ? "image/webp,image/png,image/jpeg,image/avif" : "", kinds.includes("gif") || kinds.includes("img") ? "image/gif" : ""].filter(Boolean).join(",");
     const finish = async (items, msg) => {
+      const off = libOnly ? [] : items.filter((x) => !fits(x, theme, slot));
+      items = items.filter((x) => !off.includes(x));
+      if (off.length) msg = `${msg || ""} ${off.length} file không hợp mục này (${rule ? `mục chỉ nhận ${BG_NAME[rule]}` : "sai loại"}): đã vào kho, chưa vào mục.`.trim();
       const fresh = items.filter((x) => !have.has(x.src));
       if (fresh.length && !libOnly) await mediaSave(theme, slot, [...fresh.map(asItem), ...mediaList(theme, slot)]);
       close(); await drawMedia(); say(msg || `Đã thêm ${fresh.length} vào ${placeName(theme, slot)}.`);
@@ -2771,7 +2797,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       box.innerHTML = `<div class="md-modal-in"><div class="md-modal-head"><div>${libOnly ? `<b>🔎 AI tìm ảnh cho kho</b><div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap">
           <select id="ai-theme" aria-label="Theme">${MEDIA_THEMES.map(([t, jp, vn]) => `<option value="${t}" ${t === theme ? "selected" : ""}>${jp} ${vn}</option>`).join("")}</select>
           <select id="ai-kind" aria-label="Loại">${["img", "gif", "clip"].map((k) => `<option value="${k}" ${kinds[0] === k ? "selected" : ""}>${KIND_NAME[k]}</option>`).join("")}</select></div>`
-          : `<b>Thêm vào ${e(placeName(theme, slot))}</b><div class="muted">Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}</div>`}</div><button type="button" class="btn small" data-x aria-label="Đóng">✕</button></div>
+          : `<b>Thêm vào ${e(placeName(theme, slot))}</b><div class="muted">Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}${rule ? ` · <b>chỉ ${BG_NAME[rule]}</b>` : ""}</div>`}</div><button type="button" class="btn small" data-x aria-label="Đóng">✕</button></div>
         <div class="md-tabs" role="tablist" ${libOnly ? "hidden" : ""}>${[["lib", "Từ kho"], ["ai", "🔎 AI tìm thêm"], ["pc", "Từ máy tính"], ["link", "Từ link"]].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
         ${tab === "lib" ? `<div class="md-tabs md-sub">${groups.map(([g, n]) => `<button data-group="${g}" aria-selected="${g === group}">${n} <span class="badge">${pool.filter((x) => x.group === g).length}</span></button>`).join("")}</div>
           <div class="md-pick md-pick-lg">${list.slice(0, shown).map((x) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e(x.name || "")}${have.has(x.src) ? " (đã có trong mục)" : ""}"><input type="checkbox" value="${e(x.src)}" ${have.has(x.src) ? "checked disabled" : picked.has(x.src) ? "checked" : ""}>${thumb(x)}${x.kind !== "img" ? `<i class="md-kind">${KIND_NAME[x.kind]}</i>` : ""}</label>`).join("") || '<p class="muted">Nhóm này trống.</p>'}</div>
@@ -2791,13 +2817,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
                   <label class="check"><input type="checkbox" data-fopt="small" ${ff.small ? "checked" : ""}> Bỏ ảnh nhỏ: cạnh ngắn dưới <select data-fmin>${[600, 1000, 1500, 2000].map((n) => `<option value="${n}" ${ff.minSide === n ? "selected" : ""}>${n} px</option>`).join("")}</select> <span class="muted">(GIF dưới 360 px, video dưới 480 px)</span></label>
                   <label class="check"><input type="checkbox" data-fopt="poor" ${ff.poor ? "checked" : ""}> Bỏ ảnh bị gắn nhãn kém <span class="muted">(mờ, độ phân giải thấp, vỡ nét, lỗi tay chân, ảnh AI, watermark, phóng to, phác thảo, vẽ dở)</span></label>
                   <label class="check"><input type="checkbox" data-fopt="votes" ${ff.votes ? "checked" : ""}> Bỏ ảnh ít người thích <span class="muted">(Danbooru, Konachan, yande.re: dưới 3 điểm; GIF/video dưới 2)</span></label>
+                  <div><b>Nền ảnh</b> ${rule ? `<span class="muted">mục này chỉ nhận ${BG_NAME[rule]}</span>` : `<select data-fbg><option value="" ${!ff.bg ? "selected" : ""}>Bất kỳ</option><option value="alpha" ${ff.bg === "alpha" ? "selected" : ""}>Chỉ nền trong suốt (nhân vật tách nền)</option><option value="opaque" ${ff.bg === "opaque" ? "selected" : ""}>Chỉ ảnh có nền</option></select>`}</div>
                   <div class="muted">Luôn bỏ: ảnh khoả thân / 18+, ảnh trông như trẻ em, máu me.</div></div></div>`; })()}
             </details>
             ${F.warn ? `<div class="job-off" role="alert" style="margin:0">${e(F.warn)}</div>` : ""}
+            ${F.like ? `<div class="md-like-bar"><img src="${e(F.like.preview || "")}" alt="" referrerpolicy="no-referrer"><span>Đang tìm <b>ảnh giống</b> ảnh này (${e(F.like.site)})</span><button type="button" class="btn small" data-unlike>Bỏ, tìm theo chữ</button></div>` : ""}
             ${F.asked ? `<p class="muted" style="margin:0">${F.note ? e(F.note) + " · " : ""}${F.items.length} kết quả${F.dropped ? ` (đã lọc bỏ ${F.dropped} ảnh nhỏ, mờ hoặc ít người thích)` : ""} · từ khoá: ${(F.queries || []).map((x) => `<code>${e(x.site)}: ${e(x.terms)}</code>`).join(" ")}${F.by ? ` · ${e(F.by)}` : ""}${F.failed?.length ? ` · <span title="${e(F.failed.join("\n"))}">${F.failed.length} trang không trả lời</span>` : ""}</p>` : ""}
             </div>
           ${F.items.length ? `<div class="row md-ai-sel" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><span class="muted">Bấm vào ảnh để chọn, ⛶ để xem to.</span><button type="button" class="btn small" data-fi-all>Chọn tất cả</button><button type="button" class="btn small" data-fi-none>Bỏ chọn</button></div>` : ""}
-          <div class="md-pick md-pick-lg md-pick-ai">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${zoomBtn(x.view || x.src, x.kind)}<i class="md-kind">${e(x.site)}${x.w ? ` · ${x.w}×${x.h}` : ""}${x.kind !== "img" ? ` · ${KIND_NAME[x.kind]}` : ""}</i><b class="md-tick" aria-hidden="true">✓</b><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
+          <div class="md-pick md-pick-lg md-pick-ai">${F.items.map((x, i) => `<label class="md-pk ${have.has(x.src) ? "on" : ""}" title="${e([x.site, x.tags, x.w && `${x.w}×${x.h}`].filter(Boolean).join(" · "))}"><input type="checkbox" value="${i}" data-fi ${have.has(x.src) ? "checked disabled" : F.picked.has(i) ? "checked" : ""}><img src="${e(x.preview)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${zoomBtn(x.view || x.src, x.kind)}<i class="md-kind">${e(x.site)}${x.w ? ` · ${x.w}×${x.h}` : ""}${x.kind !== "img" ? ` · ${KIND_NAME[x.kind]}` : ""}${x.alpha ? " · tách nền" : ""}</i><b class="md-tick" aria-hidden="true">✓</b><button type="button" class="md-like" data-like="${i}" title="Tìm ảnh giống ảnh này" aria-label="Tìm ảnh giống ảnh này">≈</button><a class="md-src" href="${e(x.page)}" target="_blank" rel="noopener noreferrer" title="Mở trang gốc" aria-label="Mở trang gốc">↗</a></label>`).join("") || (F.asked && !F.busy ? '<p class="muted">Không tìm thấy gì hợp. Thử chữ khác, hoặc đổi AI.</p>' : "")}</div>
           ${F.asked && F.items.length ? `<button type="button" class="btn small" data-find-more style="margin-top:8px" ${F.busy ? "disabled" : ""}>Tìm thêm (trang ${F.page + 1})</button>` : ""}
           <div class="md-modal-foot"><span class="muted" data-status role="status" style="flex:1;align-self:center"></span><button type="button" class="btn primary" data-fi-ok ${F.picked.size ? "" : "disabled"}>Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}</button></div>`
         : tab === "pc" ? `<div class="md-drop"><p>Chọn ${kinds.map((k) => KIND_NAME[k].toLowerCase()).join(", ")} trên máy. File sẽ vào kho, rồi vào mục này.</p><button type="button" class="btn primary" data-pc>Chọn file…</button><input type="file" accept="${accept}" multiple hidden data-file>
@@ -2814,6 +2842,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const t = ev.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; return void draw(); }
       const g = ev.target.closest("[data-group]"); if (g) { group = g.dataset.group; shown = 120; return void draw(); }
       if (ev.target.closest("[data-more]")) { shown += 240; return void draw(); }
+      const likeBtn = ev.target.closest("[data-like]");
+      if (likeBtn) { const it = F.items[+likeBtn.dataset.like]; if (!it) return; F.like = { site: it.site, pid: it.pid, sim: it.sim, preview: it.preview }; return void box.querySelector("[data-find]")?.click(); }
+      if (ev.target.closest("[data-unlike]")) { F.like = null; return void box.querySelector("[data-find]")?.click(); }
       const findBtn = ev.target.closest("[data-find], [data-find-more]");
       if (findBtn) {
         const more = findBtn.hasAttribute("data-find-more");
@@ -2825,6 +2856,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           const m = /^w:([^:]+):(.+)$/.exec(F.model);
           let extra = {};
           F.warn = "";
+          if (F.like) return R().fn("mediaSearch", { theme, slot, page: F.page, filters: { ...findFilters(), bg: rule || findFilters().bg || "" }, like: { site: F.like.site, pid: F.like.pid, sim: F.like.sim } });   // "≈": the picture is the question
           if (m && !(more && F.planned)) {
             // the machine could not write the terms (an older app, Claude Code signed out, the machine just went off):
             // the search still runs, on the words as typed, and the panel says why
@@ -2836,7 +2868,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
             }
           }
           if (m && F.planned?.queries?.length) extra = { queries: F.planned.queries, note: F.planned.note || "", by: `${wname(m[1])} · ${F.planned.by || ""}` };
-          return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, filters: findFilters(), ...extra });
+          return R().fn("mediaSearch", { theme, slot, prompt: F.prompt, model: m ? "none" : F.model, page: F.page, filters: { ...findFilters(), bg: rule || findFilters().bg || "" }, ...extra });
         })().then((r) => {
           const known = new Set(F.items.map((x) => x.src));
           F.items.push(...(r.items || []).filter((x) => !known.has(x.src)));
@@ -2874,11 +2906,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     box.onchange = (ev) => {
       const fi = ev.target.closest("input[data-fi]");
       if (fi) { fi.checked ? F.picked.add(+fi.value) : F.picked.delete(+fi.value); const ok = box.querySelector("[data-fi-ok]"); if (ok) { ok.disabled = !F.picked.size; ok.textContent = `Lấy ${F.picked.size || ""} ảnh đã chọn về kho${libOnly ? "" : " và thêm vào mục"}`; } return; }
-      if (ev.target.matches("[data-fsite], [data-fopt], [data-fmin]")) {   // the filter: kept for next time, used at the next search
+      if (ev.target.matches("[data-fsite], [data-fopt], [data-fmin], [data-fbg]")) {   // the filter: kept for next time, used at the next search
         const ff = findFilters();
         if (ev.target.dataset.fsite) ff.sites = [...box.querySelectorAll("[data-fsite]")].filter((x) => x.checked).map((x) => x.dataset.fsite);
         if (ev.target.dataset.fopt) ff[ev.target.dataset.fopt] = ev.target.checked;
         if (ev.target.matches("[data-fmin]")) ff.minSide = +ev.target.value;
+        if (ev.target.matches("[data-fbg]")) ff.bg = ev.target.value;
         if (!ff.sites.length) { ev.target.checked = true; return say("Để lại ít nhất một nguồn.", true); }
         try { localStorage.setItem("vf-find-filters", JSON.stringify(ff)); } catch {}
         F.filterOpen = true; return void draw();
@@ -2900,22 +2933,23 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
 
   function drawLibrary(tok) {
     const use = mediaUsage(), all = mediaLibrary();
-    const f = H.libFilter || (H.libFilter = { kind: "", group: "", shown: 120 });
-    const list = all.filter((x) => (!f.kind || x.kind === f.kind) && (!f.group || x.group === f.group));
-    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([, , , k]) => k.includes(kind)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
+    const f = H.libFilter || (H.libFilter = { kind: "", group: "", bg: "", shown: 120 });
+    const list = all.filter((x) => (!f.kind || x.kind === f.kind) && (!f.group || x.group === f.group) && (!f.bg || (f.bg === "alpha") === isAlpha(x)));
+    const targets = (x) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([sl]) => fits(x, t, sl)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
     const chip = (key, val, label, n) => `<button data-lf="${key}" data-lv="${val}" aria-selected="${f[key] === val}">${label}${n != null ? ` <span class="badge">${n}</span>` : ""}</button>`;
     const card = (x, i) => { const u = use.get(x.src) || [];
       return `<figure class="md-card lib" data-i="${i}">${thumb(x)}<figcaption>
-        <span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind]}</span><span class="badge">${LIB_GROUPS.find((g) => g[0] === x.group)?.[1]}</span>${x.from === "link" ? '<span class="badge" title="' + e(x.link || "") + '">từ link</span>' : ""}</span>
+        <span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind]}</span><span class="badge">${LIB_GROUPS.find((g) => g[0] === x.group)?.[1]}</span>${isAlpha(x) ? '<span class="badge ok">Tách nền</span>' : ""}${x.from === "link" ? '<span class="badge" title="' + e(x.link || "") + '">từ link</span>' : ""}</span>
         ${x.name ? `<b class="md-name" title="${e(x.name)}">${e(x.name)}</b>` : ""}
         <span class="muted md-used">${u.length ? `Dùng ở ${u.length} mục: ${u.map(([t, sl]) => e(placeName(t, sl))).join(", ")}` : "Chưa dùng ở mục nào"}</span>
-        <select class="md-to" aria-label="Thêm vào mục"><option value="">Thêm vào mục…</option>${targets(x.kind)}</select>
+        <select class="md-to" aria-label="Thêm vào mục"><option value="">Thêm vào mục…</option>${targets(x)}</select>
         <span class="md-acts"><button class="btn small" data-lib-add="${i}">Thêm vào mục</button><button class="btn small danger" data-lib-del="${i}" title="Xoá vĩnh viễn khỏi kho và mọi mục">Xoá khỏi kho</button></span></figcaption></figure>`; };
     return { html: `<div class="muted" style="margin:10px 0">Mọi ảnh, GIF và video của portal ở một chỗ. Các theme chỉ dùng lại ảnh trong kho: thêm một ảnh vào mục nào cũng không tạo bản sao, xoá khỏi kho là mất ở mọi mục.</div>
       <div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn primary fit" id="lib-pc">＋ Tải từ máy tính</button><input type="file" id="lib-file" accept="image/webp,image/png,image/jpeg,image/gif,image/avif,video/mp4,video/webm" multiple hidden><button class="btn fit" id="lib-ai">🔎 AI tìm ảnh</button>
         <span class="row" style="gap:6px;flex:1;min-width:240px"><input id="lib-url" type="url" placeholder="Dán link ảnh, GIF hoặc video…" autocomplete="off" style="flex:1"><button class="btn fit" id="lib-link">Lấy về kho</button></span></div>
       <p class="muted" id="lib-status" role="status" style="margin:0"></p>
       <div class="md-tabs md-sub">${chip("kind", "", "Tất cả", all.length)}${["img", "gif", "clip"].map((k) => chip("kind", k, KIND_NAME[k], all.filter((x) => x.kind === k).length)).join("")}</div>
+      <div class="md-tabs md-sub">${chip("bg", "", "Mọi nền")}${chip("bg", "alpha", "Nền trong suốt", all.filter(isAlpha).length)}${chip("bg", "opaque", "Có nền", all.filter((x) => !isAlpha(x)).length)}</div>
       <div class="md-tabs md-sub">${chip("group", "", "Mọi nguồn")}${LIB_GROUPS.map(([g, n]) => chip("group", g, n, all.filter((x) => x.group === g).length)).join("")}</div>
       <div class="md-grid md-lib" style="margin-top:10px">${list.slice(0, f.shown).map(card).join("") || '<p class="muted">Không có gì ở đây.</p>'}</div>
       ${list.length > f.shown ? `<button class="btn" id="lib-more" style="margin-top:10px">Xem thêm (${list.length - f.shown})</button>` : ""}`,
@@ -2959,19 +2993,19 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     }
     const [, , what, kinds] = MEDIA_SLOTS.find((x) => x[0] === slot);
     const list = mediaList(theme, slot), mine = !!mediaOwn(theme, slot);
-    const targets = (kind) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([sl, , , k]) => k.includes(kind) && !(t === theme && sl === slot)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
+    const targets = (x) => MEDIA_THEMES.flatMap(([t, jp]) => MEDIA_SLOTS.filter(([sl]) => fits(x, t, sl) && !(t === theme && sl === slot)).map(([sl, name]) => `<option value="${t}:${sl}">${jp} · ${name}</option>`)).join("");
     const card = (x, i) => `<figure class="md-card" data-i="${i}">${thumb(x)}
       <figcaption><span class="row" style="gap:6px;flex-wrap:wrap"><span class="badge">${KIND_NAME[x.kind] || "Ảnh"}</span><span class="badge">${x.src.startsWith("/static/") ? "Có sẵn" : "Của bạn"}</span></span>
-        <select class="md-to" aria-label="Chép hoặc chuyển sang"><option value="">Sang mục khác…</option>${targets(x.kind)}</select>
+        <select class="md-to" aria-label="Chép hoặc chuyển sang"><option value="">Sang mục khác…</option>${targets(x)}</select>
         <span class="md-acts"><button class="btn small" data-copy="${i}" title="Mục kia cũng dùng ảnh này, ở đây vẫn giữ">Chép sang</button><button class="btn small" data-move="${i}" title="Đưa sang mục đã chọn, bỏ khỏi đây">Chuyển</button><button class="btn small" data-drop="${i}" title="Chỉ bỏ khỏi mục này; ảnh vẫn ở trong kho">Bỏ khỏi mục</button></span></figcaption></figure>`;
     $v().innerHTML = `${head}
       <div class="md-tabs md-sub" role="tablist">${MEDIA_SLOTS.map(([sl, name]) => `<button role="tab" data-md-slot="${sl}" aria-selected="${sl === slot}">${name} <span class="badge">${mediaList(theme, sl).length}</span></button>`).join("")}</div>
-      <div class="muted" style="margin:8px 0">${what}. Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
+      <div class="muted" style="margin:8px 0">${what}. Mục này nhận: ${kinds.map((k) => KIND_NAME[k]).join(", ")}${bgRule(theme, slot) ? ` · <b>chỉ ${BG_NAME[bgRule(theme, slot)]}</b>` : ""}. ${mine ? "Đây là danh sách bạn đã chỉnh." : "Đang dùng danh sách có sẵn của portal; sửa gì ở đây là thành danh sách riêng của bạn."}</div>
       <div class="row" style="margin:10px 0;gap:10px;flex-wrap:wrap;align-items:center">
         <button class="btn primary fit" id="md-add">＋ Thêm vào mục này</button><button class="btn fit" id="md-ai">🔎 AI tìm thêm</button>
         ${mine ? '<button class="btn fit" id="md-reset">Về danh sách có sẵn</button>' : ""}
         ${slot === "opening" || slot === "loading" ? '<button class="btn fit" id="md-try">Xem thử màn hình mở web</button>' : ""}</div>
-      <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : slot === "nhanvat" ? (theme === "funny" ? "Trống: theme おもしろ dùng ảnh ở mục Ảnh cho mọi nhân vật." : "Trống: dùng dàn nhân vật có sẵn (nút “Đổi nhân vật”). Thêm ảnh vào đây thì mỗi nhân vật nhận một ảnh trong danh sách này.") : "Mục này trống."}</div>`}</div></div>`;
+      <div class="md-grid">${list.map(card).join("") || `<div class="muted" style="padding:14px 0">${slot === "loading" && theme === "full" ? "Trống: màn tải dùng ảnh của nhân vật đang chọn." : slot === "gif" ? "Trống: mỗi nhân vật dùng GIF riêng của mình." : slot === "cutin" ? "Trống: dùng các clip cắt cảnh có sẵn của app. Thêm ảnh nhân vật tách nền vào đây để thay bằng ảnh của bạn." : slot === "nhanvat" ? (theme === "funny" ? "Trống: theme おもしろ dùng ảnh ở mục Ảnh cho mọi nhân vật." : "Trống: dùng dàn nhân vật có sẵn (nút “Đổi nhân vật”). Thêm ảnh vào đây thì mỗi nhân vật nhận một ảnh trong danh sách này.") : "Mục này trống."}</div>`}</div></div>`;
     pageHead(); hoverPlay();
     q("#md-add").onclick = () => mediaAdder(theme, slot);
     q("#md-ai").onclick = () => mediaAdder(theme, slot, { tab: "ai" });
