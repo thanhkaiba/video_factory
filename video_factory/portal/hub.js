@@ -2213,7 +2213,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   async function pollLive() {  // a machine's page: its load, state and history every 10 s (forms being typed stay)
     clearTimeout(pollLive.t);
     if (!H.active || H.route.page !== "machine") return;
-    if (!document.hidden) { await loadWorkers().catch(() => {}); if (H.route.page === "machine") drawLive(H.route.id); }
+    // the heartbeat arrives by its stream (watchBeats): here only the page is drawn again; the machine's logs and history
+    // are read every 2 minutes by refresh(). Reading everything every 10 s cost megabytes an hour of database downloads.
+    if (!document.hidden && H.route.page === "machine") drawLive(H.route.id);
     pollLive.t = setTimeout(pollLive, 10000);
   }
   async function pollTasks(id) {
