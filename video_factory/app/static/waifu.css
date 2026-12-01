@@ -2497,3 +2497,4 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
   .turns li.turn-taken .turn-seal { margin-left:0; flex:1 1 100%; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; }
   .turns li.turn-taken .turn-seal i { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 }
+.turn-seal b { white-space:nowrap; }
