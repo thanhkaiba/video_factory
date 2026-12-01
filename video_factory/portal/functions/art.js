@@ -229,7 +229,12 @@ exports.mediaDelete = onCall(async (req) => {
   const bucket = admin.storage().bucket();
   const mine = src.startsWith(`https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/`);
   if (!(mine || /^\/static\/art\/[\w./-]+$/.test(src)) || src.length > 600) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
-  const db = admin.database(), root = db.ref(`vf/${uid}/media`), all = (await root.get()).val() || {};
+  const db = admin.database(), root = db.ref(`vf/${uid}/media`);
+  const places = Array.isArray(req.data?.places) ? req.data.places.filter((p) => Array.isArray(p) && THEMES.includes(p[0]) && SLOTS.includes(p[1])).slice(0, 80) : null;
+  const all = {};
+  if (places) {   // only where the page says it is (each place a few KB), not the whole library
+    await Promise.all(places.map(async ([t, s]) => { const items = (await root.child(`${t}/${s}/items`).get()).val(); (all[t] ||= {})[s] = { items }; }));
+  } else Object.assign(all, (await root.get()).val() || {});
   const up = {};
   for (const t of THEMES) for (const s of SLOTS) {
     const items = all?.[t]?.[s]?.items;
@@ -237,8 +242,10 @@ exports.mediaDelete = onCall(async (req) => {
   }
   if (!mine) up[`_gone/${Buffer.from(src).toString("base64").replace(/[/+=]/g, "_")}`] = src;   // a built-in one: left out of every list and the picker
   if (Object.keys(up).length) await root.update(up);
-  const lib = (await db.ref(`vf/${uid}/medialib`).get()).val() || {};   // out of the library
-  for (const [id, x] of Object.entries(lib)) if (x?.src === src) await db.ref(`vf/${uid}/medialib/${id}`).remove();
+  // out of the library: the entries the page names (each checked), or all of it read when it names none
+  const ids = Array.isArray(req.data?.lib) ? req.data.lib.filter((i) => typeof i === "string" && /^[\w-]{1,64}$/.test(i)).slice(0, 20) : null;
+  if (ids) { for (const id of ids) { const r = db.ref(`vf/${uid}/medialib/${id}`); if ((await r.child("src").get()).val() === src) await r.remove(); } }
+  else { const lib = (await db.ref(`vf/${uid}/medialib`).get()).val() || {}; for (const [id, x] of Object.entries(lib)) if (x?.src === src) await db.ref(`vf/${uid}/medialib/${id}`).remove(); }
   const clips = (await db.ref(`vf/${uid}/clip`).get()).val() || {};   // a clip of the old opening-screen list
   for (const [id, c] of Object.entries(clips)) if (c?.url === src) await db.ref(`vf/${uid}/clip/${id}`).remove();
   const n = /^\/static\/art\/clip\/c(\d+)\.mp4$/.exec(src)?.[1];

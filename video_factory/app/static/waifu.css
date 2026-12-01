@@ -2505,7 +2505,8 @@ img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-sh
 /* the overview's big character: whole, from head to the frame's foot */
 .kv-char { height:100% !important; }
 /* a channel's or machine's card: its character whole, standing at the right edge, not a crop of her face */
-.mg-host.pa { width:210px !important; clip-path:none !important; }   /* the slanted cut took the figure's head and arm: the whole box shows it */
+.mg-host.pa { width:210px !important; clip-path:none !important; overflow:visible !important; }   /* the figure may reach left past its band (the card itself keeps it inside) */
+.mg-chan > .mg-chan-in, .mg-mach > .mg-chan-in { position:relative; z-index:1; }   /* the card's words and numbers over a figure that reaches behind them */
 .mg-host.pa img { transform:none !important; max-width:none !important; }
 .mg-host.pa img:not(.fig) { visibility:hidden; }   /* until it is placed (fitFigures in hub.js) */
 /* the cost warning, on every page for Admin tổng */

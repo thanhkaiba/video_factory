@@ -507,9 +507,14 @@ def _put_or_drop(url: str, data) -> None:
 
 def _sweep(cfg: dict) -> None:
     """Answers nobody collected (the portal tab was closed) are removed after ten minutes."""
-    old = _db("GET", f"{cfg['base']}/res") or {}
-    for rid, r in old.items():
-        if isinstance(r, dict) and now_ms() - float(r.get("at") or 0) > 600_000:
+    # only the names (a few bytes each, not the answers): a name is "p" + the time it was asked (base 36) + a random part
+    old = _db("GET", f"{cfg['base']}/res", params={"shallow": "true"}) or {}
+    for rid in old:
+        try:
+            made = int(rid[1:9], 36)
+        except ValueError:
+            made = 0
+        if now_ms() - made > 600_000:
             _db("DELETE", f"{cfg['base']}/res/{rid}")
     _clean_storage()
 

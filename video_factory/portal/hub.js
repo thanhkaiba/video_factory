@@ -3047,6 +3047,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     window.VFMedia = { list: (t, s) => mediaList(t, s), own: (t, s) => mediaOwn(t, s) };
     return H.media;
   }
+  // a picture deleted for good: where it is (for the server to read only there), and taken out of what this page holds
+  async function mediaDel(src) {
+    const places = [];
+    for (const [t, slots] of Object.entries(H.media || {})) if (t !== "_gone" && slots) for (const [s, sl] of Object.entries(slots)) if ((sl?.items || []).some((x) => x && (x.src === src || x.poster === src))) places.push([t, s]);
+    const lib = Object.entries(H.mediaLib || {}).filter(([, x]) => x?.src === src).map(([id]) => id);
+    await R().fn("mediaDelete", { src, places, lib });
+    for (const [t, s] of places) H.media[t][s].items = H.media[t][s].items.filter((x) => x && x.src !== src && x.poster !== src);
+    for (const id of lib) delete H.mediaLib[id];
+    if (!/^https:\/\/firebasestorage\.googleapis\.com\//.test(src)) (H.media._gone ||= {})[`l${Date.now()}${Math.random().toString(36).slice(2, 6)}`] = src;
+    if (H.mediaOld) H.mediaOld.own = (H.mediaOld.own || []).filter((u) => u !== src);
+  }
   async function mediaSave(theme, slot, items) {
     await R().fn("mediaSet", { theme, slot, items });
     H.media[theme] = { ...(H.media[theme] || {}), [slot]: { at: now(), items } };
@@ -3403,7 +3414,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       };
       // every picture shown by the "unused" filter, deleted for good in one go (asked first, with the count)
       if (q("#lib-del-all")) q("#lib-del-all").onclick = () => sure(`Xoá VĨNH VIỄN ${list.length} ảnh/GIF/video chưa dùng ở mục nào? Ảnh của bạn bị xoá cả file khỏi kho lưu trữ, ảnh có sẵn sẽ không hiện lại. Không lấy lại được.`, `Xoá ${list.length} mục`).then((y) => y && run(async () => {
-        let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await R().fn("mediaDelete", { src: x.src }); } H.mediaAt = 0;
+        let n = 0; for (const x of list) { st(`Đang xoá ${++n}/${list.length}…`); await mediaDel(x.src); }
         st(""); await drawMedia();
       }, `Đã xoá ${list.length} mục chưa dùng.`));
       v.onclick = (ev) => {
@@ -3467,7 +3478,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const x = list[+kill.dataset.kill]; if (!x) return;
         const u = (mediaUsage().get(x.src) || []).length, own = /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.src);
         return void sure(`Xoá VĨNH VIỄN ${KIND_NAME[x.kind].toLowerCase()} này?${u > 1 ? ` Nó đang dùng ở ${u} mục và sẽ bị bỏ khỏi cả ${u} mục.` : ""} ${own ? "File của bạn bị xoá khỏi kho lưu trữ, không lấy lại được." : "Ảnh có sẵn này sẽ không hiện lại ở đâu nữa."}`, "Xoá vĩnh viễn")
-          .then((y) => y && run(async () => { await R().fn("mediaDelete", { src: x.src }); await drawMedia(true); }, "Đã xoá vĩnh viễn."));
+          .then((y) => y && run(async () => { await mediaDel(x.src); await drawMedia(); }, "Đã xoá vĩnh viễn."));
       }
       const b = ev.target.closest("[data-copy], [data-move], [data-drop]"); if (!b) return;
       const i = +(b.dataset.copy ?? b.dataset.move ?? b.dataset.drop), x = list[i];
@@ -3787,6 +3798,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     return box;
   }
   function fitFigures(root = document) {
+    // two cards on one page never show the same character: a later one takes the next one nobody shows
+    const PA0 = window.VFPageArt, seen = new Set();
+    for (const img of document.querySelectorAll(".mg-host.pa img")) {
+      const host = img.closest(".mg-host"), src = img.getAttribute("src");
+      if (seen.has(src) && host?.dataset.paKey && PA0?.host) {
+        const shown = new Set([...document.querySelectorAll(".mg-host.pa img")].map((x) => x.getAttribute("src")));
+        const n = document.createElement("span"); n.innerHTML = PA0.host(host.dataset.paKey, !!host.dataset.paM, shown);
+        const repl = n.firstElementChild; if (repl && !shown.has(repl.querySelector("img")?.getAttribute("src"))) { host.replaceWith(repl); seen.add(repl.querySelector("img").getAttribute("src")); continue; }
+      }
+      seen.add(src);
+    }
     for (const img of root.querySelectorAll(".mg-host.pa img")) {
       const go = () => {
         const host = img.closest(".mg-host"), H0 = host?.clientHeight || 0, W0 = host?.clientWidth || 0;
@@ -3795,8 +3817,20 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         img.classList.add("fig");
         if (!box) { Object.assign(img.style, { height: "100%", width: "100%", objectFit: "cover", objectPosition: "center top", left: "0", top: "0" }); return; }
         const fh = (box.b - box.t) || 1, fw = (box.r - box.l) || 1, ar = img.naturalWidth / img.naturalHeight;
+        // not a standing figure (lying, flying, a wide scene): kept for the banner, the card takes the next standing one
+        const PA = window.VFPageArt;
+        if ((fw * ar) / fh > 0.9 && host.dataset.paKey && PA?.markWide) {
+          PA.markWide(img.getAttribute("src"));
+          const shown = new Set([...document.querySelectorAll(".mg-host.pa img")].map((x) => x.getAttribute("src")));   // not one another card already shows
+          const n = document.createElement("span"); n.innerHTML = PA.host(host.dataset.paKey, !!host.dataset.paM, shown);
+          const repl = n.firstElementChild; if (repl && repl.querySelector("img")?.getAttribute("src") !== img.getAttribute("src")) { host.replaceWith(repl); fitFigures(repl.parentElement || document); }
+          return;
+        }
         let hpx = (H0 * 0.94) / fh, wpx = hpx * ar;
-        if (fw * wpx > W0 - 12) { wpx = (W0 - 12) / fw; hpx = wpx / ar; }   // never wider than the card: the whole figure inside it, nothing cut
+        // every figure the same height; a wide one (a sword held out) reaches left, behind the card's numbers, instead of
+        // being made smaller: only one wider than most of the card is brought down to fit
+        const room = (host.parentElement?.clientWidth || W0) * 0.72;
+        if (fw * wpx > room) { wpx = room / fw; hpx = wpx / ar; }
         // the figure's feet on the card's bottom edge, its right side a little in from the card's right edge
         Object.assign(img.style, { height: `${hpx}px`, width: `${wpx}px`, objectFit: "fill", top: `${H0 - box.b * hpx}px`, left: `${W0 - box.r * wpx - 6}px`, right: "auto", bottom: "auto" });
       };

@@ -688,18 +688,25 @@
   const paFace = (m, lazy = true) => { const src = srcOf(m), had = paSeen.has(src) || src === srcOf(current()); return `<img class="${m.cut ? 'cut' : 'framed'}" src="${esc(src)}" alt="" ${lazy && !had ? 'decoding="async" loading="lazy"' : had ? 'decoding="sync"' : 'decoding="async"'} style="${paVars(m)}">`; };
   // every channel and machine has its own cast member, always the same one (picked from its id among the built-in
   // cast, so it does not change when the owner adds pictures); a machine never takes the companion's place
-  function paHostOf(key, notCurrent = false) {
+  // Pictures whose figure is not a standing one (lying, flying, a wide scene: wider than about 0.9 of its height) are kept
+  // for the banner: a card's narrow frame would show them tiny. Found when a card measures its figure (fitFigures in
+  // hub.js), remembered on this browser, and the card then takes the next standing one.
+  const WIDE = new Set((() => { try { return JSON.parse(localStorage.getItem('vf-wide') || '[]'); } catch { return []; } })());
+  const markWide = (src) => { if (WIDE.has(src)) return false; WIDE.add(src); try { localStorage.setItem('vf-wide', JSON.stringify([...WIDE].slice(-300))); } catch {} return true; };
+  function paHostOf(key, notCurrent = false, avoid = null) {
     const given = window.VF_HUB?.muse?.(key), fixed = given && all().find((x) => x.id === given);
-    if (fixed) return fixed;  // the owner's own choice for this channel or machine
+    if (fixed && !WIDE.has(srcOf(fixed))) return fixed;  // the owner's own choice for this channel or machine (a standing figure)
     let h = 7; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     // always the same face for the same key (a card is recognised by it); pictures without a clean cut-out (they carry
     // their own background and its edges) are kept for the cover, where they are framed
     const POOL = BUILT.filter((x) => x.cut);
     let m = POOL[h % POOL.length];
     if (notCurrent && m.id === current().id) m = POOL[(h + 1 + (h >>> 8) % (POOL.length - 1)) % POOL.length];
+    // a wide one: the next standing one after it (the others keep theirs)
+    for (let i = 0; i < POOL.length && (WIDE.has(srcOf(m)) || avoid?.has(srcOf(m)) || (notCurrent && m.id === current().id)); i++) m = POOL[(POOL.indexOf(m) + 1) % POOL.length];
     return m;
   }
-  const paHost = (key, machine = false) => { const m = paHostOf(key, machine); return `<span class="mg-host pa" title="${esc(m.name)}" style="--muse:${m.color}">${paFace(m)}</span>`; };
+  const paHost = (key, machine = false, avoid = null) => { const m = paHostOf(key, machine, avoid); return `<span class="mg-host pa" title="${esc(m.name)}" style="--muse:${m.color}" data-pa-key="${esc(key)}"${machine ? ' data-pa-m="1"' : ''}>${paFace(m)}</span>`; };
   // a small framed face for loading / empty states and speech: paPortrait() is the companion, paPortrait(m) anyone
   const paPortrait = (m = current(), cls = '') => `<span class="pa-portrait ${cls}" style="--muse:${m.color}" aria-hidden="true">${paFace(m)}</span>`;
   // the same crop for plain CSS (an empty .pa-portrait, the review card's side picture): numbers for the companion
@@ -763,7 +770,7 @@
     new MutationObserver(() => { const id = current().id + '|' + all().length; if (id === paWho) return; paWho = id; paRoot(); pageBanner(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     addEventListener('hashchange', () => setTimeout(pageBanner, 0));
   }
-  window.VFPageArt = { focal: paFocal, vars: paVars, face: paFace, hostOf: paHostOf, host: paHost, portrait: paPortrait };
+  window.VFPageArt = { focal: paFocal, vars: paVars, face: paFace, hostOf: paHostOf, host: paHost, portrait: paPortrait, markWide, isWide: (src) => WIDE.has(src) };
 
   // a page is drawn: start its guide (once), and offer to play it again
   let tourTimer = 0;
