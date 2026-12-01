@@ -255,7 +255,10 @@
     if (!funnyOn() || img.closest('.md-pk, .md-card, .md-view, .av-pick, .wf-grid, .md-like-bar')) return;
     const nw = img.naturalWidth, nh = img.naturalHeight, cw = img.clientWidth, ch = img.clientHeight;
     if (!nw || !nh || !cw || !ch || Math.max(cw / nw, ch / nh) < 1.8) return;
-    img.style.setProperty('object-fit', 'contain', 'important');
+    // at most 1.5 times its own size, in the middle of the frame
+    const k = Math.min(cw / nw, ch / nh, 1.5), w = Math.round(nw * k), h = Math.round(nh * k);
+    const set = (p, v) => img.style.setProperty(p, v, 'important');
+    set('object-fit', 'contain'); set('width', `${w}px`); set('height', `${h}px`); set('left', `${Math.round((cw - w) / 2)}px`); set('top', `${Math.round((ch - h) / 2)}px`);
     img.classList.add('fz-small');
     if (img.previousElementSibling?.classList.contains('fz-bg')) return;
     const bg = document.createElement('i');

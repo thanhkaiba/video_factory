@@ -2400,5 +2400,5 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3acc,#07
 .md-view-like:hover { background:var(--neon,#ff4fa3); }
 /* おもしろ: a small picture shown whole, over a blurred copy of itself */
 .fz-bg { position:absolute; inset:0; z-index:0; background:center/cover no-repeat; filter:blur(18px) brightness(.62) saturate(1.15); transform:scale(1.15); pointer-events:none; }
-img.fz-small { z-index:1; }
+img.fz-small { z-index:1; position:absolute!important; border-radius:6px; box-shadow:0 8px 30px #000a; }
 
