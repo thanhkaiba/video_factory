@@ -358,6 +358,7 @@
     .vf-lite [data-lite]{display:none !important}
     .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
     .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .sp-more{margin-top:10px}.sp-more>summary{cursor:pointer;padding:10px 14px;border-radius:12px;border:1px dashed var(--border);color:var(--text);font-weight:700}.sp-more[open]>summary{margin-bottom:10px}
     .sp-ref{display:inline-flex;align-items:center;gap:6px;border-radius:999px}.sp-ref.busy>span:first-child:not(.sp-ref-art){animation:sp-spin 1s linear infinite}
     .sp-ref-art{position:relative;display:inline-block;width:30px;height:22px}.sp-ref-art i,.sp-ref-art b{position:absolute;font-style:normal;font-weight:400;line-height:1}
     .sp-ref-art i{left:2px;bottom:0;font-size:18px}.sp-ref-art b{right:-2px;top:-4px;font-size:15px;transform-origin:80% 90%}
@@ -899,15 +900,15 @@
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
     givePics(list);
         const notes = [], note = (h) => (h ? (notes.push(h), `\x01${notes.length - 1}\x01`) : "");
-        const raw = `<div class="vcards">${list.map(([id, j]) => {
+        const cardOf = ([id, j]) => {
       const name = jobName(j), chName = H.channels[j.channel]?.name || j.channel || "(không rõ)";
       const [art, kind, col, p, was] = vcArt(j, id), st = `--p:${was};${col ? `--m:${e(col)};` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
       const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>`;
       if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
         <h3 class="vc-title">${X_NAME}</h3><div class="vc-x-step">${["running", "uploading"].includes(j.status) ? `Đang ${e((STAGE[j.stage] || j.stage || "làm").toLowerCase())} · <b>${p}%</b>` : j.worker ? "Máy đã nhận, chờ tới lượt" : "Chờ máy nhận"}</div><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
-      const where = j.worker ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
+      const where = j.worker && !simple() ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
       const twin = j.moved ? H.jobs[j.moved] : null;   // handed to another machine, but its first machine still makes it
-      const twinNote = j.moved ? `<div class="vc-mach" style="color:var(--warn,#fbbf24)" title="Video này từng được giao cho máy khác làm lại; máy cũ bật lại và vẫn làm bản của nó">Bản cũ vẫn chạy · đã có bản giao lại${twin ? ` (“${e(jobName(twin).slice(0, 30))}”)` : ""}: huỷ một bản nếu không cần hai video</div>` : "";
+      const twinNote = j.moved && !simple() ? `<div class="vc-mach" style="color:var(--warn,#fbbf24)" title="Video này từng được giao cho máy khác làm lại; máy cũ bật lại và vẫn làm bản của nó">Bản cũ vẫn chạy · đã có bản giao lại${twin ? ` (“${e(jobName(twin).slice(0, 30))}”)` : ""}: huỷ một bản nếu không cần hai video</div>` : "";
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
       const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
@@ -960,7 +961,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
-    }).join("")}</div>`;
+    };
+    // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"
+    const fold = simple() && mode === "all" && !find && !hid ? list.filter(([, j]) => !["running", "uploading"].includes(j.status)) : [];
+    const top = fold.length ? list.filter((x) => !fold.includes(x)) : list;
+    const raw = (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
+      + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : "");
+    if (!box._moreBound) { box._moreBound = true; box.addEventListener("toggle", (ev) => { if (ev.target.matches?.(".sp-more")) H.moreOpen = ev.target.open; }, true); }
     // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
     const said = {}; notes.forEach((n) => { said[n] = (said[n] || 0) + 1; });
     const shared = Object.keys(said).filter((n) => said[n] >= 3);
@@ -2916,18 +2923,42 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     let box = dialog.querySelector(".vf-themes");
     if (!box) { box = document.createElement("div"); box.className = "vf-themes"; (dialog.querySelector(".studio-themes") || dialog.lastElementChild).after(box); }
     dialog.querySelector(".studio-focus")?.setAttribute("hidden", "");   // "Tối giản" below takes its place
-    const r = themeRec(), cur = r?.until > Date.now() ? r.theme : "", seal = r?.sealed?.open > Date.now() ? r.sealed : null;
-    box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme chạy ${GC.hold} giờ rồi tự đổi</small></h3>
-      <div class="vft-grid">${GATE_THEMES.map((t) => { const sealed = seal?.theme === t.id, on = t.id === cur;
-        return `<button type="button" class="vft ${on ? "on" : ""}" data-take="${t.id}" ${sealed || on ? "disabled" : ""} aria-pressed="${on}"><span lang="ja">${t.jp}</span><b>${e(t.vn.split(" · ")[0])}</b><small>${on ? `đang chạy · còn ${hm(r.until - Date.now())}` : sealed ? `🔑 mở lại sau ${hm(seal.open - Date.now())}` : e(t.vn.split(" · ")[1] || "")}</small></button>`; }).join("")}</div>
+    const r = themeRec(), cur = r?.until > Date.now() ? r.theme : "", seal = r?.sealed?.open > Date.now() ? r.sealed : null, H_MS = GC.hold * 3600000;
+    // when each theme's turn comes: the running one ends at r.until, the others follow it in turn order, the sealed one opens
+    const order = []; if (cur) { let id = cur; for (let k = 0; k < GATE_THEMES.length - 1; k++) { id = nextTheme(id, k === 0 ? seal?.theme : ""); if (!order.includes(id) && id !== cur) order.push(id); } }
+    const clock = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
+    const card = (t) => {
+      const sealed = seal?.theme === t.id, on = t.id === cur, at = order.indexOf(t.id), now_ = Date.now();
+      let pct = 0, txt = "";
+      if (on) { pct = 1 - (r.until - now_) / H_MS; txt = `còn ${clock(r.until - now_)}`; }
+      else if (sealed) { pct = 1 - (seal.open - now_) / (GC.cool * 3600000); txt = `🔑 mở sau ${clock(seal.open - now_)}`; }
+      else if (at >= 0 && cur) { const start = r.until + at * H_MS, wait = (at + 1) * H_MS; pct = 1 - (start - now_) / wait; txt = `sau ${clock(start - now_)}`; }
+      pct = Math.max(0, Math.min(1, pct || 0));
+      return `<button type="button" class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" data-take="${t.id}" ${sealed || on ? "disabled" : ""} aria-pressed="${on}" aria-label="${e(t.vn.split(" · ")[0])}: ${e(txt)}">
+        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${e(t.vn.split(" · ")[0])}</b></span>
+        <span class="vft-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span>
+        <small>${txt ? `${Math.round(pct * 100)}% · ${txt}` : ""}</small></button>`;
+    };
+    box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme ${GC.hold} giờ rồi tự đổi</small></h3>
+      <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
       <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b><small>Không hình anime nào, chỉ giao diện gọn. Theme vẫn tự đổi bên dưới.</small></span></label>`;
+    clearInterval(themePicker.t);
+    themePicker.t = setInterval(() => { if (!dialog.open || !dialog.isConnected) return clearInterval(themePicker.t); const keep = box.querySelector(".vft-min input")?.checked; themePicker(dialog).then(() => { const x = box.querySelector(".vft-min input"); if (x) x.checked = keep; }); }, 1000);
     box.onclick = (ev) => { const b = ev.target.closest("[data-take]"); if (!b || b.disabled) return; takeTheme(b.dataset.take, seal); themePicker(dialog); };
     box.querySelector(".vft-min input").onchange = (ev) => setMinimal(ev.target.checked);
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest?.("#theme-btn") && H.active) setTimeout(() => themePicker(q("dialog.studio-appearance")), 0); }, true);
-  const THEME_CSS = `.vf-themes .vft-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .vft{display:grid;gap:2px;justify-items:start;padding:12px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:left}
-    .vft span{font-size:20px;font-weight:900;color:var(--primary,#ff4fa3)}.vft small{color:var(--muted)}.vft.on{border-color:var(--primary,#ff4fa3);box-shadow:0 0 0 3px rgba(255,79,163,.2)}.vft:disabled{cursor:default}.vft:disabled:not(.on){opacity:.55}
+  const THEME_CSS = `.vf-themes .vft-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .vft{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:left}
+    .vft-h{display:flex;align-items:baseline;gap:8px;min-width:0}.vft-h span{font-size:15px;font-weight:900;color:var(--primary,#ff4fa3);white-space:nowrap}.vft-h b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .vft small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+    .vft-bar{position:relative;height:8px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.08));margin:8px 10px 2px 0}
+    .vft-bar i{position:absolute;inset:0 auto 0 0;width:var(--p);border-radius:inherit;background:linear-gradient(90deg,#7a5cff,var(--primary,#ff4fa3));transition:width 1s linear}
+    .vft.sealed .vft-bar i{background:repeating-linear-gradient(45deg,#8a7a9a 0 6px,#5c4f6b 6px 12px)}
+    .vft-snail{position:absolute;left:var(--p);bottom:2px;font-size:16px;line-height:1;transform:translateX(-50%) scaleX(-1);transition:left 1s linear;animation:vft-crawl 1.2s ease-in-out infinite}
+    .vft.sealed .vft-snail{animation:none;filter:grayscale(1)}
+    @keyframes vft-crawl{0%,100%{transform:translateX(-50%) scaleX(-1) scaleY(1)}50%{transform:translateX(-46%) scaleX(-1.08) scaleY(.92)}}
+    @media (prefers-reduced-motion:reduce){.vft-snail{animation:none}}.vft.on{border-color:var(--primary,#ff4fa3);box-shadow:0 0 0 3px rgba(255,79,163,.2)}.vft:disabled{cursor:default}.vft:disabled:not(.on){opacity:.55}
     .vft-min{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--border)}.vft-min small{display:block;color:var(--muted)}
     [data-theme-line]{font-size:13px;color:var(--muted);padding:8px 12px;border-radius:10px;background:var(--surface-2,rgba(255,255,255,.05));margin-bottom:12px}`;   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
