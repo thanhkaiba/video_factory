@@ -1151,7 +1151,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const [img, col] = artOf(j, false, id), p = run ? Math.max(0, Math.min(100, Math.round((+j.progress || 0) * 100))) : jobPct(j), was = lastP[id] ?? p; lastP[id] = p;
     const kind = ["error", "cancelled"].includes(j.status) ? "err" : isReview(j) ? "review" : ["running", "uploading"].includes(j.status) ? "run" : p >= 100 ? "done" : "idle";
     const [jp, vn] = STK[j.status] || ["", String(j.status || "")];
-    return [`<div class="vc-art" aria-hidden="true"><span class="vc-l b">${img}</span><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "idle" ? "" : `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>`}`, kind, col, p, was];
+    return [`<div class="vc-art" aria-hidden="true"><span class="vc-l b">${img}</span><span class="vc-l g">${img}</span><span class="vc-l c">${img}</span></div><span class="vc-stk" aria-hidden="true">${jp ? `<b lang="ja">${jp}</b>` : ""}${e(vn)}</span>${kind === "run" ? `<span class="vc-pct" aria-hidden="true">${p}<small>%</small></span>` : ""}`, kind, col, p, was];
   };
   function drawTurns() {
     const box = q("#turns"); if (!box || box.dataset.drag) return;  // never redrawn under the finger

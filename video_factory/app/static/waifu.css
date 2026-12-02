@@ -2556,3 +2556,8 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 /* a style's card: a picture drawn in that style over its colour (the colour and sign stay when the picture is missing) */
 .sp-sw { position:relative; overflow:hidden; } .sp-sw img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .vcard .job-off { background:rgba(255,255,255,.94); color:#8a4500; padding:4px 8px; border-radius:8px; border:1px solid rgba(138,69,0,.3); }
+
+/* a video that is done needs no progress: no big percent (only while a machine works on it), no bar, no steps */
+.vcard.k-done .vc-bar, .vcard.k-done .gv-steps { display:none; }
+/* its views, likes and comments readable over any picture */
+.vcard .vc-nums { align-self:start; width:max-content; padding:3px 10px; border-radius:999px; background:rgba(255,255,255,.94); color:#2a1838; border:2px solid var(--ink,#2a1838); }
