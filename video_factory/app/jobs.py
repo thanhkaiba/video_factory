@@ -2139,11 +2139,19 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
 
             comfy.ensure_running(log)
             # each chapter its own music in its own mood (unless the channel fixes one mood for all its videos)
-            stretches = music.plan(sb.get("scenes") or [], timeline, mood) if timeline and not cfg.get("music_mood") and cfg.get("format") != "short" else None
-            if stretches and len(stretches) > 1:
-                log("Sinh nhạc nền theo chương: " + ", ".join(f"{m} {round(s / 60, 1)} phút" for m, s in stretches) + ".")
-            else:
-                log("Sinh nhạc nền bằng ACE-Step...")
+            # the music director decides the score from the whole story: where it changes and where it must not, what
+            # each stretch sounds like (one identity throughout), how present it is. Without one (no AI now, a short,
+            # a channel that fixes its mood): one mood, still never looped
+            stretches = None
+            if timeline and not cfg.get("music_mood") and cfg.get("format") != "short" and script.has_key():
+                try:
+                    with llm.channel(cfg):
+                        stretches = script.direct_music({"config": cfg}, sb, timeline, music.MAX_TRACKS, log)
+                except llm.QuotaError:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    log(f"Đạo diễn âm nhạc chưa lên được kế hoạch ({str(e)[:160]}): một tâm trạng cho cả video.")
+            log(f"Sinh nhạc nền ({len(stretches)} đoạn theo kế hoạch của đạo diễn âm nhạc)..." if stretches and len(stretches) > 1 else "Sinh nhạc nền bằng ACE-Step...")
             music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
             return out
         except images.ImageError as e:

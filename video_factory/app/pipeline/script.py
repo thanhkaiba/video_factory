@@ -1645,6 +1645,83 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         + (f", bỏ {cut} tiếng động lặp." if cut else "."))
 
 
+
+MUSIC_MOODS = ("calm", "mysterious", "dramatic", "epic", "emotional", "upbeat")
+MUSIC_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "idea": {"type": "string"},
+        "stretches": {"type": "array", "items": {"type": "object", "properties": {
+            "from_scene": {"type": "integer"}, "mood": {"type": "string", "enum": list(MUSIC_MOODS)},
+            "prompt": {"type": "string"}, "level": {"type": "number"}},
+            "required": ["from_scene", "mood", "prompt", "level"], "additionalProperties": False}},
+    },
+    "required": ["idea", "stretches"],
+    "additionalProperties": False,
+}
+
+
+def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=print) -> list[dict] | None:
+    """The music director's plan for this video, decided from the whole story (not a rule per chapter): where the
+    music should change and where it must NOT, what each stretch sounds like, how present it is. Returns
+    [{"mood", "seconds", "prompt", "level"}] covering the video in order, or None when no plan could be made (the
+    plain plan is used then). One stretch for the whole video is a valid answer."""
+    scenes = sb.get("scenes") or []
+    if len(scenes) < 6 or len(timeline) != len(scenes):
+        return None
+    total = timeline[-1]["start"] + timeline[-1]["dur"]
+    lines, last = [], None
+    for i, (sc, tl) in enumerate(zip(scenes, timeline)):
+        name = chapter_name(sc.get("chapter") or "")
+        if name != last:
+            lines.append(f"-- chapter: {name or '(none)'} --")
+            last = name
+        if i % 3 == 0 or sc.get("tension") == "peak":
+            lines.append(f"[{i}] {int(tl['start']) // 60}:{int(tl['start']) % 60:02d} {('(' + sc['tension'] + ') ') if sc.get('tension') else ''}{(sc.get('narration') or '')[:150]}")
+    out = _ask(
+        "You are the music director of a narrated documentary. A composer-model will write instrumental underscore "
+        "from your words; it sits low under a narrator for the whole video. Decide the score the way a music director "
+        "does, from the story - not one cue per chapter by habit. Music that changes too often is noise; music that "
+        "never changes is wallpaper. Change it only where the story truly turns (a new place or time, the build toward "
+        "the climax, the climax, the aftermath), and let a long passage of one feeling keep one colour.\n"
+        f"- Between ONE and {max(1, min(max_tracks, 6))} stretches, each at least 60 seconds, in order; the first has "
+        "from_scene 0. `from_scene`: the scene where the stretch begins (a real turning point, preferably a chapter's "
+        "first scene).\n"
+        "- One musical identity for the whole video: the same small ensemble and the same sound world in every stretch "
+        "(take it from the video's music brief), so the changes are of intensity, register, tempo and density - never "
+        "a new band. Give the score one recurring idea (a short motif or a signature instrument) and say in each "
+        "stretch how it appears.\n"
+        "- `prompt`: 35-60 words of English for the composer-model for THAT stretch: the instruments, what they do, "
+        "tempo feel, register, density, how it relates to the motif. Instrumental only. Always sparse enough for a "
+        "voice on top: no busy melodies, no sudden hits, no vocals, no choir words. Never name a real artist, song or "
+        "film.\n"
+        "- `mood`: the closest of calm, mysterious, dramatic, epic, emotional, upbeat (it sets tempo and key).\n"
+        "- `level`: how present the music is there, 0.8 (far back, under dense narration) to 1.3 (the climax); 1.0 is "
+        "normal.\n"
+        "- `idea`: one sentence on the score's concept, for the production log.",
+        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\nLENGTH: {int(total) // 60} min {int(total) % 60} s, {len(scenes)} scenes\n"
+        f"MUSIC BRIEF OF THE VIDEO: {sb.get('music_prompt', '')} (mood: {sb.get('music_mood', '')})\n\nTHE STORY (every third scene; time, tension when known):\n"
+        + "\n".join(lines),
+        MUSIC_SCHEMA, max_tokens=6000,
+    )
+    cuts = []
+    for s in sorted(out.get("stretches") or [], key=lambda x: x.get("from_scene", 0)):
+        i = s.get("from_scene")
+        if not isinstance(i, int) or not 0 <= i < len(scenes) or s.get("mood") not in MUSIC_MOODS or len(str(s.get("prompt") or "").split()) < 15:
+            continue
+        at = 0.0 if not cuts else timeline[i]["start"]
+        if cuts and at - cuts[-1]["at"] < 55:
+            continue   # too soon after the last change: that stretch runs on
+        cuts.append({"at": at, "mood": s["mood"], "prompt": " ".join(str(s["prompt"]).split())[:600], "level": max(0.8, min(1.3, float(s.get("level") or 1.0)))})
+    if not cuts:
+        return None
+    while len(cuts) > 1 and total - cuts[-1]["at"] < 55:
+        cuts.pop()   # a last stretch too short to be a piece of music
+    plan = [{**c, "seconds": (cuts[k + 1]["at"] if k + 1 < len(cuts) else total) - c["at"]} for k, c in enumerate(cuts)]
+    log(f"Đạo diễn âm nhạc: {str(out.get('idea') or '').strip()[:220]} " + "; ".join(f"{int(p['at']) // 60}:{int(p['at']) % 60:02d} {p['mood']}" for p in plan) + ".")
+    return plan
+
+
 def keep_promise(ch: dict, sb: dict, log=print) -> None:
     """The first minute keeps the title's promise: a viewer who clicked for the title must see within about 60 seconds
     that this video is about exactly that and will pay it off (the most common reason a well-clicked video is left

@@ -101,7 +101,7 @@ def plan(scenes: list[dict], timeline: list[dict], base: str) -> list[tuple[str,
     return out
 
 
-def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None = None, stretches: list[tuple[str, float]] | None = None) -> None:
+def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None = None, stretches: list | None = None) -> None:
     """The video's background music. `stretches` ([(mood, seconds)], from plan()): each chapter gets its own music in
     its own mood - the video's instruments, shaded and paced for that stretch - and no track is ever played twice (a
     stretch longer than one track gets several, another melody each); every track fades into the next where the
@@ -110,19 +110,34 @@ def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None
 
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
     base = prompt.rstrip(". ")
-    stretches = [(m if m in MOODS else mood, s) for m, s in (stretches or [(mood, seconds)]) if s > 0] or [(mood, seconds)]
-    shaded = len({m for m, _ in stretches}) > 1
-    pieces: list[tuple[str, float]] = []   # (mood, seconds on screen) of every track, in order
-    for m, secs in stretches:
-        k = max(1, -(-int(secs) // (MAX_SECONDS - int(JOIN))))
-        pieces += [(m, secs / k)] * k
-    while len(pieces) > MAX_TRACKS:   # a very long video: the two shortest neighbours of one mood share a track
-        j = min(range(len(pieces) - 1), key=lambda i: pieces[i][1] + pieces[i + 1][1] + (0 if pieces[i][0] == pieces[i + 1][0] else 10 ** 6))
+    # a stretch is (mood, seconds) from plan(), or the music director's {"mood", "seconds", "prompt", "level"}: its own
+    # words for that stretch and how present it is
+    norm = []
+    for st in stretches or [(mood, seconds)]:
+        d = st if isinstance(st, dict) else {"mood": st[0], "seconds": st[1]}
+        if float(d.get("seconds") or 0) > 0:
+            norm.append({"mood": d["mood"] if d.get("mood") in MOODS else mood, "seconds": float(d["seconds"]), "prompt": str(d.get("prompt") or "").strip(), "level": d.get("level")})
+    norm = norm or [{"mood": mood, "seconds": seconds, "prompt": "", "level": None}]
+    shaded = len({d["mood"] for d in norm}) > 1
+    pieces: list[tuple[dict, float]] = []   # (its stretch, seconds on screen) of every track, in order
+    for d in norm:
+        k = max(1, -(-int(d["seconds"]) // (MAX_SECONDS - int(JOIN))))
+        pieces += [(d, d["seconds"] / k)] * k
+    while len(pieces) > MAX_TRACKS:   # a very long video: the two shortest neighbours of one stretch share a track
+        j = min(range(len(pieces) - 1), key=lambda i: pieces[i][1] + pieces[i + 1][1] + (0 if pieces[i][0] is pieces[i + 1][0] else 10 ** 6))
         pieces[j:j + 2] = [(pieces[j][0], pieces[j][1] + pieces[j + 1][1])]
 
-    def tags_of(m: str) -> tuple[str, int, str]:
+    def tags_of(d: dict) -> tuple[str, int, str]:
+        m = d["mood"]
         bpm, key = MOODS.get(m, MOODS["calm"])
+        if d["prompt"]:   # the music director's own words for this stretch
+            return f"{d['prompt'].rstrip('. ')}. Instrumental background music under a narrator, no vocals, {bpm} BPM", bpm, key
         return f"{base}. {SHADE[m][0] + ' ' if shaded and m in SHADE else ''}Instrumental background music, no vocals, {bpm} BPM", bpm, key
+
+    def gain_of(d: dict) -> float:
+        if d.get("level"):
+            return max(0.8, min(1.3, float(d["level"])))
+        return SHADE[d["mood"]][1] if shaded and d["mood"] in SHADE else 1.0
 
     if len(pieces) == 1:
         tags, bpm, key = tags_of(pieces[0][0])
@@ -139,7 +154,7 @@ def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None
             p.write_bytes(_one(tags, bpm, key, want, seed + k * 7919))
             parts.append(p)
             cmd += ["-stream_loop", "-1", "-i", str(p)]   # (a track that came out a little short still fills its stretch)
-            gain = SHADE[m][1] if shaded and m in SHADE else 1.0
+            gain = gain_of(m)
             graph.append(f"[{k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{want:.2f},asetpts=PTS-STARTPTS,volume={gain}[p{k}]")
             if k:
                 graph.append(f"{last}[p{k}]acrossfade=d={JOIN}:c1=tri:c2=tri[x{k}]")
