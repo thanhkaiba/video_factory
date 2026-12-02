@@ -52,7 +52,13 @@ def env() -> dict:
     e = dict(os.environ)
     e.update(HYPERFRAMES_NO_TELEMETRY="1", DO_NOT_TRACK="1", HYPERFRAMES_NO_UPDATE_CHECK="1", HYPERFRAMES_SKIP_SKILLS="1",
              HYPERFRAMES_NO_AUTO_INSTALL="1", HYPERFRAMES_CACHE_DIR=str(root() / "cache"), HYPERFRAMES_AGENT="1")
-    e["PATH"] = str(node().parent) + os.pathsep + e.get("PATH", "")
+    # the CLI looks for FFmpeg and FFprobe on PATH: the app's own build (tools/ffmpeg) is usually not there
+    dirs = [str(node().parent)]
+    for tool in ("ffmpeg", "ffprobe"):
+        found = config.find_tool(tool)
+        if found and str(Path(found).parent) not in dirs:
+            dirs.append(str(Path(found).parent))
+    e["PATH"] = os.pathsep.join([*dirs, e.get("PATH", "")])
     return e
 
 
