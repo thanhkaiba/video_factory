@@ -520,6 +520,7 @@
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
+      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
         <label class="sp-l" for="sp-voice"><img class="sp-ic" src="/static/art/sticker/voice.webp" alt="">Giọng đọc</label>
         <div class="row" style="gap:8px;flex-wrap:wrap">${engines.length > 1 ? `<select id="sp-eng" style="max-width:220px">${engines.map(([k, t]) => `<option value="${e(k)}" ${k === eng ? "selected" : ""}>${e(t)}</option>`).join("")}</select>` : `<input type="hidden" id="sp-eng" value="${e(eng)}">`}
@@ -1148,20 +1149,26 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const SECS = [["run", "作業中", "Đang làm", [...GROUPS.active, ...GROUPS.review]], ["done", "放送", "Đã đăng", GROUPS.done], ["bad", "失敗", "Lỗi / đã huỷ", GROUPS.bad]];
     // the Shorts cut from the channel's videos: a section of their own (upright pictures, each opening its Short),
     // after the videos that are on air
-    const shortsHtml = () => {
-      const items = list.filter(([, j]) => j.teaser);
-      if (!items.length) return "";
-      return `<section class="vsec vsec-shorts"><h4 class="vsec-h"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span><small>${items.length}</small></h4><div class="shcards">${items.map(([, j]) => {
-        const vs = H.vstats?.[j.teaser];
-        return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"></span><span class="sh-t">${e(jobName(j))}</span>${vs ? `<span class="sh-n">👁 <b>${nf(vs.views)}</b> · 👍 <b>${nf(vs.likes)}</b></span>` : '<span class="sh-n muted">▶ xem trên YouTube</span>'}</a>`;
-      }).join("")}</div></section>`;
-    };
+    // the Shorts cut from the channel's videos: a card of their own on the channel page, outside the video list -
+    // one row that scrolls sideways, upright pictures, each opening its Short
+    if (mode === "channel" && key) {
+      const card = q("#sp-shorts"), row = q("#sp-shbox");
+      if (card && row) {
+        const items = jobsOf(key).filter(([, j]) => j.teaser && !j.hidden);
+        const html = items.map(([, j]) => {
+          const vs = H.vstats?.[j.teaser];
+          return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"></span><span class="sh-t">${e(jobName(j))}</span>${vs ? `<span class="sh-n">👁 <b>${nf(vs.views)}</b> · 👍 <b>${nf(vs.likes)}</b></span>` : '<span class="sh-n muted">▶ xem trên YouTube</span>'}</a>`;
+        }).join("");
+        card.hidden = !items.length;
+        if (row._html !== html) { row._html = html; row.innerHTML = html; }
+        const n = q("#sp-shn"); if (n) n.textContent = items.length ? String(items.length) : "";
+      }
+    }
     const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
       const items = list.filter(([, j]) => sts.includes(j.status));
-      const after = k === "done" ? shortsHtml() : "";
-      if (!items.length) return after;
+      if (!items.length) return "";
       const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/sticker/onair.webp" alt="" aria-hidden="true">' : "";
-      return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>` + after;
+      return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
     }).join("");
     const raw = secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
       + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : "");
