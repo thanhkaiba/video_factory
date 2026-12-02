@@ -496,6 +496,16 @@
     try { const m = document.documentElement.dataset.show !== "none" && window.VFWaifu?.current?.(); if (m) return `<img class="sp-dot" src="${e(window.VFWaifu.srcOf(m))}" alt="" aria-hidden="true">`; } catch {}
     return '<span class="sp-dot" aria-hidden="true"></span>';
   };
+  // iPhone and iPad play sound only from a tap: a voice fetched first and played after the wait is refused ("not
+  // allowed by the user agent"). So the player is started INSIDE the tap on a silent sound, and the voice that comes
+  // back later plays on that same, already allowed player.
+  const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+  const hearPlayer = () => {
+    if (!H.hear) H.hear = new Audio();
+    const a = H.hear;
+    a.pause(); a.src = SILENT; a.play().catch(() => {});
+    return a;
+  };
   function simpleChannel(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, type = cfg.content_type, cat = H.cat || {};
     const js = jobsOf(key).map(([, j]) => j), act = js.filter((j) => GROUPS.active.includes(j.status)).length, aired = js.filter((j) => GROUPS.done.includes(j.status)).length;
@@ -576,10 +586,11 @@
         style_prompt: sty === "own" ? cfg.style_prompt : STYLES.find((x) => x[0] === sty)?.[4] ?? cfg.style_prompt, publish_days: picked.length === DAYS.length ? "" : picked.join(","), publish_time: q("#sp-time").value };
     };
     q("#sp-hear").onclick = () => run(async () => {
+      const player = hearPlayer();   // first, while the tap is still going on
       const en = q("#sp-eng").value, btn = q("#sp-hear"), wid = machines().find((id) => live(id) && (vprov(en) || H.workers[id]?.caps?.voices?.[en]));
       if (!wid) throw new Error("Cần một máy đang bật có giọng này để nghe thử.");
       btn.disabled = true; btn.textContent = "Đang đọc…";
-      try { const r = await R().ask(wid, "/api/voices/preview", "POST", { config: conf(), b64: true }, 120000); H.hear?.pause(); H.hear = new Audio(r.audio); await H.hear.play(); }
+      try { const r = await R().ask(wid, "/api/voices/preview", "POST", { config: conf(), b64: true }, 120000); player.pause(); player.src = r.audio; await player.play(); }
       finally { btn.disabled = false; btn.textContent = "▶ Nghe thử"; }
     }, "");
     q("#sp-save").onclick = () => run(async () => {
@@ -2285,13 +2296,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!key) newWizard(1);
     // a voice heard before it is chosen: read on a machine that has it (or through its API), played here
     q("#c-hear").onclick = () => run(async () => {
+      const player = hearPlayer();   // first, while the tap is still going on
       const eng = q("#c-tts_engine").value, btn = q("#c-hear"), api = !!vprov(eng);
       const wid = machines().find((id) => live(id) && (api || H.workers[id]?.caps?.voices?.[eng]));
       if (!wid) throw new Error("Cần một máy đang bật có giọng này để nghe thử.");
       btn.disabled = true; btn.textContent = "Đang đọc…";
       try {
         const r = await R().ask(wid, "/api/voices/preview", "POST", { config: { ...read(), tts_engine: eng, tts_voice: q("#c-tts_voice").value.trim() }, b64: true }, 120000);
-        H.hear?.pause(); H.hear = new Audio(r.audio); await H.hear.play();
+        player.pause(); player.src = r.audio; await player.play();
       } finally { btn.disabled = false; btn.textContent = "▶ Nghe thử"; }
     }, "");
     q("#c-delete")?.addEventListener("click", async () => { if (await sure(`Xoá kênh "${c.name}" khỏi server? Video đã làm vẫn nằm trên các máy; máy sẽ không nhận video mới của kênh này nữa.`, "Xoá kênh")) run(async () => { await R().rest("DELETE", `chfiles/${key}`).catch(() => {}); await R().rest("DELETE", `channels/${key}`); await bump(); await loadChannels(); H.dirty = false; go(); }, "Đã xoá kênh."); });

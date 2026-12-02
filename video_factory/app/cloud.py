@@ -148,12 +148,6 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
     token = _token()
     if storage:
         headers["Authorization"] = f"{'Firebase' if pairing() else 'Bearer'} {token}"
-        if str(headers.get("Content-Type", "")).startswith("multipart/related"):
-            # Firebase Storage reads a body of metadata + file as such only when told so; without this header it kept
-            # only the metadata part as the file (a preview, a log bundle or a transferred file came out unreadable)
-            # (the request is shaped exactly as Firebase's own SDK sends it: ?name=... and this header, no
-            # uploadType, which Storage answered with 400 Bad Request next to the header)
-            headers["X-Goog-Upload-Protocol"] = "multipart"
     else:
         query = [q for q in (_settings()["query"],) if q]
         if pairing():
@@ -361,7 +355,7 @@ def _file_answer(cfg: dict, path: str, small: bool = False) -> dict:
     boundary = uuid.uuid4().hex
     meta = json.dumps({"name": name, "contentType": ctype, "cacheControl": "private, max-age=86400", "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: {ctype}\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
-    up = _request(f"{host}/v0/b/{cfg['bucket']}/o?name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
+    up = _request(f"{host}/v0/b/{cfg['bucket']}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     with urllib.request.urlopen(up, timeout=900) as r:
         got = json.loads(r.read() or b"{}")
     token = str(got.get("downloadTokens") or token).split(",")[0]
@@ -843,7 +837,7 @@ def put_file(path) -> str:
     boundary = uuid.uuid4().hex
     meta = json.dumps({"name": name, "contentType": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode())
-    req = _request(f"{host}/v0/b/{bucket}/o?name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
+    req = _request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     urllib.request.urlopen(req, timeout=1800).read()
     return name
 

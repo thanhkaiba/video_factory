@@ -140,7 +140,7 @@ def send(reason: str) -> dict:
     token, boundary = uuid.uuid4().hex, uuid.uuid4().hex
     meta = json.dumps({"name": name, "contentType": "application/zip", "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
     body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/zip\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
-    up = cloud._request(f"{host}/v0/b/{bucket}/o?name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
+    up = cloud._request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
     with urllib.request.urlopen(up, timeout=300) as r:
         got = json.loads(r.read() or b"{}")
     token = str(got.get("downloadTokens") or token).split(",")[0]
