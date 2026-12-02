@@ -2950,7 +2950,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!t) return `<span class="sp-th-n">Chưa chọn theme</span><button type="button" class="btn small primary" data-theme-open>Chọn theme</button>`;
     const pct = Math.max(0, Math.min(1, 1 - (r.until - Date.now()) / (GC.hold * 3600000))), nx = themeOf(nextTheme(r.theme, r.theme));
     return `<span class="sp-th-jp" lang="ja">${t.jp}</span><span class="sp-th-n"><b>${e(t.vn.split(" · ")[0])}</b>${minimal() ? " · tối giản" : ""}</span>
-      <span class="vft-bar sp-th-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span>
+      <span class="vft-bar sp-th-bar" style="--vp:${(pct * 100).toFixed(1)}%"><i></i>${SNAIL}</span>
       <span class="sp-th-t">còn ${hm(r.until - Date.now())}${nx ? ` · tiếp: ${e(nx.vn.split(" · ")[0])}` : ""}</span><button type="button" class="btn small" data-theme-open>Đổi</button>`;
   }
   function themeNews() {
@@ -2958,7 +2958,34 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     qa("[data-theme-strip]").forEach((x) => { x.innerHTML = themeStrip(); });
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-theme-open]")) q("#theme-btn")?.click(); });
-  setInterval(() => { if (!document.hidden) themeNews(); }, 60000);
+  setInterval(() => { if (!document.hidden && !H.snailDrag) themeNews(); }, 60000);
+  // the snail of the running theme: a cartoon with goggly eyes that can be dragged back to the start of its bar; it
+  // yells, then crawls back where it belongs (only for fun: the theme's time does not change)
+  const SNAIL = `<span class="vft-snail" title="Kéo thử mình về đầu xem"><svg viewBox="0 0 48 34" width="34" height="24" aria-hidden="true">
+    <path d="M3 30 Q2 24 10 23 L30 23 Q40 23 44 30 Q46 33 40 33 L8 33 Q3 33 3 30Z" fill="#9be06b" stroke="#2a1838" stroke-width="1.6"/>
+    <circle cx="24" cy="17" r="11" fill="#ff8fc1" stroke="#2a1838" stroke-width="1.6"/>
+    <path d="M24 17 m-1 0 a1 1 0 1 1 2 0 a3 3 0 1 1 -6 0 a5 5 0 1 1 10 0 a7 7 0 1 1 -14 0" fill="none" stroke="#2a1838" stroke-width="1.4"/>
+    <path d="M39 25 L41 13 M43 26 L47 15" stroke="#2a1838" stroke-width="1.6" stroke-linecap="round"/>
+    <g class="eye"><circle cx="41" cy="11" r="3.4" fill="#fff" stroke="#2a1838" stroke-width="1.2"/><circle class="pupil" cx="41.8" cy="11.4" r="1.5" fill="#2a1838"/></g>
+    <g class="eye"><circle cx="47" cy="13" r="3.4" fill="#fff" stroke="#2a1838" stroke-width="1.2"/><circle class="pupil" cx="47.6" cy="13.4" r="1.5" fill="#2a1838"/></g>
+    <path d="M40 29 Q42 31 44 29" fill="none" stroke="#2a1838" stroke-width="1.2" stroke-linecap="round"/></svg></span>`;
+  document.addEventListener("pointerdown", (ev) => {
+    const sn = ev.target.closest?.(".vft-snail"), bar = sn?.closest(".vft-bar");
+    if (!sn || !bar) return;
+    ev.preventDefault();
+    H.snailDrag = true;
+    const r = bar.getBoundingClientRect(), home = parseFloat(bar.style.getPropertyValue("--vp")) || 0;
+    sn.classList.remove("back"); sn.classList.add("drag"); sn.style.transition = "none";
+    const move = (e2) => { sn.style.left = `${Math.max(0, Math.min(home, ((e2.clientX - r.left) / r.width) * 100))}%`; };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      sn.classList.remove("drag"); sn.classList.add("back");
+      sn.style.transition = "left 2.4s cubic-bezier(.45,0,.25,1)";
+      requestAnimationFrame(() => { sn.style.left = `${home}%`; });
+      setTimeout(() => { sn.classList.remove("back"); sn.style.transition = ""; sn.style.left = ""; H.snailDrag = false; }, 2500);
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  });
   addEventListener("vf-show", () => { if (H.active && simple() && !isDirty() && q(".sp-ref")) render(); });   // the refresh button's little scene follows the theme
   function setMinimal(on) {
     try { localStorage.setItem(MIN_KEY(), on ? "1" : "0"); } catch {}
@@ -3020,28 +3047,25 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // when each theme's turn comes: the running one ends at r.until, the others follow it in turn order, the sealed one opens
     const order = []; if (cur) { let id = cur; for (let k = 0; k < GATE_THEMES.length - 1; k++) { id = nextTheme(id, k === 0 ? seal?.theme : ""); if (!order.includes(id) && id !== cur) order.push(id); } }
     const clock = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
-    // each theme as a picture: the running one with the snail on its time, every other one chained with a clock to its
-    // turn (the sealed one with a key to when it opens): only the running one is lit, none can be taken out of turn
+    // each theme as a picture: the running one lit with the snail on its time, the sealed one chained (the chain runs
+    // past the card's edge) with a key to when it opens, the others free to take
     const card = (t) => {
-      const sealed = seal?.theme === t.id, on = t.id === cur, at = order.indexOf(t.id), now_ = Date.now(), nm = e(t.vn.split(" · ")[0]);
-      let left = 0, pct = 0;
-      if (on) { left = r.until - now_; pct = 1 - left / H_MS; }
-      else if (sealed) left = seal.open - now_;
-      else if (at >= 0 && cur) left = r.until + at * H_MS - now_;
-      pct = Math.max(0, Math.min(1, pct || 0));
+      const sealed = seal?.theme === t.id, on = t.id === cur, now_ = Date.now(), nm = e(t.vn.split(" · ")[0]);
+      const left = on ? r.until - now_ : sealed ? seal.open - now_ : 0;
       const art = t.pic && !minimal(), pic = art ? `background-image:url('${e(t.pic)}')` : "background:linear-gradient(135deg,#2a2440,#5b4f7d)";   // no anime under "Tối giản"
-      const foot = on ? `<span class="vft-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span><small>còn ${clock(left)}</small>`
-        : `<small class="vft-wait">${sealed ? "🔑 mở lại sau" : "⏰ tới lượt sau"} <b>${clock(left)}</b></small>`;
-      return `<div class="vft ${on ? "on" : "chained"} ${sealed ? "sealed" : ""}" role="group" aria-label="${nm}: ${on ? `đang chạy, còn ${clock(left)}` : `${sealed ? "đang khoá" : "chưa tới lượt"}, ${clock(left)}`}">
-        <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${on ? "" : '<span class="vft-chain" aria-hidden="true"></span><span class="vft-lock" aria-hidden="true">' + (sealed ? "🔑" : "⛓️") + "</span>"}</span>
-        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${nm}</b></span>${foot}</div>`;
+      const foot = on ? `<small class="vft-wait">▶ đang chạy · còn <b>${clock(left)}</b></small>`   // the snail lives on the home page's strip only
+        : sealed ? `<small class="vft-wait">🔑 mở lại sau <b>${clock(left)}</b></small>` : "";
+      const tag = on || sealed ? "div" : "button";
+      return `<${tag} ${tag === "button" ? `type="button" data-take="${t.id}"` : ""} class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" aria-label="${nm}${on ? `: đang chạy, còn ${clock(left)}` : sealed ? `: đang khoá, mở lại sau ${clock(left)}` : ""}">
+        <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${sealed ? '<span class="vft-lock" aria-hidden="true">🔑</span>' : ""}</span>
+        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${nm}</b></span>${foot}${sealed ? '<span class="vft-chain" aria-hidden="true"></span>' : ""}</${tag}>`;
     };
     box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme ${GC.hold} giờ rồi tự đổi</small></h3>
       <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
-      <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b><small>Không hình anime nào, chỉ giao diện gọn. Theme vẫn tự đổi bên dưới.</small></span></label>`;
+      <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b></span></label>`;
     clearInterval(themePicker.t);
-    themePicker.t = setInterval(() => { if (!dialog.open || !dialog.isConnected) return clearInterval(themePicker.t); const keep = box.querySelector(".vft-min input")?.checked; themePicker(dialog).then(() => { const x = box.querySelector(".vft-min input"); if (x) x.checked = keep; }); }, 1000);
-    box.onclick = null;   // themes run in turn: none is taken out of it
+    themePicker.t = setInterval(() => { if (!dialog.open || !dialog.isConnected) return clearInterval(themePicker.t); if (H.snailDrag) return; const keep = box.querySelector(".vft-min input")?.checked; themePicker(dialog).then(() => { const x = box.querySelector(".vft-min input"); if (x) x.checked = keep; }); }, 1000);
+    box.onclick = (ev) => { const b = ev.target.closest("[data-take]"); if (!b) return; takeTheme(b.dataset.take, seal); themePicker(dialog); };
     box.querySelector(".vft-min input").onchange = (ev) => setMinimal(ev.target.checked);
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest?.("#theme-btn") && H.active) setTimeout(() => themePicker(q("dialog.studio-appearance")), 0); }, true);
@@ -3049,18 +3073,28 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     .vft{display:grid;gap:6px;padding:8px 8px 10px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);font:inherit;text-align:left}
     .vft-pic{position:relative;display:grid;place-items:center;height:92px;border-radius:10px;background-size:cover;background-position:50% 20%;overflow:hidden}
     .vft-pic-jp{font-size:30px;font-weight:900;color:#fff;opacity:.85}
-    .vft.chained .vft-pic{filter:grayscale(.85) brightness(.7)}
-    .vft-chain{position:absolute;inset:0;background:repeating-linear-gradient(35deg,transparent 0 16px,rgba(200,200,210,.55) 16px 20px,transparent 20px 36px),repeating-linear-gradient(-35deg,transparent 0 16px,rgba(200,200,210,.55) 16px 20px,transparent 20px 36px)}
+    .vft{position:relative;overflow:visible}.vft.sealed .vft-pic{filter:grayscale(.85) brightness(.7)}button.vft{cursor:pointer}button.vft:hover{border-color:var(--primary,#ff4fa3)}
+    .vft-chain{position:absolute;top:-14px;left:-12px;right:-12px;height:128px;pointer-events:none;z-index:3;border-radius:18px;
+      background:repeating-linear-gradient(35deg,transparent 0 22px,rgba(120,118,132,.9) 22px 26px,rgba(210,208,220,.95) 26px 28px,transparent 28px 48px),
+        repeating-linear-gradient(-35deg,transparent 0 22px,rgba(120,118,132,.9) 22px 26px,rgba(210,208,220,.95) 26px 28px,transparent 28px 48px);
+      -webkit-mask:radial-gradient(closest-side,#000 78%,transparent);mask:radial-gradient(closest-side,#000 78%,transparent);filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
     .vft-lock{position:relative;font-size:28px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
     .vft-wait{display:block;font-size:12px}.vft-wait b{font-variant-numeric:tabular-nums}
     .vft-h{display:flex;align-items:baseline;gap:8px;min-width:0}.vft-h span{font-size:15px;font-weight:900;color:var(--primary,#ff4fa3);white-space:nowrap}.vft-h b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .vft small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
     .vft-bar{position:relative;height:8px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.08));margin:8px 10px 2px 0}
-    .vft-bar i{position:absolute;inset:0 auto 0 0;width:var(--p);border-radius:inherit;background:linear-gradient(90deg,#7a5cff,var(--primary,#ff4fa3));transition:width 1s linear}
+    .vft-bar i{position:absolute;inset:0 auto 0 0;width:var(--vp);border-radius:inherit;background:linear-gradient(90deg,#7a5cff,var(--primary,#ff4fa3));transition:width 1s linear}
     .vft.sealed .vft-bar i{background:repeating-linear-gradient(45deg,#8a7a9a 0 6px,#5c4f6b 6px 12px)}
-    .vft-snail{position:absolute;left:var(--p);bottom:2px;font-size:16px;line-height:1;transform:translateX(-50%) scaleX(-1);transition:left 1s linear;animation:vft-crawl 1.2s ease-in-out infinite}
+    .vft-snail{position:absolute;left:var(--vp);bottom:-4px;line-height:0;transform:translateX(-50%);transition:left 1s linear;cursor:grab;touch-action:none;z-index:2;animation:vft-crawl 1.4s ease-in-out infinite}
+    .vft-snail svg{display:block;overflow:visible}.vft-snail .pupil{animation:vft-look 3s ease-in-out infinite}
+    .vft-snail.drag{cursor:grabbing;animation:vft-shake .12s linear infinite}.vft-snail.drag .pupil{animation:vft-dizzy .4s linear infinite}
+    .vft-snail.drag::after,.vft-snail.back::after{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:#fff;color:#2a1838;font:700 11px/1.2 system-ui,sans-serif;box-shadow:2px 2px 0 var(--primary,#ff4fa3)}
+    .vft-snail.drag::after{content:"Á á á! 💦"}.vft-snail.back::after{content:"😤 bò lại..."}
+    @keyframes vft-look{0%,40%{transform:translate(0,0)}50%,70%{transform:translate(-1.2px,.6px)}80%,100%{transform:translate(.8px,-.4px)}}
+    @keyframes vft-dizzy{0%{transform:translate(1px,0)}25%{transform:translate(0,1px)}50%{transform:translate(-1px,0)}75%{transform:translate(0,-1px)}}
+    @keyframes vft-shake{0%,100%{transform:translateX(-50%) rotate(-6deg)}50%{transform:translateX(-50%) rotate(6deg)}}
     .vft.sealed .vft-snail{animation:none;filter:grayscale(1)}
-    @keyframes vft-crawl{0%,100%{transform:translateX(-50%) scaleX(-1) scaleY(1)}50%{transform:translateX(-46%) scaleX(-1.08) scaleY(.92)}}
+    @keyframes vft-crawl{0%,100%{transform:translateX(-50%) scale(1,1)}50%{transform:translateX(-47%) scale(1.07,.93)}}
     @media (prefers-reduced-motion:reduce){.vft-snail{animation:none}}.vft.on{border-color:var(--primary,#ff4fa3);box-shadow:0 0 0 3px rgba(255,79,163,.2)}.vft:disabled{cursor:default}.vft:disabled:not(.on){opacity:.55}
     .vft-min{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--border)}.vft-min small{display:block;color:var(--muted)}
     [data-theme-line]{font-size:13px;color:var(--muted);padding:8px 12px;border-radius:10px;background:var(--surface-2,rgba(255,255,255,.05));margin-bottom:12px}`;   // the day's card holds for everyone, owner too (the owner may skip the check instead)
