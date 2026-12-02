@@ -291,10 +291,23 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         _placeholder(prompt, width, height, out, seed)
         return
     if backend == "comfyui":
-        try:
-            _comfy_generate(prompt, negative, width, height, out, seed, refs)
-        except http.HttpError as e:
-            raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
+        for attempt in range(3):
+            try:
+                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                return
+            except http.HttpError as e:
+                raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
+            except Exception as e:  # noqa: BLE001
+                # the card in a bad state ("CUDA error: device not ready", "illegal memory access", out of memory after
+                # a restart): ComfyUI is started again and the same picture drawn again, instead of failing the video
+                gpu = re.search(r"cuda|cudnn|device not ready|out of memory|illegal memory", str(e), re.I)
+                if not gpu or attempt == 2:
+                    raise
+                from ..setup import comfy
+
+                comfy.stop()
+                time.sleep(5)
+                comfy.ensure_running(print)
         return
     # An API provider (providers.json): Replicate, fal.ai, OpenAI, Black Forest Labs...
     from .. import providers

@@ -255,6 +255,10 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
     keys = config.get("provider_keys") or {}
     dead = dead_accounts or set()
     has_key = lambda p: bool(keys.get(p.get("key", ""))) and p.get("key") not in dead  # noqa: E731
+    # The owner pays for a provider that charges: switching to one is never done for them (a GPU hiccup once moved a
+    # 268-picture video to a paid image service). Only free ones are offered: another engine on this machine, or one
+    # without a price.
+    free = lambda p: not p.get("price")  # noqa: E731
     opts: list[dict] = []
 
     def add(oid: str, label: str, scope: str, key: str, value) -> None:
@@ -267,14 +271,14 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
     # images: another API provider that has a key
     cur_img = cfg.get("image_provider") or config.get("image_backend")
     for p in providers.catalog("image"):
-        if p["id"] != cur_img and has_key(p):
+        if p["id"] != cur_img and has_key(p) and free(p):
             add(f"image:{p['id']}", f"Nguồn ảnh của kênh → {p['label']}", "channel", "image_provider", p["id"])
     if cfg.get("face_provider"):
         add("face:off", "Tắt giữ khuôn mặt nhân vật (ảnh tham chiếu)", "channel", "face_provider", "")
     # music: another provider with a key, the local library, or no music
     cur_music = cfg.get("music_provider") or config.get("music_backend")
     for p in providers.catalog("music"):
-        if p["id"] != cur_music and has_key(p):
+        if p["id"] != cur_music and has_key(p) and free(p):
             add(f"music:{p['id']}", f"Nhạc nền của kênh → {p['label']}", "channel", "music_provider", p["id"])
     if any(config.MUSIC.glob("*.mp3")) or any(config.MUSIC.glob("*.wav")):
         add("music:library", "Nhạc nền lấy từ thư viện data/music", "channel", "music_provider", "library")
@@ -295,7 +299,7 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
                 if usable:
                     add(f"voice:{e}", f"Giọng đọc của kênh → {e}", "channel", "tts_engine", e)
         for p in providers.catalog("voice"):
-            if p["id"] != cur_tts and has_key(p):
+            if p["id"] != cur_tts and has_key(p) and free(p):
                 add(f"voice:{p['id']}", f"Giọng đọc của kênh → {p['label']}", "channel", "tts_engine", p["id"])
     # script AIs: another signed-in AI for writing; the reviewer falls back to the writer, or is turned off
     with llm.channel(cfg):
@@ -310,8 +314,7 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
             add("reviewer:channel_same", "AI duyệt kịch bản của kênh dùng giống AI viết", "channel", "reviewer_ai", "")
     if ch and cfg.get("ai_review", True):
         add("review:off", "Tắt bước AI duyệt kịch bản cho kênh", "channel", "ai_review", False)
-    if config.get("image_qa"):
-        add("image_qa:off", "Tắt bước AI kiểm tra ảnh", "global", "image_qa", False)
+    # (the picture check is never switched off to get a video through: it is what keeps the pictures right)
     if cfg.get("ai_clips"):
         add("clips:off", "Tắt clip video AI cho kênh", "channel", "ai_clips", 0)
     if ch and cfg.get("marketing", True):
@@ -324,7 +327,6 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
 # Which option groups fit a failure, by words in the message: used when no AI can choose.
 _GUESS = [
     (re.compile(r"duyệt kịch bản|reviewer", re.I), ["reviewer:same", "reviewer:channel_same", "review:off"]),
-    (re.compile(r"kiểm ảnh|image ?qa", re.I), ["image_qa:off"]),
     (re.compile(r"khuôn mặt|face|tham chiếu", re.I), ["face:off"]),
     (re.compile(r"tiếng động|sfx|sound effect", re.I), ["sfx:off"]),
     (re.compile(r"nhạc|music", re.I), ["music:"]),
