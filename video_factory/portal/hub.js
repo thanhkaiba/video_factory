@@ -324,7 +324,10 @@
   }
   const UI_CSS = `
     .vf-uipick{position:fixed;inset:0;z-index:9990;display:grid;place-items:center;padding:18px;background:rgba(8,5,18,.82);backdrop-filter:blur(6px)}
-    .uip-in{width:min(860px,100%);text-align:center}
+    .uip-in{width:min(860px,100%);max-height:calc(100dvh - 24px);overflow:auto;text-align:center;padding:22px 20px;border-radius:24px;color:var(--text);
+      background:radial-gradient(circle at 12% 8%,rgba(255,79,163,.16),transparent 42%),radial-gradient(circle at 92% 96%,rgba(122,92,255,.16),transparent 45%),var(--surface,#fff);
+      border:3px solid var(--text,#2a1838);box-shadow:8px 8px 0 var(--primary,#ff4fa3)}
+    .uip-in h2{color:var(--text)}
     .uip-hi{margin:0;font-size:clamp(28px,6vw,52px);font-weight:900;letter-spacing:.08em;color:var(--primary,#ff4fa3);text-shadow:3px 3px 0 rgba(0,0,0,.4)}
     .uip-in h2{margin:4px 0 6px}
     .uip-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-top:18px}
