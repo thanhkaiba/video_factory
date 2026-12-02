@@ -393,6 +393,14 @@ def _job_view(v: dict, full: bool) -> dict:
            # when the video itself last changed, not when it was copied: after a restart every recent video is copied
            # again, and they all read "36 minutes ago" on the portal
            "updated": int(float(v.get("updated_at") or 0) * 1000) or _ms()}
+    # how long the machine has worked on it: the stretches already finished, and since when the one running now
+    # (waiting for the owner or for its turn is not work)
+    from . import jobs as _jobs
+
+    done = float(((v.get("meta") or {}).get("cost") or {}).get("work_sec") or 0)
+    since = _jobs.WORKING_SINCE.get(v["id"])
+    out["work_s"] = int(done) or None
+    out["work_at"] = int(since * 1000) if since else None
     if full:
         out.update(notes=v.get("notes") or "", created=int(float(v.get("created_at") or time.time()) * 1000))
         # what makes the video this video, so that another machine can make it again ("Giao máy khác")

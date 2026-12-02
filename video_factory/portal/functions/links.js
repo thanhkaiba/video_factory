@@ -234,6 +234,32 @@ exports.linkVideos = onCall(async (req) => {
   return { videos: out };
 });
 
+// What a chart needs, for the channel or for one of its videos: each of the last 28 days (views, minutes watched,
+// subscribers gained) and the countries it was watched from in the last 90 days (the ten with the most views).
+// YouTube Analytics runs a day or two behind; a new or small channel may have no rows at all.
+exports.linkCharts = onCall(async (req) => {
+  const { channel, video } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (!keyOk(channel) || (video && !/^[A-Za-z0-9_-]{11}$/.test(String(video)))) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube);
+  const day = (t) => new Date(t).toISOString().slice(0, 10), end = day(Date.now()), DAYS = 28;
+  const rep = async (params) => {
+    const u = "https://youtubeanalytics.googleapis.com/v2/reports?" + new URLSearchParams({ ids: "channel==MINE", endDate: end, ...(video ? { filters: `video==${video}` } : {}), ...params });
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }), d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new HttpsError("unavailable", `YouTube Analytics: ${d.error?.message || r.status}`);
+    return d.rows || [];
+  };
+  const [byDay, byCountry] = await Promise.all([
+    rep({ startDate: day(Date.now() - (DAYS - 1) * 86400000), dimensions: "day", metrics: "views,estimatedMinutesWatched,subscribersGained", sort: "day" }),
+    rep({ startDate: day(Date.now() - 89 * 86400000), dimensions: "country", metrics: "views,estimatedMinutesWatched", sort: "-views", maxResults: "10" }).catch(() => []),
+  ]);
+  const got = Object.fromEntries(byDay.map((r) => [r[0], r])), days = [];
+  for (let i = DAYS - 1; i >= 0; i--) { const d = day(Date.now() - i * 86400000), r = got[d] || []; days.push({ d, views: +r[1] || 0, min: +r[2] || 0, subs: +r[3] || 0 }); }
+  return { days, countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
+});
+
 // The newest comments under any of the channel's videos (Shorts too), newest first: one call to YouTube
 exports.linkComments = onCall(async (req) => {
   const { channel } = req.data || {};

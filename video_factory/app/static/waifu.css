@@ -2721,3 +2721,24 @@ details.vf-tech { margin-top:14px; }
 .vrecent, .vrank, .cmlist { grid-template-columns:minmax(0,1fr); }
 .vr { grid-template-columns:28px 96px minmax(0,1fr); }
 @media (max-width:520px) { .vr { grid-template-columns:22px 76px minmax(0,1fr); } }
+
+/* charts (hub.js chartHtml): one hue for the marks, numbers in the text colour */
+.ch-box { --ch:#2563eb; } :root[data-theme="dark"] .ch-box { --ch:#7aa8ff; }
+.ch-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+.ch-read { font-size:14px; margin-bottom:8px; min-height:1.5em; } .ch-read b { font-size:1.35rem; }
+.ch-plot { position:relative; padding-top:16px; }
+.ch-max { position:absolute; top:0; left:0; font-size:11px; color:var(--text-2); }
+.ch-cols { display:flex; align-items:flex-end; gap:2px; height:150px; border-top:1px dashed var(--line,rgba(127,127,127,.35)); border-bottom:1px solid var(--line,rgba(127,127,127,.5)); }
+.ch-col { flex:1 1 0; min-width:0; height:100%; display:flex; align-items:flex-end; padding:0; border:0; background:none; cursor:pointer; }
+.ch-col i { display:block; width:100%; background:var(--ch); border-radius:4px 4px 0 0; opacity:.82; }
+.ch-col:hover i, .ch-col.on i, .ch-col:focus-visible i { opacity:1; outline:2px solid var(--text); outline-offset:1px; }
+.ch-x { display:flex; justify-content:space-between; font-size:11px; color:var(--text-2); margin-top:4px; }
+.ch-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:18px 0 8px; font-size:15px; } .ch-h small { font-weight:500; font-size:12px; }
+.ch-geo { list-style:none; margin:0; padding:0; display:grid; gap:7px; grid-template-columns:minmax(0,1fr); }
+.ch-geo li { display:grid; grid-template-columns:minmax(84px,30%) minmax(0,1fr) auto; gap:10px; align-items:center; font-size:13.5px; }
+.ch-geo-n { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ch-geo-bar { display:block; height:10px; } .ch-geo-bar i { display:block; height:100%; background:var(--ch); border-radius:0 4px 4px 0; }
+.ch-geo-v { white-space:nowrap; text-align:right; }
+.vf-chart { width:min(640px,96vw); } .ch-body { padding:6px 14px 16px; max-height:76vh; overflow:auto; }
+.vr-chart { font:inherit; font-size:12.5px; font-weight:700; padding:3px 9px; border-radius:999px; border:1px solid var(--line,rgba(127,127,127,.45)); background:none; color:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
+.vc-worked { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; margin-left:6px; white-space:nowrap; }

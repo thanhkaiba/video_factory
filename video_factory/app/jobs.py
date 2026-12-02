@@ -3014,6 +3014,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     llm.reset_usage()
     costs.begin()
     seg_start = time.time()
+    WORKING_SINCE[vid] = seg_start   # the portal shows the time worked so far (hub._job_view)
     try:
         run_pipeline(vid)
     except Cancelled:
@@ -3054,6 +3055,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         proc.clear(me)
         _stopping.pop(vid, None)
         _cancel.discard(vid)
+        WORKING_SINCE.pop(vid, None)
         _record_cost(vid, time.time() - seg_start, llm.get_usage(), costs.end())
         llm.drop_usage()
         _wake.set()
@@ -3063,6 +3065,9 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
             updater.job_done()
         except Exception:  # noqa: BLE001
             pass
+
+
+WORKING_SINCE: dict[int, float] = {}   # video id -> when the stretch of work now running began
 
 
 def _record_cost(vid: int, work_sec: float, usage: dict, steps: dict | None = None) -> None:
