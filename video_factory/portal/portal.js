@@ -102,6 +102,10 @@
     st.es.onopen = () => banner("");
   }
 
+  // A channel manager's request carries who sent it: the database accepts it only from that account, and the machine
+  // runs a video's command only for someone who manages that video's channel
+  const whoSent = () => (st.role === "member" && st.email ? { who: st.email.trim().toLowerCase().replace(/\./g, ",") } : {});
+
   async function call(req, waitMs = 150000) {
     // The id is made here and the answer is awaited before the request is written: a fast worker can
     // answer before the write call itself returns.
@@ -111,7 +115,7 @@
       st.pending.set(name, (r) => { clearTimeout(t); resolve(r); });
     });
     if (!st.es) listen();  // the stream was given back while the tab was hidden
-    try { await rest("PUT", `${base()}/req/${name}`, { ...req, at: SERVER_TIME }); } catch (e) { st.pending.delete(name); rest_(); throw e; }
+    try { await rest("PUT", `${base()}/req/${name}`, { ...req, ...whoSent(), at: SERVER_TIME }); } catch (e) { st.pending.delete(name); rest_(); throw e; }
     return answer;
   }
 
@@ -273,7 +277,7 @@
   async function ask(worker, path, method = "GET", body, waitMs = 60000) {
     const id = "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const at = `workers/${encodeURIComponent(worker)}`;
-    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), at: SERVER_TIME });
+    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), ...whoSent(), at: SERVER_TIME });
     const end = Date.now() + waitMs;
     for (let wait = 400, failed = 0; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
       await new Promise((r) => setTimeout(r, wait));

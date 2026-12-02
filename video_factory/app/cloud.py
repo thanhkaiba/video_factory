@@ -444,6 +444,33 @@ def _cached_local(method: str, path: str, body, files):
     return out
 
 
+_managers: dict = {}  # (channel key, manager) -> (when looked, may)
+
+
+def _manager_may(cfg: dict, who: str, method: str, path: str) -> bool:
+    """A channel manager's request (the database checked it really is them) runs only on a video of a channel they
+    manage; their other pages (voices, research, channel art) are not tied to a video."""
+    import re
+
+    from . import db
+
+    m = re.match(r"^/api/videos/(\d+)(?:/|$|\?)", path)
+    if not m:
+        return not path.startswith(("/api/videos", "/files/"))
+    v = db.get_video(int(m.group(1)))
+    ch = db.get_channel(v["channel_id"]) if v else None
+    key = str((ch or {}).get("config", {}).get("hub_key") or "")
+    if not key:
+        return False
+    hit = _managers.get((key, who))
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    base = f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}"
+    may = bool(_db("GET", f"{base}/channels/{urllib.parse.quote(key, safe='')}/managers/{urllib.parse.quote(who, safe='')}"))
+    _managers[(key, who)] = (time.time(), may)
+    return may
+
+
 def _answer(cfg: dict, rid: str, req: dict) -> None:
     with _sem:
         try:
@@ -455,6 +482,8 @@ def _answer(cfg: dict, rid: str, req: dict) -> None:
                 ans = {"status": 408, "body": json.dumps({"detail": f"Yêu cầu này gửi từ {int(age)} giây trước nên máy không thực hiện nữa (máy vừa bật lại hoặc đang bận; nếu bạn vừa bấm xong thì đồng hồ của thiết bị đang lệch). Hãy thử lại."})}
             elif method not in ("GET", "POST", "PUT", "DELETE") or not path.startswith(("/api/", "/files/")) or ".." in path or "\n" in path:
                 ans = {"status": 400, "body": json.dumps({"detail": "Yêu cầu không hợp lệ."})}
+            elif req.get("who") and not _manager_may(cfg, str(req["who"]), method, path):
+                ans = {"status": 403, "body": json.dumps({"detail": "Bạn không quản lý kênh của video này."})}
             elif req.get("want") == "file":
                 ans = _file_answer(cfg, path, bool(req.get("small")))
             else:
