@@ -1773,6 +1773,113 @@ def design_thumbnail(bg: Path, lines: list[str], highlight: str, fmt: str, accen
     }
 
 
+THUMB_KINDS = {
+    "moment": "the decisive moment of the story as one dramatic picture (a fleet caught on stakes and burning at low tide)",
+    "face": "one person's face filling a third of the frame with a strong, readable emotion, holding or facing the key object",
+    "versus": "two sides or two moments split down the middle (two commanders face to face, the same river in 938 and 1288)",
+    "artifact": "one mysterious object in close-up, lit like a museum piece, that makes the viewer ask what it is",
+    "map": "an aged map of the region with one area or route lit in a bright colour, no lettering on it",
+}
+THUMB_CONCEPTS_SCHEMA = {"type": "object", "properties": {"concepts": {"type": "array", "items": {"type": "object", "properties": {
+    "kind": {"type": "string", "enum": list(THUMB_KINDS)}, "prompt": {"type": "string"}, "lines": {"type": "array", "items": {"type": "string"}},
+    "highlight": {"type": "string"}, "cast": {"type": "array", "items": {"type": "string"}}},
+    "required": ["kind", "prompt", "lines", "highlight", "cast"], "additionalProperties": False}}}, "required": ["concepts"], "additionalProperties": False}
+
+
+def _four_words(lines: list[str], unit: str) -> list[str]:
+    """At most four words in all (or a short phrase in scripts without spaces), at most two lines."""
+    out, n = [], 0
+    for ln in lines[:2]:
+        words = str(ln).split() if unit != "characters" else [str(ln)]
+        take = words[: max(0, 4 - n)]
+        if take:
+            out.append(" ".join(take) if unit != "characters" else take[0][:10])
+            n += len(take)
+    return out
+
+
+def thumbnail_concepts(ch: dict, sb: dict, recent: list[str] | None = None, log=print) -> list[dict]:
+    """Three thumbnails of different kinds for one video (a studio shows options, then tests them): each with its own
+    picture prompt and its own text of at most four words. `recent`: the kinds this channel's last thumbnails used,
+    so the lead concept varies from video to video."""
+    cfg = ch["config"]
+    lang = languages.get(cfg.get("language") or "vi")
+    past = bool(sb.get("period_look"))
+    kinds = THUMB_KINDS if past else {k: v for k, v in THUMB_KINDS.items() if k not in ("map",)}
+    looks = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in sb.get("cast") or [])
+    out = _ask(
+        "You are the packaging lead of a YouTube channel. Design THREE thumbnail concepts for one video, each of a "
+        "DIFFERENT kind: " + "; ".join(f"{k} = {v}" for k, v in kinds.items()) + ". Rules from what works: one clear "
+        "focal subject (never a collage, never the whole video crammed in); an information gap - an anomaly, a stake or "
+        "a question the viewer wants answered, true to the video (it must not promise what the video does not show); "
+        "dramatic, high-contrast light with a strong rim light separating the subject from a darker, uncluttered "
+        "background; the subject and any face in the centre-left two thirds of the frame, the bottom-right corner left "
+        "empty (YouTube's duration badge covers it). `prompt`: 50-80 words of English for the picture ONLY - no text, "
+        "letters, captions or signs in it - with every person by their full look and every object by its period form. "
+        f"`lines`: the thumbnail text in {lang['name']}, one or two lines, AT MOST FOUR WORDS IN ALL, different from the "
+        "title (it adds to it, never repeats it); `highlight`: the one word or number that carries the payoff, taken "
+        "from the lines. `cast`: the cast names shown (exactly as listed), empty when none. Order the three best first.",
+        f"Title: {sb.get('title', '')}\nHook: {sb.get('hook_text', '')}\nSetting: {sb.get('setting', '')}\n"
+        f"Look of the period: {sb.get('period_look', '')}\nCast:\n{looks or '(none)'}\n"
+        + "".join(f"Side - {f['name']}: {f['look']}\n" for f in sb.get("factions") or [])
+        + (f"This channel's last thumbnails were: {', '.join(recent)} - lead with a different kind.\n" if recent else "")
+        + f"The video's story (first scenes):\n" + "\n".join(sc["narration"] for sc in sb["scenes"][:12]),
+        THUMB_CONCEPTS_SCHEMA, max_tokens=6000)
+    names = {c.get("name") for c in sb.get("cast") or []}
+    seen, concepts = set(), []
+    for c in out.get("concepts") or []:
+        if c.get("kind") not in kinds or c["kind"] in seen or len(str(c.get("prompt") or "")) < 30:
+            continue
+        seen.add(c["kind"])
+        lines = _four_words([str(x).strip() for x in c.get("lines") or [] if str(x).strip()], lang["unit"])
+        hl = str(c.get("highlight") or "").strip()
+        concepts.append({"kind": c["kind"], "prompt": str(c["prompt"]).strip(), "lines": lines,
+                         "highlight": hl if hl and hl.casefold() in " ".join(lines).casefold() else "",
+                         "cast": [n for n in c.get("cast") or [] if n in names][:2]})
+    log(f"Thumbnail: 3 phương án ({', '.join(c['kind'] for c in concepts[:3])}).")
+    return concepts[:3]
+
+
+THUMB_SCORE_SCHEMA = {"type": "object", "properties": {"scores": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "focus": {"type": "integer"}, "legible": {"type": "integer"}, "curiosity": {"type": "integer"},
+    "period_ok": {"type": "boolean"}, "problem": {"type": "string"},
+    "faces": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}},
+    "required": ["index", "focus", "legible", "curiosity", "period_ok", "problem", "faces"], "additionalProperties": False}}},
+    "required": ["scores"], "additionalProperties": False}
+
+
+def score_thumbnails(small: list[Path], medium: list[Path], sb: dict) -> list[dict]:
+    """Each finished thumbnail judged as viewers see it - on a phone (120 px wide) and in the home feed (320 px):
+    one clear focal point, text that reads, a reason to click, nothing out of period. Also where the faces are
+    (fractions of the frame), so the layout rules can be measured. [{index, focus, legible, curiosity, period_ok,
+    problem, faces}] in the given order."""
+    n = len(small)
+    out = _ask(
+        "You judge YouTube thumbnails the way viewers meet them: tiny in a phone feed and small on the home page. For "
+        "each candidate you get two images, the same thumbnail at 120 px and at 320 px wide. Score 0-10: `focus` - one "
+        "subject the eye lands on at once at 120 px; `legible` - the text reads at 120 px (0 when it cannot be read or is "
+        "cut off at an edge); `curiosity` - it makes you want to know something the title alone does not answer, without "
+        "lying about the video. `period_ok` false when anything is out of the story's time or culture (wrong armour, "
+        "weapons, buildings of a later age, readable writing in the picture other than the thumbnail text). `problem`: the "
+        "biggest weakness in one sentence. `faces`: every human face as [x, y, w, h] fractions of the frame (0-1, from "
+        "the top-left), an empty list when none.",
+        script_period(sb) + f"Video title: {sb.get('title', '')}\nThere are {n} candidates; images come in pairs (120 px, then 320 px) in candidate order.",
+        THUMB_SCORE_SCHEMA, max_tokens=3000, images=[p for pair in zip(small, medium) for p in pair])
+    by = {int(s.get("index", -1)): s for s in out.get("scores") or [] if isinstance(s, dict)}
+    res = []
+    for i in range(n):
+        s = by.get(i) or by.get(i + 1) or {}
+        clamp = lambda v: max(0, min(10, int(v or 0)))  # noqa: E731
+        res.append({"focus": clamp(s.get("focus")), "legible": clamp(s.get("legible")), "curiosity": clamp(s.get("curiosity")),
+                    "period_ok": bool(s.get("period_ok", True)), "problem": str(s.get("problem") or "")[:200],
+                    "faces": [[float(v) for v in f[:4]] for f in s.get("faces") or [] if isinstance(f, list) and len(f) >= 4]})
+    return res
+
+
+def script_period(sb: dict) -> str:
+    return period_note(sb)
+
+
 def judge_thumbnail(image_path: Path, title: str, layout: str) -> tuple[bool, str, str]:
     """A designer's last look at the finished thumbnail. Returns (ok, fix, problem)."""
     out = _ask(

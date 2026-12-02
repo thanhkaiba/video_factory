@@ -2590,3 +2590,7 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 
 .vsec .vsec-h { flex-wrap:nowrap; } .vsec .vsec-h .vsec-pic { flex:0 0 52px; width:52px !important; height:52px !important; max-width:52px; max-height:52px; }
 .vsec .vsec-tag { white-space:nowrap; flex:0 0 auto; }
+
+.vf-th-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; padding:0 12px; }
+.vf-th { margin:0; display:grid; gap:6px; } .vf-th-img { aspect-ratio:16/9; border-radius:10px; overflow:hidden; background:var(--surface-2,rgba(127,127,127,.15)); display:grid; place-items:center; font-size:13px; text-align:center; padding:4px; }
+.vf-th-img img { width:100%; height:100%; object-fit:cover; display:block; } .vf-th figcaption { font-size:12px; font-weight:700; } .vf-th-acts { display:flex; gap:6px; flex-wrap:wrap; }

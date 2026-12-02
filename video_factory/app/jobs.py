@@ -811,6 +811,132 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
         images.generate(prompt, _negative(cfg, sb), tw, th, bg, backend=img_backend)
 
 
+THUMB_BADGE = (0.75, 0.75)   # from here right and down is YouTube's duration badge: nothing important there
+THUMB_SAFE = (0.025, 0.04, 0.88, 0.94)   # x0, y0, x1, y1: the right edge is also cropped in some phone feeds (the left is not)
+
+
+def thumb_layout_problems(text: list[float] | None, faces: list[list[float]]) -> str:
+    """The layout rules, measured on the finished thumbnail: the text (its real ink) and the faces stay out of the
+    duration badge's corner and inside the safe area, and the text never covers a face. "" when all hold."""
+    out = []
+    bx, by = THUMB_BADGE
+    x0, y0, x1, y1 = THUMB_SAFE
+    boxes = [("chữ", text)] if text else []
+    boxes += [("khuôn mặt", [f[0], f[1], f[0] + f[2], f[1] + f[3]]) for f in faces or []]
+    for what, (a, b, c, d) in boxes:
+        if c > bx + 0.02 and d > by + 0.02:
+            out.append(f"{what} lấn vào góc dưới bên phải (chỗ YouTube hiện thời lượng)")
+        if what == "chữ" and (a < x0 - 0.01 or b < y0 - 0.01 or c > x1 + 0.01 or d > y1 + 0.01):
+            out.append("chữ ra sát mép (có thể bị cắt trên điện thoại)")
+        if what == "khuôn mặt" and c > x1 + 0.04:
+            out.append("khuôn mặt sát mép phải (bị cắt trên điện thoại)")
+    if text:
+        for f in faces or []:
+            fx0, fy0, fx1, fy1 = f[0], f[1], f[0] + f[2], f[1] + f[3]
+            ix, iy = max(0.0, min(text[2], fx1) - max(text[0], fx0)), max(0.0, min(text[3], fy1) - max(text[1], fy0))
+            if ix * iy > 0.15 * max(1e-6, f[2] * f[3]):
+                out.append("chữ đè lên khuôn mặt")
+                break
+    return "; ".join(dict.fromkeys(out))
+
+
+def make_thumbnail_set(ch: dict, sb: dict, proj: Path, img_backend: str, log, recent: list[str] | None = None) -> bool:
+    """Three thumbnails of different kinds, each picture checked for its period, the text laid out and measured
+    against the layout rules, then all three judged at phone and feed size: the best becomes thumbnail.jpg, the
+    others thumb_ab_2.jpg and thumb_ab_3.jpg for a Test & Compare in YouTube Studio. sb["thumb_set"] records them.
+    False when it could not be done (the single-thumbnail way is used then)."""
+    from PIL import Image
+
+    cfg = ch["config"]
+    concepts = script.thumbnail_concepts(ch, sb, recent, log)
+    if len(concepts) < 2:
+        return False
+    made = []
+    for k, c in enumerate(concepts):
+        bg = proj / f"thumb_bg_{k + 1}.png"
+        out = proj / f"thumb_ab_{k + 1}.jpg"
+        sub = {**sb, "thumbnail_prompt": c["prompt"], "thumbnail_cast": c["cast"]}
+        try:
+            _master(lambda note, sub=sub, bg=bg: make_thumb_bg(ch, {**sub, "thumbnail_prompt": sub["thumbnail_prompt"] + note}, bg, img_backend, log),
+                    bg, f"thumbnail {c['kind']}", c["prompt"], sb, log)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - this concept is left out
+            log(f"Chưa vẽ được thumbnail kiểu {c['kind']}: {e}")
+            continue
+        accent = thumbnail.accent_from(bg) or sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600"
+        design = None
+        try:
+            design = script.design_thumbnail(bg, c["lines"], c["highlight"], cfg["format"], accent)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log(f"Bỏ qua bước đặt chữ thumbnail {c['kind']}: {e}")
+        if design:
+            design["accent"] = accent   # the picture's own colour, not one picked to stand out from it
+        text = thumbnail.compose(bg, out, c["lines"], c["highlight"], cfg["language"], cfg["format"], accent, sb.get("thumb_layout") or "",
+                                 cfg.get("thumb_font") or "", design=design)
+        made.append({**c, "bg": bg, "file": out, "text": text, "design": design, "accent": accent})
+    if len(made) < 2:
+        return False
+
+    def sized(paths: list[Path], width: int) -> list[Path]:
+        res = []
+        for p in paths:
+            im = Image.open(p).convert("RGB")
+            im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+            q = p.with_name(f"{p.stem}_{width}.png")
+            im.save(q)
+            res.append(q)
+        return res
+
+    for round_ in range(2):   # judged, the layout rules measured; a layout that breaks them is redone once
+        scores = script.score_thumbnails(sized([m["file"] for m in made], 120), sized([m["file"] for m in made], 320), sb)
+        redo = False
+        for m, s in zip(made, scores):
+            m["score"], m["faces"] = s, s["faces"]
+            m["rules"] = thumb_layout_problems(m["text"], s["faces"])
+            if m["rules"] and round_ == 0 and m["design"] is not None:
+                try:
+                    d = script.design_thumbnail(m["bg"], m["lines"], m["highlight"], cfg["format"], m["accent"], feedback=m["rules"])
+                except llm.QuotaError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    d = None
+                if d:
+                    d["accent"] = m["accent"]
+                    m["design"] = d
+                    m["text"] = thumbnail.compose(m["bg"], m["file"], m["lines"], m["highlight"], cfg["language"], cfg["format"], m["accent"],
+                                                  sb.get("thumb_layout") or "", cfg.get("thumb_font") or "", design=d)
+                    redo = True
+        if not redo:
+            break
+
+    def total(m: dict) -> float:
+        s = m["score"]
+        return s["focus"] + s["legible"] * 1.2 + s["curiosity"] * 1.3 - (6 if not s["period_ok"] else 0) - (3 if m["rules"] else 0)
+
+    made.sort(key=total, reverse=True)
+    for k, m in enumerate(made):
+        target = proj / ("thumbnail.jpg" if k == 0 else f"thumb_ab_{k + 1}.tmp.jpg")
+        shutil.copyfile(m["file"], target)
+    for k in range(1, len(made)):
+        (proj / f"thumb_ab_{k + 1}.tmp.jpg").replace(proj / f"thumb_ab_{k + 1}.jpg")
+    shutil.copyfile(proj / "thumbnail.jpg", proj / "thumb_ab_1.jpg")
+    for p in proj.glob("thumb_ab_*_120.png"):
+        p.unlink(missing_ok=True)
+    for p in proj.glob("thumb_ab_*_320.png"):
+        p.unlink(missing_ok=True)
+    sb["thumb_set"] = [{"n": k + 1, "kind": m["kind"], "lines": m["lines"], "score": m["score"], "rules": m["rules"], "total": round(total(m), 1)}
+                       for k, m in enumerate(made)]
+    best = made[0]
+    sb["thumbnail_lines"], sb["thumbnail_highlight"], sb["thumb_design"] = best["lines"], best["highlight"], best["design"]
+    log("Thumbnail: chọn kiểu " + best["kind"] + f" (điểm {total(best):.0f}); " + "; ".join(
+        f"{m['kind']} {total(m):.0f}" + (f" - {m['score']['problem']}" if m['score']['problem'] else "") for m in made[1:])
+        + ". 3 bản để thử A/B nằm trên portal.")
+    return True
+
+
 def compose_thumb(sb: dict, cfg: dict, bg: Path, thumb: Path) -> None:
     thumbnail.compose(bg, thumb, sb.get("thumbnail_lines") or [], sb.get("thumbnail_highlight", ""), cfg["language"], cfg["format"],
                       sb.get("thumb_accent") or cfg.get("thumb_color") or "#FFE600", sb.get("thumb_layout") or "", cfg.get("thumb_font") or "",
@@ -1702,6 +1828,18 @@ def run_pipeline(vid: int) -> None:
         except Exception as e:  # noqa: BLE001 — a missing font just falls back to a system one
             log(f"Chưa tải được font {fname}: {e}")
     thumb = proj / "thumbnail.jpg"
+    # a long video: three thumbnails of different kinds, judged at phone size; the best one is used and the other two
+    # wait on the portal for a Test & Compare (the single-thumbnail way below when that cannot be done)
+    if not thumb.exists() and cfg["format"] != "short" and cfg.get("marketing", True) and script.has_key() and img_backend != "placeholder":
+        try:
+            recent = [x["meta"].get("thumb_kind") for x in db.list_videos(ch["id"]) if x["id"] != vid and x["meta"].get("thumb_kind")][-3:]
+            if make_thumbnail_set(ch, sb, proj, img_backend, log, recent):
+                save_storyboard(vid, sb)
+                db.update_video(vid, meta={**db.get_video(vid)["meta"], "thumb_kind": sb["thumb_set"][0]["kind"]})
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the single thumbnail is made instead
+            log(f"Chưa làm được 3 phương án thumbnail ({str(e)[:160]}): làm một thumbnail như trước.")
     if not thumb.exists():
         bg = proj / "thumb_bg.png"
         made_bg = not bg.exists()

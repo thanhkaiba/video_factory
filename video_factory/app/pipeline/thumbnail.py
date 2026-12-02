@@ -70,7 +70,38 @@ def _scrim(size: tuple[int, int], layout: str) -> Image.Image:
     return out
 
 
-def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "", design: dict | None = None) -> None:
+def accent_from(background: Path) -> str:
+    """The highlight colour taken from the picture itself: its most saturated bright tone (fire orange, gold, a red
+    banner), so the text belongs to the picture; pushed bright enough that the black words on it read. "" when the
+    picture has no such colour (the channel's own accent is used)."""
+    import colorsys
+
+    try:
+        im = Image.open(background).convert("RGB")
+        im.thumbnail((160, 160))
+        pal = im.quantize(colors=12, method=Image.Quantize.MEDIANCUT)
+        colors = pal.getpalette()[: 12 * 3]
+        counts = dict((idx, c) for c, idx in pal.getcolors() or [])
+    except Exception:  # noqa: BLE001
+        return ""
+    best, best_v = "", 0.0
+    total = sum(counts.values()) or 1
+    for idx in range(len(colors) // 3):
+        r, g, b = (x / 255 for x in colors[idx * 3: idx * 3 + 3])
+        hh, ll, ss = colorsys.rgb_to_hls(r, g, b)
+        share = counts.get(idx, 0) / total
+        if ss < 0.28 or share < 0.01:
+            continue
+        v = ss * (0.5 + ll) * (0.3 + min(share, 0.2) * 5)
+        if v > best_v:
+            best_v, best = v, (hh, max(0.5, min(0.62, ll)), max(0.75, ss))
+    if not best:
+        return ""
+    r, g, b = colorsys.hls_to_rgb(*best)
+    return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def compose(background: Path, out: Path, lines: list[str], highlight: str, lang: str, fmt: str, accent: str = "#FFE600", layout: str = "", font: str = "", design: dict | None = None) -> list[float] | None:
     """layout: where the text sits - left | right | bottom ("" = left for 16:9, top for vertical).
     font: a key of fonts.THUMB_FONTS ("" = the default display font).
     design: the designer's layout for THIS picture (script.design_thumbnail): lines, highlight, box as frame
@@ -92,7 +123,7 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
     lines = [ln.strip() for ln in lines if ln and ln.strip()][:3]
     if not lines:
         img.save(out, "JPEG", quality=92)
-        return
+        return None
     if languages.get(lang)["thumbnail_uppercase"]:
         lines = [ln.upper() for ln in lines]
         highlight = (highlight or "").upper()
@@ -175,3 +206,11 @@ def compose(background: Path, out: Path, lines: list[str], highlight: str, lang:
             draw.text((x + shadow, y + shadow), text, font=font, fill="#FFFFFF" if dark else "#000000")
             draw.text((x, y), text, font=font, fill=text_fill, stroke_width=stroke, stroke_fill="#FFFFFF" if dark else "#000000")
     img.save(out, "JPEG", quality=93)
+    # where the ink really is (outline, shadow and highlight blocks included), as fractions of the frame: the layout
+    # rules are measured on this, not on the box the text was asked to fill
+    boxes = [draw.textbbox((x, y), t, font=font, stroke_width=stroke) for x, y, t, _ in pieces if t.strip()]
+    if not boxes:
+        return None
+    x0, y0 = min(b[0] for b in boxes) - pad, min(b[1] for b in boxes) - pad
+    x1, y1 = max(b[2] for b in boxes) + pad + shadow, max(b[3] for b in boxes) + pad + shadow
+    return [max(0.0, x0 / w), max(0.0, y0 / h), min(1.0, x1 / w), min(1.0, y1 / h)]

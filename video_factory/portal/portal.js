@@ -274,10 +274,10 @@
   }
   // Ask one machine's own API (any machine, not only the one being controlled): the request goes into its
   // inbox and the answer is read back. Used by the admin pages for installs and a machine's task log.
-  async function ask(worker, path, method = "GET", body, waitMs = 60000) {
+  async function ask(worker, path, method = "GET", body, waitMs = 60000, extra = {}) {
     const id = "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const at = `workers/${encodeURIComponent(worker)}`;
-    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), ...whoSent(), at: SERVER_TIME });
+    await rest("PUT", `${at}/req/${id}`, { method, path, ...(body === undefined ? {} : { body }), ...extra, ...whoSent(), at: SERVER_TIME });
     const end = Date.now() + waitMs;
     for (let wait = 400, failed = 0; Date.now() < end; wait = Math.min(2000, wait * 1.5)) {
       await new Promise((r) => setTimeout(r, wait));
@@ -432,7 +432,9 @@
     // for the admin pages (hub.js)
     rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
-    fn, fnBase, pair, ask, online, now, banner, workersLite, role: () => st.role || "owner", email: () => st.email || "",
+    fn, fnBase, pair, ask, online, now, banner, workersLite,
+    // a picture of a machine's video for the admin pages: a link that works here (a small copy inline, or Storage)
+    askFile: (worker, path, small = true) => ask(worker, path, "GET", undefined, 180000, { want: "file", small: !!small, inline: !!small }).then((d) => d.url), role: () => st.role || "owner", email: () => st.email || "",
     enter: (worker, name, openVideo) => {
       return banner("Màn hình của máy chỉ mở trên chính máy đó (bấm Xem để lấy link).");   // never through the portal any more
       if (openVideo) localStorage.setItem("vf-open", String(openVideo));

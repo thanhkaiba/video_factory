@@ -1104,6 +1104,69 @@ def push_metadata(vid: int):
     return {"ok": True}
 
 
+@app.post("/api/videos/{vid}/thumbnail/pick")
+def pick_thumbnail(vid: int, body: dict):
+    """One of the three thumbnails (thumb_ab_N.jpg) becomes the video's thumbnail - sent to YouTube at once when the
+    video is already there."""
+    v = _video(vid)
+    n = int(body.get("n") or 0)
+    proj = jobs.project_dir(vid)
+    src = proj / f"thumb_ab_{n}.jpg"
+    if n not in (1, 2, 3) or not src.exists():
+        _fail(ValueError("Không có phương án thumbnail này."))
+    shutil.copyfile(src, proj / "thumbnail.jpg")
+    sb = jobs.load_storyboard(vid)
+    if sb and sb.get("thumb_set"):
+        sb["thumb_main"] = n
+        jobs.save_storyboard(vid, sb)
+    sent = False
+    if v["youtube_id"]:
+        try:
+            youtube.set_thumbnail(v["channel_id"], v["youtube_id"], proj / "thumbnail.jpg")
+            sent = True
+        except Exception as e:
+            _fail(ValueError(f"Đã đổi thumbnail trong app nhưng YouTube chưa nhận: {youtube._reason(e)}"))
+    db.log(vid, f"Đổi thumbnail chính sang phương án {n}" + (" và gửi lên YouTube." if sent else "."))
+    db.update_video(vid)
+    return {"ok": True, "sent": sent}
+
+
+@app.post("/api/videos/{vid}/thumbnail/variants")
+def thumbnail_variants(vid: int):
+    """Three new thumbnails of different kinds for a finished (or published) video, made in the background on this
+    machine; the current thumbnail stays until one is picked."""
+    v = _video(vid)
+    sb = jobs.load_storyboard(vid)
+    if not sb or v["status"] in ("queued", "running", "uploading"):
+        _fail(ValueError("Video đang làm hoặc chưa có kịch bản: làm thumbnail sau khi video xong."))
+    ch = db.get_channel(v["channel_id"])
+    proj = jobs.project_dir(vid)
+
+    def work(log):
+        from .setup import comfy
+
+        cfg = ch["config"]
+        backend = cfg.get("image_provider") or config.get("image_backend")
+        if backend == "comfyui" or cfg.get("face_provider") == "comfyui":
+            comfy.ensure_running(log)
+        keep = proj / "thumbnail.jpg"
+        held = proj / "thumbnail.keep.jpg"
+        if keep.exists():
+            shutil.copyfile(keep, held)   # the thumbnail in use stays the video's until one of the new ones is picked
+        try:
+            ok = jobs.make_thumbnail_set(ch, sb, proj, backend, log)
+        finally:
+            if held.exists():
+                held.replace(keep)
+        if not ok:
+            raise RuntimeError("Chưa làm được 3 phương án thumbnail.")
+        jobs.save_storyboard(vid, sb)
+        db.log(vid, "Đã làm 3 phương án thumbnail mới: chọn một trên portal để dùng (video đã đăng thì gửi lên YouTube luôn).")
+        db.update_video(vid)
+
+    return tasks.start(f"thumbs_{vid}", f"Làm 3 phương án thumbnail - video {vid}", work)
+
+
 @app.post("/api/videos/{vid}/thumbnail/youtube")
 def push_thumbnail(vid: int):
     """Send the current thumbnail to the video that is already on YouTube."""

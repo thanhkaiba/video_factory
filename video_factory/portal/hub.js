@@ -988,6 +988,40 @@
     };
     return list.map(([id, j]) => [id, j, rank(id, j)]).sort((a, b) => a[2][0] - b[2][0] || a[2][1] - b[2][1] || a[2][2] - b[2][2]).map(([id, j]) => [id, j]);
   };
+  // The three thumbnails a machine made for a video (the best in use, the others for a Test & Compare in YouTube
+  // Studio): seen here, downloaded, one picked as the thumbnail (sent to YouTube at once when the video is there),
+  // or three new ones asked for.
+  async function thumbsBox(j) {
+    if (!j?.worker || !j.local_id) return;
+    let d = q("#vf-thumbs");
+    if (!d) { d = document.createElement("dialog"); d.id = "vf-thumbs"; d.className = "vf-tv"; d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-tv-x]")) d.close(); }); document.body.append(d); }
+    const base = `/files/${j.local_id}`;
+    d.innerHTML = `<div class="vf-tv-in"><div class="vf-tv-head"><b>Thumbnail · ${e(jobName(j))}</b><button type="button" class="btn icon-only" data-tv-x aria-label="Đóng">×</button></div>
+      <div class="vf-th-grid">${[1, 2, 3].map((n) => `<figure class="vf-th" data-n="${n}"><div class="vf-th-img muted">Đang tải…</div><figcaption>${n === 1 ? "Bản đang dùng (AI chấm cao nhất)" : `Phương án ${n}`}</figcaption>
+        <div class="vf-th-acts"><button class="btn small" data-th-dl="${n}">Tải về</button>${n > 1 ? `<button class="btn small primary" data-th-pick="${n}">Dùng bản này</button>` : ""}</div></figure>`).join("")}</div>
+      <div class="vf-tv-foot" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="muted" style="font-size:12px">Tải cả 3 bản lên YouTube Studio → Thumbnail → <b>Test &amp; compare</b> để YouTube tự thử A/B.</span>
+        <button class="btn small" data-th-new>Làm 3 phương án mới</button></div></div>`;
+    d.showModal();
+    let have = 0;
+    for (const n of [1, 2, 3]) {
+      const box = d.querySelector(`.vf-th[data-n="${n}"] .vf-th-img`);
+      R().askFile(j.worker, `${base}/thumb_ab_${n}.jpg`).then((url) => { have++; box.innerHTML = `<img src="${e(url)}" alt="Phương án ${n}">`; box.classList.remove("muted"); })
+        .catch(() => { box.textContent = n === 1 ? "Chưa có 3 phương án cho video này." : "—"; d.querySelector(`.vf-th[data-n="${n}"] .vf-th-acts`).hidden = true; });
+    }
+    d.onclick = (ev) => {
+      if (ev.target === d || ev.target.closest("[data-tv-x]")) return d.close();
+      const b = ev.target.closest("button"); if (!b) return;
+      if (b.dataset.thDl) return run(async () => { const url = await R().askFile(j.worker, `${base}/thumb_ab_${b.dataset.thDl}.jpg`, false); window.open(url, "_blank", "noopener"); });
+      if (b.dataset.thPick) return run(async () => {
+        const r = await R().ask(j.worker, `/api/videos/${j.local_id}/thumbnail/pick`, "POST", { n: +b.dataset.thPick }, 120000);
+        d.close(); say(r?.sent ? "Đã đổi thumbnail và gửi lên YouTube." : "Đã đổi thumbnail của video.");
+      });
+      if ("thNew" in b.dataset) return run(async () => {
+        await R().ask(j.worker, `/api/videos/${j.local_id}/thumbnail/variants`, "POST", {}, 60000);
+        d.close(); say("Máy đang làm 3 phương án thumbnail mới (vài phút). Mở lại nút Thumbnail để xem.");
+      });
+    };
+  }
   function playYT(j) {
     if (!j?.youtube_id) return;
     let d = q("#vf-tv");
@@ -1069,10 +1103,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (["running", "waiting", "claimed", "script_review", "refs"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
+      if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
       if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
         acts.length = 0;
         if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
+        if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
         if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá</button>`);
         else if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
         else if (["running", "waiting", "claimed", "script_review", "refs"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
@@ -1131,6 +1167,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
       if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
+      if (t.dataset.thumbs) return void thumbsBox(H.jobs[t.dataset.thumbs]);
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
