@@ -2396,6 +2396,16 @@ def publish(vid: int) -> None:
             db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0, meta={**db.get_video(vid)["meta"], "published_at": time.time()})
             if cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id"):
                 threading.Thread(target=post_teaser, args=(vid, yid, publish_at), daemon=True).start()
+            elif v["meta"].get("teaser_id"):
+                # the episode was put up again (a new copy, another time): its Short follows it - the link in its
+                # description goes to the new copy, and it comes out when the episode does, not before
+                try:
+                    before = [x for x in (v["meta"].get("youtube_before") or []) if x and x != yid] + ([v["youtube_id"]] if v.get("youtube_id") and v["youtube_id"] != yid else [])
+                    old = f"https://youtu.be/{before[-1]}" if before else ""
+                    youtube.follow(ch["id"], v["meta"]["teaser_id"], old, f"https://youtu.be/{yid}", publish_at, cfg.get("privacy", "private"))
+                    db.log(vid, "Shorts của tập này đã được chỉnh theo bản mới: link dẫn về bản mới, " + ("công khai cùng giờ hẹn với tập." if publish_at else "công khai cùng tập."))
+                except Exception as e:  # noqa: BLE001 - the episode is up; the Short is said, not fatal
+                    db.log(vid, f"Chưa chỉnh được Shorts theo bản mới ({str(e)[:160]}): xem lại link và giờ công khai của Shorts trong YouTube Studio.")
             db.notify(vid, "published", f"{'Đã hẹn giờ' if publish_at else 'Đã đăng'} lên YouTube: {v['title']}")
             if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
                 publish_facebook(vid, publish_at)

@@ -377,6 +377,7 @@ def _job_view(v: dict, full: bool) -> dict:
            # youtube_id. Without a value they are null, which the database does not store (and which takes away a
            # value that is no longer true: a schedule cancelled, an upload removed).
            "youtube_id": v.get("youtube_id") or None, "publish_at": v.get("publish_at") or None,
+           "teaser": (v.get("meta") or {}).get("teaser_id") or None,   # its Short, shown beside it in the portal
            "worker": cloud.worker_id(), "local_id": v["id"], "pillar": (v.get("meta") or {}).get("pillar") or None,   # its playlist (the director chose)
            "later": True if v["status"] in ("queued", "script_review", "refs") and (v.get("meta") or {}).get("later") else None,   # paused: made after other channels
            # when the video itself last changed, not when it was copied: after a restart every recent video is copied

@@ -263,6 +263,27 @@ def update_text(channel_id: int, video_id: str, title: str, description: str, ta
     yt.videos().update(part="snippet", body={"id": video_id, "snippet": snippet}).execute()
 
 
+def follow(channel_id: int, video_id: str, old_link: str, new_link: str, publish_at: str | None, privacy: str) -> None:
+    """A video that goes with another one (the Short cut from an episode) made to follow it: every link to the
+    episode's earlier copy in its description points at the new copy, and it comes out when the episode does -
+    private until `publish_at` when the episode is scheduled, else at the channel's privacy. Nothing else changes."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_follow", key=key, video_id=video_id, old_link=old_link, new_link=new_link, publish_at=publish_at, privacy=privacy)
+    yt = _service(channel_id)
+    items = yt.videos().list(part="snippet,status", id=video_id).execute().get("items", [])
+    if not items:
+        raise RuntimeError("Không tìm thấy video này trên YouTube.")
+    snippet, status = items[0]["snippet"], dict(items[0].get("status") or {})
+    if old_link and new_link and old_link != new_link:
+        snippet["description"] = str(snippet.get("description") or "").replace(old_link, new_link)
+    new = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(status.get("selfDeclaredMadeForKids")),
+           "containsSyntheticMedia": bool(status.get("containsSyntheticMedia", True))}
+    if publish_at:
+        new["publishAt"] = publish_at
+    yt.videos().update(part="snippet,status", body={"id": video_id, "snippet": snippet, "status": new}).execute()
+
+
 def set_thumbnail(channel_id: int, video_id: str, thumbnail: Path) -> None:
     """Replace the thumbnail of a video that is already on YouTube."""
     key = _elsewhere(channel_id)

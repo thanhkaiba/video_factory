@@ -97,6 +97,11 @@ def yt_update_text(key: str, video_id: str, title: str, description: str, tags: 
 
 
 @service
+def yt_follow(key: str, video_id: str, old_link: str, new_link: str, publish_at: str | None, privacy: str) -> None:
+    youtube.follow(_local(key), video_id, old_link, new_link, publish_at, privacy)
+
+
+@service
 def yt_thumbnail(key: str, video_id: str, image: str) -> None:
     with tempfile.TemporaryDirectory(prefix="vf_up_") as d:
         f = Path(d) / "thumbnail.jpg"
