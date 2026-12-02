@@ -363,13 +363,17 @@
     .sp-make input[type=number]{width:90px}
     .sp-make details{margin-top:12px}.sp-make summary{cursor:pointer;color:var(--muted)}
     .vf-lite [data-lite]{display:none !important}
-    .nw-in{width:min(720px,100%)}.nw-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:16px}
+    .nw-in{width:min(720px,100%)}.nw-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}
     .nw-opt{display:grid;gap:4px;justify-items:start;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--border,#3b2f5c);background:var(--surface,#160f2a);color:var(--text,#fff);cursor:pointer;font:inherit;transition:transform .15s,border-color .15s}
     .nw-opt:hover,.nw-opt:focus-visible{transform:translateY(-2px);border-color:var(--primary,#ff4fa3)}.nw-ic{font-size:30px;line-height:1}.nw-opt b{font-size:17px}.nw-opt small{color:var(--muted,#b9b0d6)}
     .nw-foot{display:flex;gap:8px;justify-content:center;margin-top:16px}
-    .nw-in{position:relative}.nw-muse{margin:0 auto 4px;display:flex;align-items:flex-end;justify-content:center;gap:10px;pointer-events:none}
-    .nw-muse img{height:min(30vh,220px);max-width:46%;object-fit:contain;filter:drop-shadow(0 10px 22px rgba(0,0,0,.45));animation:nw-in .45s cubic-bezier(.2,.9,.3,1.3) both}
-    .nw-muse figcaption{max-width:260px;margin-bottom:28px;padding:10px 14px;border-radius:16px 16px 16px 4px;background:#fff;color:#2a1838;font-weight:700;font-size:14px;text-align:left;box-shadow:4px 4px 0 var(--primary,#ff4fa3)}
+    .nw-in{position:relative}.nw-in.has-muse{display:grid;grid-template-columns:minmax(96px,34%) 1fr;gap:14px;align-items:end;text-align:left}
+    .nw-main{min-width:0}.nw-in.has-muse .nw-opts{grid-template-columns:1fr}.nw-in.has-muse .nw-foot{justify-content:flex-start}
+    .nw-muse{margin:0;display:grid;justify-items:center;align-self:stretch;align-content:end;gap:8px;pointer-events:none}
+    .nw-muse img{width:100%;max-height:min(58vh,440px);object-fit:contain;object-position:bottom;filter:drop-shadow(0 10px 22px rgba(0,0,0,.35));animation:nw-in .45s cubic-bezier(.2,.9,.3,1.3) both}
+    .nw-muse figcaption{order:-1;padding:8px 12px;border-radius:14px 14px 14px 4px;background:#fff;color:#2a1838;font-weight:700;font-size:13px;text-align:left;box-shadow:3px 3px 0 var(--primary,#ff4fa3)}
+    .nw-in .uip-hi{font-size:clamp(22px,5vw,34px)}.nw-in h2{font-size:18px;margin:2px 0 0}
+    .nw-opt{grid-template-columns:auto 1fr;align-items:center;gap:10px;padding:12px 14px}.nw-opt .nw-ic{font-size:24px}.nw-opt b{font-size:16px}
     @keyframes nw-in{from{transform:translateY(24px) scale(.92);opacity:0}to{transform:none;opacity:1}}
     @media (prefers-reduced-motion:reduce){.nw-muse img{animation:none}}
     .vf-ai-only section.card:not(:has(#niche)),.vf-ai-only .savebar{display:none !important}
@@ -2965,23 +2969,22 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // A new channel, asked step by step: 1) is it already on YouTube / Facebook (then it is linked and read), 2) set it up
   // yourself or let the AI find an idea (then only the idea finder shows, the form once an idea is taken), 3) what kind
   // of channel (the form then starts from that kind)
-  const KINDS = [["facts", "📚", "Kiến thức", "AI tìm hiểu trên web, có nguồn"], ["story", "📖", "Truyện kể", "mỗi video một câu chuyện"], ["news", "📰", "Tin tức", "tin mới 2–3 ngày, có nguồn"],
-    ["book", "📕", "Chuyển thể sách", "tải sách lên, AI chia tập và kể lại"], ["vietsub", "🎞️", "Reup / Sub video", "dịch và gắn phụ đề video nước ngoài"]];
+  const KINDS = [["facts", "📚", "Kiến thức", ""], ["story", "📖", "Truyện kể", ""], ["news", "📰", "Tin tức", ""], ["book", "📕", "Chuyển thể sách", ""], ["vietsub", "🎞️", "Reup / Sub video", ""]];
   function newWizard(step) {
     q("#vf-new")?.remove();
     const box = document.createElement("div");
     box.id = "vf-new"; box.className = "vf-uipick"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "nw-h");
-    const opt = (attr, icon_, title, sub) => `<button type="button" class="nw-opt" ${attr}><span class="nw-ic" aria-hidden="true">${icon_}</span><b>${title}</b><small>${sub}</small></button>`;
+    const opt = (attr, icon_, title, sub) => `<button type="button" class="nw-opt" ${attr}><span class="nw-ic" aria-hidden="true">${icon_}</span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</button>`;
     const body = step === 1 ? `<p class="uip-hi" lang="ja" aria-hidden="true">チャンネル</p><h2 id="nw-h">Kênh đã có trên YouTube hay Facebook chưa?</h2>
-        <div class="nw-opts">${opt('data-nw="yt"', `<span style="display:inline-flex;width:34px">${SVC.yt}</span>`, "Có, kênh YouTube", "Liên kết rồi AI đọc kênh và tự điền thiết lập")}${opt('data-nw="fb"', `<span style="display:inline-flex;width:34px">${SVC.fb}</span>`, "Có, Trang Facebook", "Liên kết rồi AI tự điền thiết lập")}${opt('data-nw="none"', "🌱", "Chưa có", "Tạo kênh mới từ đầu")}</div>`
+        <div class="nw-opts">${opt('data-nw="yt"', `<span style="display:inline-flex;width:34px">${SVC.yt}</span>`, "Có, YouTube", "")}${opt('data-nw="fb"', `<span style="display:inline-flex;width:34px">${SVC.fb}</span>`, "Có, Facebook", "")}${opt('data-nw="none"', "🌱", "Chưa có", "")}</div>`
       : step === 2 ? `<p class="uip-hi" lang="ja" aria-hidden="true">どうする?</p><h2 id="nw-h">Tự thiết lập hay để AI gợi ý?</h2>
-        <div class="nw-opts">${opt('data-nw="self"', "✍️", "Tự thiết lập", "Bạn chọn loại kênh và chủ đề")}${opt('data-nw="ai"', "✨", "AI gợi ý", "AI tìm ngách ít người làm mà dễ thắng (5–15 phút)")}</div>`
+        <div class="nw-opts">${opt('data-nw="self"', "✍️", "Tự thiết lập", "")}${opt('data-nw="ai"', "💡", "AI gợi ý", "")}</div>`
       : `<p class="uip-hi" lang="ja" aria-hidden="true">ジャンル</p><h2 id="nw-h">Kênh loại gì?</h2>
         <div class="nw-opts">${KINDS.map(([k, ic, t, sub]) => opt(`data-kind="${k}"`, ic, t, sub)).join("")}</div>`;
     // the theme's character asks the question (none under "Tối giản" or the focus theme)
     let muse = "";
     try { const m = document.documentElement.dataset.show !== "none" && window.VFWaifu?.current?.(); if (m) muse = `<figure class="nw-muse" aria-hidden="true"><img src="${e(window.VFWaifu.srcOf(m))}" alt=""><figcaption>${["", "Kênh của đạo diễn đã có sẵn chưa nè?", "Đạo diễn tự lo hay để em tìm ý tưởng?", "Kênh mình làm thể loại gì đây?"][step]}</figcaption></figure>`; } catch {}
-    box.innerHTML = `<div class="uip-in nw-in">${muse}${body}<div class="nw-foot">${step > 1 ? '<button type="button" class="btn small" data-nw="back">‹ Quay lại</button>' : ""}<a class="btn small" href="${href()}">Huỷ</a></div></div>`;
+    box.innerHTML = `<div class="uip-in nw-in ${muse ? "has-muse" : ""}">${muse}<div class="nw-main">${body}<div class="nw-foot">${step > 1 ? '<button type="button" class="btn small" data-nw="back">‹ Quay lại</button>' : ""}<a class="btn small" href="${href()}">Huỷ</a></div></div></div>`;
     document.body.append(box);
     addEventListener("hashchange", () => box.remove(), { once: true });   // another page: the questions go with it
     const set = q(".vf-set"), nicheSec = q("#niche")?.closest("section") || q("#niche");
