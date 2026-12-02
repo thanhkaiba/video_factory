@@ -117,6 +117,50 @@ def _service(channel_id: int):
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
+LONG_LIMIT = 15 * 60  # what a YouTube channel that has not verified a phone number may upload
+
+
+def _check_length(yt, video: Path, log=print) -> None:
+    """A video over 15 minutes on a channel that may not upload long videos is refused by YouTube after the whole file
+    went up ("Upload failed: Video too long"), while the upload itself looks fine. Asked first: such a video is held
+    with what to do, instead of being sent and failing."""
+    from ..proc import media_duration
+
+    try:
+        secs = media_duration(video)
+    except Exception:  # noqa: BLE001
+        return
+    if secs < LONG_LIMIT - 1:
+        return
+    try:
+        items = yt.channels().list(part="status", mine=True).execute().get("items") or []
+        allowed = (items[0].get("status") or {}).get("longUploadsStatus") if items else None
+    except Exception:  # noqa: BLE001 - not known: sent as before
+        return
+    if allowed and allowed != "allowed":
+        raise YouTubeError(f"Kênh YouTube này chưa được đăng video dài hơn 15 phút (video dài {secs / 60:.0f} phút). "
+                           "Chủ kênh xác minh số điện thoại tại https://www.youtube.com/verify (vài phút), rồi bấm Đăng lại.")
+
+
+def _check_accepted(yt, vid: str, log=print) -> None:
+    """After the upload: a video YouTube rejected (too long, a duplicate, a bad file) is said, not counted as published."""
+    import time
+
+    for _ in range(9):
+        try:
+            items = yt.videos().list(part="status", id=vid).execute().get("items") or []
+        except Exception:  # noqa: BLE001
+            return
+        st = (items[0].get("status") or {}) if items else {}
+        if st.get("uploadStatus") in ("rejected", "failed", "deleted"):
+            why = st.get("rejectionReason") or st.get("failureReason") or st.get("uploadStatus")
+            hint = " Kênh cần xác minh số điện thoại tại https://www.youtube.com/verify để đăng video dài hơn 15 phút." if why == "length" else ""
+            raise YouTubeError(f"YouTube nhận file rồi từ chối video {vid} ({why}).{hint} Video hỏng trên kênh nên xoá trong YouTube Studio.")
+        if st.get("uploadStatus") == "processed":
+            return
+        time.sleep(10)
+
+
 def upload(channel_id: int, video: Path, title: str, description: str, tags: list[str], cfg: dict, publish_at: str | None, thumbnail: Path | None, srt: Path | None, log=print, tick=lambda f: None, on_warn=lambda m: None) -> str:
     key = _elsewhere(channel_id)
     if key:  # the AI machine holds the YouTube login: the video goes to it through Storage and it uploads
@@ -140,6 +184,7 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
     from googleapiclient.http import MediaFileUpload
 
     yt = _service(channel_id)
+    _check_length(yt, video, log)
     # privacyStatus is always sent: when it is omitted YouTube publishes the video publicly.
     status = {
         "privacyStatus": "private" if publish_at else cfg.get("privacy", "private"),
@@ -171,6 +216,7 @@ def upload(channel_id: int, video: Path, title: str, description: str, tags: lis
     except HttpError as e:
         raise YouTubeError(f"YouTube từ chối upload: {_reason(e)}") from e
     log(f"Đã upload: https://youtu.be/{vid}")
+    _check_accepted(yt, vid, log)
     if thumbnail and thumbnail.exists():
         try:
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail))).execute()
