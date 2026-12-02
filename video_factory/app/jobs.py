@@ -85,6 +85,12 @@ def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     return p / "audio" / f"{i:03d}.wav", p / "images" / f"{i:03d}.png"
 
 
+def asks_refs(cfg: dict) -> bool:
+    """Does a video of this channel stop before its pictures to ask the owner for reference images? Never on a channel
+    that publishes by itself: nobody is there to answer, and a night's video waited four hours for a click."""
+    return bool(cfg.get("ask_refs")) and not cfg.get("auto_publish")
+
+
 def enqueue(vid: int) -> None:
     _cancel.discard(vid)
     db.update_video(vid, status="queued", error="", stage="", progress=0)
@@ -270,7 +276,7 @@ def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
         if later == "voice" and cfg.get("script_review") and not v["meta"].get("script_approved"):
             until = "script_review"  # the video will stop for the owner here
             break
-        if later == "images" and cfg.get("ask_refs") and not v["meta"].get("refs_done"):
+        if later == "images" and asks_refs(cfg) and not v["meta"].get("refs_done"):
             until = "refs"
             break
         left += _stage_seconds(later, scenes, cfg, pace)
@@ -1286,10 +1292,10 @@ def run_pipeline(vid: int) -> None:
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
     meta_now = db.get_video(vid)["meta"]
     have_all_images = all(scene_files(vid, i)[1].exists() for i in range(n))
-    if not meta_now.get("refs_done") and (have_all_images or not cfg.get("ask_refs")):
+    if not meta_now.get("refs_done") and (have_all_images or not asks_refs(cfg)):
         meta_now = {**meta_now, "refs_done": True}
         db.update_video(vid, meta=meta_now)
-    if cfg.get("ask_refs") and not meta_now.get("refs_done"):
+    if asks_refs(cfg) and not meta_now.get("refs_done"):
         db.update_video(vid, status="refs", stage="", progress=0.3)
         log("Giọng đọc xong. Chờ bạn thêm ảnh tham khảo (hoặc bấm tiếp tục) trước khi sinh ảnh.")
         db.notify(vid, "review", f"Cần ảnh tham khảo? {sb['title']}")

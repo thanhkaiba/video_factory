@@ -1801,7 +1801,7 @@ const PH = {
 const CH_FIELDS = [
   ["Các bước duyệt (bỏ chọn bước nào thì bước đó tự chạy qua)", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
     F("script_review", "Tôi duyệt kịch bản (sửa tay, hoặc gửi góp ý kèm ảnh cho AI viết lại)", "check"),
-    F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh", "check"),
+    F("ask_refs", "Hỏi tôi ảnh tham khảo trước khi sinh ảnh (kênh tự đăng thì không hỏi)", "check"),
     F("auto_publish", "Tự đăng YouTube ngay khi dựng xong, không chờ tôi duyệt video (không khuyến nghị)", "check"),
     F("video_check", "Kiểm tra file video cuối trước khi đăng (đoạn hình đen, mất tiếng, âm lượng quá nhỏ hoặc quá to, video bị cắt cụt); có vấn đề thì không tự đăng mà chờ tôi xem", "check")]],
   ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),

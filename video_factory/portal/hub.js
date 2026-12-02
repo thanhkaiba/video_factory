@@ -1458,7 +1458,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const can = runners(key), cf = cfgOf(H.channels[key]);
       say((!can.length ? "Đã đưa vào hàng đợi, nhưng CHƯA có máy nào chạy được kênh này: mở Máy chạy kênh để xem thiếu gì."
         : !can.some(live) ? `Đã đưa vào hàng đợi. Máy ${can.map(wname).join(", ")} đang tắt: bật máy để bắt đầu.` : "Đã đưa vào hàng đợi. Máy rảnh sẽ tự nhận.")
-        + (cf.script_review !== false || cf.ask_refs !== false || !cf.auto_publish ? " Bạn sẽ được gọi để duyệt trước khi video lên sóng." : ""), !can.length);
+        + (cf.script_review !== false || (cf.ask_refs !== false && !cf.auto_publish) || !cf.auto_publish ? " Bạn sẽ được gọi để duyệt trước khi video lên sóng." : ""), !can.length);
     }); };
   }
   function chanMachines(key) {
