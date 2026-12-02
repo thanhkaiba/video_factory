@@ -271,10 +271,20 @@ exports.linkComments = onCall(async (req) => {
   const get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || x.status}`); return d; };
   const me = (await get("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true")).items?.[0]?.id;
   if (!me) return { comments: [] };
-  const r = await get(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&allThreadsRelatedToChannelId=${me}&order=time&maxResults=30&textFormat=plainText`);
-  return { comments: (r.items || []).map((t) => { const s = t.snippet?.topLevelComment?.snippet || {};
-    return { id: t.id, video: t.snippet?.videoId || s.videoId || "", author: s.authorDisplayName || "", avatar: s.authorProfileImageUrl || "", own: s.authorChannelId?.value === me,
-      text: String(s.textDisplay || "").slice(0, 600), at: s.publishedAt || "", likes: +s.likeCount || 0, replies: +t.snippet?.totalReplyCount || 0 }; }) };
+  const r = await get(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet,replies&allThreadsRelatedToChannelId=${me}&order=time&maxResults=30&textFormat=plainText`);
+  const one = (id, s) => ({ id, author: s.authorDisplayName || "", avatar: s.authorProfileImageUrl || "", own: s.authorChannelId?.value === me, text: String(s.textDisplay || "").slice(0, 600), at: s.publishedAt || "", likes: +s.likeCount || 0 });
+  const list = (r.items || []).map((t) => { const s = t.snippet?.topLevelComment?.snippet || {};
+    // the replies YouTube sends with the thread (the latest five), oldest first
+    const thread = (t.replies?.comments || []).map((c) => one(c.id, c.snippet || {})).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const last = [s.publishedAt || "", ...thread.map((x) => x.at)].sort().pop() || "";
+    return { ...one(t.id, s), video: t.snippet?.videoId || s.videoId || "", replies: +t.snippet?.totalReplyCount || 0, thread, last }; });
+  list.sort((a, b) => String(b.last).localeCompare(String(a.last)));   // a thread someone just answered in comes first
+  // the names of the videos they are under (also the ones this portal did not make), for the page to group them by
+  const ids = [...new Set(list.map((x) => x.video).filter(Boolean))].slice(0, 50), titles = {};
+  if (ids.length) {
+    try { for (const v of (await get(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${ids.join(",")}`)).items || []) titles[v.id] = v.snippet?.title || ""; } catch { /* the page falls back to its own names */ }
+  }
+  return { comments: list, titles };
 });
 
 // The channel's own words on YouTube: read (no `description` given) or written. Only the description and the keywords

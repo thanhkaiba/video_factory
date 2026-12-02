@@ -458,7 +458,7 @@
   const REFRESH_ART = { full: ["🍑", "👋", "slap"], calm: ["🙂", "🤚", "pat"], funny: ["🍑", "🧻", "wipe"] };
   function refreshBtn(id, label = "Cập nhật chỉ số") {
     const show = document.documentElement.dataset.show, a = REFRESH_ART[show];
-    return `<button type="button" class="btn small sp-ref" id="${id}" title="${e(label)}">${a ? `<span class="sp-ref-art ${a[2]}" aria-hidden="true"><i>${a[0]}</i><b>${a[1]}</b></span>` : '<span aria-hidden="true">↻</span>'}<span>${e(label)}</span></button>`;
+    return `<button type="button" class="btn small sp-ref" id="${id}" title="${e(label)}">${icon("refresh", "ic")}<span>${e(label)}</span></button>`;
   }
   async function refreshStats(keys, btn) {
     btn?.classList.add("busy"); if (btn) btn.disabled = true;
@@ -583,7 +583,7 @@
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
       <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
-      <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận mới nhất</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small" id="sp-cmre" style="margin-left:auto">Tải lại</button></div><div class="cmlist" id="sp-cmbox"></div></div>
+      <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap"><h2 style="margin:0;font-size:1.05rem;min-width:0"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small icon-only" id="sp-cmre" style="margin-left:auto" title="Đọc lại bình luận" aria-label="Đọc lại bình luận">${icon("refresh")}</button></div><div class="cmlist" id="sp-cmbox"></div></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
         <label class="sp-l" for="sp-voice"><img class="sp-ic" src="/static/art/sticker/voice.webp" alt="">Giọng đọc</label>
         <div class="row" style="gap:8px;flex-wrap:wrap">${engines.length > 1 ? `<select id="sp-eng" style="max-width:220px">${engines.map(([k, t]) => `<option value="${e(k)}" ${k === eng ? "selected" : ""}>${e(t)}</option>`).join("")}</select>` : `<input type="hidden" id="sp-eng" value="${e(eng)}">`}
@@ -624,14 +624,24 @@
       let got = H.cmts[key];
       if (again || !got || now() - got.at > 600000) {
         card.hidden = false; if (!got) box.innerHTML = '<div class="muted">Đang đọc bình luận…</div>';
-        try { got = H.cmts[key] = { at: now(), list: (await R().fn("linkComments", { channel: key })).comments || [] }; }
+        try { const r = await R().fn("linkComments", { channel: key }); got = H.cmts[key] = { at: now(), list: r.comments || [], titles: r.titles || {} }; }
         catch (err) { if (!got) box.innerHTML = `<div class="muted">Chưa đọc được bình luận: ${e(err.message || "")}</div>`; return; }
       }
       if (!q("#sp-cmbox")) return;
       const of = (id) => jobsOf(key).map(([, j]) => j).find((j) => j.youtube_id === id || j.teaser === id);
       card.hidden = false; q("#sp-cmn").textContent = got.list.length ? `${got.list.length} · đọc ${ago(got.at)}` : "";
-      box.innerHTML = got.list.length ? got.list.map((m) => { const j = of(m.video), short = j && j.teaser === m.video;
-        return `<div class="cm">${m.avatar ? `<img class="cm-ava" src="${e(m.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="cm-ava"></span>'}<div class="cm-b"><div class="cm-h"><b>${e(m.author)}</b>${m.own ? ' <span class="badge">kênh</span>' : ""} <span class="muted">${e(ago(Date.parse(m.at)))}</span></div><div class="cm-t">${e(m.text)}</div><div class="cm-f muted">${m.likes ? `👍 ${nf(m.likes)} · ` : ""}${m.replies ? `💬 ${nf(m.replies)} trả lời · ` : ""}<a href="https://www.youtube.com/watch?v=${e(m.video)}&lc=${e(m.id)}" target="_blank" rel="noopener">${short ? "Shorts · " : ""}${e(j ? jobName(j) : "Mở trên YouTube")}</a></div></div></div>`; }).join("")
+      const face = (m) => (m.avatar ? `<img class="cm-ava" src="${e(m.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="cm-ava"></span>');
+      const head = (m) => `<div class="cm-h"><b>${e(m.author)}</b>${m.own ? '<span class="cm-own">kênh</span>' : ""}<span class="cm-when">${e(ago(Date.parse(m.at)))}</span></div>`;
+      // by video, as YouTube Studio lays them out: the video (its picture and name), then the threads under it, each
+      // with its replies; the video with the newest word comes first
+      const groups = new Map();
+      for (const m of got.list) { if (!groups.has(m.video)) groups.set(m.video, []); groups.get(m.video).push(m); }
+      const thread = (m) => { const more = Math.max(0, (m.replies || 0) - (m.thread || []).length);
+        return `<article class="cm">${face(m)}<div class="cm-b">${head(m)}<div class="cm-t">${e(m.text)}</div>
+          ${(m.thread || []).length ? `<div class="cm-thread">${more ? `<div class="cm-more">… ${more} trả lời trước đó</div>` : ""}${m.thread.map((x) => `<div class="cm cm-re">${face(x)}<div class="cm-b">${head(x)}<div class="cm-t">${e(x.text)}</div></div></div>`).join("")}</div>` : ""}
+          <div class="cm-f">${m.likes ? `<span class="cm-n">${icon("like", "ic")}${nf(m.likes)}</span>` : ""}<a class="cm-vid" href="https://www.youtube.com/watch?v=${e(m.video)}&lc=${e(m.id)}" target="_blank" rel="noopener">${icon("comment", "ic")}<span>Mở và trả lời trên YouTube</span></a></div></div></article>`; };
+      box.innerHTML = got.list.length ? [...groups].map(([vid, list]) => { const j = of(vid), short = j && j.teaser === vid, name = got.titles?.[vid] || (j ? jobName(j) : "Video trên YouTube"), n = list.reduce((a, m) => a + 1 + (m.replies || 0), 0);
+        return `<section class="cm-g"><a class="cm-gh" href="https://www.youtube.com/watch?v=${e(vid)}" target="_blank" rel="noopener"><span class="cm-gp${short ? " up" : ""}"><img src="https://i.ytimg.com/vi/${e(vid)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span><span class="cm-gt"><b data-raw>${e(name)}</b><small>${short ? "Shorts · " : ""}${n} bình luận</small></span></a>${list.map(thread).join("")}</section>`; }).join("")
         : '<div class="muted">Chưa có bình luận nào.</div>';
     };
     q("#sp-cmre")?.addEventListener("click", (ev) => run(async () => { ev.target.disabled = true; try { await ytCmts(true); } finally { ev.target.disabled = false; } }));
@@ -819,7 +829,7 @@
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
     // two plain choices, each in words: the one in use is lit, the other is pressed to change
     const seg = (label, attr, opts) => `<div class="side-seg" role="group" aria-label="${label}"><span class="seg-h">${label}</span><div class="seg-b">${opts.map(([v, t, on]) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${t}</button>`).join("")}</div></div>`;
-    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}${window.VFStudio?.night ? seg("Sáng / tối", "data-night-set", [["auto", "Tự động", window.VFStudio.night.get() === "auto"], ["light", "Sáng", window.VFStudio.night.get() === "light"], ["dark", "Tối", window.VFStudio.night.get() === "dark"]]) : ""}</div>`;
+    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
@@ -4987,8 +4997,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { const u = ev.target.closest?.("[data-ui-set]"), m = ev.target.closest?.("[data-minimal-set]"); if (u && (u.dataset.uiSet === "simple") !== simple()) setUi(u.dataset.uiSet); if (m && (m.dataset.minimalSet === "1") !== minimal()) setMinimal(m.dataset.minimalSet === "1");
-      const ng = ev.target.closest?.("[data-night-set]"); if (ng && window.VFStudio?.night) { window.VFStudio.night.set(ng.dataset.nightSet); drawSide(); say(ng.dataset.nightSet === "auto" ? "Tự động: sáng từ 6 giờ, tối từ 18 giờ theo giờ máy bạn." : ng.dataset.nightSet === "dark" ? "Luôn dùng giao diện tối." : "Luôn dùng giao diện sáng."); } });
+    document.addEventListener("click", (ev) => { const u = ev.target.closest?.("[data-ui-set]"), m = ev.target.closest?.("[data-minimal-set]"); if (u && (u.dataset.uiSet === "simple") !== simple()) setUi(u.dataset.uiSet); if (m && (m.dataset.minimalSet === "1") !== minimal()) setMinimal(m.dataset.minimalSet === "1"); });
     document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;

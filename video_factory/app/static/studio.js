@@ -151,7 +151,7 @@
   }, true);
   // The portal by day and by night: light from 6 in the morning, dark from 6 in the evening, by the clock of the
   // device it is read on ("auto", the default); or always light, or always dark - remembered by this browser.
-  const nightMode = () => { try { const v = localStorage.getItem('vf-night'); return v === 'light' || v === 'dark' ? v : 'auto'; } catch { return 'auto'; } };
+  const nightMode = () => 'auto';   // always by the clock: nobody is asked
   const isNight = () => { const m = nightMode(), h = new Date().getHours(); return m === 'dark' || (m === 'auto' && (h >= 18 || h < 6)); };
   function applyNight() {
     const el = document.documentElement, look = isNight() ? 'dark' : 'light';
