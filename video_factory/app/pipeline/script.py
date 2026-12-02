@@ -1832,8 +1832,10 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "material that is plainly from the wrong era (modern villa, shiny new tiles, stainless steel, plastic where "
         "the period had none), or weapons, armour, headgear, clothing or buildings of the WRONG CULTURE (a European cross-guard "
         "sword, a knight's helmet, plate armour, a heraldic shield or a stone castle in an Asian story; one side's soldiers "
-        "dressed like the other side's when the period note describes how each side looks). Minor stylistic, colour or "
-        "framing differences are fine.",
+        "dressed like the other side's when the period note describes how each side looks), or architecture, furniture or "
+        "objects from a LATER age than the story (a Ming or Qing Forbidden City hall for a 13th-century Yuan court, a "
+        "modern road in an old town), or ANY readable writing - signs, plaques, banners or scrolls with characters, "
+        "inscriptions - which image models get wrong and date wrongly. Minor stylistic, colour or framing differences are fine.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
         "Is this image usable? If not, say what is wrong in one sentence. Give `score` 0-10 (10 perfect, 5 noticeable flaw, 0 unusable).",
         QA_SCHEMA,
@@ -1870,7 +1872,8 @@ def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], li
         "not be there; a picture that contradicts the setting or era (a modern-looking house, object or material in "
         "a past-era story); weapons, armour, headgear, dress or buildings of the WRONG CULTURE (a European cross-guard "
         "sword, a knight's helmet, plate armour, a stone castle in an Asian story) or one side's soldiers dressed like the "
-        "other's. Ignore style, colour grade and small clothing details. Worst first.",
+        "other's; buildings or objects of a LATER age than the story; readable writing (plaques, signs, banners with "
+        "characters). Ignore style, colour grade and small clothing details. Worst first.",
         period + f"Fixed character looks:\n{looks}\n\nScenes (index, who should be visible, intended picture):\n{listing}\n\n"
         f"Look at the attached contact sheets. Return at most {limit} scenes to redraw, worst first, each with the problem in one short sentence.",
         SHEET_SCHEMA,

@@ -677,6 +677,28 @@ def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
 PLACE_SHOTS = ("wide", "medium", "group_back", "low_angle", "over_shoulder")
 
 
+MASTER_RULES = 2   # the rules a reference picture was approved under: one approved under older rules is checked again
+
+
+def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
+    """A reference picture made before, approved again under the current rules (once: a mark file keeps the answer).
+    False when it fails now, so it is drawn again."""
+    mark = path.with_suffix(f".ok{MASTER_RULES}")
+    if mark.exists() or not (config.get("image_qa") and script.has_key()):
+        return True
+    try:
+        ok, problem, _ = script.check_image_scored(path, {"image_prompt": intended, "narration": f"Reference sheet: {what}"}, script.period_note(sb))
+    except llm.QuotaError:
+        raise
+    except script.ScriptError:
+        return True
+    if ok:
+        mark.write_text("ok", encoding="utf-8")
+        return True
+    log(f"Duyệt lại bản mẫu {what} theo luật mới: chưa đạt ({problem}), vẽ lại.")
+    return False
+
+
 def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: int = 3) -> bool:
     """A reference every scene will be drawn from (a side's soldier, a place) is checked before it is used, the way a
     studio approves its model sheets before production: a wrong one would be copied into every scene. Drawn up to
@@ -695,6 +717,7 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
             return True
         if ok:
             best.unlink(missing_ok=True)
+            path.with_suffix(f".ok{MASTER_RULES}").write_text("ok", encoding="utf-8")
             log(f"Duyệt bản mẫu {what}: đạt" + (f" (lần {attempt + 1})." if attempt else "."))
             return True
         if score > best_score:
@@ -715,6 +738,8 @@ def _faction_refs(sb: dict, proj: Path, cfg: dict, photos: dict[str, list[Path]]
     for f in sb.get("factions") or []:
         path = proj / "factions" / f"{cast.slug(f['name'])}.png"
         pics = photos.get(f["name"].lower()) or []
+        if path.exists() and not _master_ok(path, f"trang phục {f['name']}", f"A soldier of the {f['name']}: {f['look']}", sb, log):
+            path.unlink(missing_ok=True)
         if not path.exists():
             if not pics:
                 continue
@@ -753,7 +778,7 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
         # made before these rules): every scene there copies it
         key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")]).encode()).hexdigest()
         keyf = path.with_suffix(".key")
-        if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key):
+        if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key or not _master_ok(path, f"bối cảnh {name}", prompt, sb, log)):
             path.unlink(missing_ok=True)
         if not path.exists():
             try:
