@@ -70,7 +70,7 @@ async function googleAccess(token) {
   return d.access_token;
 }
 async function ytChannel(access) {
-  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails,brandingSettings&mine=true", { headers: { Authorization: `Bearer ${access}` } });
+  const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails,brandingSettings,status&mine=true", { headers: { Authorization: `Bearer ${access}` } });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`YouTube: ${d.error?.message || r.status}`);
   const c = (d.items || [])[0];
@@ -111,6 +111,8 @@ async function ytChannel(access) {
   } catch (e) { watch.watch_err = String(e.message || e).slice(0, 200); }
   return { title: c.snippet?.title || "", channel_id: c.id, ...watch, avatar: (th.medium || th.default || {}).url || "", handle: c.snippet?.customUrl || "",
     banner: c.brandingSettings?.image?.bannerExternalUrl || "",   // the channel's banner as it is on YouTube now
+    // may it upload videos over 15 minutes ("allowed" once the owner verified a phone number at youtube.com/verify)
+    long_uploads: c.status?.longUploadsStatus || "",
     subs: st.hiddenSubscriberCount ? null : +st.subscriberCount || 0, views: Math.max(+st.viewCount || 0, sum.views), videos: +st.videoCount || 0,
     ...(sum.n ? { comments: sum.comments, likes: sum.likes } : {}), ...(sum.last ? { last_upload: Date.parse(sum.last) || null } : {}), stats_at: now() };
 }

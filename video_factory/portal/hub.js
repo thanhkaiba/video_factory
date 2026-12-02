@@ -486,6 +486,10 @@
     .sp-shape{display:grid;place-items:center;border-radius:8px;background:linear-gradient(135deg,#7a5cff,#ff4fa3);color:#fff;font-size:18px}
     .sp-days{display:flex;gap:6px;flex-wrap:wrap}.sp-days button{min-width:44px;padding:8px 10px;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit}.sp-days button{border-style:dashed;opacity:.55;text-decoration:line-through}.sp-days button[aria-pressed=true]{background:var(--primary,#ff4fa3);border-style:solid;border-color:transparent;color:#fff;font-weight:700;opacity:1;text-decoration:none}.sp-days button[aria-pressed=true]::before{content:"✓ "}.sp-dsum{margin-top:8px;font-size:13px;color:var(--muted)}.sp-dsum b{color:var(--text)}
     .sp-set label.sp-l{display:block;font-weight:700;margin:16px 0 6px}
+    .sp-ypp{margin-top:12px;padding:10px 12px;border-radius:12px;border:1px dashed var(--border);display:grid;gap:8px}.sp-ypp-h{font-weight:800;font-size:14px}.sp-ypp .ok{color:#16a34a}
+    .sp-ypp-row{display:grid;grid-template-columns:minmax(150px,auto) 1fr auto;gap:10px;align-items:center;font-size:13px}.sp-ypp-row small{color:var(--muted);white-space:nowrap}
+    .sp-ypp-bar{height:8px;border-radius:99px;background:var(--surface-2,rgba(127,127,127,.18));overflow:hidden}.sp-ypp-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ff4fa3,#7a5cff)}
+    @media (max-width:520px){.sp-ypp-row{grid-template-columns:1fr auto}.sp-ypp-row .sp-ypp-bar{grid-column:1/-1;grid-row:2}}
     .sp-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp-line>*{flex:0 0 auto;width:auto}.sp-line input[type=number]{width:84px}.sp-line input[type=time]{width:130px}`;
   // a small round face of the theme's character, as the icon of an AI's part of the page (a plain dot under "Tối giản")
   const museDot = () => {
@@ -501,7 +505,7 @@
     const engines = [...L.engines.filter((k) => cat.engines?.[k]).map((k) => [k, cat.engines[k].label]), ...(cat.api_providers?.voice || []).map((p) => [p.id, `${p.label} (API)`])];
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
       <div class="card"><div class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div>
-        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div></div>
+        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div>${ytLongNote(c)}${yppBox(c)}</div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
@@ -675,6 +679,34 @@
   // a channel without its own picture gets a chibi face (always the same one for the same name); a letter under "Tối giản"
   const chibiOf = (name) => { let h = 0; for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/sticker/face${1 + (h % 8)}.webp`; };
   const noArt = () => document.documentElement.dataset.show === "none";
+  // A YouTube channel that has not verified a phone number may not upload videos over 15 minutes: YouTube takes the
+  // whole file and then refuses it ("Upload failed: Video too long"). Said on the channel's status, loud when its
+  // videos are that long.
+  const ytLong = (c) => {
+    const st = c?.youtube?.title ? c.youtube.long_uploads : "";
+    if (!st || st === "allowed") return null;
+    const cfg = cfgOf(c), mins = cfg.format === "short" ? 0 : Number(cfg.duration_min) || 0;
+    return { over: mins >= 15, mins };
+  };
+  // How far a channel is from YouTube's Partner Programme (ads): 1,000 subscribers and 4,000 public watch hours in
+  // the last 12 months (the other way in, 10 million Shorts views in 90 days, is not counted here: YouTube does not give
+  // that number to the API). The numbers come with "Cập nhật chỉ số".
+  const yppBox = (c) => {
+    const yt = c?.youtube || {};
+    if (!yt.title) return "";
+    const subs = Number(yt.subs) || 0, hours = yt.watch_h365 == null ? null : Number(yt.watch_h365) || 0;
+    const bar = (v, max) => `<span class="sp-ypp-bar"><i style="width:${Math.min(100, (v / max) * 100).toFixed(1)}%"></i></span>`;
+    const left = (v, max, unit) => (v >= max ? `<b class="ok">đủ</b>` : `còn <b>${nf(Math.ceil(max - v))}</b> ${unit}`);
+    const done = subs >= 1000 && hours != null && hours >= 4000;
+    return `<div class="sp-ypp"><div class="sp-ypp-h"><img class="sp-ic" src="/static/art/sticker/face8.webp" alt="">Bật kiếm tiền${done ? ' <b class="ok">· đủ điều kiện, đăng ký trong YouTube Studio → Kiếm tiền</b>' : ""}</div>
+      <div class="sp-ypp-row"><span>Người đăng ký <b>${nf(subs)}</b>/1.000</span>${bar(subs, 1000)}<small>${left(subs, 1000, "người")}</small></div>
+      <div class="sp-ypp-row"><span>Giờ xem 12 tháng <b>${hours == null ? "—" : nf(Math.round(hours))}</b>/4.000</span>${hours == null ? '<span class="sp-ypp-bar"></span>' : bar(hours, 4000)}<small>${hours == null ? (yt.watch_err ? "YouTube chưa trả số giờ xem" : "bấm “Cập nhật chỉ số”") : left(hours, 4000, "giờ")}</small></div></div>`;
+  };
+  const ytLongNote = (c) => {
+    const w = ytLong(c); if (!w) return "";
+    return w.over ? `<div class="job-off" role="alert" style="margin-top:10px">⚠ <b>Kênh YouTube chưa xác minh số điện thoại</b>: video dài ${w.mins} phút sẽ bị YouTube từ chối (chưa xác minh chỉ được tối đa 15 phút). Xác minh ở <a href="https://www.youtube.com/verify" target="_blank" rel="noopener">youtube.com/verify</a> rồi bấm “Cập nhật chỉ số”.</div>`
+      : `<div class="muted" style="margin-top:8px;font-size:13px">Kênh YouTube chưa xác minh số điện thoại: chỉ đăng được video tối đa 15 phút. <a href="https://www.youtube.com/verify" target="_blank" rel="noopener">Xác minh</a></div>`;
+  };
   const avatar = (c, size = 32) => {
     const pic = c?.youtube?.avatar || c?.fb?.avatar;
     if (pic) return `<img src="${e(pic)}" alt="" onerror="this.style.visibility='hidden'" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;flex:0 0 auto">`;
@@ -794,7 +826,7 @@
         <span class="mg-chan-copy"><b>${e(c.name)}</b><small>${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</small></span>
         <span class="mg-chips">
           <span><b>${nf(c.youtube?.subs)}</b>người đăng ký</span><span><b>${nf(c.youtube?.views)}</b>lượt xem</span><span><b>${nf(c.youtube?.comments)}</b>bình luận</span>
-          <span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
+          ${ytLong(c)?.over ? '<span class="warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối"><b>⚠</b>chưa xác minh</span>' : ""}<span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
         </span>
         <span class="mg-chan-foot"><span class="mg-chan-run">${able.length ? `▸ ${e(able.map(wname).join(", "))}` : '<span class="badge bad">chưa có máy chạy được</span>'}</span><span class="btn small primary mg-chan-new" role="link" tabindex="0" data-newvid="${e(k)}" aria-label="Tạo video cho kênh ${e(c.name)}">✚ Tạo video</span></span>
       </span></a>`;
