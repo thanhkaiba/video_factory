@@ -1534,7 +1534,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       ${chanStats(c, key, yt, f, js)}</div>
       ${yt.title && c.has_logins ? `<div class="card"><div class="head"><h2 data-raw>${icon("chart", "ic")} Biểu đồ kênh</h2></div><div class="ch-box" id="ch-chan"></div></div>` : ""}
       <div class="card"><div class="head"><h2>Video gần đây</h2><a class="btn small" href="${href("c", key, "videos")}">Tất cả video</a></div><div data-jobs="recent" data-key="${e(key)}"></div></div>
-      <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2>${c.has_logins ? '<button class="btn small" data-stats="1">Cập nhật thông số</button>' : ""}</div>
+      <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2></div>
         <div class="grid">
           <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
             ${yt.banner ? `<a class="yt-banner" href="${e(yt.banner)}=w2560" target="_blank" rel="noopener noreferrer" title="Ảnh bìa đang dùng trên YouTube (bấm để xem cỡ lớn)"><img src="${e(yt.banner)}=w1280" alt="Ảnh bìa YouTube hiện tại" referrerpolicy="no-referrer" loading="lazy"><i>Ảnh bìa hiện tại</i></a>` : `<div class="muted" style="font-size:12px;margin-top:4px">Chưa có ảnh bìa: bấm “Cập nhật thông số” để lấy từ YouTube.</div>`}` : '<div class="muted">Chưa kết nối</div>'}
