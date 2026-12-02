@@ -220,6 +220,23 @@ def video_comments_scan(vid: int):
         _fail(e)
 
 
+@app.post("/api/comments/draft")
+def comment_draft(body: dict):
+    """A reply written by the AI for one comment the portal shows (any video of a channel kept here): nothing is sent."""
+    key, yt = str(body.get("channel") or ""), str(body.get("video") or "")
+    ch = next((c for c in db.list_channels() if c["config"].get("hub_key") == key or handover._key(c["name"]) == key), None)
+    if not ch:
+        _fail(ValueError("Máy này không giữ kênh đó."))
+    v = next((x for x in db.list_videos(ch["id"]) if x.get("youtube_id") == yt or (x.get("meta") or {}).get("teaser_id") == yt), None)
+    v = v or {"id": 0, "title": str(body.get("title") or "")[:200], "meta": {}}
+    item = {"id": "c", "author": str(body.get("author") or "")[:80], "text": str(body.get("text") or "")[:600], "context": str(body.get("context") or "")[:900]}
+    try:
+        got = comments._write(ch, v, [item]).get("c") or {}
+    except Exception as e:
+        _fail(e)
+    return {"reply": got.get("reply") or "", "why": got.get("why") or "", "skip": got.get("action") == "skip"}
+
+
 @app.post("/api/videos/{vid}/comments/{cid}/send")
 def video_comment_send(vid: int, cid: str, body: dict):
     _video(vid)

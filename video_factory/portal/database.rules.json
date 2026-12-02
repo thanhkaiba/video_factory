@@ -27,8 +27,12 @@
           "$id": {
             ".write": "!data.exists() && auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists()))",
             ".validate": "newData.hasChildren(['won', 'at']) && newData.child('won').isBoolean() && newData.child('at').isNumber() && (!newData.child('mode').exists() || (newData.child('mode').isString() && newData.child('mode').val().length <= 10)) && (!newData.child('theme').exists() || (newData.child('theme').isString() && newData.child('theme').val().length <= 10))",
-            "char": { ".validate": "newData.isString() && newData.val().length <= 60" },
-            "$field": { ".validate": "$field === 'won' || $field === 'at' || $field === 'mode' || $field === 'theme' || $field === 'char'" }
+            "char": {
+              ".validate": "newData.isString() && newData.val().length <= 60"
+            },
+            "$field": {
+              ".validate": "$field === 'won' || $field === 'at' || $field === 'mode' || $field === 'theme' || $field === 'char'"
+            }
           }
         }
       }
@@ -69,7 +73,8 @@
         ".read": "auth != null && auth.uid === $owner && root.child('vfo').child($owner).val() === true",
         "$who": {
           ".write": "auth != null && (($who === 'owner' && auth.uid === $owner && root.child('vfo').child($owner).val() === true) || (auth.token.email != null && auth.token.email_verified === true && $who === auth.token.email.toLowerCase().replace('.', ',') && root.child('vfm').child($owner).child($who).exists() && (!root.child('vfkick').child($owner).child($who).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($owner).child($who).val())))",
-          ".validate": "newData.hasChildren(['login', 'seen']) && newData.child('login').isNumber() && newData.child('seen').isNumber() && newData.child('seen').val() <= now && (!newData.child('out').exists() || newData.child('out').isNumber())"
+          ".validate": "newData.hasChildren(['login', 'seen']) && newData.child('login').isNumber() && newData.child('seen').isNumber() && newData.child('seen').val() <= now && (!newData.child('out').exists() || newData.child('out').isNumber())",
+          ".read": "auth != null && $who !== 'owner' && auth.token.email != null && auth.token.email_verified === true && root.child('vfm').child($owner).child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
         }
       }
     },
@@ -82,7 +87,9 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",
         "$who": {
-          ".indexOn": ["seen"]
+          ".indexOn": [
+            "seen"
+          ]
         }
       }
     },
@@ -189,7 +196,9 @@
               "status",
               "channel",
               "q",
-              "worker", "prio"],
+              "worker",
+              "prio"
+            ],
             "$id": {
               ".write": "auth != null && (auth.token.email != null && auth.token.email_verified === true && (root.child('vfm').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (!root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).exists() || auth.token.auth_time * 1000 > root.child('vfkick').child($uid).child(auth.token.email.toLowerCase().replace('.', ',')).val()))) && (!data.exists() || root.child('vf').child($uid).child('channels').child(data.child('channel').val()).child('managers').child(auth.token.email.toLowerCase().replace('.', ',')).exists()) && (!newData.exists() || root.child('vf').child($uid).child('channels').child(newData.child('channel').val()).child('managers').child(auth.token.email.toLowerCase().replace('.', ',')).exists())"
             }

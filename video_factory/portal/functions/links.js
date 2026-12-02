@@ -251,13 +251,18 @@ exports.linkCharts = onCall(async (req) => {
     if (!r.ok) throw new HttpsError("unavailable", `YouTube Analytics: ${d.error?.message || r.status}`);
     return d.rows || [];
   };
-  const [byDay, byCountry] = await Promise.all([
-    rep({ startDate: day(Date.now() - (DAYS - 1) * 86400000), dimensions: "day", metrics: "views,estimatedMinutesWatched,subscribersGained", sort: "day" }),
+  const from28 = day(Date.now() - (DAYS - 1) * 86400000);
+  const [byDay, byCountry, bySource, curve] = await Promise.all([
+    rep({ startDate: from28, dimensions: "day", metrics: "views,estimatedMinutesWatched,subscribersGained,averageViewDuration", sort: "day" }),
     rep({ startDate: day(Date.now() - 89 * 86400000), dimensions: "country", metrics: "views,estimatedMinutesWatched", sort: "-views", maxResults: "10" }).catch(() => []),
+    // where the views came from (search, suggested, browse, Shorts feed, outside YouTube…)
+    rep({ startDate: from28, dimensions: "insightTrafficSourceType", metrics: "views", sort: "-views" }).catch(() => []),
+    // one video: how many of its viewers are still watching at each point of it
+    video ? rep({ startDate: "2005-04-23", dimensions: "elapsedVideoTimeRatio", metrics: "audienceWatchRatio", sort: "elapsedVideoTimeRatio" }).catch(() => []) : Promise.resolve([]),
   ]);
   const got = Object.fromEntries(byDay.map((r) => [r[0], r])), days = [];
-  for (let i = DAYS - 1; i >= 0; i--) { const d = day(Date.now() - i * 86400000), r = got[d] || []; days.push({ d, views: +r[1] || 0, min: +r[2] || 0, subs: +r[3] || 0 }); }
-  return { days, countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
+  for (let i = DAYS - 1; i >= 0; i--) { const d = day(Date.now() - i * 86400000), r = got[d] || []; days.push({ d, views: +r[1] || 0, min: +r[2] || 0, subs: +r[3] || 0, avd: +r[4] || 0 }); }
+  return { days, sources: bySource.map((r) => ({ s: String(r[0] || ""), views: +r[1] || 0 })), retention: curve.map((r) => [+r[0] || 0, +r[1] || 0]), countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
 });
 
 // A reply from the portal, as the channel, under one comment thread (what the owner typed there)

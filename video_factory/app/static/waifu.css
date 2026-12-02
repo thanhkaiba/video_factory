@@ -2828,3 +2828,15 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .cm-box-a { display:flex; gap:8px; justify-content:flex-end; }
 
 .sp-pub { display:grid !important; gap:3px; text-align:left; padding:12px 14px !important; } .sp-pub b { font-size:14.5px; } .sp-pub small { font-size:12.5px; font-weight:500; line-height:1.3; }
+
+/* the games page cards */
+.gm-now, .gm-rec { font-size:13.5px; line-height:1.5; min-width:0; overflow-wrap:anywhere; }
+.gm-rec .badge, .gm-now .badge { white-space:normal; max-width:100%; height:auto; line-height:1.35; }
+.gm-rec .gt-stats { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0; }
+.btn.busy { opacity:.6; }
+
+.ch-flag { margin-right:6px; font-size:1.1em; }
+.ch-ret svg { display:block; width:100%; height:120px; border-bottom:1px solid var(--line,rgba(127,127,127,.5)); }
+.ch-ret-a { fill:color-mix(in srgb,var(--ch) 18%,transparent); } .ch-ret-l { fill:none; stroke:var(--ch); stroke-width:2; }
+.ch-ret-k { display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--text-2); margin-top:6px; } .ch-ret-k b { color:var(--text); }
+.ch-tabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .ch-tabs .vsort-b { white-space:nowrap; flex:0 0 auto; }

@@ -657,11 +657,26 @@
         const box = q(`[data-box="${CSS.escape(open.dataset.rep)}"]`); if (!box) return;
         if (!box.hidden) { box.hidden = true; return; }
         const who = open.dataset.who || "";
-        box.innerHTML = `<textarea rows="2" maxlength="1500" placeholder="Trả lời với tư cách kênh…">${who && who.startsWith("@") ? e(who) + " " : ""}</textarea><div class="cm-box-a"><button type="button" class="btn small" data-rep-x>Thôi</button><button type="button" class="btn small primary" data-rep-send="${e(open.dataset.rep)}">Gửi</button></div>`;
+        box.innerHTML = `<textarea rows="2" maxlength="1500" placeholder="Trả lời với tư cách kênh…">${who && who.startsWith("@") ? e(who) + " " : ""}</textarea><div class="cm-box-a"><button type="button" class="btn small" data-rep-ai="${e(open.dataset.rep)}">${icon("bulb", "ic")} AI viết</button><span style="flex:1"></span><button type="button" class="btn small" data-rep-x>Thôi</button><button type="button" class="btn small primary" data-rep-send="${e(open.dataset.rep)}">Gửi</button></div>`;
         box.hidden = false; const t = box.querySelector("textarea"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
         return;
       }
       if (shut) { const box = shut.closest(".cm-box"); box.hidden = true; box.innerHTML = ""; return; }
+      const ai = ev.target.closest("[data-rep-ai]");
+      if (ai) {
+        const m = (H.cmts[key]?.list || []).find((x) => x.id === ai.dataset.repAi); if (!m) return;
+        const w = machines().find((id) => live(id) && (H.workers[id]?.info?.roles || []).includes("ai"));
+        if (!w) return say("Cần một máy có AI đang bật để viết câu trả lời.", true);
+        const last = m.thread?.length ? m.thread[m.thread.length - 1] : m, said = [m, ...(m.thread || []).slice(0, -1)].map((x) => `${x.author}: ${x.text}`).join(" | ");
+        const box = ai.closest(".cm-box"), t = box.querySelector("textarea");
+        run(async () => { ai.disabled = true; ai.classList.add("busy");
+          try { const r = await R().ask(w, "/api/comments/draft", "POST", { channel: key, video: m.video, title: H.cmts[key]?.titles?.[m.video] || "", author: last.author, text: last.text, context: m.thread?.length ? said : "" }, 120000);
+            if (r.skip && !r.reply) throw new Error(`AI khuyên không trả lời: ${r.why || ""}`);
+            t.value = (last.author && last.author.startsWith("@") && last !== m && !r.reply.startsWith("@") ? `${last.author} ` : "") + r.reply; t.focus(); }
+          catch (err) { throw new Error(/404|Not Found/i.test(err.message || "") ? "Máy chưa có bản mới để AI viết trả lời (cần build)." : err.message); }
+          finally { ai.disabled = false; ai.classList.remove("busy"); } }, "AI đã viết, sửa nếu cần rồi bấm Gửi.");
+        return;
+      }
       if (send) {
         const box = send.closest(".cm-box"), text = box.querySelector("textarea").value.trim();
         if (!text) return say("Câu trả lời đang trống.", true);
@@ -2992,22 +3007,41 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // ---------------------------------------------------------------- charts: a channel's days and countries, a video's too
   // Each of the last 28 days as a thin column (one measure at a time: views, hours watched, new subscribers), and the
   // countries it was watched from as ranked bars. One hue for the marks; every number is written in the text colour.
-  const CH_METRICS = [["views", "Lượt xem", (v) => nf(v)], ["min", "Giờ xem", (v) => `${nf(Math.round(v / 6) / 10)} giờ`], ["subs", "Người đăng ký mới", (v) => nf(v)]];
+  const CH_METRICS = [["views", "Lượt xem", (v) => nf(v)], ["min", "Giờ xem", (v) => `${nf(Math.round(v / 6) / 10)} giờ`], ["avd", "Xem TB / lượt", (v) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`], ["subs", "Người đăng ký mới", (v) => nf(v)]];
+  const flagOf = (c) => /^[A-Z]{2}$/.test(c || "") ? String.fromCodePoint(...[...c].map((x) => 0x1f1e6 + x.charCodeAt(0) - 65)) : "🌐";
+  const SOURCES = { YT_SEARCH: "Tìm kiếm YouTube", RELATED_VIDEO: "Video đề xuất", SUBSCRIBER: "Trang chủ / Kênh đăng ký", YT_CHANNEL: "Trang kênh", SHORTS: "Bảng tin Shorts", EXT_URL: "Ngoài YouTube", NO_LINK_OTHER: "Trực tiếp / không rõ", PLAYLIST: "Danh sách phát", YT_OTHER_PAGE: "Trang khác của YouTube", NOTIFICATION: "Thông báo", END_SCREEN: "Màn hình kết thúc", ANNOTATION: "Thẻ", HASHTAGS: "Hashtag", YT_PLAYLIST_PAGE: "Trang danh sách phát", SOUND_PAGE: "Trang âm thanh", CAMPAIGN_CARD: "Chiến dịch", PRODUCT_PAGE: "Trang sản phẩm", ADVERTISING: "Quảng cáo", LIVE_REDIRECT: "Chuyển từ live" };
   let regionName = null;
   const countryName = (c) => { try { regionName ||= new Intl.DisplayNames(["vi"], { type: "region" }); return regionName.of(c) || c; } catch { return c; } };
   function chartHtml(data, metric, video) {
     const ms = CH_METRICS.filter(([k]) => !(video && k === "subs")), [mk, , fmt] = ms.find(([k]) => k === metric) || ms[0];
-    const days = data.days || [], max = Math.max(1, ...days.map((d) => d[mk] || 0)), sum = days.reduce((a, d) => a + (d[mk] || 0), 0);
+    const days = data.days || [], max = Math.max(1, ...days.map((d) => d[mk] || 0)), had = days.filter((d) => d.views), sum = mk === "avd" ? (had.reduce((a, d) => a + d.avd * d.views, 0) / Math.max(1, had.reduce((a, d) => a + d.views, 0))) : days.reduce((a, d) => a + (d[mk] || 0), 0);
     const dm = (d) => `${+d.slice(8)}/${+d.slice(5, 7)}`;
     const cols = days.map((d, i) => `<button type="button" class="ch-col" data-i="${i}" aria-label="${dm(d.d)}: ${fmt(d[mk] || 0)}"><i style="height:${Math.max(d[mk] ? 3 : 0, Math.round(((d[mk] || 0) / max) * 100))}%"></i></button>`).join("");
     const cs = (data.countries || []).filter((c) => c.views > 0), ctot = cs.reduce((a, c) => a + c.views, 0) || 1, cmax = Math.max(1, ...cs.map((c) => c.views));
     return `<div class="ch-tabs" role="group" aria-label="Chỉ số">${ms.map(([k, t]) => `<button type="button" class="vsort-b" data-ch-m="${k}" aria-pressed="${k === mk}">${t}</button>`).join("")}</div>
-      <div class="ch-read" aria-live="polite"><b>${fmt(sum)}</b> <span class="muted">trong 28 ngày qua</span></div>
+      <div class="ch-read" aria-live="polite"><b>${fmt(sum)}</b> <span class="muted">${mk === "avd" ? "trung bình mỗi lượt xem, 28 ngày qua" : "trong 28 ngày qua"}</span></div>
       ${sum ? `<div class="ch-plot"><span class="ch-max">${fmt(max)}</span><div class="ch-cols">${cols}</div><div class="ch-x"><span>${days.length ? dm(days[0].d) : ""}</span><span>${days.length ? dm(days[Math.floor(days.length / 2)].d) : ""}</span><span>${days.length ? dm(days[days.length - 1].d) : ""}</span></div></div>`
         : '<div class="muted" style="padding:14px 0">YouTube chưa có số liệu cho 28 ngày qua (Analytics chậm 1–2 ngày, video hay kênh mới cần thêm thời gian).</div>'}
+      ${retentionHtml(data.retention)}${sourcesHtml(data.sources)}
       <h3 class="ch-h" data-raw>${icon("globe", "ic")} Quốc gia xem nhiều nhất <small class="muted">90 ngày qua, theo lượt xem</small></h3>
-      ${cs.length ? `<ol class="ch-geo">${cs.map((c) => `<li><span class="ch-geo-n" data-raw>${e(countryName(c.c))}</span><span class="ch-geo-bar"><i style="width:${Math.max(2, Math.round((c.views / cmax) * 100))}%"></i></span><span class="ch-geo-v"><b>${nf(c.views)}</b> <small class="muted">${Math.round((c.views / ctot) * 100)}%</small></span></li>`).join("")}</ol>`
+      ${cs.length ? `<ol class="ch-geo">${cs.map((c) => `<li><span class="ch-geo-n" data-raw><span class="ch-flag" aria-hidden="true">${flagOf(c.c)}</span>${e(countryName(c.c))}</span><span class="ch-geo-bar"><i style="width:${Math.max(2, Math.round((c.views / cmax) * 100))}%"></i></span><span class="ch-geo-v"><b>${nf(c.views)}</b> <small class="muted">${Math.round((c.views / ctot) * 100)}%</small></span></li>`).join("")}</ol>`
         : '<div class="muted">YouTube chưa cho biết quốc gia (cần đủ lượt xem; số liệu chậm 1–2 ngày).</div>'}`;
+  }
+  // a video's retention: how many of its viewers are still there at each point (YouTube Studio's most read chart)
+  function retentionHtml(pts) {
+    if (!pts?.length) return "";
+    const W = 300, Hh = 100, top = Math.max(1, ...pts.map((p) => p[1])), x = (r) => (r * W).toFixed(1), y = (v) => (Hh - (v / top) * Hh).toFixed(1);
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0])} ${y(p[1])}`).join(" "), at = (r) => { const p = pts.reduce((a, b) => (Math.abs(b[0] - r) < Math.abs(a[0] - r) ? b : a)); return Math.round(p[1] * 100); };
+    return `<h3 class="ch-h" data-raw>${icon("eye", "ic")} Giữ chân người xem <small class="muted">% người xem còn ở lại theo thời lượng video</small></h3>
+      <div class="ch-ret"><svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Còn ${at(0.3)}% ở 30% video, ${at(0.5)}% ở giữa, ${at(0.9)}% gần cuối"><path d="${line} L${W} ${Hh} L0 ${Hh} Z" class="ch-ret-a"/><path d="${line}" class="ch-ret-l" vector-effect="non-scaling-stroke"/></svg>
+      <div class="ch-x"><span>Đầu</span><span>Giữa</span><span>Cuối</span></div>
+      <div class="ch-ret-k"><span>30% video: <b>${at(0.3)}%</b></span><span>Giữa: <b>${at(0.5)}%</b></span><span>Gần cuối: <b>${at(0.9)}%</b></span></div></div>`;
+  }
+  // where the views came from in the last 28 days
+  function sourcesHtml(list) {
+    const ls = (list || []).filter((x) => x.views > 0); if (!ls.length) return "";
+    const tot = ls.reduce((a, x) => a + x.views, 0), max = Math.max(...ls.map((x) => x.views));
+    return `<h3 class="ch-h" data-raw>${icon("share", "ic")} Nguồn lượt xem <small class="muted">28 ngày qua</small></h3><ol class="ch-geo">${ls.slice(0, 8).map((x) => `<li><span class="ch-geo-n" data-raw>${e(SOURCES[x.s] || x.s)}</span><span class="ch-geo-bar"><i style="width:${Math.max(2, Math.round((x.views / max) * 100))}%"></i></span><span class="ch-geo-v"><b>${nf(x.views)}</b> <small class="muted">${Math.round((x.views / tot) * 100)}%</small></span></li>`).join("")}</ol>`;
   }
   // draws into `box` and keeps it alive: the measure switched, a day touched to read its number
   function chartInto(box, key, video) {
@@ -3077,7 +3111,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       ${owner ? `<h3 class="on-h">${icon("users", "ic")} Người dùng portal</h3>${people}` : ""}</div>`; };
     draw('<div class="muted ld-tag" role="status">Đang đọc…</div>');
     if (!d.open) d.showModal();
-    if (!owner) return;
+    if (!owner) {
+      try {
+        const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email);
+        const seen = await Promise.all(list.map(([k]) => R().db("GET", `vfseen/${uid}/${encodeURIComponent(k)}`).catch(() => null)));
+        const rows = list.map(([k, m], i) => { const v = seen[i], on = !!v && !(v.out && v.out >= v.seen - 5000) && now() - v.seen < 150000;
+          return [on, `<div class="on-row"><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b data-raw>${e(String(m.email).split("@")[0])}</b><small>${on ? "đang online" : v?.seen ? `offline · thấy lần cuối ${ago(v.seen)}` : "chưa có ghi nhận"}</small></span></div>`]; })
+          .sort((a, b) => b[0] - a[0]).map((x) => x[1]).join("");
+        if (d.open) { const body = d.querySelector(".on-body"); body.insertAdjacentHTML("beforeend", `<h3 class="on-h">${icon("users", "ic")} Quản trị viên</h3>${rows || '<div class="muted">Chưa có ai khác.</div>'}`); }
+      } catch { /* the machines are still shown */ }
+      return;
+    }
     try {
       const [list, seens, sess, kicks] = await Promise.all([R().db("GET", `vfm/${uid}`).catch(() => null), R().db("GET", `vfseen/${uid}`).catch(() => null), R().db("GET", `vfsess/${uid}`).catch(() => null), R().db("GET", `vfkick/${uid}`).catch(() => null)]);
       const people = [["owner", R().email(), "Admin tổng"], ...Object.entries(list || {}).filter(([, m]) => m && m.email).map(([k, m]) => [k, m.email, "Quản trị kênh"])];
@@ -3086,8 +3130,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const on = !!v && !kicked && !(v.out && v.out >= v.seen - 5000) && now() - v.seen < 150000;
         const devs = Object.values((sess || {})[k] || {}).filter((x) => x && now() - (x.seen || 0) < 180000);
         // how long this visit has lasted: from the start of the oldest session still alive (failing that, the sign-in)
-        const from = Math.min(...devs.map((x) => +x.at || Infinity), +v?.login || Infinity), mins = Number.isFinite(from) ? Math.max(0, Math.round((now() - from) / 60000)) : 0;
-        const since = mins >= 1 ? `từ ${mins >= 60 ? `${Math.floor(mins / 60)} giờ${mins % 60 ? ` ${mins % 60} phút` : ""}` : `${mins} phút`} trước` : "· vừa vào";
+        const from = +v?.since || 0, mins = from ? Math.max(0, Math.round((now() - from) / 60000)) : 0;
+        const since = !from ? "" : mins >= 1 ? `từ ${mins >= 60 ? `${Math.floor(mins / 60)} giờ${mins % 60 ? ` ${mins % 60} phút` : ""}` : `${mins} phút`} trước` : "· vừa vào";
         const where = devs.map((x) => `${x.mobile ? "điện thoại" : "máy tính"}${x.city ? ` · ${x.city}` : ""}`).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3).join("; ");
         const uses = v && (v.ui || v.look) ? ` · ${v.ui === "simple" ? "Đơn giản" : "Chuyên gia"}${v.look ? ` · ${e(v.look === "minimal" ? "Tối giản" : ((themeOf(v.look)?.vn || v.look).split(" · ")[0]))}` : ""}` : "";
         return [on, `<div class="on-row"><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b data-raw>${e(String(mail).split("@")[0])}</b><small>${role} · ${on ? `đang online${since ? ` ${since}` : ""}${where ? ` (${e(where)})` : ""}` : kicked ? "đã bị buộc đăng xuất" : v?.seen ? `offline · thấy lần cuối ${ago(v.seen)}` : "chưa có ghi nhận"}${uses}</small></span></div>`];
@@ -4799,9 +4843,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           ${sw("keep", "Vào lại giữa chừng không làm theme dùng lâu hơn", `Khi một người đăng nhập lại (máy khác, trình duyệt khác) mà chọn lại đúng theme đang dùng. Ví dụ (một theme dùng ${C.hold} giờ): chọn セクシー lúc 8:00 hôm nay, hạn tới ${at(8 + C.hold)}. Cùng ngày, 15:00 vào lại trên điện thoại và chọn セクシー. <b>Bật:</b> vẫn hết hạn lúc ${at(8 + C.hold)}. <b>Tắt:</b> hạn tính lại từ 15:00, tới ${at(15 + C.hold)}, nên theme dùng được lâu hơn.`)}
         </div></div>
       <div class="card"><h2>Theme và trò chơi của từng người</h2>
-        <div class="table-wrap"><table><thead><tr><th>Người</th><th>Theme hiện tại</th><th>Lựa chọn và trò chơi</th></tr></thead><tbody>
-        ${people.map(([k, mail, role]) => `<tr><td><div class="ad-who">${avatarImg(k, 40, mail)}<div><b class="ad-mail">${e(mail)}</b><div class="muted">${role}</div></div></div></td><td>${nowTheme(k)}</td><td>${gameRecord(games || {}, k)}</td></tr>`).join("")}
-        </tbody></table></div></div>`;
+        <div class="ad-list">${people.map(([k, mail, role]) => `<article class="ad-card"><div class="ad-top">${avatarImg(k, 44, mail)}<div class="ad-id"><b data-raw>${e(String(mail).split("@")[0])}</b><small class="muted">${role}</small></div></div>
+          <div class="ad-sec">Theme hiện tại</div><div class="gm-now">${nowTheme(k)}</div>
+          <div class="ad-sec">Lựa chọn và trò chơi</div><div class="gm-rec">${gameRecord(games || {}, k)}</div></article>`).join("")}</div></div>`;
     pageHead();
     const save = (patch, msg) => run(async () => { Object.assign(C, patch); await R().db("PUT", `vfgatecfg/${uid}`, { ...C }); GC = gateCfgOf(C); }, msg);
     q("#ad-gate").addEventListener("change", (ev) => save({ mode: ev.target.value }, ev.target.value === "pick" ? "Từ lần vào sau: chọn theme luôn, không chơi." : "Từ lần vào sau: trò chơi xác thực robot."));
@@ -4897,12 +4941,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // the owner reads it on the admins page as a status (online, offline, signed out, signed out by the owner)
   let seenAt = 0;
   const seenPath = () => `vfseen/${encodeURIComponent(R().uid())}/${encodeURIComponent(R().role() === "owner" ? "owner" : myKey())}`;
+  const PAGE_AT = Date.now();
   const loginAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || Date.now();
   function seen() {
     logSession();
     if (Date.now() - seenAt < 60000 || document.hidden || R().test) return;
     seenAt = Date.now();
-    R().db("PUT", seenPath(), { login: loginAt(), seen: { ".sv": "timestamp" }, ui: simple() ? "simple" : "pro", look: minimal() ? "minimal" : (themeRec()?.theme || document.documentElement.dataset.show || "") }).catch(() => {});
+    R().db("PUT", seenPath(), { login: loginAt(), since: PAGE_AT, seen: { ".sv": "timestamp" }, ui: simple() ? "simple" : "pro", look: minimal() ? "minimal" : (themeRec()?.theme || document.documentElement.dataset.show || "") }).catch(() => {});
   }
   // each sign-in is written down by the server (functions/people.js): how, from which IP, which device and where;
   // the page adds what only it knows. Once when the portal opens, then every ten minutes while it is looked at.
