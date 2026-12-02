@@ -1809,6 +1809,7 @@ const CH_FIELDS = [
   ["Tiêu đề video", [F("title_style", "Kiểu đặt tiêu đề", "select", ":Tự chọn (kênh chuyển thể sách: theo tập; kênh khác: hút click)|episode:Theo tập (Tập 12: tên tập)|chapter:Theo chương (Chương 3: tên chương)|free:Tự do, đặt như tên truyện|hook:Hút click có kiểm soát (gây tò mò, đúng nội dung)|clickbait:Giật tít mạnh|question:Câu hỏi gợi tò mò|emotional:Cảm xúc, hoài niệm|quote:Trích câu thoại nhân vật|number:Con số, danh sách (5 trò chơi...)|seo:Theo từ khoá tìm kiếm"),
     F("title_rules", "Quy tắc tiêu đề riêng (không bắt buộc, thắng mọi quy tắc khác)", "area")]],
   ["Hiệu ứng", [F("transition", "Chuyển cảnh", "select", "mix:Pha trộn (mờ, trượt, zoom, tròn)|fade:Chỉ mờ dần|slide:Trượt ngang|zoom:Zoom vào|cut:Cắt thẳng"),
+    F("edit_rhythm", "Nhịp dựng theo câu chuyện (video dài): máy quay nhẹ ở đoạn kể, đẩy mạnh ở cao trào; cảnh căng nhất có thêm góc máy thứ hai; số liệu và hành trình hiện trên màn hình (cần bật đồ hoạ chuyển động)", "check"),
     F("motion_graphics", "Đồ hoạ chuyển động: câu mở đầu, thẻ mở chương, tên nhân vật, bản đồ và mốc thời gian động (máy tự cài lần đầu)", "check"),
     F("parallax", "Hiệu ứng chiều sâu 2.5D: lia và zoom làm vật ở gần trượt nhiều hơn vật ở xa, như camera thật (máy tự cài lần đầu)", "check"),
     F("history_marks", "Kênh lịch sử: hiện năm, địa danh và bản đồ nhỏ khi câu chuyện chuyển thời điểm hoặc nơi chốn", "check"),

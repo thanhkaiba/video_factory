@@ -135,6 +135,16 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *_venc(15), "-an", str(out)])
 
 
+TENSION_ZOOM = {"calm": 0.75, "rising": 1.0, "peak": 1.5}   # how hard the camera moves, by how tense the scene is
+SECOND_SHOT = 4.6   # seconds: a scene at least this long may cut to its second picture
+
+
+def two_shots(first: Path, second: Path, out: Path) -> None:
+    """Two clips of one scene, one after the other with a hard cut (a cut inside the same place)."""
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(first), "-i", str(second), "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]",
+         "-map", "[v]", *_venc(15), "-an", str(out)])
+
+
 def build_voice_track(scenes: list[dict], out: Path, rate: int = 48000) -> None:
     """Concatenate scene wavs (48 kHz mono s16), padding each to its scene length."""
     with wave.open(str(out), "wb") as w:
@@ -275,7 +285,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         subs_text = subs_file.read_text(encoding="utf-8") if subs and subs_file.exists() else ""
     except OSError:
         subs_text = ""
-    final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
+    final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
                      _stamp(music) if music else None, subs, _sig(subs_text),
                      {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics")}, width, height, fps, fade, config.get("crossfade"), encoder())
     if _kept(final, final_key):
@@ -286,7 +296,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
 
     def clip_key(i: int, sc: dict, frames: int, kind: str) -> str:
         return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"), sc.get("cards"),
-                    frames, width, height, fps, zoom, encoder())
+                    frames, width, height, fps, zoom, encoder(),
+                    *([sc.get("tension"), _stamp(sc["image_b"]) if sc.get("image_b") else None, sc.get("route")] if sc.get("tension") or sc.get("image_b") or sc.get("route") else []))
     keys: dict[int, str] = {}
     # motion graphics (a channel setting, motion.py): the opening line, chapter cards, names, and the date / map cards,
     # each kind drawn in one go before the clips; a scene whose card did not come out gets the still one (or none)
@@ -311,6 +322,18 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                     except Exception:  # noqa: BLE001 - the card goes without its map
                         tile = None
                 mjobs.append({"scene": i, "kind": "mark", "vars": {"when": m.get("when"), "where": m.get("place")}, "tile": tile, "key": [lat, lon] if tile else None})
+            r = sc.get("route")
+            if r and not m:   # a journey drawn across a map: the stretch of the world that holds both places
+                try:
+                    bw, bh = motion.BOX["route"][2] * width * motion.ROUTE_MAP[0], motion.BOX["route"][3] * height * motion.ROUTE_MAP[1]
+                    got = overlays.route_tile(tuple(r["a"]), tuple(r["b"]), int(bw), int(bh), log)
+                    if got:
+                        tile = clips_dir / f"{i:03d}_route.png"
+                        got[0].save(tile)
+                        mjobs.append({"scene": i, "kind": "route", "vars": {"from": r.get("from"), "to": r.get("to"), "a": list(got[1]), "b": list(got[2])},
+                                      "tile": tile, "key": [r["a"], r["b"]]})
+                except Exception:  # noqa: BLE001 - the scene goes without its map
+                    pass
         if mjobs:
             layers_of = motion.make(mjobs, project / "motion", width, height, fx.get("language") or "en", log)
 
@@ -326,7 +349,23 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
             ov = overlays.draw(width, height, sc["mark"], fx.get("language") or "en", clips_dir / f"{i:03d}_mark.png", log)
             if ov and layers:
                 layers.append({"kind": "still", "still": ov})
-        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov, layers=layers or None)
+        z = zoom * TENSION_ZOOM.get(sc.get("tension") or "", 1.0)
+        second = sc.get("image_b")
+        if second and Path(second).exists() and frames >= SECOND_SHOT * fps:
+            # the tensest scenes cut once to a second camera position in the same place (the cards stay on the first)
+            fa = int(round(frames * 0.52))
+            a, b = out.with_suffix(".a.mp4"), out.with_suffix(".b.mp4")
+            try:
+                scene_clip(Path(sc["image"]), a, fa, sc.get("motion", "zoom_in"), width, height, fps, z, overlay=ov, layers=layers or None)
+                scene_clip(Path(second), b, frames - fa, "zoom_in" if sc.get("motion") != "zoom_in" else "push_tr", width, height, fps, z)
+                two_shots(a, b, out)
+                return
+            except Exception:  # noqa: BLE001 - made as one picture, as before
+                pass
+            finally:
+                a.unlink(missing_ok=True)
+                b.unlink(missing_ok=True)
+        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, z, overlay=ov, layers=layers or None)
 
     clips: list[tuple] = []  # (path, duration, transition into the next clip)
     # 2.5D: the still scenes (not an AI clip, not one with a date / map label) drawn with depth when the channel asks for
@@ -335,7 +374,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     if fx.get("parallax"):
         from . import parallax
 
-        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards"))]
+        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards")) and not sc.get("image_b")]
         for i in todo:
             keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
         made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good

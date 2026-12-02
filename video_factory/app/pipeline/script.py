@@ -198,6 +198,9 @@ def _system(ch: dict) -> str:
         "clauses joined by 'and', no brackets, no lists read in one breath. "
         "Each scene is ONE short sentence or clause of narration (roughly 3-6 seconds read aloud) with exactly one "
         "image, so the picture changes every few seconds; split a long sentence into two scenes. "
+        "In the tensest passages the sentences are the shortest and carry no figures, dates or lists (a viewer "
+        "watching fast pictures does not take in numbers): put the numbers, years and names in the calmer scenes "
+        "before or after. "
         + lang["spoken_rule"]
         + " `narration` and `spoken` must say exactly the same thing.",
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
@@ -1521,6 +1524,125 @@ def history_marks(ch: dict, sb: dict, log=print) -> None:
         scenes[i]["mark"] = {k: m.get(k) for k in ("when", "place", "lat", "lon")}
         last, n = i, n + 1
     log(f"Đánh dấu thời gian và địa điểm: {n} cảnh có nhãn trên màn hình.")
+
+
+
+RHYTHM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "scenes": {"type": "array", "items": {"type": "object", "properties": {
+            "i": {"type": "integer"}, "tension": {"type": "string", "enum": ["calm", "rising", "peak"]},
+            "alt_prompt": {"type": "string"}, "callout": {"type": "string"}},
+            "required": ["i", "tension", "alt_prompt", "callout"], "additionalProperties": False}},
+        "routes": {"type": "array", "items": {"type": "object", "properties": {
+            "i": {"type": "integer"}, "from": {"type": "string"}, "from_lat": {"type": "number"}, "from_lon": {"type": "number"},
+            "to": {"type": "string"}, "to_lat": {"type": "number"}, "to_lon": {"type": "number"}},
+            "required": ["i", "from", "from_lat", "from_lon", "to", "to_lat", "to_lon"], "additionalProperties": False}},
+    },
+    "required": ["scenes", "routes"],
+    "additionalProperties": False,
+}
+TENSIONS = ("calm", "rising", "peak")
+
+
+def _same_sound(a: str, b: str) -> bool:
+    wa, wb = set(re.findall(r"[a-z]{3,}", a.lower())), set(re.findall(r"[a-z]{3,}", b.lower()))
+    return bool(wa and wb) and len(wa & wb) >= 0.7 * min(len(wa), len(wb))
+
+
+def vary_sounds(scenes: list[dict]) -> int:
+    """A sound heard again and again stops being noticed (listeners habituate to a repeated effect within a few
+    plays): the same effect is not used twice within six scenes. Returns how many repeats were taken out."""
+    cut, recent = 0, []   # (scene index, sound) of the last few sounds kept
+    for i, sc in enumerate(scenes):
+        s = str(sc.get("sfx") or "").strip()
+        if not s:
+            continue
+        if any(i - j <= 6 and _same_sound(s, t) for j, t in recent):
+            sc["sfx"], sc["sfx_beat"] = "", 0.0
+            cut += 1
+        else:
+            recent = [*recent[-5:], (i, s)]
+    return cut
+
+
+def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
+    """The edit's rhythm, planned from the whole story the way an editor does (what the research on film and video
+    says holds attention): how tense each scene is - the render moves the camera gently in calm scenes and pushes in
+    hard at the peaks, as popular films shorten their shots and raise motion into the climax; a second camera
+    position for the tensest scenes, so the picture changes inside the same place (a cut within one scene raises
+    attention without the load of a new scene); a short on-screen fact where the narration gives a number, a year or
+    a name worth reading (signalling); and the few journeys worth showing as a line drawn across a map (animation
+    earns its place where something changes). Stored per scene: tension, alt_prompt, callout, route."""
+    scenes = sb.get("scenes") or []
+    if len(scenes) < 8:
+        return
+    cfg = ch.get("config") or {}
+    lang = languages.get(cfg.get("language") or "en")["name"]
+    n = len(scenes)
+    max_alt, max_call, max_route = max(2, n // 9), max(3, n // 7), (3 if sb.get("period_look") else 0)
+    listing = "\n".join(
+        f"[{i}] ({sc.get('shot') or '-'} @ {sc.get('place') or '-'}{', has a date label' if sc.get('mark') else ''}) {(sc.get('narration') or '')[:200]}\n"
+        f"     picture: {(sc.get('image_prompt') or '')[:230]}" for i, sc in enumerate(scenes))
+    out = _ask(
+        "You are the film editor of a narrated documentary made of still pictures with camera moves. Plan its rhythm.\n"
+        "1. `tension` for EVERY scene: calm (set-up, explanation, aftermath), rising (stakes building), peak (the few "
+        "moments of action, shock or decision). Follow the story's shape: mostly calm and rising, peaks in runs of two "
+        f"to five scenes at the turning points and the climax - at most a quarter of all scenes.\n"
+        f"2. `alt_prompt` for at most {max_alt} PEAK scenes (the tensest, never two in a row), else '': a SECOND picture of "
+        "the SAME moment in the SAME place from another camera position and another shot size (a close detail after a "
+        "wide view, a low angle after an eye-level one), 40-70 words of English, complete on its own: every person by "
+        "their full look as in the scene's picture, the place, the light. No text in the picture.\n"
+        f"3. `callout` for at most {max_call} scenes, else '': the ONE fact the narration of that scene says that is worth "
+        f"reading on screen - a number, a year, a distance, a name of a thing - in {lang}, AT MOST FOUR WORDS, exactly "
+        "as the narration supports it (\"400 warships\", \"April 1288\"). Never on a scene that has a date label, never "
+        "on two scenes in a row, never a sentence, never something the narration does not say.\n"
+        + (f"4. `routes`: at most {max_route} journeys the narration describes between two REAL places (an army's march, a "
+           "fleet's voyage, a retreat) - the scene `i` where it is told, both places' short names in "
+           f"{lang} and their real coordinates in decimal degrees. Places 20 to 2500 km apart. Empty when the story has "
+           "none or you are not sure of the coordinates.\n" if max_route else "4. `routes`: always empty.\n"),
+        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\nSCENES:\n{listing}",
+        RHYTHM_SCHEMA, max_tokens=20000,
+    )
+    by = {m.get("i"): m for m in out.get("scenes") or [] if isinstance(m, dict)}
+    peaks = alts = calls = 0
+    last_alt = last_call = -9
+    for i, sc in enumerate(scenes):
+        m = by.get(i) or {}
+        sc["tension"] = m.get("tension") if m.get("tension") in TENSIONS else "rising"
+        peaks += sc["tension"] == "peak"
+        alt = str(m.get("alt_prompt") or "").strip()
+        sc.pop("alt_prompt", None)
+        if sc["tension"] == "peak" and len(alt.split()) >= 20 and alts < max_alt and i - last_alt > 1:
+            sc["alt_prompt"], alts, last_alt = alt[:700], alts + 1, i
+        call = " ".join(str(m.get("callout") or "").split())
+        sc.pop("callout", None)
+        if call and len(call.split()) <= 4 and len(call) <= 32 and not sc.get("mark") and i > 0 and calls < max_call and i - last_call > 1:
+            sc["callout"], calls, last_call = call, calls + 1, i
+    if peaks > n * 0.3:   # everything a peak is nothing a peak: the surplus (the ones without a second picture) is rising
+        for sc in scenes:
+            if sc["tension"] == "peak" and not sc.get("alt_prompt") and peaks > n * 0.3:
+                sc["tension"], peaks = "rising", peaks - 1
+    routes = 0
+    for sc in scenes:
+        sc.pop("route", None)
+    for r in out.get("routes") or []:
+        try:
+            i = int(r["i"])
+            a, b = (float(r["from_lat"]), float(r["from_lon"])), (float(r["to_lat"]), float(r["to_lon"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        span = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        if not (0 <= i < n and routes < max_route and 0.15 <= span <= 25 and all(-80 <= p[0] <= 80 and -180 <= p[1] <= 180 for p in (a, b))):
+            continue
+        if scenes[i].get("mark") or scenes[i].get("route") or i == 0:
+            continue
+        scenes[i]["route"] = {"from": str(r.get("from") or "")[:28], "to": str(r.get("to") or "")[:28], "a": list(a), "b": list(b)}
+        scenes[i].pop("callout", None)
+        routes += 1
+    cut = vary_sounds(scenes)
+    log(f"Nhịp dựng: {peaks} cảnh cao trào, {alts} cảnh có góc máy thứ hai, {calls} thẻ số liệu, {routes} bản đồ hành trình"
+        + (f", bỏ {cut} tiếng động lặp." if cut else "."))
 
 
 def keep_promise(ch: dict, sb: dict, log=print) -> None:

@@ -142,6 +142,7 @@ CHANNEL_DEFAULTS = {
     "history_marks": False,
     "parallax": False,
     "motion_graphics": False,
+    "edit_rhythm": True,  # long videos: the edit planned from the story (camera by tension, a second angle at the peaks, facts and journeys on screen)
     "ai_note_comment": False,  # once a video is public, the channel posts one comment saying how it was made (AI pictures from historical sources)  # HyperFrames: the opening line, chapter cards, names, animated date / map cards  # 2.5D: the camera's glide over a still moves the near parts more than the far ones (CPU, its own engine)  # a history channel: the date and the place on screen, with a small map, where the story moves
     "motion_strength": "normal",  # subtle | normal | strong
     "tts_engine": "",  # empty = default for language

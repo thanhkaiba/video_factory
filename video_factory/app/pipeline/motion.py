@@ -29,7 +29,7 @@ from .. import config
 HF_VERSION = "0.10.8"
 GSAP_VERSION = "3.15.1"
 FPS = 30
-FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168}   # 3.4 s, 4.2 s, 3.8 s, 5.6 s
+FRAMES = {"hook": 102, "chapter": 126, "name": 114, "mark": 168, "fact": 96, "route": 174}   # 3.4 s, 4.2 s, 3.8 s, 5.6 s, 3.2 s, 5.8 s
 
 
 def root() -> Path:
@@ -93,7 +93,9 @@ def _even(x: float) -> int:
 # Each kind: where its box sits in the video frame (x, y, w, h as shares of the frame), its CSS, one card's markup,
 # and the tweens of one card (`q(sel)` finds inside that card, `t` is when it starts). Sizes are in `u`: a pixel of
 # a 1080 p picture, whatever the frame.
-BOX = {"hook": (0.0, 0.04, 1.0, 0.30), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40)}
+BOX = {"hook": (0.0, 0.04, 1.0, 0.30), "chapter": (0.03, 0.28, 0.68, 0.44), "name": (0.035, 0.555, 0.5, 0.17), "mark": (0.0, 0.0, 1.0, 0.40),
+       "fact": (0.035, 0.60, 0.62, 0.20), "route": (0.50, 0.07, 0.465, 0.56)}
+ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the box): the tile is cut to this shape
 
 CSS = {
     "hook": """
@@ -114,6 +116,24 @@ CSS = {
 .plate { padding: calc(var(--u) * 12) calc(var(--u) * 26) calc(var(--u) * 14); background: rgba(8,6,16,.78); clip-path: inset(0 100% 0 0); }
 .who { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 46); line-height: 1.1; white-space: nowrap; }
 .line { height: calc(var(--u) * 3); margin-top: calc(var(--u) * 8); background: #ffd23f; transform-origin: 0 50%; }""",
+    "fact": """
+.fact { position: absolute; left: 2%; top: 20%; display: flex; align-items: stretch; }
+.fbar { width: calc(var(--u) * 12); background: #ffd23f; transform-origin: 50% 100%; }
+.fbox { padding: calc(var(--u) * 10) calc(var(--u) * 30) calc(var(--u) * 14); background: rgba(8,6,16,.8); clip-path: inset(0 100% 0 0); }
+.ftxt { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 66); line-height: 1.08; white-space: nowrap; color: #fff; }
+.ftxt b { color: #ffd23f; font-weight: 900; }""",
+    "route": """
+.rmap { position: absolute; left: 5%; top: 6%; width: 90%; height: 82%; border-radius: calc(var(--u) * 22); overflow: hidden; opacity: 0;
+  border: calc(var(--u) * 5) solid rgba(255,255,255,.92); box-shadow: 0 calc(var(--u) * 12) calc(var(--u) * 34) rgba(0,0,0,.6); background: #1b2430; }
+.rmap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(.75) brightness(.82); }
+.rmap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rline { fill: none; stroke: #e63946; stroke-width: 1.3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.rglow { fill: none; stroke: rgba(255,255,255,.85); stroke-width: 2.3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.rdot { position: absolute; width: calc(var(--u) * 22); height: calc(var(--u) * 22); margin: calc(var(--u) * -11) 0 0 calc(var(--u) * -11); border-radius: 50%;
+  background: #ffd23f; border: calc(var(--u) * 4) solid #fff; box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 8) rgba(0,0,0,.6); transform: scale(0); }
+.rdot.to { background: #e63946; }
+.rname { position: absolute; padding: calc(var(--u) * 5) calc(var(--u) * 14); background: rgba(8,6,16,.82); border-radius: calc(var(--u) * 8); white-space: nowrap;
+  font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 28); opacity: 0; transform: translate(-50%, 0); }""",
     "mark": """
 .label { position: absolute; left: 3.5%; top: 10%; display: flex; }
 .lbar { width: calc(var(--u) * 8); background: #e63946; transform-origin: 50% 0; }
@@ -139,6 +159,26 @@ def _markup(kind: str, k: int, v: dict) -> str:
                 f'<div class="rule"></div><div class="mask"><div class="title">{_esc(v.get("title", ""))}</div></div></div>')
     if kind == "name":
         return f'<div class="tag"><div class="bar"></div><div class="plate"><div class="who">{_esc(v.get("name", ""))}</div><div class="line"></div></div></div>'
+    if kind == "fact":
+        words = str(v.get("text") or "").split()
+        hot = next((i for i, w in enumerate(words) if any(c.isdigit() for c in w)), 0)   # the number is the point
+        return ('<div class="fact"><div class="fbar"></div><div class="fbox"><div class="ftxt">'
+                + " ".join(f"<b>{_esc(w)}</b>" if i == hot else _esc(w) for i, w in enumerate(words)) + "</div></div></div>")
+    if kind == "route":
+        (ax, ay), (bx, by) = v.get("a") or (0.3, 0.5), v.get("b") or (0.7, 0.5)
+        # a gentle arc between the two places (the control point off the middle, across the line), drawn in a 0-100 box
+        mx, my, dx, dy = (ax + bx) / 2, (ay + by) / 2, bx - ax, by - ay
+        cx, cy = mx - dy * 0.22, my + dx * 0.22
+        path = f"M {ax * 100:.2f} {ay * 100:.2f} Q {cx * 100:.2f} {cy * 100:.2f} {bx * 100:.2f} {by * 100:.2f}"
+
+        def name(text, x, y, cls):
+            below = y < 0.5   # the label on the side with more room
+            return (f'<div class="rname {cls}" style="left:{min(0.86, max(0.14, x)) * 100:.2f}%; top:calc({y * 100:.2f}% {"+" if below else "-"} var(--u) * {22 if below else 62})">'
+                    f"{_esc(text)}</div>") if text else ""
+        return (f'<div class="rmap"><img src="{_esc(v.get("tile", ""))}" alt="">'
+                f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="rglow" pathLength="100" d="{path}"/><path class="rline" pathLength="100" d="{path}"/></svg>'
+                f'<div class="rdot from" style="left:{ax * 100:.2f}%; top:{ay * 100:.2f}%"></div><div class="rdot to" style="left:{bx * 100:.2f}%; top:{by * 100:.2f}%"></div>'
+                + name(v.get("from"), ax, ay, "from") + name(v.get("to"), bx, by, "to") + "</div>")
     when, where = v.get("when") or "", v.get("where") or ""
     label = (f'<div class="label"><div class="lbar"></div><div class="lbox">{f"<div class=when>{_esc(when)}</div>" if when else ""}'
              f'{f"<div class=where>{_esc(where)}</div>" if where else ""}</div></div>') if (when or where) else ""
@@ -167,6 +207,22 @@ tl.fromTo(q(".who"), { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, 
 tl.fromTo(q(".line"), { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power2.out" }, t + 0.7);
 tl.to(q(".plate"), { clipPath: "inset(0 100% 0 0)", duration: 0.45, ease: "power2.in" }, t + 3.1);
 tl.to(q(".bar"), { scaleY: 0, duration: 0.3, ease: "power2.in" }, t + 3.35);""",
+    "fact": """
+tl.fromTo(q(".fbar"), { scaleY: 0 }, { scaleY: 1, duration: 0.3, ease: "power3.out" }, t + 0.05);
+tl.to(q(".fbox"), { clipPath: "inset(0 0% 0 0)", duration: 0.5, ease: "power3.out" }, t + 0.2);
+tl.fromTo(q(".ftxt"), { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, t + 0.3);
+tl.fromTo(q(".ftxt b"), { scale: 1.35 }, { scale: 1, duration: 0.5, ease: "back.out(2.4)", transformOrigin: "0 60%" }, t + 0.45);
+tl.to(q(".fbox"), { clipPath: "inset(0 100% 0 0)", duration: 0.4, ease: "power2.in" }, t + 2.55);
+tl.to(q(".fbar"), { scaleY: 0, duration: 0.25, ease: "power2.in" }, t + 2.8);""",
+    "route": """
+tl.fromTo(q(".rmap"), { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.55, ease: "back.out(1.5)" }, t + 0.1);
+tl.fromTo(q(".rmap img"), { scale: 1.18 }, { scale: 1, duration: 4.6, ease: "power1.out" }, t + 0.1);
+tl.to(q(".rdot.from"), { scale: 1, duration: 0.4, ease: "back.out(2.5)" }, t + 0.6);
+tl.to(q(".rname.from"), { opacity: 1, duration: 0.35 }, t + 0.75);
+tl.to(q(".rglow, .rline"), { strokeDashoffset: 0, duration: 2.3, ease: "power2.inOut" }, t + 1.1);
+tl.to(q(".rdot.to"), { scale: 1, duration: 0.45, ease: "back.out(2.5)" }, t + 3.25);
+tl.to(q(".rname.to"), { opacity: 1, duration: 0.35 }, t + 3.4);
+tl.to(q(".rmap"), { opacity: 0, scale: 0.94, duration: 0.45, ease: "power2.in" }, t + 5.25);""",
     "mark": """
 if (q(".lbox").length) {
   tl.fromTo(q(".lbar"), { scaleY: 0 }, { scaleY: 1, duration: 0.35, ease: "power3.out" }, t + 0.15);
@@ -277,6 +333,11 @@ def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=p
             continue
         try:
             cards = [{**j["vars"], **({"tile": f"assets/tile_{k}.png"} if j.get("tile") else {})} for k, j in enumerate(mine)]
+            if kind == "route":
+                cards = [c for c in cards if c.get("tile")]   # a journey without its map is not shown
+                mine = [j for j in mine if j.get("tile")]
+                if not mine:
+                    continue
             html, (x, y, w, h) = _page(kind, width, height, cards)
             html += f"<!-- {json.dumps([j.get('key') for j in mine])} {lang} -->"   # the maps' places: a new place, a new render
             proj, frames = work / kind, None
@@ -300,7 +361,7 @@ def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=p
             log(f"Bỏ qua đồ hoạ chuyển động loại {kind}: {str(e)[:200]}")
     n = sum(len(v) for v in out.values())
     if n:
-        log(f"Đồ hoạ chuyển động: {n} đoạn (câu mở đầu, thẻ chương, tên nhân vật, mốc thời gian).")
+        log(f"Đồ hoạ chuyển động: {n} đoạn (câu mở đầu, thẻ chương, tên nhân vật, mốc thời gian, số liệu, hành trình).")
     return out
 
 

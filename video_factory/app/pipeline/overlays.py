@@ -134,3 +134,31 @@ def draw(width: int, height: int, mark: dict, lang: str, out: Path, log=print) -
     except Exception as e:  # noqa: BLE001 - the scene renders without it
         log(f"Bỏ qua nhãn thời gian/bản đồ của một cảnh: {str(e)[:160]}")
         return None
+
+
+def route_tile(a: tuple[float, float], b: tuple[float, float], width: int, height: int, log=print):
+    """The stretch of the world that holds both places (lat, lon) with room around them, as a width x height picture,
+    and where the two places fall in it (x, y as shares of the picture). None without the base map."""
+    from PIL import Image
+
+    f = basemap(log)
+    if not f:
+        return None
+    if _world["im"] is None:
+        Image.MAX_IMAGE_PIXELS = None
+        _world["im"] = Image.open(f).convert("RGB")
+    w = _world["im"]
+    W, H = w.size
+    ppd = W / 360.0
+    ax, ay = (a[1] + 180.0) * ppd, (90.0 - a[0]) * ppd
+    bx, by = (b[1] + 180.0) * ppd, (90.0 - b[0]) * ppd
+    ratio = width / height
+    # the box: both places inside its middle 56 % each way, at the picture's own shape, never tighter than 3 degrees
+    bw = max(abs(ax - bx) / 0.56, abs(ay - by) / 0.56 * ratio, 3.0 * ppd * ratio)
+    bh = bw / ratio
+    cx, cy = (ax + bx) / 2, (ay + by) / 2
+    x0, y0 = cx - bw / 2, min(max(0.0, cy - bh / 2), H - bh)
+    if x0 < 0 or x0 + bw > W or bh > H:
+        return None   # across the map's edge: no map rather than a wrong one
+    tile = w.crop((int(x0), int(y0), int(x0 + bw), int(y0 + bh))).resize((width, height), Image.LANCZOS)
+    return tile, ((ax - x0) / bw, (ay - y0) / bh), ((bx - x0) / bw, (by - y0) / bh)

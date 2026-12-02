@@ -86,6 +86,25 @@ def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     return p / "audio" / f"{i:03d}.wav", p / "images" / f"{i:03d}.png"
 
 
+def alt_file(vid: int, i: int) -> Path:
+    """A scene's second picture (another camera position on the same moment), when the edit's rhythm asked for one."""
+    return project_dir(vid) / "images" / f"{i:03d}_b.png"
+
+
+PEAK_MOVES = {"pan_left": "push_tl", "pan_right": "push_tr", "pan_up": "push_tr", "pan_down": "push_bl", "drift_diag": "push_br", "zoom_out": "zoom_in"}
+
+
+def paced_motion(sc: dict) -> str:
+    """The camera move by how tense the scene is: at a peak the camera closes in (a glide becomes a push toward a
+    corner), in a calm scene it never punches."""
+    m = sc.get("motion", "zoom_in")
+    if sc.get("tension") == "peak":
+        return PEAK_MOVES.get(m, m)
+    if sc.get("tension") == "calm" and m == "punch_in":
+        return "zoom_out"
+    return m
+
+
 def asks_refs(cfg: dict) -> bool:
     """Does a video of this channel stop before its pictures to ask the owner for reference images? Never on a channel
     that publishes by itself: nobody is there to answer, and a night's video waited four hours for a click."""
@@ -261,6 +280,9 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     step("market", bool(cfg.get("marketing", True)), lambda: script.market(ch, sb, log), "Bỏ qua bước marketing (tiêu đề, thumbnail)")
     step("hook", bool(cfg.get("marketing", True)), lambda: script.keep_promise(ch, sb, log), "Bỏ qua bước kiểm câu mở đầu")   # the first minute keeps the title's promise
     step("marks", bool(cfg.get("history_marks")), lambda: script.history_marks(ch, sb, log), "Bỏ qua bước đánh dấu thời gian và địa điểm")
+    # the edit's rhythm, planned from the whole story: how tense each scene is, a second camera position at the peaks,
+    # the facts worth reading on screen, the journeys worth a map (long videos; a channel setting)
+    step("rhythm", cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short", lambda: script.rhythm_pass(ch, sb, log), "Bỏ qua bước lên nhịp dựng")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     sb.pop("_todo", None)
     save_storyboard(vid, sb)
@@ -1536,7 +1558,7 @@ def run_pipeline(vid: int) -> None:
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
-        sb["_todo"] = ["fit", "review", "direct", "visref", "shots", "market", "hook", "marks"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -1560,7 +1582,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "direct", "visref", "shots", "market", "hook", "marks"]
+        sb["_todo"] = ["review", "fit", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
@@ -1810,6 +1832,21 @@ def run_pipeline(vid: int) -> None:
         if not scene_files(vid, i)[1].exists():
             _check(vid)
             draw(i, scenes[i], scene_files(vid, i)[1])
+    # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
+    # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
+    alt = [i for i in range(n) if scenes[i].get("alt_prompt") and not alt_file(vid, i).exists()
+           and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
+    if alt and img_backend != "placeholder":
+        log(f"Vẽ góc máy thứ hai cho {len(alt)} cảnh cao trào...")
+        second = {i: {**scenes[i], "image_prompt": scenes[i]["alt_prompt"], "shot": "close" if scenes[i].get("shot") in ("wide", "aerial", "group_back") else "wide"} for i in alt}
+        try:
+            draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
+                           (lambda i, f: script.check_image_scored(f, second[i], period)) if qa else None,
+                           1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid))
+        except (Cancelled, llm.QuotaError):
+            raise
+        except Exception as e:  # noqa: BLE001
+            log(f"Bỏ qua góc máy thứ hai: {str(e)[:200]}")
     db.update_video(vid, progress=0.65)
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
@@ -1917,6 +1954,7 @@ def run_pipeline(vid: int) -> None:
     # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
     chosen, sure = _sound_effects(proj, scenes, log) if cfg.get("sfx", True) else ({}, set())
     timeline, t = [], 0.0
+    rhythm = cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short"
     for i, sc in enumerate(scenes):
         audio, img = scene_files(vid, i)
         a = media_duration(audio)
@@ -1930,7 +1968,9 @@ def run_pipeline(vid: int) -> None:
             pause = max(pause, beat)  # the line ends and the sound is left alone
         gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
         dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
-        timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
+        timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
+                         **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if sc.get("alt_prompt") and alt_file(vid, i).exists() else None} if rhythm and sc.get("tension") else {}),
+                         "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
         t += dur
     hook = sb.get("hook_text")
     if _motion_cards(cfg, sb, scenes, timeline):
@@ -2019,6 +2059,10 @@ def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict])
                 names += 1
                 tl.setdefault("cards", []).append({"kind": "name", "vars": {"name": who}})
                 break   # one name per scene; the others at their next scene
+        # the fact worth reading (the edit's rhythm): right after the cut, where viewers look hardest; never with
+        # another card, a date label or a map on the same scene
+        if sc.get("callout") and not tl.get("cards") and not tl.get("mark") and not tl.get("route") and cfg.get("edit_rhythm", True) is not False:
+            tl.setdefault("cards", []).append({"kind": "fact", "vars": {"text": sc["callout"]}})
     return bool(hook and timeline)
 
 

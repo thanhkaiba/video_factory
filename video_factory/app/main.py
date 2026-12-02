@@ -1306,6 +1306,8 @@ def video_action(vid: int, action: str):
         ch = db.get_channel(v["channel_id"])
         sb["_prompts_before"] = {str(i): sc.get("image_prompt", "") for i, sc in enumerate(sb.get("scenes") or [])}
         todo = ["period", "visref", "shots", "recheck"]
+        if not any(sc.get("tension") for sc in sb.get("scenes") or []):
+            todo.insert(3, "rhythm")   # a video from before the edit's rhythm gets it with its new pictures
         if (ch or {}).get("config", {}).get("history_marks") and not any(sc.get("mark") for sc in sb.get("scenes") or []):
             todo.insert(3, "marks")
         sb["_todo"] = todo
