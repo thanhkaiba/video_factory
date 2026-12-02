@@ -198,10 +198,39 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, family: str, accent: str = "#FFE600", bottom: int = 470,
-                     size: int = 74, left: int = 70, right: int = 70) -> int:
-    """Captions of a vertical Short (1080 x 1920) cut from a long video at t0: the lines said in that stretch, large, each
-    word filling with the accent colour as it is spoken, in the band under the picture. Returns how many lines."""
+                     size: int = 74, left: int = 70, right: int = 70, title: dict | None = None, cta: dict | None = None) -> int:
+    """Everything written on a vertical Short (1080 x 1920) cut from a long video at t0, as one subtitle file:
+
+    - the lines said in that stretch, large, each word filling with the accent colour as it is spoken;
+    - `title` {"lines": [...], "family", "size", "x", "y" (the block's bottom edge), "hot": word to colour}: the Short's
+      headline in the channel's display font, each line centred, popping in and staying for the whole clip, its key
+      word (the number) in the accent colour;
+    - `cta` {"text", "y" (top edge), "size", "from" (seconds)}: the call to watch the episode, on a dark plate, fading
+      in for the last seconds.
+
+    Returns how many spoken lines were written."""
     outline = 6
+    esc = lambda s: str(s).replace("{", "(").replace("}", ")").replace("\\", "/")  # noqa: E731 - text is never an override tag
+    extra_styles, extra = "", []
+    if title and title.get("lines"):
+        ts = int(title.get("size") or 92)
+        extra_styles += (f"Style: Title,{title.get('family') or family},{ts},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,"
+                         f"{max(5, ts // 13)},3,2,40,40,0,1\n")
+        hot, done, rows = str(title.get("hot") or "").strip(), False, []
+        for ln in title["lines"]:
+            ln = esc(ln)
+            if hot and not done and hot.casefold() in ln.casefold():   # the key word once, in the accent colour
+                i = ln.casefold().index(hot.casefold())
+                ln = f"{ln[:i]}{{\\c{_ass_color(accent)}}}{ln[i:i + len(hot)]}{{\\c&H00FFFFFF&}}{ln[i + len(hot):]}"
+                done = True
+            rows.append(ln)
+        x, y = int(title.get("x") or 540), int(title.get("y") or 400)
+        extra.append(f"Dialogue: 2,{_ts(0)},{_ts(length)},Title,,0,0,0,,{{\\an2\\pos({x},{y})\\fad(180,0)\\fscx84\\fscy84\\t(0,260,\\fscx100\\fscy100)}}" + "\\N".join(rows))
+    if cta and cta.get("text"):
+        cs = int(cta.get("size") or 44)
+        extra_styles += f"Style: Cta,{family},{cs},{_ass_color(accent)},&H00FFFFFF,&H5A000000,&H5A000000,-1,0,0,0,100,100,0,0,3,14,0,8,40,40,0,1\n"
+        start = max(0.0, min(length - 1.0, float(cta.get("from") or 0)))
+        extra.append(f"Dialogue: 1,{_ts(start)},{_ts(length)},Cta,,0,0,0,,{{\\an8\\pos(540,{int(cta.get('y') or 1300)})\\fad(350,0)}}{esc(cta['text'])}")
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -212,7 +241,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{family},{size},{_ass_color(accent)},&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,{left},{right},{bottom},1
-
+{extra_styles}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -228,7 +257,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         total = sum(max(1, len(p.strip())) for p in parts) or 1
         k = "".join(f"{{\\kf{max(1, round((b - a) * 100 * max(1, len(p.strip())) / total))}}}{p}" for p in parts).rstrip()
         lines.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{{\\fscx90\\fscy90\\t(0,80,\\fscx100\\fscy100)}}{k}")
-    out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+    out.write_text(head + "\n".join(extra + lines) + "\n", encoding="utf-8")
     return len(lines)
 
 
