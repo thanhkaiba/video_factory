@@ -1229,6 +1229,86 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> tuple[dict[int, Path]
     return out, sure
 
 
+def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2) -> bool:
+    """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
+    GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
+    is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
+    passes. The GPU draws one picture at a time, at most `ahead` ahead of the checks.
+
+    img_of(i) -> the scene's picture path; brief(i) -> (prompt, refs); paint(prompt, refs, out); check(i, file) ->
+    (ok, problem, score), raising script.ScriptError when no check can be made (then every picture is accepted) or
+    llm.QuotaError (raised on); progress(n_done); check_cancel() raises when the video is cancelled.
+    Returns whether the check is still on."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    qa = tries > 1 or check is not None
+    for i in todo:   # tries left by a run that was stopped (a cancel, a restart): not taken for pictures
+        for old in img_of(i).parent.glob(f"{img_of(i).stem}.try*.png"):
+            old.unlink(missing_ok=True)
+    work = deque((i, 0) for i in todo)
+    waiting: deque = deque()   # (i, attempt, file, future), in the order they were drawn
+    best: dict[int, int] = {}
+    briefs: dict[int, tuple] = {}
+    state = {"qa": qa, "done": 0}
+
+    def finish(i: int, keep: Path) -> None:
+        img = img_of(i)
+        keep.replace(img)
+        img.with_suffix(".best.png").unlink(missing_ok=True)
+        state["done"] += 1
+        progress(state["done"])
+
+    def settle(i: int, attempt: int, f: Path, fut) -> None:
+        img = img_of(i)
+        try:
+            ok, problem, score = fut.result()
+        except llm.QuotaError:
+            raise
+        except script.ScriptError as e:
+            log(f"Bỏ qua kiểm ảnh: {e}")
+            state["qa"], ok, problem, score = False, True, "", 10
+        if ok:
+            return finish(i, f)
+        best_file = img.with_suffix(".best.png")
+        if score > best.get(i, -1):  # keep the least bad try, not simply the last one
+            best[i] = score
+            f.replace(best_file)
+        else:
+            f.unlink(missing_ok=True)
+        if attempt + 1 < tries and state["qa"]:
+            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), sinh lại.")
+            work.appendleft((i, attempt + 1))
+        else:
+            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
+            finish(i, best_file)
+
+    with ThreadPoolExecutor(max_workers=ahead, thread_name_prefix="qa") as pool:
+        try:
+            while work or waiting:
+                while waiting and waiting[0][3].done():
+                    settle(*waiting.popleft())
+                if work and len(waiting) < ahead:
+                    check_cancel()
+                    i, attempt = work.popleft()
+                    if i not in briefs:
+                        briefs[i] = brief(i)
+                    f = img_of(i).with_suffix(f".try{attempt}.png")
+                    paint(*briefs[i], f)
+                    if not state["qa"] or check is None:
+                        finish(i, f)
+                        continue
+                    waiting.append((i, attempt, f, pool.submit(check, i, f)))
+                elif waiting:
+                    check_cancel()
+                    settle(*waiting.popleft())   # waits for the oldest check
+        except BaseException:
+            for *_, fut in waiting:   # cancelled or failed: the checks still queued are not run
+                fut.cancel()
+            raise
+    return state["qa"]
+
+
 def run_pipeline(vid: int) -> None:
     v = db.get_video(vid)
     ch = db.get_channel(v["channel_id"])
@@ -1505,10 +1585,8 @@ def run_pipeline(vid: int) -> None:
                 continue
             ref_scenes.add(i)
 
-    def draw(i: int, sc: dict, img: Path, note: str = "") -> None:
-        """One scene's picture: up to 1 + retries tries; the first one the check accepts, else the best-scored."""
-        nonlocal qa
-        tmp = img.with_suffix(".tmp.png")
+    def brief(i: int, sc: dict, note: str = "") -> tuple[str, list]:
+        """One scene's prompt and reference pictures (who is in it, its place, the sides' dress and arms)."""
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
         # prompt may lose), and its costume reference when there is room among the references
@@ -1525,10 +1603,21 @@ def run_pipeline(vid: int) -> None:
         refs += [sides[x] for x in armed]
         if who or place or armed:  # draw the scene from the characters' pictures (and the place's, the sides') so they stay the same
             prompt = _with_faces(prompt, who, ch, place=place, whole=whole, sides=armed)
+        return prompt, refs
+
+    def paint(prompt: str, refs: list, out: Path) -> None:
+        images.generate(prompt, _negative(cfg, sb), w, h, out, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
+
+    def draw(i: int, sc: dict, img: Path, note: str = "") -> None:
+        """One scene's picture, drawn and checked in turn: up to 1 + retries tries; the first one the check accepts,
+        else the best-scored. (The continuity pass's few redraws; the main pass uses draw_pipelined.)"""
+        nonlocal qa
+        tmp = img.with_suffix(".tmp.png")
+        prompt, refs = brief(i, sc, note)
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
         tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
         for attempt in range(tries):
-            images.generate(prompt, _negative(cfg, sb), w, h, tmp, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
+            paint(prompt, refs, tmp)
             if not qa:
                 accepted = True
                 break
@@ -1554,12 +1643,18 @@ def run_pipeline(vid: int) -> None:
             best_file.replace(img)
             tmp.unlink(missing_ok=True)
 
-    for i, sc in enumerate(scenes):
-        _check(vid)
-        img = scene_files(vid, i)[1]
-        if not img.exists():
-            draw(i, sc, img)
-        db.update_video(vid, progress=0.30 + 0.35 * (i + 1) / n)
+    todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
+    period = script.period_note(sb)
+    qa = draw_pipelined(
+        todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
+        (lambda i, f: script.check_image_scored(f, scenes[i], period)) if qa else None,
+        1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
+        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid))
+    for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
+        if not scene_files(vid, i)[1].exists():
+            _check(vid)
+            draw(i, scenes[i], scene_files(vid, i)[1])
+    db.update_video(vid, progress=0.65)
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
     # one scene and plump in the next, the wrong headcount). Redraw the worst few once.
