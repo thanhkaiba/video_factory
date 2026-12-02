@@ -2001,7 +2001,7 @@ def run_pipeline(vid: int) -> None:
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
     subtitles.write_srt(events, proj / "subs.srt")
-    track = _music(vid, proj, cfg, sb, t, log)
+    track = _music(vid, proj, cfg, sb, t, log, timeline)
     if cfg.get("sfx", True):
         for i, path in chosen.items():
             timeline[i]["sfx"] = path
@@ -2111,7 +2111,7 @@ def full_description(meta: dict) -> str:
     return "\n\n".join(p for p in (meta.get("description", "").strip(), chapters) if p)
 
 
-def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Path | None:
+def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timeline: list[dict] | None = None) -> Path | None:
     """Background track for this video: AI-generated, from the library, or none."""
     backend = cfg.get("music_provider") or config.get("music_backend")  # per-channel override, else global
     mood = cfg.get("music_mood") or sb.get("music_mood", "")
@@ -2138,8 +2138,13 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log) -> Pa
             from .setup import comfy
 
             comfy.ensure_running(log)
-            log("Sinh nhạc nền bằng ACE-Step...")
-            music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out)
+            # each chapter its own music in its own mood (unless the channel fixes one mood for all its videos)
+            stretches = music.plan(sb.get("scenes") or [], timeline, mood) if timeline and not cfg.get("music_mood") and cfg.get("format") != "short" else None
+            if stretches and len(stretches) > 1:
+                log("Sinh nhạc nền theo chương: " + ", ".join(f"{m} {round(s / 60, 1)} phút" for m, s in stretches) + ".")
+            else:
+                log("Sinh nhạc nền bằng ACE-Step...")
+            music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
             return out
         except images.ImageError as e:
             out.unlink(missing_ok=True)

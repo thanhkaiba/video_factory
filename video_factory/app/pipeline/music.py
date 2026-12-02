@@ -55,32 +55,95 @@ def _one(tags: str, bpm: int, key: str, seconds: float, seed: int) -> bytes:
     return images.comfy_run(wf, "audio", timeout=1800)
 
 
-def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None = None) -> None:
-    """The video's background music. A video longer than one track gets several different tracks of the same mood
-    (another seed each: other melodies, the same instruments and tempo), each fading into the next - one four-minute
-    track played five times over is heard as a loop."""
+# what each mood adds to the video's own music prompt, and how loud that stretch sits against the others
+SHADE = {
+    "calm": ("Quieter and sparser here: slow, few instruments, long notes, lots of air.", 0.9),
+    "mysterious": ("Dark and suspended here: sparse low drones, a hesitant melody, no drive.", 0.95),
+    "dramatic": ("Tension building here: a steady low pulse, the strings pressing forward, restrained.", 1.1),
+    "epic": ("The climax here: fuller, driving percussion, the whole ensemble, urgent but never busy over a narrator.", 1.25),
+    "emotional": ("Tender and reflective here: one solo instrument over soft low strings, slower, resolving.", 0.95),
+    "upbeat": ("Lighter and brighter here: a gentle forward movement.", 1.0),
+}
+
+
+def plan(scenes: list[dict], timeline: list[dict], base: str) -> list[tuple[str, float]]:
+    """The video's music by chapter: [(mood, seconds)], one stretch per chapter (short ones joined to their
+    neighbour). The mood follows how tense the chapter is when the edit's rhythm marked it (mostly peaks: epic;
+    building: dramatic; calm: the video's own mood), else where it falls in the story (the opening dark and
+    suspended, the middle the video's own mood, the climax at 60-90 %, the last chapter looking back)."""
+    base = base if base in MOODS else "dramatic"
+    chapters: list[dict] = []
+    for sc, tl in zip(scenes, timeline):
+        name = str(sc.get("chapter") or "")
+        if not chapters or chapters[-1]["name"] != name:
+            chapters.append({"name": name, "start": tl["start"], "dur": 0.0, "t": []})
+        chapters[-1]["dur"] += tl["dur"]
+        chapters[-1]["t"].append(sc.get("tension"))
+    total = sum(c["dur"] for c in chapters) or 1.0
+    out: list[tuple[str, float]] = []
+    for k, c in enumerate(chapters):
+        marks = [t for t in c["t"] if t]
+        mid = (c["start"] + c["dur"] / 2) / total
+        if k == len(chapters) - 1 and len(chapters) > 2:
+            mood = "emotional"
+        elif marks:
+            peak, rising = marks.count("peak") / len(marks), marks.count("rising") / len(marks)
+            mood = "epic" if peak >= 0.3 else "dramatic" if peak + rising >= 0.5 else base if base in ("calm", "mysterious", "emotional") else "mysterious" if k == 0 else "calm"
+        else:
+            mood = "mysterious" if k == 0 and len(chapters) > 2 else "epic" if 0.6 <= mid <= 0.9 and len(chapters) > 3 else base
+        if out and (c["dur"] < 45 or out[-1][0] == mood):   # a short chapter, or the same mood again: one stretch
+            out[-1] = (out[-1][0], out[-1][1] + c["dur"])
+        else:
+            out.append((mood, c["dur"]))
+    if len(out) > 1 and out[0][1] < 45:   # a short opening goes with what follows
+        out[1] = (out[1][0], out[0][1] + out[1][1])
+        out.pop(0)
+    return out
+
+
+def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None = None, stretches: list[tuple[str, float]] | None = None) -> None:
+    """The video's background music. `stretches` ([(mood, seconds)], from plan()): each chapter gets its own music in
+    its own mood - the video's instruments, shaded and paced for that stretch - and no track is ever played twice (a
+    stretch longer than one track gets several, another melody each); every track fades into the next where the
+    chapter turns. Without stretches: the one mood for the whole length, still never looped."""
     import subprocess
 
-    bpm, key = MOODS.get(mood, MOODS["calm"])
-    tags = f"{prompt.rstrip('. ')}. Instrumental background music, no vocals, {bpm} BPM"
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
-    n = max(1, min(MAX_TRACKS, -(-int(seconds) // (MAX_SECONDS - int(JOIN)))))
-    if n == 1:
+    base = prompt.rstrip(". ")
+    stretches = [(m if m in MOODS else mood, s) for m, s in (stretches or [(mood, seconds)]) if s > 0] or [(mood, seconds)]
+    shaded = len({m for m, _ in stretches}) > 1
+    pieces: list[tuple[str, float]] = []   # (mood, seconds on screen) of every track, in order
+    for m, secs in stretches:
+        k = max(1, -(-int(secs) // (MAX_SECONDS - int(JOIN))))
+        pieces += [(m, secs / k)] * k
+    while len(pieces) > MAX_TRACKS:   # a very long video: the two shortest neighbours of one mood share a track
+        j = min(range(len(pieces) - 1), key=lambda i: pieces[i][1] + pieces[i + 1][1] + (0 if pieces[i][0] == pieces[i + 1][0] else 10 ** 6))
+        pieces[j:j + 2] = [(pieces[j][0], pieces[j][1] + pieces[j + 1][1])]
+
+    def tags_of(m: str) -> tuple[str, int, str]:
+        bpm, key = MOODS.get(m, MOODS["calm"])
+        return f"{base}. {SHADE[m][0] + ' ' if shaded and m in SHADE else ''}Instrumental background music, no vocals, {bpm} BPM", bpm, key
+
+    if len(pieces) == 1:
+        tags, bpm, key = tags_of(pieces[0][0])
         out.write_bytes(_one(tags, bpm, key, seconds, seed))
         return
-    parts = []
+    parts: list[Path] = []
     try:
-        for k in range(n):
-            p = out.with_name(f"{out.stem}_{k}.mp3")
-            p.write_bytes(_one(tags, bpm, key, MAX_SECONDS, seed + k * 7919))
-            parts.append(p)
         cmd = [config.find_tool("ffmpeg"), "-y", "-v", "error"]
-        for p in parts:
-            cmd += ["-i", str(p)]
-        graph, last = [], "[0:a]"
-        for k in range(1, n):
-            graph.append(f"{last}[{k}:a]acrossfade=d={JOIN}:c1=tri:c2=tri[x{k}]")
-            last = f"[x{k}]"
+        graph, last = [], ""
+        for k, (m, secs) in enumerate(pieces):
+            tags, bpm, key = tags_of(m)
+            want = min(MAX_SECONDS, secs + (JOIN if k < len(pieces) - 1 else 0))   # on screen, plus what the fade into the next one eats
+            p = out.with_name(f"{out.stem}_{k}.mp3")
+            p.write_bytes(_one(tags, bpm, key, want, seed + k * 7919))
+            parts.append(p)
+            cmd += ["-stream_loop", "-1", "-i", str(p)]   # (a track that came out a little short still fills its stretch)
+            gain = SHADE[m][1] if shaded and m in SHADE else 1.0
+            graph.append(f"[{k}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{want:.2f},asetpts=PTS-STARTPTS,volume={gain}[p{k}]")
+            if k:
+                graph.append(f"{last}[p{k}]acrossfade=d={JOIN}:c1=tri:c2=tri[x{k}]")
+            last = f"[x{k}]" if k else "[p0]"
         tmp = out.with_name(out.stem + ".join.mp3")
         subprocess.run(cmd + ["-filter_complex", ";".join(graph), "-map", last, "-c:a", "libmp3lame", "-q:a", "2", str(tmp)],
                        check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
