@@ -2543,6 +2543,20 @@ def teaser_text(proj: Path, cfg: dict, title: str, cta: str, events: list, t0: f
     return f",ass=teaser.ass:fontsdir={os.path.relpath(config.FONTS, proj).replace(os.sep, '/')}"
 
 
+def _whole_sentences(text: str, limit: int) -> str:
+    """The start of a text, at most `limit` characters, ending where a sentence (or failing that a paragraph) ends:
+    never cut in the middle of one."""
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    ends = [m.end() for m in re.finditer(r"[.!?\u2026\u3002\uff01\uff1f](?=\s|$)", cut)]
+    if ends and ends[-1] >= limit * 0.4:
+        return cut[:ends[-1]].rstrip()
+    para = cut.rfind("\n\n")
+    return cut[:para].rstrip() if para >= limit * 0.4 else cut.rsplit(" ", 1)[0].rstrip(" ,;:-") + "\u2026"
+
+
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
     """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
     picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
@@ -2579,7 +2593,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj)
-        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{(v['meta'].get('description') or '')[:600]}\n\n#shorts"
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
         tid = youtube.upload(ch["id"], out, f"{title} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
