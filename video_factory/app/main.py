@@ -948,6 +948,8 @@ def update_scene(vid: int, idx: int, body: dict):
     if body.get("regen_image") or ("image_prompt" in body and body["image_prompt"] != sc["image_prompt"]):
         sc["image_prompt"] = body.get("image_prompt", sc["image_prompt"])
         img.unlink(missing_ok=True)
+        jobs.alt_file(vid, idx).unlink(missing_ok=True)   # its second camera position showed the old picture's moment
+        sc.pop("alt_prompt", None)
         jobs.clip_file(vid, idx).unlink(missing_ok=True)
     if "video_prompt" in body and body["video_prompt"] != sc.get("video_prompt", ""):
         sc["video_prompt"] = body["video_prompt"]

@@ -332,12 +332,11 @@ def make(jobs: list[dict], work: Path, width: int, height: int, lang: str, log=p
         if not mine:
             continue
         try:
-            cards = [{**j["vars"], **({"tile": f"assets/tile_{k}.png"} if j.get("tile") else {})} for k, j in enumerate(mine)]
             if kind == "route":
-                cards = [c for c in cards if c.get("tile")]   # a journey without its map is not shown
-                mine = [j for j in mine if j.get("tile")]
+                mine = [j for j in mine if j.get("tile")]   # a journey without its map is not shown
                 if not mine:
                     continue
+            cards = [{**j["vars"], **({"tile": f"assets/tile_{k}.png"} if j.get("tile") else {})} for k, j in enumerate(mine)]
             html, (x, y, w, h) = _page(kind, width, height, cards)
             html += f"<!-- {json.dumps([j.get('key') for j in mine])} {lang} -->"   # the maps' places: a new place, a new render
             proj, frames = work / kind, None

@@ -1,0 +1,46 @@
+/* fixes found by looking at every page at phone width */
+/* the page title is already in the banner: keep the real heading for screen readers only */
+#view:has(.pa-ban) .pg-h1 { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* a key row never needs sideways scrolling: on narrow screens the field drops under the provider's name */
+@media (max-width:900px) {
+  #view div[style*="minmax(220px,1.2fr)"] { grid-template-columns:36px minmax(0,1fr)!important; gap:10px 12px!important; }
+  #view div[style*="minmax(220px,1.2fr)"] > div:last-child { grid-column:1 / -1; }
+  #view div[style*="minmax(220px,1.2fr)"] input, #view div[style*="minmax(220px,1.2fr)"] textarea { width:100%; box-sizing:border-box; }
+  #view .card:has(div[style*="minmax(220px,1.2fr)"]), #view div:has(> div[style*="minmax(220px,1.2fr)"]) { overflow-x:visible!important; min-width:0; }
+}
+@media (max-width:760px) {
+  /* cover: the main button takes a row of its own, the others share the next one */
+  .kv-actions, .kv2 .kv-actions { flex-wrap:wrap; gap:8px; }
+  .kv-actions .btn { flex:1 1 0; min-width:0; }
+  .kv-actions .kv-cta { flex:1 1 100%; min-height:50px; font-size:1.05rem; }
+  .kv-actions .btn:last-child { flex:0 0 46px; min-width:46px; padding:0; }
+  /* top bar: only the name of the page you are on (the full path is in the menu) */
+  #crumbs a, #crumbs span { display:none; }
+  #crumbs { font-weight:700; }
+  /* banner: one line for the title, nothing spills out of the strip */
+  .pa-ban .pa-ban-txt strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; max-width:100%; overflow:hidden; white-space:normal; font-size:1.3rem; line-height:1.05; }
+  .pa-ban { overflow:hidden; }
+  /* channel cards: three numbers per row, like the desktop card */
+  .mg-chan .mg-chips { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .mg-chan .mg-chips > * { min-width:0; padding:6px 8px; }
+  .mg-chan .mg-chips span, .mg-chan .mg-chips small { font-size:.78rem; line-height:1.2; overflow-wrap:anywhere; }
+  /* the guide button never sits on the save bar */
+  body:has(.savebar) .tg-replay { bottom:92px; right:10px; }
+  .savebar { flex-wrap:wrap; gap:8px; } .savebar .btn { flex:0 0 auto; }
+}
+/* channel cards: always three numbers per row, whatever the card's width */
+.mg-chan .mg-chips { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.mg-chan .mg-chips > * { min-width:0; }
+/* tablets and small laptops: the video list is a stack of cards too, instead of a table that scrolls sideways */
+@media (max-width:1100px) {
+  [data-jobs] .table-wrap { border:0; background:none; overflow:visible; }
+  [data-jobs] table, [data-jobs] tbody, [data-jobs] tr, [data-jobs] td { display:block; width:auto; }
+  [data-jobs] thead { display:none; }
+  [data-jobs] tr { margin:0 0 12px; padding:12px 14px; border:2px solid var(--border); border-radius:10px; background:var(--surface); }
+  [data-jobs] td { border:0; padding:3px 0; }
+  [data-jobs] td:empty { display:none; }
+  [data-jobs] td .row { justify-content:flex-start!important; flex-wrap:wrap!important; margin-top:6px; }
+  [data-jobs] .table-wrap table { min-width:0; }
+}
+/* wider channel and machine cards on big screens, so the labels under the numbers stay on one or two lines */
+@media (min-width:761px) { .mg-chans, .mg-machs { grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr)); } }

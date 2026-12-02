@@ -91,6 +91,16 @@ def alt_file(vid: int, i: int) -> Path:
     return project_dir(vid) / "images" / f"{i:03d}_b.png"
 
 
+def alt_ready(vid: int, i: int, sc: dict) -> bool:
+    """The second picture is there AND was drawn for this scene's current second prompt (a script written again, a
+    scene edited: the old picture must not be shown for other words)."""
+    f = alt_file(vid, i)
+    try:
+        return bool(sc.get("alt_prompt")) and f.exists() and f.with_suffix(".key").read_text(encoding="utf-8") == hashlib.sha1(sc["alt_prompt"].encode()).hexdigest()
+    except OSError:
+        return False
+
+
 PEAK_MOVES = {"pan_left": "push_tl", "pan_right": "push_tr", "pan_up": "push_tr", "pan_down": "push_bl", "drift_diag": "push_br", "zoom_out": "zoom_in"}
 
 
@@ -1834,8 +1844,10 @@ def run_pipeline(vid: int) -> None:
             draw(i, scenes[i], scene_files(vid, i)[1])
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = [i for i in range(n) if scenes[i].get("alt_prompt") and not alt_file(vid, i).exists()
+    alt = [i for i in range(n) if scenes[i].get("alt_prompt") and not alt_ready(vid, i, scenes[i])
            and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
+    for i in alt:
+        alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
         log(f"Vẽ góc máy thứ hai cho {len(alt)} cảnh cao trào...")
         second = {i: {**scenes[i], "image_prompt": scenes[i]["alt_prompt"], "shot": "close" if scenes[i].get("shot") in ("wide", "aerial", "group_back") else "wide"} for i in alt}
@@ -1847,6 +1859,9 @@ def run_pipeline(vid: int) -> None:
             raise
         except Exception as e:  # noqa: BLE001
             log(f"Bỏ qua góc máy thứ hai: {str(e)[:200]}")
+        for i in alt:
+            if alt_file(vid, i).exists():
+                alt_file(vid, i).with_suffix(".key").write_text(hashlib.sha1(scenes[i]["alt_prompt"].encode()).hexdigest(), encoding="utf-8")
     db.update_video(vid, progress=0.65)
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
@@ -1969,7 +1984,7 @@ def run_pipeline(vid: int) -> None:
         gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
         dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
         timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
-                         **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if sc.get("alt_prompt") and alt_file(vid, i).exists() else None} if rhythm and sc.get("tension") else {}),
+                         **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
                          "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
         t += dur
     hook = sb.get("hook_text")

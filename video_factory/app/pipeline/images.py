@@ -173,10 +173,14 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
         raise ImageError("Workflow ảnh không có chỗ gắn ảnh tham chiếu (cần một sampler và VAEDecode).")
     nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
     cond = target[key]
+    # every reference is read by the model next to the picture being drawn: four of them at 1 MP each make it work on
+    # five pictures' worth at once (measured on a 16 GB card: 11 s a step, three minutes a picture). The references
+    # share about 1.5 MP between them instead: one keeps its full megapixel, four get 0.38 each.
+    mp = round(max(0.3, min(1.0, 1.5 / max(1, len(image_names)))), 2)
     for name in image_names:
         load, scale, enc, ref = (str(nxt + i) for i in range(4))
         wf[load] = {"class_type": "LoadImage", "inputs": {"image": name}}
-        wf[scale] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [load, 0], "upscale_method": "lanczos", "megapixels": 1.0, "resolution_steps": 16}}  # sides on the 16-px latent grid; older ComfyUI ignores the key
+        wf[scale] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [load, 0], "upscale_method": "lanczos", "megapixels": mp, "resolution_steps": 16}}  # sides on the 16-px latent grid; older ComfyUI ignores the key
         wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [scale, 0], "vae": vae}}
         wf[ref] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [enc, 0]}}
         cond, nxt = [ref, 0], nxt + 4

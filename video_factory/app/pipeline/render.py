@@ -351,12 +351,13 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
                 layers.append({"kind": "still", "still": ov})
         z = zoom * TENSION_ZOOM.get(sc.get("tension") or "", 1.0)
         second = sc.get("image_b")
-        if second and Path(second).exists() and frames >= SECOND_SHOT * fps:
-            # the tensest scenes cut once to a second camera position in the same place (the cards stay on the first)
+        if second and Path(second).exists() and frames >= SECOND_SHOT * fps and not layers and not ov:
+            # the tensest scenes cut once to a second camera position in the same place (never under a card or a
+            # label: the cut would take it away mid-word)
             fa = int(round(frames * 0.52))
             a, b = out.with_suffix(".a.mp4"), out.with_suffix(".b.mp4")
             try:
-                scene_clip(Path(sc["image"]), a, fa, sc.get("motion", "zoom_in"), width, height, fps, z, overlay=ov, layers=layers or None)
+                scene_clip(Path(sc["image"]), a, fa, sc.get("motion", "zoom_in"), width, height, fps, z)
                 scene_clip(Path(second), b, frames - fa, "zoom_in" if sc.get("motion") != "zoom_in" else "push_tr", width, height, fps, z)
                 two_shots(a, b, out)
                 return
