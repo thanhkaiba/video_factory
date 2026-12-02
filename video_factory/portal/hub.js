@@ -2869,8 +2869,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       { won: true, mode: "char", theme: document.documentElement.dataset.show || "", char: String(ev.detail || "").slice(0, 60), at: now() }).catch(() => {});
   });
   const GATE_THEMES = [
-    { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-yorktownii.webp" },
-    { id: "calm", jp: "まったり", sub: "ほっこり", vn: "Êm dịu · chill, xinh, cute", pic: "/static/art/mood/s2.jpg" },
+    { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-prinzeugen-2.webp" },
+    { id: "calm", jp: "まったり", sub: "ほっこり", vn: "Êm dịu · chill, xinh, cute", pic: "/static/art/funny/f31.webp" },
     { id: "none", jp: "集中", sub: "絵なし", vn: "Tập trung · không ảnh", pic: "" },
     { id: "funny", jp: "おもしろ", sub: "ネタ画像", vn: "Hài hước · ảnh anime hài", pic: "/static/art/funny/f01.webp" },
   ];
@@ -3058,7 +3058,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const tag = on || sealed ? "div" : "button";
       return `<${tag} ${tag === "button" ? `type="button" data-take="${t.id}"` : ""} class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" aria-label="${nm}${on ? `: đang chạy, còn ${clock(left)}` : sealed ? `: đang khoá, mở lại sau ${clock(left)}` : ""}">
         <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${sealed ? '<span class="vft-lock" aria-hidden="true">🔑</span>' : ""}</span>
-        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${nm}</b></span>${foot}${sealed ? '<span class="vft-chain" aria-hidden="true"></span>' : ""}</${tag}>`;
+        <span class="vft-h"><span lang="ja">${t.jp}</span></span>${foot}${sealed ? '<span class="vft-chain" aria-hidden="true"></span>' : ""}</${tag}>`;
     };
     box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme ${GC.hold} giờ rồi tự đổi</small></h3>
       <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
