@@ -275,8 +275,19 @@ def follow(channel_id: int, video_id: str, old_link: str, new_link: str, publish
     if not items:
         raise RuntimeError("Không tìm thấy video này trên YouTube.")
     snippet, status = items[0]["snippet"], dict(items[0].get("status") or {})
-    if old_link and new_link and old_link != new_link:
-        snippet["description"] = str(snippet.get("description") or "").replace(old_link, new_link)
+    if new_link:
+        import re
+
+        desc = str(snippet.get("description") or "")
+        if old_link and old_link != new_link and old_link in desc:
+            desc = desc.replace(old_link, new_link)
+        elif new_link not in desc:
+            # the link it carries is to a copy that is no longer the known "earlier one" (put up and taken down
+            # before): the first link to a video in the description is the episode's - that one is replaced
+            desc, n = re.subn(r"https://youtu\.be/[A-Za-z0-9_-]{11}", new_link, desc, count=1)
+            if not n:
+                desc = f"{new_link}\n\n{desc}".strip()
+        snippet["description"] = desc
     new = {"privacyStatus": "private" if publish_at else privacy, "selfDeclaredMadeForKids": bool(status.get("selfDeclaredMadeForKids")),
            "containsSyntheticMedia": bool(status.get("containsSyntheticMedia", True))}
     if publish_at:

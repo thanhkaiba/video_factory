@@ -151,7 +151,12 @@ def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None
             tags, bpm, key = tags_of(m)
             want = min(MAX_SECONDS, secs + (JOIN if k < len(pieces) - 1 else 0))   # on screen, plus what the fade into the next one eats
             p = out.with_name(f"{out.stem}_{k}.mp3")
-            p.write_bytes(_one(tags, bpm, key, want, seed + k * 7919))
+            try:
+                p.write_bytes(_one(tags, bpm, key, want, seed + k * 7919))
+            except Exception:  # noqa: BLE001 - this stretch's track did not come out
+                if not parts:
+                    raise   # nothing made at all: the caller falls back
+                break       # the tracks made so far are joined; the last one runs on (looped) to the end
             parts.append(p)
             cmd += ["-stream_loop", "-1", "-i", str(p)]   # (a track that came out a little short still fills its stretch)
             gain = gain_of(m)
@@ -160,6 +165,9 @@ def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None
                 graph.append(f"{last}[p{k}]acrossfade=d={JOIN}:c1=tri:c2=tri[x{k}]")
             last = f"[x{k}]" if k else "[p0]"
         tmp = out.with_name(out.stem + ".join.mp3")
+        if len(parts) == 1:   # only the first track came out
+            out.write_bytes(parts[0].read_bytes())
+            return
         subprocess.run(cmd + ["-filter_complex", ";".join(graph), "-map", last, "-c:a", "libmp3lame", "-q:a", "2", str(tmp)],
                        check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         tmp.replace(out)

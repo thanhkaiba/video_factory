@@ -2324,9 +2324,16 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
                 plan_f.write_text(json.dumps(stretches, ensure_ascii=False, indent=1), encoding="utf-8")
                 hold(stretches)
             return out
-        except images.ImageError as e:
+        except (Cancelled, llm.QuotaError):
+            raise
+        except Exception as e:  # noqa: BLE001 - the video is never lost over its music
             out.unlink(missing_ok=True)
-            log(f"Không sinh được nhạc ({e}). Dùng nhạc trong data/music nếu có.")
+            kept = sorted(proj.glob("music_old*.mp3"))
+            if kept:   # the music this video had before it was made again
+                shutil.copyfile(kept[-1], out)
+                log(f"Không sinh được nhạc mới ({str(e)[:160]}): dùng lại bản nhạc trước của video này.")
+                return out
+            log(f"Không sinh được nhạc ({str(e)[:160]}). Dùng nhạc trong data/music nếu có.")
     track = music.from_library(mood, vid * 1000 + int(db.get_video(vid)["meta"].get("music_n", 0)))
     if not track:
         log("Không có nhạc nền: video chỉ có giọng đọc.")
