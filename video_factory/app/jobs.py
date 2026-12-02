@@ -716,8 +716,8 @@ def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
     """A reference picture made before, approved again under the current rules (once: a mark file keeps the answer).
     False when it fails now, so it is drawn again."""
     mark = path.with_suffix(f".ok{MASTER_RULES}")
-    if mark.exists() or not (config.get("image_qa") and script.has_key()):
-        return True
+    if mark.exists() or path.with_suffix(f".kept{MASTER_RULES}").exists() or not (config.get("image_qa") and script.has_key()):
+        return True   # approved, or already the best of its tries under these rules (not drawn again at every restart)
     try:
         ok, problem, _ = script.check_image_scored(path, {"image_prompt": intended, "narration": f"Reference sheet: {what}"}, script.period_note(sb))
     except llm.QuotaError:
@@ -764,7 +764,12 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
         log(f"Duyệt bản mẫu {what}: chưa đạt ({problem})" + (", vẽ lại." if attempt + 1 < tries else f", giữ bản tốt nhất ({best_score}/10)."))
     if best.exists():
         best.replace(path)
+    path.with_suffix(f".kept{MASTER_RULES}").write_text(str(best_score), encoding="utf-8")
     return True   # shots drawn over the place's picture (not the views from afar, which would copy it)
+
+
+ARMED = re.compile(r"\b(soldiers?|warriors?|troops?|army|armies|infantry|cavalry|horsemen|riders?|archers?|guards?|sentr(?:y|ies)|generals?|commanders?|officers?|"
+                   r"fleet|marines?|sailors?|spearmen|crossbowmen|militia|fighters?|battle|charge|attack|ambush|siege)\b", re.I)
 
 
 def no_lettering(look: str) -> str:
@@ -1778,7 +1783,10 @@ def run_pipeline(vid: int) -> None:
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
         # prompt may lose), and its costume reference when there is room among the references
-        shown = [x for x in sc.get("factions") or [] if x in side_looks]
+        # ... only where that side's fighting men are what the picture shows: farmers, envoys or a court of that
+        # side drawn from a soldier's sheet come out as soldiers, and a camp seen from a hill as a row of big ones
+        martial = bool(ARMED.search(sc.get("image_prompt") or ""))
+        shown = [x for x in sc.get("factions") or [] if x in side_looks] if martial else []
         dress = " ".join(f"{x} soldiers: {side_looks[x]}." for x in shown)
         here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
         prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here)
@@ -1787,7 +1795,7 @@ def run_pipeline(vid: int) -> None:
         place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""
         if place:
             refs.append(places[place])
-        armed = [x for x in shown if x in sides and sc.get("shot") not in ("object", "hands", "close")][: max(0, 4 - len(refs))]
+        armed = [x for x in shown if x in sides and sc.get("shot") not in ("object", "hands", "close", "aerial", "wide")][: max(0, 3 - len(refs))]
         refs += [sides[x] for x in armed]
         if who or place or armed:  # draw the scene from the characters' pictures (and the place's, the sides') so they stay the same
             prompt = _with_faces(prompt, who, ch, place=place, whole=whole, sides=armed)
