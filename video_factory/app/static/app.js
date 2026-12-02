@@ -1841,6 +1841,7 @@ const CH_FIELDS = [
     F("boost_countries", "Quốc gia nhắm tới (mã 2 chữ, cách nhau dấu phẩy: VN, US)"),
     F("boost_age_min", "Tuổi từ", "number"), F("boost_age_max", "Tuổi đến", "number")]],
   ["Trả lời bình luận trên YouTube và Facebook", [
+    F("ai_note_comment", "Tự đăng 1 bình luận giải thích dưới mỗi video: hình ảnh dựng lại bằng AI theo tư liệu, chi tiết có thể chưa chuẩn, mời góp ý (kèm nguồn)", "check"),
     F("auto_reply", "AI trả lời bình luận dưới từng video", "select", "off:Tắt|draft:AI viết sẵn, tôi duyệt rồi mới gửi (nên dùng lúc đầu)|auto:Tự gửi luôn (bình luận nhạy cảm, spam, gây gổ thì AI bỏ qua)"),
     F("reply_style", "Dặn AI cách trả lời (xưng hô, giọng điệu, điều không được nói...)", "area"),
     F("reply_daily", "Tối đa bao nhiêu câu trả lời mỗi ngày", "number"),

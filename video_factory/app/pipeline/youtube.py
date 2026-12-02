@@ -342,6 +342,21 @@ def delete(channel_id: int, video_id: str) -> None:
         raise YouTubeError(f"YouTube không xoá được video cũ: {_reason(e)}") from e
 
 
+def post_comment(channel_id: int, video_id: str, text: str) -> str:
+    """Post a top-level comment on a video, as the channel (the note about how the video was made). Returns its id."""
+    key = _elsewhere(channel_id)
+    if key:
+        return _remote("yt_comment", key=key, video_id=video_id, text=text)
+    from googleapiclient.errors import HttpError
+
+    body = {"snippet": {"videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text}}}}
+    try:
+        resp = _service(channel_id).commentThreads().insert(part="snippet", body=body).execute()
+    except HttpError as e:
+        raise YouTubeError(f"YouTube không nhận bình luận: {_reason(e)}") from e
+    return resp.get("id", "")
+
+
 def reply(channel_id: int, parent_id: str, text: str) -> str:
     """Post a reply under a comment, as the channel. Returns the new comment's id."""
     key = _elsewhere(channel_id)

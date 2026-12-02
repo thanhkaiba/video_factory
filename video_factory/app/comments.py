@@ -235,6 +235,40 @@ def view(vid: int) -> dict:
     return {"scanned": data.get("scanned", 0), "items": rows}
 
 
+def ai_note(v: dict, ch: dict, log=print) -> bool:
+    """The channel's own note under a public video, once: the pictures and voices were made with AI from historical
+    sources, some details may differ, corrections are welcome - with a few of the sources the research used. Honest
+    about what the video is (viewers of history channels notice), and a place for their corrections. True when posted."""
+    import re
+
+    from . import jobs
+    from .pipeline import script
+
+    if v["meta"].get("ai_note_id") or not v["youtube_id"] or v["status"] != "published":
+        return False
+    sb = jobs.load_storyboard(v["id"]) or {}
+    research = jobs.project_dir(v["id"]) / "research.txt"
+    urls = []
+    try:
+        found = []
+        for u in re.findall(r"https?://[^\s\]]+", research.read_text(encoding="utf-8")) if research.exists() else []:
+            u = u.rstrip(".,;:'\"")
+            while u.endswith(")") and u.count("(") < u.count(")"):   # "(source: https://...)" closes the brief's own bracket
+                u = u[:-1]
+            found.append(u)
+        urls = list(dict.fromkeys(found))[:3]
+    except OSError:
+        urls = []
+    with llm.channel(ch["config"]):
+        text = script.ai_note_text(ch, sb, urls)
+    if not text:
+        return False
+    cid = youtube.post_comment(ch["id"], v["youtube_id"], text)
+    db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "ai_note_id": cid or "posted"})
+    log("Đã đăng bình luận giải thích cách làm video (AI dựng lại từ tư liệu). Muốn ghim thì ghim trong YouTube Studio.")
+    return True
+
+
 def _due(v: dict, days: int, every_min: int = 0) -> bool:
     """A video is read often while it is new and rarely afterwards; after `days` it is left alone.
     every_min > 0: the channel's own pace (minutes between two reads), whatever the video's age."""
@@ -259,6 +293,16 @@ def _loop() -> None:
                 cfg = ch["config"]
                 if cfg.get("handed_over") and not cfg.get("hub_key"):
                     continue  # another machine answers for this channel now
+                if cfg.get("ai_note_comment") and ch.get("yt_connected"):   # the channel's note, once per public video
+                    for v in db.list_videos(ch["id"]):
+                        if v["status"] == "published" and v["youtube_id"] and not v["meta"].get("ai_note_id") and not v["meta"].get("ai_note_failed"):
+                            try:
+                                ai_note(v, ch, lambda m, vid=v["id"]: db.log(vid, m))
+                            except llm.QuotaError:
+                                raise
+                            except Exception as e:  # noqa: BLE001 - said once, not tried every round
+                                db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "ai_note_failed": str(e)[:200]})
+                                db.log(v["id"], f"Chưa đăng được bình luận giải thích: {str(e)[:200]}")
                 # (a channel kept on the server: every machine answers on the videos it made itself, which no other machine has)
                 if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
                     continue

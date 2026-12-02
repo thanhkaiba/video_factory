@@ -1880,6 +1880,26 @@ def script_period(sb: dict) -> str:
     return period_note(sb)
 
 
+AI_NOTE_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}
+
+
+def ai_note_text(ch: dict, sb: dict, sources: list[str]) -> str:
+    """The channel's note under its video, in the channel's language: how the video was made, said plainly."""
+    cfg = ch["config"]
+    lang = languages.get(cfg.get("language") or "vi")["name"]
+    out = _ask(
+        f"You write, as the channel itself, one short comment in {lang} to sit under its own video. Say plainly and warmly: "
+        "the pictures (and the voices) were made with AI to bring the period to life, drawing on historical sources; some "
+        "details of clothing, weapons, tools or places may not be exact; viewers who know better are welcome to correct "
+        "them in the comments. 2-4 short sentences, no hashtags, at most one emoji, no promises the video does not keep. "
+        "When sources are given, end with one line that names them (by site or title, or the links as given).",
+        f"Channel: {ch.get('name', '')}\nVideo: {sb.get('title', '')}\nSetting: {sb.get('setting', '')}\n"
+        + ("Sources the research used:\n" + "\n".join(sources) if sources else "No sources listed."),
+        AI_NOTE_SCHEMA, max_tokens=1500)
+    text = str(out.get("text") or "").strip()
+    return text[:1500] if len(text) > 20 else ""
+
+
 def judge_thumbnail(image_path: Path, title: str, layout: str) -> tuple[bool, str, str]:
     """A designer's last look at the finished thumbnail. Returns (ok, fix, problem)."""
     out = _ask(

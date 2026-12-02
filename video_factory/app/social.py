@@ -82,6 +82,11 @@ def yt_delete(key: str, video_id: str) -> None:
 
 
 @service
+def yt_comment(key: str, video_id: str, text: str) -> str:
+    return youtube.post_comment(_local(key), video_id, text)
+
+
+@service
 def yt_reply(key: str, parent_id: str, text: str) -> str:
     return youtube.reply(_local(key), parent_id, text)
 
