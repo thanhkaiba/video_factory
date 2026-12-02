@@ -709,7 +709,20 @@ def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
 PLACE_SHOTS = ("wide", "medium", "group_back", "low_angle", "over_shoulder")
 
 
+SHEET_RULES = 2    # how a side's costume sheet is drawn (2: one man, empty hands, one sheathed blade)
 MASTER_RULES = 2   # the rules a reference picture was approved under: one approved under older rules is checked again
+
+
+USABLE = 6   # a sheet that never passed is still drawn from when its best try scored this much (of 10)
+
+
+def _usable(path: Path) -> bool:
+    """A sheet that passed, or whose best try was near enough; one kept at a low score is not a reference."""
+    kept = path.with_suffix(f".kept{MASTER_RULES}")
+    try:
+        return not kept.exists() or path.with_suffix(f".ok{MASTER_RULES}").exists() or int(float(kept.read_text(encoding="utf-8") or 0)) >= USABLE
+    except (OSError, ValueError):
+        return True
 
 
 def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
@@ -765,11 +778,15 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
     if best.exists():
         best.replace(path)
     path.with_suffix(f".kept{MASTER_RULES}").write_text(str(best_score), encoding="utf-8")
-    return True   # shots drawn over the place's picture (not the views from afar, which would copy it)
+    return best_score >= USABLE   # shots drawn over the place's picture (not the views from afar, which would copy it)
 
 
 ARMED = re.compile(r"\b(soldiers?|warriors?|troops?|army|armies|infantry|cavalry|horsemen|riders?|archers?|guards?|sentr(?:y|ies)|generals?|commanders?|officers?|"
                    r"fleet|marines?|sailors?|spearmen|crossbowmen|militia|fighters?|battle|charge|attack|ambush|siege)\b", re.I)
+
+
+SHEET_SHOTS = ("medium", "group_back", "over_shoulder", "low_angle")   # where a side's costume sheet is a reference
+MOUNTED = re.compile(r"\b(horses?|horseback|horsemen|riders?|rides?|rode|riding|mounted|cavalry|gallop\w*|boats?|ships?|junks?|fleet|oars?|rowing|rowers?|sail\w*|elephants?)\b", re.I)
 
 
 def no_lettering(look: str) -> str:
@@ -794,24 +811,36 @@ def _faction_refs(sb: dict, proj: Path, cfg: dict, photos: dict[str, list[Path]]
         path = proj / "factions" / f"{cast.slug(f['name'])}.png"
         pics = photos.get(f["name"].lower()) or []
         look = no_lettering(f["look"])
-        if path.exists() and not _master_ok(path, f"trang phục {f['name']}", f"A soldier of the {f['name']}: {look}", sb, log):
+        key = hashlib.sha1(json.dumps([SHEET_RULES, look, cfg.get("style_prompt")]).encode()).hexdigest()
+        keyf = path.with_suffix(".key")
+        if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key
+                              or not _master_ok(path, f"trang phục {f['name']}", f"A soldier of the {f['name']}: {look}", sb, log)):
             path.unlink(missing_ok=True)
+            for mark in (f".ok{MASTER_RULES}", f".kept{MASTER_RULES}"):
+                path.with_suffix(mark).unlink(missing_ok=True)
         if not path.exists():
             if not pics:
                 continue
             prompt = (f"The reference pictures show real arms, armour and dress of the {f['name']} in that period. Full-length costume "
-                      f"reference of ONE {f['name']} soldier standing, front view, the whole body from head to feet in frame: {look}. "
-                      "Follow the reference pictures for the exact shape of the helmet, armour, weapons and clothes; plain light grey "
-                      "background, soft even light, nobody else; no writing, letters or characters anywhere (a tattoo or a banner as plain marks and colour)")
+                      f"reference of ONE {f['name']} foot soldier standing upright, front view, the whole body from head to feet in frame, "
+                      f"arms relaxed at his sides, hands EMPTY: {look}. He wears the clothes, armour and headgear described and carries "
+                      "exactly ONE weapon, a sheathed blade at the belt; no shield, bow, spear, banner, horse or boat in the picture (the "
+                      "description's other arms are for the scenes, not for this sheet). "
+                      "Follow the reference pictures for the exact shape of the helmet, armour and clothes; a plain, empty, light grey studio "
+                      "background with nothing behind him, soft even light, nobody else; no writing, letters or characters anywhere (a tattoo as plain marks)")
             try:
                 plain = prompt.replace("Follow the reference pictures for the exact shape of the helmet, armour, weapons and clothes; ", "")
                 _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb), _negative(cfg, sb), 832, 1216, path, backend="comfyui", refs=pics[:3]),
                         path, f"trang phục {f['name']}", prompt, sb, log,
                         bare=lambda note, plain=plain, path=path: images.generate(_full_prompt(cfg, plain + note, sb), _negative(cfg, sb), 832, 1216, path, backend="comfyui"))
-                log(f"Vẽ ảnh mẫu trang phục và vũ khí: {f['name']} (theo {min(3, len(pics))} ảnh tham khảo thật).")
+                keyf.write_text(key, encoding="utf-8")
+                log(f"Vẽ ảnh mẫu trang phục: {f['name']} (theo {min(3, len(pics))} ảnh tham khảo thật).")
             except Exception as e:  # noqa: BLE001 - that side is drawn from the words alone
                 log(f"Chưa vẽ được ảnh mẫu {f['name']}: {e}")
                 continue
+        if not _usable(path):
+            log(f"Ảnh mẫu trang phục {f['name']} không đạt sau các lần vẽ: phe này vẽ theo lời tả.")
+            continue
         out[f["name"]] = path
     return out
 
@@ -850,6 +879,9 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
             except Exception as e:  # noqa: BLE001
                 log(f"Chưa vẽ được ảnh bối cảnh {name}: {e}")
                 continue
+        if not _usable(path):
+            log(f"Ảnh bối cảnh {name} không đạt sau các lần vẽ: các cảnh ở đó vẽ theo lời tả, không theo ảnh này.")
+            continue
         out[name] = path
     return out
 
@@ -1027,8 +1059,10 @@ def _with_faces(prompt: str, who: list[str], ch: dict, place: str = "", whole: b
                  + [f"({len(looks) + (1 if place else 0) + k + 1}) how every {s} soldier in the picture is dressed and armed" for k, s in enumerate(sides)])
         lead = ("The reference images show, in order, " + "; ".join(named) + ". Draw "
                 + (f"these same people - {same} -" if len(who) > 1 else f"this same person - {same} -" if who else "the scene")
-                + (f" in that same place, {view}," if place else "") + " dressing and arming the soldiers of each side exactly as in their reference:")
-        return f"{lead} {prompt} Do not copy the pose or the plain background of the references."
+                + (f" in that same place, {view}," if place else "") + " taking ONLY the clothes, armour and headgear of each side's soldiers from their reference:")
+        return (f"{lead} {prompt} From a costume reference take nothing but the dress: how many people there are, where they stand, their "
+                "poses, what each one holds (one weapon in a hand, never more than a person can hold) and whether they ride or walk are "
+                "as THIS scene says. Do not copy the reference's pose, its figure's size in the frame or its background.")
     if not who and place:
         return (f"The reference image shows {place}, the place where this scene happens. Draw this same place - same layout, "
                 f"materials, colours and objects - {view}: {prompt}")
@@ -1730,7 +1764,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Không đọc được ảnh tham khảo ({e}); sinh ảnh theo phong cách của kênh.")
 
     # 3. images -----------------------------------------------------------------
-    stage("images", 0.30)
+    stage("images", 0.30 + 0.35 * sum(1 for i in range(n) if scene_files(vid, i)[1].exists()) / max(1, n))
     w, h = images.size_for(cfg["format"])
     img_backend = cfg.get("image_provider") or config.get("image_backend")  # per-channel override, else global
     if img_backend == "comfyui":
@@ -1795,7 +1829,8 @@ def run_pipeline(vid: int) -> None:
         place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""
         if place:
             refs.append(places[place])
-        armed = [x for x in shown if x in sides and sc.get("shot") not in ("object", "hands", "close", "aerial", "wide")][: max(0, 3 - len(refs))]
+        near = sc.get("shot") in SHEET_SHOTS and not MOUNTED.search(sc.get("image_prompt") or "")
+        armed = [x for x in shown if x in sides and near][: max(0, 3 - len(refs))]
         refs += [sides[x] for x in armed]
         if who or place or armed:  # draw the scene from the characters' pictures (and the place's, the sides') so they stay the same
             prompt = _with_faces(prompt, who, ch, place=place, whole=whole, sides=armed)
