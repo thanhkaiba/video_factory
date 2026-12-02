@@ -521,6 +521,7 @@
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
       <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
+      <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận mới nhất</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small" id="sp-cmre" style="margin-left:auto">Tải lại</button></div><div class="cmlist" id="sp-cmbox"></div></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
         <label class="sp-l" for="sp-voice"><img class="sp-ic" src="/static/art/sticker/voice.webp" alt="">Giọng đọc</label>
         <div class="row" style="gap:8px;flex-wrap:wrap">${engines.length > 1 ? `<select id="sp-eng" style="max-width:220px">${engines.map(([k, t]) => `<option value="${e(k)}" ${k === eng ? "selected" : ""}>${e(t)}</option>`).join("")}</select>` : `<input type="hidden" id="sp-eng" value="${e(eng)}">`}
@@ -553,6 +554,26 @@
       try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; } catch { H.vstatsAt[key] = 0; return; }
       const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
     };
+    // the newest comments under the channel's videos and Shorts, read from YouTube (kept ten minutes)
+    const ytCmts = async (again) => {
+      const card = q("#sp-cmts"), box = q("#sp-cmbox");
+      if (!card || !box || !c.has_logins || !yt.title) return;
+      H.cmts ||= {};
+      let got = H.cmts[key];
+      if (again || !got || now() - got.at > 600000) {
+        card.hidden = false; if (!got) box.innerHTML = '<div class="muted">Đang đọc bình luận…</div>';
+        try { got = H.cmts[key] = { at: now(), list: (await R().fn("linkComments", { channel: key })).comments || [] }; }
+        catch (err) { if (!got) box.innerHTML = `<div class="muted">Chưa đọc được bình luận: ${e(err.message || "")}</div>`; return; }
+      }
+      if (!q("#sp-cmbox")) return;
+      const of = (id) => jobsOf(key).map(([, j]) => j).find((j) => j.youtube_id === id || j.teaser === id);
+      card.hidden = false; q("#sp-cmn").textContent = got.list.length ? `${got.list.length} · đọc ${ago(got.at)}` : "";
+      box.innerHTML = got.list.length ? got.list.map((m) => { const j = of(m.video), short = j && j.teaser === m.video;
+        return `<div class="cm">${m.avatar ? `<img class="cm-ava" src="${e(m.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="cm-ava"></span>'}<div class="cm-b"><div class="cm-h"><b>${e(m.author)}</b>${m.own ? ' <span class="badge">kênh</span>' : ""} <span class="muted">${e(ago(Date.parse(m.at)))}</span></div><div class="cm-t">${e(m.text)}</div><div class="cm-f muted">${m.likes ? `👍 ${nf(m.likes)} · ` : ""}${m.replies ? `💬 ${nf(m.replies)} trả lời · ` : ""}<a href="https://www.youtube.com/watch?v=${e(m.video)}&lc=${e(m.id)}" target="_blank" rel="noopener">${short ? "Shorts · " : ""}${e(j ? jobName(j) : "Mở trên YouTube")}</a></div></div></div>`; }).join("")
+        : '<div class="muted">Chưa có bình luận nào.</div>';
+    };
+    q("#sp-cmre")?.addEventListener("click", (ev) => run(async () => { ev.target.disabled = true; try { await ytCmts(true); } finally { ev.target.disabled = false; } }));
+    ytCmts();
     for (const id of ["sp-vids", "sp-set", "sp-adv"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); if (id === "sp-adv" && d.open && !q("#adv").childElementCount) advisorBox(key); }); }
     // settings drawn as choices
     let fmt = cfg.format === "short" ? "short" : "long", sty = style;

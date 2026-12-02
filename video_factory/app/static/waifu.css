@@ -2626,3 +2626,13 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 .kpi { min-width:0; } .kpi .n { overflow-wrap:anywhere; }
 .kpi .n.n-long { font-size:clamp(1.05rem, 4.2vw, 1.5rem); line-height:1.25; }
 .cs-kpis .cs-ypp { grid-column:1 / -1; }
+
+/* the newest comments on a channel's page */
+.cmlist { display:grid; gap:12px; max-height:520px; overflow-y:auto; padding-right:4px; scrollbar-width:thin; }
+.cm { display:flex; gap:10px; align-items:flex-start; }
+.cm-ava { flex:0 0 34px; width:34px; height:34px; border-radius:50%; background:rgba(0,0,0,.08); object-fit:cover; }
+.cm-b { min-width:0; flex:1; }
+.cm-h { font-size:13px; }
+.cm-t { font-size:14px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; margin:2px 0 3px; }
+.cm-f { font-size:12px; }
+.cm-f a { color:inherit; text-decoration:underline; }

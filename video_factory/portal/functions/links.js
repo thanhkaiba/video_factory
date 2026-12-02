@@ -234,6 +234,23 @@ exports.linkVideos = onCall(async (req) => {
   return { videos: out };
 });
 
+// The newest comments under any of the channel's videos (Shorts too), newest first: one call to YouTube
+exports.linkComments = onCall(async (req) => {
+  const { channel } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube);
+  const get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || x.status}`); return d; };
+  const me = (await get("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true")).items?.[0]?.id;
+  if (!me) return { comments: [] };
+  const r = await get(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&allThreadsRelatedToChannelId=${me}&order=time&maxResults=30&textFormat=plainText`);
+  return { comments: (r.items || []).map((t) => { const s = t.snippet?.topLevelComment?.snippet || {};
+    return { id: t.id, video: t.snippet?.videoId || s.videoId || "", author: s.authorDisplayName || "", avatar: s.authorProfileImageUrl || "", own: s.authorChannelId?.value === me,
+      text: String(s.textDisplay || "").slice(0, 600), at: s.publishedAt || "", likes: +s.likeCount || 0, replies: +t.snippet?.totalReplyCount || 0 }; }) };
+});
+
 // The channel's own words on YouTube: read (no `description` given) or written. Only the description and the keywords
 // change; everything else in the channel's branding goes back exactly as it was read.
 exports.linkChannelText = onCall(async (req) => {
