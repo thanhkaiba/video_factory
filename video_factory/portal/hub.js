@@ -974,10 +974,18 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     fb: '<svg class="svc fb" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0866ff"/><path d="M13.3 24v-8.6h2.9l.45-3.4H13.3V9.85c0-.98.28-1.65 1.68-1.65h1.8V5.17A24 24 0 0 0 14.15 5C11.6 5 9.86 6.56 9.86 9.42V12H7v3.4h2.86V24z" fill="#fff"/></svg>',
   };
   const AKEY = (key) => `vf-advise-${R().uid()}-${key}`;
+  // advice is for now, not to keep: a day later the answer is forgotten (with the pictures drawn for it); what was
+  // typed in the form and the machine chosen stay. It lives in this browser only.
+  const ADVICE_DAYS = 1;
+  const adviceFresh = (saved) => {
+    if (saved.task || (saved.at ? now() - saved.at < ADVICE_DAYS * 86400000 : !saved.result)) return saved;   // an answer of unknown age (older pages) goes too
+    const { result, at, by, gone, sent, art, ...rest } = saved;   // eslint-disable-line no-unused-vars
+    return rest;
+  };
   function advisorBox(key) {
     const box = q("#adv"); if (!box) return;
     const c = H.channels[key] || {}, yt = c.youtube || {};
-    let saved = {}; try { saved = JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}; } catch {}
+    let saved = {}; try { saved = adviceFresh(JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}); localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {}
     const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {} };
     const can = machines().filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can[0] || "";
     box.innerHTML = `<div class="head"><h2 style="margin:0">✨ AI tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
@@ -1613,7 +1621,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const nicheCan = (id) => live(id) && !!(H.workers[id]?.caps?.llm?.claude_code || H.workers[id]?.caps?.llm?.anthropic || H.workers[id]?.caps?.llm?.codex);
   function nicheBox() {
     const box = q("#niche"); if (!box) return;
-    let saved = {}; try { saved = JSON.parse(localStorage.getItem(NKEY_R()) || "{}"); } catch {}
+    let saved = {}; try { saved = adviceFresh(JSON.parse(localStorage.getItem(NKEY_R()) || "{}") || {}); localStorage.setItem(NKEY_R(), JSON.stringify(saved)); } catch {}
     const marketOf = (l) => (l === "auto" ? "Để trống: AI tự chọn thị trường và ngôn ngữ" : ({ vi: "Việt Nam", ja: "Nhật Bản", en: "Hoa Kỳ", ko: "Hàn Quốc", es: "Mexico, Tây Ban Nha…", pt: "Brazil", fr: "Pháp", de: "Đức", id: "Indonesia", zh: "Đài Loan, Singapore…", th: "Thái Lan" })[l] || "");
     box.innerHTML = `<section class="vf-niche" id="sec-niche" aria-labelledby="niche-h"><div class="head">${window.VFPageArt?.portrait?.() || ""}<h3 id="niche-h" style="margin:0">✨ Chưa biết làm kênh gì? Để AI tìm ý tưởng</h3><details class="vf-more"><summary>Chi tiết</summary><div class="muted">Chạy bằng Claude Opus 5.5 (mức suy nghĩ cao), có tìm trên web, trên một máy của bạn đang bật.</div></details></div>
       <div class="lead">AI tìm trên YouTube và web: nội dung khán giả ở thị trường này đang xem nhiều nhưng <b>ít kênh làm, hoặc làm chưa tốt</b>, hợp với kênh làm bằng AI. Mỗi ý tưởng có bằng chứng, mức cạnh tranh và điểm khả năng thành công; bấm <b>Dùng ý tưởng này</b> để điền sẵn form. Mất khoảng 5–15 phút.</div>
@@ -1671,7 +1679,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           if (!q("#n-state")) return;  // left the page: the research keeps running, it is picked up on return
           let r; try { r = await R().ask(wid, `/api/research/niche/${encodeURIComponent(id)}`, "GET", undefined, 30000); } catch { r = null; }
           if (!q("#n-state")) return;
-          if (r?.status === "done") { store({ result: r.result, task: null }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)} · ${e(r.by || "")}`; draw(r.result); return; }
+          if (r?.status === "done") { store({ result: r.result, task: null, at: now() }); state.innerHTML = `<span class="badge ok">Xong</span> sau ${mmss(r.elapsed || 0)} · ${e(r.by || "")}`; draw(r.result); return; }
           if (r?.status === "error") { store({ task: null }); state.innerHTML = `<span class="err">${e(r.error || "Lỗi")}</span>`; return; }
           if (r?.status === "missing") { store({ task: null }); state.textContent = "Máy đã khởi động lại giữa chừng; bấm Tìm ý tưởng để chạy lại."; return; }
           state.innerHTML = `<span class="badge run">Đang nghiên cứu</span> trên máy <b>${e(wname(wid))}</b>${r ? ` · ${mmss(r.elapsed || 0)}` : ""} — thường 5–15 phút; rời trang vẫn chạy tiếp.`;
