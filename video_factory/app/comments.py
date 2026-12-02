@@ -95,7 +95,8 @@ def _write(ch: dict, v: dict, items: list[dict]) -> dict[str, dict]:
         "`why`: a few words, in the channel owner's language, on why you replied that way or skipped."
         + (f"\nThe owner's own notes on how to answer: {cfg['reply_style']}" if cfg.get("reply_style") else "")
     )
-    listing = "\n".join(f"[{c['id']}] {c['author']}: {c['text'][:600]}" for c in items)
+    listing = "\n".join(f"[{c['id']}] {c['author']}: {c['text'][:600]}" + (f"   (this viewer wrote again inside a thread; answer THIS line, without repeating what the channel already said. The thread so far: {c['context'][:900]})" if c.get("context") else "")
+                        for c in items)
     content = f"VIDEO: {v['title']}\nDescription: {str(v['meta'].get('description') or '')[:500]}\nWhat the video says: {story}\n\nCOMMENTS:\n{listing}"
     with llm.channel(cfg):
         got = llm.ask(system, content, REPLY_SCHEMA, role="writer", max_tokens=6000)
@@ -138,6 +139,13 @@ def scan(vid: int, log=print) -> dict:
                     c["status"] = "new"
             data["rule"] = RULE
         fresh = []
+        # a viewer's line inside a thread that no longer has the last word there (the owner answered it on YouTube, or
+        # it was removed) is not waiting for an answer any more
+        if v["youtube_id"] and not errors:
+            live = {t["id"] for t in threads}
+            for c in items.values():
+                if c.get("parent") and c.get("platform") == "youtube" and c["status"] in ("new", "draft") and c["id"] not in live:
+                    c["status"] = "answered"
         for t in threads:
             old = items.get(t["id"])
             if old:
@@ -165,6 +173,9 @@ def scan(vid: int, log=print) -> dict:
                     counts["skipped"] += 1
                     continue
                 c["reply"] = w["reply"]
+                # inside a thread a reply names the viewer it answers, as YouTube itself does
+                if c.get("parent") and str(c.get("author") or "").startswith("@") and not c["reply"].startswith("@"):
+                    c["reply"] = f"{c['author']} {c['reply']}"
                 if mode == "auto" and _sent_today(ch["id"]) < cap:
                     try:
                         _post(ch["id"], c["id"], c["reply"])
@@ -195,7 +206,7 @@ def _post(cid: int, comment_id: str, text: str) -> None:
             pass
         facebook.reply(cid, comment_id[3:], text)
     else:
-        youtube.reply(cid, comment_id, text)
+        youtube.reply(cid, comment_id.split(".")[0], text)   # a reply to a reply goes under the thread's first comment
 
 
 def send(vid: int, comment_id: str, text: str) -> None:

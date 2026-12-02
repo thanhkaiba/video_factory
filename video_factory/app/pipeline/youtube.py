@@ -323,9 +323,14 @@ def stats(channel_id: int, video_ids: list[str]) -> dict[str, dict]:
     return out
 
 
+THREAD_TURNS = 3   # how many times the channel answers inside one comment thread
+
+
 def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[dict]:
     """Top-level comments of a video, newest first: [{id, author, text, likes, at, own, answered}].
-    `own`: written by the channel itself; `answered`: the channel has already replied under it."""
+    `own`: written by the channel itself; `answered`: the channel has already replied under it.
+    A viewer who writes again under the channel's reply is a comment to answer too: that latest line comes as an item
+    of its own (its id is the reply's, `parent` the thread's, `context` what was said before it)."""
     key = _elsewhere(channel_id)
     if key:
         return _remote("yt_comments", key=key, video_id=video_id, limit=limit)
@@ -342,13 +347,24 @@ def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[di
                 sn = top["snippet"]
                 author = (sn.get("authorChannelId") or {}).get("value", "")
                 replies = (it.get("replies") or {}).get("comments") or []
-                answered = any(((r["snippet"].get("authorChannelId") or {}).get("value", "")) == mine for r in replies) if mine else False
-                # more replies than the API returned inline: the channel's own may be among the hidden ones
-                if not answered and mine and it["snippet"].get("totalReplyCount", 0) > len(replies):
-                    more = yt.comments().list(part="snippet", parentId=top["id"], maxResults=100, textFormat="plainText").execute()
-                    answered = any(((r["snippet"].get("authorChannelId") or {}).get("value", "")) == mine for r in more.get("items", []))
+                # more replies than the API returned inline: the channel's own, or the viewer's latest, may be among the hidden ones
+                if mine and it["snippet"].get("totalReplyCount", 0) > len(replies):
+                    replies = yt.comments().list(part="snippet", parentId=top["id"], maxResults=100, textFormat="plainText").execute().get("items", [])
+                who = lambda r: (r["snippet"].get("authorChannelId") or {}).get("value", "")  # noqa: E731
+                replies = sorted(replies, key=lambda r: r["snippet"].get("publishedAt", ""))
+                ours = [r for r in replies if mine and who(r) == mine]
+                answered = bool(ours)
+                is_own = bool(mine) and author == mine
                 out.append({"id": top["id"], "author": sn.get("authorDisplayName", ""), "text": sn.get("textDisplay", ""), "likes": sn.get("likeCount", 0),
-                            "at": _epoch(sn.get("publishedAt", "")), "own": bool(mine) and author == mine, "answered": answered})
+                            "at": _epoch(sn.get("publishedAt", "")), "own": is_own, "answered": answered})
+                # the conversation went on: a viewer has the last word under something the channel said. The channel
+                # answers at most THREAD_TURNS times in one thread, so two machines can never talk for ever.
+                last = replies[-1] if replies else None
+                if last and mine and who(last) != mine and (ours or is_own) and len(ours) < THREAD_TURNS:
+                    ls = last["snippet"]
+                    said = [f"{sn.get('authorDisplayName', '')}: {sn.get('textDisplay', '')}"] + [f"{r['snippet'].get('authorDisplayName', '')}: {r['snippet'].get('textDisplay', '')}" for r in replies[:-1]]
+                    out.append({"id": last["id"], "parent": top["id"], "author": ls.get("authorDisplayName", ""), "text": ls.get("textDisplay", ""), "likes": ls.get("likeCount", 0),
+                                "at": _epoch(ls.get("publishedAt", "")), "own": False, "answered": False, "context": " | ".join(x[:240] for x in said[-4:])})
             token = resp.get("nextPageToken")
             if not token:
                 break
