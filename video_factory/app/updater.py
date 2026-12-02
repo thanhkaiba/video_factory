@@ -126,7 +126,10 @@ def between_jobs() -> bool:
     from .setup import tasks
 
     videos = db.list_videos()
-    if any(v["status"] == "uploading" for v in videos) or any(t["status"] == "running" for t in tasks.all_tasks()):
+    # the runner is between its own videos, but a video it handed on may still be rendering, checked or uploaded in the
+    # background (and the next one's script may be written ahead): a restart now would throw that work away
+    if any(v["status"] in ("running", "uploading") for v in videos) or any(t["status"] == "running" for t in tasks.all_tasks()):
+        _auto["note"] = "Sẽ tự cài khi video đang dựng hoặc đang tải lên xong."
         return False
     just_done = time.time() - _auto.get("job_done", 0.0) < 300
     waiting = any(v["status"] == "queued" for v in videos)
