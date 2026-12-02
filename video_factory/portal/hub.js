@@ -333,6 +333,10 @@
     .uip-card img{position:absolute;right:-8px;bottom:0;height:92%;max-width:44%;object-fit:contain;object-position:bottom right;opacity:.95;pointer-events:none}
     .uip-card b{font-size:26px;position:relative}.uip-card small{max-width:54%;color:var(--muted,#b9b0d6);position:relative;line-height:1.45}
     .uip-jp{font-size:40px;font-weight:900;line-height:1;color:var(--primary,#ff4fa3);opacity:.85;position:relative}
+    .side-segs{display:grid;gap:10px;margin:12px 8px 6px}.side-seg .seg-h{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 4px 4px}
+    .seg-b{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:12px;background:var(--surface-2,rgba(255,255,255,.06));box-shadow:inset 0 0 0 1px var(--border,#3b2f5c)}
+    .seg-b button{padding:8px 6px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-weight:700;cursor:pointer}
+    .seg-b button[aria-pressed=true]{background:linear-gradient(135deg,var(--primary,#ff4fa3),#7a5cff);color:#fff;cursor:default}
     .side-sws{display:flex;gap:10px;justify-content:center;margin:12px 8px 6px}
     .side-sw{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;border:1px solid var(--border,#3b2f5c);background:var(--surface,transparent);color:var(--text);cursor:pointer;font:inherit}
     .side-sw:hover{border-color:var(--primary,#ff4fa3)}.side-sw .sw-l,.side-sw .sw-r{font-size:13px;font-weight:800;opacity:.45}
@@ -614,9 +618,9 @@
     // the whole menu stays on every page; the channel being worked on opens its own pages right under its name
     const on = machines().filter(live).length;
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
-    // two small switches side by side: anime ↔ "Tối giản", simple ↔ expert (their names in the tooltip and for screen readers)
-    const sw = (attr, on, l, r, knob, label) => `<button type="button" class="side-sw" ${attr} role="switch" aria-checked="${on}" title="${label}" aria-label="${label}"><span class="sw-l" lang="ja" aria-hidden="true">${l}</span><span class="sw-track" aria-hidden="true"><span class="sw-knob">${knob}</span></span><span class="sw-r" lang="ja" aria-hidden="true">${r}</span></button>`;
-    const uiSwitch = `<div class="side-sws">${GC.on ? sw("data-minimal", minimal(), "絵", "無", minimal() ? "○" : "🌸", minimal() ? "Đang tối giản (không anime): bấm để hiện lại anime" : "Bấm để tối giản: không anime") : ""}${sw("data-ui-switch", !simple(), "シ", "プ", simple() ? "シ" : "プ", simple() ? "Giao diện đơn giản: bấm để sang chuyên gia" : "Giao diện chuyên gia: bấm để sang đơn giản")}</div>`;
+    // two plain choices, each in words: the one in use is lit, the other is pressed to change
+    const seg = (label, attr, opts) => `<div class="side-seg" role="group" aria-label="${label}"><span class="seg-h">${label}</span><div class="seg-b">${opts.map(([v, t, on]) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${t}</button>`).join("")}</div></div>`;
+    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run">${busy} đang làm</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
@@ -4444,7 +4448,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-ui-switch]")) setUi(simple() ? "pro" : "simple"); if (ev.target.closest?.("[data-minimal]")) setMinimal(!minimal()); });
+    document.addEventListener("click", (ev) => { const u = ev.target.closest?.("[data-ui-set]"), m = ev.target.closest?.("[data-minimal-set]"); if (u && (u.dataset.uiSet === "simple") !== simple()) setUi(u.dataset.uiSet); if (m && (m.dataset.minimalSet === "1") !== minimal()) setMinimal(m.dataset.minimalSet === "1"); });
     document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
