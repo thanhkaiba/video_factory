@@ -2132,7 +2132,17 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
             log(f"Không sinh được nhạc qua API ({e}). Dùng nhạc trong data/music nếu có.")
     if backend == "comfyui":  # ACE-Step music via ComfyUI, regardless of which image backend is used
         out = proj / "music.mp3"
+        plan_f = proj / "music_plan.json"
+
+        def hold(plan: list | None) -> None:   # the decisive lines the music director thins the music under
+            for i in ((plan or [{}])[0].get("holds") or []) if timeline else []:
+                if 0 <= i < len(timeline):
+                    timeline[i]["music_hold"] = True
         if out.exists():
+            try:
+                hold(json.loads(plan_f.read_text(encoding="utf-8")) if plan_f.exists() else None)
+            except (OSError, ValueError):
+                pass
             return out
         try:
             from .setup import comfy
@@ -2153,6 +2163,9 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
                     log(f"Đạo diễn âm nhạc chưa lên được kế hoạch ({str(e)[:160]}): một tâm trạng cho cả video.")
             log(f"Sinh nhạc nền ({len(stretches)} đoạn theo kế hoạch của đạo diễn âm nhạc)..." if stretches and len(stretches) > 1 else "Sinh nhạc nền bằng ACE-Step...")
             music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
+            if stretches:
+                plan_f.write_text(json.dumps(stretches, ensure_ascii=False, indent=1), encoding="utf-8")
+                hold(stretches)
             return out
         except images.ImageError as e:
             out.unlink(missing_ok=True)

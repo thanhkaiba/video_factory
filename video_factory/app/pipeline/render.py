@@ -184,7 +184,18 @@ def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: li
 VOICE_CHAIN = "highpass=f=75,equalizer=f=260:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1.2:g=2,acompressor=threshold=-21dB:ratio=3:attack=6:release=140:makeup=1.5,deesser=i=0.3"
 
 
-def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] | None = None, ambience: Path | None = None, master: bool = True) -> None:
+def _dips(holds: list[tuple[float, float]] | None) -> str:
+    """The music's level over time: almost nothing (30 %) under each decisive line, eased down over 0.7 s before it
+    and back over 1.2 s after it. '' when there is none."""
+    terms = []
+    for a, b in holds or []:
+        a0, b1 = max(0.0, a - 0.7), b + 1.2
+        terms.append(f"if(between(t,{a0:.2f},{a:.2f}),1-0.7*(t-{a0:.2f})/{max(0.05, a - a0):.2f},if(between(t,{a:.2f},{b:.2f}),0.3,if(between(t,{b:.2f},{b1:.2f}),0.3+0.7*(t-{b:.2f})/1.2,1)))")
+    return ("volume=eval=frame:volume='" + "*".join(f"({x})" for x in terms) + "',") if terms else ""
+
+
+def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] | None = None, ambience: Path | None = None, master: bool = True,
+              holds: list[tuple[float, float]] | None = None) -> None:
     """voice.wav (+ ducked music, + sound effects at their scene) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
     ff = config.find_tool("ffmpeg")
     inputs = ["-i", "voice.wav"]
@@ -196,7 +207,7 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
             f"[0:a]{VOICE_CHAIN + ',' if master else ''}asplit=2[v1][v2];"
-            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=7000,equalizer=f=3200:t=q:w=1.2:g=-3,volume={vol},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
+            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=7000,equalizer=f=3200:t=q:w=1.2:g=-3,volume={vol},{_dips(holds)}afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
             "[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=650[md];"  # the music comes back slowly, not in every breath
             "[v2][md]amix=inputs=2:duration=first:normalize=0[pre]"
         )
@@ -424,7 +435,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5), sc.get("sfx_len", 3.5)) for sc in scenes if sc.get("sfx")]
     bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
     try:
-        mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True))
+        holds = [(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")]
+        mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True), holds=holds)
     except Exception as e:  # noqa: BLE001
         if not effects and not bed:
             raise
@@ -432,7 +444,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         for path, *_ in effects:  # a generated effect that is broken is made again next time
             if Path(path).parent == project / "sfx":
                 Path(path).unlink(missing_ok=True)
-        mix_audio(project, music, total, master=(fx or {}).get("voice_master", True))
+        mix_audio(project, music, total, master=(fx or {}).get("voice_master", True), holds=[(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")])
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"

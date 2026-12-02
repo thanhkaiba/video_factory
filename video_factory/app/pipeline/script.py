@@ -1655,8 +1655,9 @@ MUSIC_SCHEMA = {
             "from_scene": {"type": "integer"}, "mood": {"type": "string", "enum": list(MUSIC_MOODS)},
             "prompt": {"type": "string"}, "level": {"type": "number"}},
             "required": ["from_scene", "mood", "prompt", "level"], "additionalProperties": False}},
+        "holds": {"type": "array", "items": {"type": "integer"}},
     },
-    "required": ["idea", "stretches"],
+    "required": ["idea", "stretches", "holds"],
     "additionalProperties": False,
 }
 
@@ -1681,9 +1682,26 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
     out = _ask(
         "You are the music director of a narrated documentary. A composer-model will write instrumental underscore "
         "from your words; it sits low under a narrator for the whole video. Decide the score the way a music director "
-        "does, from the story - not one cue per chapter by habit. Music that changes too often is noise; music that "
-        "never changes is wallpaper. Change it only where the story truly turns (a new place or time, the build toward "
-        "the climax, the climax, the aftermath), and let a long passage of one feeling keep one colour.\n"
+        "spots a film, from the story - not one cue per chapter by habit. Music that changes too often is noise; music "
+        "that never changes is wallpaper. Change it only where the story truly turns (a new place or time, the build "
+        "toward the climax, the climax, the aftermath), and let a long passage of one feeling keep one colour.\n"
+        "WHAT IS KNOWN ABOUT MUSIC UNDER A STORY (follow it):\n"
+        "- Music that matches the feeling of what is shown makes viewers remember the scene better and read it the "
+        "intended way; music that contradicts it changes what they think they saw. So each stretch's mood is the "
+        "mood of what happens there, never decoration.\n"
+        "- Fast and loud instrumental music is what hurts understanding of spoken words; slow, steady, predictable "
+        "music hardly does. Under dense narration: slow tempo, long notes, a steady pulse, few events.\n"
+        "- The voice lives in the middle register. Lead instruments that sound like a singing voice in that register "
+        "(a solo flute or fiddle melody in the middle, a vocal-like lead) fight the narrator: keep melody low or very "
+        "high, short and rare, and let low drones, soft pulses and sustained strings carry the bed.\n"
+        "- A sudden start or stop of music calls attention to itself; a gradual one works unnoticed. Write stretches "
+        "that begin quietly and build, never ones that open with a hit.\n"
+        "- The score must not peak before the story does: hold back through the build, arrive at the climax, and "
+        "resolve after it. At the one line a scene turns on, less music is stronger than more.\n"
+        "- Silence alone does not create tension (viewers need another cue); thinning the music to almost nothing "
+        "under the decisive line does. Use `holds` for that.\n"
+        "- This is about real people and events: underscore that over-dramatises sensationalises them. Restraint "
+        "reads as respect; no horror stingers, no triumphant fanfares over deaths.\n"
         f"- Between ONE and {max(1, min(max_tracks, 6))} stretches, each at least 60 seconds, in order; the first has "
         "from_scene 0. `from_scene`: the scene where the stretch begins (a real turning point, preferably a chapter's "
         "first scene).\n"
@@ -1698,6 +1716,9 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
         "- `mood`: the closest of calm, mysterious, dramatic, epic, emotional, upbeat (it sets tempo and key).\n"
         "- `level`: how present the music is there, 0.8 (far back, under dense narration) to 1.3 (the climax); 1.0 is "
         "normal.\n"
+        "- `holds`: at most 3 scene numbers - the decisive lines of the whole video (the reveal, the turn, the last "
+        "line) - where the music drops to almost nothing for that one line and comes back after it. Empty when no line "
+        "deserves it.\n"
         "- `idea`: one sentence on the score's concept, for the production log.",
         f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\nLENGTH: {int(total) // 60} min {int(total) % 60} s, {len(scenes)} scenes\n"
         f"MUSIC BRIEF OF THE VIDEO: {sb.get('music_prompt', '')} (mood: {sb.get('music_mood', '')})\n\nTHE STORY (every third scene; time, tension when known):\n"
@@ -1718,6 +1739,8 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
     while len(cuts) > 1 and total - cuts[-1]["at"] < 55:
         cuts.pop()   # a last stretch too short to be a piece of music
     plan = [{**c, "seconds": (cuts[k + 1]["at"] if k + 1 < len(cuts) else total) - c["at"]} for k, c in enumerate(cuts)]
+    holds = sorted({i for i in out.get("holds") or [] if isinstance(i, int) and 0 < i < len(scenes)})[:3]
+    plan[0]["holds"] = [h for k, h in enumerate(holds) if k == 0 or h - holds[k - 1] > 3]   # (kept on the first stretch: one plan, one list)
     log(f"Đạo diễn âm nhạc: {str(out.get('idea') or '').strip()[:220]} " + "; ".join(f"{int(p['at']) // 60}:{int(p['at']) % 60:02d} {p['mood']}" for p in plan) + ".")
     return plan
 
