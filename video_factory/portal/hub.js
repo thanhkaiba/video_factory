@@ -291,6 +291,132 @@
       ${c.facebook ? sec("cs-fb", `${SVC.fb} Facebook`, e(c.facebook), fbBody) : ""}
       ${sec("cs-st", "🎬 Trong studio", "video portal đang làm cho kênh", studio)}</div>`;
   }
+  // ---------------------------------------------------------------- the simple face of the portal
+  // Two faces of the same pages: "Đơn giản" for someone who only wants their YouTube / Facebook channels to get videos
+  // (their channels, make videos, views, how busy the machines are), "Chuyên gia" for everything. Chosen on the first
+  // visit, remembered by this browser, switched any time from the menu. Same theme, same pictures.
+  const UI_KEY = () => `vf-ui-${R().uid()}-${myKey() || "owner"}`;
+  const uiMode = () => { try { return localStorage.getItem(UI_KEY()) || ""; } catch { return ""; } };
+  const simple = () => uiMode() === "simple";
+  // what a simple settings page shows; everything else stays as it is, under "Hiện tất cả thiết lập"
+  const LITE_KEYS = new Set(["name", "language", "niche", "topics", "tts_engine", "tts_voice", "format", "duration_min", "duration_sec", "publish_days", "publish_time", "look", "style_prompt"]);
+  function setUi(m) {
+    try { localStorage.setItem(UI_KEY(), m); } catch {}
+    q("#vf-uipick")?.remove();
+    document.body.classList.toggle("vf-simple", m === "simple");
+    if (H.route?.page === "channel" && m === "simple" && !["videos", "stats", "settings"].includes(H.route.tab)) return go("c", H.route.key, "videos");
+    render();
+  }
+  function uiChooser() {
+    if (q("#vf-uipick")) return;
+    const all = window.VFWaifu?.all?.() || [], pic = (i) => (all.length ? `<img src="${e(window.VFWaifu.srcOf(all[i % all.length]))}" alt="" aria-hidden="true">` : "");
+    const box = document.createElement("div");
+    box.id = "vf-uipick"; box.className = "vf-uipick";
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "uip-h");
+    box.innerHTML = `<div class="uip-in"><p class="uip-hi" lang="ja" aria-hidden="true">ようこそ</p><h2 id="uip-h">Bạn muốn dùng giao diện nào?</h2>
+      <p class="muted">Chọn một lần, trình duyệt này nhớ luôn. Đổi lại bất cứ lúc nào bằng nút ở menu bên trái.</p>
+      <div class="uip-cards">
+        <button type="button" class="uip-card" data-ui="simple">${pic(1)}<span class="uip-jp" lang="ja" aria-hidden="true">シンプル</span><b>Đơn giản</b><small>Kênh YouTube và Facebook của bạn, tạo video, xem lượt xem. Không cần hiểu kỹ thuật.</small></button>
+        <button type="button" class="uip-card" data-ui="pro">${pic(4)}<span class="uip-jp" lang="ja" aria-hidden="true">プロ</span><b>Chuyên gia</b><small>Đầy đủ mọi thứ: hàng đợi chi tiết, từng bước thiết lập, quản lý máy, chi phí.</small></button>
+      </div></div>`;
+    document.body.append(box);
+    box.onclick = (ev) => { const b = ev.target.closest("[data-ui]"); if (b) setUi(b.dataset.ui); };
+    box.querySelector("[data-ui]").focus();
+  }
+  const UI_CSS = `
+    .vf-uipick{position:fixed;inset:0;z-index:9990;display:grid;place-items:center;padding:18px;background:rgba(8,5,18,.82);backdrop-filter:blur(6px)}
+    .uip-in{width:min(860px,100%);text-align:center}
+    .uip-hi{margin:0;font-size:clamp(28px,6vw,52px);font-weight:900;letter-spacing:.08em;color:var(--primary,#ff4fa3);text-shadow:3px 3px 0 rgba(0,0,0,.4)}
+    .uip-in h2{margin:4px 0 6px}
+    .uip-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-top:18px}
+    .uip-card{position:relative;overflow:hidden;display:grid;gap:6px;justify-items:start;text-align:left;min-height:300px;padding:22px;border-radius:18px;border:2px solid var(--border,#3b2f5c);background:var(--surface,#160f2a);color:var(--text,#fff);cursor:pointer;transition:transform .15s,border-color .15s}
+    .uip-card:hover,.uip-card:focus-visible{transform:translateY(-3px);border-color:var(--primary,#ff4fa3)}
+    .uip-card img{position:absolute;right:-8px;bottom:0;height:92%;max-width:44%;object-fit:contain;object-position:bottom right;opacity:.95;pointer-events:none}
+    .uip-card b{font-size:26px;position:relative}.uip-card small{max-width:54%;color:var(--muted,#b9b0d6);position:relative;line-height:1.45}
+    .uip-jp{font-size:40px;font-weight:900;line-height:1;color:var(--primary,#ff4fa3);opacity:.85;position:relative}
+    .side-ui{display:flex;align-items:center;gap:8px;width:calc(100% - 16px);margin:10px 8px 4px;padding:9px 12px;border-radius:10px;border:1px dashed var(--border,#3b2f5c);background:transparent;color:var(--text);cursor:pointer;font:inherit}
+    .side-ui:hover{border-color:var(--primary,#ff4fa3)}.side-ui i{margin-left:auto;font-style:normal;opacity:.7}
+    .sp-svc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:18px}
+    .sp-tile{display:flex;align-items:center;gap:14px;padding:22px;border-radius:16px;border:2px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;transition:transform .15s,border-color .15s}
+    .sp-tile:hover{transform:translateY(-2px);border-color:var(--primary,#ff4fa3)}
+    .sp-tile svg{width:44px;height:44px;flex:0 0 auto}.sp-tile b{display:block;font-size:22px}.sp-tile small{color:var(--muted)}
+    .sp-chans{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+    .sp-chan{display:flex;gap:12px;align-items:center;padding:14px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none}
+    .sp-chan:hover{border-color:var(--primary,#ff4fa3)}.sp-chan b{display:block}.sp-chan small{color:var(--muted)}
+    .sp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+    .sp-tabs a{padding:8px 16px;border-radius:999px;border:1px solid var(--border);color:var(--text);text-decoration:none}
+    .sp-tabs a[aria-current]{background:var(--primary,#ff4fa3);border-color:transparent;color:#fff;font-weight:700}
+    .sp-make .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .sp-make input[type=number]{width:90px}
+    .sp-make details{margin-top:12px}.sp-make summary{cursor:pointer;color:var(--muted)}
+    .vf-lite [data-lite]{display:none !important}
+    .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
+    .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}`;
+  // the home page: YouTube and Facebook first, the queue, and each channel's views
+  function simpleHome() {
+    const cs = chans(), yt = cs.filter(([, c]) => c.youtube?.title), fb = cs.filter(([, c]) => c.facebook);
+    const rows = cs.map(([k, c]) => ({ k, c, v: +c.youtube?.views || 0, d: +c.youtube?.d28?.views || 0, s: +c.youtube?.subs || 0, f: +c.fb?.followers || 0 })).sort((a, b) => b.v - a.v);
+    const sum = (x) => rows.reduce((n, r) => n + r[x], 0);
+    $v().innerHTML = `${VFStudio.hero(true)}<div id="dash-body" style="display:contents">${noCat()}
+      <div class="sp-svc">
+        <a class="sp-tile" href="${href("yt")}">${SVC.yt}<span><b>YouTube</b><small>${yt.length} kênh đã liên kết</small></span></a>
+        <a class="sp-tile" href="${href("fb")}">${SVC.fb}<span><b>Facebook</b><small>${fb.length} Trang đã liên kết</small></span></a></div>
+      <section class="mg-sec">${secHead("01", "Hàng đợi", "キュー", `<a class="btn small" href="${href("queue")}">Xem tất cả ▸</a>`)}<div data-jobs="all"></div></section>
+      <section class="mg-sec">${secHead("02", "Lượt xem theo kênh", "視聴", `<span class="muted">${nf(sum("v"))} lượt xem · ${nf(sum("d"))} trong 28 ngày</span>`)}
+        ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Lượt xem</th><th class="num">28 ngày qua</th><th class="num">Người đăng ký</th><th class="num">Theo dõi Facebook</th></tr></thead><tbody>
+          ${rows.map((r) => `<tr class="click" data-href="${href("c", r.k, "videos")}"><td><div style="display:flex;gap:10px;align-items:center">${avatar(r.c, 28)}<a href="${href("c", r.k, "videos")}">${e(r.c.name)}</a></div></td>
+            <td class="num">${r.c.youtube?.title ? nf(r.v) : "—"}</td><td class="num">${r.c.youtube?.d28 ? nf(r.d) : "—"}</td><td class="num">${r.c.youtube?.title ? nf(r.s) : "—"}</td><td class="num">${r.c.facebook ? nf(r.f) : "—"}</td></tr>`).join("")}
+          </tbody></table></div>` : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
+    $v().onclick = (ev) => { const tr = ev.target.closest("tr[data-href]"); if (tr && !ev.target.closest("a")) location.hash = tr.dataset.href; };
+    coverNews();
+    drawJobList(q("[data-jobs]"));
+  }
+  // YouTube or Facebook: the channels linked to it, and the ones that are not yet
+  function simplePlatform(kind) {
+    const yt = kind === "yt", cs = chans(), on = cs.filter(([, c]) => (yt ? c.youtube?.title : c.facebook)), off = cs.filter(([, c]) => !(yt ? c.youtube?.title : c.facebook));
+    const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}</b><small>${yt
+      ? `${e(c.youtube.title)} · ${nf(c.youtube.subs)} người đăng ký · ${nf(c.youtube.views)} lượt xem` : `${e(c.facebook)} · ${nf(c.fb?.followers)} người theo dõi`}</small></span></a>`;
+    $v().innerHTML = `${noCat()}<section class="mg-sec">${secHead(yt ? SVC.yt : SVC.fb, yt ? "Kênh YouTube" : "Trang Facebook", yt ? "ユーチューブ" : "フェイスブック", `<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
+        ${on.length ? `<div class="sp-chans">${on.map(card).join("")}</div>` : emptyState(yt ? "Chưa kênh nào liên kết YouTube." : "Chưa kênh nào liên kết Trang Facebook.", "", "noChannels")}</section>
+      ${off.length ? `<section class="mg-sec">${secHead("+", "Chưa liên kết", "未接続")}<div class="sp-chans">${off.map(([k, c]) => `<div class="sp-chan">${avatar(c, 44)}<span style="flex:1"><b>${e(c.name)}</b><small>Chưa liên kết ${yt ? "YouTube" : "Facebook"}</small></span><button class="btn small primary" data-link="${yt ? "youtube" : "facebook"}" data-key="${e(k)}">Liên kết</button></div>`).join("")}</div></section>` : ""}`;
+    $v().onclick = (ev) => { const b = ev.target.closest("[data-link]"); if (b) link(b.dataset.key, b.dataset.link); };
+  }
+  // one channel: make videos (how many, or which topics), its numbers, a few settings
+  function simpleChannel(key, tab) {
+    const c = H.channels[key], tabs = [["videos", "Video"], ["stats", "Chỉ số"], ["settings", "Cài đặt"]];
+    const head = `<div class="card" style="margin-bottom:14px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${avatar(c, 52)}<div style="flex:1;min-width:200px"><h2 style="margin:0">${e(c.name)}</h2>
+        <div class="muted">${c.youtube?.title ? `${SVC.yt} ${e(c.youtube.title)}` : "Chưa liên kết YouTube"}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div></div>
+      <nav class="sp-tabs" aria-label="Các mục của kênh">${tabs.map(([t, l]) => `<a href="${href("c", key, t)}" ${t === tab ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav></div>`;
+    if (tab === "settings") { channelForm(key, true); $v().insertAdjacentHTML("afterbegin", head); return; }
+    if (tab === "stats") {
+      const yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j);
+      $v().innerHTML = `${head}<div class="card">${chanStats(c, key, yt, f, js)}${c.has_logins ? '<div style="margin-top:10px"><button class="btn small" id="sp-stats">Cập nhật thông số</button></div>' : ""}</div>`;
+      q("#sp-stats")?.addEventListener("click", () => run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); render(); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số."));
+      return;
+    }
+    const type = cfgOf(c).content_type;
+    $v().innerHTML = `${head}${noCat()}<div class="card sp-make"><h2>Tạo video</h2>
+        <div class="row"><label for="sp-n" style="margin:0">Số video</label><input id="sp-n" type="number" min="1" max="20" value="1"><button class="btn primary" id="sp-go">Tạo</button></div>
+        <div class="muted" style="margin-top:6px">AI tự chọn chủ đề theo kênh, viết, vẽ, dựng và đăng.</div>
+        ${type === "vietsub" ? "" : `<details><summary>Nâng cao: tự nhập chủ đề</summary><label for="sp-topics" style="margin-top:8px">Chủ đề, mỗi dòng một video</label><textarea id="sp-topics" rows="3" placeholder="Vd: Vì sao Đại Việt thắng quân Nguyên ba lần?"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></details>`}
+        ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa liên kết YouTube nên video làm xong chưa đăng được. <button class="btn small" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button></div>`}</div>
+      <div class="card"><h2>Video của kênh</h2><div data-jobs="channel" data-key="${e(key)}"></div></div>`;
+    const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes: "", status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
+    const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
+    q("#sp-go").onclick = () => run(async () => { const n = Math.max(1, Math.min(20, +q("#sp-n").value || 1)); for (let i = 0; i < n; i++) await (type === "vietsub" ? add({ kind: "crawl", count: 1, topic: "Quét nguồn lấy video mới" }) : add({})); q("#sp-n").value = 1; done(n); });
+    q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
+    $v().onclick = (ev) => { const b = ev.target.closest("[data-link]"); if (b) link(b.dataset.key, b.dataset.link); };
+    drawJobList(q("[data-jobs]"));
+  }
+  // the machines: on or off, what they are doing, and how much of the computer they use
+  function simpleMachines() {
+    const ids = machines();
+    $v().innerHTML = `<section class="mg-sec">${secHead("01", "Máy làm video", "マシン")}${ids.length ? `<div class="sp-chans">${ids.map((id) => {
+      const w = H.workers[id] || {}, info = w.info || {}, on = live(id), doing = info.doing;
+      return `<div class="sp-mach"><div class="sp-mach-h"><b>${e(wname(id))}</b><span class="badge ${on ? (doing ? "run" : "ok") : ""}">${on ? (doing ? "Đang làm video" : "Rảnh") : "Tắt"}</span></div>
+        ${on ? miniLoad(info.m) : `<span class="muted">${info.at ? `Tắt từ ${ago(info.at)}` : "Chưa từng kết nối"}</span>`}</div>`;
+    }).join("")}</div>` : emptyState("Chưa có máy nào làm video.", "", "noMachines")}</section>`;
+  }
   // ---------------------------------------------------------------- routes: #/hub, #/hub/queue, #/hub/machines, #/hub/m/<id>,
   // #/hub/c/<key>/<overview|videos|settings|machines>, #/hub/new, #/hub/import, #/hub/keys, #/hub/admins
   function parse() {
@@ -299,11 +425,11 @@
     const safe = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
     const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || ["hidden", "all"].includes(f0) ? f0 : "";
     if (p[0] !== "hub") return { page: "dash" };
-    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: ["overview", "videos", "settings", "machines"].includes(p[3]) ? p[3] : "overview", f };
+    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: ["overview", "videos", "settings", "machines", "stats"].includes(p[3]) ? p[3] : simple() ? "videos" : "overview", f };
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
-    return { page: ["queue", "machines", "new", "import", "keys", "admins", "games", "opening"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
+    return { page: ["queue", "machines", "new", "import", "keys", "admins", "games", "opening", "yt", "fb"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
   }
   const href = (...parts) => "#/" + ["hub", ...parts].map(encodeURIComponent).join("/");
   const go = (...parts) => { location.hash = href(...parts); };
@@ -375,6 +501,13 @@
     let html = VFStudio.brand();
     // the whole menu stays on every page; the channel being worked on opens its own pages right under its name
     const on = machines().filter(live).length;
+    const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
+    const uiSwitch = `<button type="button" class="side-ui" data-ui-switch>${icon("sliders")}<span>${simple() ? "Giao diện chuyên gia" : "Giao diện đơn giản"}</span><i lang="ja" aria-hidden="true">${simple() ? "プロ" : "シンプル"}</i></button>`;
+    if (simple()) {
+      html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run">${busy} đang làm</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
+      html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
+      html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + uiSwitch;
+    } else {
     html += item("Tổng quan", "grid", href(), r.page === "dash", need ? `<span class="badge warn">${need} chờ duyệt</span>` : "");
     html += item("Hàng đợi", "list", href("queue"), r.page === "queue", busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     html += item("Máy", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`);
@@ -385,20 +518,22 @@
         + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
     if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
+    html += uiSwitch;
+    }
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
     html += `<div class="side-me"><div class="side-me-who">${avatarOf(meWho()) ? `<button type="button" class="av-me" data-av-pick="${e(meWho())}" title="Đổi ảnh đại diện">${avatarImg(meWho(), 40)}</button>` : `<button type="button" class="av-me av-face" data-av-pick="${e(meWho())}" title="Đặt ảnh đại diện">${window.VFVoice?.face?.("") || ""}</button>`}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
       <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
     q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     q("#crumbs").innerHTML = r.page === "channel"
-      ? `<a href="${href()}">Kênh</a> <span>/</span> <a href="${href("c", r.key, "overview")}">${e(H.channels[r.key]?.name || r.key)}</a> <span>/</span> ${CHAN_TAB[r.tab]}`
+      ? `<a href="${href()}">Kênh</a> <span>/</span> <a href="${href("c", r.key, simple() ? "videos" : "overview")}">${e(H.channels[r.key]?.name || r.key)}</a> <span>/</span> ${CHAN_TAB[r.tab]}`
       : r.page === "machine" ? `<a href="${href("machines")}">Máy</a> <span>/</span> ${e(wname(r.id))}` : PAGE_NAME[r.page] || "";
     // the browser tab says which page this is (and how many videos wait for you)
     document.title = `${need ? `(${need}) ` : ""}${pageTitle(r)} · Video Factory`;
     // installed as an app: the same count sits on its icon (where the system has such a badge)
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
-  const PAGE_NAME = { dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
-  const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh" };
+  const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
+  const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh", stats: "Chỉ số" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
   function pageHead() {
@@ -418,7 +553,7 @@
     const tok = (H.tok = (H.tok || 0) + 1);  // a page that finishes loading after the user moved on must not paint (see fresh())
     const r = H.route;
     // the list's filter lives in the address (#/hub/queue?f=review); the search box is the queue's alone
-    H.filter.st = r.page === "queue" ? r.f || "now" : r.page === "channel" && r.tab === "videos" ? r.f || "all" : "";
+    H.filter.st = r.page === "queue" ? r.f || "now" : r.page === "channel" && r.tab === "videos" ? r.f || "all" : simple() && r.page === "dash" ? "now" : "";
     if (r.page !== "queue") H.filter.q = "";
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
@@ -431,7 +566,10 @@
     const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); };
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
-      const out = ({ dash: drawDash, queue: drawQueue, machines: drawMachines, machine: () => machineDetail(r.id), channel: drawChannel, new: () => channelForm(""), import: importFrom, keys: drawKeys, games: drawGames, admins: drawAdmins, opening: drawMedia })[r.page]();
+      const lite = simple(), page = { dash: lite ? simpleHome : drawDash, queue: drawQueue, machines: lite ? simpleMachines : drawMachines, machine: () => machineDetail(r.id),
+        channel: lite ? () => simpleChannel(r.key, ["videos", "stats", "settings"].includes(r.tab) ? r.tab : "videos") : drawChannel, new: () => channelForm("", lite), import: importFrom, keys: drawKeys,
+        games: drawGames, admins: drawAdmins, opening: drawMedia, yt: () => simplePlatform("yt"), fb: () => simplePlatform("fb") };
+      const out = page[r.page]();
       if (out?.then) out.then(done, fail); else done();
     } catch (err) { console.error(err); fail(err); }
   }
@@ -919,7 +1057,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // ---------------------------------------------------------------- a channel's workspace
   function drawChannel() {
     const r = H.route;
-    ({ overview: chanOverview, videos: chanVideos, settings: () => channelForm(r.key), machines: chanMachines })[r.tab](r.key);
+    ({ overview: chanOverview, videos: chanVideos, settings: () => channelForm(r.key), machines: chanMachines, stats: chanOverview })[r.tab](r.key);
   }
   function chanOverview(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), able = runners(key);
@@ -1707,8 +1845,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (saved.task?.wid && saved.task?.id) poll(saved.task.wid, saved.task.id);
     else if (saved.result) { draw(saved.result); state.innerHTML = '<span class="muted">Kết quả lần trước. Bấm Tìm ý tưởng để tìm lại.</span>'; }
   }
-  function channelForm(key) {
-    const c = key ? H.channels[key] : { name: "" }, cfg = cfgOf(c), cat = H.cat || {};
+  function channelForm(key, lite = false) {
+    const c = key ? H.channels[key] : { name: "" }, cat = H.cat || {};
+    // a new channel is directed by the AI (made and published with nobody asked); only the expert face offers the other way
+    const cfg = key ? cfgOf(c) : { ...cfgOf(c), director: "ai", script_review: false, ask_refs: false, auto_publish: true };
     if (!H.cat) { $v().innerHTML = noCat(); return; }
     const sel = (k, label, opts, hint = "") => `<div><label for="c-${k}">${label}</label><select id="c-${k}">${opts.map(([v, t]) => `<option value="${e(v)}" ${String(v) === String(cfg[k] ?? "") ? "selected" : ""}>${e(t)}</option>`).join("")}</select>${hint ? `<div class="muted" style="margin-top:3px">${hint}</div>` : ""}</div>`;
     const prov = (kind, ref) => (cat.api_providers?.[kind] || []).filter((p) => !ref || p.ref).map((p) => [p.id, `${p.label} — API`]);
@@ -1772,10 +1912,25 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         ${sections.map(([id, t, lead]) => `<section class="card" id="sec-${id}"><h2>${e(t)}</h2><div class="lead">${lead}</div>${id === "basic"
           ? extra.basic.replace("<!--basic-more-->", () => (bySection.basic ? grid(bySection.basic) : "")) + (key ? "" : '<div id="niche"></div>')
           : `${extra[id] || ""}${bySection[id] ? grid(bySection[id]) : ""}`}</section>`).join("")}
-        <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button><a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
+        <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button>${lite ? '<button type="button" class="btn" id="c-all">Hiện tất cả thiết lập</button>' : ""}<a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
       </div></div>`;
     const view = $v();
-    VFStudio.portalSettings(q(".vf-set"));
+    if (lite) {
+      // the simple face: a few fields in one column; the rest is still there (and saved as it was) behind "Hiện tất cả thiết lập"
+      const set = q(".vf-set"); set.classList.add("vf-lite"); set.style.gridTemplateColumns = "1fr";
+      const nav = set.querySelector(":scope > nav"); if (nav) nav.style.display = "none";   // one column: no list of groups to jump between
+      q("#vf-mgr")?.parentElement?.setAttribute("data-lite", ""); q(".c-rename")?.setAttribute("data-lite", "");
+      qa(".vf-set section.card").forEach((sec) => {
+        let shown = 0;
+        sec.querySelectorAll("input[id^='c-'],select[id^='c-'],textarea[id^='c-']").forEach((el) => {
+          const k = el.id.slice(2);
+          if (LITE_KEYS.has(k)) { shown++; return; }
+          if (!el.closest("#vf-mgr")) (el.closest(".grid > div, .vf-checks > label, .wide, [data-when-format]") || el.parentElement).setAttribute("data-lite", "");
+        });
+        if (!shown && !sec.querySelector("#niche")) sec.setAttribute("data-lite", "");
+      });
+      q("#c-all").onclick = () => { const on = set.classList.toggle("vf-lite"); set.style.gridTemplateColumns = on ? "1fr" : ""; q("#c-all").textContent = on ? "Hiện tất cả thiết lập" : "Thu gọn"; };
+    } else VFStudio.portalSettings(q(".vf-set"));
     // the rail: "Cơ bản" on top, every other group folded under "Nâng cao" (closed for a new channel, open when editing one)
     const rail = q(".vf-set .studio-config-list"), advBtns = rail ? [...rail.querySelectorAll("button[data-sec]")].filter((b) => b.dataset.sec !== "basic") : [];
     if (advBtns.length) {
@@ -3968,12 +4123,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     H.active = true;
     document.body.classList.add("vf-hub");
     const css = document.createElement("style");
-    css.textContent = ".vf-hub #view .row>.btn,.vf-hub #view .row>a.btn,.vf-hub #view .head .btn{flex:0 0 auto}.vf-hub #view .head{gap:8px;flex-wrap:wrap}.vf-hub #view tr.click{cursor:pointer}";
+    css.textContent = ".vf-hub #view .row>.btn,.vf-hub #view .row>a.btn,.vf-hub #view .head .btn{flex:0 0 auto}.vf-hub #view .head{gap:8px;flex-wrap:wrap}.vf-hub #view tr.click{cursor:pointer}" + UI_CSS;
     document.head.appendChild(css);
     q("#toasts") && (q("#toasts").style.zIndex = 10000);
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
+    document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-ui-switch]")) setUi(simple() ? "pro" : "simple"); });
     document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
@@ -4012,7 +4168,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       document.addEventListener("visibilitychange", () => { if (document.hidden) { closeBeats(); H.revEs?.close(); H.revEs = null; } else if (H.active) { watchBeats(); watchRev(); } });
       setInterval(() => { if (!document.hidden && H.active) loadChannels().then(drawSide).catch(() => {}); }, 900000);   // the stream on hub/rev says when; this is only a safety net
     }
+    document.body.classList.toggle("vf-simple", simple());
     render();
+    if (!uiMode()) uiChooser();   // the first visit: which face of the portal (remembered by this browser)
     freshStats();
   }
   // Ctrl+K (app.js): every channel's pages and every machine, by name, also when the menu does not show them

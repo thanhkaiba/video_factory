@@ -546,6 +546,12 @@
       ['#nv-go', 'Bấm đây là xong! Máy rảnh sẽ tự nhận và làm ngay.'],
       ['[data-jobs]', 'Video đang làm, chờ duyệt, đã đăng… đều hiện ở đây. Bấm <b>Xem &amp; duyệt</b> khi mình gọi nhé ♡'],
     ] },
+    simpleVideo: { when: '#sp-n', steps: [
+      ['#sp-n', 'Muốn làm mấy video? Gõ số rồi bấm <b>Tạo</b>: mình tự chọn chủ đề, viết, vẽ, dựng và đăng luôn.'],
+      ['.sp-make details', 'Muốn tự đặt chủ đề thì mở <b>Nâng cao</b>, mỗi dòng một video.'],
+      ['[data-jobs]', 'Video đang làm và đã đăng của kênh nằm ở đây.'],
+      ['.sp-tabs', '<b>Chỉ số</b> là lượt xem, người đăng ký; <b>Cài đặt</b> là giọng, chủ đề, kiểu ảnh, lịch đăng.'],
+    ] },
     channel: { when: '#c-save', steps: [
       ['#c-name', 'Đặt tên kênh thật kêu vào nhé.'],
       ['#c-language', 'Ngôn ngữ của video: giọng đọc và chữ đều theo cái này.'],
@@ -559,7 +565,7 @@
   let tourBusy = false;
   function tourHere(force = false) {
     const t = Object.entries(TOURS).find(([, x]) => document.querySelector(x.when));
-    if (!t || tourBusy) return;
+    if (!t || tourBusy || document.querySelector('#vf-uipick')) return;   // not over the portal's "which face?" question
     const [id, def] = t, key = `vf-tour-${id}`;
     if (!force && def.manual) return;
     try { if (!force && localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch {}
@@ -591,11 +597,12 @@
       Object.assign(hand.style, { left: `${Math.max(4, r.left - 44)}px`, top: `${r.top + Math.min(r.height / 2, 40) - 18}px` });
     };
     const show = () => { steps[i][0].scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(place, 380); };
-    const end = () => { box.remove(); tourBusy = false; removeEventListener('resize', place); removeEventListener('keydown', key, true); };
+    const end = () => { box.remove(); tourBusy = false; removeEventListener('resize', place); removeEventListener('keydown', key, true); removeEventListener('hashchange', end); };
     const key = (ev) => { if (ev.key === 'Escape') end(); else if (ev.key === 'ArrowRight') go(1); else if (ev.key === 'ArrowLeft') go(-1); };
     const go = (d) => { if (i + d >= steps.length) return end(); i = Math.max(0, i + d); show(); };
     box.addEventListener('click', (ev) => { const b = ev.target.closest('[data-tg]'); if (!b) return; if (b.dataset.tg === 'skip') end(); else go(b.dataset.tg === 'next' ? 1 : -1); });
     addEventListener('resize', place); addEventListener('keydown', key, true);
+    addEventListener('hashchange', end);   // another page: the guide of this one goes with it
     show();
   }
   // a choice box whose chosen text does not fit gets two columns (and always says the whole text on hover)
