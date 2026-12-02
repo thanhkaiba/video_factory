@@ -378,7 +378,7 @@ def _job_view(v: dict, full: bool) -> dict:
            # value that is no longer true: a schedule cancelled, an upload removed).
            "youtube_id": v.get("youtube_id") or None, "publish_at": v.get("publish_at") or None,
            "worker": cloud.worker_id(), "local_id": v["id"], "pillar": (v.get("meta") or {}).get("pillar") or None,   # its playlist (the director chose)
-           "later": True if v["status"] == "queued" and (v.get("meta") or {}).get("later") else None,   # approved, made after other channels
+           "later": True if v["status"] in ("queued", "script_review", "refs") and (v.get("meta") or {}).get("later") else None,   # paused: made after other channels
            # when the video itself last changed, not when it was copied: after a restart every recent video is copied
            # again, and they all read "36 minutes ago" on the portal
            "updated": int(float(v.get("updated_at") or 0) * 1000) or _ms()}
