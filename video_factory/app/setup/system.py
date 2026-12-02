@@ -120,12 +120,13 @@ MODEL_SETS = {
         ],
     },
     "ace_step": {
-        "size_gb": 20,
-        "title": "ACE-Step 1.5 XL Turbo (sinh nhạc nền, ~20 GB)",
+        "size_gb": 30,
+        "title": "ACE-Step 1.5 XL (sinh nhạc nền, ~30 GB)",
         "min_vram": 12,
         "group": "Nhạc nền",
         "files": [
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/diffusion_models/acestep_v1.5_xl_turbo_bf16.safetensors", "diffusion_models"),
+            ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/diffusion_models/acestep_v1.5_xl_sft_bf16.safetensors", "diffusion_models"),
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/text_encoders/qwen_0.6b_ace15.safetensors", "text_encoders"),
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/text_encoders/qwen_4b_ace15.safetensors", "text_encoders"),
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/vae/ace_1.5_vae.safetensors", "vae"),

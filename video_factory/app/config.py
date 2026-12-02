@@ -120,7 +120,7 @@ DEFAULTS: dict = {
     "video_encoder": "auto",  # auto | h264_nvenc | libx264
     "fps": 30,
     "crossfade": 0.4,
-    "music_volume": 0.12,
+    "music_volume": 0.08,
     "music_backend": "comfyui",  # comfyui (ACE-Step) | library (data/music) | none
     "music_workflow": "music_ace_step_1_5_xl_turbo.json",
     "video_workflow": "video_wan2_2_i2v.json",  # image -> short AI clip for highlighted scenes

@@ -190,11 +190,13 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
     inputs = ["-i", "voice.wav"]
     if music:
         vol = config.get("music_volume")
-        vol = 0.12 if vol in (None, "") else max(0.0, float(vol))
+        vol = 0.08 if vol in (None, "") else max(0.0, float(vol))
+        if abs(vol - 0.12) < 1e-6:
+            vol = 0.08   # the old default, kept in older settings: the level chosen by ear is lower
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
             f"[0:a]{VOICE_CHAIN + ',' if master else ''}asplit=2[v1][v2];"
-            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={vol},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
+            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=7000,equalizer=f=3200:t=q:w=1.2:g=-3,volume={vol},afade=t=in:d=2,afade=t=out:st={max(0, total - 3):.2f}:d=3[m];"
             "[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=650[md];"  # the music comes back slowly, not in every breath
             "[v2][md]amix=inputs=2:duration=first:normalize=0[pre]"
         )
