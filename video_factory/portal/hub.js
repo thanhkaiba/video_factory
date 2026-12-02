@@ -333,6 +333,13 @@
     .uip-card img{position:absolute;right:-8px;bottom:0;height:92%;max-width:44%;object-fit:contain;object-position:bottom right;opacity:.95;pointer-events:none}
     .uip-card b{font-size:26px;position:relative}.uip-card small{max-width:54%;color:var(--muted,#b9b0d6);position:relative;line-height:1.45}
     .uip-jp{font-size:40px;font-weight:900;line-height:1;color:var(--primary,#ff4fa3);opacity:.85;position:relative}
+    .side-sws{display:flex;gap:10px;justify-content:center;margin:12px 8px 6px}
+    .side-sw{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;border:1px solid var(--border,#3b2f5c);background:var(--surface,transparent);color:var(--text);cursor:pointer;font:inherit}
+    .side-sw:hover{border-color:var(--primary,#ff4fa3)}.side-sw .sw-l,.side-sw .sw-r{font-size:13px;font-weight:800;opacity:.45}
+    .side-sw[aria-checked=false] .sw-l,.side-sw[aria-checked=true] .sw-r{opacity:1;color:var(--primary,#ff4fa3)}
+    .sw-track{position:relative;width:42px;height:24px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.1));box-shadow:inset 0 0 0 1px var(--border,#3b2f5c)}
+    .sw-knob{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:900;background:linear-gradient(135deg,var(--primary,#ff4fa3),#7a5cff);color:#fff;transition:left .2s}
+    .side-sw[aria-checked=true] .sw-knob{left:20px}
     .side-ui{display:flex;align-items:center;gap:8px;width:calc(100% - 16px);margin:10px 8px 4px;padding:9px 12px;border-radius:10px;border:1px dashed var(--border,#3b2f5c);background:transparent;color:var(--text);cursor:pointer;font:inherit}
     .side-ui:hover{border-color:var(--primary,#ff4fa3)}.side-ui i{margin-left:auto;font-style:normal;opacity:.7}
     .sp-svc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:18px}
@@ -607,8 +614,9 @@
     // the whole menu stays on every page; the channel being worked on opens its own pages right under its name
     const on = machines().filter(live).length;
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
-    const minBtn = GC.on ? `<button type="button" class="side-ui" data-minimal aria-pressed="${minimal()}">${icon("off")}<span>${minimal() ? "Tắt tối giản" : "Tối giản (không anime)"}</span><i lang="ja" aria-hidden="true">${minimal() ? "絵" : "無"}</i></button>` : "";
-    const uiSwitch = minBtn + `<button type="button" class="side-ui" data-ui-switch>${icon("sliders")}<span>${simple() ? "Giao diện chuyên gia" : "Giao diện đơn giản"}</span><i lang="ja" aria-hidden="true">${simple() ? "プロ" : "シンプル"}</i></button>`;
+    // two small switches side by side: anime ↔ "Tối giản", simple ↔ expert (their names in the tooltip and for screen readers)
+    const sw = (attr, on, l, r, knob, label) => `<button type="button" class="side-sw" ${attr} role="switch" aria-checked="${on}" title="${label}" aria-label="${label}"><span class="sw-l" lang="ja" aria-hidden="true">${l}</span><span class="sw-track" aria-hidden="true"><span class="sw-knob">${knob}</span></span><span class="sw-r" lang="ja" aria-hidden="true">${r}</span></button>`;
+    const uiSwitch = `<div class="side-sws">${GC.on ? sw("data-minimal", minimal(), "絵", "無", minimal() ? "○" : "🌸", minimal() ? "Đang tối giản (không anime): bấm để hiện lại anime" : "Bấm để tối giản: không anime") : ""}${sw("data-ui-switch", !simple(), "シ", "プ", simple() ? "シ" : "プ", simple() ? "Giao diện đơn giản: bấm để sang chuyên gia" : "Giao diện chuyên gia: bấm để sang đơn giản")}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run">${busy} đang làm</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
