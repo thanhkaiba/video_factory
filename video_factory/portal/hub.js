@@ -364,6 +364,11 @@
     .nw-opt{display:grid;gap:4px;justify-items:start;text-align:left;padding:16px;border-radius:16px;border:2px solid var(--border,#3b2f5c);background:var(--surface,#160f2a);color:var(--text,#fff);cursor:pointer;font:inherit;transition:transform .15s,border-color .15s}
     .nw-opt:hover,.nw-opt:focus-visible{transform:translateY(-2px);border-color:var(--primary,#ff4fa3)}.nw-ic{font-size:30px;line-height:1}.nw-opt b{font-size:17px}.nw-opt small{color:var(--muted,#b9b0d6)}
     .nw-foot{display:flex;gap:8px;justify-content:center;margin-top:16px}
+    .nw-in{position:relative}.nw-muse{margin:0 auto 4px;display:flex;align-items:flex-end;justify-content:center;gap:10px;pointer-events:none}
+    .nw-muse img{height:min(30vh,220px);max-width:46%;object-fit:contain;filter:drop-shadow(0 10px 22px rgba(0,0,0,.45));animation:nw-in .45s cubic-bezier(.2,.9,.3,1.3) both}
+    .nw-muse figcaption{max-width:260px;margin-bottom:28px;padding:10px 14px;border-radius:16px 16px 16px 4px;background:#fff;color:#2a1838;font-weight:700;font-size:14px;text-align:left;box-shadow:4px 4px 0 var(--primary,#ff4fa3)}
+    @keyframes nw-in{from{transform:translateY(24px) scale(.92);opacity:0}to{transform:none;opacity:1}}
+    @media (prefers-reduced-motion:reduce){.nw-muse img{animation:none}}
     .vf-ai-only section.card:not(:has(#niche)),.vf-ai-only .savebar{display:none !important}
     .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
     .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -2963,7 +2968,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div class="nw-opts">${opt('data-nw="self"', "✍️", "Tự thiết lập", "Bạn chọn loại kênh và chủ đề")}${opt('data-nw="ai"', "✨", "AI gợi ý", "AI tìm ngách ít người làm mà dễ thắng (5–15 phút)")}</div>`
       : `<p class="uip-hi" lang="ja" aria-hidden="true">ジャンル</p><h2 id="nw-h">Kênh loại gì?</h2>
         <div class="nw-opts">${KINDS.map(([k, ic, t, sub]) => opt(`data-kind="${k}"`, ic, t, sub)).join("")}</div>`;
-    box.innerHTML = `<div class="uip-in nw-in">${body}<div class="nw-foot">${step > 1 ? '<button type="button" class="btn small" data-nw="back">‹ Quay lại</button>' : ""}<a class="btn small" href="${href()}">Huỷ</a></div></div>`;
+    // the theme's character asks the question (none under "Tối giản" or the focus theme)
+    let muse = "";
+    try { const m = document.documentElement.dataset.show !== "none" && window.VFWaifu?.current?.(); if (m) muse = `<figure class="nw-muse" aria-hidden="true"><img src="${e(window.VFWaifu.srcOf(m))}" alt=""><figcaption>${["", "Kênh của đạo diễn đã có sẵn chưa nè?", "Đạo diễn tự lo hay để em tìm ý tưởng?", "Kênh mình làm thể loại gì đây?"][step]}</figcaption></figure>`; } catch {}
+    box.innerHTML = `<div class="uip-in nw-in">${muse}${body}<div class="nw-foot">${step > 1 ? '<button type="button" class="btn small" data-nw="back">‹ Quay lại</button>' : ""}<a class="btn small" href="${href()}">Huỷ</a></div></div>`;
     document.body.append(box);
     addEventListener("hashchange", () => box.remove(), { once: true });   // another page: the questions go with it
     const set = q(".vf-set"), nicheSec = q("#niche")?.closest("section") || q("#niche");
