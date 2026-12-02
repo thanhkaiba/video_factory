@@ -480,11 +480,11 @@
     const engines = [...L.engines.filter((k) => cat.engines?.[k]).map((k) => [k, cat.engines[k].label]), ...(cat.api_providers?.voice || []).map((p) => [p.id, `${p.label} (API)`])];
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
       <div class="card"><div class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div>
-        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b>${act}</b>đang làm</span><span><b>${aired}</b>đã đăng</span></div></div>
+        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div></div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
-      <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small>${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
+      <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
         <label class="sp-l" for="sp-voice"><img class="sp-ic" src="/static/art/sticker/voice.webp" alt="">Giọng đọc</label>
         <div class="row" style="gap:8px;flex-wrap:wrap">${engines.length > 1 ? `<select id="sp-eng" style="max-width:220px">${engines.map(([k, t]) => `<option value="${e(k)}" ${k === eng ? "selected" : ""}>${e(t)}</option>`).join("")}</select>` : `<input type="hidden" id="sp-eng" value="${e(eng)}">`}
@@ -1038,6 +1038,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     // a channel's videos on the simple pages: in sections (being made, on air, failed), the state said once on the
     // section and not on every card; the finished and failed ones plain, without a picture behind each
     const secs = simple() && mode === "channel" && !hid && !find;
+    if (mode === "channel" && key) {
+      const all = jobsOf(key).map(([, j]) => j), a = all.filter((j) => GROUPS.active.includes(j.status)).length, d = all.filter((j) => GROUPS.done.includes(j.status)).length;
+      const set = (sel, t) => { const el = q(sel); if (el && el.textContent !== t) el.textContent = t; };
+      set("#sp-n-act", String(a)); set("#sp-n-air", String(d)); set("#sp-vsum", `${a} đang làm · ${d} đã đăng · ${all.length} tất cả`);
+    }
     const SECS = [["run", "作業中", "Đang làm", [...GROUPS.active, ...GROUPS.review]], ["done", "放送", "Đã đăng", GROUPS.done], ["bad", "失敗", "Lỗi / đã huỷ", GROUPS.bad]];
     const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
       const items = list.filter(([, j]) => sts.includes(j.status));
