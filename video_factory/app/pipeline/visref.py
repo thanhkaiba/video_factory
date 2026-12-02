@@ -50,7 +50,9 @@ def research(sb: dict, log=print) -> None:
         f"SIDES as the director described them:\n{sides or '(none)'}\n\nPLACES:\n{places or '(none)'}\n\n"
         "1. For each side, rewrite its look in 40-70 words of English with the correct period terms, each item by "
         "shape, material and colour (blade form and guard, armour construction, headgear shape, shields, bows, banners, "
-        "clothes and colours), true to that people and century and clearly different from the other side.\n"
+        "clothes and colours), true to that people and century and clearly different from the other side. Never name "
+        "words or characters written on anything (a tattoo, banner or headband by its marks and colours only: the image "
+        "model would write garbled text).\n"
         "2. Give searches for Wikimedia Commons that find REAL reference pictures: for each side 2-3 (an actual museum "
         "helmet, armour or sword of that people and century; a period painting, scroll or relief showing them), for each "
         "place 1-2 (a photograph of the real landscape or site today). English, 2-6 words each, specific (e.g. 'Moko "
@@ -143,3 +145,70 @@ def _save_jpeg(raw: bytes, path: Path) -> None:
     im = Image.open(io.BytesIO(raw)).convert("RGB")
     im.thumbnail((1024, 1024))
     im.save(path, "JPEG", quality=90)
+
+
+VET_SCHEMA = {"type": "object", "properties": {"pictures": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "use": {"type": "boolean"}, "why": {"type": "string"}},
+    "required": ["index", "use", "why"], "additionalProperties": False}}}, "required": ["pictures"], "additionalProperties": False}
+
+
+def vet(sb: dict, found: dict[str, list[Path]], folder: Path, log=print) -> dict[str, list[Path]]:
+    """Each fetched picture looked at before anything is drawn from it: an image model copies its references, so a
+    photo of a later building (the Qing Forbidden City for a Yuan hall), one with writing (plaques, signs, captions),
+    museum ropes and tourists, or people in what must be an empty place would be drawn into every scene. Those are
+    left out. One look per side or place; the answers are kept in the folder (vet.json), so each picture is judged once."""
+    from .. import llm
+    from . import script
+
+    if not found:
+        return found
+    memo_f = folder / "vet.json"
+    try:
+        memo = json.loads(memo_f.read_text(encoding="utf-8")) if memo_f.exists() else {}
+    except (OSError, ValueError):
+        memo = {}
+    sides = {f["name"].lower(): f for f in sb.get("factions") or []}
+    places = {p["name"].lower(): p for p in sb.get("places") or []}
+    out: dict[str, list[Path]] = {}
+    dropped = []
+    for who, pics in found.items():
+        todo = [p for p in pics if p.name not in memo]
+        if todo:
+            if who in sides:
+                want = (f"costume and arms reference for the {sides[who]['name']} side ({sides[who].get('look', '')}). Use it when it shows "
+                        "their real armour, weapons or dress of the story's period (a museum piece, a period painting or statue). Do NOT use "
+                        "it when it shows another people or a later age, a mostly modern scene, or mainly writing (a page, a plaque, a caption).")
+            else:
+                p = places.get(who) or {}
+                want = (f"reference for the PLACE '{p.get('name', who)}' ({p.get('look', '')}), drawn EMPTY of people. Use it only for the "
+                        "land, water, plants, light and, for a building, its form IN THE STORY'S PERIOD. Do NOT use it when its buildings are "
+                        "of a later age than the story (e.g. a Qing-dynasty hall for a Yuan or earlier story), when readable writing is "
+                        "prominent (plaques, couplets, signs), when it shows modern things (museum ropes, tourists, cars, wires, roads, "
+                        "concrete), or when people are a main part of the picture.")
+            try:
+                ans = script._ask(
+                    "You vet reference photos for an illustrator who copies what is in them. Be strict: one wrong reference "
+                    "spoils every scene drawn from it. For each picture answer use=true/false and why in a few words.",
+                    script.period_note(sb) + f"\nThe pictures are a {want}\nThere are {len(todo)} pictures, index 0..{len(todo) - 1} in order.",
+                    VET_SCHEMA, max_tokens=1500, images=todo)
+                by = {int(a.get("index", -1)): a for a in ans.get("pictures") or [] if isinstance(a, dict)}
+                for k, p in enumerate(todo):
+                    a = by.get(k) or {}
+                    memo[p.name] = {"use": bool(a.get("use", True)), "why": str(a.get("why") or "")[:160]}
+            except llm.QuotaError:
+                raise
+            except Exception as e:  # noqa: BLE001 - not judged now: used as before, asked again next time
+                log(f"Chưa duyệt được ảnh tham khảo cho {who}: {str(e)[:120]}")
+                out[who] = pics
+                continue
+        keep = [p for p in pics if (memo.get(p.name) or {}).get("use", True)]
+        dropped += [f"{who}: {memo[p.name]['why']}" for p in todo if not (memo.get(p.name) or {}).get("use", True)]   # said once
+        if keep:
+            out[who] = keep
+    try:
+        memo_f.write_text(json.dumps(memo, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    if dropped:
+        log(f"Bỏ {len(dropped)} ảnh tham khảo không dùng được (" + "; ".join(dropped[:4]) + ("…" if len(dropped) > 4 else "") + ").")
+    return out

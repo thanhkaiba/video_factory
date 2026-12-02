@@ -1267,7 +1267,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // one picture in a panel beside the waiting line: the channel of the video that is next
   const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}"><span class="turn-art-bg">${img}</span>${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
   // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
-  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
+  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
   const jobPct = (j) => {
     const s = j.status, at = SB_AT[j.stage] ?? 0, part = Math.max(0, Math.min(1, +j.progress || 0));
     const n = s === "running" || s === "error" ? at + (s === "running" ? part : 0) : { script_review: 1, refs: 2.5, review: 4.5, uploading: 5.5, scheduled: 6, published: 6, done: 6 }[s] || 0;
@@ -2926,7 +2926,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // work in). Done steps are lit, the one in hand opens up with its name and percentage, and the usual badge stays
   // underneath. A status that has no place on the road (cancelled, a source scan, something new) gets null: the badge alone.
   const SB = [["kịch bản", "✎"], ["giọng", "♪"], ["ảnh", "▣"], ["dựng", "✂︎"], ["duyệt", "◉"], ["lên sóng", "▶︎"]];
-  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
+  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
   function storyboard(j) {
     if (!window.VFVoice || j.kind === "crawl") return null;
     const s = j.status, at = SB_STAGE[j.stage];

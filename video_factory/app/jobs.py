@@ -699,14 +699,19 @@ def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
     return False
 
 
-def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: int = 3) -> bool:
+def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: int = 3, bare=None) -> bool:
     """A reference every scene will be drawn from (a side's soldier, a place) is checked before it is used, the way a
     studio approves its model sheets before production: a wrong one would be copied into every scene. Drawn up to
-    `tries` times with what was wrong; the best try is kept."""
+    `tries` times with what was wrong; the best try is kept. bare(note): the same drawing without the photographs -
+    the last try when the ones drawn from them kept failing (what the photo shows is then what goes wrong)."""
     qa = bool(config.get("image_qa")) and script.has_key()
     best, best_score, note = path.with_suffix(".best.png"), -1, ""
     for attempt in range(tries):
-        make(note)
+        if bare is not None and attempt == tries - 1 and attempt > 0:
+            log(f"Bản mẫu {what}: lần cuối vẽ không theo ảnh thật (ảnh thật làm sai).")
+            bare(note)
+        else:
+            make(note)
         if not qa:
             return True
         try:
@@ -730,6 +735,19 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
     return True   # shots drawn over the place's picture (not the views from afar, which would copy it)
 
 
+def no_lettering(look: str) -> str:
+    """A look without the words written on things ('the words "Sát Thát" (殺韃) tattooed on the arm' -> 'dark marks
+    tattooed on the arm'): an image model writes them as garbled text, which the picture check then rejects every time."""
+    import re
+
+    cjk = r"⺀-鿿가-힯"
+    t = re.sub(rf"\s*\([^)]*[{cjk}][^)]*\)", "", look)          # (殺韃)
+    t = re.sub(rf"[{cjk}]+", "", t)
+    t = re.sub(r"\b(the )?(words?|characters?|letters?|inscriptions?|slogans?)\s+[\"“'‘][^\"”'’]{1,40}[\"”'’]", "dark marks", t, flags=re.I)
+    t = re.sub(r"\s*[\"“][^\"”]{1,40}[\"”]", "", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
 def _faction_refs(sb: dict, proj: Path, cfg: dict, photos: dict[str, list[Path]], log) -> dict[str, Path]:
     """One full-length soldier of each side, dressed and armed as in the real pictures found for it: every scene that
     shows that side is drawn from it, so its arms are of that people and time and the two sides look different."""
@@ -738,18 +756,21 @@ def _faction_refs(sb: dict, proj: Path, cfg: dict, photos: dict[str, list[Path]]
     for f in sb.get("factions") or []:
         path = proj / "factions" / f"{cast.slug(f['name'])}.png"
         pics = photos.get(f["name"].lower()) or []
-        if path.exists() and not _master_ok(path, f"trang phục {f['name']}", f"A soldier of the {f['name']}: {f['look']}", sb, log):
+        look = no_lettering(f["look"])
+        if path.exists() and not _master_ok(path, f"trang phục {f['name']}", f"A soldier of the {f['name']}: {look}", sb, log):
             path.unlink(missing_ok=True)
         if not path.exists():
             if not pics:
                 continue
             prompt = (f"The reference pictures show real arms, armour and dress of the {f['name']} in that period. Full-length costume "
-                      f"reference of ONE {f['name']} soldier standing, front view, the whole body from head to feet in frame: {f['look']}. "
+                      f"reference of ONE {f['name']} soldier standing, front view, the whole body from head to feet in frame: {look}. "
                       "Follow the reference pictures for the exact shape of the helmet, armour, weapons and clothes; plain light grey "
-                      "background, soft even light, nobody else")
+                      "background, soft even light, nobody else; no writing, letters or characters anywhere (a tattoo or a banner as plain marks and colour)")
             try:
+                plain = prompt.replace("Follow the reference pictures for the exact shape of the helmet, armour, weapons and clothes; ", "")
                 _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb), _negative(cfg, sb), 832, 1216, path, backend="comfyui", refs=pics[:3]),
-                        path, f"trang phục {f['name']}", prompt, sb, log)
+                        path, f"trang phục {f['name']}", prompt, sb, log,
+                        bare=lambda note, plain=plain, path=path: images.generate(_full_prompt(cfg, plain + note, sb), _negative(cfg, sb), 832, 1216, path, backend="comfyui"))
                 log(f"Vẽ ảnh mẫu trang phục và vũ khí: {f['name']} (theo {min(3, len(pics))} ảnh tham khảo thật).")
             except Exception as e:  # noqa: BLE001 - that side is drawn from the words alone
                 log(f"Chưa vẽ được ảnh mẫu {f['name']}: {e}")
@@ -783,8 +804,10 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
         if not path.exists():
             try:
                 # the place's own look only: the story's general look would carry another country's land into it
+                plain = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
                 _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb, era=False), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui", refs=pics[:2] or None),
-                        path, f"bối cảnh {name}", prompt, sb, log)
+                        path, f"bối cảnh {name}", prompt, sb, log,
+                        bare=(lambda note, plain=plain, path=path: images.generate(_full_prompt(cfg, plain + note, sb, era=False), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui")) if pics else None)
                 keyf.write_text(key, encoding="utf-8")
                 log(f"Vẽ ảnh bối cảnh chuẩn: {name} (các cảnh ở đây giữ cùng một nơi).")
             except Exception as e:  # noqa: BLE001
@@ -1697,11 +1720,18 @@ def run_pipeline(vid: int) -> None:
     if sheets and sb.get("visual_refs"):
         try:
             photos = visref.fetch(sb, proj / "visref", log)
+            photos = visref.vet(sb, photos, proj / "visref", log) if qa else photos
+        except llm.QuotaError:
+            raise
         except Exception as e:  # noqa: BLE001
             log(f"Bỏ qua ảnh tham khảo thật: {e}")
+    if sheets:   # the reference sheets come first; the card says so rather than standing still at the drawing's start
+        db.update_video(vid, stage="sheets")
     places = _place_refs(sb, scenes, proj, cfg, log, photos) if sheets else {}
     sides = _faction_refs(sb, proj, cfg, photos, log) if sheets and sb.get("factions") else {}
-    side_looks = {f["name"]: f["look"] for f in sb.get("factions") or []}
+    if sheets:
+        db.update_video(vid, stage="images")
+    side_looks = {f["name"]: no_lettering(f["look"]) for f in sb.get("factions") or []}
     if bodies:
         face_shots = ("close", "medium", "wide", "low_angle", "over_shoulder")
     ref_scenes: set[int] = set()
@@ -2586,7 +2616,7 @@ def resume_now() -> None:
     _wake.set()
 
 
-STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "thumbnail": "làm thumbnail",
+STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "sheets": "duyệt ảnh mẫu", "thumbnail": "làm thumbnail",
                "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
 
 
@@ -2779,7 +2809,7 @@ def _ahead_once() -> None:
     if not gpu:
         return  # nothing holds the GPU (a video only rendering does not): the queue takes the next video itself
     g = db.get_video(gpu)
-    if not g or (g.get("stage") or "") not in ("images", "clips", "thumbnail", "render"):
+    if not g or (g.get("stage") or "") not in ("sheets", "images", "clips", "thumbnail", "render"):
         return  # only while the video in hand is drawing, making clips or rendering: never next to its own script or voice
     queued = [x for x in db.list_videos() if x["status"] == "queued"]
     if any(load_storyboard(x["id"]) for x in queued):
