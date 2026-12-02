@@ -359,6 +359,20 @@ def install_kokoro(log) -> None:
     test.unlink(missing_ok=True)
 
 
+def install_depth(log) -> None:
+    """2.5D parallax: Depth Anything V2 Small (Apache 2.0) reads how far each part of a picture is, on the CPU, so the
+    camera's glide over a still moves the near parts more than the far ones. Its own environment, a CPU build of torch."""
+    from ..pipeline import parallax
+
+    venv = config.TOOLS / "engines" / "depth" / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    _pip(py, ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"], log)
+    _pip(py, ["transformers>=4.45", "pillow", "numpy", "opencv-python-headless"], log)
+    log("Tải model chiều sâu lần đầu và thử một ảnh...")
+    parallax.self_test(log)
+
+
 def install_fish(log) -> None:
     """Fish Audio S2 Pro, installed the way its project documents (uv sync), on this machine - Windows included,
     as an experiment: the project itself only lists Linux and WSL, and asks for a 24 GB card. Then its voices:
@@ -621,6 +635,7 @@ INSTALLERS = {
     "comfyui": ("Cài ComfyUI", install_comfy),
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "tts_kokoro": ("Cài Kokoro (giọng tiếng Anh)", install_kokoro),
+    "depth": ("Cài hiệu ứng chiều sâu 2.5D cho ảnh", install_depth),
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
     "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),

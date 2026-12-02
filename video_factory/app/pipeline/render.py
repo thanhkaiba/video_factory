@@ -217,10 +217,23 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     log(f"Dựng {len(scenes)} cảnh ({total:.0f} giây), bộ mã hoá {encoder()}...")
 
     clips: list[tuple] = []  # (path, duration, transition into the next clip)
+    # 2.5D: the still scenes (not an AI clip, not one with a date / map label) drawn with depth when the channel asks for
+    # it; whatever is not made that way is made plainly below
+    made_3d: set[int] = set()
+    if fx.get("parallax"):
+        from . import parallax
+
+        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark")]
+        items = [{"image": str(scenes[i]["image"]), "out": str(clips_dir / f"{i:03d}.mp4"), "frames": int(round((scenes[i]["dur"] + fade) * fps)),
+                  "motion": scenes[i].get("motion", "zoom_in"), "width": width, "height": height, "fps": fps} for i in todo]
+        got = parallax.make(items, project / "depth", _venc(15), log, lambda n: tick(0.5 * n / max(1, len(scenes))))
+        made_3d = {todo[k] for k in got}
     for i, sc in enumerate(scenes):
         out = clips_dir / f"{i:03d}.mp4"
         frames = int(round((sc["dur"] + fade) * fps))
-        if sc.get("clip"):
+        if i in made_3d:
+            pass  # drawn with depth above
+        elif sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
         else:
             ov = None
