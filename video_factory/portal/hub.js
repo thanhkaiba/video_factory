@@ -441,7 +441,7 @@
     const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}</b><small>${yt
       ? `${e(c.youtube.title)} · ${nf(c.youtube.subs)} người đăng ký · ${nf(c.youtube.views)} lượt xem` : `${e(c.facebook)} · ${nf(c.fb?.followers)} người theo dõi`}</small></span></a>`;
     $v().innerHTML = `${noCat()}<section class="mg-sec">${secHead(yt ? SVC.yt : SVC.fb, yt ? "Kênh YouTube" : "Trang Facebook", yt ? "ユーチューブ" : "フェイスブック", `<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
-        ${on.length ? `<div class="sp-chans">${on.map(card).join("")}</div>` : emptyState(yt ? "Chưa kênh nào liên kết YouTube." : "Chưa kênh nào liên kết Trang Facebook.", "", "noChannels")}</section>
+        ${on.length ? `<div class="sp-chans">${on.map(card).join("")}</div>` : emptyState(yt ? `Chưa kênh nào liên kết YouTube.${off.length ? " Bấm Liên kết ở dưới." : ""}` : `Chưa kênh nào liên kết Trang Facebook.${off.length ? " Bấm Liên kết ở dưới." : ""}`, "", off.length ? "noLinked" : "noChannels")}</section>
       ${off.length ? `<section class="mg-sec">${secHead("+", "Chưa liên kết", "未接続")}<div class="sp-chans">${off.map(([k, c]) => `<div class="sp-chan">${avatar(c, 44)}<span style="flex:1"><b>${e(c.name)}</b><small>Chưa liên kết ${yt ? "YouTube" : "Facebook"}</small></span><button class="btn small primary" data-link="${yt ? "youtube" : "facebook"}" data-key="${e(k)}">Liên kết</button></div>`).join("")}</div></section>` : ""}`;
     $v().onclick = (ev) => { const b = ev.target.closest("[data-link]"); if (b) link(b.dataset.key, b.dataset.link); };
   }
@@ -463,7 +463,7 @@
     .sp-opt[aria-pressed=true]{border-color:var(--primary,#ff4fa3);box-shadow:0 0 0 3px rgba(255,79,163,.25)}.sp-opt[aria-pressed=true]::after{content:"✓";position:absolute;top:6px;right:8px;color:var(--primary,#ff4fa3);font-weight:900}
     .sp-sw{width:100%;aspect-ratio:16/10;border-radius:10px;display:grid;place-items:center;font-size:30px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
     .sp-shape{display:grid;place-items:center;border-radius:8px;background:linear-gradient(135deg,#7a5cff,#ff4fa3);color:#fff;font-size:18px}
-    .sp-days{display:flex;gap:6px;flex-wrap:wrap}.sp-days button{min-width:44px;padding:8px 10px;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit}.sp-days button[aria-pressed=true]{background:var(--primary,#ff4fa3);border-color:transparent;color:#fff;font-weight:700}
+    .sp-days{display:flex;gap:6px;flex-wrap:wrap}.sp-days button{min-width:44px;padding:8px 10px;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit}.sp-days button{border-style:dashed;opacity:.55;text-decoration:line-through}.sp-days button[aria-pressed=true]{background:var(--primary,#ff4fa3);border-style:solid;border-color:transparent;color:#fff;font-weight:700;opacity:1;text-decoration:none}.sp-days button[aria-pressed=true]::before{content:"✓ "}.sp-dsum{margin-top:8px;font-size:13px;color:var(--muted)}.sp-dsum b{color:var(--text)}
     .sp-set label.sp-l{display:block;font-weight:700;margin:16px 0 6px}
     .sp-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp-line>*{flex:0 0 auto;width:auto}.sp-line input[type=number]{width:84px}.sp-line input[type=time]{width:130px}`;
   // a small round face of the theme's character, as the icon of an AI's part of the page (a plain dot under "Tối giản")
@@ -486,18 +486,19 @@
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small>${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
-        <label class="sp-l" for="sp-voice">🎙️ Giọng đọc</label>
+        <label class="sp-l" for="sp-voice"><img class="sp-ic" src="/static/art/sticker/voice.webp" alt="">Giọng đọc</label>
         <div class="row" style="gap:8px;flex-wrap:wrap">${engines.length > 1 ? `<select id="sp-eng" style="max-width:220px">${engines.map(([k, t]) => `<option value="${e(k)}" ${k === eng ? "selected" : ""}>${e(t)}</option>`).join("")}</select>` : `<input type="hidden" id="sp-eng" value="${e(eng)}">`}
           <select id="sp-voice" style="flex:1;min-width:180px"><option value="${e(cfg.tts_voice || "")}">${e(cfg.tts_voice || "Giọng mặc định")}</option></select><button type="button" class="btn small" id="sp-hear">▶ Nghe thử</button></div>
-        <label class="sp-l" for="sp-niche">💡 Kênh nói về gì</label><textarea id="sp-niche" rows="2" placeholder="Vd: Truyện tuổi thơ làng quê Việt thập niên 8x 9x">${e(cfg.niche || "")}</textarea>
-        <label class="sp-l">📺 Dạng video</label><div class="sp-pick" role="group" aria-label="Dạng video" style="grid-template-columns:repeat(2,minmax(0,170px))">
+        <label class="sp-l" for="sp-niche"><img class="sp-ic" src="/static/art/sticker/topic.webp" alt="">Kênh nói về gì</label><textarea id="sp-niche" rows="2" placeholder="Vd: Truyện tuổi thơ làng quê Việt thập niên 8x 9x">${e(cfg.niche || "")}</textarea>
+        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/format.webp" alt="">Dạng video</label><div class="sp-pick" role="group" aria-label="Dạng video" style="grid-template-columns:repeat(2,minmax(0,170px))">
           <button type="button" class="sp-opt" data-fmt="long" aria-pressed="${cfg.format !== "short"}"><span class="sp-shape" style="width:96px;height:54px">▶</span>Video dài 16:9</button>
           <button type="button" class="sp-opt" data-fmt="short" aria-pressed="${cfg.format === "short"}"><span class="sp-shape" style="width:34px;height:60px">▶</span>Short dọc 9:16</button></div>
         <div class="sp-line"><span>Dài</span><input id="sp-dur" type="number" style="width:90px" value="${e(cfg.format === "short" ? cfg.duration_sec : cfg.duration_min)}"><span id="sp-unit">${cfg.format === "short" ? "giây" : "phút"}</span></div>
-        <label class="sp-l">🖼️ Kiểu ảnh</label><div class="sp-pick" role="group" aria-label="Kiểu ảnh">${STYLES.map(([id, label, ic, bg]) => `<button type="button" class="sp-opt" data-style="${id}" aria-pressed="${style === id}"><span class="sp-sw" style="background:${bg}">${ic}</span>${label}</button>`).join("")}
+        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/style.webp" alt="">Kiểu ảnh</label><div class="sp-pick" role="group" aria-label="Kiểu ảnh">${STYLES.map(([id, label, ic, bg]) => `<button type="button" class="sp-opt" data-style="${id}" aria-pressed="${style === id}"><span class="sp-sw" style="background:${bg}">${ic}${noArt() ? "" : `<img src="/static/art/style/${id}.webp" alt="" loading="lazy" onerror="this.remove()">`}</span>${label}</button>`).join("")}
           ${style === "own" ? `<button type="button" class="sp-opt" data-style="own" aria-pressed="true" title="${e(cfg.style_prompt)}"><span class="sp-sw" style="background:linear-gradient(135deg,#222,#555)">✨</span>Kiểu riêng của kênh</button>` : ""}</div>
-        <label class="sp-l">📅 Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
+        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/days.webp" alt="">Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
         <div class="sp-line" style="margin-top:8px"><label for="sp-time" style="margin:0">Giờ đăng</label><input id="sp-time" type="time" value="${e(cfg.publish_time || "19:00")}" style="width:130px"></div>
+        <div class="sp-dsum" id="sp-dsum" role="status"></div>
         <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div>
       <div class="card"><details class="sp-fold" id="sp-adv"><summary>${museDot()}AI tư vấn kênh <small>điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></summary><div id="adv" style="margin-top:10px"></div></details></div></div>`;
     // making videos
@@ -526,8 +527,15 @@
       if (t.id === "sp-full") { ev.preventDefault(); return go("c", key, "settings"); }
       if (t.dataset.fmt) { fmt = t.dataset.fmt; qa("[data-fmt]").forEach((b) => b.setAttribute("aria-pressed", b === t)); q("#sp-unit").textContent = fmt === "short" ? "giây" : "phút"; q("#sp-dur").value = fmt === "short" ? cfg.duration_sec || 50 : cfg.duration_min || 8; }
       if (t.dataset.style) { sty = t.dataset.style; qa("[data-style]").forEach((b) => b.setAttribute("aria-pressed", b === t)); }
-      if (t.dataset.day) t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true");
+      if (t.dataset.day) { t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true"); daySum(); }
     };
+    // the days and the hour said in words, so which days are on is never a guess
+    const daySum = () => {
+      const on = qa("[data-day]").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent.replace(/^✓\s*/, ""));
+      const at = q("#sp-time").value || "19:00";
+      q("#sp-dsum").innerHTML = !on.length ? "Chọn ít nhất một ngày đăng." : on.length === 7 ? `Đăng <b>mỗi ngày</b> lúc <b>${e(at)}</b>.` : `Đăng <b>${e(on.join(", "))}</b> lúc <b>${e(at)}</b>.`;
+    };
+    daySum(); q("#sp-time").addEventListener("input", daySum);
     const vprov = (id) => (cat.api_providers?.voice || []).find((p) => p.id === id);
     const voices = async () => {
       const en = q("#sp-eng").value, sel = q("#sp-voice"), keep = sel.value, p = vprov(en);
@@ -643,9 +651,14 @@
   window.addEventListener("beforeunload", (ev) => { if (H.active && isDirty()) { ev.preventDefault(); ev.returnValue = ""; } });
 
   // ---------------------------------------------------------------- frame (the app's own menu and header)
+  // a channel without its own picture gets a chibi face (always the same one for the same name); a letter under "Tối giản"
+  const chibiOf = (name) => { let h = 0; for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/sticker/face${1 + (h % 8)}.webp`; };
+  const noArt = () => document.documentElement.dataset.show === "none";
   const avatar = (c, size = 32) => {
     const pic = c?.youtube?.avatar || c?.fb?.avatar;
-    return pic ? `<img src="${e(pic)}" alt="" onerror="this.style.visibility='hidden'" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;flex:0 0 auto">` : `<span class="avatar" aria-hidden="true">${e((c?.name || "+").slice(0, 1).toUpperCase())}</span>`;
+    if (pic) return `<img src="${e(pic)}" alt="" onerror="this.style.visibility='hidden'" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;flex:0 0 auto">`;
+    return noArt() ? `<span class="avatar" aria-hidden="true">${e((c?.name || "+").slice(0, 1).toUpperCase())}</span>`
+      : `<span class="avatar ch-chibi" aria-hidden="true" style="background:#fff url('${chibiOf(c?.name)}') center/cover"></span>`;
   };
   function drawSide() {
     const r = H.route, item = (label, ic, link, on, badge = "") => `<a href="${link}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
@@ -658,7 +671,7 @@
     const seg = (label, attr, opts) => `<div class="side-seg" role="group" aria-label="${label}"><span class="seg-h">${label}</span><div class="seg-b">${opts.map(([v, t, on]) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${t}</button>`).join("")}</div></div>`;
     const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
-      html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run">${busy} đang làm</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
+      html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
       html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + uiSwitch;
     } else {
@@ -756,7 +769,7 @@
     const pic = c?.youtube?.avatar || c?.fb?.avatar;
     return `<a class="mg-chan" href="${href("c", k, "overview")}" style="--i:${i}">${host(k)}
       <span class="mg-chan-in">
-        <span class="mg-ava">${pic ? `<img src="${e(pic)}" alt="" onerror="this.remove()">` : e((c.name || "?").slice(0, 1))}</span>
+        <span class="mg-ava">${pic ? `<img src="${e(pic)}" alt="" onerror="this.remove()">` : noArt() ? e((c.name || "?").slice(0, 1)) : `<img src="${chibiOf(c.name)}" alt="">`}</span>
         <span class="mg-chan-copy"><b>${e(c.name)}</b><small>${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</small></span>
         <span class="mg-chips">
           <span><b>${nf(c.youtube?.subs)}</b>người đăng ký</span><span><b>${nf(c.youtube?.views)}</b>lượt xem</span><span><b>${nf(c.youtube?.comments)}</b>bình luận</span>
@@ -951,10 +964,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       // a video kept on a machine that is off: the row says why its button is grey and what to do
       // a video whose machine is off, or that no machine can take: the row says so, and what to do
       const dead = j.worker && !live(j.worker), able = j.status === "queued" ? runners(j.channel) : null;
-      const offWhy = dead && j.local_id && isReview(j) ? `<div class="job-off" role="note">Máy <b>${e(wname(j.worker))}</b> đang tắt — bật máy để duyệt</div>`
-        : dead && ["running", "waiting", "uploading", "claimed"].includes(j.status) ? `<div class="job-off" role="note">Máy <b>${e(wname(j.worker))}</b> đang tắt — video chờ máy bật lại${now() - (j.updated || 0) > 15 * 60000 ? ", hoặc giao máy khác làm lại từ đầu" : ""}</div>`
+      const mName = (w) => (simple() ? "" : ` <b>${e(wname(w))}</b>`);
+      const offWhy = dead && j.local_id && isReview(j) ? `<div class="job-off" role="note">Máy${mName(j.worker)} đang tắt — bật máy để duyệt</div>`
+        : dead && ["running", "waiting", "uploading", "claimed"].includes(j.status) ? `<div class="job-off" role="note">Máy${mName(j.worker)} đang tắt — video chờ máy bật lại${now() - (j.updated || 0) > 15 * 60000 ? ", hoặc giao máy khác làm lại từ đầu" : ""}</div>`
         : able && !able.length ? `<div class="job-off" role="note">Chưa có máy nào chạy được kênh này — <a href="${href("c", j.channel, "machines")}">xem thiếu gì</a></div>`
-        : able && !able.some(live) ? `<div class="job-off" role="note">Máy ${able.map((w) => `<b>${e(wname(w))}</b>`).join(", ")} đang tắt — bật máy để bắt đầu</div>` : "";
+        : able && !able.some(live) ? `<div class="job-off" role="note">Máy${simple() ? "" : " " + able.map((w) => `<b>${e(wname(w))}</b>`).join(", ")} đang tắt — bật máy để bắt đầu</div>` : "";
       // stuck: claimed and never started, or being made on a machine that has been off for a quarter of an hour
       const stuck = (j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000) || (dead && ["running", "waiting", "uploading"].includes(j.status) && now() - (j.updated || 0) > 15 * 60000);
       const acts = [];
@@ -1299,16 +1313,18 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     let saved = {}; try { saved = adviceFresh(JSON.parse(localStorage.getItem(AKEY(key)) || "{}") || {}); localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {}
     const store = (x) => { saved = { ...saved, ...x }; try { localStorage.setItem(AKEY(key), JSON.stringify(saved)); } catch {} };
     const can = machines().filter(nicheCan), pick = can.includes(saved.machine) ? saved.machine : can[0] || "";
-    box.innerHTML = `<div class="head"><h2 style="margin:0">✨ AI tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>
-      <div class="muted">AI tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục.</div>
+    // the simple pages: the fold is the title, one line says what it does, the machine/model/target are chosen by themselves
+    const lite = simple(), hide = lite ? ' hidden' : "";
+    box.innerHTML = `${lite ? '<span id="av-state" role="status" style="font-size:13px"></span>' : `<div class="head"><h2 style="margin:0">AI tư vấn kênh</h2><span id="av-state" role="status" style="font-size:13px"></span></div>`}
+      <div class="muted">${lite ? "AI xem số liệu kênh rồi đề xuất cách làm tốt hơn. Không có gì thay đổi cho tới khi bạn bấm áp dụng." : "AI tra cứu thị trường, đọc số liệu từng video của kênh rồi đề xuất: tiềm năng của hướng đi, thiết lập nên chỉnh, mô tả và ảnh đại diện mới, video nên gỡ, video nên làm tiếp. <b>Không có gì thay đổi</b> cho tới khi bạn bấm áp dụng từng mục."}</div>
       <div class="row" style="margin-top:10px;align-items:end;gap:10px">
         <div style="flex:1;min-width:220px"><label for="av-hint">Muốn AI xem kỹ điều gì? (không bắt buộc)</label><input id="av-hint" value="${e(saved.hint || "")}" placeholder="Vd: view giảm một tháng nay; có nên chuyển sang Shorts?"></div>
-        <div class="fit" style="min-width:180px"><label for="av-machine">Máy chạy AI</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có AI</option>'}</select></div>
-        <div class="fit" style="min-width:200px"><label for="av-ai">AI và model</label><select id="av-ai">${aiChoices(pick, saved.ai)}</select></div>
-        <div class="fit" style="min-width:150px"><label for="av-target">Mục tiêu điểm</label><select id="av-target">${[0, 70, 80, 90, 100].map((t) => `<option value="${t}" ${(saved.target ?? 80) === t ? "selected" : ""}>${t ? `Lên ${t}/100` : "Không đặt"}</option>`).join("")}</select></div>
+        <div class="fit" style="min-width:180px"${hide}><label for="av-machine">Máy chạy AI</label><select id="av-machine">${can.length ? can.map((id) => `<option value="${e(id)}" ${id === pick ? "selected" : ""}>${e(wname(id))}</option>`).join("") : '<option value="">Chưa có máy nào đang bật có AI</option>'}</select></div>
+        <div class="fit" style="min-width:200px"${hide}><label for="av-ai">AI và model</label><select id="av-ai">${aiChoices(pick, saved.ai)}</select></div>
+        <div class="fit" style="min-width:150px"${hide}><label for="av-target">Mục tiêu điểm</label><select id="av-target">${[0, 70, 80, 90, 100].map((t) => `<option value="${t}" ${(saved.target ?? 80) === t ? "selected" : ""}>${t ? `Lên ${t}/100` : "Không đặt"}</option>`).join("")}</select></div>
         <button class="btn primary fit" id="av-go" ${can.length ? "" : "disabled"}>${saved.result ? "Tư vấn lại" : "Xin tư vấn"}</button></div>
-      ${can.length ? "" : `<div class="job-off" role="note" style="margin-top:8px">Chưa tư vấn lại được: không có máy nào đang bật có AI${machines().length ? ` (máy ${machines().map((id) => `<b>${e(wname(id))}</b>`).join(", ")} đang tắt)` : ""}. Bật máy rồi bấm lại.${saved.result ? ` Kết quả bên dưới là của lần tư vấn trước (${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "cũ"}), chưa theo thông số mới.` : ""}</div>`}
-      ${yt.title ? "" : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: AI chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
+      ${can.length ? "" : lite ? `<div class="job-off" role="note" style="margin-top:8px">Máy đang tắt: bật máy rồi bấm lại.</div>` : `<div class="job-off" role="note" style="margin-top:8px">Chưa tư vấn lại được: không có máy nào đang bật có AI${machines().length ? ` (máy ${machines().map((id) => `<b>${e(wname(id))}</b>`).join(", ")} đang tắt)` : ""}. Bật máy rồi bấm lại.${saved.result ? ` Kết quả bên dưới là của lần tư vấn trước (${saved.at ? new Date(saved.at).toLocaleString("vi-VN") : "cũ"}), chưa theo thông số mới.` : ""}</div>`}
+      ${yt.title ? "" : lite ? `<div class="muted" style="margin-top:8px;font-size:13px">Liên kết YouTube để AI đọc được số liệu video.</div>` : `<div class="job-off" role="note" style="margin-top:8px">Kênh chưa kết nối YouTube: AI chỉ nhận xét được hướng đi và thiết lập, không đọc được video, mô tả hay số liệu.</div>`}
       ${pick && behind(pick) ? `<div class="job-off" role="note" style="margin-top:8px">Máy <b>${e(wname(pick))}</b> đang chạy bản app ${e(verOf(pick))}; tư vấn kênh cần bản mới (${e(H.latest.tag)}). <a href="${href("m", pick)}">Cập nhật máy</a> rồi quay lại đây.</div>` : ""}
       <div id="av-out" style="margin-top:14px"></div>`;
     const state = q("#av-state"), out = q("#av-out"), ask = q("#av-go");
@@ -2833,7 +2849,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   function openBellHub() {
     const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
-    const V = window.VFVoice, desk = !pushCan() && window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
+    const V = window.VFVoice, desk = !simple() && !pushCan() && window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
     // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
     const who = (a) => (V?.face ? `<span class="gv-who">${V.face("", a.who || teller(a.id))}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
     const body = (a) => (V ? `${V.balloon ? V.balloon(a.say || String(a.text || "").replace(/[.…]*$/, "!"), { error: "bad", off: "bad", hot: "bad", warn: "bad", done: "good", review: "ask" }[a.kind]) : `<span class="fuki" aria-hidden="true">${e(a.say || a.text)}</span>`}<span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
@@ -3441,7 +3457,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const dis = P.busy ? " disabled" : "";
     const btns = (st === "on" ? `<button class="btn small" id="bn-push-test"${dis}>Gửi thử</button><button class="btn small" id="bn-push-off"${dis}>Tắt trên máy này</button>` : st === "off" ? `<button class="btn small primary" id="bn-push-on"${dis}>Bật thông báo</button>` : "")
       + (st === "blocked" || st === "ios" ? '<button class="btn small primary" id="bn-push-how">Xem cách bật trên máy này</button>' : "")
-      + (P.install && !isApp() ? '<button class="btn small" id="bn-install">Cài làm ứng dụng</button>' : "");
+      + (P.install && !isApp() && !simple() ? '<button class="btn small" id="bn-install">Cài làm ứng dụng</button>' : "");
+    // the simple pages say nothing about a browser that cannot be helped
+    if (simple() && st === "none") { box.remove(); return; }
     box.innerHTML = `<div class="muted" style="font-size:13px;font-weight:400">${line}</div>${btns ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns}</div>` : ""}`;
   }
   function pushClick(id) {

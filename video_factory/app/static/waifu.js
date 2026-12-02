@@ -569,6 +569,7 @@
     const [id, def] = t, key = `vf-tour-${id}`;
     if (!force && def.manual) return;
     try { if (!force && localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch {}
+    document.body.classList.remove('menu');   // the tour is starting: the phone's open menu would cover what it points at
     const steps = def.steps.map(([sel, text]) => [document.querySelector(sel), text]).filter(([el]) => el && el.offsetParent !== null);
     if (steps.length) runTour(steps);
   }
@@ -861,6 +862,7 @@
     ramHigh: ['Máy {m} gần hết RAM ({n} GB)! Em chạy hụt hơi luôn rồi đạo diễn ơi~', 'RAM máy {m} sắp đầy: {n} GB! Đầu em quay mòng mòng rồi nè…', 'RAM máy {m} đầy tới {n} GB rồi! Đạo diễn cho vào nhiều quá, em ôm không xuể~'],
     queueEmpty: ['Lịch quay trống trơn à~ đạo diễn ơi, mình làm tập mới đi, em rảnh lắm đó ♡', 'Chưa có video nào trong hàng đợi… giao việc cho em đi, đừng để em buồn mà~', 'Studio đang rảnh: 0 video trong hàng đợi! Hay là… mình hẹn hò chút đi đạo diễn ♡', 'Hàng đợi trống trơn~ đạo diễn không… làm gì em sao? Ý em là làm video á ♡'],
     filterEmpty: ['Mục này chưa có video nào hết á~', 'Em lục tung lên rồi… 0 video ở mục này thôi đạo diễn ơi!'],
+    noLinked: ['Kênh có sẵn rồi nè, chỉ chưa nối thôi~ bấm Liên kết ở dưới là xong nha ♡', 'Nối kênh vào là em đọc được lượt xem liền~ bấm Liên kết ở dưới nha'],
     noChannels: ['Studio chưa có kênh nào hết~ đạo diễn mở kênh đầu tiên cho em debut đi ♡', 'Chưa có kênh nào à… tạo một kênh đi, em nóng lòng lên sóng lắm rồi~'],
     noMachines: ['Chưa có máy nào trong tổ sản xuất hết! Đạo diễn thêm một máy cho em đỡ cô đơn nha~', 'Em chưa có máy nào để dựng video… ghép máy đầu tiên đi đạo diễn ♡'],
     noReview: ['Không còn video nào chờ duyệt~ đạo diễn nghỉ tay, uống trà với em nha ♡', 'Bàn duyệt trống trơn rồi! Giờ đạo diễn chỉ cần ngắm em thôi~', 'Hết video chờ duyệt rồi~ đạo diễn rảnh tay thì… xoa đầu em cũng được ♡'],
@@ -888,7 +890,7 @@
     ask: ['Đạo diễn ơi!', 'Này này!', 'Ting ting!'], quiet: ['Ơ kìa!', 'Hmm…', 'Im ắng ghê!'],
   };
   const MOOD = { failed: 'bad', machineOff: 'bad', machineHot: 'bad', machinePaused: 'bad', diskLow: 'bad', ramHigh: 'bad', published: 'good', scheduled: 'good', done: 'good', machineBack: 'good',
-    review: 'ask', scriptReview: 'ask', refs: 'ask', queueEmpty: 'quiet', filterEmpty: 'quiet', noChannels: 'quiet', noMachines: 'quiet', noReview: 'quiet', noNotes: 'quiet' };
+    review: 'ask', scriptReview: 'ask', refs: 'ask', queueEmpty: 'quiet', filterEmpty: 'quiet', noChannels: 'quiet', noLinked: 'quiet', noMachines: 'quiet', noReview: 'quiet', noNotes: 'quiet' };
   const exclaim = (kind, text, seed) => {
     let t = String(text || '').trim();
     t = t.replace(/\.$/, '!').replace(/([^!?…♡.~])$/, '$1!');          // a flat ending becomes a shout; "?", "…" and "♡" keep theirs
