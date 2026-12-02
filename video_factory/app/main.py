@@ -922,6 +922,10 @@ def update_video(vid: int, body: dict):
         meta["tags"] = [t.strip() for t in body["tags"] if t.strip()]
     if "research" in body:  # the owner may correct or extend what the AI found
         (jobs.project_dir(vid) / "research.txt").write_text(str(body["research"]), encoding="utf-8")
+    if "publish_now" in body:  # this one video goes public as soon as it is up, whatever the channel's posting time
+        meta["publish_now"] = bool(body["publish_now"])
+        if meta["publish_now"]:
+            body = {**body, "publish_at": None}
     db.update_video(vid, title=body.get("title", v["title"]), meta=meta, publish_at=body.get("publish_at", v["publish_at"]) or None)
     return {"ok": True}
 

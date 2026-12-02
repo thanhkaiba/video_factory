@@ -2374,17 +2374,20 @@ def publish(vid: int) -> None:
         cfg = ch["config"]
         proj = project_dir(vid)
         try:
-            publish_at = v["publish_at"]
+            now = bool(v["meta"].get("publish_now"))   # the owner wants this one out at once, not at the channel's time
+            publish_at = None if now else v["publish_at"]
             if publish_at:
                 # YouTube publishes at once when the time is already past, so a stale or past slot is never reused.
                 when = dt.datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
                 if when < dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15):
                     db.log(vid, "Giờ hẹn cũ đã qua hoặc quá sát, xếp lại lịch.")
                     publish_at = None
-            if not publish_at and cfg.get("publish_time"):
+            if not publish_at and cfg.get("publish_time") and not now:
                 publish_at = next_slot(ch["id"], cfg["publish_time"], cfg.get("publish_days") or "")
                 if not publish_at:
                     raise RuntimeError("Giờ công khai của kênh không đúng dạng HH:MM.")
+            if now:
+                db.log(vid, "Video này đăng công khai ngay khi tải lên xong (không theo giờ hẹn của kênh).")
             db.update_video(vid, status="uploading", progress=0, error="", publish_at=publish_at)
             # Subtitles burned into the picture: a caption track too shows every line twice for viewers with CC on.
             srt = None if cfg.get("subtitle_enabled", True) else proj / "subs.srt"
