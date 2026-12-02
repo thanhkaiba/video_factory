@@ -149,8 +149,21 @@
     let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
     setShow(showNow() === 'none' ? back : 'none');
   }, true);
+  // The portal by day and by night: light from 6 in the morning, dark from 6 in the evening, by the clock of the
+  // device it is read on ("auto", the default); or always light, or always dark - remembered by this browser.
+  const nightMode = () => { try { const v = localStorage.getItem('vf-night'); return v === 'light' || v === 'dark' ? v : 'auto'; } catch { return 'auto'; } };
+  const isNight = () => { const m = nightMode(), h = new Date().getHours(); return m === 'dark' || (m === 'auto' && (h >= 18 || h < 6)); };
+  function applyNight() {
+    const el = document.documentElement, look = isNight() ? 'dark' : 'light';
+    if (el.dataset.theme === look && el.dataset.palette === look) return;
+    el.dataset.theme = look; el.dataset.palette = look;
+    try { localStorage.setItem('vf-theme', look); localStorage.setItem('vf-palette', look); } catch {}
+    themeColor();
+    dispatchEvent(new Event('vf-night'));
+  }
+  const setNight = (m) => { try { localStorage.setItem('vf-night', m); } catch {} applyNight(); };
   function initAppearance() {
-    if (!LOCAL_APP) { const el = document.documentElement; el.dataset.theme = 'light'; el.dataset.palette = 'light'; try { localStorage.setItem('vf-theme', 'light'); localStorage.setItem('vf-palette', 'light'); } catch {} }   // the portal is Sakura for everyone
+    if (!LOCAL_APP) { applyNight(); setInterval(applyNight, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) applyNight(); }); }   // the portal is Sakura for everyone
     themeColor();
     const theme = document.querySelector('#theme-btn');
     // no button for the look in the top bar any more: the day's look comes from the robot check (hub.js gate)
@@ -192,7 +205,7 @@
     });
     dialog.querySelector('input').onchange = ev => setShow(ev.target.checked ? 'none' : 'full');
   }
-  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow } };
+  window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow }, night: { get: nightMode, set: setNight, on: isNight } };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
   document.addEventListener('DOMContentLoaded', initAppearance);
   // Phones show a table as a stack of cards, one line per cell: every cell carries its column's name so the stack still reads.

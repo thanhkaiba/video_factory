@@ -284,12 +284,42 @@
   GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
   const isReview = (j) => GROUPS.review.includes(j.status);
   const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.later ? " · ⏸ tạm dừng" : ""}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
+  // ---------------------------------------------------------------- one family of drawn icons instead of emoji
+  // Labels all over these pages were written with an emoji in front ("👁 1.204", "🌐 IP công cộng"): each system draws
+  // those its own way, in its own colours. A label that starts with one of them gets the drawn icon of the same meaning
+  // (ICONS in app.js: one stroke, the colour of the text around it). What viewers and owners wrote themselves - titles,
+  // comments, names, anything typed into a field - is never touched.
+  const EMO = { "👁": "eye", "👍": "like", "💬": "comment", "🖼": "image", "🌐": "globe", "🏠": "home", "📍": "pin", "📡": "tower", "🚀": "speed", "📶": "signal", "🧠": "cpu", "🧩": "ram",
+    "💾": "disk", "🎮": "gpu", "⚡": "zap", "🤖": "bot", "🔌": "plug", "🔋": "battery", "😴": "moon", "🎬": "film", "🔎": "search", "🔔": "bell", "🔑": "key", "🔒": "lock", "⏸": "pause",
+    "⚠": "warn", "✅": "ok", "📝": "edit", "⛔": "bad", "🔥": "flame", "📱": "phone", "💻": "laptop", "📦": "box", "🎨": "palette", "↻": "refresh", "↺": "refresh" };
+  const EMO_RE = new RegExp(`^(\\s*)(${Object.keys(EMO).join("|")})\\uFE0F?(\\s?)`, "u");
+  const EMO_SKIP = "input,textarea,select,option,script,style,[contenteditable],.cm-t,.cm-h,.sh-t,.vc-t,.gv-say,.sp-ref-art,.vft-card,h3,[data-raw]";
+  function iconize(root) {
+    if (!root || root.nodeType !== 1 || root.closest?.(EMO_SKIP)) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.length < 400 && EMO_RE.test(n.nodeValue) && !n.parentElement?.closest(EMO_SKIP)) found.push(n);
+    for (const n of found) {
+      const m = n.nodeValue.match(EMO_RE), t = document.createElement("template");
+      t.innerHTML = icon(EMO[m[2]], "ic");
+      n.nodeValue = n.nodeValue.slice(m[0].length);
+      n.parentNode.insertBefore(t.content, n);
+      if (n.nodeValue && m[3]) n.parentNode.insertBefore(document.createTextNode(" "), n);
+    }
+  }
+  let iconizeDue = false;
+  new MutationObserver((list) => {
+    if (iconizeDue) return;
+    if (!list.some((m) => m.addedNodes.length || m.type === "characterData")) return;
+    iconizeDue = true;
+    requestAnimationFrame(() => { iconizeDue = false; iconize(document.body); });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   const jobName = (j) => j.title || j.topic || (j.kind === "crawl" ? "Quét nguồn" : j.status === "queued" ? "AI sẽ tự chọn chủ đề" : "AI đang chọn chủ đề…");
 
   // A channel's numbers, by where they come from: YouTube (all time, the last 28 days, the Partner Programme's 12 months),
   // its Facebook page if it has one, and the studio's own work on it
   function chanStats(c, key, yt, f, js) {
-    const sec = (cls, title, sub, body) => `<section class="cs-sec ${cls}"><h3 class="cs-h">${title}${sub ? ` <small class="muted">${sub}</small>` : ""}</h3><div class="kpis cs-kpis">${body}</div></section>`;
+    const sec = (cls, title, sub, body, act = "") => `<section class="cs-sec ${cls}"><h3 class="cs-h" data-raw><span class="cs-h-t">${title}${sub ? ` <small class="muted">${sub}</small>` : ""}</span>${act}</h3><div class="kpis cs-kpis">${body}</div></section>`;
+    const again = c.has_logins ? `<button type="button" class="btn small cs-again" data-stats="1" title="Lấy số liệu mới nhất từ YouTube và Facebook">${icon("refresh", "ic")} Cập nhật</button>` : "";
     const dash = (label, why) => `<div class="kpi" title="${e(why)}"><div class="n">—</div><div class="l">${label}</div></div>`;
     const sgn = (n) => (n > 0 ? `+${nf(n)}` : nf(n));
     const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -307,10 +337,10 @@
     const vids = href("c", key, "videos");
     const studio = kpi(js.filter((j) => GROUPS.active.includes(j.status)).length, "Đang làm", vids) + kpi(js.filter(isReview).length, "Chờ duyệt", withFilter(vids, "review"))
       + kpi(js.filter((j) => GROUPS.done.includes(j.status)).length, "Đã đăng / xong", withFilter(vids, "done")) + kpi(js.filter((j) => j.status === "error").length, "Lỗi", withFilter(vids, "bad"));
-    return `<div class="cs-wrap">${sec("cs-yt", `${SVC.yt} YouTube`, yt.stats_at ? `cập nhật ${ago(yt.stats_at)}` : "", ytBody)}
+    return `<div class="cs-wrap">${sec("cs-yt", `${SVC.yt} YouTube`, yt.stats_at ? `cập nhật ${ago(yt.stats_at)}` : "", ytBody, again)}
       ${yt.title ? sec("cs-yt cs-28", `${SVC.yt} 28 ngày qua`, "YouTube Analytics, chậm 1–2 ngày", d28) : ""}
       ${c.facebook ? sec("cs-fb", `${SVC.fb} Facebook`, e(c.facebook), fbBody) : ""}
-      ${sec("cs-st", "🎬 Trong studio", "video portal đang làm cho kênh", studio)}</div>`;
+      ${sec("cs-st", `${icon("film", "ic")} Trong studio`, "video portal đang làm cho kênh", studio)}</div>`;
   }
   // ---------------------------------------------------------------- the simple face of the portal
   // Two faces of the same pages: "Đơn giản" for someone who only wants their YouTube / Facebook channels to get videos
@@ -475,6 +505,38 @@
     ["comic", "Truyện tranh", "💥", "linear-gradient(135deg,#ffd23f,#ee4266 55%,#3bceac)", "comic book illustration, bold ink outlines, halftone shading, vivid colors"],
     ["retro", "Hoài cổ 8x 9x", "📻", "linear-gradient(135deg,#6b4f3a,#c9a27e 55%,#efe1c6)", "nostalgic 1990s illustration, warm faded colors, soft film grain"],
   ];
+  // ---------------------------------------------------------------- settings that show what they choose
+  // A channel's picture style, the tone of the whole video and where the words sit on its thumbnail were chosen from
+  // bare lists and a text box: each now carries a small picture of the choice, drawn beside the field and following it.
+  const LOOK_FX = { none: "none", cinematic: "contrast(1.18) saturate(.92) brightness(.94)", warm: "sepia(.28) saturate(1.2) hue-rotate(-8deg)", cool: "saturate(.95) hue-rotate(14deg) brightness(1.02) contrast(1.05)", vintage: "sepia(.55) contrast(.92) saturate(.85)", bw: "grayscale(1) contrast(1.1)" };
+  function formPreviews(root) {
+    if (!root) return;
+    const sp = root.querySelector("#c-style_prompt");
+    if (sp && !sp._prev) {
+      sp._prev = true;
+      const row = document.createElement("div"); row.className = "pv-styles"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Kiểu ảnh có sẵn");
+      const paint = () => { const cur = STYLES.find((x) => x[4] === sp.value.trim())?.[0] || ""; row.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pvStyle === cur))); };
+      row.innerHTML = `<span class="pv-l">Chọn nhanh một kiểu (điền sẵn ô bên dưới, sửa thêm được):</span><div class="pv-row">${STYLES.map(([id, label, , bg]) => `<button type="button" class="pv-style" data-pv-style="${id}"><span class="pv-sw" style="background:${bg}"><img src="/static/art/style/${id}.webp" alt="" loading="lazy" onerror="this.remove()"></span><span data-raw>${label}</span></button>`).join("")}</div>`;
+      row.onclick = (ev) => { const b = ev.target.closest("[data-pv-style]"); if (!b) return; sp.value = STYLES.find((x) => x[0] === b.dataset.pvStyle)[4]; sp.dispatchEvent(new Event("input", { bubbles: true })); sp.dispatchEvent(new Event("change", { bubbles: true })); paint(); };
+      (sp.previousElementSibling || sp).after(row); sp.addEventListener("input", paint); paint();
+    }
+    const tl = root.querySelector("#c-thumb_layout");
+    if (tl && !tl._prev) {
+      tl._prev = true;
+      const box = document.createElement("div"); box.className = "pv-thumb";
+      const paint = () => { const v = tl.value || "auto"; box.dataset.pos = v; box.innerHTML = `<div class="pv-tb"><i class="pv-face"></i><b class="pv-words"><u></u><u></u><u class="hot"></u></b></div><small class="muted">${{ auto: "AI tự chọn chỗ đặt chữ theo từng ảnh (ví dụ minh hoạ)", left: "Chữ luôn nằm bên trái, hình bên phải", right: "Chữ luôn nằm bên phải, hình bên trái", bottom: "Chữ luôn nằm ở dưới, hình phía trên" }[v] || ""}</small>`; };
+      tl.after(box); tl.addEventListener("change", paint); paint();
+    }
+    const lk = root.querySelector("#c-look");
+    if (lk && !lk._prev) {
+      lk._prev = true;
+      const box = document.createElement("div"); box.className = "pv-look";
+      box.innerHTML = Object.keys(LOOK_FX).map((k) => `<button type="button" data-pv-look="${k}" title="${e([...lk.options].find((o) => o.value === k)?.textContent || k)}"><span style="filter:${LOOK_FX[k]}"><img src="/static/art/style/film.webp" alt="" loading="lazy" onerror="this.remove()"></span><small data-raw>${e(([...lk.options].find((o) => o.value === k)?.textContent || k).split(" (")[0])}</small></button>`).join("");
+      const paint = () => box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pvLook === (lk.value || "none"))));
+      box.onclick = (ev) => { const b = ev.target.closest("[data-pv-look]"); if (!b) return; lk.value = b.dataset.pvLook; lk.dispatchEvent(new Event("change", { bubbles: true })); paint(); };
+      lk.after(box); lk.addEventListener("change", paint); paint();
+    }
+  }
   const DAYS = [["2", "T2"], ["3", "T3"], ["4", "T4"], ["5", "T5"], ["6", "T6"], ["7", "T7"], ["CN", "CN"]];
   const SP_CSS = `.sp-one .sp-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sp-one .sp-chips>span{padding:6px 12px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.06));font-size:13px}.sp-one .sp-chips>span b{margin-right:4px}.sp-one .sp-chips{align-items:center}
     .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary small{flex-basis:100%;padding-left:22px;font-size:13px}.sp-dot{display:inline-block;width:30px;height:30px;border-radius:50%;object-fit:cover;object-position:50% 12%;border:2px solid var(--primary,#ff4fa3);background:linear-gradient(135deg,var(--primary,#ff4fa3),#7a5cff);flex:0 0 auto}.sp-fold>summary::-webkit-details-marker{display:none}
@@ -531,7 +593,7 @@
           <button type="button" class="sp-opt" data-fmt="long" aria-pressed="${cfg.format !== "short"}"><span class="sp-shape" style="width:96px;height:54px">▶</span>Video dài 16:9</button>
           <button type="button" class="sp-opt" data-fmt="short" aria-pressed="${cfg.format === "short"}"><span class="sp-shape" style="width:34px;height:60px">▶</span>Short dọc 9:16</button></div>
         <div class="sp-line"><span>Dài</span><input id="sp-dur" type="number" style="width:90px" value="${e(cfg.format === "short" ? cfg.duration_sec : cfg.duration_min)}"><span id="sp-unit">${cfg.format === "short" ? "giây" : "phút"}</span></div>
-        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/style.webp" alt="">Kiểu ảnh</label><div class="sp-pick" role="group" aria-label="Kiểu ảnh">${STYLES.map(([id, label, ic, bg]) => `<button type="button" class="sp-opt" data-style="${id}" aria-pressed="${style === id}"><span class="sp-sw" style="background:${bg}">${ic}${noArt() ? "" : `<img src="/static/art/style/${id}.webp" alt="" loading="lazy" onerror="this.remove()">`}</span>${label}</button>`).join("")}
+        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/style.webp" alt="">Kiểu ảnh</label><div class="sp-pick" role="group" aria-label="Kiểu ảnh">${STYLES.map(([id, label, ic, bg]) => `<button type="button" class="sp-opt" data-style="${id}" aria-pressed="${style === id}"><span class="sp-sw" style="background:${bg}"><img src="/static/art/style/${id}.webp" alt="" loading="lazy" onerror="this.remove()"></span>${label}</button>`).join("")}
           ${style === "own" ? `<button type="button" class="sp-opt" data-style="own" aria-pressed="true" title="${e(cfg.style_prompt)}"><span class="sp-sw" style="background:linear-gradient(135deg,#222,#555)">✨</span>Kiểu riêng của kênh</button>` : ""}</div>
         <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/days.webp" alt="">Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
         <div class="sp-line" style="margin-top:8px"><label for="sp-time" style="margin:0">Giờ đăng</label><input id="sp-time" type="time" value="${e(cfg.publish_time || "19:00")}" style="width:130px"></div>
@@ -551,7 +613,7 @@
       H.vstats ||= {}; H.vstatsAt ||= {};
       if (now() - (H.vstatsAt[key] || 0) < 600000) return;
       H.vstatsAt[key] = now();
-      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; } catch { H.vstatsAt[key] = 0; return; }
+      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; (H.vstatsGot ||= {})[key] = now(); } catch { H.vstatsAt[key] = 0; return; }
       const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
     };
     // the newest comments under the channel's videos and Shorts, read from YouTube (kept ten minutes)
@@ -752,11 +814,12 @@
     const all = jobsOf(), need = all.filter(([, j]) => isReview(j)).length, busy = all.filter(([, j]) => GROUPS.active.includes(j.status)).length;
     let html = VFStudio.brand();
     // the whole menu stays on every page; the channel being worked on opens its own pages right under its name
+    onlineBtn();
     const on = machines().filter(live).length;
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
     // two plain choices, each in words: the one in use is lit, the other is pressed to change
     const seg = (label, attr, opts) => `<div class="side-seg" role="group" aria-label="${label}"><span class="seg-h">${label}</span><div class="seg-b">${opts.map(([v, t, on]) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${t}</button>`).join("")}</div></div>`;
-    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
+    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}${window.VFStudio?.night ? seg("Sáng / tối", "data-night-set", [["auto", "Tự động", window.VFStudio.night.get() === "auto"], ["light", "Sáng", window.VFStudio.night.get() === "light"], ["dark", "Tối", window.VFStudio.night.get() === "dark"]]) : ""}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
@@ -817,7 +880,7 @@
     // replaces them in the same instant, one that must ask the server first (keys, admins) when its answer comes.
     busy(true);
     v.scrollTop = 0;
-    const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); };
+    const done = () => { if (tok !== H.tok) return; busy(false); if (r.page === "machines" || r.page === "machine") viewOnly(); pageHead(); formPreviews($v()); };
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
       const lite = simple(), page = { dash: lite ? simpleHome : drawDash, queue: drawQueue, machines: lite ? simpleMachines : drawMachines, machine: () => machineDetail(r.id),
@@ -1085,6 +1148,15 @@
         : `<div class="muted" style="padding:8px 0">${mode === "review" ? "" : "Chưa có video nào."}</div>`;
       return;
     }
+    // "Video gần đây" on a channel's overview: the newest few as plain rows (state, title, when, its numbers, the way
+    // to it) - the full cards with every button are one tap away, on the channel's Video page
+    if (mode === "recent") {
+      const rows = [...list].sort((x, y) => (y[1].updated || y[1].created || 0) - (x[1].updated || x[1].created || 0)).slice(0, 8);
+      const html = `<ul class="vrecent">${rows.map(([, j]) => { const vs = j.youtube_id && H.vstats?.[j.youtube_id], on = j.youtube_id && GROUPS.done.includes(j.status);
+        return `<li class="vrc"><div class="vrc-b"><span class="vrc-t" title="${e(jobName(j))}">${e(jobName(j))}</span><div class="vrc-m">${jobLabel(j)}<span class="muted">${ago(j.updated || j.created)}</span>${vs ? `<span class="vr-n">${icon("eye", "ic")}<b>${nf(vs.views)}</b></span><span class="vr-n">${icon("like", "ic")}<b>${nf(vs.likes)}</b></span><span class="vr-n">${icon("comment", "ic")}<b>${nf(vs.comments)}</b></span>` : ""}</div></div>${on ? `<a class="btn small" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">${icon("play", "ic")} YouTube</a>` : ""}</li>`; }).join("")}</ul>${list.length > rows.length ? `<a class="btn small" style="margin-top:10px" href="${href("c", key, "videos")}">Xem cả ${list.length} video</a>` : ""}`;
+      if (box._html !== html) { box._html = html; box.innerHTML = html; }
+      return;
+    }
 const held = box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON" ? Object.entries(document.activeElement.dataset)[0] : null;
     givePics(list);
         const notes = [], note = (h) => (h ? (notes.push(h), `\x01${notes.length - 1}\x01`) : "");
@@ -1193,8 +1265,27 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/sticker/onair.webp" alt="" aria-hidden="true">' : "";
       return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
     }).join("");
-    const raw = secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
-      + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : "");
+    // a channel's videos by their numbers on YouTube: which one has the most views, likes, comments. A plain ranked
+    // list (place, title, the three numbers, the way to YouTube) instead of the cards; "Mới nhất" brings the cards back.
+    const SORTS = [["", "Mới nhất"], ["views", "Lượt xem"], ["likes", "Lượt thích"], ["comments", "Bình luận"]];
+    const canSort = mode === "channel" && key && !hid && H.channels[key]?.has_logins;
+    const sortKey = canSort ? H.vsort || "" : "";
+    const sortBar = canSort ? `<div class="vsort" role="group" aria-label="Sắp xếp video"><span class="vsort-l">${icon("sort", "ic")} Sắp xếp</span>${SORTS.map(([k, t]) => `<button type="button" class="vsort-b" data-vsort="${k}" aria-pressed="${k === sortKey}">${t}</button>`).join("")}</div>` : "";
+    const ranked = () => {
+      if (!H.vstats || !H.vstatsGot?.[key]) return '<div class="muted ld-tag" role="status" style="padding:8px 0">Đang lấy số liệu từ YouTube…</div>';
+      const rows = jobsOf(key).map(([id, j]) => [id, j, H.vstats[j.youtube_id]]).filter(([, j, vs]) => j.youtube_id && vs && !j.hidden).sort((a, b) => (b[2][sortKey] || 0) - (a[2][sortKey] || 0));
+      if (!rows.length) return '<div class="muted" style="padding:8px 0">Chưa có video nào của kênh trên YouTube.</div>';
+      const cell = (k, ic, title, vs) => `<span class="vr-n${k === sortKey ? " on" : ""}" title="${title}">${icon(ic, "ic")}<b>${nf(vs[k] || 0)}</b></span>`;
+      return `<ol class="vrank">${rows.map(([id, j, vs], i) => `<li class="vr${i < 3 ? " top" : ""}"><span class="vr-i">${i + 1}</span><a class="vr-pic" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></a>
+        <div class="vr-b"><a class="vr-t" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" title="${e(jobName(j))}">${e(jobName(j))}</a><div class="vr-nums">${cell("views", "eye", "Lượt xem", vs)}${cell("likes", "like", "Lượt thích", vs)}${cell("comments", "comment", "Bình luận", vs)}<span class="vr-when muted">${ago(j.updated || j.created)}</span></div></div></li>`).join("")}</ol>`;
+    };
+    if (sortKey && !H.vstatsGot?.[key] && !H.vstatsBusy) {
+      H.vstatsBusy = true;
+      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; (H.vstatsGot ||= {})[key] = now(); })
+        .catch((err) => { H.vsort = ""; say(`Chưa lấy được số liệu YouTube: ${err.message || ""}`); }).finally(() => { H.vstatsBusy = false; box._html = ""; drawJobList(box); });
+    }
+    const raw = sortBar + (sortKey ? ranked() : secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
+      + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : ""));
     if (!box._moreBound) { box._moreBound = true; box.addEventListener("toggle", (ev) => { if (ev.target.matches?.(".sp-more")) H.moreOpen = ev.target.open; }, true); }
     // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
     const said = {}; notes.forEach((n) => { said[n] = (said[n] || 0) + 1; });
@@ -1202,13 +1293,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const html = shared.map((n) => n.replace('class="job-off"', 'class="job-off job-off-all"').replace(/<\/div>$/, ` <span class="muted">· ${said[n]} video</span></div>`)).join("")
       + raw.replace(/\x01(\d+)\x01/g, (_, i) => (shared.includes(notes[i]) ? "" : notes[i]));
     box.style.setProperty("--t", `${(-((Date.now() / 1000) % 3600)).toFixed(2)}s`);
-    if (box._html !== html || !box.querySelector(".vcards")) box.innerHTML = html;
+    if (box._html !== html || !box.querySelector(".vcards, .vrank, .ld-tag")) box.innerHTML = html;
     box._html = html;
     const moved = box.querySelectorAll(".vcard[data-p]");
     if (moved.length) { void box.offsetWidth; moved.forEach((el) => { el.style.setProperty("--p", el.dataset.p); el.removeAttribute("data-p"); }); }
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
+      if (t.dataset.vsort != null) { H.vsort = t.dataset.vsort; box._html = ""; return void drawJobList(box); }
       if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
       if (t.dataset.thumbs) return void thumbsBox(H.jobs[t.dataset.thumbs]);
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
@@ -2847,14 +2939,55 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const rows = Object.values(a.ais).map((x) => `<div style="margin-top:6px"><b>${e(x.label)}</b> · ${who(x)}<br>${!x.ok ? '<span class="badge bad">Chưa dùng được</span>'
       : x.out_until > now() ? `<span class="badge bad">Hết hạn mức · mở lại lúc ${hm(x.out_until)}</span>` : '<span class="badge ok">Đang dùng được</span>'}</div>`).join("");
     const fb = !a.fallback ? "không đặt (hết hạn mức thì hàng đợi chờ)" : a.fallback_same ? `${e(a.fallback)} · <b style="color:#b45309">trùng với AI chính nên không thay được khi hết hạn mức</b>` : e(a.fallback);
-    return `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line,rgba(0,0,0,.15))"><b>🤖 AI của máy</b>
+    return `<div class="md-ai"><h3 class="md-h3" data-raw>${icon("bot", "ic")} AI của máy</h3>
       <div style="margin-top:4px">Viết kịch bản: <b>${e(a.writer || "")}</b><br>Duyệt / chấm: <b>${e(a.reviewer || "")}</b><br>Dự phòng: ${fb}</div>
       <div style="margin-top:6px">${a.on_fallback ? `<span class="badge warn">Đang chạy bằng AI dự phòng</span> <span class="muted">${e(a.note || "")}</span>` : '<span class="muted">Không dùng dự phòng lúc này.</span>'}</div>${rows}</div>`;
   }
   // what only matters when something is wrong (hardware name, app version, addresses, line speed): folded away
   function techView(id, open) {
     const w = H.workers[id] || {}, c = w.caps || {}, ver = c.version || w.info?.version || "";
-    return `<details class="vf-tech"${open ? " open" : ""}><summary>Chi tiết kỹ thuật</summary><div style="margin-top:8px">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${ver ? ` · phiên bản ${e(ver)}` : ""}</div>${aiView(c.ai)}${live(id) ? netView(w.info?.m) : ""}</details>`;
+    return `<details class="vf-tech"${open ? " open" : ""}><summary>Chi tiết kỹ thuật</summary><div style="margin-top:8px">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${ver ? ` · phiên bản ${e(ver)}` : ""}</div>${live(id) ? netView(w.info?.m) : ""}</details>`;
+  }
+  // ---------------------------------------------------------------- who and what is on right now
+  // One button in the top bar, on both faces of the portal: the machines that are on (and what each is doing) and,
+  // for Admin tổng, the people signed in (the same records the "Người quản trị" page reads, without going there).
+  function onlineBtn() {
+    const bar = q("#bell-btn")?.parentElement?.parentElement; if (!bar) return;
+    let b = q("#online-btn");
+    if (!b) {
+      b = document.createElement("button"); b.id = "online-btn"; b.type = "button"; b.className = "btn icon-only online-btn";
+      b.setAttribute("aria-label", "Đang online"); b.title = "Máy và người đang online";
+      q("#bell-btn").parentElement.before(b);
+      b.onclick = () => onlineBox();
+    }
+    const n = machines().filter(live).length;
+    const html = `${icon("users")}<i class="on-n${n ? " ok" : ""}">${n}</i>`;
+    if (b._html !== html) { b._html = html; b.innerHTML = html; }
+  }
+  async function onlineBox() {
+    let d = q("#vf-online");
+    if (!d) { d = document.createElement("dialog"); d.id = "vf-online"; d.className = "vf-tv vf-online"; d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-tv-x]")) d.close(); }); document.body.append(d); }
+    const owner = R().role() === "owner", uid = encodeURIComponent(R().uid());
+    const mach = () => machines().map((id) => { const w = H.workers[id] || {}, on = live(id), doing = w.info?.doing;
+      return `<a class="on-row" href="${href("m", id)}" data-tv-x><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b>${e(wname(id))}</b><small>${on ? (doing?.title ? `Đang làm: ${e(doing.title.slice(0, 60))} · ${Math.round((doing.progress || 0) * 100)}%` : "Đang bật · rảnh") : `Tắt${w.info?.at ? ` · thấy lần cuối ${ago(w.info.at)}` : ""}`}</small></span></a>`; }).join("") || '<div class="muted">Chưa có máy nào.</div>';
+    const draw = (people) => { d.innerHTML = `<div class="vf-tv-head"><b>Đang online</b><button type="button" class="btn small" data-tv-x>Đóng</button></div><div class="on-body">
+      <h3 class="on-h">${icon("cpu", "ic")} Máy làm video <small class="muted">${machines().filter(live).length}/${machines().length} đang bật</small></h3>${mach()}
+      ${owner ? `<h3 class="on-h">${icon("users", "ic")} Người dùng portal</h3>${people}` : ""}</div>`; };
+    draw('<div class="muted ld-tag" role="status">Đang đọc…</div>');
+    if (!d.open) d.showModal();
+    if (!owner) return;
+    try {
+      const [list, seens, sess, kicks] = await Promise.all([R().db("GET", `vfm/${uid}`).catch(() => null), R().db("GET", `vfseen/${uid}`).catch(() => null), R().db("GET", `vfsess/${uid}`).catch(() => null), R().db("GET", `vfkick/${uid}`).catch(() => null)]);
+      const people = [["owner", R().email(), "Admin tổng"], ...Object.entries(list || {}).filter(([, m]) => m && m.email).map(([k, m]) => [k, m.email, "Quản trị kênh"])];
+      const rows = people.map(([k, mail, role]) => {
+        const v = (seens || {})[k], kicked = (kicks || {})[k] && v && kicks[k] > (v.login || 0);
+        const on = !!v && !kicked && !(v.out && v.out >= v.seen - 5000) && now() - v.seen < 150000;
+        const devs = Object.values((sess || {})[k] || {}).filter((x) => x && now() - (x.seen || 0) < 180000);
+        const where = devs.map((x) => `${x.mobile ? "điện thoại" : "máy tính"}${x.city ? ` · ${x.city}` : ""}`).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3).join("; ");
+        return [on, `<div class="on-row"><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b data-raw>${e(mail)}</b><small>${role} · ${on ? `đang online${where ? ` (${e(where)})` : ""}` : kicked ? "đã bị buộc đăng xuất" : v?.seen ? `offline · thấy lần cuối ${ago(v.seen)}` : "chưa có ghi nhận"}</small></span></div>`];
+      }).sort((a, b) => b[0] - a[0]).map((x) => x[1]).join("");
+      if (d.open) draw(rows + (boss() ? `<a class="btn small" style="margin-top:10px" href="${href("admins")}" data-tv-x>Xem phiên đăng nhập chi tiết</a>` : ""));
+    } catch (err) { if (d.open) draw(`<div class="muted">Chưa đọc được danh sách: ${e(err.message || "")}</div>`); }
   }
   const KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải / AI", video: "Video" };
   function drawLive(id) {
@@ -2866,12 +2999,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = shortState(t); st.title = t; }
     if (box) {
-      const had = box.querySelector("details.vf-tech"), techOpen = had ? had.open : true;  // open at first, then as the owner left it across the refresh
+      const had = box.querySelector("details.vf-tech"), techOpen = had ? had.open : false;  // folded at first, then as the owner left it across the refresh
       const offHelp = H.reg[id]?.revoked ? '<p class="muted">Máy này đã bị thu hồi quyền.</p>'
         : !w.info?.at ? note("<b>Máy này chưa kết nối lần nào.</b> Mở Video Factory trên máy đó và dán mã kết nối vào ô “Mã ghép nối”; mất mã thì thu hồi máy rồi tạo mã mới.", "warn")
         : note(`<b>Máy đang mất liên lạc.</b> Cách xử lý: mở Video Factory trên máy đó, hoặc kiểm tra mạng của máy. Khi máy kết nối lại, trang này tự cập nhật và các nút điều khiển mở lại.${w.info?.at ? ` Liên lạc cuối: ${ago(w.info.at)}.` : ""}`, "warn");
-      // the technical details first: the hardware, the line, the battery and the electricity, then what the machine is doing
-      box.innerHTML = techView(id, techOpen) + (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + specView(id);
+      // what the machine is doing first, how loaded it is, the AI it works with, what it is made of; the line, the
+      // battery and the electricity last, folded
+      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + aiView((H.workers[id]?.caps || {}).ai) + specView(id) + techView(id, techOpen);
     }
     const lf = q("#md-logfiles");
     if (lf && !lf.querySelector(".note, [role=alert]")) {
@@ -4794,7 +4928,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { const u = ev.target.closest?.("[data-ui-set]"), m = ev.target.closest?.("[data-minimal-set]"); if (u && (u.dataset.uiSet === "simple") !== simple()) setUi(u.dataset.uiSet); if (m && (m.dataset.minimalSet === "1") !== minimal()) setMinimal(m.dataset.minimalSet === "1"); });
+    document.addEventListener("click", (ev) => { const u = ev.target.closest?.("[data-ui-set]"), m = ev.target.closest?.("[data-minimal-set]"); if (u && (u.dataset.uiSet === "simple") !== simple()) setUi(u.dataset.uiSet); if (m && (m.dataset.minimalSet === "1") !== minimal()) setMinimal(m.dataset.minimalSet === "1");
+      const ng = ev.target.closest?.("[data-night-set]"); if (ng && window.VFStudio?.night) { window.VFStudio.night.set(ng.dataset.nightSet); drawSide(); say(ng.dataset.nightSet === "auto" ? "Tự động: sáng từ 6 giờ, tối từ 18 giờ theo giờ máy bạn." : ng.dataset.nightSet === "dark" ? "Luôn dùng giao diện tối." : "Luôn dùng giao diện sáng."); } });
     document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;
@@ -4867,5 +5002,5 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     });
     t.finished.catch(() => {}).finally(() => { $v()?.classList.remove("mg-turn"); root.classList.remove("vt-morph"); const ban = q("#pa-ban"); if (ban) ban.style.viewTransitionName = ""; });
   });
-  window.VF_HUB = { open, commands, dirty: () => !!isDirty(), muse: (key) => H.muse?.[museKey(key)] || "", cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); if (H.active && !document.hidden) { closeBeats(); H.revEs?.close(); H.revEs = null; watchBeats(); watchRev(); } } };   // the streams carry the sign-in in their address: opened again with the fresh one
+  window.VF_HUB = { previews: formPreviews, open, commands, dirty: () => !!isDirty(), muse: (key) => H.muse?.[museKey(key)] || "", cover: () => coverNews(), askPush: (f = true) => pushAsk(f), go: (...p) => go(...p), cta: () => (H.active ? heroCta() : `<a class="btn primary kv-cta" href="${href("new")}">✚ Tạo kênh mới</a>`), retoken: () => { if (H.es) listenJobs(); if (H.active && !document.hidden) { closeBeats(); H.revEs?.close(); H.revEs = null; watchBeats(); watchRev(); } } };   // the streams carry the sign-in in their address: opened again with the fresh one
 })();
