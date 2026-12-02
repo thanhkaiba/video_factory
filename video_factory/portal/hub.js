@@ -1047,7 +1047,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
       const items = list.filter(([, j]) => sts.includes(j.status));
       if (!items.length) return "";
-      const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/funny/f22.webp" alt="" aria-hidden="true">' : "";
+      const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/sticker/onair.webp" alt="" aria-hidden="true">' : "";
       return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
     }).join("");
     const raw = secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
