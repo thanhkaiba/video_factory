@@ -2344,8 +2344,8 @@ def _ahead_once() -> None:
     if not gpu:
         return  # the GPU is free: the queue takes the next video itself
     g = db.get_video(gpu)
-    if not g or (g.get("stage") or "") in ("", "research", "script"):
-        return  # the video on the GPU is still writing its own script
+    if not g or (g.get("stage") or "") not in ("images", "clips", "thumbnail", "render"):
+        return  # only while the video in hand is drawing, making clips or rendering: never next to its own script or voice
     queued = [x for x in db.list_videos() if x["status"] == "queued"]
     if any(load_storyboard(x["id"]) for x in queued):
         return  # one is already made ahead and waits
