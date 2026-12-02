@@ -2148,13 +2148,15 @@ def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict])
     if hook and timeline:
         timeline[0].setdefault("cards", []).append({"kind": "hook", "vars": {"text": hook}})
     n_ch, last, seen, names = 0, None, set(), 0
+    total_ch = len(list(dict.fromkeys(script.chapter_name(sc.get("chapter") or "") for sc in scenes if script.chapter_name(sc.get("chapter") or ""))))
     for i, (sc, tl) in enumerate(zip(scenes, timeline)):
         name = script.chapter_name(sc.get("chapter") or "")
         if name and name != last:
             n_ch += 1
             last = name
             if i > 0:
-                tl.setdefault("cards", []).append({"kind": "chapter", "vars": {"label": motion.chapter_label(lang, n_ch), "title": name}})
+                tl.setdefault("cards", []).append({"kind": "chapter", "vars": {"label": motion.chapter_label(lang, n_ch), "title": name,
+                                                                         **({"pos": n_ch, "of": total_ch} if 3 <= total_ch <= 12 else {})}})
         if i == 0 or any(c["kind"] == "chapter" for c in tl.get("cards") or []):
             continue
         for who in sc.get("cast") or []:

@@ -184,6 +184,23 @@ def _xfade(inputs: list[tuple], out: str, fade: float, cwd: Path, final_args: li
 VOICE_CHAIN = "highpass=f=75,equalizer=f=260:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1.2:g=2,acompressor=threshold=-21dB:ratio=3:attack=6:release=140:makeup=1.5,deesser=i=0.3"
 
 
+MUSIC_BED = -35.0   # LUFS the music sits at before it gives way to the voice: the level chosen by ear on a test mix
+
+
+def loudness(path: Path, seconds: float = 300.0) -> float | None:
+    """Integrated loudness (LUFS) of the start of an audio file, None when it cannot be measured."""
+    import re
+    import subprocess
+
+    try:
+        r = subprocess.run([config.find_tool("ffmpeg"), "-hide_banner", "-nostats", "-t", str(seconds), "-i", str(path), "-af", "ebur128", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        got = re.findall(r"I:\s+(-?\d+(?:\.\d+)?) LUFS", r.stderr)
+        return float(got[-1]) if got else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _dips(holds: list[tuple[float, float]] | None) -> str:
     """The music's level over time: almost nothing (30 %) under each decisive line, eased down over 0.7 s before it
     and back over 1.2 s after it. '' when there is none."""
@@ -204,6 +221,13 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
         vol = 0.08 if vol in (None, "") else max(0.0, float(vol))
         if abs(vol - 0.12) < 1e-6:
             vol = 0.08   # the old default, kept in older settings: the level chosen by ear is lower
+        if abs(vol - 0.08) < 1e-6:
+            # tracks come out at different loudness (a generated one, one from the library): the default is a LEVEL,
+            # not a factor - every track is brought to the same bed loudness, measured, so the voice keeps the same
+            # distance above the music in every video. A level the owner set by hand is used as it is.
+            lufs = loudness(Path(music))
+            if lufs is not None and -60 < lufs < 0:
+                vol = round(max(0.02, min(0.4, 10 ** ((MUSIC_BED - lufs) / 20))), 4)
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
             f"[0:a]{VOICE_CHAIN + ',' if master else ''}asplit=2[v1][v2];"

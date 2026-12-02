@@ -109,7 +109,10 @@ CSS = {
 .num { font-weight: 700; letter-spacing: .32em; text-transform: uppercase; font-size: calc(var(--u) * 30); color: #ffd23f; }
 .rule { height: calc(var(--u) * 5); width: 100%; margin: calc(var(--u) * 16) 0 calc(var(--u) * 20); background: linear-gradient(90deg, #e63946, #ffd23f); transform-origin: 0 50%; }
 .title { font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 84); line-height: 1.05; text-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 18) rgba(0,0,0,.7); }
-.mask { overflow: hidden; padding-bottom: calc(var(--u) * 10); }""",
+.mask { overflow: hidden; padding-bottom: calc(var(--u) * 10); }
+.steps { display: flex; gap: calc(var(--u) * 10); margin-top: calc(var(--u) * 22); }
+.steps i { display: block; width: calc(var(--u) * 46); height: calc(var(--u) * 7); border-radius: calc(var(--u) * 4); background: rgba(255,255,255,.28); opacity: 0; }
+.steps i.done { background: #ffd23f; } .steps i.now { background: #e63946; }""",
     "name": """
 .tag { position: absolute; left: 2%; top: 22%; display: flex; align-items: stretch; }
 .bar { width: calc(var(--u) * 10); background: #e63946; transform-origin: 50% 100%; }
@@ -155,8 +158,10 @@ def _markup(kind: str, k: int, v: dict) -> str:
         words = str(v.get("text") or "").split()[:14]
         return '<div class="hook">' + "".join(f'<span class="{"hot" if i == len(words) - 1 else ""}">{_esc(w)}</span>' for i, w in enumerate(words)) + "</div>"
     if kind == "chapter":
+        pos, of = int(v.get("pos") or 0), int(v.get("of") or 0)
+        steps = ('<div class="steps">' + "".join(f'<i class="{"done" if n < pos else "now" if n == pos else ""}"></i>' for n in range(1, of + 1)) + "</div>") if of and pos else ""
         return (f'<div class="shade"></div><div class="card"><div class="mask"><div class="num">{_esc(v.get("label", ""))}</div></div>'
-                f'<div class="rule"></div><div class="mask"><div class="title">{_esc(v.get("title", ""))}</div></div></div>')
+                f'<div class="rule"></div><div class="mask"><div class="title">{_esc(v.get("title", ""))}</div></div>{steps}</div>')
     if kind == "name":
         return f'<div class="tag"><div class="bar"></div><div class="plate"><div class="who">{_esc(v.get("name", ""))}</div><div class="line"></div></div></div>'
     if kind == "fact":
@@ -197,6 +202,11 @@ tl.to(q(".shade"), { opacity: 1, duration: 0.5, ease: "power1.out" }, t);
 tl.fromTo(q(".rule"), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power3.inOut" }, t + 0.15);
 tl.fromTo(q(".num"), { yPercent: 110 }, { yPercent: 0, duration: 0.55, ease: "power3.out" }, t + 0.3);
 tl.fromTo(q(".title"), { yPercent: 105, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.75, ease: "power4.out" }, t + 0.45);
+if (q(".steps i").length) {
+  tl.to(q(".steps i"), { opacity: 1, duration: 0.3, stagger: 0.05, ease: "power1.out" }, t + 0.9);
+  tl.fromTo(q(".steps i.now"), { scaleX: 0.2 }, { scaleX: 1, duration: 0.5, ease: "back.out(2)", transformOrigin: "0 50%" }, t + 1.2);
+  tl.to(q(".steps i"), { opacity: 0, duration: 0.3 }, t + 3.4);
+}
 tl.to(q(".num, .title"), { yPercent: -110, opacity: 0, duration: 0.45, ease: "power2.in", stagger: 0.05 }, t + 3.45);
 tl.to(q(".rule"), { scaleX: 0, transformOrigin: "100% 50%", duration: 0.45, ease: "power2.in" }, t + 3.5);
 tl.to(q(".shade"), { opacity: 0, duration: 0.5 }, t + 3.6);""",

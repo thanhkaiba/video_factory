@@ -1948,6 +1948,25 @@ def system_tasks():
     return {"tasks": tasks.all_tasks()}
 
 
+@app.post("/api/system/golden")
+def golden_run(body: dict | None = None):
+    """The fixed set of hard pictures, drawn and checked once each (a background task): the pass rate, score and
+    seconds per picture of this build, to compare before and after a change. Not while a video is being made (they
+    would share the card and both numbers would be wrong), unless forced."""
+    from . import golden
+
+    if jobs.busy() and not (body or {}).get("force"):
+        _fail(ValueError("Máy đang làm video: chạy bộ ảnh thử khi máy rảnh (hoặc gửi force)."))
+    return tasks.start("golden", "Bộ ảnh thử cố định", lambda log: golden.run(log, (body or {}).get("only")))
+
+
+@app.get("/api/system/golden")
+def golden_last():
+    from . import golden
+
+    return {"last": golden.last()}
+
+
 @app.get("/api/worker/activity")
 def worker_activity():
     """What this machine is doing now (videos, installs, downloads, AI tasks) and its recent history."""
