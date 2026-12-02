@@ -100,6 +100,20 @@ QA_SCHEMA = {
     "required": ["ok", "problem", "score"],
     "additionalProperties": False,
 }
+# The scene check as a checklist: each question answered on what is SEEN, hard faults (the picture cannot be used)
+# apart from small ones (a viewer at video speed does not notice). A free verdict over-rejected: judges fail correct
+# but unusual pictures and miscount people; asked one checkable question at a time they agree with people far more.
+CHECK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "seen": {"type": "string"},
+        "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
+        "writing": {"type": "boolean"}, "small_flaws": {"type": "string"}, "problem": {"type": "string"},
+        "score": {"type": "integer"},
+    },
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "small_flaws", "problem", "score"],
+    "additionalProperties": False,
+}
 
 ScriptError = llm.LLMError
 
@@ -2174,23 +2188,31 @@ def period_note(sb: dict) -> str:
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
     """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails)."""
     out = _ask(
-        "You review AI-generated illustrations for a narrated video. Look HARD at any people: count the fingers on "
-        "every visible hand and the number of arms, hands and legs on every person. Reject the image if a hand does "
-        "not have exactly five normal fingers, if anyone has an extra (or missing) arm/hand/leg, if limbs are fused, "
-        "duplicated or bent the wrong way, if a face is distorted, or if there is garbled text or a watermark. Also "
-        "reject it when it tells a different story from the intended image: the wrong number of people, a person of "
-        "clearly the wrong gender, age group or build (a boy described as chubby drawn thin), the wrong kind of place, "
-        "or the key action or object of the scene missing, or - when a period is given - a building, object or "
-        "material that is plainly from the wrong era (modern villa, shiny new tiles, stainless steel, plastic where "
-        "the period had none), or weapons, armour, headgear, clothing or buildings of the WRONG CULTURE (a European cross-guard "
-        "sword, a knight's helmet, plate armour, a heraldic shield or a stone castle in an Asian story; one side's soldiers "
-        "dressed like the other side's when the period note describes how each side looks), or architecture, furniture or "
-        "objects from a LATER age than the story (a Ming or Qing Forbidden City hall for a 13th-century Yuan court, a "
-        "modern road in an old town), or ANY readable writing - signs, plaques, banners or scrolls with characters, "
-        "inscriptions - which image models get wrong and date wrongly. Minor stylistic, colour or framing differences are fine.",
-        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
-        "Is this image usable? If not, say what is wrong in one sentence. Give `score` 0-10 (10 perfect, 5 noticeable flaw, 0 unusable).",
-        QA_SCHEMA,
+        "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
+        "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
+        "(who, how many roughly, doing what, where). Then answer each question from what you SEE - true only when you "
+        "can point at it:\n"
+        "- `story_wrong`: the picture tells a DIFFERENT story from the intended one - the key action, person or object "
+        "of the scene is missing or reversed, the place is of the wrong kind, people where there must be none (or the "
+        "main figure absent), a person of clearly the wrong gender or age group. NOT story_wrong: one or two people "
+        "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
+        "details the brief did not ask for, an unusual but correct way of showing it.\n"
+        "- `anatomy_broken`: a fault a viewer sees at a glance - an extra or missing arm, leg or head, bodies or a "
+        "rider and horse fused together, a badly distorted face, an object passing through a body, a person holding "
+        "more things than hands. NOT anatomy_broken: a finger count that is hard to make out, a slightly odd hand in "
+        "the background, small faces in a crowd.\n"
+        "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
+        "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
+        "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
+        "merely not quite typical.\n"
+        "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
+        "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
+        "- `problem`: when any of the four is true, one sentence saying exactly what must change, written as an "
+        "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
+        "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
+        "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
+        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}",
+        CHECK_SCHEMA,
         max_tokens=2000,
         images=[image_path],
     )
@@ -2198,7 +2220,10 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         score = max(0, min(10, int(out.get("score", 0))))
     except (TypeError, ValueError):
         score = 0
-    return bool(out["ok"]), out.get("problem", ""), score
+    hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    if not hard:
+        return True, "", max(score, 7)
+    return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
 
 
 SHEET_SCHEMA = {

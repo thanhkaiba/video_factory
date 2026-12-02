@@ -1449,7 +1449,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> tuple[dict[int, Path]
     return out, sure
 
 
-def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2) -> bool:
+def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -1471,6 +1471,10 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
     best: dict[int, int] = {}
     briefs: dict[int, tuple] = {}
     state = {"qa": qa, "done": 0}
+    # repair(i, picture, problem, out): the same picture with only the named fault changed. The first try a check
+    # rejects is repaired where it is wrong (cheaper and more often right than a new picture from nothing, which
+    # fails in new ways); what a repair does not cure is drawn again.
+    fixes: dict[int, str] = {}
 
     def finish(i: int, keep: Path) -> None:
         img = img_of(i)
@@ -1497,7 +1501,10 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         else:
             f.unlink(missing_ok=True)
         if attempt + 1 < tries and state["qa"]:
-            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), sinh lại.")
+            mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem)
+            if mend:
+                fixes[i] = problem
+            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), " + ("sửa chỗ sai." if mend else "sinh lại."))
             work.appendleft((i, attempt + 1))
         else:
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
@@ -1514,7 +1521,17 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
                     if i not in briefs:
                         briefs[i] = brief(i)
                     f = img_of(i).with_suffix(f".try{attempt}.png")
-                    paint(*briefs[i], f)
+                    fault = fixes.pop(i, "")
+                    mended = False
+                    if fault:
+                        try:
+                            mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
+                        except (Cancelled, llm.QuotaError):
+                            raise
+                        except Exception:  # noqa: BLE001 - not repaired: drawn again
+                            mended = False
+                    if not mended:
+                        paint(*briefs[i], f)
                     if not state["qa"] or check is None:
                         finish(i, f)
                         continue
@@ -1839,6 +1856,17 @@ def run_pipeline(vid: int) -> None:
     def paint(prompt: str, refs: list, out: Path) -> None:
         images.generate(prompt, _negative(cfg, sb), w, h, out, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
 
+    def repair(i: int, picture: Path, fault: str, out: Path) -> bool:
+        """The rejected picture again with only its fault changed (the local model that draws from references reads the
+        picture itself as its reference). False when this machine's model cannot do that."""
+        if cfg.get("face_provider") != "comfyui" or not images.comfy_takes_refs():
+            return False
+        ask = ("The reference image is a nearly finished illustration with ONE fault. Paint the same picture again - the same "
+               "composition, camera, people, place, light and painting style, everything where it is - and change ONLY this: "
+               f"{fault} The finished picture must show: {scenes[i]['image_prompt']}")
+        images.generate(_full_prompt(cfg, ask, sb), _negative(cfg, sb), w, h, out, backend="comfyui", refs=[picture])
+        return True
+
     def draw(i: int, sc: dict, img: Path, note: str = "") -> None:
         """One scene's picture, drawn and checked in turn: up to 1 + retries tries; the first one the check accepts,
         else the best-scored. (The continuity pass's few redraws; the main pass uses draw_pipelined.)"""
@@ -1880,7 +1908,7 @@ def run_pipeline(vid: int) -> None:
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         (lambda i, f: script.check_image_scored(f, scenes[i], period)) if qa else None,
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
-        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid))
+        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)
