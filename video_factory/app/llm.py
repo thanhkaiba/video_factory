@@ -143,7 +143,7 @@ class QuotaError(LLMError):
 
 # Phrases a provider uses when the account is out of quota. Matched only against the END of the tool's
 # output (see _quota), because the start can be an echo of the prompt, and prompts contain anything.
-_QUOTA = re.compile(r"usage limit|rate[ _]limit|hit your limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota|credit balance is too low|insufficient credit|too many requests|(?:status|error|http)(?: code)?[ :]*429", re.I)
+_QUOTA = re.compile(r"usage limit|rate[ _]limit|hit your (?:[\w-]+ ){0,3}limit|(?:\d+-hour|weekly|daily|session) limit|limit reached|quota exceeded|exceeded your (?:current )?quota|insufficient_quota|credit balance is too low|insufficient credit|too many requests|(?:status|error|http)(?: code)?[ :]*429", re.I)
 
 
 def _quota(text: str) -> bool:
