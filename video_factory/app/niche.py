@@ -340,8 +340,61 @@ def _claude_code(prompt: str, system: str = SYSTEM, model: str = "") -> str:
         shutil.rmtree(work, ignore_errors=True)
 
 
+# --- an existing YouTube channel or Facebook Page just linked to a new channel: its settings filled in from what it
+#     already is (name, description, the videos it has), in one answer of the AI, no web search. The owner then only
+#     adjusts a few things.
+FILL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "language": {"type": "string", "description": "the language code the videos are in, one of the given codes"},
+        "content_type": {"type": "string", "enum": ["facts", "story", "news"]},
+        "format": {"type": "string", "enum": ["long", "short"]},
+        "duration_min": {"type": "integer", "description": "minutes per long video, 3-30"},
+        "duration_sec": {"type": "integer", "description": "seconds per Short, 20-90"},
+        "niche": {"type": "string", "description": "one or two sentences: what the channel is about, in the channel's language"},
+        "audience": {"type": "string"}, "tone": {"type": "string"},
+        "topics": {"type": "array", "items": {"type": "string"}, "description": "4-8 content pillars"},
+        "style_prompt": {"type": "string", "description": "image style in English, appended to every picture prompt"},
+        "look": {"type": "string", "enum": ["none", "cinematic", "warm", "cool", "vintage", "bw"]},
+        "why": {"type": "string", "description": "one short sentence in Vietnamese: what the AI saw in the channel"},
+    },
+    "required": ["language", "content_type", "format", "duration_min", "duration_sec", "niche", "audience", "tone", "topics", "style_prompt", "look", "why"],
+    "additionalProperties": False,
+}
+
+
+def _fill(p: dict) -> dict:
+    from . import languages
+
+    langs = {k: v["label"] for k, v in languages.all().items()}
+    vids = [v for v in (p.get("videos") or []) if isinstance(v, dict)][:40]
+    lines = "\n".join(f"- {_clip(v.get('title'), 120)} | {v.get('duration') or '?'} | {v.get('views') or 0} views" for v in vids) or "(no videos yet)"
+    prompt = (f"Channel name: {_clip(p.get('name'), 120)}\nPlatform: {p.get('platform') or 'youtube'}\n"
+              f"Description: {_clip(p.get('description'), 1500) or '(none)'}\nKeywords: {_clip(p.get('keywords'), 400) or '(none)'}\n"
+              f"Subscribers: {p.get('subs') or 0}, total views: {p.get('views') or 0}\nRecent videos (title | ISO duration | views):\n{lines}\n\n"
+              f"Language codes this studio can make videos in: {', '.join(f'{k} ({v})' for k, v in langs.items())}.\n"
+              "Fill in this channel's settings so new AI-made videos continue what it already is: the same language, format, "
+              "length and subject. When the channel has no videos yet, go by its name and description. Pick the language "
+              "code from the list only.")
+    out = llm.ask("You set up an AI video studio for an existing YouTube channel or Facebook Page. Answer with the JSON only.", prompt, FILL_SCHEMA, role="writer", max_tokens=4000)
+    if out.get("language") not in langs:
+        out["language"] = "vi" if "vi" in langs else next(iter(langs))
+    out["duration_min"] = max(3, min(30, int(out.get("duration_min") or 8)))
+    out["duration_sec"] = max(20, min(90, int(out.get("duration_sec") or 50)))
+    out["topics"] = "\n".join(str(t).strip() for t in (out.get("topics") or []) if str(t).strip())
+    return out
+
+
 def _run(tid: str, params: dict) -> None:
     t = _tasks[tid]
+    if t.get("kind") == "fill":
+        try:
+            t["result"], t["by"], t["status"] = _fill(params), "AI viết kịch bản của máy", "done"
+        except Exception as e:  # noqa: BLE001 - shown to the person who started it
+            t["status"], t["error"] = "error", str(e)[:600]
+        finally:
+            t["ended"] = time.time()
+        return
     try:
         advise = t.get("kind") == "advise"
         prompt, system = (_advise_prompt(params), ADVISE_SYSTEM) if advise else (_prompt(params), SYSTEM)

@@ -548,9 +548,9 @@
     ] },
     simpleVideo: { when: '#sp-n', steps: [
       ['#sp-n', 'Muốn làm mấy video? Gõ số rồi bấm <b>Tạo</b>: mình tự chọn chủ đề, viết, vẽ, dựng và đăng luôn.'],
-      ['.sp-make details', 'Muốn tự đặt chủ đề thì mở <b>Nâng cao</b>, mỗi dòng một video.'],
-      ['[data-jobs]', 'Video đang làm và đã đăng của kênh nằm ở đây.'],
-      ['.sp-tabs', '<b>Chỉ số</b> là lượt xem, người đăng ký; <b>Cài đặt</b> là giọng, chủ đề, kiểu ảnh, lịch đăng.'],
+      ['#sp-own', 'Muốn tự đặt chủ đề thì bấm đây, mỗi dòng một video.'],
+      ['#sp-vids', 'Bấm để mở danh sách video đang làm và đã đăng của kênh.'],
+      ['#sp-set', 'Bấm để chọn giọng đọc, dạng video, kiểu ảnh và ngày đăng.'],
     ] },
     channel: { when: '#c-save', steps: [
       ['#c-name', 'Đặt tên kênh thật kêu vào nhé.'],

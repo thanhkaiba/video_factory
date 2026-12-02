@@ -626,6 +626,12 @@ def research_niche(body: dict):
     return niche.start(body or {})
 
 
+# --- a YouTube channel or Facebook Page just linked to a new channel: its settings filled in by the AI (asked until done)
+@app.post("/api/research/fill")
+def research_fill(body: dict):
+    return niche.start(body or {}, "fill")
+
+
 # --- advice for a channel that already exists: its potential, its settings, its description and avatar, videos to drop
 @app.post("/api/research/channel")
 def research_channel(body: dict):
