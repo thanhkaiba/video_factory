@@ -3020,29 +3020,39 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // when each theme's turn comes: the running one ends at r.until, the others follow it in turn order, the sealed one opens
     const order = []; if (cur) { let id = cur; for (let k = 0; k < GATE_THEMES.length - 1; k++) { id = nextTheme(id, k === 0 ? seal?.theme : ""); if (!order.includes(id) && id !== cur) order.push(id); } }
     const clock = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
+    // each theme as a picture: the running one with the snail on its time, every other one chained with a clock to its
+    // turn (the sealed one with a key to when it opens): only the running one is lit, none can be taken out of turn
     const card = (t) => {
-      const sealed = seal?.theme === t.id, on = t.id === cur, at = order.indexOf(t.id), now_ = Date.now();
-      let pct = 0, txt = "";
-      if (on) { pct = 1 - (r.until - now_) / H_MS; txt = `còn ${clock(r.until - now_)}`; }
-      else if (sealed) { pct = 1 - (seal.open - now_) / (GC.cool * 3600000); txt = `🔑 mở sau ${clock(seal.open - now_)}`; }
-      else if (at >= 0 && cur) { const start = r.until + at * H_MS, wait = (at + 1) * H_MS; pct = 1 - (start - now_) / wait; txt = `sau ${clock(start - now_)}`; }
+      const sealed = seal?.theme === t.id, on = t.id === cur, at = order.indexOf(t.id), now_ = Date.now(), nm = e(t.vn.split(" · ")[0]);
+      let left = 0, pct = 0;
+      if (on) { left = r.until - now_; pct = 1 - left / H_MS; }
+      else if (sealed) left = seal.open - now_;
+      else if (at >= 0 && cur) left = r.until + at * H_MS - now_;
       pct = Math.max(0, Math.min(1, pct || 0));
-      return `<button type="button" class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" data-take="${t.id}" ${sealed || on ? "disabled" : ""} aria-pressed="${on}" aria-label="${e(t.vn.split(" · ")[0])}: ${e(txt)}">
-        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${e(t.vn.split(" · ")[0])}</b></span>
-        <span class="vft-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span>
-        <small>${txt ? `${Math.round(pct * 100)}% · ${txt}` : ""}</small></button>`;
+      const art = t.pic && !minimal(), pic = art ? `background-image:url('${e(t.pic)}')` : "background:linear-gradient(135deg,#2a2440,#5b4f7d)";   // no anime under "Tối giản"
+      const foot = on ? `<span class="vft-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span><small>còn ${clock(left)}</small>`
+        : `<small class="vft-wait">${sealed ? "🔑 mở lại sau" : "⏰ tới lượt sau"} <b>${clock(left)}</b></small>`;
+      return `<div class="vft ${on ? "on" : "chained"} ${sealed ? "sealed" : ""}" role="group" aria-label="${nm}: ${on ? `đang chạy, còn ${clock(left)}` : `${sealed ? "đang khoá" : "chưa tới lượt"}, ${clock(left)}`}">
+        <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${on ? "" : '<span class="vft-chain" aria-hidden="true"></span><span class="vft-lock" aria-hidden="true">' + (sealed ? "🔑" : "⛓️") + "</span>"}</span>
+        <span class="vft-h"><span lang="ja">${t.jp}</span><b>${nm}</b></span>${foot}</div>`;
     };
     box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme ${GC.hold} giờ rồi tự đổi</small></h3>
       <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
       <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b><small>Không hình anime nào, chỉ giao diện gọn. Theme vẫn tự đổi bên dưới.</small></span></label>`;
     clearInterval(themePicker.t);
     themePicker.t = setInterval(() => { if (!dialog.open || !dialog.isConnected) return clearInterval(themePicker.t); const keep = box.querySelector(".vft-min input")?.checked; themePicker(dialog).then(() => { const x = box.querySelector(".vft-min input"); if (x) x.checked = keep; }); }, 1000);
-    box.onclick = (ev) => { const b = ev.target.closest("[data-take]"); if (!b || b.disabled) return; takeTheme(b.dataset.take, seal); themePicker(dialog); };
+    box.onclick = null;   // themes run in turn: none is taken out of it
     box.querySelector(".vft-min input").onchange = (ev) => setMinimal(ev.target.checked);
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest?.("#theme-btn") && H.active) setTimeout(() => themePicker(q("dialog.studio-appearance")), 0); }, true);
   const THEME_CSS = `.vf-themes .vft-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-    .vft{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:left}
+    .vft{display:grid;gap:6px;padding:8px 8px 10px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);font:inherit;text-align:left}
+    .vft-pic{position:relative;display:grid;place-items:center;height:92px;border-radius:10px;background-size:cover;background-position:50% 20%;overflow:hidden}
+    .vft-pic-jp{font-size:30px;font-weight:900;color:#fff;opacity:.85}
+    .vft.chained .vft-pic{filter:grayscale(.85) brightness(.7)}
+    .vft-chain{position:absolute;inset:0;background:repeating-linear-gradient(35deg,transparent 0 16px,rgba(200,200,210,.55) 16px 20px,transparent 20px 36px),repeating-linear-gradient(-35deg,transparent 0 16px,rgba(200,200,210,.55) 16px 20px,transparent 20px 36px)}
+    .vft-lock{position:relative;font-size:28px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+    .vft-wait{display:block;font-size:12px}.vft-wait b{font-variant-numeric:tabular-nums}
     .vft-h{display:flex;align-items:baseline;gap:8px;min-width:0}.vft-h span{font-size:15px;font-weight:900;color:var(--primary,#ff4fa3);white-space:nowrap}.vft-h b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .vft small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
     .vft-bar{position:relative;height:8px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.08));margin:8px 10px 2px 0}
