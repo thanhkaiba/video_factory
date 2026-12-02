@@ -2603,3 +2603,21 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 .shcard:hover .sh-pic { transform:translate(-1px,-1px); box-shadow:4px 4px 0 var(--ink,#1a1423); }
 .sh-t { font-size:13px; font-weight:700; line-height:1.25; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .sh-n { font-size:12px; }
+
+/* Settings pages between a phone and a wide desktop (a tablet, a phone asking for the desktop site): with the app's own
+   menu at the side the form's column is only about 380 px wide. The list of groups goes above the form as a row of
+   chips, the form takes the whole width, and the director's switches get their text back. */
+@media (max-width:1180px) {
+  .studio-settings, .vf-set.studio-settings, .vf-set { grid-template-columns:minmax(0,1fr)!important; }
+  .studio-config-nav, .vf-set.studio-settings nav.studio-config-nav { position:static; }
+  .studio-config-nav, .studio-settings-content, .vf-set > div, .vf-set nav { min-width:0; max-width:100%; }
+  .studio-config-nav input { max-width:100%; box-sizing:border-box; }
+  .studio-config-list { display:flex; flex-wrap:wrap; overflow-x:visible; max-height:none; gap:4px; } .studio-config-list button { flex:0 0 auto; }
+  .vf-adv { flex:1 0 100%; } .vf-adv > button { width:auto; display:inline-flex; margin:4px 4px 0 0; }
+  #sec-review { padding-right:24px; min-height:0; } #sec-review::after { opacity:.14; width:60%; } #sec-review .vf-checks { grid-template-columns:1fr; }
+}
+/* a field marked to span two columns takes the whole row at every width: in a one-column grid "span 2" made a second,
+   narrow column of its own and the fields after it fell off the card's right edge */
+.vf-set .grid > div[style*="span 2"], .studio-section .grid > div[style*="span 2"], #md-defaults .grid > div[style*="span 2"] { grid-column:1 / -1 !important; }
+.vf-set .grid > *, .studio-section .grid > * { min-width:0; }
+.vf-set select, .vf-set input:not([type="checkbox"]):not([type="radio"]), .vf-set textarea { max-width:100%; box-sizing:border-box; }
