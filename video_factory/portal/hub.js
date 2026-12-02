@@ -362,6 +362,18 @@
     .vf-lite [data-lite]{display:none !important}
     .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
     .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .sp-home{display:grid;gap:18px}
+    .sp-theme{display:grid;grid-template-columns:auto auto 1fr auto;grid-template-areas:"jp n bar btn" "t t t t";align-items:center;gap:4px 10px;padding:10px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--border)}
+    .sp-th-jp{grid-area:jp;font-weight:900;color:var(--primary,#ff4fa3)}.sp-th-n{grid-area:n;white-space:nowrap}.sp-th-bar{grid-area:bar;margin:0 8px 0 16px}.sp-theme>.btn{grid-area:btn}
+    .sp-th-t{grid-area:t;font-size:12px;color:var(--muted)}
+    .sp-sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.sp-sec-h h2{margin:0;font-size:20px}
+    .sp-link{font-weight:700;text-decoration:none;color:var(--primary,#ff4fa3)}
+    .sp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+    .sp-kpis>div{padding:10px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border)}.sp-kpis b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.sp-kpis small{color:var(--muted);font-size:12px}
+    .sp-rows{display:grid;gap:6px}
+    .sp-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border);color:var(--text);text-decoration:none}
+    .sp-row:hover{border-color:var(--primary,#ff4fa3)}.sp-row-n{min-width:0}.sp-row-n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sp-row small{display:block;color:var(--muted);font-size:12px}.sp-row-v{text-align:right}.sp-row-v b{font-variant-numeric:tabular-nums}
     .sp-more{margin-top:10px}.sp-more>summary{cursor:pointer;padding:10px 14px;border-radius:12px;border:1px dashed var(--border);color:var(--text);font-weight:700}.sp-more[open]>summary{margin-bottom:10px}
     .sp-ref{display:inline-flex;align-items:center;gap:6px;border-radius:999px}.sp-ref.busy>span:first-child:not(.sp-ref-art){animation:sp-spin 1s linear infinite}
     .sp-ref-art{position:relative;display:inline-block;width:30px;height:22px}.sp-ref-art i,.sp-ref-art b{position:absolute;font-style:normal;font-weight:400;line-height:1}
@@ -394,14 +406,14 @@
     const cs = chans();
     const rows = cs.map(([k, c]) => ({ k, c, v: +c.youtube?.views || 0, d: +c.youtube?.d28?.views || 0, s: +c.youtube?.subs || 0, f: +c.fb?.followers || 0 })).sort((a, b) => b.v - a.v);
     const sum = (x) => rows.reduce((n, r) => n + r[x], 0);
-    $v().innerHTML = `<div id="dash-body" style="display:contents">${noCat()}<div data-theme-line hidden></div>
-      <section class="mg-sec">${secHead("01", "Hàng đợi", "キュー", `<a class="btn small" href="${href("queue")}">Xem tất cả ▸</a>`)}<div data-jobs="all"></div></section>
-      <section class="mg-sec">${secHead("02", "Lượt xem theo kênh", "視聴", `<span class="muted">${nf(sum("v"))} lượt xem · ${nf(sum("d"))} trong 28 ngày</span>${refreshBtn("sp-ref-all", "Cập nhật")}`)}
-        ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Lượt xem</th><th class="num">28 ngày qua</th><th class="num">Người đăng ký</th><th class="num">Theo dõi Facebook</th></tr></thead><tbody>
-          ${rows.map((r) => `<tr class="click" data-href="${href("c", r.k, "videos")}"><td><div style="display:flex;gap:10px;align-items:center">${avatar(r.c, 28)}<a href="${href("c", r.k, "videos")}">${e(r.c.name)}</a></div></td>
-            <td class="num">${r.c.youtube?.title ? nf(r.v) : "—"}</td><td class="num">${r.c.youtube?.d28 ? nf(r.d) : "—"}</td><td class="num">${r.c.youtube?.title ? nf(r.s) : "—"}</td><td class="num">${r.c.facebook ? nf(r.f) : "—"}</td></tr>`).join("")}
-          </tbody></table></div>` : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
-    $v().onclick = (ev) => { const tr = ev.target.closest("tr[data-href]"); if (tr && !ev.target.closest("a")) location.hash = tr.dataset.href; };
+    $v().innerHTML = `<div id="dash-body" class="sp-home">${noCat()}
+      ${GC.on ? '<div class="sp-theme" data-theme-strip></div>' : ""}
+      <section class="sp-sec"><div class="sp-sec-h"><h2>Đang làm</h2><a class="sp-link" href="${href("queue")}">Tất cả ▸</a></div><div data-jobs="all"></div></section>
+      <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
+        <div class="sp-kpis"><div><b>${nf(sum("v"))}</b><small>lượt xem</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
+        ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
+            <span class="sp-row-v"><b>${r.c.youtube?.title ? nf(r.v) : "—"}</b><small>${r.c.youtube?.d28 ? `+${nf(r.d)} / 28 ngày` : "lượt xem"}</small></span></a>`).join("")}</div>`
+          : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
     themeNews();
     drawJobList(q("[data-jobs]"));
@@ -2859,7 +2871,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // kept on the server (vfgatelast/<owner>/<who>), so another phone or computer knows it too; this browser's copy if the server does not answer
   const lastPath = () => `vfgatelast/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`;
   // The rules of the way in, set by Admin tổng on the "Trò chơi & theme" page (vfgatecfg/<owner>); these are the defaults
-  const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 4, cool: 4, unlock: true, keep: true };
+  const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 8, cool: 4, unlock: true, keep: true };
   const gateCfgOf = (c) => {
     const x = { ...GATE_DEF, ...(c || {}) }, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
     return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: num(x.cool, 0, 72, 4), unlock: x.unlock !== false, keep: x.keep !== false };
@@ -2911,7 +2923,19 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const nm = (id) => e(themeOf(id)?.vn.split(" · ")[0] || id), nx = nextTheme(r.theme, r.theme);
     return `${minimal() ? "Tối giản · " : ""}Theme <b>${nm(r.theme)}</b> · còn ${hm(r.until - Date.now())} · tiếp theo: <b>${nm(nx)}</b>`;
   }
-  function themeNews() { qa("[data-theme-line]").forEach((x) => { x.innerHTML = themeLine(); x.hidden = !x.innerHTML; }); }
+  function themeStrip() {
+    const r = themeRec(), on = r?.theme && r.theme !== "skip" && r.until > Date.now(), t = on && themeOf(r.theme);
+    if (!t) return `<span class="sp-th-n">Chưa chọn theme</span><button type="button" class="btn small primary" data-theme-open>Chọn theme</button>`;
+    const pct = Math.max(0, Math.min(1, 1 - (r.until - Date.now()) / (GC.hold * 3600000))), nx = themeOf(nextTheme(r.theme, r.theme));
+    return `<span class="sp-th-jp" lang="ja">${t.jp}</span><span class="sp-th-n"><b>${e(t.vn.split(" · ")[0])}</b>${minimal() ? " · tối giản" : ""}</span>
+      <span class="vft-bar sp-th-bar" style="--p:${(pct * 100).toFixed(1)}%"><i></i><span class="vft-snail" aria-hidden="true">🐌</span></span>
+      <span class="sp-th-t">còn ${hm(r.until - Date.now())}${nx ? ` · tiếp: ${e(nx.vn.split(" · ")[0])}` : ""}</span><button type="button" class="btn small" data-theme-open>Đổi</button>`;
+  }
+  function themeNews() {
+    qa("[data-theme-line]").forEach((x) => { x.innerHTML = themeLine(); x.hidden = !x.innerHTML; });
+    qa("[data-theme-strip]").forEach((x) => { x.innerHTML = themeStrip(); });
+  }
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-theme-open]")) q("#theme-btn")?.click(); });
   setInterval(() => { if (!document.hidden) themeNews(); }, 60000);
   addEventListener("vf-show", () => { if (H.active && simple() && !isDirty() && q(".sp-ref")) render(); });   // the refresh button's little scene follows the theme
   function setMinimal(on) {
