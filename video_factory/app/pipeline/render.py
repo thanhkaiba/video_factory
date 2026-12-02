@@ -53,16 +53,27 @@ def _venc(quality: int) -> list[str]:
 
 
 def _motion(kind: str, n: int, zoom: float) -> tuple[str, str, str]:
-    p = f"(on/{max(1, n - 1)})"
+    # eased in and out (a camera operator starts and stops a move gently; a constant speed reads as a slideshow)
+    p = f"((1-cos(PI*on/{max(1, n - 1)}))/2)"
     cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
     z_fixed = str(1 + zoom)
+    zin = f"1+{zoom}*{p}"
     table = {
-        "zoom_in": (f"1+{zoom}*{p}", cx, cy),
+        "zoom_in": (zin, cx, cy),
         "zoom_out": (f"{1 + zoom}-{zoom}*{p}", cx, cy),
         "pan_left": (z_fixed, f"(iw-iw/zoom)*(1-{p})", cy),
         "pan_right": (z_fixed, f"(iw-iw/zoom)*{p}", cy),
         "pan_up": (z_fixed, cx, f"(ih-ih/zoom)*(1-{p})"),
         "pan_down": (z_fixed, cx, f"(ih-ih/zoom)*{p}"),
+        # a push toward a corner: the frame closes in on where the subject is
+        "push_tl": (zin, f"({cx})*(1-{p})", f"({cy})*(1-{p})"),
+        "push_tr": (zin, f"({cx})+({cx})*{p}", f"({cy})*(1-{p})"),
+        "push_bl": (zin, f"({cx})*(1-{p})", f"({cy})+({cy})*{p}"),
+        "push_br": (zin, f"({cx})+({cx})*{p}", f"({cy})+({cy})*{p}"),
+        # a slow diagonal glide at a fixed zoom, for landscapes and maps
+        "drift_diag": (z_fixed, f"(iw-iw/zoom)*{p}", f"(ih-ih/zoom)*{p}"),
+        # a quicker, stronger push for a shock or a reveal
+        "punch_in": (f"1+{zoom * 2.2}*(1-pow(1-on/{max(1, n - 1)},3))", cx, cy),
     }
     return table.get(kind, table["zoom_in"])
 

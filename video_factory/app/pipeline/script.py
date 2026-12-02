@@ -16,7 +16,7 @@ from .. import cast as castlib
 from .. import config, db, languages, llm
 
 STORY_KINDS = ("story", "book")  # channels that tell stories: invented ones, or a book adapted episode by episode
-MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"]
+MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in"]
 
 SCENE_SCHEMA = {
     "type": "object",
@@ -858,7 +858,7 @@ SHOTS = {
     "medium": "one to three characters from the knees or waist up",
     "close": "one character's face and shoulders, for the moments that carry emotion",
 }
-MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down")
+MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in")
 
 # How a character's lines are coloured when one narrator voice plays everyone: a small shift in pitch (semitones)
 # and tempo. Kept subtle on purpose - audiobook narrators suggest a character, they do not do impressions.
@@ -1086,7 +1086,10 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "8-year-old boy', not just 'chubby'), face, hair, top, bottom, footwear; and paste the full look into every "
         "prompt that shows that person, whatever the shot. Choose `motion` for the slow camera move over the still: "
         "never the same move on two neighbouring scenes; zoom_in to draw the viewer to a face or object, zoom_out to "
-        "reveal a place, pans across wide or group pictures.\n\n"
+        "reveal a place, pans across wide or group pictures; push_tl / push_tr / push_bl / push_br to push in toward "
+        "the corner where the subject is (a face upper right: push_tr); drift_diag for a slow diagonal glide over a "
+        "landscape, a battlefield or a map; punch_in (a quicker, stronger push) only for a shock, a reveal or a turning "
+        "point, at most once every ten scenes.\n\n"
         f"`hook_text`: 3-7 words in {lang_name}, shown big on screen for the first 3 seconds (feeds autoplay muted): "
         "the question or stake of the opening, in the viewer's words. No hashtags, no quotes, no emoji."
     )
