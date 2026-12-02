@@ -2989,15 +2989,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function aiView(a) {
     if (!a || !a.ais) return "";
     const hm = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-    const who = (x) => x.via === "token" ? `đăng nhập bằng token dán trong Cài đặt${x.login ? ` (đăng nhập sẵn trên máy: ${e(x.login)})` : ""}`
-      : x.via === "login" ? `tài khoản ${x.name ? `<b>${e(x.name)}</b>` : "đăng nhập sẵn trên máy"}${x.refused ? ' · <b style="color:#b91c1c">token trong Cài đặt bị từ chối, đang dùng đăng nhập của máy</b>' : ""}`
-      : x.via === "key" ? "dùng API key" : "chưa đăng nhập";
-    const rows = Object.values(a.ais).map((x) => `<div style="margin-top:6px"><b>${e(x.label)}</b> · ${who(x)}<br>${!x.ok ? '<span class="badge bad">Chưa dùng được</span>'
-      : x.out_until > now() ? `<span class="badge bad">Hết hạn mức · mở lại lúc ${hm(x.out_until)}</span>` : '<span class="badge ok">Đang dùng được</span>'}</div>`).join("");
-    const fb = !a.fallback ? "không đặt (hết hạn mức thì hàng đợi chờ)" : a.fallback_same ? `${e(a.fallback)} · <b style="color:#b45309">trùng với AI chính nên không thay được khi hết hạn mức</b>` : e(a.fallback);
-    return `<div class="md-ai"><h3 class="md-h3" data-raw>${icon("bot", "ic")} AI của máy</h3>
-      <div style="margin-top:4px">Viết kịch bản: <b>${e(a.writer || "")}</b><br>Duyệt / chấm: <b>${e(a.reviewer || "")}</b><br>Dự phòng: ${fb}</div>
-      <div style="margin-top:6px">${a.on_fallback ? `<span class="badge warn">Đang chạy bằng AI dự phòng</span> <span class="muted">${e(a.note || "")}</span>` : '<span class="muted">Không dùng dự phòng lúc này.</span>'}</div>${rows}</div>`;
+    // "Claude Code · claude-opus-5-5" -> "Claude Code · Opus 5.5"
+    const nice = (s) => e(String(s || "—").replace(/claude-([a-z]+)-(\d+)-(\d+)/i, (_, m, x, y) => `${m[0].toUpperCase()}${m.slice(1)} ${x}.${y}`));
+    const who = (x) => x.via === "token" ? `token dán trong Cài đặt` : x.via === "login" ? `đăng nhập trên máy${x.name ? ` (${e(String(x.name).split("@")[0])})` : ""}` : x.via === "key" ? "API key" : "chưa đăng nhập";
+    const state = (x) => !x.ok ? '<span class="badge bad">Chưa dùng được</span>' : x.out_until > now() ? `<span class="badge bad">Hết hạn mức · ${hm(x.out_until)}</span>` : '<span class="badge ok">Dùng được</span>';
+    const row = (k, v) => `<div class="ai-k">${k}</div><div class="ai-v">${v}</div>`;
+    return `<div class="md-ai"><h3 class="md-h3" data-raw>${icon("bot", "ic")} AI của máy${a.on_fallback ? ' <span class="badge warn">đang dùng dự phòng</span>' : ""}</h3>
+      <div class="ai-grid">${row("Viết kịch bản", `<b>${nice(a.writer)}</b>`)}${row("Duyệt / chấm", `<b>${nice(a.reviewer)}</b>`)}${row("Dự phòng", a.fallback ? `${nice(a.fallback)}${a.fallback_same ? '<div class="ai-warn">Trùng AI chính: hết hạn mức thì không thay được</div>' : ""}` : '<span class="muted">Không đặt</span>')}
+      ${Object.values(a.ais).map((x) => row(e(x.label), `${state(x)} <span class="muted">${who(x)}</span>`)).join("")}</div>
+      ${a.on_fallback && a.note ? `<div class="ai-warn" style="margin-top:8px">${e(a.note)}</div>` : ""}</div>`;
   }
   // what only matters when something is wrong (hardware name, app version, addresses, line speed): folded away
   function techView(id, open) {
@@ -3456,21 +3456,25 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // once when the strip is tapped; a different one each time
   const PEEKERS = "2b,aerith,aglaea,albedo,astra,beidou,burnice,caesar,camellya,candace,chiori,dehya,emilie,escoffier,eula,evelyn,jane,jean,lisa,makima,mitsuri,miyabi,rina,rosaria,sara,tifa,trigger,xilonen,yanagi,yixuan,yor,zhuyuan".split(",");
   let peekLast = "", peekBusy = false;
-  function peek(strip) {
-    strip ||= q("[data-theme-strip]");
-    if (!strip || peekBusy || noArt() || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  // she leans out from behind the side menu's right edge, looks, and goes back: when the menu is opened, and now and
+  // then while it stays open (a phone shows the menu over the page; a wide screen keeps it open)
+  function peek() {
+    const side = q("#side");
+    if (!side || peekBusy || noArt() || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches || !side.getClientRects().length) return;
+    const r = side.getBoundingClientRect(); if (r.right < 40 || r.width < 120) return;
     peekBusy = true;
     let who; do { who = PEEKERS[Math.floor(Math.random() * PEEKERS.length)]; } while (who === peekLast && PEEKERS.length > 1);
     peekLast = who;
-    const box = document.createElement("span"); box.className = "th-peek"; box.setAttribute("aria-hidden", "true");
-    box.style.left = `${8 + Math.random() * 70}%`; box.style.setProperty("--tilt", `${(Math.random() * 16 - 8).toFixed(1)}deg`);
+    const box = document.createElement("span"); box.className = "th-peek side-peek"; box.setAttribute("aria-hidden", "true");
+    box.style.left = `${Math.round(r.right - 2)}px`; box.style.top = `${Math.round(Math.max(90, Math.min(innerHeight - 160, 120 + Math.random() * (innerHeight - 300))))}px`;
+    box.style.setProperty("--tilt", `${(Math.random() * 10 - 5).toFixed(1)}deg`);
     box.innerHTML = `<img src="/static/art/thumb/${who}.webp" alt="">`;
     const img = box.firstChild;
-    img.onload = () => { strip.append(box); requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on"))); setTimeout(() => box.classList.remove("on"), 2600); setTimeout(() => { box.remove(); peekBusy = false; }, 3300); };
+    img.onload = () => { document.body.append(box); requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on"))); setTimeout(() => box.classList.remove("on"), 2600); setTimeout(() => { box.remove(); peekBusy = false; }, 3300); };
     img.onerror = () => { peekBusy = false; };
   }
-  document.addEventListener("click", (ev) => { const s = ev.target.closest?.("[data-theme-strip]"); if (s && !ev.target.closest("button,a")) peek(s); });
-  (function peekLater() { setTimeout(() => { if (H.active) peek(); peekLater(); }, 25000 + Math.random() * 45000); })();
+  q("#menu-btn")?.addEventListener("click", () => setTimeout(() => { if (document.body.classList.contains("menu")) peek(); }, 260));
+  (function peekLater() { setTimeout(() => { const side = q("#side"); if (H.active && side && (document.body.classList.contains("menu") || innerWidth > 1000)) peek(); peekLater(); }, 20000 + Math.random() * 40000); })();
   // the snail of the running theme: a cartoon with goggly eyes that can be dragged back to the start of its bar; it
   // yells, then crawls back where it belongs (only for fun: the theme's time does not change)
   const SNAIL = `<span class="vft-snail" title="Kéo thử mình về đầu xem"><svg viewBox="0 0 48 34" width="34" height="24" aria-hidden="true">
