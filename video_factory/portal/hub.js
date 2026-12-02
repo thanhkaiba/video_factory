@@ -452,7 +452,7 @@
   ];
   const DAYS = [["2", "T2"], ["3", "T3"], ["4", "T4"], ["5", "T5"], ["6", "T6"], ["7", "T7"], ["CN", "CN"]];
   const SP_CSS = `.sp-one .sp-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sp-one .sp-chips>span{padding:6px 12px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.06));font-size:13px}.sp-one .sp-chips>span b{margin-right:4px}.sp-one .sp-chips{align-items:center}
-    .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary::-webkit-details-marker{display:none}
+    .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary small{flex-basis:100%;padding-left:22px;font-size:13px}.sp-fold>summary::-webkit-details-marker{display:none}
     .sp-fold>summary::before{content:"▸";transition:transform .15s;color:var(--primary,#ff4fa3)}.sp-fold[open]>summary::before{transform:rotate(90deg)}.sp-fold>summary small{font-weight:400;color:var(--muted)}
     .sp-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:8px 0 4px}
     .sp-opt{position:relative;display:grid;gap:6px;justify-items:center;padding:10px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:center}
@@ -489,7 +489,8 @@
           ${style === "own" ? `<button type="button" class="sp-opt" data-style="own" aria-pressed="true" title="${e(cfg.style_prompt)}"><span class="sp-sw" style="background:linear-gradient(135deg,#222,#555)">✨</span>Kiểu riêng của kênh</button>` : ""}</div>
         <label class="sp-l">📅 Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
         <div class="sp-line" style="margin-top:8px"><label for="sp-time" style="margin:0">Giờ đăng</label><input id="sp-time" type="time" value="${e(cfg.publish_time || "19:00")}" style="width:130px"></div>
-        <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div></div>`;
+        <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div>
+      <div class="card"><details class="sp-fold" id="sp-adv"><summary>✨ AI tư vấn kênh <small>điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></summary><div id="adv" style="margin-top:10px"></div></details></div></div>`;
     // making videos
     const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes: "", status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
@@ -506,7 +507,7 @@
       try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; } catch { H.vstatsAt[key] = 0; return; }
       const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
     };
-    for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); }); }
+    for (const id of ["sp-vids", "sp-set", "sp-adv"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); if (id === "sp-adv" && d.open && !q("#adv").childElementCount) advisorBox(key); }); }
     // settings drawn as choices
     let fmt = cfg.format === "short" ? "short" : "long", sty = style;
     $v().onclick = (ev) => {
@@ -548,6 +549,7 @@
     }, "Đã lưu. Video làm từ giờ theo cài đặt mới.");
     if (q("#sp-vids").open) { drawJobList(q("[data-jobs]")); ytNums(); }
     if (q("#sp-set").open) voices();
+    if (q("#sp-adv").open) advisorBox(key);
   }
   // the machines: on or off, what they are doing, and how much of the computer they use
   function simpleMachines() {
