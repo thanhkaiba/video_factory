@@ -1867,6 +1867,63 @@ def distinct_check(ch: dict, sb: dict, earlier: list[dict], log=print) -> dict |
     return sb["distinct"]
 
 
+
+FINAL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "frames": {"type": "array", "items": {"type": "object", "properties": {
+            "n": {"type": "integer"}, "seen": {"type": "string"}, "broken": {"type": "boolean"}, "off_story": {"type": "boolean"},
+            "text_fault": {"type": "boolean"}, "fix": {"type": "string"}},
+            "required": ["n", "seen", "broken", "off_story", "text_fault", "fix"], "additionalProperties": False}},
+        "opening_keeps_promise": {"type": "boolean"},
+        "looks_like_one_video": {"type": "boolean"},
+        "notes": {"type": "string"},
+    },
+    "required": ["frames", "opening_keeps_promise", "looks_like_one_video", "notes"],
+    "additionalProperties": False,
+}
+
+
+def review_final(sb: dict, shots: list[dict]) -> dict:
+    """The finished video looked at before it goes out, the way an editor screens a cut: frames taken from the file
+    itself at the opening, the first minute, the middle, the strongest moment and the end, each beside what is being
+    said there. shots: [{"file", "at" (seconds), "where" (opening...), "narration"}]. Returns {"hard": [problems
+    that hold the video back, each saying where and what to fix], "soft": [things worth knowing], "notes"}.
+    A fault is hard only when a viewer would see it at once: a broken or empty frame, a picture that shows another
+    story than the words, an on-screen text that is cut off, garbled or covers what matters."""
+    listing = "\n".join(f"Frame {k + 1} - {s['where']}, at {int(s['at']) // 60}:{int(s['at']) % 60:02d}. Being said: \"{(s.get('narration') or '')[:200]}\"" for k, s in enumerate(shots))
+    out = _ask(
+        "You screen a finished narrated video before it is published. You get frames taken from the final file, in "
+        "order, each with the line being spoken at that moment. For each frame write `seen` (what is on screen, one "
+        "plain sentence, including any text overlay) and answer from what you SEE:\n"
+        "- `broken`: the frame is black, blank, torn, half-rendered, or a person or object in it is plainly "
+        "malformed in a way a viewer notices at once.\n"
+        "- `off_story`: the picture clearly shows something else than the line being spoken (another place, other "
+        "people, another event). A different angle, a detail or a symbolic object of the same moment is NOT off_story.\n"
+        "- `text_fault`: an on-screen text (title card, label, number, subtitle) is cut off at an edge, garbled, "
+        "unreadable against its background, or covers a face or the thing the frame is about.\n"
+        "- `fix`: when any is true, one sentence saying what to change, else ''.\n"
+        "Then: `opening_keeps_promise` - does the first frame, with its line, begin the story the title promises "
+        "(false only when it plainly opens on something else); `looks_like_one_video` - do the frames share one "
+        "visual style and world (false when some look like they come from a different production); `notes`: one or "
+        "two sentences an editor would say after this screening. When unsure, it is not a fault.",
+        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\n{listing}",
+        FINAL_SCHEMA, max_tokens=3000, images=[s["file"] for s in shots],
+    )
+    by = {int(f.get("n", 0)): f for f in out.get("frames") or [] if isinstance(f, dict)}
+    hard, soft = [], []
+    for k, s in enumerate(shots):
+        f = by.get(k + 1) or by.get(k) or {}
+        kinds = [name for key, name in (("broken", "khung hình hỏng"), ("off_story", "hình lệch lời kể"), ("text_fault", "chữ trên màn hình lỗi")) if f.get(key)]
+        if kinds:
+            hard.append(f"{s['where']} ({int(s['at']) // 60}:{int(s['at']) % 60:02d}): {', '.join(kinds)} - {str(f.get('fix') or f.get('seen') or '')[:160]}")
+    if out.get("opening_keeps_promise") is False:
+        soft.append("mở đầu chưa khớp lời hứa của tiêu đề")
+    if out.get("looks_like_one_video") is False:
+        soft.append("các đoạn trông không cùng một phong cách")
+    return {"hard": hard, "soft": soft, "notes": str(out.get("notes") or "")[:300]}
+
+
 def keep_promise(ch: dict, sb: dict, log=print) -> None:
     """The first minute keeps the title's promise: a viewer who clicked for the title must see within about 60 seconds
     that this video is about exactly that and will pay it off (the most common reason a well-clicked video is left

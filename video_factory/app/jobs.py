@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import shutil
+import subprocess
 import re
 import threading
 import time
@@ -602,6 +603,58 @@ def _final_check(vid: int, path: Path, expected: float, cfg: dict, log) -> list[
     if not problems:
         log("File video ổn" + (f" (âm lượng {found['lufs']:.0f} LUFS)." if "lufs" in found else "."))
     return problems
+
+
+def _screening(vid: int, path: Path, sb: dict, timeline: list[dict], cfg: dict, log) -> list[str]:
+    """The finished video screened like an editor screens a cut (a channel setting, on by default): five frames from
+    the file itself - the opening, the first minute, the middle, the strongest moment, the end - looked at beside the
+    words spoken there. Returns the faults that hold the video back (a broken frame, a picture of another story, a
+    text overlay cut off); what is merely worth knowing goes to the log and to sb["final_review"]. A screening that
+    cannot be made never holds a good video back."""
+    if cfg.get("final_review", True) is False or not path.exists() or not timeline or not script.has_key():
+        return []
+    n = len(timeline)
+    total = timeline[-1]["start"] + timeline[-1]["dur"]
+    scenes = sb.get("scenes") or []
+    peak = next((i for i in range(n * 6 // 10, n) if i < len(scenes) and scenes[i].get("tension") == "peak"), n * 3 // 4)
+    first_min = next((i for i, tl in enumerate(timeline) if tl["start"] >= min(45.0, total * 0.2)), min(n - 1, 3))
+    picks = [("mở đầu", 0), ("phút đầu", first_min), ("giữa video", n // 2), ("cao trào", min(n - 1, peak)), ("kết", n - 1)]
+    seen, shots = set(), []
+    folder = path.parent / "screening"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        for where, i in picks:
+            if i in seen:
+                continue
+            seen.add(i)
+            tl = timeline[i]
+            at = min(max(0.5, tl["start"] + min(tl["dur"] * 0.6, max(0.4, tl["dur"] - 0.6))), max(0.5, total - 0.5))
+            f = folder / f"{len(shots) + 1}.jpg"
+            subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "4", str(f)],
+                           check=True, capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            shots.append({"file": f, "at": at, "where": where, "narration": tl.get("narration") or ""})
+        if len(shots) < 2:
+            return []
+        db.update_video(vid, stage="check")
+        log("Xem lại video đã dựng (5 khung hình: mở đầu, phút đầu, giữa, cao trào, kết)...")
+        with llm.channel(cfg):
+            got = script.review_final(sb, shots)
+    except (Cancelled, llm.QuotaError):
+        raise
+    except Exception as e:  # noqa: BLE001
+        log(f"Chưa xem lại được video đã dựng ({str(e)[:160]}); bỏ qua bước này.")
+        return []
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    sb["final_review"] = {"hard": got["hard"], "soft": got["soft"], "notes": got["notes"]}
+    if got["soft"]:
+        log("Xem lại video: " + "; ".join(got["soft"]) + ".")
+    if got["notes"]:
+        log(f"Nhận xét sau khi xem lại: {got['notes']}")
+    if not got["hard"]:
+        log("Xem lại video đã dựng: không thấy lỗi phải giữ lại.")
+    return got["hard"]
 
 
 def _held_for_check(vid: int, meta: dict, problems: list[str], log) -> None:
@@ -1468,7 +1521,8 @@ def _sound_effects(proj: Path, scenes: list[dict], log) -> tuple[dict[int, Path]
     return out, sure
 
 
-def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None) -> bool:
+def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
+                   budget: float = 0.0, over=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -1494,6 +1548,20 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
     # rejects is repaired where it is wrong (cheaper and more often right than a new picture from nothing, which
     # fails in new ways); what a repair does not cure is drawn again.
     fixes: dict[int, str] = {}
+    # budget (seconds for the whole list): a stage that has run past it stops trying pictures again - each rejected
+    # picture keeps its best try - and says so once (over(n_left)). Perfecting the pictures must not cost the video.
+    started, late = time.time(), {"said": False}
+
+    def out_of_time() -> bool:
+        if not budget or time.time() - started < budget:
+            return False
+        if not late["said"]:
+            late["said"] = True
+            left = len({i for i, _ in work}) + len(waiting)
+            log(f"Bước vẽ ảnh đã quá thời gian dự tính ({round(budget / 60)} phút): {left} cảnh còn lại chỉ vẽ một lần, ảnh bị loại giữ bản tốt nhất.")
+            if over:
+                over(left)
+        return True
 
     def finish(i: int, keep: Path) -> None:
         img = img_of(i)
@@ -1519,7 +1587,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             f.replace(best_file)
         else:
             f.unlink(missing_ok=True)
-        if attempt + 1 < tries and state["qa"]:
+        if attempt + 1 < tries and state["qa"] and not out_of_time():
             mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem)
             if mend:
                 fixes[i] = problem
@@ -1927,7 +1995,9 @@ def run_pipeline(vid: int) -> None:
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         (lambda i, f: script.check_image_scored(f, scenes[i], period)) if qa else None,
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
-        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair)
+        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair,
+        budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
+        over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."))
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)
@@ -2112,6 +2182,9 @@ def run_pipeline(vid: int) -> None:
         _check(vid)
         render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
         problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
+        if not problems:   # the file is sound: now what is in it, screened before it goes out
+            problems = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
+            save_storyboard(vid, sb)
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
     shutil.rmtree(proj / "motion", ignore_errors=True)   # the motion graphics' frames (hundreds of MB): drawn again if ever needed

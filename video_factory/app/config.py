@@ -96,6 +96,7 @@ DEFAULTS: dict = {
     "image_workflow": "qwen_image_2_1.json",
     "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
+    "image_sec_per_scene": 110,  # the picture stage's time budget per scene still to draw; past it, rejected pictures are not drawn again
     "image_qa_retries": 2,  # how many times to re-generate an image the QA rejects (bad hands etc.)
     # free local face keeping (setup/faces.py): set up by itself on GPUs that run FLUX 3 Klein
     "local_faces_auto": True,
