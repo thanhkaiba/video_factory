@@ -148,7 +148,25 @@
     }).join("")}</div>`;
   }
   const museKey = (key) => String(key || "").replace(/[.#$\[\]\/]/g, "_");
-  async function loadChannels() { const [c, m] = await Promise.all([R().rest("GET", "channels"), R().rest("GET", "hub/muse").catch(() => null)]); H.channels = c || {}; if (m !== null || !H.muse) H.muse = m || {}; }
+  // The database bills every byte it sends. Opening the portal (a reload, a new tab, a phone waking up) used to read
+  // the whole channel list and the catalogue each time; both change rarely, so this browser keeps the last copy and
+  // reads them again only when they changed (hub/rev, the catalogue's hash: a few bytes each) - or, for the channels,
+  // when the copy is older than half an hour (their YouTube numbers move without hub/rev). Every action that changes a
+  // channel still reads it fresh (loadChannels() with no argument).
+  const LS = { get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+  const chKey = () => `vf-cache-ch-${R().uid()}`, catKey = () => `vf-cache-cat-${R().uid()}`;
+  async function loadChannels(cached = false) {
+    if (cached) {
+      const keep = LS.get(chKey());
+      if (keep && now() - (keep.at || 0) < 1800000) {
+        const rev = await R().rest("GET", "hub/rev").catch(() => undefined);
+        if (rev !== undefined && rev === keep.rev) { H.channels = keep.c || {}; H.muse = keep.m || {}; return; }
+      }
+    }
+    const [rev, c, m] = await Promise.all([R().rest("GET", "hub/rev").catch(() => null), R().rest("GET", "channels"), R().rest("GET", "hub/muse").catch(() => null)]);
+    H.channels = c || {}; if (m !== null || !H.muse) H.muse = m || {};
+    LS.set(chKey(), { rev, at: now(), c: H.channels, m: H.muse });
+  }
   // The owner gives a channel or a machine its own character; her face is then on its card, its page and its news.
   async function giveMuse(key, title) {
     if (!window.VFWaifu?.choose) return;
@@ -158,7 +176,10 @@
     catch (err) { say(err.message || "Chưa lưu được. Thử lại sau ít phút.", true); }
   }
   async function loadCatalog() {
-    const c = await R().rest("GET", "hub/catalog");  // a failed read is the caller's to show; "no catalogue yet" is a clean null
+    const hash = await R().rest("GET", "hub/catalog/hash").catch(() => undefined), keep = LS.get(catKey());
+    let c;
+    if (hash && keep?.hash === hash) c = keep;   // the same catalogue as last time: not read again
+    else { c = await R().rest("GET", "hub/catalog"); if (c?.hash && c?.data) LS.set(catKey(), { hash: c.hash, data: c.data }); }  // a failed read is the caller's to show; "no catalogue yet" is a clean null
     const hadCat = !!H.cat;
     try { H.cat = c?.data ? JSON.parse(c.data) : null; } catch { H.cat = null; }
     if (!hadCat && H.cat && H.active && H.started && ["dash", "new"].includes(H.route?.page)) setTimeout(() => { if (!isDirty()) render(); }, 0);
@@ -4649,7 +4670,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     kicked().catch(() => {});   // signed out by the owner since this sign-in: back to the sign-in screen, whatever else fails
     if (!H.gate) gate().catch(() => {});   // the day's theme: asked at once, before the first page
     try {
-      await Promise.all([loadWorkers(), loadChannels(), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
+      await Promise.all([loadWorkers(), loadChannels(true), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
       if (H.workerReadError) throw new Error("Chưa đọc được danh sách máy. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.");
     } catch (err) {
       if (!H.active) return;
