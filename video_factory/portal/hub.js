@@ -431,7 +431,7 @@
     .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
     .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
     .sp-home{display:grid;gap:18px}
-    .sp-theme{display:grid;grid-template-columns:auto auto 1fr auto;grid-template-areas:"jp n bar btn" "t t t t";align-items:center;gap:4px 10px;padding:10px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--border)}
+    .sp-theme{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:16px;background:linear-gradient(100deg,color-mix(in srgb,var(--primary,#ff4fa3) 16%,var(--surface)),var(--surface) 70%);border:2px solid var(--ink,#1a1423);box-shadow:4px 4px 0 var(--hard,#ff4fa3);cursor:pointer;overflow:visible;margin-top:26px}
     .sp-th-jp{grid-area:jp;font-weight:900;color:var(--primary,#ff4fa3)}.sp-th-n{grid-area:n;white-space:nowrap}.sp-th-bar{grid-area:bar;margin:0 8px 0 16px}.sp-theme>.btn{grid-area:btn}
     .sp-th-t{grid-area:t;font-size:12px;color:var(--muted)}
     .sp-sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.sp-sec-h h2{margin:0;font-size:20px}
@@ -581,6 +581,7 @@
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
+      ${yt.title && c.has_logins ? `<div class="card"><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">グラフ</b>Biểu đồ</span></h2></div><div class="ch-box" id="ch-chan"></div></div>` : ""}
       <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
       <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap"><h2 style="margin:0;font-size:1.05rem;min-width:0"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small icon-only" id="sp-cmre" style="margin-left:auto" title="Đọc lại bình luận" aria-label="Đọc lại bình luận">${icon("refresh")}</button></div><div class="cmlist" id="sp-cmbox"></div></div>
@@ -595,9 +596,13 @@
         <div class="sp-line"><span>Dài</span><input id="sp-dur" type="number" style="width:90px" value="${e(cfg.format === "short" ? cfg.duration_sec : cfg.duration_min)}"><span id="sp-unit">${cfg.format === "short" ? "giây" : "phút"}</span></div>
         <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/style.webp" alt="">Kiểu ảnh</label><div class="sp-pick" role="group" aria-label="Kiểu ảnh">${STYLES.map(([id, label, ic, bg]) => `<button type="button" class="sp-opt" data-style="${id}" aria-pressed="${style === id}"><span class="sp-sw" style="background:${bg}"><img src="/static/art/style/${id}.webp" alt="" loading="lazy" onerror="this.remove()"></span>${label}</button>`).join("")}
           ${style === "own" ? `<button type="button" class="sp-opt" data-style="own" aria-pressed="true" title="${e(cfg.style_prompt)}"><span class="sp-sw" style="background:linear-gradient(135deg,#222,#555)">✨</span>Kiểu riêng của kênh</button>` : ""}</div>
+        <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/days.webp" alt="">Cách đăng</label><div class="sp-pick" role="group" aria-label="Cách đăng" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <button type="button" class="sp-opt sp-pub" data-pub="ai" aria-pressed="${directed(cfg).director === "ai"}"><b>Tự đăng theo lịch</b><small class="muted">AI làm và đăng, không hỏi</small></button>
+          <button type="button" class="sp-opt sp-pub" data-pub="human" aria-pressed="${directed(cfg).director === "human"}"><b>Đăng thủ công</b><small class="muted">mỗi video chờ bạn duyệt rồi mới đăng</small></button></div>
+        <div id="sp-sched" ${directed(cfg).director === "human" ? "hidden" : ""}>
         <label class="sp-l"><img class="sp-ic" src="/static/art/sticker/days.webp" alt="">Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
         <div class="sp-line" style="margin-top:8px"><label for="sp-time" style="margin:0">Giờ đăng</label><input id="sp-time" type="time" value="${e(cfg.publish_time || "19:00")}" style="width:130px"></div>
-        <div class="sp-dsum" id="sp-dsum" role="status"></div>
+        <div class="sp-dsum" id="sp-dsum" role="status"></div></div>
         <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div>
       <div class="card sp-advc"><div class="sp-advr"><span>${museDot()}<b>AI tư vấn kênh</b><small class="muted">điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></span>${adviceBtn(key, "btn primary small")}</div></div></div>`;
     // making videos
@@ -605,6 +610,7 @@
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
     q("#sp-go").onclick = () => run(async () => { const n = Math.max(1, Math.min(20, +q("#sp-n").value || 1)); for (let i = 0; i < n; i++) await (type === "vietsub" ? add({ kind: "crawl", count: 1, topic: "Quét nguồn lấy video mới" }) : add({})); q("#sp-n").value = 1; done(n); });
     q("#sp-ref")?.addEventListener("click", (ev) => refreshStats([key], ev.currentTarget));
+    chartInto(q("#ch-chan"), key, "");
     q("#sp-own")?.addEventListener("click", () => { const b = q("#sp-ownbox"); b.hidden = !b.hidden; if (!b.hidden) q("#sp-topics").focus(); });
     q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
     // the folds stay as they were left
@@ -639,24 +645,43 @@
       const thread = (m) => { const more = Math.max(0, (m.replies || 0) - (m.thread || []).length);
         return `<article class="cm">${face(m)}<div class="cm-b">${head(m)}<div class="cm-t">${e(m.text)}</div>
           ${(m.thread || []).length ? `<div class="cm-thread">${more ? `<div class="cm-more">… ${more} trả lời trước đó</div>` : ""}${m.thread.map((x) => `<div class="cm cm-re">${face(x)}<div class="cm-b">${head(x)}<div class="cm-t">${e(x.text)}</div></div></div>`).join("")}</div>` : ""}
-          <div class="cm-f">${m.likes ? `<span class="cm-n">${icon("like", "ic")}${nf(m.likes)}</span>` : ""}<a class="cm-vid" href="https://www.youtube.com/watch?v=${e(m.video)}&lc=${e(m.id)}" target="_blank" rel="noopener">${icon("comment", "ic")}<span>Mở và trả lời trên YouTube</span></a></div></div></article>`; };
+          <div class="cm-f">${m.likes ? `<span class="cm-n">${icon("like", "ic")}${nf(m.likes)}</span>` : ""}<button type="button" class="cm-vid cm-rep" data-rep="${e(m.id)}" data-who="${e(m.thread?.length ? m.thread[m.thread.length - 1].author : m.author)}">${icon("comment", "ic")}<span>Trả lời</span></button><a class="cm-vid" href="https://www.youtube.com/watch?v=${e(m.video)}&lc=${e(m.id)}" target="_blank" rel="noopener" title="Mở trên YouTube">${icon("play", "ic")}<span>YouTube</span></a></div><div class="cm-box" data-box="${e(m.id)}" hidden></div></div></article>`; };
       box.innerHTML = got.list.length ? [...groups].map(([vid, list]) => { const j = of(vid), short = j && j.teaser === vid, name = got.titles?.[vid] || (j ? jobName(j) : "Video trên YouTube"), n = list.reduce((a, m) => a + 1 + (m.replies || 0), 0);
         return `<section class="cm-g"><a class="cm-gh" href="https://www.youtube.com/watch?v=${e(vid)}" target="_blank" rel="noopener"><span class="cm-gp${short ? " up" : ""}"><img src="https://i.ytimg.com/vi/${e(vid)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span><span class="cm-gt"><b data-raw>${e(name)}</b><small>${short ? "Shorts · " : ""}${n} bình luận</small></span></a>${list.map(thread).join("")}</section>`; }).join("")
         : '<div class="muted">Chưa có bình luận nào.</div>';
     };
+    // answering right here, as the channel: a box under the thread, sent through the server's YouTube login
+    q("#sp-cmbox")?.addEventListener("click", (ev) => {
+      const open = ev.target.closest("[data-rep]"), send = ev.target.closest("[data-rep-send]"), shut = ev.target.closest("[data-rep-x]");
+      if (open) {
+        const box = q(`[data-box="${CSS.escape(open.dataset.rep)}"]`); if (!box) return;
+        if (!box.hidden) { box.hidden = true; return; }
+        const who = open.dataset.who || "";
+        box.innerHTML = `<textarea rows="2" maxlength="1500" placeholder="Trả lời với tư cách kênh…">${who && who.startsWith("@") ? e(who) + " " : ""}</textarea><div class="cm-box-a"><button type="button" class="btn small" data-rep-x>Thôi</button><button type="button" class="btn small primary" data-rep-send="${e(open.dataset.rep)}">Gửi</button></div>`;
+        box.hidden = false; const t = box.querySelector("textarea"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+        return;
+      }
+      if (shut) { const box = shut.closest(".cm-box"); box.hidden = true; box.innerHTML = ""; return; }
+      if (send) {
+        const box = send.closest(".cm-box"), text = box.querySelector("textarea").value.trim();
+        if (!text) return say("Câu trả lời đang trống.", true);
+        run(async () => { send.disabled = true; try { await R().fn("linkReply", { channel: key, parent: send.dataset.repSend, text }); box.hidden = true; box.innerHTML = ""; await ytCmts(true); } finally { send.disabled = false; } }, "Đã gửi trả lời lên YouTube.");
+      }
+    });
     q("#sp-cmre")?.addEventListener("click", (ev) => run(async () => { ev.target.disabled = true; try { await ytCmts(true); } finally { ev.target.disabled = false; } }));
     ytCmts();
     for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); if (id === "sp-adv" && d.open && !q("#adv").childElementCount) advisorBox(key); }); }
     // settings drawn as choices
     let fmt = cfg.format === "short" ? "short" : "long", sty = style;
     $v().onclick = (ev) => {
-      const t = ev.target.closest("[data-fmt],[data-style],[data-day],[data-link],#sp-full");
+      const t = ev.target.closest("[data-fmt],[data-style],[data-day],[data-pub],[data-link],#sp-full");
       if (!t) return;
       if (t.dataset.link) return link(t.dataset.key, t.dataset.link);
       if (t.id === "sp-full") { ev.preventDefault(); return go("c", key, "settings"); }
       if (t.dataset.fmt) { fmt = t.dataset.fmt; qa("[data-fmt]").forEach((b) => b.setAttribute("aria-pressed", b === t)); q("#sp-unit").textContent = fmt === "short" ? "giây" : "phút"; q("#sp-dur").value = fmt === "short" ? cfg.duration_sec || 50 : cfg.duration_min || 8; }
       if (t.dataset.style) { sty = t.dataset.style; qa("[data-style]").forEach((b) => b.setAttribute("aria-pressed", b === t)); }
       if (t.dataset.day) { t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true"); daySum(); }
+      if (t.dataset.pub) { qa("[data-pub]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); q("#sp-sched").hidden = t.dataset.pub === "human"; }
     };
     // the days and the hour said in words, so which days are on is never a guess
     const daySum = () => {
@@ -677,7 +702,8 @@
     const conf = () => {
       const picked = qa("[data-day]").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.day), dur = Math.max(1, +q("#sp-dur").value || 0);
       return { ...cfg, tts_engine: q("#sp-eng").value, tts_voice: q("#sp-voice").value, niche: q("#sp-niche").value.trim(), format: fmt, ...(fmt === "short" ? { duration_sec: Math.min(180, Math.max(15, dur)) } : { duration_min: Math.min(30, dur) }),
-        style_prompt: sty === "own" ? cfg.style_prompt : STYLES.find((x) => x[0] === sty)?.[4] ?? cfg.style_prompt, publish_days: picked.length === DAYS.length ? "" : picked.join(","), publish_time: q("#sp-time").value };
+        style_prompt: sty === "own" ? cfg.style_prompt : STYLES.find((x) => x[0] === sty)?.[4] ?? cfg.style_prompt, publish_days: picked.length === DAYS.length ? "" : picked.join(","), publish_time: q("#sp-time").value,
+        ...directed({ ...cfg, director: q("[data-pub][aria-pressed=true]")?.dataset.pub || directed(cfg).director }) };
     };
     q("#sp-hear").onclick = () => run(async () => {
       const player = hearPlayer();   // first, while the tap is still going on
@@ -690,7 +716,7 @@
     q("#sp-save").onclick = () => run(async () => {
       const x = conf();
       if (!x.niche) throw new Error("Viết một câu kênh nói về gì.");
-      if (!x.publish_days && qa("[data-day]").every((b) => b.getAttribute("aria-pressed") !== "true")) throw new Error("Chọn ít nhất một ngày đăng.");
+      if (x.director === "ai" && !x.publish_days && qa("[data-day]").every((b) => b.getAttribute("aria-pressed") !== "true")) throw new Error("Chọn ít nhất một ngày đăng.");
       await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify(x), at: now(), from: "portal" });
       await bump(); await loadChannels();
     }, "Đã lưu. Video làm từ giờ theo cài đặt mới.");
@@ -3371,9 +3397,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const r = themeRec(), on = r?.theme && r.theme !== "skip" && r.until > Date.now(), t = on && themeOf(r.theme);
     if (!t) return `<span class="sp-th-n">Chưa chọn theme</span><button type="button" class="btn small primary" data-theme-open>Chọn theme</button>`;
     const pct = Math.max(0, Math.min(1, 1 - (r.until - Date.now()) / (GC.hold * 3600000))), nx = themeOf(nextTheme(r.theme, r.theme));
-    return `<span class="sp-th-jp" lang="ja">${t.jp}</span><span class="sp-th-n"><b>${e(t.vn.split(" · ")[0])}</b>${minimal() ? " · tối giản" : ""}</span>
-      <span class="vft-bar sp-th-bar" style="--vp:${(pct * 100).toFixed(1)}%"><i></i>${SNAIL}</span>
-      <span class="sp-th-t">còn ${hm(r.until - Date.now())}${nx ? ` · tiếp: ${e(nx.vn.split(" · ")[0])}` : ""}</span><button type="button" class="btn small" data-theme-open>Đổi</button>`;
+    const left = r.until - Date.now(), hh = Math.floor(left / 3600000), mm = Math.floor((left % 3600000) / 60000);
+    return `<span class="th-l"><b class="th-jp" lang="ja">${t.jp}</b><span class="th-n">${e(t.vn.split(" · ")[0])}${minimal() ? " · tối giản" : ""}</span></span>
+      <span class="th-bar" style="--vp:${(pct * 100).toFixed(1)}%" title="${nx ? `Tiếp theo: ${e(nx.vn.split(" · ")[0])}` : ""}"><i></i><s></s></span>
+      <span class="th-t" title="Thời gian còn lại của theme">${hh}:${String(mm).padStart(2, "0")}</span><button type="button" class="btn small icon-only th-btn" data-theme-open title="Đổi theme" aria-label="Đổi theme">${icon("palette")}</button>`;
   }
   function themeNews() {
     qa("[data-theme-line]").forEach((x) => { x.innerHTML = themeLine(); x.hidden = !x.innerHTML; });
@@ -3381,6 +3408,25 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-theme-open]")) q("#theme-btn")?.click(); });
   setInterval(() => { if (!document.hidden && !H.snailDrag) themeNews(); }, 60000);
+  // ---- someone peeks over the theme strip: a character cut out of her picture (no background), now and then, and at
+  // once when the strip is tapped; a different one each time
+  const PEEKERS = "2b,aerith,aglaea,albedo,astra,beidou,burnice,caesar,camellya,candace,chiori,dehya,emilie,escoffier,eula,evelyn,jane,jean,lisa,makima,mitsuri,miyabi,rina,rosaria,sara,tifa,trigger,xilonen,yanagi,yixuan,yor,zhuyuan".split(",");
+  let peekLast = "", peekBusy = false;
+  function peek(strip) {
+    strip ||= q("[data-theme-strip]");
+    if (!strip || peekBusy || noArt() || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    peekBusy = true;
+    let who; do { who = PEEKERS[Math.floor(Math.random() * PEEKERS.length)]; } while (who === peekLast && PEEKERS.length > 1);
+    peekLast = who;
+    const box = document.createElement("span"); box.className = "th-peek"; box.setAttribute("aria-hidden", "true");
+    box.style.left = `${8 + Math.random() * 70}%`; box.style.setProperty("--tilt", `${(Math.random() * 16 - 8).toFixed(1)}deg`);
+    box.innerHTML = `<img src="/static/art/thumb/${who}.webp" alt="">`;
+    const img = box.firstChild;
+    img.onload = () => { strip.append(box); requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on"))); setTimeout(() => box.classList.remove("on"), 2600); setTimeout(() => { box.remove(); peekBusy = false; }, 3300); };
+    img.onerror = () => { peekBusy = false; };
+  }
+  document.addEventListener("click", (ev) => { const s = ev.target.closest?.("[data-theme-strip]"); if (s && !ev.target.closest("button,a")) peek(s); });
+  (function peekLater() { setTimeout(() => { if (H.active) peek(); peekLater(); }, 25000 + Math.random() * 45000); })();
   // the snail of the running theme: a cartoon with goggly eyes that can be dragged back to the start of its bar; it
   // yells, then crawls back where it belongs (only for fun: the theme's time does not change)
   const SNAIL = `<span class="vft-snail" title="Kéo thử mình về đầu xem"><svg viewBox="0 0 48 34" width="34" height="24" aria-hidden="true">

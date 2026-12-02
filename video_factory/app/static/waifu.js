@@ -1229,10 +1229,10 @@
     if (!box) { box = document.createElement('div'); box.id = 'fx-lounge'; }
     box.dataset.seat = seat; box.classList.toggle('sm', !stageHere);
     const own = window.VFOwnMedia?.('lounge'), day = new Date().toDateString(), tag = LOUNGE_TAGS[hash(seat + day) % LOUNGE_TAGS.length];
-    const clips = own ? own.filter((x) => x.kind === 'clip') : [], it = clips.length ? clips[hash(seat + day) % clips.length] : null;
+    const moving = own ? own.filter((x) => x.kind === 'clip' || /\.gif(\?|$)/i.test(x.src || '') || x.kind === 'gif') : [], it = moving.length ? moving[hash(seat + day) % moving.length] : null;
     const n = pick(WIDE, seat);
-    const strip = it ? `<span class="fx-clip" aria-hidden="true"><video poster="${esc(it.poster || '')}" data-src="${esc(it.src)}" muted loop playsinline disablepictureinpicture preload="none"></video></span>`
-      : `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:50% ${WIDE[n]}%"></video></span>`;
+    const strip = it ? (it.kind === 'clip' ? `<span class="fx-clip" aria-hidden="true"><video poster="${esc(it.poster || '')}" data-src="${esc(it.src)}" muted loop playsinline disablepictureinpicture preload="none"></video></span>` : `<span class="fx-clip" aria-hidden="true"><img src="${esc(it.src)}" alt="" decoding="async"></span>`)
+      : root.dataset.show === 'funny' ? clip(n, false) : `<span class="fx-clip" aria-hidden="true"><video poster="/static/art/clip/c${n}.jpg" data-src="/static/art/clip/c${n}.mp4" muted loop playsinline disablepictureinpicture preload="none" style="object-position:50% ${WIDE[n]}%"></video></span>`;
     box.innerHTML = `${strip}<span class="fx-tag" aria-hidden="true"><b lang="ja">${tag[0]}</b>${tag[1]}</span>`;
     io && box.querySelectorAll('video').length && document.querySelectorAll('.fx-clip video').forEach((v) => { if (!v.isConnected) io.unobserve(v); });
     const foot = document.getElementById('wf-credits');

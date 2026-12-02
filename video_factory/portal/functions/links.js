@@ -260,6 +260,22 @@ exports.linkCharts = onCall(async (req) => {
   return { days, countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
 });
 
+// A reply from the portal, as the channel, under one comment thread (what the owner typed there)
+exports.linkReply = onCall(async (req) => {
+  const { channel, parent, text } = req.data || {};
+  const uid = await channelOwner(req, String(channel || "").replace(/[.#$/\[\]]/g, "") || "-");
+  const body = String(text || "").trim();
+  if (!keyOk(channel) || !/^[A-Za-z0-9_.-]{10,80}$/.test(String(parent || "")) || !body || body.length > 1500) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
+  const cur = await logins(uid, channel);
+  if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
+  const access = await googleAccess(cur.youtube);
+  const r = await fetch("https://www.googleapis.com/youtube/v3/comments?part=snippet", { method: "POST", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ snippet: { parentId: String(parent).split(".")[0], textOriginal: body } }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || r.status}`);
+  return { id: d.id || "" };
+});
+
 // The newest comments under any of the channel's videos (Shorts too), newest first: one call to YouTube
 exports.linkComments = onCall(async (req) => {
   const { channel } = req.data || {};
