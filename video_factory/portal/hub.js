@@ -924,6 +924,20 @@
     };
     return list.map(([id, j]) => [id, j, rank(id, j)]).sort((a, b) => a[2][0] - b[2][0] || a[2][1] - b[2][1] || a[2][2] - b[2][2]).map(([id, j]) => [id, j]);
   };
+  function playYT(j) {
+    if (!j?.youtube_id) return;
+    let d = q("#vf-tv");
+    if (!d) {
+      d = document.createElement("dialog"); d.id = "vf-tv"; d.className = "vf-tv";
+      d.addEventListener("close", () => { d.querySelector(".vf-tv-box").innerHTML = ""; });   // the sound stops with the window
+      d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-tv-x]")) d.close(); });
+      document.body.append(d);
+    }
+    d.innerHTML = `<div class="vf-tv-in"><div class="vf-tv-head"><b>${e(jobName(j))}</b><button type="button" class="btn icon-only" data-tv-x aria-label="Đóng">×</button></div>
+      <div class="vf-tv-box"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(j.youtube_id)}?autoplay=1&rel=0&playsinline=1" title="${e(jobName(j))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+      <div class="vf-tv-foot"><a class="btn small" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">Mở trên YouTube</a></div></div>`;
+    d.showModal();
+  }
   function drawJobList(box) {
     if (!box) return;
     const mode = box.dataset.jobs, key = box.dataset.key || "";
@@ -1008,10 +1022,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         : j.status === "error" ? [voice("failed", d, id), "bad"]
         : j.status === "published" && now() - (j.updated || 0) < 86400000 ? [voice("published", d, id), "good"] : "";
       const fuki = line && line[0] && !simple() ? V.balloon(line[0], line[1]) : "";   // the simple face: no speech bubbles
+      // on air: its picture on YouTube, played right here with a tap (in a window over the page, so the list
+      // redrawing as other videos move on never stops it)
+      const tv = simple() && j.youtube_id && GROUPS.done.includes(j.status) ? `<button type="button" class="vc-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.remove()" onload="if (this.naturalWidth <= 120) this.parentNode.remove()"><span class="vc-play" aria-hidden="true">▶</span></button>` : "";
       const vs = j.youtube_id && H.vstats?.[j.youtube_id], nums = vs ? `<div class="vc-nums" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:6px 0"><span title="Lượt xem">👁 <b>${nf(vs.views)}</b></span><span title="Lượt thích">👍 <b>${nf(vs.likes)}</b></span><span title="Bình luận">💬 <b>${nf(vs.comments)}</b></span></div>` : "";
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
-        <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
+        ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
@@ -1044,6 +1061,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
+      if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
