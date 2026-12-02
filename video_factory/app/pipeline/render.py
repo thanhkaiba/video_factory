@@ -199,6 +199,36 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
     run([ff, "-y", "-v", "error", *inputs, "-filter_complex", f"{graph};[pre]{norm},aresample=48000[o]", "-map", "[o]", "-t", f"{total:.3f}", "-c:a", "pcm_s16le", "mix.wav"], cwd=project)
 
 
+def _stamp(p) -> list:
+    """A file as it is now (path, size, time), so work made from it is known to be still good."""
+    try:
+        st = Path(p).stat()
+        return [str(p), st.st_size, int(st.st_mtime)]
+    except (OSError, TypeError):
+        return [str(p), None]
+
+
+def _sig(*parts) -> str:
+    import hashlib
+
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _kept(out: Path, key: str) -> bool:
+    """A clip (or the whole video) made before from exactly the same inputs: used again, not made twice."""
+    try:
+        return out.exists() and out.stat().st_size > 1000 and out.with_suffix(".key").read_text(encoding="utf-8") == key
+    except OSError:
+        return False
+
+
+def _keep(out: Path, key: str) -> None:
+    try:
+        out.with_suffix(".key").write_text(key, encoding="utf-8")
+    except OSError:
+        pass
+
+
 def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None, fx: dict | None = None) -> Path:
     """scenes: [{image, audio, dur, voice_start, motion, clip?}] -> project/final.mp4
 
@@ -214,7 +244,38 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     clips_dir = project / "clips"
     clips_dir.mkdir(exist_ok=True)
     total = sum(sc["dur"] for sc in scenes)
+    # a render stopped after the whole video was made (an update, a restart, the check cut short) is not done again:
+    # the same pictures, voices, sounds, subtitles and settings give the same video
+    final = project / "final.mp4"
+    subs_file = project / "subs.ass"
+    try:
+        subs_text = subs_file.read_text(encoding="utf-8") if subs and subs_file.exists() else ""
+    except OSError:
+        subs_text = ""
+    final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
+                     _stamp(music) if music else None, subs, _sig(subs_text),
+                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language")}, width, height, fps, fade, config.get("crossfade"), encoder())
+    if _kept(final, final_key):
+        log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
+        tick(1.0)
+        return final
     log(f"Dựng {len(scenes)} cảnh ({total:.0f} giây), bộ mã hoá {encoder()}...")
+
+    def clip_key(i: int, sc: dict, frames: int, kind: str) -> str:
+        return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"),
+                    frames, width, height, fps, zoom, encoder())
+    keys: dict[int, str] = {}
+
+    def _make_clip(i: int, sc: dict, out: Path, frames: int) -> None:
+        if sc.get("clip"):
+            ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
+            return
+        ov = None
+        if sc.get("mark"):
+            from . import overlays
+
+            ov = overlays.draw(width, height, sc["mark"], fx.get("language") or "en", clips_dir / f"{i:03d}_mark.png", log)
+        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov)
 
     clips: list[tuple] = []  # (path, duration, transition into the next clip)
     # 2.5D: the still scenes (not an AI clip, not one with a date / map label) drawn with depth when the channel asks for
@@ -224,27 +285,35 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         from . import parallax
 
         todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark")]
+        for i in todo:
+            keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
+        made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good
+        todo = [i for i in todo if i not in made_3d]
+        for i in todo:
+            (clips_dir / f"{i:03d}.key").unlink(missing_ok=True)
         items = [{"image": str(scenes[i]["image"]), "out": str(clips_dir / f"{i:03d}.mp4"), "frames": int(round((scenes[i]["dur"] + fade) * fps)),
                   "motion": scenes[i].get("motion", "zoom_in"), "width": width, "height": height, "fps": fps} for i in todo]
         got = parallax.make(items, project / "depth", _venc(15), log, lambda n: tick(0.5 * n / max(1, len(scenes))))
-        made_3d = {todo[k] for k in got}
+        for k in got:
+            made_3d.add(todo[k])
+            _keep(clips_dir / f"{todo[k]:03d}.mp4", keys[todo[k]])
+    reused = 0
     for i, sc in enumerate(scenes):
         out = clips_dir / f"{i:03d}.mp4"
         frames = int(round((sc["dur"] + fade) * fps))
+        key = clip_key(i, sc, frames, "clip" if sc.get("clip") else "still")
         if i in made_3d:
             pass  # drawn with depth above
-        elif sc.get("clip"):
-            ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
+        elif _kept(out, key):
+            reused += 1   # this scene's clip was made before from the same picture and move
         else:
-            ov = None
-            if sc.get("mark"):
-                from . import overlays
-
-                ov = overlays.draw(width, height, sc["mark"], fx.get("language") or "en", clips_dir / f"{i:03d}_mark.png", log)
-            scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov)
+            out.with_suffix(".key").unlink(missing_ok=True)   # a clip cut short is never taken for a finished one
+            _make_clip(i, sc, out, frames)
+            _keep(out, key)
         clips.append((f"clips/{out.name}", sc["dur"], style[i % len(style)] if style else "fade"))
         tick(0.6 * (i + 1) / len(scenes))
-
+    if reused:
+        log(f"Dùng lại {reused} cảnh đã dựng ở lần trước.")
     build_voice_track(scenes, project / "voice.wav")
 
     # Collapse into at most GROUP segments so one FFmpeg call never opens hundreds of inputs.
@@ -278,6 +347,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     extra = ["-i", "mix.wav"]
     final_args = ["-map", f"{n}:a", *_venc(18), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart"]
     log("Ghép video, phụ đề và âm thanh...")
+    final.with_suffix(".key").unlink(missing_ok=True)   # a video cut short while being written is never taken as done
     if fade:
         _xfade(clips, "final.mp4", fade, project, final_args=final_args, extra_inputs=extra, post_filter=vf)
     else:
@@ -287,4 +357,5 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     out = project / "final.mp4"
     if not out.exists():
         raise ProcError("FFmpeg không tạo ra final.mp4")
+    _keep(out, final_key)
     return out
