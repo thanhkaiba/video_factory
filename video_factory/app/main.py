@@ -57,6 +57,7 @@ def _startup() -> None:
     comments.start()
     ads.start()
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
+    threading.Timer(10, updater.confirm_started).start()   # right after an update: the new version says it works
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
     threading.Timer(20, _jp_voices).start()   # the Japanese voice engines the app installed come up with it (hidden)

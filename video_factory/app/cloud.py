@@ -148,6 +148,10 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
     token = _token()
     if storage:
         headers["Authorization"] = f"{'Firebase' if pairing() else 'Bearer'} {token}"
+        if str(headers.get("Content-Type", "")).startswith("multipart/related"):
+            # Firebase Storage reads a body of metadata + file as such only when told so; without this header it kept
+            # only the metadata part as the file (a preview, a log bundle or a transferred file came out unreadable)
+            headers["X-Goog-Upload-Protocol"] = "multipart"
     else:
         query = [q for q in (_settings()["query"],) if q]
         if pairing():

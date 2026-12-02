@@ -50,6 +50,8 @@ def check() -> dict:
         tag = data.get("tag_name", "")
         asset = next((a for a in data.get("assets", []) if a.get("name", "").endswith(".zip")), None)
         avail = bool(tag) and tag != cur and asset is not None
+        if avail and rolled_back() == tag:   # it did not start here: the version before was put back; tried again later
+            return {"available": False, "current": cur, "latest": tag, "url": "", "note": f"Bản {tag} không khởi động được trên máy này nên đã tự quay về bản {cur}. Sẽ thử lại sau 6 giờ."}
         return {"available": avail, "current": cur, "latest": tag or cur, "url": asset["browser_download_url"] if asset else "", "note": (data.get("body") or "")[:400]}
     except Exception as e:
         return {"available": False, "current": cur, "latest": cur, "url": "", "note": f"Không kiểm tra được bản mới (mạng?): {e}"}
@@ -89,7 +91,7 @@ def install(url: str) -> dict:
                 if not jobs.working():
                     break
                 time.sleep(1)
-            _swap(root)
+            _swap(root, _tag_of(url))
         except Exception as e:  # noqa: BLE001 - never leave the queue held by an update that is not happening
             _status.update(running=False, error=str(e)[:300])
         if _status.get("error") and held:  # the update did not happen: do not leave the queue paused
@@ -286,9 +288,9 @@ def _fetch(url: str) -> Path:
     return root
 
 
-def _swap(root: Path) -> None:
+def _swap(root: Path, tag: str = "?") -> None:
     _status["step"] = "Đang cài và khởi động lại..."
-    _spawn_swapper(root)
+    _spawn_swapper(root, tag)
     _status.update(running=False, done=True, step="Đang khởi động lại — chờ vài giây rồi mở lại app.")
     try:  # ComfyUI was started by this app: stop it too so nothing is left running
         from .setup import comfy
@@ -305,17 +307,75 @@ def _swap(root: Path) -> None:
 
 def _apply(url: str) -> None:
     try:
-        _swap(_fetch(url))
+        _swap(_fetch(url), _tag_of(url))
     except Exception as e:  # noqa: BLE001
         _status.update(running=False, error=str(e)[:300])
 
 
-def _spawn_swapper(new_root: Path) -> None:
-    """A tiny detached script that waits for this process to exit, copies the new files over
-    the app folder (keeping data/ and tools/), and relaunches the app."""
+def _mark(name: str) -> Path:
+    return config.DATA / "update" / name
+
+
+def _tag_of(url: str) -> str:
+    """The release a download belongs to (.../releases/download/<tag>/VideoFactory.zip)."""
+    parts = url.split("/")
+    return parts[-2] if len(parts) > 2 and "download" in parts else "?"
+
+
+def _online() -> bool:
+    try:
+        urllib.request.urlopen(urllib.request.Request("https://api.github.com", headers={"User-Agent": "VideoFactory"}), timeout=8)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def confirm_started() -> None:
+    """Called once the app is up. Right after an update the swapper waits for the new version to say it works: up,
+    and talking to the server (or the machine has no internet, so that cannot be judged). Without that word within a
+    few minutes the swapper stops it and puts the version that ran before back."""
+    if not _mark("pending.txt").exists():
+        return
+
+    def go() -> None:
+        from . import cloud
+
+        end = time.time() + 180
+        while time.time() < end:
+            st = cloud.status()
+            if not st.get("enabled") or st.get("connected") or not _online():
+                break
+            time.sleep(5)
+        else:
+            return
+        try:
+            _mark("healthy.txt").write_text(version(), encoding="utf-8")
+        except OSError:
+            pass
+
+    threading.Thread(target=go, daemon=True, name="update-confirm").start()
+
+
+def rolled_back() -> str:
+    """The version that failed to start and was replaced by the one before, within the last 6 hours ("" = none)."""
+    f = _mark("failed.txt")
+    try:
+        if time.time() - f.stat().st_mtime < 6 * 3600:
+            return f.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _spawn_swapper(new_root: Path, tag: str = "?") -> None:
+    """A tiny detached script that waits for this process to exit, keeps a copy of the running version, copies the
+    new files over the app folder (keeping data/ and tools/) and relaunches the app. If the new version does not say
+    it works within about five minutes (confirm_started), it is stopped and the kept copy put back."""
     app_dir = config.BASE
     pid = os.getpid()
     bat = config.DATA / "update" / "swap.bat"
+    backup, pending, healthy, failed = _mark("backup"), _mark("pending.txt"), _mark("healthy.txt"), _mark("failed.txt")
+    start = f'start "" "{app_dir}\\VideoFactory.exe"' + (" --background" if config.get("worker_locked") else "") + "\r\n"  # a worker comes back hidden
     bat.write_text(
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
@@ -329,8 +389,27 @@ def _spawn_swapper(new_root: Path) -> None:
         "ping -n 2 127.0.0.1 >nul\r\n"
         "goto wait\r\n"
         ":copy\r\n"
+        f'robocopy "{app_dir}" "{backup}" /MIR /XD data tools /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n'   # the version that ran
+        f'del "{healthy}" 2>nul\r\n'
+        f'>"{pending}" echo {tag}\r\n'
         f'robocopy "{new_root}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
-        f'start "" "{app_dir}\\VideoFactory.exe"' + (" --background" if config.get("worker_locked") else "") + "\r\n",  # a worker comes back hidden
+        + start +
+        "set w=0\r\n"
+        ":check\r\n"
+        f'if exist "{healthy}" goto ok\r\n'
+        "set /a w+=1\r\n"
+        "if %w% GEQ 60 goto back\r\n"
+        "ping -n 6 127.0.0.1 >nul\r\n"
+        "goto check\r\n"
+        ":back\r\n"   # it did not come up: the version that ran before goes back
+        "taskkill /IM VideoFactory.exe /F >nul 2>&1\r\n"
+        "ping -n 5 127.0.0.1 >nul\r\n"
+        f'robocopy "{backup}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
+        f'>"{failed}" echo {tag}\r\n'
+        + start +
+        ":ok\r\n"
+        f'del "{pending}" 2>nul\r\n'
+        f'del "{healthy}" 2>nul\r\n',
         encoding="utf-8",
     )
     # One hidden console for the whole script. A fully detached cmd has none, so every command it
