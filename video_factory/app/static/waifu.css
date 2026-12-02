@@ -217,6 +217,17 @@ tr.click { cursor:pointer; } tr.click:hover { background:var(--primary-soft); bo
 @keyframes tg-point { to { translate:8px 0; } }
 .tg-replay { position:fixed; right:18px; bottom:18px; z-index:50; display:flex; align-items:center; gap:6px; padding:8px 14px 8px 10px; border:2px solid var(--ink); border-radius:999px; background:var(--neon); color:#fff; font:800 .9rem var(--font); box-shadow:4px 4px 0 var(--ink); cursor:pointer; }
 .tg-replay span { font-size:.8rem; }
+/* the help button is a chibi peeking out with a "?" bubble (a plain "?" under Tối giản) */
+.tg-replay .tg-chibi { position:relative; display:block; flex:none; width:48px; height:48px; margin:-16px 0 -10px -8px; border-radius:50%; border:2px solid var(--ink); background:#fff; overflow:hidden; transform-origin:50% 90%; animation:tg-peek 2.8s ease-in-out infinite; }
+.tg-replay .tg-chibi img { position:absolute; left:50%; top:-6%; width:190%; max-width:none; transform:translateX(-50%); }
+.tg-replay .tg-q { position:relative; display:grid; place-items:center; width:22px; height:22px; margin-left:-12px; margin-top:-26px; border:2px solid var(--ink); border-radius:50% 50% 50% 4px; background:#fff; color:var(--neon,#ff4fa3); font:900 .85rem/1 var(--font); animation:tg-q 2.8s ease-in-out infinite; }
+.tg-replay:hover .tg-chibi { animation:tg-wiggle .5s ease-in-out infinite; }
+@keyframes tg-peek { 0%,70%,100% { transform:rotate(0) } 78% { transform:rotate(-10deg) } 86% { transform:rotate(8deg) } }
+@keyframes tg-q { 0%,60%,100% { transform:translateY(0) scale(1) } 70% { transform:translateY(-5px) scale(1.15) } 80% { transform:translateY(0) scale(1) } }
+@keyframes tg-wiggle { 0%,100% { transform:rotate(-8deg) } 50% { transform:rotate(8deg) } }
+html[data-show="none"] .tg-replay .tg-chibi { display:none; }
+html[data-show="none"] .tg-replay .tg-q { margin:0; border:0; background:none; color:#fff; animation:none; }
+@media (prefers-reduced-motion:reduce) { .tg-replay .tg-chibi, .tg-replay .tg-q { animation:none; } }
 
 /* the numbers: a slanted strip */
 .mg-strip { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0; margin:8px 0 34px; position:relative; z-index:3; }

@@ -792,7 +792,7 @@
         fitSelects();
         const has = Object.values(TOURS).some((x) => !x.manual && document.querySelector(x.when));
         let b = document.getElementById('tg-replay');
-        if (has && !b) { b = document.createElement('button'); b.id = 'tg-replay'; b.type = 'button'; b.className = 'tg-replay'; b.innerHTML = '？<span>Hướng dẫn</span>'; b.onclick = () => tourHere(true); document.body.append(b); }
+        if (has && !b) { b = document.createElement('button'); b.id = 'tg-replay'; b.type = 'button'; b.className = 'tg-replay'; b.innerHTML = '<span class="tg-chibi"><img src="/static/art/funny/f24.webp" alt="" draggable="false"></span><b class="tg-q" aria-hidden="true">?</b><span>Hướng dẫn</span>'; b.setAttribute('aria-label', 'Hướng dẫn'); b.onclick = () => tourHere(true); document.body.append(b); }
         if (!has && b) b.remove();
         if (has) tourHere(false);
       }, 700);
