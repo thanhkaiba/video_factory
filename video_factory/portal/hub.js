@@ -623,6 +623,7 @@
       await bump(); await loadChannels();
     }, "Đã lưu. Video làm từ giờ theo cài đặt mới.");
     if (q("#sp-vids").open) { drawJobList(q("[data-jobs]")); ytNums(); }
+    else if (jobsOf(key).some(([, j]) => j.teaser)) ytNums();   // the Shorts card shows its numbers without the list open
     if (q("#sp-set").open) voices();
     if (q("#sp-adv").open) advisorBox(key);
   }
@@ -1179,7 +1180,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const items = jobsOf(key).filter(([, j]) => j.teaser && !j.hidden);
         const html = items.map(([, j]) => {
           const vs = H.vstats?.[j.teaser];
-          return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"></span><span class="sh-t">${e(jobName(j))}</span>${vs ? `<span class="sh-n">👁 <b>${nf(vs.views)}</b> · 👍 <b>${nf(vs.likes)}</b></span>` : '<span class="sh-n muted">▶ xem trên YouTube</span>'}</a>`;
+          return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }">${vs ? `<span class="sh-side"><span title="Lượt thích"><i>👍</i>${nf(vs.likes)}</span><span title="Bình luận"><i>💬</i>${nf(vs.comments)}</span><span title="Lượt xem"><i>👁</i>${nf(vs.views)}</span></span>` : ""}</span><span class="sh-t">${e(jobName(j))}</span></a>`;
         }).join("");
         card.hidden = !items.length;
         if (row._html !== html) { row._html = html; row.innerHTML = html; }

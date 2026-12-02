@@ -2636,3 +2636,9 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 .cm-t { font-size:14px; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; margin:2px 0 3px; }
 .cm-f { font-size:12px; }
 .cm-f a { color:inherit; text-decoration:underline; }
+
+/* a Short's numbers, down the right edge of its picture as on the Shorts player */
+.sh-pic { position:relative; }
+.sh-side { position:absolute; right:6px; bottom:10px; display:grid; gap:10px; justify-items:center; color:#fff; font-size:12px; font-weight:800; text-shadow:0 1px 3px rgba(0,0,0,.9); }
+.sh-side span { display:grid; justify-items:center; gap:2px; }
+.sh-side i { font-style:normal; width:34px; height:34px; display:grid; place-items:center; border-radius:50%; background:rgba(0,0,0,.55); font-size:16px; }
