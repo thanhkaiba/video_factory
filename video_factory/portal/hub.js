@@ -2837,10 +2837,24 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     }
     return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px">${parts.join("")}</div>`;
   }
+  // the AI a machine works with: which writes, which reviews, which takes over; whose account; out of quota or not
+  function aiView(a) {
+    if (!a || !a.ais) return "";
+    const hm = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    const who = (x) => x.via === "token" ? `đăng nhập bằng token dán trong Cài đặt${x.login ? ` (đăng nhập sẵn trên máy: ${e(x.login)})` : ""}`
+      : x.via === "login" ? `tài khoản ${x.name ? `<b>${e(x.name)}</b>` : "đăng nhập sẵn trên máy"}${x.refused ? ' · <b style="color:#b91c1c">token trong Cài đặt bị từ chối, đang dùng đăng nhập của máy</b>' : ""}`
+      : x.via === "key" ? "dùng API key" : "chưa đăng nhập";
+    const rows = Object.values(a.ais).map((x) => `<div style="margin-top:6px"><b>${e(x.label)}</b> · ${who(x)}<br>${!x.ok ? '<span class="badge bad">Chưa dùng được</span>'
+      : x.out_until > now() ? `<span class="badge bad">Hết hạn mức · mở lại lúc ${hm(x.out_until)}</span>` : '<span class="badge ok">Đang dùng được</span>'}</div>`).join("");
+    const fb = !a.fallback ? "không đặt (hết hạn mức thì hàng đợi chờ)" : a.fallback_same ? `${e(a.fallback)} · <b style="color:#b45309">trùng với AI chính nên không thay được khi hết hạn mức</b>` : e(a.fallback);
+    return `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line,rgba(0,0,0,.15))"><b>🤖 AI của máy</b>
+      <div style="margin-top:4px">Viết kịch bản: <b>${e(a.writer || "")}</b><br>Duyệt / chấm: <b>${e(a.reviewer || "")}</b><br>Dự phòng: ${fb}</div>
+      <div style="margin-top:6px">${a.on_fallback ? `<span class="badge warn">Đang chạy bằng AI dự phòng</span> <span class="muted">${e(a.note || "")}</span>` : '<span class="muted">Không dùng dự phòng lúc này.</span>'}</div>${rows}</div>`;
+  }
   // what only matters when something is wrong (hardware name, app version, addresses, line speed): folded away
   function techView(id, open) {
     const w = H.workers[id] || {}, c = w.caps || {}, ver = c.version || w.info?.version || "";
-    return `<details class="vf-tech"${open ? " open" : ""}><summary>Chi tiết kỹ thuật</summary><div style="margin-top:8px">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${ver ? ` · phiên bản ${e(ver)}` : ""}</div>${live(id) ? netView(w.info?.m) : ""}</details>`;
+    return `<details class="vf-tech"${open ? " open" : ""}><summary>Chi tiết kỹ thuật</summary><div style="margin-top:8px">${e(c.gpu || "Chưa có thông tin phần cứng (máy chưa chạy bản mới hoặc chưa kết nối).")}${c.disk_free_gb ? ` · ổ đĩa trống ${c.disk_free_gb} GB` : ""}${ver ? ` · phiên bản ${e(ver)}` : ""}</div>${aiView(c.ai)}${live(id) ? netView(w.info?.m) : ""}</details>`;
   }
   const KIND = { command: "Lệnh từ portal", task: "Cài đặt / tải / AI", video: "Video" };
   function drawLive(id) {

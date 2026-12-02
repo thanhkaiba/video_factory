@@ -88,7 +88,17 @@ def caps() -> dict:
         "musicgen": tts.engine_python("musicgen").exists(), "vietsub": bool(vietsub.installed()),
         "llm": {p: bool(llm.available(p)[0]) for p in llm.PROVIDERS}, "providers": ready,
         "defaults": {**{k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")}, **_ai_defaults()},
+        "ai": _ai_status(),
     }
+
+
+def _ai_status() -> dict:
+    from . import llm
+
+    try:
+        return llm.status()
+    except Exception:  # noqa: BLE001 - the portal just does not show it
+        return {}
 
 
 

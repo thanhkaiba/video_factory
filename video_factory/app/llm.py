@@ -675,6 +675,64 @@ def fallback_state() -> dict:
     return {"active": bool(active) and bool(fallback_note), "note": fallback_note if active else "", "until": max(active.values(), default=0)}
 
 
+def _account(provider: str) -> dict:
+    """Whose sign-in an AI runs on, as far as this machine can tell without asking the AI:
+    {"via": "token" | "login" | "key" | "", "name": the account's e-mail when a file on this machine says it}."""
+    import base64
+
+    try:
+        if provider == "anthropic":
+            return {"via": "key" if available("anthropic")[0] else "", "name": ""}
+        if provider == "claude_code":
+            given = _given("Claude Code")
+            skip = _refused_given.get("Claude Code")
+            refused = bool(given and skip and skip[0] == given and time.time() < skip[1])
+            name = ""
+            home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home())
+            for f in (home / ".claude.json", Path.home() / ".claude.json"):
+                if f.exists():
+                    acc = (json.loads(f.read_text(encoding="utf-8")) or {}).get("oauthAccount") or {}
+                    name = str(acc.get("emailAddress") or "")
+                    break
+            if given and not refused:   # the token's own account is not written anywhere: only that it is in use
+                return {"via": "token", "name": "", "login": name}
+            return {"via": "login" if name or _exe("claude") else "", "name": name, **({"refused": True} if refused else {})}
+        if provider == "codex":
+            if str(config.get("codex_api_key") or "").strip():
+                return {"via": "key", "name": ""}
+            given = bool(str(config.get("codex_auth_json") or "").strip())
+            f = (config.DATA / "codex_home" if given else Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")) / "auth.json"
+            name = ""
+            if f.exists():
+                tok = ((json.loads(f.read_text(encoding="utf-8")) or {}).get("tokens") or {}).get("id_token") or ""
+                part = tok.split(".")[1] if tok.count(".") == 2 else ""
+                if part:
+                    name = str(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("email") or "")
+            return {"via": "token" if given else ("login" if f.exists() else ""), "name": name}
+    except Exception:  # noqa: BLE001 - an unreadable file: the account is simply not named
+        pass
+    return {"via": "", "name": ""}
+
+
+def status() -> dict:
+    """What the portal shows about this machine's AI: which AI writes, which reviews, which takes over when one runs
+    out; whose account each runs on; which are out of quota now and until when; whether the fallback is in use."""
+    now = time.time()
+    used = {provider_for("writer"), provider_for("reviewer")}
+    fb = str(config.get("fallback_ai") or "")
+    fbp = fb.partition("/")[0]
+    if fbp in PROVIDERS:
+        used.add(fbp)
+    short = lambda p: PROVIDERS[p].split(" (")[0]  # noqa: E731
+    return {
+        "writer": describe("writer"), "reviewer": describe("reviewer"),
+        "fallback": (short(fbp) + (f" · {fb.partition('/')[2]}" if "/" in fb else "")) if fbp in PROVIDERS else "",
+        "fallback_same": fbp in PROVIDERS and fbp == provider_for("writer"),   # the same AI cannot take over from itself
+        "ais": {p: {"label": short(p), "ok": bool(available(p)[0]), **_account(p), "out_until": int(_out[p] * 1000) if _out.get(p, 0) > now else 0} for p in sorted(used)},
+        "on_fallback": bool(fallback_state()["active"]), "note": fallback_state()["note"],
+    }
+
+
 def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None, model: str | None = None) -> dict:
     """One structured answer from the provider configured for `role` (or from `provider`/`model` when given)."""
     from . import cloud
