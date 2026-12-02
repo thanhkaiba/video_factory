@@ -390,6 +390,12 @@ def delete(cid: int, video_id: str) -> None:
         raise
 
 
+def like(cid: int, comment_id: str) -> None:
+    """The Page likes a viewer's comment."""
+    p = _need(cid)
+    call("POST", f"{comment_id}/likes", {}, p["token"])
+
+
 def reply(cid: int, comment_id: str, text: str) -> str:
     p = _need(cid)
     return str(call("POST", f"{comment_id}/comments", {"message": text}, p["token"]).get("id") or "")

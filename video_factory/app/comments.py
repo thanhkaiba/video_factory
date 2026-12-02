@@ -21,6 +21,8 @@ MODES = ("off", "draft", "auto")
 _lock = threading.Lock()
 _last_scan: dict[int, float] = {}
 
+RULE = 2  # how replies are decided; comments skipped under an older rule are weighed again (2: every viewer gets an answer)
+
 REPLY_SCHEMA = {
     "type": "object",
     "properties": {"replies": {"type": "array", "items": {"type": "object", "properties": {
@@ -76,7 +78,7 @@ def _write(ch: dict, v: dict, items: list[dict]) -> dict[str, dict]:
     system = (
         f"You answer viewers' comments for the YouTube channel \"{ch['name']}\", writing as the channel itself. "
         f"The channel is about: {cfg.get('niche', '')}.\n"
-        "For every comment decide: reply, or skip.\n"
+        "Every viewer who comments gets an answer: decide reply, or (rarely) skip.\n"
         "REPLY in the language the comment is written in, the way a warm, attentive creator would: one or two "
         "short sentences, specific to what THIS viewer said (pick up their point, their question, their "
         "feeling), never a template. Answer a question from what the video actually says; when the video does "
@@ -85,12 +87,11 @@ def _write(ch: dict, v: dict, items: list[dict]) -> dict[str, dict]:
         "from one reply to the next: no two replies may open the same way. At most one emoji, usually none. No "
         "links, no hashtags, no asking for likes or subscriptions in every reply, no promises about dates or "
         "future videos unless the owner's notes say so, nothing about how the videos are made.\n"
-        "SKIP (action skip, empty reply) when the comment is spam or an advertisement, contains a link or a "
-        "contact, is abuse, hate or bait for a fight, is about politics, religion or another fight the channel "
-        "should stay out of, touches a serious personal matter (illness, self-harm, a death, legal or money "
-        "trouble) that deserves the owner's own words, is not addressed to the channel (viewers talking to each "
-        "other), or is so empty that a reply would only be noise (a single emoji, \"first\"). When in doubt, skip: "
-        "the owner can still answer by hand.\n"
+        "A comment that is only an emoji, a laugh or one word (\":D\", \"haha\", a heart, \"first\") still gets a short, "
+        "warm reply in the viewer's language: a thank-you with a small touch from the video, never the same words twice.\n"
+        "SKIP (action skip, empty reply) only when the comment is spam or an advertisement, contains a link or a "
+        "contact, is abuse, hate or bait for a fight, is about politics or religion, or touches a serious personal "
+        "matter (illness, self-harm, a death, legal or money trouble) that deserves the owner's own words.\n"
         "`why`: a few words, in the channel owner's language, on why you replied that way or skipped."
         + (f"\nThe owner's own notes on how to answer: {cfg['reply_style']}" if cfg.get("reply_style") else "")
     )
@@ -130,6 +131,12 @@ def scan(vid: int, log=print) -> dict:
             raise ValueError(errors[0])
         data = load(vid)
         items = data["items"]
+        # comments skipped under the older rule (an emoji or one word got no answer) are weighed once more under this one
+        if data.get("rule", 1) < RULE:
+            for c in items.values():
+                if c.get("status") == "skipped":
+                    c["status"] = "new"
+            data["rule"] = RULE
         fresh = []
         for t in threads:
             old = items.get(t["id"])
@@ -179,8 +186,13 @@ def scan(vid: int, log=print) -> dict:
 
 
 def _post(cid: int, comment_id: str, text: str) -> None:
-    """Send a reply to where the comment lives."""
+    """Send a reply to where the comment lives. On Facebook the Page also likes the comment first (YouTube has no
+    way for an application to heart a comment: that stays a click in YouTube Studio)."""
     if comment_id.startswith("fb:"):
+        try:
+            facebook.like(cid, comment_id[3:])
+        except Exception:  # noqa: BLE001 - the reply matters more than the like
+            pass
         facebook.reply(cid, comment_id[3:], text)
     else:
         youtube.reply(cid, comment_id, text)
