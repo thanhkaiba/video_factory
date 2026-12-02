@@ -88,7 +88,8 @@ def ai_clip(clip: Path, out: Path, frames: int, width: int, height: int, fps: in
     loop.unlink(missing_ok=True)
 
 
-def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14, overlay: Path | None = None) -> None:
+def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14, overlay: Path | None = None,
+               layers: list[dict] | None = None) -> None:
     z, x, y = _motion(motion, frames, zoom)
     # zoompan crops at whole pixels of its input: on a 2x canvas each frame could still land half an output pixel off the
     # last one, which shows as a shake while zooming. On a 4x canvas (3x above 1080p) a step is a quarter pixel: smooth.
@@ -97,6 +98,28 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
         f"scale={width * k}:{height * k}:force_original_aspect_ratio=increase:flags=lanczos,crop={width * k}:{height * k},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},setsar=1"
     )
+    if layers:
+        # motion graphics (motion.py): runs of transparent PNG frames, each placed at its spot from a quarter second
+        # after the cut and gone when its frames end; when this fails the scene is made plainly (with the still card)
+        ins, chain, last = [], [], "[bg]"
+        secs = frames / fps
+        for k, ly in enumerate(layers, start=1):
+            if ly.get("still"):
+                ins += ["-loop", "1", "-t", f"{secs + 0.1:.2f}", "-i", str(ly["still"])]
+                chain.append(f"[{k}:v]format=rgba,fade=t=in:st=0.25:d=0.5:alpha=1,fade=t=out:st={max(0.8, secs - 0.9):.2f}:d=0.5:alpha=1[l{k}]")
+                ly = {**ly, "x": 0, "y": 0}
+            else:
+                ins += ["-framerate", str(fps), "-start_number", str(ly["start"]), "-i", str(Path(ly["frames"]) / "frame_%06d.png")]
+                chain.append(f"[{k}:v]trim=end_frame={ly['count']},setpts=PTS-STARTPTS+0.25/TB,format=rgba[l{k}]")
+            chain.append(f"{last}[l{k}]overlay={ly['x']}:{ly['y']}:eof_action=pass:format=auto[o{k}]")
+            last = f"[o{k}]"
+        graph = f"[0:v]{vf}[bg];" + ";".join(chain) + f";{last}format=yuv420p[v]"
+        try:
+            run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), *ins, "-filter_complex", graph, "-map", "[v]",
+                 "-frames:v", str(frames), *_venc(15), "-an", str(out)])
+            return
+        except Exception:  # noqa: BLE001
+            pass
     if overlay:
         # a history video's date / place / map, fading in after the cut and out before the next one; when this fails
         # the scene is made plainly, as before
@@ -254,7 +277,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         subs_text = ""
     final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
                      _stamp(music) if music else None, subs, _sig(subs_text),
-                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language")}, width, height, fps, fade, config.get("crossfade"), encoder())
+                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics")}, width, height, fps, fade, config.get("crossfade"), encoder())
     if _kept(final, final_key):
         log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
         tick(1.0)
@@ -262,20 +285,48 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     log(f"Dựng {len(scenes)} cảnh ({total:.0f} giây), bộ mã hoá {encoder()}...")
 
     def clip_key(i: int, sc: dict, frames: int, kind: str) -> str:
-        return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"),
+        return _sig(kind, _stamp(sc.get("image")), _stamp(sc.get("clip")) if sc.get("clip") else None, sc.get("motion"), sc.get("mark"), sc.get("cards"),
                     frames, width, height, fps, zoom, encoder())
     keys: dict[int, str] = {}
+    # motion graphics (a channel setting, motion.py): the opening line, chapter cards, names, and the date / map cards,
+    # each kind drawn in one go before the clips; a scene whose card did not come out gets the still one (or none)
+    layers_of: dict[int, list[dict]] = {}
+    if fx.get("motion_graphics"):
+        from . import motion, overlays
+
+        mjobs = []
+        for i, sc in enumerate(scenes):
+            for card in sc.get("cards") or []:
+                mjobs.append({"scene": i, "kind": card["kind"], "vars": card.get("vars") or {}})
+            m = sc.get("mark")
+            if m:
+                tile = None
+                lat, lon = m.get("lat"), m.get("lon")
+                if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -85 <= lat <= 85 and -180 <= lon <= 180:
+                    try:
+                        t_img = overlays._map_tile(float(lat), float(lon), 400, log)
+                        if t_img is not None:
+                            tile = clips_dir / f"{i:03d}_tile.png"
+                            t_img.save(tile)
+                    except Exception:  # noqa: BLE001 - the card goes without its map
+                        tile = None
+                mjobs.append({"scene": i, "kind": "mark", "vars": {"when": m.get("when"), "where": m.get("place")}, "tile": tile, "key": [lat, lon] if tile else None})
+        if mjobs:
+            layers_of = motion.make(mjobs, project / "motion", width, height, fx.get("language") or "en", log)
 
     def _make_clip(i: int, sc: dict, out: Path, frames: int) -> None:
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
             return
         ov = None
-        if sc.get("mark"):
+        layers = list(layers_of.get(i) or [])
+        if sc.get("mark") and not any(ly["kind"] == "mark" for ly in layers):
             from . import overlays
 
             ov = overlays.draw(width, height, sc["mark"], fx.get("language") or "en", clips_dir / f"{i:03d}_mark.png", log)
-        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov)
+            if ov and layers:
+                layers.append({"kind": "still", "still": ov})
+        scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov, layers=layers or None)
 
     clips: list[tuple] = []  # (path, duration, transition into the next clip)
     # 2.5D: the still scenes (not an AI clip, not one with a date / map label) drawn with depth when the channel asks for
@@ -284,7 +335,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     if fx.get("parallax"):
         from . import parallax
 
-        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark")]
+        todo = [i for i, sc in enumerate(scenes) if not sc.get("clip") and not sc.get("mark") and not (layers_of.get(i) or sc.get("cards"))]
         for i in todo:
             keys[i] = clip_key(i, scenes[i], int(round((scenes[i]["dur"] + fade) * fps)), "3d")
         made_3d = {i for i in todo if _kept(clips_dir / f"{i:03d}.mp4", keys[i])}   # made before, still good
@@ -301,7 +352,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     for i, sc in enumerate(scenes):
         out = clips_dir / f"{i:03d}.mp4"
         frames = int(round((sc["dur"] + fade) * fps))
-        key = clip_key(i, sc, frames, "clip" if sc.get("clip") else "still")
+        key = clip_key(i, sc, frames, ("clip" if sc.get("clip") else "still") + "+" + ",".join(ly["kind"] for ly in layers_of.get(i) or []))
         if i in made_3d:
             pass  # drawn with depth above
         elif _kept(out, key):

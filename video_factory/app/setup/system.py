@@ -373,6 +373,56 @@ def install_depth(log) -> None:
     parallax.self_test(log)
 
 
+def install_motion(log) -> None:
+    """Motion graphics (HyperFrames by HeyGen, Apache 2.0): chapter cards, names, the opening line and animated maps,
+    drawn in HTML and rendered frame by frame. Its own folder: a portable Node.js (the newest 22.x from nodejs.org),
+    the hyperframes CLI and GSAP from npm at fixed versions, and the Chrome the CLI downloads. No telemetry."""
+    import io
+    import zipfile
+
+    from .. import http
+    from ..pipeline import motion
+
+    if not config.IS_WINDOWS:
+        raise RuntimeError("Đồ hoạ chuyển động hiện chỉ cài tự động trên Windows.")
+    root = motion.root()
+    root.mkdir(parents=True, exist_ok=True)
+    if not motion.node().exists():
+        log("Tìm bản Node.js 22 mới nhất...")
+        index = json.loads(http.request("https://nodejs.org/dist/index.json", timeout=60))
+
+        def ver(v: str) -> tuple:
+            return tuple(int(x) for x in v.lstrip("v").split("."))
+        pick = max((r for r in index if r["version"].startswith("v22.") and ver(r["version"]) >= (22, 19, 0) and "win-x64-zip" in r.get("files", [])),
+                   key=lambda r: ver(r["version"]))["version"]
+        log(f"Tải Node.js {pick} (khoảng 35 MB)...")
+        raw = http.request(f"https://nodejs.org/dist/{pick}/node-{pick}-win-x64.zip", timeout=900)
+        tmp = root / "node_unzip"
+        shutil.rmtree(tmp, ignore_errors=True)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            z.extractall(tmp)
+        inner = next(tmp.iterdir())
+        shutil.rmtree(root / "node", ignore_errors=True)
+        inner.rename(root / "node")
+        shutil.rmtree(tmp, ignore_errors=True)
+    npm = motion.node().parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+    if not (root / "package.json").exists():
+        (root / "package.json").write_text('{"name": "vf-motion", "private": true}', encoding="utf-8")
+    log(f"Cài HyperFrames {motion.HF_VERSION} và GSAP {motion.GSAP_VERSION}...")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    p = subprocess.run([str(motion.node()), str(npm), "install", "--no-audit", "--no-fund", f"hyperframes@{motion.HF_VERSION}", f"gsap@{motion.GSAP_VERSION}"],
+                       cwd=root, env=motion.env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, creationflags=flags)
+    if p.returncode != 0:
+        raise RuntimeError(f"npm install lỗi: {(p.stderr or p.stdout)[-400:]}")
+    log("Tải trình duyệt dựng hình (Chrome headless, khoảng 150 MB)...")
+    p = subprocess.run([str(motion.node()), str(motion.cli()), "browser", "ensure"], cwd=root, env=motion.env(), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=1800, creationflags=flags)
+    if p.returncode != 0:
+        raise RuntimeError(f"Chưa tải được trình duyệt: {(p.stderr or p.stdout)[-400:]}")
+    log("Dựng thử một thẻ chương...")
+    motion.self_test(log)
+
+
 def install_fish(log) -> None:
     """Fish Audio S2 Pro, installed the way its project documents (uv sync), on this machine - Windows included,
     as an experiment: the project itself only lists Linux and WSL, and asks for a 24 GB card. Then its voices:
@@ -636,6 +686,7 @@ INSTALLERS = {
     "tts_vieneu": ("Cài VieNeu-TTS", install_vieneu),
     "tts_kokoro": ("Cài Kokoro (giọng tiếng Anh)", install_kokoro),
     "depth": ("Cài hiệu ứng chiều sâu 2.5D cho ảnh", install_depth),
+    "motion": ("Cài đồ hoạ chuyển động (HyperFrames)", install_motion),
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
     "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),

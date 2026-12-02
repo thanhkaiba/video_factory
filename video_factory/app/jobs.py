@@ -1510,8 +1510,11 @@ def run_pipeline(vid: int) -> None:
         dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
         timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
         t += dur
+    hook = sb.get("hook_text")
+    if _motion_cards(cfg, sb, scenes, timeline):
+        hook = None   # the opening line is drawn as motion graphics instead of the plain subtitle line
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
-    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=sb.get("hook_text"))
+    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
     subtitles.write_srt(events, proj / "subs.srt")
     track = _music(vid, proj, cfg, sb, t, log)
     if cfg.get("sfx", True):
@@ -1544,6 +1547,7 @@ def run_pipeline(vid: int) -> None:
         problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
+    shutil.rmtree(proj / "motion", ignore_errors=True)   # the motion graphics' frames (hundreds of MB): drawn again if ever needed
     # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
     try:
         (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
@@ -1561,6 +1565,39 @@ def run_pipeline(vid: int) -> None:
     db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
+
+
+def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict]) -> bool:
+    """Which scenes carry which motion graphics (a channel setting; drawn by pipeline/motion.py at render time):
+    the opening line on the first scene, a card where each chapter after the first begins, a person's name the first
+    time they are on screen (never over a chapter card: then at their next scene). True when the opening line is
+    among them (the subtitles then leave it out)."""
+    from .pipeline import motion
+
+    if not cfg.get("motion_graphics") or cfg.get("format") == "short" or not motion.ready():
+        return False
+    lang = cfg.get("language") or "en"
+    hook = str(sb.get("hook_text") or "").strip()
+    if hook and timeline:
+        timeline[0].setdefault("cards", []).append({"kind": "hook", "vars": {"text": hook}})
+    n_ch, last, seen, names = 0, None, set(), 0
+    for i, (sc, tl) in enumerate(zip(scenes, timeline)):
+        name = script.chapter_name(sc.get("chapter") or "")
+        if name and name != last:
+            n_ch += 1
+            last = name
+            if i > 0:
+                tl.setdefault("cards", []).append({"kind": "chapter", "vars": {"label": motion.chapter_label(lang, n_ch), "title": name}})
+        if i == 0 or any(c["kind"] == "chapter" for c in tl.get("cards") or []):
+            continue
+        for who in sc.get("cast") or []:
+            who = str(who).strip()
+            if who and who not in seen and names < 12 and len(who) <= 40:
+                seen.add(who)
+                names += 1
+                tl.setdefault("cards", []).append({"kind": "name", "vars": {"name": who}})
+                break   # one name per scene; the others at their next scene
+    return bool(hook and timeline)
 
 
 def _chapters(scenes: list[dict], timeline: list[dict]) -> str:
