@@ -2192,9 +2192,16 @@ def _work_once() -> None:
                 return
         except Exception:  # noqa: BLE001 - the server's queue is a bonus; the local one must keep running
             traceback.print_exc()
-        _wake.wait(timeout=3)
-        _wake.clear()
-        return
+        # a video approved "for later" runs once the server has nothing else for this machine (or it is not linked)
+        try:
+            free = hub.server_empty() or not cloud.status().get("connected")
+        except Exception:  # noqa: BLE001
+            free = True
+        v = db.next_queued(later=True) if free else None
+        if not v:
+            _wake.wait(timeout=3)
+            _wake.clear()
+            return
     vid = v["id"]
     lic = license.status()
     if not lic["valid"]:  # expired or tampered licence: do not process, and do not spin on the queue

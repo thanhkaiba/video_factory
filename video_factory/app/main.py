@@ -1184,7 +1184,7 @@ def redo_thumbnail(vid: int, body: dict):
 @app.post("/api/videos/{vid}/{action}")
 def video_action(vid: int, action: str):
     v = _video(vid)
-    if action != "cancel":
+    if action not in ("cancel", "now"):
         if action == "retry" and v["status"] == "queued":
             return {"ok": True}  # already waiting
         _idle(v)
@@ -1223,14 +1223,18 @@ def video_action(vid: int, action: str):
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
         db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
         jobs.enqueue(vid)
-    elif action == "approve_script":
-        db.update_video(vid, meta={**v["meta"], "script_approved": True})
+    # "..._later": approved, but made only when the server has no other video for this machine (other channels first)
+    elif action in ("approve_script", "approve_script_later"):
+        db.update_video(vid, meta={**v["meta"], "script_approved": True, "later": action.endswith("_later")})
         jobs.enqueue(vid)
-    elif action == "refs_done":  # the owner answered the reference-image question
+    elif action in ("refs_done", "refs_done_later"):  # the owner answered the reference-image question
         if v["status"] != "refs":
             _fail(ValueError("Video không ở bước chờ ảnh tham khảo."))
-        db.update_video(vid, meta={**v["meta"], "refs_done": True})
+        db.update_video(vid, meta={**v["meta"], "refs_done": True, "later": action.endswith("_later")})
         jobs.enqueue(vid)
+    elif action == "now":  # a video kept for later: made next after all
+        db.update_video(vid, meta={**v["meta"], "later": False})
+        jobs._wake.set()
     elif action == "rewrite":  # start over with a new script
         proj = jobs.project_dir(vid)
         shutil.rmtree(proj, ignore_errors=True)

@@ -300,11 +300,14 @@ def delete_video(vid: int) -> None:
         c.execute("DELETE FROM notifications WHERE video_id=?", (vid,))
 
 
-def next_queued() -> dict | None:
+def next_queued(later: bool = False) -> dict | None:
+    """The next video to make. A video the owner approved "for later" (meta.later) is left out unless `later`: it
+    waits until the server has nothing for this machine, so other channels go first."""
     with conn() as c:
         # a video already under way (a stage reached, some progress) first: one a restart sent back to the queue carries on
         # before a new one starts; then the oldest
-        r = c.execute("SELECT * FROM videos WHERE status='queued' ORDER BY CASE WHEN COALESCE(stage, '') != '' OR COALESCE(progress, 0) > 0 THEN 0 ELSE 1 END, id LIMIT 1").fetchone()
+        r = c.execute("SELECT * FROM videos WHERE status='queued' AND (? OR COALESCE(json_extract(meta, '$.later'), 0) = 0) "
+                      "ORDER BY CASE WHEN COALESCE(stage, '') != '' OR COALESCE(progress, 0) > 0 THEN 0 ELSE 1 END, id LIMIT 1", (1 if later else 0,)).fetchone()
         return _video(r) if r else None
 
 

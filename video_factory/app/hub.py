@@ -378,6 +378,7 @@ def _job_view(v: dict, full: bool) -> dict:
            # value that is no longer true: a schedule cancelled, an upload removed).
            "youtube_id": v.get("youtube_id") or None, "publish_at": v.get("publish_at") or None,
            "worker": cloud.worker_id(), "local_id": v["id"], "pillar": (v.get("meta") or {}).get("pillar") or None,   # its playlist (the director chose)
+           "later": True if v["status"] == "queued" and (v.get("meta") or {}).get("later") else None,   # approved, made after other channels
            # when the video itself last changed, not when it was copied: after a restart every recent video is copied
            # again, and they all read "36 minutes ago" on the portal
            "updated": int(float(v.get("updated_at") or 0) * 1000) or _ms()}
@@ -553,6 +554,7 @@ def claim_next() -> bool:
     # new to take (a full look still every 10 minutes, for videos released by another machine).
     qrev = cloud._db("GET", f"{base}/hub/qrev")
     if qrev == _claim.get("qrev") and time.time() - _claim.get("full", 0) < 600:
+        _claim["empty"] = time.time()  # nothing new on the server: a video kept for later may run
         return False
     _claim.update(qrev=qrev, full=time.time())
     with _lock:
@@ -610,7 +612,13 @@ def claim_next() -> bool:
         except Exception as ex:  # noqa: BLE001
             cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "error", "error": f"Máy {me} không bắt đầu được: {str(ex)[:300]}", "updated": _ms()})
             return False
+    _claim["empty"] = time.time()  # the server had nothing this machine could take
     return False
+
+
+def server_empty(within: float = 90) -> bool:
+    """Did the server have nothing for this machine when it last looked (a video kept for later may then run)?"""
+    return time.time() - _claim.get("empty", 0) < within
 
 
 def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:

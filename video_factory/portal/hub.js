@@ -259,7 +259,7 @@
   const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
   GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
   const isReview = (j) => GROUPS.review.includes(j.status);
-  const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
+  const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(j.status === "waiting" && j.later ? "Đã duyệt · làm sau" : t)}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
   const jobName = (j) => j.title || j.topic || (j.kind === "crawl" ? "Quét nguồn" : j.status === "queued" ? "AI sẽ tự chọn chủ đề" : "AI đang chọn chủ đề…");
 
   // A channel's numbers, by where they come from: YouTube (all time, the last 28 days, the Partner Programme's 12 months),
@@ -669,7 +669,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         if (j.worker && j.local_id && !stuck) acts.push(`<button class="btn small" data-retry="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Thử lại trên máy đó</button>`);
         if (j.kind !== "crawl") acts.push(`<button class="btn small" data-move="${e(id)}">Giao máy khác</button>`);
       }
-      if (["running", "waiting", "claimed"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
+      // approved from here without opening the machine: made now, or only once the other channels have nothing waiting
+      if (j.worker && j.local_id && ["script_review", "refs"].includes(j.status)) {
+        const off = live(j.worker) ? "" : "disabled", a = j.status === "script_review" ? "approve_script" : "refs_done";
+        acts.push(`<button class="btn small primary" data-go="${e(id)}" data-act="${a}" ${off}>${j.status === "script_review" ? "Duyệt" : "Vẽ ảnh luôn"}</button>`,
+          `<button class="btn small" data-go="${e(id)}" data-act="${a}_later" ${off} title="Máy làm video này sau khi các kênh khác hết video chờ">Duyệt · làm sau</button>`);
+      }
+      if (j.status === "waiting" && j.later && j.worker && j.local_id) acts.push(`<button class="btn small" data-go="${e(id)}" data-act="now" ${live(j.worker) ? "" : "disabled"}>Làm ngay</button>`);
+      if (["running", "waiting", "claimed", "script_review", "refs"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
@@ -700,10 +707,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     if (held) [...box.querySelectorAll("button")].find((b) => b.dataset[held[0]] === held[1])?.focus({ preventScroll: true });
     box.onclick = (ev) => {
       const t = ev.target.closest("button"); if (!t) return;
-      const id = t.dataset.open || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
+      const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
       if (t.dataset.open) return void enterMachine(j.worker, j.local_id);
+      if (t.dataset.go) {
+        const a = t.dataset.act;
+        return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/${a}`, "POST", {}),
+          a === "now" ? "Máy làm video này ngay sau video đang làm." : a.endsWith("_later") ? "Đã duyệt. Máy làm video này sau khi các kênh khác hết video chờ." : "Đã duyệt, máy làm tiếp.");
+      }
       // cancelling a waiting video removes it for good: asked first, by name, with "keep it" as the answer under the cursor
       if (t.dataset.del) return sure(`Huỷ video “${jobName(j).slice(0, 80)}”? Video đang chờ này sẽ bị xoá khỏi hàng đợi và không lấy lại được.`, "Huỷ video").then((y) => y && run(() => R().rest("DELETE", `hub/jobs/${id}`), "Đã huỷ video."));
       if (t.dataset.hide) return hideJobs([id]);
