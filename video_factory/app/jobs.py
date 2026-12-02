@@ -2501,6 +2501,9 @@ def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tu
     return t0, min(float(secs), items[last]["start"] + items[last]["dur"] - t0), str(got.get("why") or "")[:200]
 
 
+TEASER = {"pic_y": 400, "pic_h": 800, "title_size": 64, "title_step": 82, "cap_size": 66, "cta_size": 44}   # the Short's layout, in its 1080 x 1920 frame
+
+
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
     """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
     picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
@@ -2521,14 +2524,22 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
         import textwrap
 
-        # plain "\n" line ends: a carriage return from Windows text mode would be drawn as a box
-        (proj / "teaser_title.txt").write_text("\n".join(textwrap.wrap(title, 26)[:3]), encoding="utf-8", newline="\n")
-        (proj / "teaser_cta.txt").write_text(cta, encoding="utf-8", newline="\n")
+        # Where things go in the 1080 x 1920 frame (TEASER): YouTube lays its own controls over a Short - the channel,
+        # the description and the buttons cover about the bottom 30 % and a strip down the right - so everything of
+        # ours stays above that: the title (each line centred), the picture large (its sides cut a little), the
+        # spoken line over the picture's lower edge, the call to watch the episode right under the picture.
+        lines = textwrap.wrap(title, 24)[:3]
+        (proj / "teaser_cta.txt").write_text(cta, encoding="utf-8", newline="\n")   # plain "\n": a carriage return would be drawn as a box
         p = lambda f: str(f).replace("\\", "/").replace(":", "\\:")  # noqa: E731 - a path inside the filter
         txt = ""
         if font:
-            txt = (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_title.txt')}':fontsize=60:line_spacing=12:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=230"
-                   f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize=54:fontcolor=yellow:borderw=5:bordercolor=black:x=(w-text_w)/2:y=h-380")
+            top = TEASER["pic_y"] - 34 - len(lines) * TEASER["title_step"]
+            for k, line in enumerate(lines):   # a line each: drawn as one block they would share a left edge
+                (proj / f"teaser_title{k}.txt").write_text(line, encoding="utf-8", newline="\n")
+                txt += (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / f'teaser_title{k}.txt')}':fontsize={TEASER['title_size']}:fontcolor=white:"
+                        f"borderw=6:bordercolor=black@0.9:shadowcolor=black@0.5:shadowx=0:shadowy=4:x=(w-text_w)/2:y={top + k * TEASER['title_step']}")
+            txt += (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize={TEASER['cta_size']}:fontcolor=0xFFE600:borderw=5:bordercolor=black@0.9:"
+                    f"box=1:boxcolor=black@0.45:boxborderw=14:x=(w-text_w)/2:y={TEASER['pic_y'] + TEASER['pic_h'] + 34}")
         # which stretch: the strongest one the AI finds (or the opening)
         try:
             t0, length, why = _teaser_window(vid, proj, cfg, secs, title)
@@ -2544,11 +2555,12 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
 
             events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
             fam = fonts.pick(cfg.get("language") or "vi", heavy=True)[1]
-            if subtitles.write_teaser_ass(events, t0, length, proj / "teaser.ass", cfg.get("language") or "vi", fam, cfg.get("subtitle_highlight") or "#FFE600"):
+            if subtitles.write_teaser_ass(events, t0, length, proj / "teaser.ass", cfg.get("language") or "vi", fam, cfg.get("subtitle_highlight") or "#FFE600",
+                                          bottom=1920 - (TEASER["pic_y"] + TEASER["pic_h"] - 26), size=TEASER["cap_size"], left=70, right=150):
                 caps = f",ass=teaser.ass:fontsdir={os.path.relpath(config.FONTS, proj).replace(os.sep, '/')}"
         keep = "crop=iw:ih*0.78:0:0," if burned and caps else ""
-        vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2,eq=brightness=-0.12[bg];"
-              f"[b]{keep}scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2{txt}{caps}[v]")
+        vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
+              f"[b]{keep}scale=-2:{TEASER['pic_h']},crop='min(iw,1080)':{TEASER['pic_h']}[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}{txt}{caps}[v]")
         db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj)

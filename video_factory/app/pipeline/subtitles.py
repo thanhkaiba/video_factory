@@ -197,10 +197,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     out.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 
-def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, family: str, accent: str = "#FFE600", bottom: int = 470) -> int:
+def write_teaser_ass(events, t0: float, length: float, out: Path, lang: str, family: str, accent: str = "#FFE600", bottom: int = 470,
+                     size: int = 74, left: int = 70, right: int = 70) -> int:
     """Captions of a vertical Short (1080 x 1920) cut from a long video at t0: the lines said in that stretch, large, each
     word filling with the accent colour as it is spoken, in the band under the picture. Returns how many lines."""
-    size, outline = 74, 6
+    outline = 6
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -210,7 +211,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{family},{size},{_ass_color(accent)},&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,70,70,{bottom},1
+Style: Cap,{family},{size},{_ass_color(accent)},&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},2,2,{left},{right},{bottom},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
