@@ -254,7 +254,7 @@
   let jobsTimer = 0;
   function jobsChanged() {  // many small changes arrive together: draw once
     clearTimeout(jobsTimer);
-    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); drawTurns(); if (H.route.page === "dash") drawDash(); }, 120);
+    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); drawTurns(); if (H.route.page === "dash") (simple() ? simpleHome : drawDash)(); }, 120);
   }
 
   // ---------------------------------------------------------------- statuses
@@ -350,24 +350,48 @@
     .sp-make details{margin-top:12px}.sp-make summary{cursor:pointer;color:var(--muted)}
     .vf-lite [data-lite]{display:none !important}
     .sp-mach{display:grid;gap:8px;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--surface)}
-    .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}`;
+    .sp-mach-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .sp-ref{display:inline-flex;align-items:center;gap:6px;border-radius:999px}.sp-ref.busy>span:first-child:not(.sp-ref-art){animation:sp-spin 1s linear infinite}
+    .sp-ref-art{position:relative;display:inline-block;width:30px;height:22px}.sp-ref-art i,.sp-ref-art b{position:absolute;font-style:normal;font-weight:400;line-height:1}
+    .sp-ref-art i{left:2px;bottom:0;font-size:18px}.sp-ref-art b{right:-2px;top:-4px;font-size:15px;transform-origin:80% 90%}
+    .sp-ref:hover .sp-ref-art.slap b,.sp-ref.busy .sp-ref-art.slap b{animation:sp-slap .45s ease-in-out infinite}
+    .sp-ref:hover .sp-ref-art.pat b,.sp-ref.busy .sp-ref-art.pat b{animation:sp-pat .7s ease-in-out infinite}
+    .sp-ref:hover .sp-ref-art.wipe b,.sp-ref.busy .sp-ref-art.wipe b{animation:sp-wipe .5s ease-in-out infinite}
+    @keyframes sp-spin{to{transform:rotate(360deg)}}
+    @keyframes sp-slap{0%,100%{transform:rotate(-30deg) translate(4px,-4px)}50%{transform:rotate(10deg) translate(-3px,5px)}}
+    @keyframes sp-pat{0%,100%{transform:translateY(-3px)}50%{transform:translateY(3px)}}
+    @keyframes sp-wipe{0%,100%{transform:translate(-5px,6px) rotate(-12deg)}50%{transform:translate(3px,6px) rotate(12deg)}}
+    @media (prefers-reduced-motion:reduce){.sp-ref-art b{animation:none!important}}`;
+  // "Cập nhật chỉ số": a small scene that follows the running theme; under "Tối giản" (or the focus theme) a plain ↻
+  const REFRESH_ART = { full: ["🍑", "👋", "slap"], calm: ["🙂", "🤚", "pat"], funny: ["🍑", "🧻", "wipe"] };
+  function refreshBtn(id, label = "Cập nhật chỉ số") {
+    const show = document.documentElement.dataset.show, a = REFRESH_ART[show];
+    return `<button type="button" class="btn small sp-ref" id="${id}" title="${e(label)}">${a ? `<span class="sp-ref-art ${a[2]}" aria-hidden="true"><i>${a[0]}</i><b>${a[1]}</b></span>` : '<span aria-hidden="true">↻</span>'}<span>${e(label)}</span></button>`;
+  }
+  async function refreshStats(keys, btn) {
+    btn?.classList.add("busy"); if (btn) btn.disabled = true;
+    try {
+      const errs = [];
+      for (const k of keys) { if (!H.channels[k]?.has_logins) continue; const r = await R().fn("linkStats", { channel: k }).catch((err) => ({ errors: [err.message] })); if (r?.errors?.length) errs.push(`${H.channels[k].name}: ${r.errors[0]}`); }
+      await loadChannels(); render();
+      say(errs.length ? `Chưa cập nhật được: ${errs.join("; ")}` : "Đã cập nhật chỉ số.", !!errs.length);
+    } finally { btn?.classList.remove("busy"); if (btn) btn.disabled = false; }
+  }
   // the home page: YouTube and Facebook first, the queue, and each channel's views
   function simpleHome() {
-    const cs = chans(), yt = cs.filter(([, c]) => c.youtube?.title), fb = cs.filter(([, c]) => c.facebook);
+    const cs = chans();
     const rows = cs.map(([k, c]) => ({ k, c, v: +c.youtube?.views || 0, d: +c.youtube?.d28?.views || 0, s: +c.youtube?.subs || 0, f: +c.fb?.followers || 0 })).sort((a, b) => b.v - a.v);
     const sum = (x) => rows.reduce((n, r) => n + r[x], 0);
-    $v().innerHTML = `${VFStudio.hero(true)}<div id="dash-body" style="display:contents">${noCat()}
-      <div class="sp-svc">
-        <a class="sp-tile" href="${href("yt")}">${SVC.yt}<span><b>YouTube</b><small>${yt.length} kênh đã liên kết</small></span></a>
-        <a class="sp-tile" href="${href("fb")}">${SVC.fb}<span><b>Facebook</b><small>${fb.length} Trang đã liên kết</small></span></a></div>
+    $v().innerHTML = `<div id="dash-body" style="display:contents">${noCat()}<div data-theme-line hidden></div>
       <section class="mg-sec">${secHead("01", "Hàng đợi", "キュー", `<a class="btn small" href="${href("queue")}">Xem tất cả ▸</a>`)}<div data-jobs="all"></div></section>
-      <section class="mg-sec">${secHead("02", "Lượt xem theo kênh", "視聴", `<span class="muted">${nf(sum("v"))} lượt xem · ${nf(sum("d"))} trong 28 ngày</span>`)}
+      <section class="mg-sec">${secHead("02", "Lượt xem theo kênh", "視聴", `<span class="muted">${nf(sum("v"))} lượt xem · ${nf(sum("d"))} trong 28 ngày</span>${refreshBtn("sp-ref-all", "Cập nhật")}`)}
         ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th class="num">Lượt xem</th><th class="num">28 ngày qua</th><th class="num">Người đăng ký</th><th class="num">Theo dõi Facebook</th></tr></thead><tbody>
           ${rows.map((r) => `<tr class="click" data-href="${href("c", r.k, "videos")}"><td><div style="display:flex;gap:10px;align-items:center">${avatar(r.c, 28)}<a href="${href("c", r.k, "videos")}">${e(r.c.name)}</a></div></td>
             <td class="num">${r.c.youtube?.title ? nf(r.v) : "—"}</td><td class="num">${r.c.youtube?.d28 ? nf(r.d) : "—"}</td><td class="num">${r.c.youtube?.title ? nf(r.s) : "—"}</td><td class="num">${r.c.facebook ? nf(r.f) : "—"}</td></tr>`).join("")}
           </tbody></table></div>` : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     $v().onclick = (ev) => { const tr = ev.target.closest("tr[data-href]"); if (tr && !ev.target.closest("a")) location.hash = tr.dataset.href; };
-    coverNews();
+    q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
+    themeNews();
     drawJobList(q("[data-jobs]"));
   }
   // YouTube or Facebook: the channels linked to it, and the ones that are not yet
@@ -411,7 +435,7 @@
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
       <div class="card"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${avatar(c, 56)}<div style="flex:1;min-width:200px"><h2 style="margin:0">${e(c.name)}</h2>
           <div class="muted">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div></div>
-        <div class="sp-chips">${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b>${act}</b>đang làm</span><span><b>${aired}</b>đã đăng</span></div></div>
+        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b>${act}</b>đang làm</span><span><b>${aired}</b>đã đăng</span></div></div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
@@ -434,6 +458,7 @@
     const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes: "", status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
     q("#sp-go").onclick = () => run(async () => { const n = Math.max(1, Math.min(20, +q("#sp-n").value || 1)); for (let i = 0; i < n; i++) await (type === "vietsub" ? add({ kind: "crawl", count: 1, topic: "Quét nguồn lấy video mới" }) : add({})); q("#sp-n").value = 1; done(n); });
+    q("#sp-ref")?.addEventListener("click", (ev) => refreshStats([key], ev.currentTarget));
     q("#sp-own")?.addEventListener("click", () => { const b = q("#sp-ownbox"); b.hidden = !b.hidden; if (!b.hidden) q("#sp-topics").focus(); });
     q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
     // the folds stay as they were left
@@ -574,7 +599,8 @@
     // the whole menu stays on every page; the channel being worked on opens its own pages right under its name
     const on = machines().filter(live).length;
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
-    const uiSwitch = `<button type="button" class="side-ui" data-ui-switch>${icon("sliders")}<span>${simple() ? "Giao diện chuyên gia" : "Giao diện đơn giản"}</span><i lang="ja" aria-hidden="true">${simple() ? "プロ" : "シンプル"}</i></button>`;
+    const minBtn = GC.on ? `<button type="button" class="side-ui" data-minimal aria-pressed="${minimal()}">${icon("off")}<span>${minimal() ? "Tắt tối giản" : "Tối giản (không anime)"}</span><i lang="ja" aria-hidden="true">${minimal() ? "絵" : "無"}</i></button>` : "";
+    const uiSwitch = minBtn + `<button type="button" class="side-ui" data-ui-switch>${icon("sliders")}<span>${simple() ? "Giao diện chuyên gia" : "Giao diện đơn giản"}</span><i lang="ja" aria-hidden="true">${simple() ? "プロ" : "シンプル"}</i></button>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run">${busy} đang làm</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
@@ -2789,7 +2815,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   };
   const gateKey = () => `vf-gate1-${R().uid()}-${boss() ? "owner" : myKey()}`;
   const DAY = 86400000;
-  const signInAt = () => Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0;
+  const signInAt = () => { try { return Date.parse(window.firebase?.auth?.().currentUser?.metadata?.lastSignInTime || "") || 0; } catch { return 0; } };
   const gateHeld = () => { try { const g = JSON.parse(localStorage.getItem(gateKey()) || "null"); return g && g.until > Date.now() && (!g.login || !signInAt() || g.login === signInAt()) ? g : null; } catch { return null; } };
   const dayOf = (t = Date.now()) => { const x = new Date(t); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
   // "pick" way in: a theme holds one day at most (24 hours from the choice); then the day's question comes again and the
@@ -2798,7 +2824,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // kept on the server (vfgatelast/<owner>/<who>), so another phone or computer knows it too; this browser's copy if the server does not answer
   const lastPath = () => `vfgatelast/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`;
   // The rules of the way in, set by Admin tổng on the "Trò chơi & theme" page (vfgatecfg/<owner>); these are the defaults
-  const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 24, cool: 4, unlock: true, keep: true };
+  const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 4, cool: 4, unlock: true, keep: true };
   const gateCfgOf = (c) => {
     const x = { ...GATE_DEF, ...(c || {}) }, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
     return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: num(x.cool, 0, 72, 4), unlock: x.unlock !== false, keep: x.keep !== false };
@@ -2810,22 +2836,90 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (l === undefined) try { l = JSON.parse(localStorage.getItem(gateKey() + "-last") || "null"); } catch { l = null; }
     if (!l?.theme) return null;
     const ended = +l.until || (() => { const [y, m, d] = String(l.day || "").split("-").map(Number); return y ? new Date(y, m - 1, d + 1).getTime() : 0; })();   // an older record: its day's end
-    if (Date.now() < ended) return { cur: { theme: l.theme, until: ended } };   // its day still runs: free to keep (until that day ends)
+    if (Date.now() < ended) return { cur: { theme: l.theme, until: ended }, ...(l.sealed?.open > Date.now() ? { theme: l.sealed.theme, open: l.sealed.open } : {}) };   // its day still runs: free to keep (until that day ends); the one before it may still be sealed
     if (!GC.cool) return null;   // no cool-down: every theme free again at once
     const open = ended + GC.cool * 3600000;
     return Date.now() < open ? { theme: l.theme, open } : null;
   };
-  const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);   // the day's card holds for everyone, owner too (the owner may skip the check instead)
+  const gateLock = (on) => document.documentElement.classList.toggle("gate-lock", !!on);
+  // ---- the themes take turns: each runs GC.hold hours (4), then the next one in GATE_THEMES order starts by itself and
+  // the one that ended is sealed for GC.cool hours. Any other theme can be taken from "Góc sáng tạo" meanwhile, except
+  // the sealed one. "Tối giản" lays over every theme: no anime anywhere, the plain look, while the turns go on underneath.
+  const MIN_KEY = () => `vf-minimal-${R().uid()}`;
+  const minimal = () => { try { return localStorage.getItem(MIN_KEY()) === "1"; } catch { return false; } };
+  const themeRec = () => { try { return JSON.parse(localStorage.getItem(gateKey()) || "null"); } catch { return null; } };
+  const themeOf = (id) => GATE_THEMES.find((t) => t.id === id);
+  const nextTheme = (id, sealed = "") => { const i = GATE_THEMES.findIndex((t) => t.id === id); for (let k = 1; k <= GATE_THEMES.length; k++) { const t = GATE_THEMES[(i + k) % GATE_THEMES.length]; if (t.id !== sealed && t.id !== id) return t.id; } return GATE_THEMES[0].id; };
+  const showTheme = (id) => { const want = minimal() ? "none" : id; if (window.VFStudio?.show && window.VFStudio.show.get() !== want) window.VFStudio.show.set(want); };
+  function takeTheme(id, sealed) {   // a theme runs from now for GC.hold hours (sealed: {theme, open} carried along)
+    const until = Date.now() + GC.hold * 3600000, rec = { theme: id, until, login: signInAt(), ...(sealed?.open > Date.now() ? { sealed } : {}) };
+    try { localStorage.setItem(gateKey(), JSON.stringify(rec)); localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf(), until, ...(rec.sealed ? { sealed } : {}) })); } catch {}
+    R().db("PUT", lastPath(), { theme: id, day: dayOf(), until, ...(rec.sealed ? { sealed } : {}) }).catch(() => {});
+    gateLock(true); showTheme(id); armTheme(); themeNews();
+  }
+  function rotateTheme() {   // the running theme ended: the next one starts, the ended one is sealed
+    const r = themeRec(); if (!r?.theme || r.theme === "skip") return false;
+    const sealed = GC.cool ? { theme: r.theme, open: (+r.until || Date.now()) + GC.cool * 3600000 } : null, next = nextTheme(r.theme, sealed?.theme);
+    takeTheme(next, sealed);
+    if (H.active) say(`Đã sang theme ${themeOf(next)?.vn.split(" · ")[0] || next} · chạy ${GC.hold} giờ.`);
+    return true;
+  }
+  function armTheme() {
+    clearTimeout(armTheme.t);
+    const r = themeRec(); if (!r?.until || r.theme === "skip" || GC.mode !== "pick") return;
+    armTheme.t = setTimeout(() => { rotateTheme(); }, Math.min(2 ** 31 - 1, Math.max(1000, r.until - Date.now())));
+  }
+  const hm = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} giờ ${m % 60} phút` : `${m} phút`; };
+  // "Theme Êm dịu · còn 2 giờ 13 phút · tiếp theo: Tập trung" (the simple face shows it; "" when no turns run)
+  function themeLine() {
+    const r = themeRec(); if (!r?.theme || r.theme === "skip" || !(r.until > Date.now()) || !GC.on) return "";
+    const nm = (id) => e(themeOf(id)?.vn.split(" · ")[0] || id), nx = nextTheme(r.theme, r.theme);
+    return `${minimal() ? "Tối giản · " : ""}Theme <b>${nm(r.theme)}</b> · còn ${hm(r.until - Date.now())} · tiếp theo: <b>${nm(nx)}</b>`;
+  }
+  function themeNews() { qa("[data-theme-line]").forEach((x) => { x.innerHTML = themeLine(); x.hidden = !x.innerHTML; }); }
+  setInterval(() => { if (!document.hidden) themeNews(); }, 60000);
+  addEventListener("vf-show", () => { if (H.active && simple() && !isDirty() && q(".sp-ref")) render(); });   // the refresh button's little scene follows the theme
+  function setMinimal(on) {
+    try { localStorage.setItem(MIN_KEY(), on ? "1" : "0"); } catch {}
+    const r = themeRec(); showTheme(r?.theme && r.theme !== "skip" ? r.theme : "full");
+    if (!r?.theme && window.VFStudio?.show) window.VFStudio.show.set(on ? "none" : "full");
+    if (H.active) { drawSide(); themeNews(); }
+  }
+  // the themes inside "Góc sáng tạo": the running one with its time left, the sealed one locked with its count-down
+  async function themePicker(dialog) {
+    if (!dialog || !GC.on) return;
+    let box = dialog.querySelector(".vf-themes");
+    if (!box) { box = document.createElement("div"); box.className = "vf-themes"; (dialog.querySelector(".studio-themes") || dialog.lastElementChild).after(box); }
+    dialog.querySelector(".studio-focus")?.setAttribute("hidden", "");   // "Tối giản" below takes its place
+    const r = themeRec(), cur = r?.until > Date.now() ? r.theme : "", seal = r?.sealed?.open > Date.now() ? r.sealed : null;
+    box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme chạy ${GC.hold} giờ rồi tự đổi</small></h3>
+      <div class="vft-grid">${GATE_THEMES.map((t) => { const sealed = seal?.theme === t.id, on = t.id === cur;
+        return `<button type="button" class="vft ${on ? "on" : ""}" data-take="${t.id}" ${sealed || on ? "disabled" : ""} aria-pressed="${on}"><span lang="ja">${t.jp}</span><b>${e(t.vn.split(" · ")[0])}</b><small>${on ? `đang chạy · còn ${hm(r.until - Date.now())}` : sealed ? `🔑 mở lại sau ${hm(seal.open - Date.now())}` : e(t.vn.split(" · ")[1] || "")}</small></button>`; }).join("")}</div>
+      <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b><small>Không hình anime nào, chỉ giao diện gọn. Theme vẫn tự đổi bên dưới.</small></span></label>`;
+    box.onclick = (ev) => { const b = ev.target.closest("[data-take]"); if (!b || b.disabled) return; takeTheme(b.dataset.take, seal); themePicker(dialog); };
+    box.querySelector(".vft-min input").onchange = (ev) => setMinimal(ev.target.checked);
+  }
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.("#theme-btn") && H.active) setTimeout(() => themePicker(q("dialog.studio-appearance")), 0); }, true);
+  const THEME_CSS = `.vf-themes .vft-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .vft{display:grid;gap:2px;justify-items:start;padding:12px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:left}
+    .vft span{font-size:20px;font-weight:900;color:var(--primary,#ff4fa3)}.vft small{color:var(--muted)}.vft.on{border-color:var(--primary,#ff4fa3);box-shadow:0 0 0 3px rgba(255,79,163,.2)}.vft:disabled{cursor:default}.vft:disabled:not(.on){opacity:.55}
+    .vft-min{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--border)}.vft-min small{display:block;color:var(--muted)}
+    [data-theme-line]{font-size:13px;color:var(--muted);padding:8px 12px;border-radius:10px;background:var(--surface-2,rgba(255,255,255,.05));margin-bottom:12px}`;   // the day's card holds for everyone, owner too (the owner may skip the check instead)
   async function gate() {
     if (H.gate || R().test) return; H.gate = true;
     await gateCfg();
     if (!GC.on) { gateLock(false); return; }   // Admin tổng turned the day's question off: the look stays as each person set it
     const held = gateHeld();
     if (held) {   // played today: the look it gave stays
-      if (held.theme !== "skip" && window.VFStudio?.show && window.VFStudio.show.get() !== held.theme) window.VFStudio.show.set(held.theme);
+      // a theme taken under a longer hold than today's rule (36 hours, before the turns of 4) runs only that long from now
+      if (held.until > Date.now() + GC.hold * 3600000) { held.until = Date.now() + GC.hold * 3600000; try { localStorage.setItem(gateKey(), JSON.stringify(held)); } catch {} }
+      if (held.theme !== "skip") showTheme(held.theme);
       gateLock(held.theme !== "skip");
+      armTheme(); themeNews();
       return;
     }
+    // a theme that ran out while the portal was closed: the next one runs, nobody asked (the first visit still chooses)
+    if (GC.mode === "pick" && themeRec()?.theme && themeRec().theme !== "skip" && rotateTheme()) return;
     // asked at once: the opening screen gives way, and the page behind shows nothing of a look until one is chosen
     document.getElementById("vf-splash")?.remove();
     document.documentElement.classList.remove("vf-sp-hold");
@@ -2858,7 +2952,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (id) { const rec = { theme: id, day: dayOf(), until }; try { localStorage.setItem(gateKey() + "-last", JSON.stringify(rec)); } catch {} R().db("PUT", lastPath(), rec).catch(() => {}); }
       d.close(); d.remove();
       gateLock(!!id);
-      if (id && window.VFStudio?.show?.set) window.VFStudio.show.set(id);
+      if (id) { showTheme(id); armTheme(); themeNews(); }
     };
     d.showModal();
     if (GC.skip) { const b = document.createElement("button"); b.type = "button"; b.className = "btn small gt-skip"; b.textContent = "Bỏ qua"; b.title = "Vào portal không chọn theme (giữ giao diện như cũ)"; b.onclick = () => done(""); d.querySelector(".gt-head").appendChild(b); }
@@ -4289,13 +4383,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     H.active = true;
     document.body.classList.add("vf-hub");
     const css = document.createElement("style");
-    css.textContent = ".vf-hub #view .row>.btn,.vf-hub #view .row>a.btn,.vf-hub #view .head .btn{flex:0 0 auto}.vf-hub #view .head{gap:8px;flex-wrap:wrap}.vf-hub #view tr.click{cursor:pointer}" + UI_CSS;
+    css.textContent = ".vf-hub #view .row>.btn,.vf-hub #view .row>a.btn,.vf-hub #view .head .btn{flex:0 0 auto}.vf-hub #view .head{gap:8px;flex-wrap:wrap}.vf-hub #view tr.click{cursor:pointer}" + UI_CSS + THEME_CSS;
     document.head.appendChild(css);
     q("#toasts") && (q("#toasts").style.zIndex = 10000);
     try { H.alerts = JSON.parse(localStorage.getItem(NKEY()) || "[]"); } catch { H.alerts = []; }
     q("#bell-btn").onclick = (ev) => { ev.stopPropagation(); if (q("#bell-panel").hidden) openBellHub(); else q("#bell-panel").hidden = true; };  // the portal's own notifications
     drawBellHub();
-    document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-ui-switch]")) setUi(simple() ? "pro" : "simple"); });
+    document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-ui-switch]")) setUi(simple() ? "pro" : "simple"); if (ev.target.closest?.("[data-minimal]")) setMinimal(!minimal()); });
     document.addEventListener("click", (ev) => { if (ev.target.closest?.("#vf-out")) { pushOff().catch(() => {}); Promise.race([signedOut(), new Promise((ok) => setTimeout(ok, 1500))]).finally(() => R().signOut()); } });  // signed out: this device stops getting this account's news
     pushKeep();
     q("#side").innerHTML = `<div class="brand"><span class="logo">${icon("play")}</span>Video Factory</div>`;

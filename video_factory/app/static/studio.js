@@ -150,6 +150,7 @@
     setShow(showNow() === 'none' ? back : 'none');
   }, true);
   function initAppearance() {
+    if (!LOCAL_APP) { const el = document.documentElement, miku = el.dataset.palette === 'miku'; el.dataset.theme = miku ? 'dark' : 'light'; el.dataset.palette = miku ? 'miku' : 'light'; }
     themeColor();
     const theme = document.querySelector('#theme-btn');
     // no button for the look in the top bar any more: the day's look comes from the robot check (hub.js gate)
@@ -158,7 +159,7 @@
     if (!button) return;
     button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
     const dialog = document.createElement('dialog'); dialog.className = 'studio-appearance';
-    dialog.innerHTML = `<div class="head"><div><span class="studio-eyebrow">MAKE IT YOURS</span><h2>Góc sáng tạo của bạn</h2></div><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div><p class="muted">Chọn cảm hứng cho hôm nay. Tuỳ chọn được nhớ trên trình duyệt này.</p><div class="studio-themes">${[['dark','Midnight','Đêm tím · dịu mắt'],['light','Sakura','Hồng sáng · trong trẻo'],['miku','Miku','Xanh ngọc · tươi mát']].map(([id,name,desc]) => `<button type="button" data-look="${id}" aria-pressed="false"><span class="studio-swatch ${id}"><i></i><i></i><i></i></span><strong>${name}</strong><small>${desc}</small></button>`).join('')}</div><label class="studio-focus"><input type="checkbox"><span><strong>Chế độ tập trung</strong><small>Thu gọn banner, ẩn ảnh trang trí để dành chỗ cho công việc.</small></span></label>`;
+    dialog.innerHTML = `<div class="head"><div><span class="studio-eyebrow">MAKE IT YOURS</span><h2>Góc sáng tạo của bạn</h2></div><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div><p class="muted">Chọn cảm hứng cho hôm nay. Tuỳ chọn được nhớ trên trình duyệt này.</p><div class="studio-themes">${[['dark','Midnight','Đêm tím · dịu mắt'],['light','Sakura','Hồng sáng · trong trẻo'],['miku','Miku','Xanh ngọc · tươi mát']].filter(([id]) => LOCAL_APP || id !== 'dark').map(([id,name,desc]) => `<button type="button" data-look="${id}" aria-pressed="false"><span class="studio-swatch ${id}"><i></i><i></i><i></i></span><strong>${name}</strong><small>${desc}</small></button>`).join('')}</div><label class="studio-focus"><input type="checkbox"><span><strong>Chế độ tập trung</strong><small>Thu gọn banner, ẩn ảnh trang trí để dành chỗ cho công việc.</small></span></label>`;
     document.body.append(dialog);
     const musePicker = document.createElement('div'); musePicker.className = 'studio-muses';
     musePicker.innerHTML = `<h3>Nhân vật truyền cảm hứng</h3><div>${Object.entries(muses).map(([id, m]) => `<button type="button" data-muse="${id}" aria-pressed="false"><img src="/static/art/${id}.jpg" alt="" width="48" height="48"><span><strong>${m.name}</strong><small>${m.series}</small></span></button>`).join('')}</div>`;
