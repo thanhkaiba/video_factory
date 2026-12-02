@@ -2977,8 +2977,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       armTheme(); themeNews();
       return;
     }
-    // a theme that ran out while the portal was closed: the next one runs, nobody asked (the first visit still chooses)
-    if (GC.mode === "pick" && themeRec()?.theme && themeRec().theme !== "skip" && rotateTheme()) return;
+    // a theme that ran out in this same sign-in: the next one runs, nobody asked. A new sign-in (or the first visit)
+    // chooses its theme on the card screen below, the running one still marked with its time left.
+    const last = themeRec();
+    if (GC.mode === "pick" && last?.theme && last.theme !== "skip" && (!last.login || !signInAt() || last.login === signInAt()) && rotateTheme()) return;
     // asked at once: the opening screen gives way, and the page behind shows nothing of a look until one is chosen
     document.getElementById("vf-splash")?.remove();
     document.documentElement.classList.remove("vf-sp-hold");
