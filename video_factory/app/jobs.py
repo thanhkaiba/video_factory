@@ -6,6 +6,7 @@ file already exists, so a failed or edited video resumes where it stopped.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import math
 import shutil
@@ -147,7 +148,7 @@ def ref_images(vid: int, kind: str = "refs") -> list[Path]:
     return sorted(p for p in d.glob("*.png")) if d.is_dir() else []
 
 
-def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
+def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
     The style leads because image models weigh the start of a prompt most and cut a long one off at the
@@ -155,7 +156,9 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None) -> str:
     and a stylized 3D channel came out photographic. The period look goes last: each scene already names
     its own period objects, so losing its tail costs little."""
     sb = sb or {}
-    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), sb.get("period_look")]
+    # a scene in a place of its own (the enemy's capital, another country) takes that place's look instead of the
+    # story's general one, which would carry one country's land and houses into every picture
+    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), place_look or (sb.get("period_look") if era else "")]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
@@ -742,14 +745,22 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
     (proj / "places").mkdir(exist_ok=True)
     for name in [n for n, c in sorted(count.items(), key=lambda x: -x[1]) if c >= 2][:4]:
         path = proj / "places" / f"{cast.slug(name)}.png"
+        prompt = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
+        pics = (photos or {}).get(name.lower()) or []
+        if pics:   # photographs of the real place: its land and light, drawn in the video's style
+            prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
+        # drawn again when what it is drawn from changed (a new description, real photographs found, or a picture
+        # made before these rules): every scene there copies it
+        key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")]).encode()).hexdigest()
+        keyf = path.with_suffix(".key")
+        if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key):
+            path.unlink(missing_ok=True)
         if not path.exists():
-            prompt = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
-            pics = (photos or {}).get(name.lower()) or []
-            if pics:   # photographs of the real place: its land and light, drawn in the video's style
-                prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
             try:
-                _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui", refs=pics[:2] or None),
+                # the place's own look only: the story's general look would carry another country's land into it
+                _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb, era=False), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui", refs=pics[:2] or None),
                         path, f"bối cảnh {name}", prompt, sb, log)
+                keyf.write_text(key, encoding="utf-8")
                 log(f"Vẽ ảnh bối cảnh chuẩn: {name} (các cảnh ở đây giữ cùng một nơi).")
             except Exception as e:  # noqa: BLE001
                 log(f"Chưa vẽ được ảnh bối cảnh {name}: {e}")
@@ -1478,7 +1489,8 @@ def run_pipeline(vid: int) -> None:
         # prompt may lose), and its costume reference when there is room among the references
         shown = [x for x in sc.get("factions") or [] if x in side_looks]
         dress = " ".join(f"{x} soldiers: {side_looks[x]}." for x in shown)
-        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb)
+        here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here)
         whole = bool(bodies) and sc.get("shot") != "close"   # anything wider than a face: the full-length picture
         refs = [(bodies.get(x) if whole else None) or faces[x] for x in who]
         place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""
