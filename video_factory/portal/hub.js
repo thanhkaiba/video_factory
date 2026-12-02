@@ -462,7 +462,15 @@
     q("#sp-own")?.addEventListener("click", () => { const b = q("#sp-ownbox"); b.hidden = !b.hidden; if (!b.hidden) q("#sp-topics").focus(); });
     q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
     // the folds stay as they were left
-    for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) drawJobList(q("[data-jobs]")); if (id === "sp-set" && d.open) voices(); }); }
+    const ytNums = async () => {
+      if (!c.has_logins || !yt.title) return;
+      H.vstats ||= {}; H.vstatsAt ||= {};
+      if (now() - (H.vstatsAt[key] || 0) < 600000) return;
+      H.vstatsAt[key] = now();
+      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; } catch { H.vstatsAt[key] = 0; return; }
+      const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
+    };
+    for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); }); }
     // settings drawn as choices
     let fmt = cfg.format === "short" ? "short" : "long", sty = style;
     $v().onclick = (ev) => {
@@ -502,7 +510,7 @@
       await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify(x), at: now(), from: "portal" });
       await bump(); await loadChannels();
     }, "Đã lưu. Video làm từ giờ theo cài đặt mới.");
-    if (q("#sp-vids").open) drawJobList(q("[data-jobs]"));
+    if (q("#sp-vids").open) { drawJobList(q("[data-jobs]")); ytNums(); }
     if (q("#sp-set").open) voices();
   }
   // the machines: on or off, what they are doing, and how much of the computer they use
@@ -922,6 +930,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
+      if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
+        acts.length = 0;
+        if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
+        if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá</button>`);
+        else if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
+        else if (["running", "waiting", "claimed", "script_review", "refs"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small danger" data-cancel="${e(id)}" ${live(j.worker) ? "" : "disabled"}>Huỷ</button>`);
+        else if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Bỏ khỏi danh sách (video vẫn nằm trên máy)">Xoá</button>`);
+      }
       if (j.hidden) acts.splice(0, acts.length, `<button class="btn small primary" data-show="${e(id)}" title="Đưa video này trở lại danh sách">Hiện lại</button>`);  // a hidden row has one thing to do
       const V = window.VFVoice, d = { t: name, c: chName };
       // her words, only when there is news: being made, waiting for the owner, stopped, just on air
@@ -929,10 +945,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         : kind === "review" ? [voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id), "ask"]
         : j.status === "error" ? [voice("failed", d, id), "bad"]
         : j.status === "published" && now() - (j.updated || 0) < 86400000 ? [voice("published", d, id), "good"] : "";
-      const fuki = line && line[0] ? V.balloon(line[0], line[1]) : "";
+      const fuki = line && line[0] && !simple() ? V.balloon(line[0], line[1]) : "";   // the simple face: no speech bubbles
+      const vs = j.youtube_id && H.vstats?.[j.youtube_id], nums = vs ? `<div class="vc-nums" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:6px 0"><span title="Lượt xem">👁 <b>${nf(vs.views)}</b></span><span title="Lượt thích">👍 <b>${nf(vs.likes)}</b></span><span title="Bình luận">💬 <b>${nf(vs.comments)}</b></span></div>` : "";
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
-        <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
+        <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     }).join("")}</div>`;
