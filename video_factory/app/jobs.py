@@ -2220,8 +2220,11 @@ def _work_once() -> None:
         time.sleep(5)
         return
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
-    _worker.update(ident=0, vid=vid)
-    db.update_video(vid, status="running", error="")
+    with _take_lock:   # the made-ahead thread may have taken it a moment ago: one video, one thread
+        if (db.get_video(vid) or {}).get("status") != "queued" or _ahead["vid"] == vid:
+            return
+        _worker.update(ident=0, vid=vid)
+        db.update_video(vid, status="running", error="")
     started = threading.Event()
     threading.Thread(target=_run_job, args=(vid, v, started), daemon=True, name=f"video-{vid}").start()
     started.wait(timeout=10)
@@ -2324,8 +2327,9 @@ def requeue_interrupted() -> None:
 # (research, writing, the reviewing AI, the director) and, when its voice engine reads on the CPU, its voice. Only one
 # video ahead, so the AI's allowance is not spent on videos far down the line. Whatever goes wrong there only puts the
 # video back in the queue with what it finished kept: it never fails a video.
-_ahead = {"vid": 0}
+_ahead = {"vid": 0, "until": 0.0, "failed": {}}   # failed: video id -> when it may be tried ahead again
 _ahead_tl = threading.local()
+_take_lock = threading.Lock()   # taking a video (the main worker or the made-ahead thread): one at a time
 
 
 def _ahead_only() -> bool:
@@ -2338,11 +2342,11 @@ def _ahead_stop(vid: int, log, what: str) -> None:
 
 
 def _ahead_once() -> None:
-    if config.get("write_ahead") is False or _ahead["vid"] or _pause["until"] > time.time():
+    if config.get("write_ahead") is False or _ahead["vid"] or _pause["until"] > time.time() or _ahead["until"] > time.time():
         return
-    gpu = _worker["vid"] or next(iter(_tails), 0)
+    gpu = _worker["vid"]
     if not gpu:
-        return  # the GPU is free: the queue takes the next video itself
+        return  # nothing holds the GPU (a video only rendering does not): the queue takes the next video itself
     g = db.get_video(gpu)
     if not g or (g.get("stage") or "") not in ("images", "clips", "thumbnail", "render"):
         return  # only while the video in hand is drawing, making clips or rendering: never next to its own script or voice
@@ -2358,14 +2362,17 @@ def _ahead_once() -> None:
         except Exception:  # noqa: BLE001
             return
         nxt = db.next_queued()
-    if not nxt or load_storyboard(nxt["id"]):
+    if not nxt or load_storyboard(nxt["id"]) or _ahead["failed"].get(nxt["id"], 0) > time.time():
         return
     ch = db.get_channel(nxt["channel_id"])
     if not ch or ch["config"].get("content_type") == "vietsub":
         return  # a subtitled video is mostly GPU work (speech to text): it waits for the GPU as before
     vid = nxt["id"]
-    _ahead["vid"] = vid
-    db.update_video(vid, status="running", error="")
+    with _take_lock:   # the main worker may have taken it meanwhile (the GPU came free): then it is not made ahead
+        if not _worker["vid"] or _worker["vid"] == vid or (db.get_video(vid) or {}).get("status") != "queued":
+            return
+        _ahead["vid"] = vid
+        db.update_video(vid, status="running", error="")
     threading.Thread(target=_ahead_job, args=(vid,), daemon=True, name=f"ahead-{vid}").start()
 
 
@@ -2381,10 +2388,12 @@ def _ahead_job(vid: int) -> None:
         run_pipeline(vid)
     except Cancelled:
         db.update_video(vid, status="cancelled" if vid in _cancel else "queued", error="")
-    except llm.QuotaError as e:
+    except llm.QuotaError as e:   # the AI is out for now: nothing is made ahead until it is back
+        _ahead["until"] = e.retry_at or time.time() + 30 * 60
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"Chưa làm sẵn được: {e}. Video vẫn trong hàng đợi.")
     except Exception as e:  # noqa: BLE001 - made ahead or not, the video is made as before
+        _ahead["failed"][vid] = time.time() + 30 * 60   # not tried ahead again for a while: it waits for the GPU as before
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"Chưa làm sẵn được ({str(e)[:200]}); video làm tiếp khi card đồ hoạ rảnh.")
     finally:
