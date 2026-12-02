@@ -16,7 +16,7 @@ import traceback
 from pathlib import Path
 
 from . import cast, config, costs, db, languages, license, llm, proc
-from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook
+from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
 VOICE_LEAD = 0.15
@@ -186,6 +186,36 @@ def number_titles(ch: dict, vid: int, v: dict, sb: dict) -> None:
     sb["title_options"] = [t for t in dict.fromkeys(script.numbered_title(cfg, t, number, series) for t in sb.get("title_options") or [] if t) if t != sb["title"]]
 
 
+def _recheck_pictures(vid: int, sb: dict, log) -> None:
+    """A video being restyled: its pictures are kept where they still hold. A scene whose prompt changed is drawn again;
+    the others are looked at on contact sheets against the period rules (the wrong culture's arms or dress, the wrong
+    era, the wrong people) and only the ones that fail are drawn again. The voice, music and sounds are untouched."""
+    scenes, before = sb["scenes"], sb.pop("_prompts_before", None) or {}
+    files = [scene_files(vid, i)[1] for i in range(len(scenes))]
+    redo = {i for i, sc in enumerate(scenes) if files[i].exists() and before.get(str(i)) not in (None, sc["image_prompt"])}
+    keep = [i for i in range(len(scenes)) if files[i].exists() and i not in redo]
+    flagged: dict[int, str] = {}
+    if keep and script.has_key():
+        period = script.period_note(sb)
+        sheets_dir = project_dir(vid) / "sheets"
+        for start in range(0, len(keep), 40):   # small groups: a weapon's guard has to be visible on the tile
+            part = keep[start:start + 40]
+            sheets = images.contact_sheets([files[i] for i in part], sheets_dir / f"recheck_{start}", cols=5, rows=4, tile_w=420)
+            try:
+                bad = script.critique_sheets(sheets, [scenes[i] for i in part], sb.get("cast") or [], limit=len(part), period=period)
+            except script.ScriptError as e:
+                log(f"Bỏ qua soát ảnh nhóm {start}: {e}")
+                continue
+            for k, problem in bad:
+                if 0 <= k < len(part):
+                    flagged[part[k]] = problem
+    for i in sorted(redo | set(flagged)):
+        files[i].unlink(missing_ok=True)
+    sb["continuity_checked"] = False
+    log(f"Soát lại ảnh cũ: vẽ lại {len(redo)} cảnh có mô tả mới và {len(flagged)} cảnh không đạt (" +
+        "; ".join(f"cảnh {i + 1}: {p}" for i, p in list(flagged.items())[:4]) + f"), giữ {len(keep) - len(flagged)} ảnh đạt.")
+
+
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
     """The steps a fresh draft still owes: fit to length (book adaptations), AI review, art direction,
     packaging. sb["_todo"] lists the ones not done yet and is saved after each, so a run interrupted by
@@ -219,9 +249,16 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
     step("direct", True, direct, "Bỏ qua bước đạo diễn hình ảnh")
+    # a story in another time: the arms, dress and land of that time looked up, with real pictures to draw from
+    # a video already made, its pictures brought up to the period rules (only the image prompts change): see "restyle"
+    step("period", bool(sb.get("period_look")), lambda: script.period_pass(ch, sb, log), "Bỏ qua bước chỉnh mô tả ảnh theo thời đại")
+    step("visref", visref.needed(sb), lambda: visref.research(sb, log), "Bỏ qua bước tra cứu hình ảnh thời đó")
+    # the shot plan checked before anything is drawn: the scenes that break it are framed again
+    step("shots", True, lambda: script.revise_shots(ch, sb, log), "Bỏ qua bước duyệt kế hoạch góc máy")
     step("market", bool(cfg.get("marketing", True)), lambda: script.market(ch, sb, log), "Bỏ qua bước marketing (tiêu đề, thumbnail)")
     step("hook", bool(cfg.get("marketing", True)), lambda: script.keep_promise(ch, sb, log), "Bỏ qua bước kiểm câu mở đầu")   # the first minute keeps the title's promise
-    step("marks", bool(cfg.get("history_marks")), lambda: script.history_marks(ch, sb, log), "Bỏ qua bước đánh dấu thời gian và địa điểm")   # a history channel: when and where, on screen
+    step("marks", bool(cfg.get("history_marks")), lambda: script.history_marks(ch, sb, log), "Bỏ qua bước đánh dấu thời gian và địa điểm")
+    step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
     sb.pop("_todo", None)
     save_storyboard(vid, sb)
 
@@ -634,13 +671,72 @@ def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
     return out
 
 
-def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log) -> dict[str, Path]:
+PLACE_SHOTS = ("wide", "medium", "group_back", "low_angle", "over_shoulder")
+
+
+def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: int = 3) -> bool:
+    """A reference every scene will be drawn from (a side's soldier, a place) is checked before it is used, the way a
+    studio approves its model sheets before production: a wrong one would be copied into every scene. Drawn up to
+    `tries` times with what was wrong; the best try is kept."""
+    qa = bool(config.get("image_qa")) and script.has_key()
+    best, best_score, note = path.with_suffix(".best.png"), -1, ""
+    for attempt in range(tries):
+        make(note)
+        if not qa:
+            return True
+        try:
+            ok, problem, score = script.check_image_scored(path, {"image_prompt": intended, "narration": f"Reference sheet: {what}"}, script.period_note(sb))
+        except llm.QuotaError:
+            raise
+        except script.ScriptError:
+            return True
+        if ok:
+            best.unlink(missing_ok=True)
+            log(f"Duyệt bản mẫu {what}: đạt" + (f" (lần {attempt + 1})." if attempt else "."))
+            return True
+        if score > best_score:
+            best_score = score
+            shutil.copyfile(path, best)
+        note = f" Important: {problem}"
+        log(f"Duyệt bản mẫu {what}: chưa đạt ({problem})" + (", vẽ lại." if attempt + 1 < tries else f", giữ bản tốt nhất ({best_score}/10)."))
+    if best.exists():
+        best.replace(path)
+    return True   # shots drawn over the place's picture (not the views from afar, which would copy it)
+
+
+def _faction_refs(sb: dict, proj: Path, cfg: dict, photos: dict[str, list[Path]], log) -> dict[str, Path]:
+    """One full-length soldier of each side, dressed and armed as in the real pictures found for it: every scene that
+    shows that side is drawn from it, so its arms are of that people and time and the two sides look different."""
+    out: dict[str, Path] = {}
+    (proj / "factions").mkdir(exist_ok=True)
+    for f in sb.get("factions") or []:
+        path = proj / "factions" / f"{cast.slug(f['name'])}.png"
+        pics = photos.get(f["name"].lower()) or []
+        if not path.exists():
+            if not pics:
+                continue
+            prompt = (f"The reference pictures show real arms, armour and dress of the {f['name']} in that period. Full-length costume "
+                      f"reference of ONE {f['name']} soldier standing, front view, the whole body from head to feet in frame: {f['look']}. "
+                      "Follow the reference pictures for the exact shape of the helmet, armour, weapons and clothes; plain light grey "
+                      "background, soft even light, nobody else")
+            try:
+                _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb), _negative(cfg, sb), 832, 1216, path, backend="comfyui", refs=pics[:3]),
+                        path, f"trang phục {f['name']}", prompt, sb, log)
+                log(f"Vẽ ảnh mẫu trang phục và vũ khí: {f['name']} (theo {min(3, len(pics))} ảnh tham khảo thật).")
+            except Exception as e:  # noqa: BLE001 - that side is drawn from the words alone
+                log(f"Chưa vẽ được ảnh mẫu {f['name']}: {e}")
+                continue
+        out[f["name"]] = path
+    return out
+
+
+def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos: dict[str, list[Path]] | None = None) -> dict[str, Path]:
     """One picture of each place the story comes back to (two scenes or more), empty of people: every scene there is
     drawn from it, so the kitchen stays the same kitchen. Made per video, on this machine."""
     looks = {p["name"]: p["look"] for p in sb.get("places") or [] if p.get("look")}
     count: dict[str, int] = {}
     for sc in scenes:
-        if sc.get("place") in looks and sc.get("shot") not in ("close", "object", "hands"):
+        if sc.get("place") in looks and sc.get("shot") in PLACE_SHOTS:
             count[sc["place"]] = count.get(sc["place"], 0) + 1
     out: dict[str, Path] = {}
     (proj / "places").mkdir(exist_ok=True)
@@ -648,8 +744,12 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log) -> dic
         path = proj / "places" / f"{cast.slug(name)}.png"
         if not path.exists():
             prompt = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
+            pics = (photos or {}).get(name.lower()) or []
+            if pics:   # photographs of the real place: its land and light, drawn in the video's style
+                prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
             try:
-                images.generate(_full_prompt(cfg, prompt, sb), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui")
+                _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui", refs=pics[:2] or None),
+                        path, f"bối cảnh {name}", prompt, sb, log)
                 log(f"Vẽ ảnh bối cảnh chuẩn: {name} (các cảnh ở đây giữ cùng một nơi).")
             except Exception as e:  # noqa: BLE001
                 log(f"Chưa vẽ được ảnh bối cảnh {name}: {e}")
@@ -696,19 +796,27 @@ def design_thumb(sb: dict, cfg: dict, bg: Path, log, feedback: str = "") -> None
         log(f"Thiết kế thumbnail: chữ {' / '.join(d['lines'])} đặt {d['align']} tại {d['box']} ({d['reason']}).")
 
 
-def _with_faces(prompt: str, who: list[str], ch: dict, place: str = "", whole: bool = False) -> str:
+def _with_faces(prompt: str, who: list[str], ch: dict, place: str = "", whole: bool = False, sides: list[str] | None = None) -> str:
     looks = [(cast.find(ch["id"], name) or {}).get("look", name).split(",")[0] for name in who]
     same = "identical face, hair, build, clothes and age" if whole else "identical face, hair and age"
+    view = "seen from a NEW camera position and angle as the scene describes, not from the reference picture's viewpoint"
+    if sides:
+        named = ([f"({k + 1}) {x}" for k, x in enumerate(looks)] + ([f"({len(looks) + 1}) {place}, the place where this scene happens"] if place else [])
+                 + [f"({len(looks) + (1 if place else 0) + k + 1}) how every {s} soldier in the picture is dressed and armed" for k, s in enumerate(sides)])
+        lead = ("The reference images show, in order, " + "; ".join(named) + ". Draw "
+                + (f"these same people - {same} -" if len(who) > 1 else f"this same person - {same} -" if who else "the scene")
+                + (f" in that same place, {view}," if place else "") + " dressing and arming the soldiers of each side exactly as in their reference:")
+        return f"{lead} {prompt} Do not copy the pose or the plain background of the references."
     if not who and place:
         return (f"The reference image shows {place}, the place where this scene happens. Draw this same place - same layout, "
-                f"materials, colours and objects - seen from the angle the scene needs: {prompt}")
+                f"materials, colours and objects - {view}: {prompt}")
     if len(who) == 1 and not place:
         lead = f"The reference image shows {looks[0]}. Draw this same person - {same} - in a new scene:"
     else:
         named = [f"({k + 1}) {x}" for k, x in enumerate(looks)] + ([f"({len(looks) + 1}) {place}, the place where this scene happens"] if place else [])
         lead = ("The reference images show, in order, " + "; ".join(named) + ". Draw "
                 + (f"these same people - {same} -" if len(who) > 1 else f"this same person - {same} -")
-                + (" in that same place, seen from the angle the scene needs:" if place else " together in a new scene:"))
+                + (f" in that same place, {view}:" if place else " together in a new scene:"))
     return f"{lead} {prompt} Do not copy the pose or the plain background of the character references."
 
 
@@ -1163,7 +1271,7 @@ def run_pipeline(vid: int) -> None:
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
-        sb["_todo"] = ["fit", "review", "direct", "market", "hook", "marks"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "direct", "visref", "shots", "market", "hook", "marks"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -1187,7 +1295,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "direct", "market", "hook", "marks"]
+        sb["_todo"] = ["review", "fit", "direct", "visref", "shots", "market", "hook", "marks"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
@@ -1343,9 +1451,17 @@ def run_pipeline(vid: int) -> None:
 
         comfy.ensure_running(log)
     bodies = _bodies(ch, sb, faces, log) if sheets and faces else {}
-    places = _place_refs(sb, scenes, proj, cfg, log) if sheets else {}
+    photos = {}
+    if sheets and sb.get("visual_refs"):
+        try:
+            photos = visref.fetch(sb, proj / "visref", log)
+        except Exception as e:  # noqa: BLE001
+            log(f"Bỏ qua ảnh tham khảo thật: {e}")
+    places = _place_refs(sb, scenes, proj, cfg, log, photos) if sheets else {}
+    sides = _faction_refs(sb, proj, cfg, photos, log) if sheets and sb.get("factions") else {}
+    side_looks = {f["name"]: f["look"] for f in sb.get("factions") or []}
     if bodies:
-        face_shots = ("close", "medium", "wide")
+        face_shots = ("close", "medium", "wide", "low_angle", "over_shoulder")
     ref_scenes: set[int] = set()
     for i, sc in enumerate(scenes):
         if any(name in faces for name in sc.get("cast") or []) and (not planned or sc.get("shot") in face_shots):
@@ -1358,14 +1474,20 @@ def run_pipeline(vid: int) -> None:
         nonlocal qa
         tmp = img.with_suffix(".tmp.png")
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
-        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb)
+        # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
+        # prompt may lose), and its costume reference when there is room among the references
+        shown = [x for x in sc.get("factions") or [] if x in side_looks]
+        dress = " ".join(f"{x} soldiers: {side_looks[x]}." for x in shown)
+        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb)
         whole = bool(bodies) and sc.get("shot") != "close"   # anything wider than a face: the full-length picture
         refs = [(bodies.get(x) if whole else None) or faces[x] for x in who]
-        place = sc.get("place") if sc.get("place") in places and sc.get("shot") not in ("close", "object", "hands") else ""
+        place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""
         if place:
             refs.append(places[place])
-        if who or place:  # draw the scene from the characters' pictures (and the place's) so they stay the same
-            prompt = _with_faces(prompt, who, ch, place=place, whole=whole)
+        armed = [x for x in shown if x in sides and sc.get("shot") not in ("object", "hands", "close")][: max(0, 4 - len(refs))]
+        refs += [sides[x] for x in armed]
+        if who or place or armed:  # draw the scene from the characters' pictures (and the place's, the sides') so they stay the same
+            prompt = _with_faces(prompt, who, ch, place=place, whole=whole, sides=armed)
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
         tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
         for attempt in range(tries):

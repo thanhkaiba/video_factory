@@ -857,6 +857,10 @@ SHOTS = {
     "wide": "a character small in the frame, recognisable by build and clothes",
     "medium": "one to three characters from the knees or waist up",
     "close": "one character's face and shoulders, for the moments that carry emotion",
+    "low_angle": "the camera low, looking up at a figure, a wall, a ship or a crowd to give it weight",
+    "over_shoulder": "over one person's shoulder toward what they face: a rival, a fleet, a city, a battlefield",
+    "pov": "what a character sees, from their own eyes; their face is not in the picture",
+    "aerial": "from high above, looking down on the land, a river, a city, a fleet or an army",
 }
 MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in")
 
@@ -937,15 +941,17 @@ DIRECT_SCHEMA = {
             "speakers": {"type": "array", "items": {"type": "string"}},
             "speech": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "delivery": {"type": "string", "enum": DELIVERIES}}, "required": ["who", "delivery"], "additionalProperties": False}},
             "shot": {"type": "string", "enum": list(SHOTS)},
+            "factions": {"type": "array", "items": {"type": "string"}},
             "motion": {"type": "string", "enum": list(MOTIONS)},
-        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion", "place"], "additionalProperties": False}},
+        }, "required": ["index", "image_prompt", "cast", "pace", "pause", "sfx", "sfx_at", "speakers", "shot", "motion", "place", "factions"], "additionalProperties": False}},
         "places": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
         "thumbnail_prompt": {"type": "string"},
         "hook_text": {"type": "string"},
         "period_look": {"type": "string"},
+        "factions": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
         "anachronisms": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places"],
+    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places", "factions"],
     "additionalProperties": False,
 }
 
@@ -1004,9 +1010,30 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "pith helmet, a rigid rounded dome with a broad brim sloping down all the way around'; not 'a conical hat' "
         "but 'a pale palm-leaf conical hat, a wide flat cone tied under the chin'). `period_look`: at most 40 words of English that anchor EVERY picture in that time and "
         "place (architecture, materials, wear, the colours of the era); it is appended to every prompt automatically, "
-        "so do not repeat it word for word. `anachronisms`: up to 10 short English phrases naming things an image "
+        "so do not repeat it word for word. `anachronisms`: up to 14 short English phrases naming things an image "
         "model is likely to add that would be wrong here ('stainless steel pot', 'turned wooden balusters', 'glass "
         "windows', 'plastic chairs', 'paved road', 'curved upturned eaves', 'Chinese-style barrel roof tiles'). For a present-day setting both are empty.\n\n"
+        "ARMS, ARMOUR AND DRESS. Image models fall back on MEDIEVAL EUROPE for anything military or old: a bare 'sword' "
+        "comes out as a knight's cross-guard longsword, 'helmet' as a knight's helm, 'armour' as plate, 'shield' as a "
+        "heraldic kite shield, 'fortress' as a stone castle. So NEVER write those words bare: give the form of that people "
+        "and century by shape, material and colour - a blade straight or curved, single- or double-edged, its guard (none, "
+        "a small round disc, a cross-guard), grip and pommel; armour by its construction (lacquered leather lamellae laced "
+        "in rows, quilted cloth, iron scales); headgear by shape (a conical iron helmet with a leather neck flap, a cloth "
+        "headwrap, a fur-trimmed round hat); shields by shape and material (a round woven-rattan shield); bows (a short "
+        "recurved composite bow, a bamboo longbow, a crossbow); boats, banners and horses likewise. For a story set outside "
+        "Europe, `anachronisms` MUST include the European look the model would add: 'European cross-guard longsword', "
+        "'knight helmet', 'plate armour', 'heraldic kite shield', 'stone castle with towers', 'Roman or Greek armour'. "
+        "`factions`: when groups of people take sides (armies, navies, courts, rival clans, two peoples), each side once, "
+        "`name` in English ('Dai Viet army', 'Mongol-Yuan army') and `look`: 40-70 words for its rank and file - clothes "
+        "and colours, armour, headgear, weapons, shields, banners, boats or horses - true to that people and century and "
+        "clearly DIFFERENT from the other side's, so a viewer tells them apart at a glance (colours, headgear and "
+        "silhouette first). It is added automatically to every scene that shows that side, so the prompt itself names "
+        "the side ('Dai Viet soldiers ...') and need not repeat it all. For each scene, `factions`: the sides whose people "
+        "are in the picture; an empty list when none. A story without sides: `factions` is empty.\n"
+        "THE LAND. Outdoors, every prompt names the land of that place and time in its own words - for northern Vietnam: "
+        "jagged limestone karst towers, mangrove banks, flooded rice paddies, brown tidal rivers, bamboo groves; for the "
+        "Mongol homeland: open grassy steppe, felt gers - never just 'a river', 'hills' or 'a forest', which the model "
+        "draws as Europe.\n\n"
         "PLACES. For each scene `place`: the short English name of where it happens, in the SAME words every time "
         "the story is in that place ('Teo's family kitchen', 'the village pond'); an empty string when the place does "
         "not show (a close object, hands, a face filling the frame). `places`: every place named in two or more scenes, "
@@ -1080,7 +1107,11 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "most three people with visible faces in any picture: for a family meal or a crowd use group_back, a top-down "
         "view of the tray and hands, or one face in focus with the others blurred, and still say the exact headcount; "
         "(3) close shots only for the moments that carry emotion, about one scene in six; (4) never the same shot type "
-        "three times in a row; (5) pick 1-3 story objects (a tin can, a pot, a sweet potato...) and describe each one "
+        "twice in a row, and establishing + wide together at most 3 scenes in 10 - use low_angle, over_shoulder, pov, aerial, "
+        "hands and object to vary the eye; scenes in the same place are seen from DIFFERENT camera positions (from the "
+        "water, from the bank, from above, from ground level, through reeds or a doorway), never twice from the same spot; "
+        "start every prompt with its subject and action, never with 'Medium shot of' / 'Close view of' - the framing words "
+        "go near the end; (5) pick 1-3 story objects (a tin can, a pot, a sweet potato...) and describe each one "
         "identically every time it appears, so it carries the story from scene to scene; (6) write every cast look "
         "build-first, as anchors in this order: age and build (say it strongly - 'a noticeably plump, round-bellied "
         "8-year-old boy', not just 'chubby'), face, hair, top, bottom, footwear; and paste the full look into every "
@@ -1143,6 +1174,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         sc["speech"] = [{"who": w, "delivery": (lines[k].get("delivery") if k < len(lines) and lines[k].get("delivery") in DELIVERIES[1:] else "")} for k, w in enumerate(sc["speakers"])]
         if item.get("shot") in SHOTS:
             sc["shot"] = item["shot"]
+        sc["factions"] = [str(x).strip()[:60] for x in item.get("factions") or [] if str(x).strip()][:3]
         if item.get("motion") in MOTIONS:
             sc["motion"] = item["motion"]
     _vary_motion(scenes)
@@ -1160,10 +1192,156 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
     sb["period_look"] = " ".join(str(out.get("period_look") or "").split()[:45])
-    sb["anachronisms"] = [str(x).strip()[:60] for x in out.get("anachronisms") or [] if str(x).strip()][:10]
+    sb["anachronisms"] = [str(x).strip()[:60] for x in out.get("anachronisms") or [] if str(x).strip()][:14]
+    sb["factions"] = [{"name": str(f["name"]).strip()[:60], "look": " ".join(str(f.get("look") or "").split()[:80])}
+                      for f in out.get("factions") or [] if isinstance(f, dict) and str(f.get("name") or "").strip()][:4]
     paced = sum(1 for sc in scenes if sc.get("pace", "normal") != "normal" or sc.get("pause"))
     sounds = sum(1 for sc in scenes if sc.get("sfx"))
     log(f"Đạo diễn: viết lại {changed}/{len(scenes)} mô tả ảnh ({len(sb['cast'])} nhân vật cố định), chỉnh nhịp đọc {paced} cảnh, sắc thái giọng {sum(1 for sc in scenes if sc.get('delivery'))} cảnh, {sum(1 for sc in scenes if sc.get('sfx_beat'))} quãng lặng chỉ có tiếng động, đặt tiếng động {sounds} cảnh.")
+    return changed
+
+
+FAR = ("establishing", "wide")
+FRAMING_OPENERS = re.compile(r"^\s*(an?\s+)?(medium|close|wide|high|low|extreme|establishing)[\s-]+(shot|view|angle|close-up)\b", re.I)
+
+
+def shot_problems(scenes: list[dict], openers: bool = True) -> dict[int, str]:
+    """The shot plan read like a first assistant director would: the same framing twice in a row, too many views
+    from afar, the same place seen twice from the same position, a prompt that leads with its framing (which image
+    models then copy into a row of look-alike pictures). {scene index: what is wrong}."""
+    n, out = len(scenes), {}
+    last_at: dict[str, str] = {}
+    for i, sc in enumerate(scenes):
+        shot, place = sc.get("shot") or "", sc.get("place") or ""
+        if i and shot and shot == scenes[i - 1].get("shot"):
+            out[i] = f"the same framing ({shot}) as the scene before"
+        if place and shot and last_at.get(place) == shot and i not in out:
+            out[i] = f"{place} again from the same position ({shot}) as the last time the story was there"
+        if place:
+            last_at[place] = shot
+        if openers and FRAMING_OPENERS.match(sc.get("image_prompt") or "") and i not in out:
+            out[i] = "the prompt leads with its framing words instead of its subject"
+    far = [i for i, sc in enumerate(scenes) if sc.get("shot") in FAR]
+    excess = len(far) - int(0.33 * n)
+    for i in far[1::2]:   # every second view from afar is brought in closer, until there are few enough
+        if excess <= 0:
+            break
+        if i not in out:
+            out[i] = "too many views from afar in this video: bring the camera in (medium, low_angle, over_shoulder, pov, hands, object)"
+            excess -= 1
+    return out
+
+
+REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "shot": {"type": "string", "enum": list(SHOTS)}, "image_prompt": {"type": "string"}},
+    "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
+
+
+def revise_shots(ch: dict, sb: dict, log=print) -> int:
+    """Before anything is drawn: the scenes whose shot plan breaks the rules are framed again by the director (a new
+    camera position and a prompt rewritten for it), so the pictures do not have to be redrawn after the fact."""
+    scenes = sb["scenes"]
+    # a video being restyled keeps the pictures that are already drawn well: only real camera problems count there,
+    # not the wording of a prompt whose picture is fine
+    openers = not sb.get("_prompts_before")
+    probs = shot_problems(scenes, openers)
+    if not probs:
+        return 0
+    sides = "".join(f"- {f['name']}: {f['look']}\n" for f in sb.get("factions") or [])
+    changed = 0
+    idx = sorted(probs)
+    for start in range(0, len(idx), 60):
+        part = idx[start:start + 60]
+        listing = "\n".join(
+            f"[{i}] problem: {probs[i]}\n    shot before: {scenes[i - 1].get('shot', '') if i else '-'} | shot after: "
+            f"{scenes[i + 1].get('shot', '') if i + 1 < len(scenes) else '-'} | place: {scenes[i].get('place', '')}\n"
+            f"    narration: {scenes[i]['narration']}\n    current shot: {scenes[i].get('shot', '')}\n    current prompt: {scenes[i]['image_prompt']}"
+            for i in part)
+        out = _ask(
+            "You are the director of photography of a narrated video illustrated with one AI still per scene. The shot plan "
+            "below breaks the rules for the listed scenes. For each, choose a different `shot` ("
+            + "; ".join(f"{k} = {v}" for k, v in SHOTS.items())
+            + ") - never the same as the scene before or after, and a camera position that place has not been seen from yet "
+            "(from the water, from the bank, from above, from ground level, through reeds, over a shoulder, from a soldier's "
+            "eyes) - and rewrite its `image_prompt` for that new framing: 45-90 words of English that START with the subject "
+            "and action, keep every person's full look, every side's dress and arms, the period objects and the land exactly "
+            "as in the current prompt, and put the framing and lighting words near the end. Keep the moment of the narration.",
+            f"Setting: {sb.get('setting', '')}\nSides:\n{sides or '(none)'}\n\nSCENES TO REFRAME\n{listing}\n\nReturn every listed index.",
+            REVISE_SCHEMA, max_tokens=16000)
+        for item in out.get("prompts") or []:
+            try:
+                i, text = int(item["index"]), str(item["image_prompt"]).strip()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if i in probs and len(text) > 40 and item.get("shot") in SHOTS:
+                scenes[i]["shot"], scenes[i]["image_prompt"] = item["shot"], text
+                changed += 1
+    left = len(shot_problems(scenes, openers))
+    log(f"Duyệt kế hoạch góc máy: {len(probs)} cảnh phạm luật (trùng khung liền nhau, quá nhiều cảnh xa, cùng nơi cùng góc), "
+        f"đã khuôn lại {changed} cảnh" + (f"; còn {left} cảnh chưa ổn." if left else "."))
+    return changed
+
+
+PERIOD_SCHEMA = {"type": "object", "properties": {
+    "factions": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
+    "anachronisms": {"type": "array", "items": {"type": "string"}},
+    "prompts": {"type": "array", "items": {"type": "object", "properties": {
+        "index": {"type": "integer"}, "factions": {"type": "array", "items": {"type": "string"}}, "image_prompt": {"type": "string"}},
+        "required": ["index", "factions", "image_prompt"], "additionalProperties": False}}},
+    "required": ["factions", "anachronisms", "prompts"], "additionalProperties": False}
+
+
+def period_pass(ch: dict, sb: dict, log=print) -> int:
+    """For a video already directed (its narration, voices and pacing stay exactly as they are): the pictures' words
+    brought up to the period rules - each side's dress and arms fixed once and named in every scene that shows it,
+    weapons, armour and headgear by their period form instead of the bare words that come out European, the real land
+    of the place. Only image prompts change. Returns how many changed."""
+    scenes = sb["scenes"]
+    changed = 0
+    sides = list(sb.get("factions") or [])
+    for start in range(0, len(scenes), 90):
+        part = range(start, min(len(scenes), start + 90))
+        listing = "\n".join(f"[{i}] narration: {scenes[i]['narration']}\n    shot: {scenes[i].get('shot', '')} | place: {scenes[i].get('place', '')}\n"
+                            f"    image_prompt: {scenes[i]['image_prompt']}" for i in part)
+        out = _ask(
+            "You are the art director of a history documentary illustrated with one AI-generated still per scene. The "
+            "narration is final; you only correct the pictures' words. Image models fall back on MEDIEVAL EUROPE: a bare "
+            "'sword' becomes a knight's cross-guard longsword, 'helmet' a knight's helm, 'armour' plate, 'shield' a heraldic "
+            "kite shield, 'fortress' a stone castle, 'a river' or 'hills' a European landscape - and two armies come out "
+            "dressed alike. `factions`: each side once (reuse the names given, if any), with `look`: 40-70 words of English "
+            "for its rank and file - clothes and colours, armour by construction, headgear by shape, weapons by exact form "
+            "(blade straight or curved, single- or double-edged, the guard), shields, bows, banners, boats or horses - true "
+            "to that people and century and clearly different from the other side. `anachronisms`: up to 14 phrases of what "
+            "the model would wrongly add (for a story outside Europe include 'European cross-guard longsword', 'knight "
+            "helmet', 'plate armour', 'heraldic kite shield', 'stone castle with towers'). For EVERY listed scene: "
+            "`factions` - the sides whose people are in the picture (empty when none); `image_prompt` - the corrected prompt "
+            "when it shows soldiers, weapons, armour, period buildings or an outdoor landscape that is not yet described in "
+            "its period form (name the side, give each weapon and piece of armour its form, name the land: limestone karst, "
+            "mangroves, rice paddies, steppe...), keeping everything else - the people's looks, the moment, the framing - as "
+            "it is; an empty string when the prompt is already right.",
+            f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
+            + ("Sides already fixed:\n" + "".join(f"- {f['name']}: {f['look']}\n" for f in sides) if sides else "")
+            + f"\nSCENES\n{listing}\n\nReturn every listed index.",
+            PERIOD_SCHEMA, max_tokens=32000)
+        if not sides:
+            sides = [{"name": str(f["name"]).strip()[:60], "look": " ".join(str(f.get("look") or "").split()[:80])}
+                     for f in out.get("factions") or [] if isinstance(f, dict) and str(f.get("name") or "").strip()][:4]
+        if out.get("anachronisms"):
+            sb["anachronisms"] = list(dict.fromkeys([*(sb.get("anachronisms") or []), *[str(x).strip()[:60] for x in out["anachronisms"] if str(x).strip()]]))[:16]
+        for item in out.get("prompts") or []:
+            try:
+                i = int(item["index"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if i not in part:
+                continue
+            scenes[i]["factions"] = [str(x).strip()[:60] for x in item.get("factions") or [] if str(x).strip()][:3]
+            text = str(item.get("image_prompt") or "").strip()
+            if len(text) > 40 and text != scenes[i]["image_prompt"]:
+                scenes[i]["image_prompt"] = text
+                changed += 1
+    sb["factions"] = sides
+    log(f"Chỉnh mô tả ảnh theo thời đại: {len(sides)} phe có trang phục và vũ khí riêng, sửa {changed}/{len(scenes)} mô tả ảnh (lời đọc giữ nguyên).")
     return changed
 
 
@@ -1634,7 +1812,8 @@ def period_note(sb: dict) -> str:
     if not (sb.get("period_look") or sb.get("anachronisms")):
         return ""
     return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
-            + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else ""))
+            + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else "")
+            + "".join(f"How the {f['name']} look: {f['look']}\n" for f in sb.get("factions") or []))
 
 
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
@@ -1648,7 +1827,10 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "clearly the wrong gender, age group or build (a boy described as chubby drawn thin), the wrong kind of place, "
         "or the key action or object of the scene missing, or - when a period is given - a building, object or "
         "material that is plainly from the wrong era (modern villa, shiny new tiles, stainless steel, plastic where "
-        "the period had none). Minor stylistic, colour, clothing-detail or framing differences are fine.",
+        "the period had none), or weapons, armour, headgear, clothing or buildings of the WRONG CULTURE (a European cross-guard "
+        "sword, a knight's helmet, plate armour, a heraldic shield or a stone castle in an Asian story; one side's soldiers "
+        "dressed like the other side's when the period note describes how each side looks). Minor stylistic, colour or "
+        "framing differences are fine.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}\nCheck the people and hands carefully. "
         "Is this image usable? If not, say what is wrong in one sentence. Give `score` 0-10 (10 perfect, 5 noticeable flaw, 0 unusable).",
         QA_SCHEMA,
@@ -1683,7 +1865,9 @@ def critique_sheets(sheets: list[Path], scenes: list[dict], cast: list[dict], li
         "real ones a viewer would notice: a recurring character whose build, apparent age, face, hair or outfit does "
         "not match the fixed look or the other scenes; the wrong number of people for the scene; a person who should "
         "not be there; a picture that contradicts the setting or era (a modern-looking house, object or material in "
-        "a past-era story). Ignore style, colour grade and small clothing details. Worst first.",
+        "a past-era story); weapons, armour, headgear, dress or buildings of the WRONG CULTURE (a European cross-guard "
+        "sword, a knight's helmet, plate armour, a stone castle in an Asian story) or one side's soldiers dressed like the "
+        "other's. Ignore style, colour grade and small clothing details. Worst first.",
         period + f"Fixed character looks:\n{looks}\n\nScenes (index, who should be visible, intended picture):\n{listing}\n\n"
         f"Look at the attached contact sheets. Return at most {limit} scenes to redraw, worst first, each with the problem in one short sentence.",
         SHEET_SCHEMA,

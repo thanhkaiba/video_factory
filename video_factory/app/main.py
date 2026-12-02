@@ -1232,6 +1232,35 @@ def video_action(vid: int, action: str):
         db.update_video(vid, meta=meta)
         db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên." + (" Khi đăng bản mới xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
         jobs.enqueue(vid)
+    elif action in ("restyle", "restyle_replace"):
+        # The pictures brought up to the period rules and the video made again, keeping the script, the voices, the music
+        # and the sounds: the image prompts are corrected (each side's dress and arms, weapons, the land), real reference
+        # pictures are looked up, the shot plan is checked, then only the pictures that changed or fail the check are
+        # drawn again; the render picks up whatever the channel has on now (motion graphics, 2.5D, maps).
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản và ảnh để nâng cấp."))
+        ch = db.get_channel(v["channel_id"])
+        sb["_prompts_before"] = {str(i): sc.get("image_prompt", "") for i, sc in enumerate(sb.get("scenes") or [])}
+        todo = ["period", "visref", "shots", "recheck"]
+        if (ch or {}).get("config", {}).get("history_marks") and not any(sc.get("mark") for sc in sb.get("scenes") or []):
+            todo.insert(3, "marks")
+        sb["_todo"] = todo
+        sb.pop("visual_refs", None)
+        sb.pop("continuity_checked", None)
+        jobs.save_storyboard(vid, sb)
+        proj = jobs.project_dir(vid)
+        for name in ("final.mp4", "final.key"):
+            (proj / name).unlink(missing_ok=True)
+        meta = dict(v["meta"])
+        if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["delete_old"] = action == "restyle_replace" and bool(meta.get("youtube_before"))
+        meta["restyled"] = int(meta.get("restyled", 0)) + 1
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Nâng cấp hình ảnh: giữ kịch bản, giọng, nhạc và tiếng động; chỉnh mô tả ảnh theo thời đại, tra ảnh tham khảo thật, "
+                    "duyệt góc máy, vẽ lại các cảnh cần thiết rồi dựng lại" + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
+        jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
         db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
