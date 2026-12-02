@@ -1109,7 +1109,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
         acts.length = 0;
         if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
-        if (j.teaser) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
+        if (j.teaser && !(mode === "channel" && !hid && !find)) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
         if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
         if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá</button>`);
         else if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
@@ -1146,11 +1146,22 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       set("#sp-n-act", String(a)); set("#sp-n-air", String(d)); set("#sp-vsum", `${a} đang làm · ${d} đã đăng · ${all.length} tất cả`);
     }
     const SECS = [["run", "作業中", "Đang làm", [...GROUPS.active, ...GROUPS.review]], ["done", "放送", "Đã đăng", GROUPS.done], ["bad", "失敗", "Lỗi / đã huỷ", GROUPS.bad]];
+    // the Shorts cut from the channel's videos: a section of their own (upright pictures, each opening its Short),
+    // after the videos that are on air
+    const shortsHtml = () => {
+      const items = list.filter(([, j]) => j.teaser);
+      if (!items.length) return "";
+      return `<section class="vsec vsec-shorts"><h4 class="vsec-h"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span><small>${items.length}</small></h4><div class="shcards">${items.map(([, j]) => {
+        const vs = H.vstats?.[j.teaser];
+        return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"></span><span class="sh-t">${e(jobName(j))}</span>${vs ? `<span class="sh-n">👁 <b>${nf(vs.views)}</b> · 👍 <b>${nf(vs.likes)}</b></span>` : '<span class="sh-n muted">▶ xem trên YouTube</span>'}</a>`;
+      }).join("")}</div></section>`;
+    };
     const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
       const items = list.filter(([, j]) => sts.includes(j.status));
-      if (!items.length) return "";
+      const after = k === "done" ? shortsHtml() : "";
+      if (!items.length) return after;
       const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/sticker/onair.webp" alt="" aria-hidden="true">' : "";
-      return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
+      return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>` + after;
     }).join("");
     const raw = secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
       + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : "");
