@@ -280,6 +280,25 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
+    # a story about real events, checked claim by claim against its research before any voice is read
+    step("facts", cfg.get("content_type") not in script.STORY_KINDS and len(research_text or "") >= 400 and cfg.get("fact_check", True) is not False,
+         lambda: script.verify_facts(ch, sb, research_text, log), "Bỏ qua bước kiểm chứng với tư liệu")
+
+    def distinct():
+        earlier = []
+        for x in sorted(db.list_videos(ch.get("id")), key=lambda x: -x["id"]):
+            if x["id"] == vid or x["status"] not in ("published", "scheduled", "review", "done"):
+                continue
+            old = load_storyboard(x["id"]) or {}
+            names = list(dict.fromkeys(script.chapter_name(sc.get("chapter") or "") for sc in old.get("scenes") or [] if sc.get("chapter")))
+            first = " ".join((sc.get("narration") or "") for sc in (old.get("scenes") or [])[:3])[:300]
+            earlier.append({"title": x.get("title") or old.get("title") or "", "outline": f"opens: {first} | chapters: {' / '.join(names)[:400]}"})
+            if len(earlier) >= 8:
+                break
+        verdict = script.distinct_check(ch, sb, earlier, log)
+        if verdict and verdict.get("templated"):
+            db.notify(vid, "warn", f"Video này giống khuôn video trước của kênh: {str(verdict.get('why') or '')[:160]}")
+    step("distinct", bool(ch.get("id")), distinct, "Bỏ qua bước kiểm trùng khuôn")
     step("direct", True, direct, "Bỏ qua bước đạo diễn hình ảnh")
     # a story in another time: the arms, dress and land of that time looked up, with real pictures to draw from
     # a video already made, its pictures brought up to the period rules (only the image prompts change): see "restyle"
@@ -1624,7 +1643,7 @@ def run_pipeline(vid: int) -> None:
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
-        sb["_todo"] = ["fit", "review", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -1648,7 +1667,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]
+        sb["_todo"] = ["review", "fit", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]

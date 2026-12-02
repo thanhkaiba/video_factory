@@ -200,6 +200,14 @@ def _system(ch: dict) -> str:
         "The narration is read aloud by a voice engine over still images with slow camera motion, so it must work as "
         "audio alone: concrete, conversational, with a strong hook in the first two sentences and no filler. "
         "Each video needs its own angle and real substance; do not reuse a fixed template across videos.",
+        "Stories written by AI drift toward the pleasant: everything goes well, the turning point comes early and "
+        "nothing is ever really lost. Do the opposite. Plan, before you write, at least two real SETBACKS - moments "
+        "where what the people in the story want moves further away, a plan fails, something is lost for good - and "
+        "at least one REVERSAL, where the situation turns into its opposite; place the main turning point late (past "
+        "the middle), and let the low point come just before the strongest moment. Each scene follows from the last "
+        "by 'but' or 'therefore', never by 'and then'. Raise a question only when the viewer already knows enough to "
+        "want the answer (give half of it, withhold half), and pay every one off; do not announce what is coming "
+        "('in this video we will see') - show it. "
         "Make it gripping: the first scene drops the viewer into a concrete moment and poses a question or stake "
         "the video promises to answer (not a greeting, not a summary); every later scene adds something new - a "
         "detail, a turn, a reaction; build to ONE strongest moment at about 60-90% of the video; and let the "
@@ -1757,6 +1765,106 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
     plan[0]["holds"] = [h for k, h in enumerate(holds) if k == 0 or h - holds[k - 1] > 3]   # (kept on the first stretch: one plan, one list)
     log(f"Đạo diễn âm nhạc: {str(out.get('idea') or '').strip()[:220]} " + "; ".join(f"{int(p['at']) // 60}:{int(p['at']) % 60:02d} {p['mood']}" for p in plan) + ".")
     return plan
+
+
+
+FACTS_SCHEMA = {
+    "type": "object",
+    "properties": {"fixes": {"type": "array", "items": {"type": "object", "properties": {
+        "i": {"type": "integer"}, "claim": {"type": "string"}, "why": {"type": "string"},
+        "narration": {"type": "string"}, "spoken": {"type": "string"}},
+        "required": ["i", "claim", "why", "narration", "spoken"], "additionalProperties": False}}},
+    "required": ["fixes"],
+    "additionalProperties": False,
+}
+
+
+def verify_facts(ch: dict, sb: dict, research_text: str, log=print) -> int:
+    """A story about real events, checked claim by claim against the research it was written from (history channels
+    made with AI are attacked for errors and for stating guesses as fact): each checkable claim in the narration -
+    a date, a number, a name, who did what, an outcome - is looked for in the brief; one the brief contradicts is
+    corrected, one it does not support is cut down to what it does support or said as uncertain ("by some
+    accounts", "tradition holds"). Only those scenes' narration changes, same length, before any voice is read.
+    Returns how many scenes were corrected."""
+    scenes = sb.get("scenes") or []
+    if not scenes or len(research_text or "") < 400:
+        return 0
+    cfg = ch.get("config") or {}
+    lang = languages.get(cfg.get("language") or "en")
+    listing = "\n".join(f"[{i}] {sc.get('narration', '')}" for i, sc in enumerate(scenes))
+    out = _ask(
+        "You are the fact-checker of a narrated documentary. Below are the research brief the script was written from "
+        "and the narration, one line per scene. Go through the narration claim by claim: every date, number, name, "
+        "place, who did what to whom, cause and outcome. For each claim decide: SUPPORTED by the brief; CONTRADICTED "
+        "by it; or NOT IN THE BRIEF. Report only the scenes that need changing, at most 12, the most damaging first:\n"
+        "- contradicted: rewrite the line with what the brief says;\n"
+        "- not in the brief AND specific (an exact figure, a quotation, a precise date, a named person's motive or "
+        "words): rewrite it without the unsupported detail, or mark it as uncertain in a few natural words;\n"
+        "- general framing, scene-setting and obvious common knowledge are fine: do not report them.\n"
+        f"`narration` is the corrected line in {lang['name']}, about the same length and the same voice as the "
+        "original, still one short spoken sentence; `spoken` is the same line as it is read aloud. "
+        + lang["spoken_rule"] + " `claim`: the claim in question; `why`: what the brief says or that it is silent. "
+        "An empty list when everything holds. Never add new facts of your own.",
+        f"TITLE: {sb.get('title', '')}\n\nRESEARCH BRIEF:\n{research_text[:24000]}\n\nNARRATION:\n{listing}",
+        FACTS_SCHEMA, max_tokens=8000,
+    )
+    n = 0
+    for f in (out.get("fixes") or [])[:12]:
+        i, line = f.get("i"), " ".join(str(f.get("narration") or "").split())
+        if not isinstance(i, int) or not 0 <= i < len(scenes) or len(line) < 8 or line == scenes[i].get("narration"):
+            continue
+        if len(line) > 2.2 * max(40, len(scenes[i].get("narration") or "")):
+            continue   # a "correction" that turns one line into a paragraph is not one
+        scenes[i]["narration"] = line
+        scenes[i]["spoken"] = " ".join(str(f.get("spoken") or line).split()) or line
+        n += 1
+        log(f"Kiểm chứng cảnh {i + 1}: {str(f.get('claim') or '')[:90]} - {str(f.get('why') or '')[:110]}")
+    log(f"Kiểm chứng với tư liệu: sửa {n} câu." if n else "Kiểm chứng với tư liệu: không câu nào phải sửa.")
+    return n
+
+
+DISTINCT_SCHEMA = {
+    "type": "object",
+    "properties": {"templated": {"type": "boolean"}, "like": {"type": "string"}, "why": {"type": "string"}, "advice": {"type": "string"}},
+    "required": ["templated", "like", "why", "advice"],
+    "additionalProperties": False,
+}
+
+
+def distinct_check(ch: dict, sb: dict, earlier: list[dict], log=print) -> dict | None:
+    """Is this video its own story, or the channel's last ones again with other names? YouTube takes monetisation
+    from a whole channel for "templated storylines" and content that looks mass-produced; a new topic told on the
+    same skeleton, with the same opening move and the same turns, is what that means. earlier: [{title, outline}]
+    of the channel's recent videos. Returns the verdict (also kept in sb["distinct"]), None when there is nothing to
+    compare with."""
+    if len(earlier) < 2:
+        return None
+    def outline(scenes: list[dict]) -> str:
+        names, first = [], ""
+        for sc in scenes:
+            name = chapter_name(sc.get("chapter") or "")
+            if name and (not names or names[-1] != name):
+                names.append(name)
+        first = " ".join((sc.get("narration") or "") for sc in scenes[:3])[:300]
+        return f"opens: {first} | chapters: {' / '.join(names)[:400]}"
+    past = "\n".join(f"- {e.get('title', '')}: {e.get('outline', '')}" for e in earlier[:8])
+    out = _ask(
+        "You guard a YouTube channel against its videos becoming one template with the names swapped. Compare the NEW "
+        "video with the channel's recent ones. `templated` is true only when a regular viewer would feel they had seen "
+        "this video before: the same opening move, the same order of beats, the same kind of turn and the same ending "
+        "move as one of the recent videos, on a topic of the same kind. A shared subject area, the channel's voice and "
+        "its format (narration over pictures, chapters) are NOT a template. `like`: the recent title it resembles most "
+        "('' when none); `why`: one sentence; `advice`: when templated, the one structural change that would make this "
+        "video its own (another way in, another order, another point of view), else ''.",
+        f"NEW VIDEO - {sb.get('title', '')}: {outline(sb.get('scenes') or [])}\n\nRECENT VIDEOS OF THE CHANNEL:\n{past}",
+        DISTINCT_SCHEMA, max_tokens=1500,
+    )
+    sb["distinct"] = {k: out.get(k) for k in ("templated", "like", "why", "advice")}
+    if out.get("templated"):
+        log(f"Cảnh báo trùng khuôn: video này giống \"{str(out.get('like') or '')[:80]}\" ({str(out.get('why') or '')[:160]}). Gợi ý: {str(out.get('advice') or '')[:200]}")
+    else:
+        log("Kiểm trùng khuôn: video này có câu chuyện riêng so với các video gần đây của kênh.")
+    return sb["distinct"]
 
 
 def keep_promise(ch: dict, sb: dict, log=print) -> None:
