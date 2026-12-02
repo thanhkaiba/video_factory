@@ -2271,7 +2271,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         });
         if (!shown && !sec.querySelector("#niche")) sec.setAttribute("data-lite", "");
       });
-      q("#c-all").onclick = () => { const on = set.classList.toggle("vf-lite"); set.style.gridTemplateColumns = on ? "1fr" : ""; q("#c-all").textContent = on ? "Hiện tất cả thiết lập" : "Thu gọn"; };
+      q("#c-all").onclick = () => { const on = set.classList.toggle("vf-lite"); set.style.gridTemplateColumns = "1fr"; q("#c-all").textContent = on ? "Hiện tất cả thiết lập" : "Thu gọn"; };   // (the list of groups stays hidden here: the form keeps its one full column, or it would fall into the list's narrow one)
     } else VFStudio.portalSettings(q(".vf-set"));
     // the rail: "Cơ bản" on top, every other group folded under "Nâng cao" (closed for a new channel, open when editing one)
     const rail = q(".vf-set .studio-config-list"), advBtns = rail ? [...rail.querySelectorAll("button[data-sec]")].filter((b) => b.dataset.sec !== "basic") : [];
