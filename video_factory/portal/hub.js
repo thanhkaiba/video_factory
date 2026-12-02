@@ -987,7 +987,7 @@
       document.body.append(d);
     }
     d.innerHTML = `<div class="vf-tv-in"><div class="vf-tv-head"><b>${e(jobName(j))}</b><button type="button" class="btn icon-only" data-tv-x aria-label="Đóng">×</button></div>
-      <div class="vf-tv-box"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(j.youtube_id)}?autoplay=1&rel=0&playsinline=1" title="${e(jobName(j))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+      <div class="vf-tv-box"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(j.youtube_id)}?autoplay=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}" title="${e(jobName(j))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin"></iframe></div>
       <div class="vf-tv-foot"><a class="btn small" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">Mở trên YouTube</a></div></div>`;
     d.showModal();
   }
