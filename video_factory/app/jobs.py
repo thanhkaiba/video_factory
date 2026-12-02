@@ -2501,7 +2501,10 @@ def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tu
     return t0, min(float(secs), items[last]["start"] + items[last]["dur"] - t0), str(got.get("why") or "")[:200]
 
 
-TEASER = {"pic_y": 400, "pic_h": 800, "title_size": 64, "title_step": 82, "cap_size": 66, "cta_size": 44}   # the Short's layout, in its 1080 x 1920 frame
+# The Short's layout, in its 1080 x 1920 frame. The title is the hook: on screen for the first seconds only (YouTube
+# shows the title itself under every Short, a second copy held for the whole clip only covers the picture); the call
+# to watch the episode comes in for the last seconds; the spoken line is there throughout (many watch without sound).
+TEASER = {"pic_y": 470, "pic_h": 780, "title_size": 64, "title_step": 82, "cap_size": 66, "cta_size": 44, "title_secs": 3.2, "cta_secs": 4.5}
 
 
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
@@ -2537,9 +2540,12 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
             for k, line in enumerate(lines):   # a line each: drawn as one block they would share a left edge
                 (proj / f"teaser_title{k}.txt").write_text(line, encoding="utf-8", newline="\n")
                 txt += (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / f'teaser_title{k}.txt')}':fontsize={TEASER['title_size']}:fontcolor=white:"
-                        f"borderw=6:bordercolor=black@0.9:shadowcolor=black@0.5:shadowx=0:shadowy=4:x=(w-text_w)/2:y={top + k * TEASER['title_step']}")
-            txt += (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize={TEASER['cta_size']}:fontcolor=0xFFE600:borderw=5:bordercolor=black@0.9:"
-                    f"box=1:boxcolor=black@0.45:boxborderw=14:x=(w-text_w)/2:y={TEASER['pic_y'] + TEASER['pic_h'] + 34}")
+                        f"borderw=6:bordercolor=black@0.9:shadowcolor=black@0.5:shadowx=0:shadowy=4:x=(w-text_w)/2:y={top + k * TEASER['title_step']}"
+                        f":enable='lt(t,{TEASER['title_secs']})':alpha='if(lt(t,{TEASER['title_secs'] - 0.5}),1,max(0,({TEASER['title_secs']}-t)/0.5))'")
+            cta_txt = (f",drawtext=expansion=none:fontfile='{p(font)}':textfile='{p(proj / 'teaser_cta.txt')}':fontsize={TEASER['cta_size']}:fontcolor=0xFFE600:borderw=5:bordercolor=black@0.9:"
+                       f"box=1:boxcolor=black@0.45:boxborderw=14:x=(w-text_w)/2:y={TEASER['pic_y'] + TEASER['pic_h'] + 34}")
+        else:
+            cta_txt = ""
         # which stretch: the strongest one the AI finds (or the opening)
         try:
             t0, length, why = _teaser_window(vid, proj, cfg, secs, title)
@@ -2560,7 +2566,8 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
                 caps = f",ass=teaser.ass:fontsdir={os.path.relpath(config.FONTS, proj).replace(os.sep, '/')}"
         keep = "crop=iw:ih*0.78:0:0," if burned and caps else ""
         vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
-              f"[b]{keep}scale=-2:{TEASER['pic_h']},crop='min(iw,1080)':{TEASER['pic_h']}[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}{txt}{caps}[v]")
+              f"[b]{keep}scale=-2:{TEASER['pic_h']},crop='min(iw,1080)':{TEASER['pic_h']}[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}{txt}"
+              + (cta_txt + f":enable='gte(t,{max(0.0, length - TEASER['cta_secs']):.2f})'" if cta_txt else "") + f"{caps}[v]")
         db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj)
