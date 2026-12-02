@@ -17,7 +17,6 @@ import re
 import time
 import urllib.parse
 import urllib.request
-import uuid
 import zipfile
 
 from . import config
@@ -137,13 +136,7 @@ def send(reason: str) -> dict:
     raw = bundle(reason)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     name = f"vf/{cfg['uid']}/{cloud.worker_id()}/logs/{stamp}.zip"
-    token, boundary = uuid.uuid4().hex, uuid.uuid4().hex
-    meta = json.dumps({"name": name, "contentType": "application/zip", "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
-    body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/zip\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
-    up = cloud._request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
-    with urllib.request.urlopen(up, timeout=300) as r:
-        got = json.loads(r.read() or b"{}")
-    token = str(got.get("downloadTokens") or token).split(",")[0]
+    token = cloud.storage_put(name, raw, "application/zip", timeout=300)
     url = f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}?alt=media&token={token}"
     cloud._db("PUT", f"{cfg['base']}/logs/{stamp}", {"name": name, "url": url, "at": int(time.time() * 1000), "bytes": len(raw), "reason": reason[:80]})
     for old in index()[KEEP:]:  # only the last ones are kept

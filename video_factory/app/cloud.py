@@ -324,7 +324,7 @@ def _stored_save(d: dict) -> None:
     (config.DATA / "cloud_files.json").write_text(json.dumps(d), encoding="utf-8")
 
 
-def _file_answer(cfg: dict, path: str, small: bool = False) -> dict:
+def _file_answer(cfg: dict, path: str, small: bool = False, inline: bool = False) -> dict:
     """A picture, sound or video the portal wants to show. To keep what goes through Firebase (and what it
     costs) small: a picture is sent at list size, a video as a light preview copy, a video already in Storage
     is not uploaded again, and what was put there is removed after a day and a half."""
@@ -337,7 +337,8 @@ def _file_answer(cfg: dict, path: str, small: bool = False) -> dict:
         got = _shrink_image(raw)
         if got:
             raw, ctype = got
-    if len(raw) <= INLINE_MAX:
+    # inline: asked for a picture as base64 in the answer itself (a few at a time, small: what Storage is for otherwise)
+    if len(raw) <= INLINE_MAX or (inline and ctype.startswith("image/") and len(raw) <= 400_000):
         return {"status": 200, "body": json.dumps({"url": f"data:{ctype};base64,{base64.b64encode(raw).decode()}"})}
     if not cfg["bucket"]:
         return {"status": 400, "body": json.dumps({"detail": "File lớn (video) cần Firebase Storage: nhập tên bucket ở Cài đặt của worker."})}
@@ -350,15 +351,7 @@ def _file_answer(cfg: dict, path: str, small: bool = False) -> dict:
     if small and ctype.startswith("video/"):
         raw = _preview_video(raw, mark)
     name = f"vf/{cfg['uid']}/{worker_id()}/{key}_{path.split('?')[0].rsplit('/', 1)[-1]}"
-    token = uuid.uuid4().hex
-    # multipart upload: the metadata carries the download token the portal's link needs
-    boundary = uuid.uuid4().hex
-    meta = json.dumps({"name": name, "contentType": ctype, "cacheControl": "private, max-age=86400", "metadata": {"firebaseStorageDownloadTokens": token}}).encode()
-    body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: {ctype}\r\n\r\n".encode() + raw + f"\r\n--{boundary}--\r\n".encode())
-    up = _request(f"{host}/v0/b/{cfg['bucket']}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
-    with urllib.request.urlopen(up, timeout=900) as r:
-        got = json.loads(r.read() or b"{}")
-    token = str(got.get("downloadTokens") or token).split(",")[0]
+    token = storage_put(name, raw, ctype)
     url = f"{host}/v0/b/{cfg['bucket']}/o/{urllib.parse.quote(name, safe='')}?alt=media&token={token}"
     index[key] = {"name": name, "url": url, "at": time.time(), "bytes": len(raw)}
     _stored_save(index)
@@ -485,7 +478,7 @@ def _answer(cfg: dict, rid: str, req: dict) -> None:
             elif req.get("who") and not _manager_may(cfg, str(req["who"]), method, path):
                 ans = {"status": 403, "body": json.dumps({"detail": "Bạn không quản lý kênh của video này."})}
             elif req.get("want") == "file":
-                ans = _file_answer(cfg, path, bool(req.get("small")))
+                ans = _file_answer(cfg, path, bool(req.get("small")), bool(req.get("inline")))
             else:
                 if path.split("?")[0] == "/api/settings" and isinstance(req.get("body"), dict):
                     # how this machine is paired with its owner is changed only at the machine itself
@@ -829,16 +822,30 @@ def _storage_host() -> str:
     return str((pairing() or {}).get("storage") or config.get("cloud_storage_url") or "https://firebasestorage.googleapis.com").rstrip("/")
 
 
+def storage_put(name: str, raw: bytes, ctype: str, timeout: int = 900) -> str:
+    """Put a file in Firebase Storage and return a download token for it. The file goes as the request body itself
+    (?name=, its own Content-Type): the multipart form (metadata + file) was stored as its metadata part alone, and with
+    the X-Goog-Upload-Protocol header that fixes it Storage answered 400. Storage gives the file a download token; when
+    it does not, one is set on the file's metadata."""
+    host, bucket = _storage(_settings())
+    url = f"{host}/v0/b/{bucket}/o?name={urllib.parse.quote(name, safe='')}"
+    with urllib.request.urlopen(_request(url, "POST", raw, {"Content-Type": ctype or "application/octet-stream"}, storage=True), timeout=timeout) as r:
+        got = json.loads(r.read() or b"{}")
+    token = str(got.get("downloadTokens") or "").split(",")[0]
+    if not token:
+        token = uuid.uuid4().hex
+        meta = json.dumps({"metadata": {"firebaseStorageDownloadTokens": token}}).encode()
+        urllib.request.urlopen(_request(f"{host}/v0/b/{bucket}/o/{urllib.parse.quote(name, safe='')}", "PATCH", meta,
+                                        {"Content-Type": "application/json; charset=utf-8"}, storage=True), timeout=60).read()
+    return token
+
+
 def put_file(path) -> str:
     """Upload a file for another machine to fetch. Returns its name in Storage."""
     cfg = _settings()
     host, bucket = _storage(cfg)
     name = f"vf/{cfg['uid']}/transfer/{uuid.uuid4().hex[:12]}_{path.name}"
-    boundary = uuid.uuid4().hex
-    meta = json.dumps({"name": name, "contentType": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}).encode()
-    body = (f"--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode() + meta + f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode())
-    req = _request(f"{host}/v0/b/{bucket}/o?uploadType=multipart&name={urllib.parse.quote(name, safe='')}", "POST", body, {"Content-Type": f"multipart/related; boundary={boundary}"}, storage=True)
-    urllib.request.urlopen(req, timeout=1800).read()
+    storage_put(name, path.read_bytes(), mimetypes.guess_type(path.name)[0] or "application/octet-stream", timeout=1800)
     return name
 
 
