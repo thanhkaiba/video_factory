@@ -452,7 +452,7 @@
   ];
   const DAYS = [["2", "T2"], ["3", "T3"], ["4", "T4"], ["5", "T5"], ["6", "T6"], ["7", "T7"], ["CN", "CN"]];
   const SP_CSS = `.sp-one .sp-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sp-one .sp-chips>span{padding:6px 12px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.06));font-size:13px}.sp-one .sp-chips>span b{margin-right:4px}.sp-one .sp-chips{align-items:center}
-    .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary small{flex-basis:100%;padding-left:22px;font-size:13px}.sp-fold>summary::-webkit-details-marker{display:none}
+    .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary small{flex-basis:100%;padding-left:22px;font-size:13px}.sp-dot{display:inline-block;width:30px;height:30px;border-radius:50%;object-fit:cover;object-position:50% 12%;border:2px solid var(--primary,#ff4fa3);background:linear-gradient(135deg,var(--primary,#ff4fa3),#7a5cff);flex:0 0 auto}.sp-fold>summary::-webkit-details-marker{display:none}
     .sp-fold>summary::before{content:"▸";transition:transform .15s;color:var(--primary,#ff4fa3)}.sp-fold[open]>summary::before{transform:rotate(90deg)}.sp-fold>summary small{font-weight:400;color:var(--muted)}
     .sp-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:8px 0 4px}
     .sp-opt{position:relative;display:grid;gap:6px;justify-items:center;padding:10px;border-radius:14px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;text-align:center}
@@ -462,6 +462,11 @@
     .sp-days{display:flex;gap:6px;flex-wrap:wrap}.sp-days button{min-width:44px;padding:8px 10px;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit}.sp-days button[aria-pressed=true]{background:var(--primary,#ff4fa3);border-color:transparent;color:#fff;font-weight:700}
     .sp-set label.sp-l{display:block;font-weight:700;margin:16px 0 6px}
     .sp-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp-line>*{flex:0 0 auto;width:auto}.sp-line input[type=number]{width:84px}.sp-line input[type=time]{width:130px}`;
+  // a small round face of the theme's character, as the icon of an AI's part of the page (a plain dot under "Tối giản")
+  const museDot = () => {
+    try { const m = document.documentElement.dataset.show !== "none" && window.VFWaifu?.current?.(); if (m) return `<img class="sp-dot" src="${e(window.VFWaifu.srcOf(m))}" alt="" aria-hidden="true">`; } catch {}
+    return '<span class="sp-dot" aria-hidden="true"></span>';
+  };
   function simpleChannel(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, type = cfg.content_type, cat = H.cat || {};
     const js = jobsOf(key).map(([, j]) => j), act = js.filter((j) => GROUPS.active.includes(j.status)).length, aired = js.filter((j) => GROUPS.done.includes(j.status)).length;
@@ -490,7 +495,7 @@
         <label class="sp-l">📅 Ngày đăng</label><div class="sp-days" role="group" aria-label="Ngày đăng">${DAYS.map(([v, l]) => `<button type="button" data-day="${v}" aria-pressed="${days.size === 0 || days.has(v)}">${l}</button>`).join("")}</div>
         <div class="sp-line" style="margin-top:8px"><label for="sp-time" style="margin:0">Giờ đăng</label><input id="sp-time" type="time" value="${e(cfg.publish_time || "19:00")}" style="width:130px"></div>
         <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div>
-      <div class="card"><details class="sp-fold" id="sp-adv"><summary>✨ AI tư vấn kênh <small>điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></summary><div id="adv" style="margin-top:10px"></div></details></div></div>`;
+      <div class="card"><details class="sp-fold" id="sp-adv"><summary>${museDot()}AI tư vấn kênh <small>điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></summary><div id="adv" style="margin-top:10px"></div></details></div></div>`;
     // making videos
     const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes: "", status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
