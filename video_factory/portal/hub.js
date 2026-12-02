@@ -1018,7 +1018,17 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"
     const fold = simple() && mode === "all" && !find && !hid ? list.filter(([, j]) => !["running", "uploading"].includes(j.status)) : [];
     const top = fold.length ? list.filter((x) => !fold.includes(x)) : list;
-    const raw = (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
+    // a channel's videos on the simple pages: in sections (being made, on air, failed), the state said once on the
+    // section and not on every card; the finished and failed ones plain, without a picture behind each
+    const secs = simple() && mode === "channel" && !hid && !find;
+    const SECS = [["run", "作業中", "Đang làm", [...GROUPS.active, ...GROUPS.review]], ["done", "放送", "Đã đăng", GROUPS.done], ["bad", "失敗", "Lỗi / đã huỷ", GROUPS.bad]];
+    const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
+      const items = list.filter(([, j]) => sts.includes(j.status));
+      if (!items.length) return "";
+      const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/funny/f22.webp" alt="" aria-hidden="true">' : "";
+      return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
+    }).join("");
+    const raw = secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
       + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : "");
     if (!box._moreBound) { box._moreBound = true; box.addEventListener("toggle", (ev) => { if (ev.target.matches?.(".sp-more")) H.moreOpen = ev.target.open; }, true); }
     // the moving edges keep their place in time when the list is drawn again; a list that did not change is left alone
@@ -1027,7 +1037,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const html = shared.map((n) => n.replace('class="job-off"', 'class="job-off job-off-all"').replace(/<\/div>$/, ` <span class="muted">· ${said[n]} video</span></div>`)).join("")
       + raw.replace(/\x01(\d+)\x01/g, (_, i) => (shared.includes(notes[i]) ? "" : notes[i]));
     box.style.setProperty("--t", `${(-((Date.now() / 1000) % 3600)).toFixed(2)}s`);
-    if (box._html !== html || !box.querySelector(":scope > .vcards")) box.innerHTML = html;
+    if (box._html !== html || !box.querySelector(".vcards")) box.innerHTML = html;
     box._html = html;
     const moved = box.querySelectorAll(".vcard[data-p]");
     if (moved.length) { void box.offsetWidth; moved.forEach((el) => { el.style.setProperty("--p", el.dataset.p); el.removeAttribute("data-p"); }); }
