@@ -161,6 +161,10 @@ CHANNEL_DEFAULTS = {
     "privacy": "private",  # private | unlisted | public
     "category_id": "27",
     "auto_publish": False,
+    # Who directs the channel: "ai" = made from start to finish and published with nobody asked; "human" = the owner
+    # approves the script, gives reference pictures and approves the video before it goes out. It sets script_review,
+    # ask_refs and auto_publish (a channel saved before it existed: "ai" when it already published by itself).
+    "director": "",
     "publish_time": "",  # HH:MM local; empty = publish immediately on approval
     "publish_days": "",  # the weekdays a video goes public, e.g. "3,5,7" (thứ Ba, Năm, Bảy; CN = Sunday); empty = every day
     "keep_ready": 0,  # the server keeps this many videos made or being made ahead of the posting days (0 = off)
@@ -196,10 +200,18 @@ def init() -> None:
         c.executescript(SCHEMA)
 
 
+def directed(cfg: dict) -> dict:
+    """The owner's stops follow who directs the channel (see "director")."""
+    who = cfg.get("director") if cfg.get("director") in ("ai", "human") else ("ai" if cfg.get("auto_publish") else "human")
+    cfg.update(director=who, script_review=who == "human", ask_refs=who == "human", auto_publish=who == "ai")
+    return cfg
+
+
 def _channel(row) -> dict:
     d = dict(row)
     cfg = dict(CHANNEL_DEFAULTS)
     cfg.update(json.loads(d.pop("config") or "{}"))
+    directed(cfg)
     d["config"] = cfg
     d["yt_connected"] = bool(d.pop("yt_token"))
     if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login

@@ -55,7 +55,10 @@
     v.onclick = (ev) => { if (ev.target.closest("#vf-again")) again(); if (ev.target.closest("#vf-relogin")) Promise.resolve(R().signOut()).catch(() => {}); };
   }
   const nf = (n) => (n == null ? "—" : (+n).toLocaleString("vi-VN"));
-  const cfgOf = (c) => { try { return { ...(H.cat?.channel_defaults || {}), ...JSON.parse(c?.config || "{}") }; } catch { return { ...(H.cat?.channel_defaults || {}) }; } };
+  // who directs the channel decides the owner's stops, as on the machine (db.directed): a channel saved before the
+  // choice existed is AI-directed when it already published by itself
+  const directed = (cfg) => { const who = ["ai", "human"].includes(cfg.director) ? cfg.director : cfg.auto_publish ? "ai" : "human"; return { ...cfg, director: who, script_review: who === "human", ask_refs: who === "human", auto_publish: who === "ai" }; };
+  const cfgOf = (c) => { let x; try { x = { ...(H.cat?.channel_defaults || {}), ...JSON.parse(c?.config || "{}") }; } catch { x = { ...(H.cat?.channel_defaults || {}) }; } return directed(x); };
   // Admin tổng (the owner) sees and runs everything; a channel manager (member) only the channels that list it
   const boss = () => R().role() !== "member";
   const myKey = () => String(R().email() || "").trim().toLowerCase().replace(/\./g, ",");
@@ -1458,7 +1461,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const can = runners(key), cf = cfgOf(H.channels[key]);
       say((!can.length ? "Đã đưa vào hàng đợi, nhưng CHƯA có máy nào chạy được kênh này: mở Máy chạy kênh để xem thiếu gì."
         : !can.some(live) ? `Đã đưa vào hàng đợi. Máy ${can.map(wname).join(", ")} đang tắt: bật máy để bắt đầu.` : "Đã đưa vào hàng đợi. Máy rảnh sẽ tự nhận.")
-        + (cf.script_review !== false || (cf.ask_refs !== false && !cf.auto_publish) || !cf.auto_publish ? " Bạn sẽ được gọi để duyệt trước khi video lên sóng." : ""), !can.length);
+        + (cf.director === "human" ? " Bạn sẽ được gọi để duyệt trước khi video lên sóng." : ""), !can.length);
     }); };
   }
   function chanMachines(key) {
@@ -1554,7 +1557,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const SECTIONS = [
     ["basic", "Cơ bản", "Tên, ngôn ngữ, độ dài video, loại nội dung và chủ đề chính của kênh. Ô có dấu <b class=\"req\">*</b> là bắt buộc."],
     ["content", "Nội dung", "AI dựa vào đây để chọn chủ đề, tìm hiểu và viết."],
-    ["review", "Các bước duyệt", "Bước nào bạn muốn tự xem; bỏ chọn thì bước đó tự chạy qua."],
+    ["review", "Ai đạo diễn", "AI đạo diễn: video tự làm và tự đăng, không hỏi bạn. Người đạo diễn: bạn duyệt kịch bản, ảnh tham khảo và video trước khi đăng."],
     ["gen", "Chất lượng & nguồn tạo ảnh, nhạc","Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
     ["voice", "Giọng đọc", "Engine, giọng và cách đọc."],
     ["look", "Hình ảnh & hiệu ứng", "Phong cách ảnh, chuyển cảnh, tông màu, thumbnail."],
@@ -1567,7 +1570,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   ];
   const SECTION_OF = {
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
-    ai_review: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
+    ai_review: "review", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
     title_style: "title", title_rules: "title",
     transition: "look", look: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
