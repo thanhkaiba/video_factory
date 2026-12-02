@@ -139,6 +139,7 @@ CHANNEL_DEFAULTS = {
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
     "transition": "mix",  # mix | fade | slide | zoom | cut
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
+    "history_marks": False,  # a history channel: the date and the place on screen, with a small map, where the story moves
     "motion_strength": "normal",  # subtle | normal | strong
     "tts_engine": "",  # empty = default for language
     "tts_voice": "",

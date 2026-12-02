@@ -1283,6 +1283,98 @@ def numbered_title(cfg: dict, name: str, number: int, series: str = "") -> str:
 
 ACCENTS = {"yellow": "#FFE600", "red": "#FF2D2D", "orange": "#FF8A00", "green": "#3DDC68", "cyan": "#22D3EE", "white": "#FFFFFF"}
 
+PROMISE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean", "description": "true when the opening already keeps the title's promise"},
+        "problem": {"type": "string"},
+        "scenes": {"type": "array", "items": {"type": "object", "properties": {"i": {"type": "integer"}, "narration": {"type": "string"}},
+                                              "required": ["i", "narration"], "additionalProperties": False}},
+    },
+    "required": ["ok", "problem", "scenes"],
+    "additionalProperties": False,
+}
+
+
+MARKS_SCHEMA = {
+    "type": "object",
+    "properties": {"marks": {"type": "array", "items": {"type": "object", "properties": {
+        "i": {"type": "integer"}, "when": {"type": "string"}, "place": {"type": "string"},
+        "lat": {"type": ["number", "null"]}, "lon": {"type": ["number", "null"]}},
+        "required": ["i", "when", "place", "lat", "lon"], "additionalProperties": False}}},
+    "required": ["marks"],
+    "additionalProperties": False,
+}
+
+
+def history_marks(ch: dict, sb: dict, log=print) -> None:
+    """A history channel shows when and where: the scenes where the story moves to another time or place get a mark
+    (the date and the place on screen, and a small map when the place has coordinates). Stored as scene["mark"]."""
+    scenes = sb.get("scenes") or []
+    if not scenes:
+        return
+    lang = languages.get(ch["config"].get("language") or "en")["label"] if ch.get("config") else "English"
+    listing = "\n".join(f"[{i}] {(sc.get('narration') or '')[:220]}" for i, sc in enumerate(scenes))
+    out = _ask(
+        "You mark a history documentary's scenes for on-screen labels. Pick the scenes where the story moves to another "
+        "time or another place (the first scene too, when the story has a time and place). At most one mark every 8 "
+        "scenes, never two in a row. `when`: the date as viewers should read it, short (\"1288\", \"April 1288\", "
+        "\"938 AD\", \"13th century\"); empty when the time does not change. `place`: the place's name, short "
+        f"(\"Bach Dang River\", \"Thang Long\"); empty when the place does not change. Both written in {lang}. `lat`/`lon`: "
+        "the real coordinates of that place in decimal degrees when it is a real, known location, else null. Never invent "
+        "a date or a place the narration does not support.",
+        f"TITLE: {sb.get('title', '')}\n\nSCENES:\n{listing}",
+        MARKS_SCHEMA, max_tokens=8000,
+    )
+    n, last = 0, -99
+    for m in sorted(out.get("marks") or [], key=lambda x: x.get("i", -1)):
+        i = m.get("i")
+        if not isinstance(i, int) or not 0 <= i < len(scenes) or i - last < 4 or not (m.get("when") or m.get("place")):
+            continue
+        scenes[i]["mark"] = {k: m.get(k) for k in ("when", "place", "lat", "lon")}
+        last, n = i, n + 1
+    log(f"Đánh dấu thời gian và địa điểm: {n} cảnh có nhãn trên màn hình.")
+
+
+def keep_promise(ch: dict, sb: dict, log=print) -> None:
+    """The first minute keeps the title's promise: a viewer who clicked for the title must see within about 60 seconds
+    that this video is about exactly that and will pay it off (the most common reason a well-clicked video is left
+    early). When it does not, only the narration of those opening scenes is rewritten, same number of scenes and
+    about the same length, before any voice is read; the pictures stay."""
+    scenes = sb.get("scenes") or []
+    if not scenes or not sb.get("title"):
+        return
+    opening, chars = [], 0
+    for i, sc in enumerate(scenes[:14]):
+        opening.append((i, sc.get("narration") or ""))
+        chars += len(sc.get("narration") or "")
+        if chars >= 900:  # about a minute of narration
+            break
+    listing = "\n".join(f"[{i}] {t}" for i, t in opening)
+    out = _ask(
+        "You are a YouTube retention editor. The viewer clicked because of the title and the thumbnail text. Check whether "
+        "the opening narration (about the first 60 seconds) makes it plain that this video is about exactly what the title "
+        "promises and that the promise will be paid off: the stakes and the question the title raises are on the table early, "
+        "with a teaser of the payoff, without giving the ending away unless the title already does. If it already does, "
+        "answer ok=true and no scenes. If not, rewrite ONLY the narration of the scenes that need it, keeping the same "
+        "language, tone and facts, each scene about the same length as before (within 20%), and nothing invented beyond "
+        "what the rest of the script says. Return the scene index `i` and its new narration.",
+        f"TITLE: {sb['title']}\nTHUMBNAIL TEXT: {' / '.join(sb.get('thumbnail_lines') or [])}\nCHANNEL: {ch.get('name', '')} - {ch['config'].get('niche', '')}\n\n"
+        f"OPENING SCENES:\n{listing}\n\nWHAT THE REST OF THE VIDEO COVERS (summary): {' '.join((sc.get('narration') or '') for sc in scenes[len(opening):])[:2500]}",
+        PROMISE_SCHEMA, max_tokens=6000,
+    )
+    if out.get("ok"):
+        log("Kiểm câu mở đầu: 60 giây đầu đã giữ đúng lời hứa của tiêu đề.")
+        return
+    allowed, changed = {i for i, _ in opening}, 0
+    for r in out.get("scenes") or []:
+        i, text = r.get("i"), str(r.get("narration") or "").strip()
+        if i in allowed and text and 0.6 <= len(text) / max(1, len(scenes[i].get("narration") or "")) <= 1.6:
+            scenes[i]["narration"] = text
+            scenes[i].pop("spoken", None)  # the director's reading of the old line no longer fits
+            changed += 1
+    log(f"Kiểm câu mở đầu: {out.get('problem') or 'chưa giữ lời hứa của tiêu đề'} → viết lại {changed} cảnh mở đầu.")
+
 
 def market(ch: dict, sb: dict, log=print) -> None:
     """The packaging team: a headline writer and a thumbnail designer work on the finished script.

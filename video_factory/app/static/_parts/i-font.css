@@ -1,0 +1,17 @@
+/* headline face: a condensed bold italic (shonen title card) for titles, numbers and name plates; the round face stays for what the characters say */
+:root:root { --display:'Barlow Condensed','Be Vietnam Pro',sans-serif; --cute:'Baloo 2','Be Vietnam Pro',sans-serif; }
+h1, h2, h3, #side .brand, .kpi .n, .mg-kpi b, .mg-num, .mg-chips b, .mg-chan-copy b, .mg-mach-h b, .mg-name strong, .mg-front h1, .kv h1, .kv-plate strong, .kv2 .kv-card strong, .kv-big,
+.pa-ban-txt strong, .pa-ban-no, .cutin-text strong, .op-text strong, .wf-grid strong, .mg-tape span, .pg-h1 { font-style:italic; letter-spacing:.01em; font-synthesis:none; }
+h1, .pg-h1 { font-size:clamp(1.9rem,2.6vw,2.6rem); line-height:1.05; }
+#view h2, #modal-box h2, dialog h2 { font-size:1.55rem; line-height:1.12; }
+#view h3, #modal-box h3, dialog h3 { font-size:1.28rem; line-height:1.15; }
+.mg-chan-copy b { font-size:1.4rem; } .mg-mach-h b { font-size:1.35rem; } #side .brand { font-size:1.45rem; letter-spacing:.02em; }
+.kpi .n, .mg-kpi b { font-size:2.7rem; } .mg-chips b { font-size:1.25rem; } .wf-grid > button[data-wf] strong { font-size:1.15rem; }
+.kv.kv2 h1 { font-size:clamp(2.6rem,4.6vw,4.4rem); line-height:.95; letter-spacing:0; } .kv2 .kv-card strong { font-size:1.8rem; }
+.pa-ban-txt strong { font-size:clamp(2.1rem,3.1vw,3rem); }
+#side .chan b { font-family:var(--font); font-style:normal; }
+.empty.gv-empty .gv-line, .gv-line, .gv-say, .tg-bubble, .tg-bubble b, .kv-bubble, .mg-bubble { font-family:var(--cute); font-style:normal; letter-spacing:0; }
+@media (max-width:760px) {
+  h1, .pg-h1 { font-size:1.8rem; } #view h2, #modal-box h2 { font-size:1.4rem; } #view h3 { font-size:1.2rem; }
+  .kv.kv2 h1 { font-size:clamp(2.3rem,10.5vw,3rem); } .mg-kpi b, .kpi .n { font-size:2.1rem; } .pa-ban-txt strong { font-size:1.7rem; }
+}

@@ -77,7 +77,7 @@ def ai_clip(clip: Path, out: Path, frames: int, width: int, height: int, fps: in
     loop.unlink(missing_ok=True)
 
 
-def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14) -> None:
+def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14, overlay: Path | None = None) -> None:
     z, x, y = _motion(motion, frames, zoom)
     # zoompan crops at whole pixels of its input: on a 2x canvas each frame could still land half an output pixel off the
     # last one, which shows as a shake while zooming. On a 4x canvas (3x above 1080p) a step is a quarter pixel: smooth.
@@ -86,6 +86,18 @@ def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, hei
         f"scale={width * k}:{height * k}:force_original_aspect_ratio=increase:flags=lanczos,crop={width * k}:{height * k},"
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps},setsar=1"
     )
+    if overlay:
+        # a history video's date / place / map, fading in after the cut and out before the next one; when this fails
+        # the scene is made plainly, as before
+        secs = frames / fps
+        ov = (f"[1:v]format=rgba,fade=t=in:st=0.25:d=0.5:alpha=1,fade=t=out:st={max(0.8, secs - 0.9):.2f}:d=0.5:alpha=1[ov];"
+              f"[0:v]{vf}[bg];[bg][ov]overlay=0:0:format=auto,format=yuv420p")
+        try:
+            run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), "-loop", "1", "-t", f"{secs + 0.1:.2f}", "-i", str(overlay),
+                 "-filter_complex", ov, "-frames:v", str(frames), *_venc(15), "-an", str(out)])
+            return
+        except Exception:  # noqa: BLE001
+            pass
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(image), "-vf", vf, "-frames:v", str(frames), *_venc(15), "-an", str(out)])
 
 
@@ -200,7 +212,12 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         if sc.get("clip"):
             ai_clip(Path(sc["clip"]), out, frames, width, height, fps)
         else:
-            scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom)
+            ov = None
+            if sc.get("mark"):
+                from . import overlays
+
+                ov = overlays.draw(width, height, sc["mark"], fx.get("language") or "en", clips_dir / f"{i:03d}_mark.png", log)
+            scene_clip(Path(sc["image"]), out, frames, sc.get("motion", "zoom_in"), width, height, fps, zoom, overlay=ov)
         clips.append((f"clips/{out.name}", sc["dur"], style[i % len(style)] if style else "fade"))
         tick(0.6 * (i + 1) / len(scenes))
 

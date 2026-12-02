@@ -220,6 +220,8 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
     step("direct", True, direct, "Bỏ qua bước đạo diễn hình ảnh")
     step("market", bool(cfg.get("marketing", True)), lambda: script.market(ch, sb, log), "Bỏ qua bước marketing (tiêu đề, thumbnail)")
+    step("hook", bool(cfg.get("marketing", True)), lambda: script.keep_promise(ch, sb, log), "Bỏ qua bước kiểm câu mở đầu")   # the first minute keeps the title's promise
+    step("marks", bool(cfg.get("history_marks")), lambda: script.history_marks(ch, sb, log), "Bỏ qua bước đánh dấu thời gian và địa điểm")   # a history channel: when and where, on screen
     sb.pop("_todo", None)
     save_storyboard(vid, sb)
 
@@ -1161,7 +1163,7 @@ def run_pipeline(vid: int) -> None:
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
-        sb["_todo"] = ["fit", "review", "direct", "market"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "direct", "market", "hook", "marks"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -1185,7 +1187,7 @@ def run_pipeline(vid: int) -> None:
             log(f"Viết lại theo góp ý thất bại: {e}")
             db.notify(vid, "error", f"AI chưa viết lại được: {sb['title']}")
             return
-        sb["_todo"] = ["review", "fit", "direct", "market"]
+        sb["_todo"] = ["review", "fit", "direct", "market", "hook", "marks"]
         save_storyboard(vid, sb)
         meta = {k: val for k, val in db.get_video(vid)["meta"].items() if k not in ("feedback", "description", "tags")}
         meta["feedback_log"] = [*meta.get("feedback_log", []), fb][-10:]
@@ -1506,7 +1508,7 @@ def run_pipeline(vid: int) -> None:
             pause = max(pause, beat)  # the line ends and the sound is left alone
         gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
         dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
-        timeline.append({"image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
+        timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": sc.get("motion", "zoom_in"), "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
         t += dur
     events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
     subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=sb.get("hook_text"))
