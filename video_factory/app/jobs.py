@@ -1234,6 +1234,9 @@ def run_pipeline(vid: int) -> None:
         v["meta"] = {**db.get_video(vid)["meta"], "script_approved": True}
         db.update_video(vid, meta=v["meta"])
 
+    # made ahead while another video holds the GPU: the voice too when its engine reads on the CPU, else stop here
+    if _ahead_only() and tts.engine_for(cfg) not in tts.CPU_ENGINES:
+        return _ahead_stop(vid, log, "kịch bản")
     # 2. voice ------------------------------------------------------------------
     stage("voice", 0.10)
     directing = cfg.get("voice_direction", True)
@@ -1289,6 +1292,8 @@ def run_pipeline(vid: int) -> None:
         if changed:
             save_storyboard(vid, sb)
 
+    if _ahead_only():   # the pictures need the GPU: this video waits for it, first in line
+        return _ahead_stop(vid, log, "kịch bản và giọng đọc")
     # 2b. ask the owner for reference images before any image is generated (can be switched off per channel)
     meta_now = db.get_video(vid)["meta"]
     have_all_images = all(scene_files(vid, i)[1].exists() for i in range(n))
@@ -2315,9 +2320,102 @@ def requeue_interrupted() -> None:
         _wake.set()
 
 
+# ---- made ahead: while one video holds the GPU (its pictures, clips, render), the next one in line gets its script
+# (research, writing, the reviewing AI, the director) and, when its voice engine reads on the CPU, its voice. Only one
+# video ahead, so the AI's allowance is not spent on videos far down the line. Whatever goes wrong there only puts the
+# video back in the queue with what it finished kept: it never fails a video.
+_ahead = {"vid": 0}
+_ahead_tl = threading.local()
+
+
+def _ahead_only() -> bool:
+    return bool(getattr(_ahead_tl, "on", False))
+
+
+def _ahead_stop(vid: int, log, what: str) -> None:
+    db.update_video(vid, status="queued", stage="", progress=max(0.1, float((db.get_video(vid) or {}).get("progress") or 0)))
+    log(f"Đã làm sẵn {what} trong lúc máy bận vẽ ảnh video khác; video chờ card đồ hoạ rảnh để làm tiếp.")
+
+
+def _ahead_once() -> None:
+    if config.get("write_ahead") is False or _ahead["vid"] or _pause["until"] > time.time():
+        return
+    gpu = _worker["vid"] or next(iter(_tails), 0)
+    if not gpu:
+        return  # the GPU is free: the queue takes the next video itself
+    g = db.get_video(gpu)
+    if not g or (g.get("stage") or "") in ("", "research", "script"):
+        return  # the video on the GPU is still writing its own script
+    queued = [x for x in db.list_videos() if x["status"] == "queued"]
+    if any(load_storyboard(x["id"]) for x in queued):
+        return  # one is already made ahead and waits
+    nxt = db.next_queued()
+    if not nxt:
+        try:
+            from . import hub
+
+            hub.claim_next()  # a video the server has for a channel this machine may run
+        except Exception:  # noqa: BLE001
+            return
+        nxt = db.next_queued()
+    if not nxt or load_storyboard(nxt["id"]):
+        return
+    ch = db.get_channel(nxt["channel_id"])
+    if not ch or ch["config"].get("content_type") == "vietsub":
+        return  # a subtitled video is mostly GPU work (speech to text): it waits for the GPU as before
+    vid = nxt["id"]
+    _ahead["vid"] = vid
+    db.update_video(vid, status="running", error="")
+    threading.Thread(target=_ahead_job, args=(vid,), daemon=True, name=f"ahead-{vid}").start()
+
+
+def _ahead_job(vid: int) -> None:
+    _ahead_tl.on = True
+    tts.cpu_only(True)
+    me = threading.get_ident()
+    proc.clear(me)
+    llm.reset_usage()
+    costs.begin()
+    t0 = time.time()
+    try:
+        run_pipeline(vid)
+    except Cancelled:
+        db.update_video(vid, status="cancelled" if vid in _cancel else "queued", error="")
+    except llm.QuotaError as e:
+        db.update_video(vid, status="queued", error="")
+        db.log(vid, f"Chưa làm sẵn được: {e}. Video vẫn trong hàng đợi.")
+    except Exception as e:  # noqa: BLE001 - made ahead or not, the video is made as before
+        db.update_video(vid, status="queued", error="")
+        db.log(vid, f"Chưa làm sẵn được ({str(e)[:200]}); video làm tiếp khi card đồ hoạ rảnh.")
+    finally:
+        v = db.get_video(vid)
+        if v and v["status"] == "running":
+            db.update_video(vid, status="queued")
+        _ahead["vid"] = 0
+        _ahead_tl.on = False
+        tts.cpu_only(False)
+        config.use_channel(None)
+        proc.clear(me)
+        _cancel.discard(vid)
+        _record_cost(vid, time.time() - t0, llm.get_usage(), costs.end())
+        llm.drop_usage()
+        _wake.set()
+
+
+def _ahead_loop() -> None:
+    time.sleep(60)
+    while True:
+        try:
+            _ahead_once()
+        except Exception:  # noqa: BLE001 - never let it stop
+            traceback.print_exc()
+        time.sleep(30)
+
+
 def start() -> None:
     requeue_interrupted()
     threading.Thread(target=_loop, daemon=True).start()
+    threading.Thread(target=_ahead_loop, daemon=True, name="made-ahead").start()
     threading.Thread(target=_facebook_loop, daemon=True).start()
     threading.Thread(target=_compile_loop, daemon=True).start()
     time.sleep(0)

@@ -11,7 +11,9 @@ import time
 import json
 import math
 import struct
+import os
 import subprocess
+import threading
 import wave
 from pathlib import Path
 from typing import Callable
@@ -122,12 +124,24 @@ def engine_python(name: str) -> Path:
     return venv / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python")
 
 
+_tl = threading.local()
+# engines that read well enough on the CPU to be read while another video holds the GPU
+CPU_ENGINES = ("kokoro", "vieneu")
+
+
+def cpu_only(on: bool) -> None:
+    """In this thread, the voice engines run on the CPU (a video read ahead while another one holds the GPU)."""
+    _tl.cpu = bool(on)
+
+
 def _run_worker(name: str, script: str, job: dict, job_file: Path, tick: Callable[[int], None]) -> None:
     py = engine_python(name)
     if not py.exists():
         raise TTSError(f"Engine '{name}' chưa được cài. Vào trang Hệ thống để cài.")
     job_file.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    # a voice read ahead while another video holds the GPU is read on the CPU: two models on one card can run it out of memory
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": ""} if getattr(_tl, "cpu", False) else None
+    proc = subprocess.Popen([str(py), str(config.ENGINE_WORKERS / script), str(job_file)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env)
     from ... import proc as procs
 
     tail: list[str] = []
