@@ -1957,7 +1957,7 @@ def golden_run(body: dict | None = None):
 
     if jobs.busy() and not (body or {}).get("force"):
         _fail(ValueError("Máy đang làm video: chạy bộ ảnh thử khi máy rảnh (hoặc gửi force)."))
-    return tasks.start("golden", "Bộ ảnh thử cố định", lambda log: golden.run(log, (body or {}).get("only")))
+    return tasks.start("golden", "Bộ ảnh thử cố định", lambda log: golden.run(log, (body or {}).get("only"), int((body or {}).get("steps") or 0)))
 
 
 @app.get("/api/system/golden")

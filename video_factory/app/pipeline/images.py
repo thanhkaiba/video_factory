@@ -176,7 +176,8 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
     # every reference is read by the model next to the picture being drawn: four of them at 1 MP each make it work on
     # five pictures' worth at once (measured on a 16 GB card: 11 s a step, three minutes a picture). The references
     # share about 1.5 MP between them instead: one keeps its full megapixel, four get 0.38 each.
-    mp = round(max(0.3, min(1.0, 1.5 / max(1, len(image_names)))), 2)
+    mp = round(max(0.3, min(1.0, float(config.get("ref_megapixels") or 1.5) / max(1, len(image_names)))), 2)
+    mp = min(mp, float(config.get("ref_megapixels_max") or 1.0))
     for name in image_names:
         load, scale, enc, ref = (str(nxt + i) for i in range(4))
         wf[load] = {"class_type": "LoadImage", "inputs": {"image": name}}
@@ -201,9 +202,20 @@ def _upload_refs(refs: list[Path]) -> list[str]:
     return names
 
 
+_STEPS: dict = {}   # {"n": steps} while a measurement run overrides the setting (golden.run)
+
+
 def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
     negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}, {OBJECT_NEG}" if negative.strip() else f"{ANATOMY_NEG}, {OBJECT_NEG}"
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
+    # the number of sampling steps is where a picture's time goes (measured: 16 steps x 2.7 s without a reference,
+    # x 5.3 s with one). `image_steps` (settings, 0 = the workflow's own) sets it for every sampler of the workflow,
+    # so a lower count can be measured on the golden set and then used, without another build.
+    steps = int(_STEPS.get("n") or config.get("image_steps") or 0)
+    if steps > 0:
+        for node in wf.values():
+            if "Sampler" in str(node.get("class_type")) and isinstance(node.get("inputs", {}).get("steps"), int):
+                node["inputs"]["steps"] = steps
     if refs:
         if not comfy_takes_refs():
             raise ImageError(f"Workflow {config.get('image_workflow')} không đọc được ảnh chân dung; chọn FLUX 3 Klein để giữ mặt nhân vật trên máy.")

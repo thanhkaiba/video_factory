@@ -51,11 +51,22 @@ def last() -> dict | None:
         return None
 
 
-def run(log=print, only: list[str] | None = None) -> dict:
-    """Draw and check every picture of the set once (no retries: the first try is what is measured)."""
+def run(log=print, only: list[str] | None = None, steps: int = 0) -> dict:
+    """Draw and check every picture of the set once (no retries: the first try is what is measured). steps > 0:
+    this run samples with that many steps instead of the setting (to compare a faster setting before using it)."""
     from .pipeline import images, script
 
-    stamp = time.strftime("%Y%m%d_%H%M%S")
+    images._STEPS["n"] = int(steps or 0)
+    try:
+        return _run(log, only, int(steps or 0))
+    finally:
+        images._STEPS.pop("n", None)
+
+
+def _run(log, only: list[str] | None, steps: int) -> dict:
+    from .pipeline import images, script
+
+    stamp = time.strftime("%Y%m%d_%H%M%S") + (f"_s{steps}" if steps else "")
     out_dir = folder() / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
     w, h = images.size_for("long")
@@ -80,7 +91,7 @@ def run(log=print, only: list[str] | None = None) -> dict:
         rows.append(row)
         log(f"{sc['key']}: {'đạt' if row['ok'] else 'trượt'} ({row['score']}/10, vẽ {row['draw_s']} s)" + (f" - {row['problem'][:120]}" if row["problem"] else ""))
     n = max(1, len(rows))
-    summary = {"at": stamp, "version": config.get("version") or "", "n": len(rows), "passed": sum(r["ok"] for r in rows),
+    summary = {"at": stamp, "steps": steps or int(config.get("image_steps") or 0), "version": config.get("version") or "", "n": len(rows), "passed": sum(r["ok"] for r in rows),
                "pass_rate": round(sum(r["ok"] for r in rows) / n, 3), "avg_score": round(sum(r["score"] for r in rows) / n, 2),
                "avg_draw_s": round(sum(r["draw_s"] for r in rows) / n, 1), "avg_check_s": round(sum(r["check_s"] for r in rows) / n, 1),
                "folder": str(out_dir), "rows": rows}
