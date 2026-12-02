@@ -422,7 +422,7 @@
     ["retro", "Hoài cổ 8x 9x", "📻", "linear-gradient(135deg,#6b4f3a,#c9a27e 55%,#efe1c6)", "nostalgic 1990s illustration, warm faded colors, soft film grain"],
   ];
   const DAYS = [["2", "T2"], ["3", "T3"], ["4", "T4"], ["5", "T5"], ["6", "T6"], ["7", "T7"], ["CN", "CN"]];
-  const SP_CSS = `.sp-one .sp-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sp-one .sp-chips span{padding:6px 12px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.06));font-size:13px}.sp-one .sp-chips b{margin-right:4px}
+  const SP_CSS = `.sp-one .sp-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sp-one .sp-chips>span{padding:6px 12px;border-radius:999px;background:var(--surface-2,rgba(255,255,255,.06));font-size:13px}.sp-one .sp-chips>span b{margin-right:4px}.sp-one .sp-chips{align-items:center}
     .sp-fold{margin-top:14px}.sp-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;padding:4px 0}.sp-fold>summary::-webkit-details-marker{display:none}
     .sp-fold>summary::before{content:"▸";transition:transform .15s;color:var(--primary,#ff4fa3)}.sp-fold[open]>summary::before{transform:rotate(90deg)}.sp-fold>summary small{font-weight:400;color:var(--muted)}
     .sp-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:8px 0 4px}
@@ -441,8 +441,7 @@
     const L = cat.languages?.[cfg.language] || { engines: [], default_engine: "" }, eng = cfg.tts_engine || L.default_engine;
     const engines = [...L.engines.filter((k) => cat.engines?.[k]).map((k) => [k, cat.engines[k].label]), ...(cat.api_providers?.voice || []).map((p) => [p.id, `${p.label} (API)`])];
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
-      <div class="card"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${avatar(c, 56)}<div style="flex:1;min-width:200px"><h2 style="margin:0">${e(c.name)}</h2>
-          <div class="muted">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div></div>
+      <div class="card"><div class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div>
         <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b>${act}</b>đang làm</span><span><b>${aired}</b>đã đăng</span></div></div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
@@ -2043,7 +2042,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           <button type="button" class="btn" data-linknew="facebook"><span style="display:inline-flex;width:18px;vertical-align:middle">${SVC.fb}</span> Liên kết Trang Facebook</button></div>
         <div class="muted" style="margin-top:10px">Chưa có kênh? Tạo kênh mới ở dưới.</div></div>`}
       <div class="vf-set"><nav aria-label="Các mục thiết lập">${sections.map(([id, t], i) => `<a href="#" data-sec="${id}" class="${i ? "" : "on"}">${e(t)}</a>`).join("")}</nav>
-      <div><div class="card" style="margin-bottom:14px"><h2 style="margin:0">${key ? `Thiết lập kênh · ${e(c.name)}` : "Kênh mới"}</h2>
+      <div><div class="card" style="margin-bottom:14px" ${lite && key ? "hidden" : ""}><h2 style="margin:0">${key ? `Thiết lập kênh · ${e(c.name)}` : "Kênh mới"}</h2>
         ${key ? "" : `<div class="muted" style="margin-top:6px">Để tạo kênh chỉ cần điền <b>Tên kênh</b>, <b>Ngôn ngữ</b> và <b>Chủ đề chính</b> trong mục <b>Cơ bản</b>. Các mục khác nằm trong <b>Nâng cao</b> và đã có mặc định dùng được ngay.</div>`}</div>
         ${sections.map(([id, t, lead]) => `<section class="card" id="sec-${id}"><h2>${e(t)}</h2><div class="lead">${lead}</div>${id === "basic"
           ? extra.basic.replace("<!--basic-more-->", () => (bySection.basic ? grid(bySection.basic) : "")) + (key ? "" : '<div id="niche"></div>')
