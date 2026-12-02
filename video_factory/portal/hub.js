@@ -815,7 +815,8 @@
     if (!q("#view-only")) $v().insertAdjacentHTML("afterbegin", `<div id="view-only">${note("Bạn đang xem với quyền Quản trị kênh: chỉ Admin tổng thêm, đổi tên, cài đặt hay điều khiển máy.")}</div>`);
   }
   const noCat = () => (H.cat ? "" : note(`<b>Bước 1: cần một máy làm video đang bật.</b> Kênh được tạo từ danh sách ngôn ngữ, giọng đọc và model mà máy gửi lên khi kết nối. Thêm và bật một máy, chờ khoảng một phút là tạo kênh được. <a class="btn small primary" style="margin-left:6px" href="${href("machines")}">Thêm máy</a>`, "warn"));
-  const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
+  // (a long value - a date, "1.350 giờ" - is set smaller so it stays inside its tile)
+  const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n${String(n).replace(/<[^>]*>/g, "").length > 7 ? " n-long" : ""}">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
 
   // ---------------------------------------------------------------- dashboard: a manga page
   // The cover (waifu.js), a slanted strip of numbers, then one panel per channel and per machine.

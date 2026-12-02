@@ -2621,3 +2621,8 @@ html:not([data-show="none"]) .vf-cmd input[type=search] { padding-left:52px; bac
 .vf-set .grid > div[style*="span 2"], .studio-section .grid > div[style*="span 2"], #md-defaults .grid > div[style*="span 2"] { grid-column:1 / -1 !important; }
 .vf-set .grid > *, .studio-section .grid > * { min-width:0; }
 .vf-set select, .vf-set input:not([type="checkbox"]):not([type="radio"]), .vf-set textarea { max-width:100%; box-sizing:border-box; }
+
+/* number tiles: a long value stays inside its tile, and the monetisation tile takes a row of its own (no holes) */
+.kpi { min-width:0; } .kpi .n { overflow-wrap:anywhere; }
+.kpi .n.n-long { font-size:clamp(1.05rem, 4.2vw, 1.5rem); line-height:1.25; }
+.cs-kpis .cs-ypp { grid-column:1 / -1; }
