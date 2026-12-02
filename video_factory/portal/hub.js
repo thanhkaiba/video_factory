@@ -2869,7 +2869,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       { won: true, mode: "char", theme: document.documentElement.dataset.show || "", char: String(ev.detail || "").slice(0, 60), at: now() }).catch(() => {});
   });
   const GATE_THEMES = [
-    { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-prinzeugen-2.webp" },
+    { id: "full", jp: "セクシー", sub: "全力ショー", vn: "Gợi cảm · đủ hiệu ứng", pic: "/static/art/waifu/al-unzen.webp" },
     { id: "calm", jp: "まったり", sub: "ほっこり", vn: "Êm dịu · chill, xinh, cute", pic: "/static/art/funny/f31.webp" },
     { id: "none", jp: "集中", sub: "絵なし", vn: "Tập trung · không ảnh", pic: "" },
     { id: "funny", jp: "おもしろ", sub: "ネタ画像", vn: "Hài hước · ảnh anime hài", pic: "/static/art/funny/f01.webp" },
