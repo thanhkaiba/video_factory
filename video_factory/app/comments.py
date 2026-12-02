@@ -291,6 +291,48 @@ def _due(v: dict, days: int, every_min: int = 0) -> bool:
     return time.time() - max(_last_scan.get(v["id"], 0), load(v["id"]).get("scanned", 0)) >= every
 
 
+_complained: dict[int, float] = {}
+
+
+def _complain(ch: dict, e: Exception) -> None:
+    """A channel's round failed: said in the log of its newest video, at most once an hour."""
+    if time.time() - _complained.get(ch["id"], 0) < 3600:
+        return
+    _complained[ch["id"]] = time.time()
+    vs = db.list_videos(ch["id"])
+    if vs:
+        db.log(max(v["id"] for v in vs), f"Vòng đọc bình luận của kênh gặp lỗi: {type(e).__name__}: {str(e)[:200]}")
+
+
+def _channel_round(ch: dict) -> None:
+    """One channel's turn: its note under each public video that has none, then its viewers' comments."""
+    cfg = ch["config"]
+    if cfg.get("handed_over") and not cfg.get("hub_key"):
+        return  # another machine answers for this channel now
+    if cfg.get("ai_note_comment") and ch.get("yt_connected"):   # the channel's note, once per public video
+        for v in db.list_videos(ch["id"]):
+            if v["status"] == "published" and v["youtube_id"] and not v["meta"].get("ai_note_id") and time.time() - float(v["meta"].get("ai_note_failed_at") or 0) > 6 * 3600:   # a failed try is made again later
+                try:
+                    ai_note(v, ch, lambda m, vid=v["id"]: db.log(vid, m))
+                except llm.QuotaError:
+                    raise
+                except Exception as e:  # noqa: BLE001 - said once, not tried every round
+                    db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "ai_note_failed": str(e)[:200], "ai_note_failed_at": time.time()})
+                    db.log(v["id"], f"Chưa đăng được bình luận giải thích: {str(e)[:200]}")
+    # (a channel kept on the server: every machine answers on the videos it made itself, which no other machine has)
+    if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
+        return
+    for v in db.list_videos(ch["id"]):
+        if v["status"] == "published" and (v["youtube_id"] or (v["meta"].get("fb") or {}).get("video_id")) and _due(v, int(cfg.get("reply_days") or 14), int(cfg.get("comment_every") or 0)):
+            _last_scan[v["id"]] = time.time()
+            try:
+                scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
+            except llm.QuotaError:
+                raise  # the AI is out for now: stop this round, try again later
+            except Exception as e:  # noqa: BLE001 - one video's comments must not stop the others
+                db.log(v["id"], f"Chưa đọc được bình luận: {str(e)[:200]}")
+
+
 def _loop() -> None:
     time.sleep(90)
     while True:
@@ -301,31 +343,12 @@ def _loop() -> None:
                 time.sleep(120)
                 continue
             for ch in db.list_channels():
-                cfg = ch["config"]
-                if cfg.get("handed_over") and not cfg.get("hub_key"):
-                    continue  # another machine answers for this channel now
-                if cfg.get("ai_note_comment") and ch.get("yt_connected"):   # the channel's note, once per public video
-                    for v in db.list_videos(ch["id"]):
-                        if v["status"] == "published" and v["youtube_id"] and not v["meta"].get("ai_note_id") and not v["meta"].get("ai_note_failed"):
-                            try:
-                                ai_note(v, ch, lambda m, vid=v["id"]: db.log(vid, m))
-                            except llm.QuotaError:
-                                raise
-                            except Exception as e:  # noqa: BLE001 - said once, not tried every round
-                                db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "ai_note_failed": str(e)[:200]})
-                                db.log(v["id"], f"Chưa đăng được bình luận giải thích: {str(e)[:200]}")
-                # (a channel kept on the server: every machine answers on the videos it made itself, which no other machine has)
-                if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
-                    continue
-                for v in db.list_videos(ch["id"]):
-                    if v["status"] == "published" and (v["youtube_id"] or (v["meta"].get("fb") or {}).get("video_id")) and _due(v, int(cfg.get("reply_days") or 14), int(cfg.get("comment_every") or 0)):
-                        _last_scan[v["id"]] = time.time()
-                        try:
-                            scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
-                        except llm.QuotaError:
-                            raise  # the AI is out for now: stop this round, try again later
-                        except Exception as e:  # noqa: BLE001 - one video's comments must not stop the others
-                            db.log(v["id"], f"Chưa đọc được bình luận: {str(e)[:200]}")
+                try:
+                    _channel_round(ch)
+                except llm.QuotaError:
+                    raise  # the AI is out for now: stop this round, try again later
+                except Exception as e:  # noqa: BLE001 - one channel that fails must not cost the others their round
+                    _complain(ch, e)
         except Exception:  # noqa: BLE001 - never let the loop die
             pass
         time.sleep(60 if any(int(c["config"].get("comment_every") or 0) for c in db.list_channels()) else 600)  # a channel with its own pace is looked at every minute
