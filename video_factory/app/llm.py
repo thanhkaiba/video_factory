@@ -628,6 +628,31 @@ _out: dict[str, float] = {}  # provider -> epoch until which it is known to be o
 fallback_note = ""  # last switch, shown in the app ("Codex hết hạn mức -> đang dùng Claude Code · claude-opus-5-5")
 
 
+_out_sig: dict[str, str] = {}  # provider -> the sign-in it ran on when it was found out of quota
+
+
+def _sig(provider: str) -> str:
+    if provider == "anthropic":
+        return hashlib.sha1(str(config.get("anthropic_api_key") or "").encode()).hexdigest()
+    return _given("Claude Code" if provider == "claude_code" else "Codex")
+
+
+def _mark_out(provider: str, until: float) -> None:
+    _out[provider], _out_sig[provider] = until, _sig(provider)
+
+
+def signin_changed() -> bool:
+    """An AI found out of quota has been given another sign-in since (a new token or key on the portal or in
+    Settings): it is another account's allowance now, so the wait is over. True when that happened."""
+    changed = False
+    for p in [p for p, t in _out.items() if t > time.time()]:
+        if _out_sig.get(p) is not None and _out_sig[p] != _sig(p):
+            _out.pop(p, None)
+            _out_sig.pop(p, None)
+            changed = True
+    return changed
+
+
 def fallback_target() -> tuple[str, str] | None:
     """(provider, model) from the "fallback_ai" setting, if that AI can be used right now."""
     v = config.get("fallback_ai") or ""
@@ -647,6 +672,7 @@ def _with_fallback(provider: str, model: str, call):
     """Run call(provider, model); when that AI is out of quota, run it on the fallback AI instead and
     keep using the fallback until the quota is back. Raises QuotaError only when no fallback can take over."""
     global fallback_note
+    signin_changed()
     if _out.get(provider, 0) > time.time():
         fb = fallback_target()
         if fb and fb[0] != provider:
@@ -654,7 +680,7 @@ def _with_fallback(provider: str, model: str, call):
     try:
         return call(provider, model)
     except QuotaError as e:
-        _out[provider] = e.retry_at or time.time() + 30 * 60
+        _mark_out(provider, e.retry_at or time.time() + 30 * 60)
         fb = fallback_target()
         if not fb or fb[0] == provider:
             raise
@@ -666,7 +692,7 @@ def _on_fallback(fb: tuple[str, str], call):
     try:
         return call(*fb)
     except QuotaError as e:  # the fallback is out too: remember it, so the queue pauses instead of hammering it
-        _out[fb[0]] = e.retry_at or time.time() + 30 * 60
+        _mark_out(fb[0], e.retry_at or time.time() + 30 * 60)
         raise
 
 

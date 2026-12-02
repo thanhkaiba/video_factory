@@ -161,7 +161,7 @@ def working() -> int:
 def hold(reason: str = "") -> None:
     """Pause the queue by hand (to update the app, to free the machine): the video being made stops at
     once and goes back to the queue with everything finished so far kept; nothing new starts until resume."""
-    _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True)
+    _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True, quota=False)
     for v in busy():
         _interrupt(v)
 
@@ -2939,6 +2939,9 @@ def _work_once() -> None:
         _pause.update(until=time.time() + 120, reason=why, known=False, manual=False, gate=True)
     elif _pause.get("gate"):
         _pause.update(until=0.0, reason="", gate=False)
+    # waiting for the AI's allowance, and the AI has been given another sign-in meanwhile: no reason to wait on
+    if _pause["until"] > time.time() and _pause.get("quota") and llm.signin_changed():
+        _pause.update(until=0.0, reason="", quota=False)
     if _pause["until"] > time.time():
         _wake.wait(timeout=5)
         _wake.clear()
@@ -3010,7 +3013,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         # Not this video's fault: put it back (finished steps are kept) and wait for the quota to return.
         until = e.retry_at or time.time() + 30 * 60
         where = _where(vid)
-        _pause.update(until=until, reason=f"{e} {where}", known=bool(e.retry_at), manual=False)  # known: the AI itself said when it resets
+        _pause.update(until=until, reason=f"{e} {where}", known=bool(e.retry_at), manual=False, quota=True)  # known: the AI itself said when it resets
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"{e} {where} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
         db.notify(vid, "error", f"{e} {where} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
@@ -3020,7 +3023,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
             until = time.time() + 30 * 60
             reason = "Tài khoản nhà cung cấp API báo không có tiền (credit) để chạy. Kiểm tra số dư và API key đúng tài khoản đã nạp, vừa nạp thì chờ vài phút."
             reason = f"{reason} {_where(vid)}"
-            _pause.update(until=until, reason=reason, known=False, manual=False)
+            _pause.update(until=until, reason=reason, known=False, manual=False, quota=False)
             db.update_video(vid, status="queued", error="")
             db.log(vid, f"{reason} Chi tiết: {str(e)[:300]}")
             db.notify(vid, "error", reason)
