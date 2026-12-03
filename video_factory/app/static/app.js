@@ -2502,6 +2502,7 @@ async function drawHandover() {
 // What the app's own upload would choose, to pick the same by hand in YouTube Studio. The AI label comes first:
 // YouTube asks it of realistic altered or synthetic content, and the app always declares it.
 const YT_CATS = { 1: "Phim và hoạt hình", 2: "Ô tô và xe cộ", 10: "Âm nhạc", 15: "Thú cưng và động vật", 17: "Thể thao", 19: "Du lịch và sự kiện", 20: "Trò chơi", 22: "Mọi người và blog", 23: "Hài kịch", 24: "Giải trí", 25: "Tin tức và chính trị", 26: "Hướng dẫn và phong cách", 27: "Giáo dục", 28: "Khoa học và công nghệ", 29: "Tổ chức phi lợi nhuận" };
+const YT_LANGS = { vi: "Tiếng Việt", en: "Tiếng Anh", ja: "Tiếng Nhật", ko: "Tiếng Hàn", zh: "Tiếng Trung", es: "Tiếng Tây Ban Nha", fr: "Tiếng Pháp", de: "Tiếng Đức", pt: "Tiếng Bồ Đào Nha", th: "Tiếng Thái", id: "Tiếng Indonesia" };
 const YT_SEEN = { public: "Công khai", unlisted: "Không công khai", private: "Riêng tư" };
 function studioList(s, id) {
   const li = (k, v) => `<li><span>${k}</span><b>${v}</b></li>`;
@@ -2509,7 +2510,7 @@ function studioList(s, id) {
     ${li("Nội dung bị thay đổi / tạo bằng AI (phần Hiện thêm)", "Có")}
     ${li("Dành cho trẻ em", s.kids ? "Có, nội dung dành cho trẻ em" : "Không, nội dung này không dành cho trẻ em")}
     ${li("Danh mục", esc(YT_CATS[s.category] || s.category || "Giáo dục"))}
-    ${s.language ? li("Ngôn ngữ video và ngôn ngữ tiêu đề", esc(s.language)) : ""}
+    ${s.language ? li("Ngôn ngữ video và ngôn ngữ tiêu đề", esc(YT_LANGS[s.language] || s.language)) : ""}
     ${s.playlist ? li("Danh sách phát", esc(s.playlist)) : ""}
     ${s.srt ? li("Phụ đề", `<a href="/files/${id}/subs.srt" download>Tải file phụ đề</a> rồi tải lên ở bước Phần tử video`) : ""}
     ${li("Chế độ hiển thị", s.publish_time ? `Lên lịch, giờ đăng của kênh ${esc(s.publish_time)}` : esc(YT_SEEN[s.privacy] || s.privacy || "Riêng tư"))}
