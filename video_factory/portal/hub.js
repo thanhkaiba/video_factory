@@ -1343,13 +1343,14 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     const top = fold.length ? list.filter((x) => !fold.includes(x)) : list;
     // a channel's videos on the simple pages: in sections (being made, on air, failed), the state said once on the
     // section and not on every card; the finished and failed ones plain, without a picture behind each
-    const secs = simple() && mode === "channel" && !hid && !find;
+    const secs = mode === "channel" && !hid && !find && (simple() || !H.filter.st || H.filter.st === "all");
     if (mode === "channel" && key) {
       const all = jobsOf(key).map(([, j]) => j), a = all.filter((j) => GROUPS.active.includes(j.status)).length, d = all.filter((j) => GROUPS.done.includes(j.status)).length;
       const set = (sel, t) => { const el = q(sel); if (el && el.textContent !== t) el.textContent = t; };
       set("#sp-n-act", String(a)); set("#sp-n-air", String(d)); set("#sp-vsum", `${a} đang làm · ${d} đã đăng · ${all.length} tất cả`);
     }
-    const SECS = [["run", "作業中", "Đang làm", [...GROUPS.active, ...GROUPS.review]], ["done", "放送", "Đã đăng", GROUPS.done], ["bad", "失敗", "Lỗi / đã huỷ", GROUPS.bad]];
+    const needs = (j) => isReview(j) || quotaWait(j) || j.status === "error";
+    const SECS = [["need", "要対応", "Cần bạn", (j) => needs(j)], ["run", "作業中", "Đang làm", (j) => !needs(j) && [...GROUPS.active, ...GROUPS.review].includes(j.status)], ["done", "放送", "Đã đăng", (j) => GROUPS.done.includes(j.status)], ["bad", "失敗", "Đã huỷ", (j) => !needs(j) && GROUPS.bad.includes(j.status)]];
     // the Shorts cut from the channel's videos: a section of their own (upright pictures, each opening its Short),
     // after the videos that are on air
     // the Shorts cut from the channel's videos: a card of their own on the channel page, outside the video list -
@@ -1368,8 +1369,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const n = q("#sp-shn"); if (n) n.textContent = items.length ? String(items.length) : "";
       }
     }
+    if (mode === "channel" && key) pulseInto(key);
     const secHtml = () => SECS.map(([k, jp, vn, sts]) => {
-      const items = list.filter(([, j]) => sts.includes(j.status));
+      const items = list.filter(([, j]) => sts(j));
       if (!items.length) return "";
       const pic = k === "done" && !noArt() ? '<img class="vsec-pic" src="/static/art/sticker/onair.webp" alt="" aria-hidden="true">' : "";
       return `<section class="vsec vsec-${k}"><h4 class="vsec-h">${pic}<span class="vsec-tag"><b lang="ja">${jp}</b>${vn}</span><small>${items.length}</small></h4><div class="vcards">${items.map(cardOf).join("")}</div></section>`;
@@ -1634,6 +1636,51 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
 
   // ---------------------------------------------------------------- a channel's workspace
+  // ---------------------------------------------------------------- the channel's pulse, as the person running it looks
+  // Opening a channel, a creator asks four things, in this order: is anything waiting for me (an open task nags until it
+  // is closed, so "nothing waits" is said too), what is doing well (the win of the week), what comes next (the next
+  // video on air, the ones being made, the run of days with a new video), and how far the goal is (the monetisation
+  // bar: the nearer it is, the harder people push). One card, on top of the Video tab, filled again as numbers arrive.
+  function pulseHtml(key) {
+    const c = H.channels[key] || {}, yt = c.youtube || {}, js = jobsOf(key).map(([, j]) => j), vid = href("c", key, "videos");
+    const chip = (n, label, to, cls) => (n ? `<a class="pl-chip ${cls}" href="${to}"><b>${n}</b> ${label}</a>` : "");
+    const rev = js.filter((j) => isReview(j)).length, quota = js.filter((j) => quotaWait(j)).length, err = js.filter((j) => j.status === "error").length;
+    const cm = H.cmts?.[key]?.list || [], unans = cm.filter((m) => !m.own && !(m.thread || []).some((x) => x.own)).length;
+    const need = chip(rev, "chờ duyệt", `${vid}?f=review`, "warn") + chip(quota, "chờ đăng lại", `${vid}?f=review`, "info") + chip(err, "lỗi", `${vid}?f=bad`, "bad") + chip(unans, "bình luận chưa trả lời", href("c", key, "comments"), "info");
+    // the win: the most watched video put up in the last 7 days (its numbers come with the list)
+    let top = null;
+    for (const j of js) {
+      if (!j.youtube_id || !GROUPS.done.includes(j.status)) continue;
+      const at = H.vup?.[j.youtube_id]?.at || 0, v = H.vstats?.[j.youtube_id]?.views;
+      if (v == null || !at || now() - at > 7 * 86400000) continue;
+      if (!top || v > top.v) top = { j, v, at };
+    }
+    // what comes next
+    const next = js.filter((j) => j.status === "scheduled" && Date.parse(j.publish_at || "") > now()).sort((a, b) => Date.parse(a.publish_at) - Date.parse(b.publish_at))[0];
+    const making = js.filter((j) => GROUPS.active.includes(j.status)).length;
+    const days = new Set(Object.values(H.vup || {}).filter((v) => v.ch === key && v.at).map((v) => dayOf(v.at)));
+    let streak = 0;
+    for (let d = 0; d < 90; d++) { if (days.has(dayOf(now() - d * 86400000))) streak++; else if (d) break; }
+    const when = (t) => { const x = new Date(t), today = dayOf(now()) === dayOf(t), tom = dayOf(now() + 86400000) === dayOf(t); return `${x.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} ${today ? "hôm nay" : tom ? "mai" : x.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}`; };
+    // the goal
+    const subs = Number(yt.subs) || 0, hours = yt.watch_h365 == null ? null : Number(yt.watch_h365) || 0;
+    const bar = (v, max) => `<span class="pl-bar"><i style="width:${Math.min(100, (v / max) * 100).toFixed(1)}%"></i></span>`;
+    const goal = yt.title && !(subs >= 1000 && hours != null && hours >= 4000) ? `<div class="pl-goal"><span class="pl-k">${icon("flame", "ic")} Tới bật kiếm tiền</span>
+        <span class="pl-g"><small>Đăng ký <b>${nf(subs)}</b>/1.000</small>${bar(subs, 1000)}</span>${hours != null ? `<span class="pl-g"><small>Giờ xem <b>${nf(Math.round(hours))}</b>/4.000</small>${bar(hours, 4000)}</span>` : ""}</div>` : "";
+    return `<div class="pl-col pl-needs"><span class="pl-k">${icon("bell", "ic")} Cần bạn</span>${need ? `<div class="pl-chips">${need}</div>` : `<div class="pl-ok">${icon("ok", "ic")} Không có việc gì cần bạn</div>`}</div>
+      <div class="pl-col"><span class="pl-k">${icon("speed", "ic")} Đang lên</span>${top ? `<a class="pl-top" href="https://youtu.be/${e(top.j.youtube_id)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${e(top.j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy"><span><b>${e(jobName(top.j))}</b><small>${nf(top.v)} lượt xem · ${ago(top.at)}</small></span></a>`
+        : `<div class="muted pl-none">${H.vstatsGot?.[key] ? "Chưa có video nào lên trong 7 ngày" : yt.title ? "Đang lấy số liệu…" : "Liên kết YouTube để xem"}</div>`}</div>
+      <div class="pl-col"><span class="pl-k">${icon("calendar", "ic")} Sắp tới</span><div class="pl-next">${next ? `<div><b>Lên sóng ${e(when(Date.parse(next.publish_at)))}</b><small>${e(jobName(next))}</small></div>` : ""}
+        <div class="pl-line">${making ? `<span><b>${making}</b> video đang làm</span>` : `<span class="muted">Không có video nào đang làm</span>`}${streak > 1 ? `<span class="pl-streak">${icon("flame", "ic")} ${streak} ngày liền có video mới</span>` : ""}</div></div></div>
+      ${goal}`;
+  }
+  function pulseInto(key) {
+    // the frame's counts follow the list too (videos start and finish while the page is open)
+    const js = jobsOf(key).map(([, j]) => j), n = { act: js.filter((j) => GROUPS.active.includes(j.status)).length, wait: js.filter((j) => isReview(j)).length, air: js.filter((j) => GROUPS.done.includes(j.status)).length };
+    for (const [k, v] of Object.entries(n)) { const el = q(`[data-chf="${k}"]`); if (el && el.textContent !== String(v)) { el.textContent = String(v); if (k === "wait") el.closest(".sp-tile")?.classList.toggle("chf-0", !v); } }
+    const box = q("#ch-pulse"); if (!box) return;
+    const html = pulseHtml(key); if (box._html !== html) { box._html = html; box.innerHTML = html; }
+  }
   // ---------------------------------------------------------------- one channel page for both faces
   // On top of every tab: the channel (picture, name, where it posts), its numbers counting up, the buttons used every
   // day (numbers again, make videos, the AI's advice) and the tabs. Each tab is one job: the videos, the numbers, the
@@ -1651,7 +1698,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     // (the page's banner above already shows the channel's picture and name)
     head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
         <div class="chf-acts">${c.has_logins && yt.title ? refreshBtn("chf-ref", "Cập nhật số") : ""}${adviceBtn(key, "btn small")}${boss() ? `<button type="button" class="btn small" id="chf-muse" title="Chọn nhân vật phụ trách kênh này">✦</button>` : ""}<a class="btn small primary" href="${href("c", key, "videos")}" data-chf-make>${icon("plus", "ic")} Tạo video</a></div></div>
-      <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${tile(`<b>${act}</b>`, "đang làm")}${wait ? tile(`<b>${wait}</b>`, "chờ duyệt", "warn") : ""}${tile(`<b>${aired}</b>`, "đã đăng")}</div>
+      <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${tile(`<b data-chf="act">${act}</b>`, "đang làm")}${tile(`<b data-chf="wait">${wait}</b>`, "chờ duyệt", `warn${wait ? "" : " chf-0"}`)}${tile(`<b data-chf="air">${aired}</b>`, "đã đăng")}</div>
       <nav class="chf-tabs" aria-label="Các trang của kênh">${CH_TABS.map(([t, label, ic]) => `<a href="${href("c", key, t)}" ${t === tab ? 'aria-current="page"' : ""}>${icon(ic, "ic")}<span>${label}</span>${t === "videos" && wait ? `<i class="chf-n">${wait}</i>` : ""}</a>`).join("")}</nav>`;
     v.prepend(head);
     head.addEventListener("click", (ev) => {
@@ -1667,6 +1714,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), settings: (k) => (lite ? simpleChannel(k, "settings") : channelForm(k)), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
     const out = page(key);
     chanFrame(key, tab);
+    if (tab === "videos") pulseInto(key);
     if (out?.then) return out.then((x) => { chanFrame(key, tab); return x; });
     return out;
   }
@@ -2140,7 +2188,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     // and the rest folded: the channel's topic lines, a note for this time, which machines will take it
     const KIND = { facts: "Kiến thức", story: "Truyện kể", news: "Tin tức", book: "Chuyển thể sách", vietsub: "Sub video" };
     const chip = (t) => `<span class="nv-chip">${t}</span>`;
-    $v().innerHTML = `${noCat()}<div class="card nv-card"><div class="nv-head"><b class="nv-h">${icon("plus", "ic")} Tạo video</b>
+    $v().innerHTML = `${noCat()}<div class="card pl-card" id="ch-pulse"></div><div class="card nv-card"><div class="nv-head"><b class="nv-h">${icon("plus", "ic")} Tạo video</b>
         <div class="nv-chips">${type ? chip(e(KIND[type] || type)) : ""}${cfg.format === "short" ? (cfg.duration_sec ? chip(`Short ${cfg.duration_sec}s`) : "") : cfg.duration_min ? chip(`${cfg.duration_min} phút`) : ""}${cfg.language ? chip(e(H.cat?.languages?.[cfg.language]?.label || cfg.language)) : ""}${pillars.length ? chip(`${pillars.length} tuyến chủ đề`) : ""}</div><a class="btn small nv-set" href="${href("c", key, "settings")}" title="Cài đặt kênh">${icon("sliders", "ic")}</a></div>
         <div class="nv-go-row"><span class="fit" id="nv-auto-box" style="display:flex;gap:8px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Quét thêm" : type === "book" ? "Làm" : "Tạo"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:68px"><span>${type === "book" ? "tập" : "video"}</span></span>
           <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button></div>
