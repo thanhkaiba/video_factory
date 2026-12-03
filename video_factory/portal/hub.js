@@ -1793,28 +1793,60 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     drawFactory(box);
     if (id) requestAnimationFrame(() => box.querySelector(`[data-pan="${CSS.escape(id)}"] .fx-close`)?.focus());
   }
-  const fxWave = (p) => Math.cos(((p - 8) * 10.78 * Math.PI) / 180);   // +1 at a station, -1 at the next: the rail swings from one to the other
+  // Inside a workshop the rail climbs in levels: along the floor, up at the end, back along the next level, up again...
+  // (two levels of three stations on a wide screen, a level for each station on a phone held upright). The stations
+  // stand behind it where the rail passes them; the boxes ride it (CSS offset-path), --d being how far along they are.
+  function fxLayout(W, Hh, up) {
+    const rows = up ? 6 : 2, rc = up ? 46 : 60, m = up ? Math.max(48, W * 0.13) : Math.max(70, W * 0.06), xl = m, xr = W - m;
+    const gap = up ? W * 0.8 : Hh * 0.46, y0 = up ? Hh - W * 0.2 : Hh - Hh * 0.09 - 24, rowY = (i) => y0 - i * gap;
+    const xsOf = (i) => { const xs = up ? [W * 0.46] : [W * 0.2, W * 0.5, W * 0.78]; return i % 2 ? xs.reverse() : xs; };
+    const q = (Math.PI * rc) / 2, st = [], pts = [];
+    let d = `M-70 ${rowY(0).toFixed(1)}`, len = 0, cx = -70;
+    for (let i = 0; i < rows; i++) {
+      const y = rowY(i), ltr = i % 2 === 0, last = i === rows - 1, end = last ? (ltr ? W + 70 : -70) : ltr ? xr - rc : xl + rc;
+      for (const x of xsOf(i)) { st.push(len + Math.abs(x - cx)); pts.push([x, y]); }
+      len += Math.abs(end - cx); d += `H${end.toFixed(1)}`; cx = end;
+      if (last) break;
+      const ny = rowY(i + 1), ex = ltr ? xr : xl, sw = ltr ? 0 : 1, bx = ltr ? xr - rc : xl + rc;
+      d += `A${rc} ${rc} 0 0 ${sw} ${ex.toFixed(1)} ${(y - rc).toFixed(1)}V${(ny + rc).toFixed(1)}A${rc} ${rc} 0 0 ${sw} ${bx.toFixed(1)} ${ny.toFixed(1)}`;
+      len += q + (y - rc - (ny + rc)) + q; cx = bx;
+    }
+    const pc = (x) => (x / len) * 100;
+    return { d, len, pts, mh: up ? W * 0.56 : gap - 96, marks: [[0, pc(70)], ...FX_ST.map(([, , x], i) => [x, pc(st[i])]), [100, pc(len - 60)]] };
+  }
+  // how far along the rail (in % of its length) a place of the old straight line (0..100) is
+  function fxD(hall, p) {
+    const mk = hall._lay?.marks; if (!mk || p == null) return p ?? 0;
+    if (p <= 0) return 0;
+    for (let i = 1; i < mk.length; i++) if (p <= mk[i][0]) { const [p0, d0] = mk[i - 1], [p1, d1] = mk[i]; return +(d0 + ((p - p0) / (p1 - p0 || 1)) * (d1 - d0)).toFixed(2); }
+    return 100;
+  }
   function fxTrack(hall) {
     const W = hall.clientWidth, Hh = hall.clientHeight, el = hall.querySelector(".fx-track"); if (!W || !Hh || !el) return;
     const up = matchMedia("(orientation:portrait) and (max-width:820px)").matches, key = `${W}x${Hh}${up}`;
     if (el._key === key) return; el._key = key;
-    const pts = [];
-    for (let p = -6; p <= 106; p += 0.5) pts.push(up ? [W * (0.17 + 0.055 * fxWave(p)), (Hh * p) / 100 + 0.12 * W] : [(W * p) / 100, Hh - (0.15 * Hh + 30 + 14 * fxWave(p))]);
-    const d = (dx = 0, dy = 0) => "M" + pts.map(([x, y]) => `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`).join("L");
-    // a heavy track seen a little from above: a gravel bed, thick wooden sleepers with a lit top and a dark side, and
-    // two steel rails standing on them (foot, dark web, bright worn head), everything pushed "down" by its own height
-    const g = up ? 21 : 18, wide = up ? 66 : 58, [ex, ey] = up ? [3, 3] : [0, 5], id = `fxg${Math.random().toString(36).slice(2, 8)}`;
-    const rail = (o) => { const [x, y] = up ? [o, 0] : [0, o];
-      return `<path d="${d(x + ex * 1.6, y + ey * 1.6)}" stroke="#000" stroke-opacity=".55" stroke-width="11"/><path d="${d(x + ex, y + ey)}" stroke="#2a1a12" stroke-width="12"/><path d="${d(x + ex * .5, y + ey * .5)}" stroke="#5b3a28" stroke-width="8"/><path d="${d(x, y)}" stroke="#b07a55" stroke-width="7"/><path d="${d(x - ex * .25, y - ey * .25)}" stroke="#f3d2ad" stroke-opacity=".85" stroke-width="2.2"/>`; };
+    const L = (hall._lay = fxLayout(W, Hh, up)), d = L.d, g = up ? 21 : 20, wide = up ? 66 : 62, ey = 5, id = `fxg${Math.random().toString(36).slice(2, 8)}`;
+    hall.style.setProperty("--path", `path("${d}")`); hall.style.setProperty("--mh", `${Math.round(L.mh)}px`); hall.style.setProperty("--tw", `${wide}px`);
+    hall.querySelectorAll(".fx-mc").forEach((m, i) => { const [x, y] = L.pts[i] || [0, 0]; m.style.cssText = `--sx:${(x + W * (up ? 0.1 : 0.03)).toFixed(0)}px;--sy:${(y - wide / 2 + 6).toFixed(0)}px;--p:${FX_ST[i]?.[2] ?? 0}`; });
+    // a heavy track seen a little from above: a gravel bed, thick wooden sleepers (lit top, dark side) and two steel
+    // rails standing on them (shadow, foot, web, worn bright head): each rail is a band of the path's stroke, the
+    // middle masked away
+    const ring = (out, inn, color, dy, op = 1) => { const mid = `${id}m${Math.round(inn * 10)}`;
+      return `<mask id="${mid}" maskUnits="userSpaceOnUse" x="-100" y="-100" width="${W + 200}" height="${Hh + 200}"><rect x="-100" y="-100" width="${W + 200}" height="${Hh + 200}" fill="#fff"/><path d="${d}" stroke="#000" stroke-width="${inn}"/></mask><g transform="translate(0 ${dy})" mask="url(#${mid})"><path d="${d}" stroke="${color}" stroke-opacity="${op}" stroke-width="${out}"/></g>`; };
     el.innerHTML = `<svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}" aria-hidden="true" fill="none">
       <defs><pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#231710"/><circle cx="3" cy="4" r="1.6" fill="#5a4a3c"/><circle cx="10" cy="2" r="1.2" fill="#3d3027"/><circle cx="7" cy="9" r="1.8" fill="#4a3b30"/><circle cx="12" cy="12" r="1.3" fill="#6a584a"/><circle cx="2" cy="12" r="1" fill="#3a2d24"/></pattern></defs>
-      <path d="${d(ex * 2, ey * 2)}" stroke="#000" stroke-opacity=".45" stroke-width="${wide + 22}"/>
-      <path d="${d()}" stroke="url(#${id})" stroke-width="${wide + 18}"/>
-      <path d="${d(ex, ey)}" stroke="#24150c" stroke-width="${wide}" stroke-dasharray="12 16"/>
-      <path d="${d()}" stroke="#7a5236" stroke-width="${wide}" stroke-dasharray="12 16"/>
-      <path d="${d()}" stroke="#a37752" stroke-opacity=".7" stroke-width="${wide}" stroke-dasharray="2.5 25.5"/>
-      <path d="${d()}" stroke="#3a2416" stroke-opacity=".45" stroke-width="${wide - 8}" stroke-dasharray="1 5 1 21" stroke-dashoffset="-4"/>
-      ${rail(g)}${rail(-g)}</svg>`;
+      <path d="${d}" transform="translate(0 10)" stroke="#000" stroke-opacity=".45" stroke-width="${wide + 22}"/>
+      <path d="${d}" stroke="url(#${id})" stroke-width="${wide + 18}"/>
+      <path d="${d}" transform="translate(0 ${ey})" stroke="#24150c" stroke-width="${wide}" stroke-dasharray="12 16"/>
+      <path d="${d}" stroke="#7a5236" stroke-width="${wide}" stroke-dasharray="12 16"/>
+      <path d="${d}" stroke="#a37752" stroke-opacity=".7" stroke-width="${wide}" stroke-dasharray="2.5 25.5"/>
+      ${ring(2 * g + 11, 2 * g - 11.2, "#000", ey * 1.6, 0.55)}${ring(2 * g + 12, 2 * g - 12, "#2a1a12", ey)}${ring(2 * g + 8, 2 * g - 8.2, "#5b3a28", ey * 0.5)}${ring(2 * g + 7, 2 * g - 7, "#b07a55", 0)}${ring(2 * g + 2.2, 2 * g - 2.4, "#f3d2ad", -1.2, 0.85)}</svg>`;
+  }
+  // the open workshop shows the station at work (the start of the rail, at the bottom, when none is)
+  function fxFocus(hall, p) {
+    const pan = hall.parentElement, L = hall._lay; if (!pan || !L || pan.scrollHeight <= pan.clientHeight + 4) return;
+    const k = FX_ST.findIndex(([, , x]) => x >= (p ?? 0) - 5), y = L.pts[Math.max(0, k)]?.[1] ?? hall.clientHeight;
+    pan.scrollTop = Math.max(0, y - pan.clientHeight * 0.62);
   }
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
@@ -1859,6 +1891,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         const open = fxOpen().includes(id);
         shop.className = `fx-shop ${!on ? "off" : busy ? "run" : "idle"}${open ? " open" : ""}`; shop.querySelector("[data-fx-st2]").textContent = stTxt;
         shop.querySelector(".fx-pan").hidden = !open; shop.querySelector("[data-house]").setAttribute("aria-expanded", String(open));
+        if (open) fxTrack(hall);
         const cur = belt.find(([, j]) => ["running", "uploading"].includes(j.status)) || belt[0];
         const nowH = cur ? `${fxBox(cur[0], cur[1], "fx-mini")}<span><b>${e(fxSt(fxStage(cur[1]))?.[1] || "")}</b><small>${cur[1].status === "running" ? `${Math.round((Number(cur[1].progress) || 0) * 100)}%` : isReview(cur[1]) ? "chờ duyệt" : quotaWait(cur[1]) ? "chờ đăng lại" : cur[1].status === "uploading" ? "đang đăng" : ""}${belt.length > 1 ? ` · +${belt.length - 1} hộp` : ""}</small></span>` : `<span class="muted">${on ? "chưa có hộp nào" : "máy tắt"}</span>`;
         const nw = shop.querySelector("[data-now]"); if (nw._html !== nowH) { nw._html = nowH; nw.innerHTML = nowH; }
@@ -1867,7 +1900,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       // boxes keyed by video: one that moves travels; a new one rolls in from the rail; one that is done flies off
       const bl = hall.querySelector("[data-boxes]"), had = new Map([...bl.children].map((b) => [b.dataset.fx, b]));
       const errAt = err.length ? fxSt(PIPE_STAGE[err[0][1].stage] || "script")?.[2] ?? 8 : 0;
-      const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%;--p:${fxPos(j)}`]),
+      const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%;--p:${fxPos(j)};--d:${fxD(hall, fxPos(j))}`]),
 ];
       for (const [jid, j, cls, sty, many] of want) {
         let html = fxBox(jid, j, cls, sty); if (many > 1) html = html.replace("<i>✕</i>", `<i>✕${many}</i>`);
@@ -1875,12 +1908,11 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         if (b?._html === html) continue;
         const t = document.createElement("template"); t.innerHTML = html; const n = t.content.firstElementChild;
         if (b) { b._html = html; b.className = n.className; b.title = n.title; b.innerHTML = n.innerHTML; b.style.cssText = n.style.cssText; }
-        else { n._html = html; n.style.left = "-4%"; n.style.setProperty("--p", "-4"); bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
+        else { n._html = html; n.style.left = "-4%"; n.style.setProperty("--p", "-4"); n.style.setProperty("--d", "0"); bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
       }
       for (const b of had.values()) { if (!fxCalm()) { b.classList.add("fx-fly"); setTimeout(() => b.remove(), 1200); } else b.remove(); }
-      const pan = hall.parentElement, first = belt.find(([, j]) => j.status === "running") || belt[0];
-      if (pan?.scrollWidth > pan.clientWidth + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollLeft = Math.max(0, (fxPos(first[1]) / 100) * pan.scrollWidth - pan.clientWidth / 2); }); }
-      else if (pan?.scrollHeight > pan.clientHeight + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollTop = Math.max(0, (fxPos(first[1]) / 100) * hall.offsetHeight - pan.clientHeight / 2); }); }
+      const pan = hall.parentElement, first = belt.find(([, j]) => j.status === "running") || belt[0], seen = `${first ? fxStage(first[1]) : "-"}|${hall.querySelector(".fx-track")?._key}`;
+      if (hall._lay && H.shopOpen === id && pan._at !== seen) { pan._at = seen; requestAnimationFrame(() => fxFocus(hall, first ? fxPos(first[1]) : 0)); }
     }
     const bad = all.filter(([, j]) => j.status === "error" && !quotaWait(j)), bl2 = box.querySelector("[data-bad-list]");
     if (bl2) {

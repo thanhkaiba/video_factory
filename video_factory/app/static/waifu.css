@@ -3774,3 +3774,30 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
 }
 /* the rails of the yard a size up too */
 .fx-rail::before { height:56px; } .fx-rail { padding-top:12px; padding-bottom:14px; }
+
+/* ---- the workshop's rail climbs in levels (fxLayout): the hall fills the screen, the stations stand where the rail
+   passes them, the boxes ride the rail itself */
+.fx-shop.open .fx-pan { display:block; overflow-x:hidden !important; overflow-y:auto !important; }
+.fx-shop.open .fx-hall { width:100vw !important; height:max(100vh, 640px) !important; min-height:0; margin:0; }
+.fx-shop.open .fx-mc { left:var(--sx, 50%) !important; top:var(--sy, 50%) !important; bottom:auto !important; right:auto; width:auto !important; height:var(--mh, 200px); translate:-50% -100%; transform:none; align-items:center; }
+.fx-shop.open .fx-girl { height:100% !important; max-width:none !important; object-position:50% 100%; transform-origin:50% 100%; }
+.fx-shop.open .fx-st-n { position:absolute; bottom:calc(-1 * var(--tw, 62px) - 34px); margin:0; z-index:3; }
+.fx-shop.open .fx-sign { top:0; right:-10px; left:auto; }
+.fx-shop.open .fx-hall .fx-ride { left:0 !important; top:0 !important; bottom:auto !important; translate:none; transform:none; offset-path:var(--path); offset-distance:calc(var(--d, 0) * 1%); offset-rotate:0deg; offset-anchor:50% 72%;
+  width:74px !important; height:74px !important; transition:offset-distance 2.6s cubic-bezier(.45,0,.25,1); animation:none !important; }
+.fx-shop.open .fx-hall .fx-ride:hover { translate:0 -3px; transform:none; }
+.fx-shop.open .fx-hall.run .fx-work, .fx-shop.open .fx-hall .fx-up, .fx-shop.open .fx-hall .fx-need { animation:fx-bob 1.5s ease-in-out infinite !important; }
+@keyframes fx-bob { 50% { scale:1.09; } }
+.fx-shop.open .fx-plate { left:14px; right:auto; top:12px; display:grid !important; }
+@media (orientation:portrait) and (max-width:820px) {
+  .fx-shop.open .fx-hall { height:520vw !important; }
+  .fx-shop.open .fx-hall .fx-ride { width:64px !important; height:64px !important; }
+  .fx-shop.open .fx-hall .fx-plate { left:14px; right:auto; }
+}
+@media (prefers-reduced-motion:reduce) { .fx-shop.open .fx-hall .fx-ride { transition:none; animation:none !important; } }
+/* ---- the yard's rails are the same drawn track (a tile of it), the trunk down the side too */
+.fx-rail::before { background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='76' viewBox='0 0 28 76'><rect width='28' height='76' fill='%23231710'/><circle cx='4' cy='5' r='1.6' fill='%235a4a3c'/><circle cx='18' cy='70' r='1.7' fill='%234a3b30'/><circle cx='24' cy='4' r='1.2' fill='%236a584a'/><circle cx='9' cy='72' r='1.2' fill='%233d3027'/><rect x='2' y='11' width='12' height='60' fill='%2324150c'/><rect x='2' y='7' width='12' height='60' fill='%237a5236'/><rect x='2' y='7' width='2.5' height='60' fill='%23a37752' opacity='.7'/><rect y='23' width='28' height='9' fill='%23000' opacity='.5'/><rect y='19' width='28' height='10' fill='%232a1a12'/><rect y='17' width='28' height='7' fill='%23b07a55'/><rect y='18' width='28' height='2' fill='%23f3d2ad' opacity='.85'/><rect y='56' width='28' height='9' fill='%23000' opacity='.5'/><rect y='52' width='28' height='10' fill='%232a1a12'/><rect y='50' width='28' height='7' fill='%23b07a55'/><rect y='51' width='28' height='2' fill='%23f3d2ad' opacity='.85'/></svg>") left center / auto 100% repeat-x !important; height:62px; border-radius:3px; filter:drop-shadow(0 5px 6px #000b); }
+.fx-floor::before { background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='76' height='28' viewBox='0 0 76 28'><g transform='matrix(0 1 1 0 0 0)'><rect width='28' height='76' fill='%23231710'/><circle cx='4' cy='5' r='1.6' fill='%235a4a3c'/><circle cx='18' cy='70' r='1.7' fill='%234a3b30'/><circle cx='24' cy='4' r='1.2' fill='%236a584a'/><circle cx='9' cy='72' r='1.2' fill='%233d3027'/><rect x='2' y='11' width='12' height='60' fill='%2324150c'/><rect x='2' y='7' width='12' height='60' fill='%237a5236'/><rect x='2' y='7' width='2.5' height='60' fill='%23a37752' opacity='.7'/><rect y='23' width='28' height='9' fill='%23000' opacity='.5'/><rect y='19' width='28' height='10' fill='%232a1a12'/><rect y='17' width='28' height='7' fill='%23b07a55'/><rect y='18' width='28' height='2' fill='%23f3d2ad' opacity='.85'/><rect y='56' width='28' height='9' fill='%23000' opacity='.5'/><rect y='52' width='28' height='10' fill='%232a1a12'/><rect y='50' width='28' height='7' fill='%23b07a55'/><rect y='51' width='28' height='2' fill='%23f3d2ad' opacity='.85'/></g></svg>") center top / 100% auto repeat-y !important; filter:drop-shadow(0 5px 6px #000b); }
+.fx-branch::before, .fx-shop::before { border-color:#b07a55 !important; filter:drop-shadow(0 3px 0 #2a1a12) drop-shadow(0 5px 4px #000a) !important; }
+.fx-branch::after, .fx-shop::after { border-color:#b07a55 !important; filter:drop-shadow(0 3px 0 #2a1a12) drop-shadow(0 5px 4px #000a) !important; }
+.fx-slot { border-color:#f3d9a855; background:#1b140f55; }
