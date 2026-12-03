@@ -105,6 +105,18 @@ MODEL_SETS = {
             ("Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", "vae"),
         ],
     },
+    # the same model in 8-bit (half the size, nearly the same pictures): fits a 12 GB card whole, and its RAM
+    "z_image_turbo_fp8": {
+        "workflow": "z_image_turbo_fp8.json",
+        "size_gb": 12,
+        "title": "Z-Image Turbo fp8 (ảnh, ~12 GB, vừa card 12 GB VRAM)",
+        "min_vram": 0,
+        "files": [
+            ("Kijai/Z-Image_comfy_fp8_scaled", "z-image-turbo_fp8_scaled_e4m3fn_KJ.safetensors", "diffusion_models"),
+            ("Comfy-Org/z_image_turbo", "split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors", "text_encoders"),
+            ("Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors", "vae"),
+        ],
+    },
     "wan22_i2v": {
         "size_gb": 38,
         "title": "Wan 2.2 14B image-to-video + LoRA 4 bước (clip AI cho cảnh nhấn, ~38 GB)",
@@ -755,13 +767,15 @@ def recommend() -> dict:
         notes.append("Nhạc nền cũng lấy qua API (Replicate MusicGen, dùng chung API key với ảnh). Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
     elif vram < 11.5:   # a "12 GB" card reports 11.9
         tier = "GPU 8-11 GB"
-        settings.update(image_workflow="z_image_turbo.json", music_backend="library", comfy_extra_args="--lowvram")
-        models = ["z_image_turbo"]
+        settings.update(image_workflow="z_image_turbo_fp8.json", music_backend="library", comfy_extra_args="--lowvram")
+        models = ["z_image_turbo_fp8"]
         notes.append("Z-Image Turbo chạy được nhưng chậm vì phải đẩy bớt model sang RAM. Muốn nhanh và đẹp hơn mà khỏi lo VRAM: dùng API ảnh (Replicate · FLUX schnell, rẻ) ở trang Kết nối. Nhạc lấy từ thư mục data/music.")
     elif vram < 20:
         tier = "GPU 12-16 GB"
-        settings.update(image_workflow="z_image_turbo.json", music_backend="comfyui")
-        models = ["z_image_turbo", "ace_step"]
+        # 8-bit Z-Image: the whole model on the card (the 16-bit one spills into RAM on 12 GB and runs slow)
+        small = vram < 14
+        settings.update(image_workflow="z_image_turbo_fp8.json" if small else "z_image_turbo.json", music_backend="comfyui", comfy_extra_args="")
+        models = ["z_image_turbo_fp8" if small else "z_image_turbo", "ace_step"]
         notes.append("Clip video AI (Wan 2.2 14B) quá nặng cho mức VRAM này nên để tắt.")
         notes.append("Card này chưa đủ chạy model giữ mặt nhân vật trên máy (cần từ 20 GB). Muốn nhân vật giữ đúng mặt giữa các cảnh: nhập API key fal.ai hoặc Replicate ở trang Kết nối rồi chọn model giữ mặt trong Thiết lập kênh.")
     elif vram < 32:
