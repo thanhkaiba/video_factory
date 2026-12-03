@@ -2070,20 +2070,24 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       : (pillars.length ? `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn một chủ đề"} trong các tuyến của kênh (${pillars.slice(0, 4).join(", ")}${pillars.length > 4 ? "..." : ""}).`
         : `Để trống: AI tự ${story ? "nghĩ một tập mới" : "chọn chủ đề"} theo chủ đề chính của kênh${cfg.niche ? ` (${cfg.niche})` : ""}. Thêm các tuyến chủ đề trong Thiết lập kênh để AI chọn sát hơn.`)
         + `\nHoặc tự gõ chủ đề, mỗi dòng một video. Vd: ${story ? "Mẹ chồng giấu tiền chợ và cái kết" : "Vì sao người Nhật sống thọ nhất thế giới?"}`;
-    $v().innerHTML = `${noCat()}<div class="card"><h2>Tạo video mới</h2>
-
-        ${note(`Video được tạo theo thiết lập của kênh: <b>${e({ facts: "kiến thức", story: "truyện kể", news: "tin tức", book: "chuyển thể sách", vietsub: "sub video nước ngoài" }[type] || type)}</b> · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `video dài ${cfg.duration_min} phút`} · ${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)}${pillars.length ? ` · tuyến chủ đề: <b>${e(pillars.join(", "))}</b>` : ""}. <a href="${href("c", key, "settings")}">Sửa thiết lập kênh</a>`)}
-        <label for="nv-topics">${type === "vietsub" ? "Link video nguồn — mỗi dòng một video (không bắt buộc)" : "Chủ đề — mỗi dòng là một video riêng (không bắt buộc)"}</label>
-        <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
-        <div id="nv-list" hidden></div>
-        <div class="row" style="margin-top:10px;align-items:center">
-          <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button>
-          <span class="fit" id="nv-auto-box" style="display:flex;gap:6px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Số video quét thêm:" : type === "book" ? "Số tập:" : "Số video AI tự chọn chủ đề:"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:72px"></span>
-          <span class="muted" id="nv-hint"></span></div>
-        <div style="margin-top:10px"><label for="nv-notes">Ghi chú thêm cho AI ở lần này (không bắt buộc)</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></div>
-        ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối ở Tổng quan kênh</a></div>`}
-        <div class="muted" style="margin-top:8px">Phím tắt: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> trong ô chủ đề để tạo.</div>
-        <div class="muted" style="margin-top:8px">${able.length ? `Máy làm được kênh này: ${able.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
+    // make videos: what the channel makes in one line of chips, how many (the AI picks the topics) or the topics typed,
+    // and the rest folded: the channel's topic lines, a note for this time, which machines will take it
+    const KIND = { facts: "Kiến thức", story: "Truyện kể", news: "Tin tức", book: "Chuyển thể sách", vietsub: "Sub video" };
+    const chip = (t) => `<span class="nv-chip">${t}</span>`;
+    $v().innerHTML = `${noCat()}<div class="card nv-card"><div class="head"><h2 style="margin:0">Tạo video mới</h2><a class="btn small" href="${href("c", key, "settings")}">${icon("sliders", "ic")} Thiết lập</a></div>
+        <div class="nv-chips">${type ? chip(e(KIND[type] || type)) : ""}${cfg.format === "short" ? (cfg.duration_sec ? chip(`Short ${cfg.duration_sec}s`) : "") : cfg.duration_min ? chip(`${cfg.duration_min} phút`) : ""}${cfg.language ? chip(e(H.cat?.languages?.[cfg.language]?.label || cfg.language)) : ""}${pillars.length ? chip(`${pillars.length} tuyến chủ đề`) : ""}</div>
+        <div class="nv-go-row"><span class="fit" id="nv-auto-box" style="display:flex;gap:8px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Quét thêm" : type === "book" ? "Làm" : "Tạo"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:68px"><span>${type === "book" ? "tập" : "video"}</span></span>
+          <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button></div>
+        <div class="muted nv-hint" id="nv-hint"></div>
+        <details class="nv-more" id="nv-more"><summary>${type === "vietsub" ? "Dán link video nguồn" : "Tự nhập chủ đề, ghi chú cho AI"}</summary>
+          <label for="nv-topics" style="margin-top:10px">${type === "vietsub" ? "Link video nguồn, mỗi dòng một video" : "Chủ đề, mỗi dòng một video"}</label>
+          <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
+          <div id="nv-list" hidden></div>
+          <label for="nv-notes" style="margin-top:10px">Ghi chú cho AI lần này</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}">
+          ${pillars.length ? `<div class="nv-pillars"><span class="muted">Tuyến chủ đề của kênh (AI chọn trong đây khi bạn không gõ):</span><ul>${pillars.map((t) => `<li>${e(t)}</li>`).join("")}</ul></div>` : ""}
+          <div class="muted" style="margin-top:8px;font-size:12.5px">Ctrl+Enter trong ô chủ đề để tạo.</div></details>
+        ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối</a></div>`}
+        <div class="nv-mach">${able.length ? `${icon("cpu", "ic")} ${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " · tắt"}</span>`).join(" ")}` : `<span class="err">Chưa có máy nào chạy được kênh này</span> · <a href="${href("c", key, "machines")}">xem</a>`}</div></div>
       <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
@@ -2123,7 +2127,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t, i) => `<li><span>${e(t)}</span><button type="button" class="nv-del" data-nv-del="${i}" aria-label="Bỏ video ${i + 1}: ${e(t.slice(0, 60))}" title="Bỏ video này khỏi danh sách">✕</button></li>`).join("")}</ol>`;
       q("#nv-hint").textContent = n ? (n > 1 ? "" : "Sẽ tạo 1 video theo dòng bạn gõ.") : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
     };
-    try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; sessionStorage.removeItem(k); } } catch {}
+    try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; q("#nv-more").open = true; sessionStorage.removeItem(k); } } catch {}
     q("#nv-topics").oninput = sync; sync();
     q("#nv-list").onclick = (ev) => {  // a video not wanted is taken out of the list (and out of the box above)
       const b = ev.target.closest("[data-nv-del]"); if (!b) return;
