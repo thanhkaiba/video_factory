@@ -3762,3 +3762,15 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
 .fx-bad-in { grid-column:2; } .fx-bad-art[hidden] { display:none; }
 .fx-shop.open .fx-st-n { bottom:-84px; }
 @media (orientation:portrait) and (max-width:820px) { .fx-shop.open .fx-st-n { bottom:auto; } }
+
+/* ---- a bigger, heavier track (fxTrack draws it with depth): the stations and boxes stand to it */
+.fx-shop.open .fx-mc { bottom:calc(15% + 66px); }
+.fx-shop.open .fx-st-n { bottom:-118px; }
+.fx-shop.open .fx-hall .fx-ride { bottom:calc(15% + 24px + 14px * cos(calc((var(--p) - 8) * 10.78deg))); }
+@media (orientation:portrait) and (max-width:820px) {
+  .fx-shop.open .fx-mc { left:36vw !important; bottom:auto; }
+  .fx-shop.open .fx-st-n { bottom:auto; }
+  .fx-shop.open .fx-hall .fx-ride { left:calc(17vw + 5.5vw * cos(calc((var(--p) - 8) * 10.78deg))) !important; }
+}
+/* the rails of the yard a size up too */
+.fx-rail::before { height:56px; } .fx-rail { padding-top:12px; padding-bottom:14px; }

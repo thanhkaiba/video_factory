@@ -1799,14 +1799,22 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const up = matchMedia("(orientation:portrait) and (max-width:820px)").matches, key = `${W}x${Hh}${up}`;
     if (el._key === key) return; el._key = key;
     const pts = [];
-    for (let p = -6; p <= 106; p += 0.5) pts.push(up ? [W * (0.16 + 0.06 * fxWave(p)), (Hh * p) / 100 + 0.12 * W] : [(W * p) / 100, Hh - (0.15 * Hh + 20 + 14 * fxWave(p))]);
-    const d = (dx, dy) => "M" + pts.map(([x, y]) => `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`).join("L");
-    const [gx, gy] = up ? [13, 0] : [0, 11], wide = up ? 40 : 34;
+    for (let p = -6; p <= 106; p += 0.5) pts.push(up ? [W * (0.17 + 0.055 * fxWave(p)), (Hh * p) / 100 + 0.12 * W] : [(W * p) / 100, Hh - (0.15 * Hh + 30 + 14 * fxWave(p))]);
+    const d = (dx = 0, dy = 0) => "M" + pts.map(([x, y]) => `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`).join("L");
+    // a heavy track seen a little from above: a gravel bed, thick wooden sleepers with a lit top and a dark side, and
+    // two steel rails standing on them (foot, dark web, bright worn head), everything pushed "down" by its own height
+    const g = up ? 21 : 18, wide = up ? 66 : 58, [ex, ey] = up ? [3, 3] : [0, 5], id = `fxg${Math.random().toString(36).slice(2, 8)}`;
+    const rail = (o) => { const [x, y] = up ? [o, 0] : [0, o];
+      return `<path d="${d(x + ex * 1.6, y + ey * 1.6)}" stroke="#000" stroke-opacity=".55" stroke-width="11"/><path d="${d(x + ex, y + ey)}" stroke="#2a1a12" stroke-width="12"/><path d="${d(x + ex * .5, y + ey * .5)}" stroke="#5b3a28" stroke-width="8"/><path d="${d(x, y)}" stroke="#b07a55" stroke-width="7"/><path d="${d(x - ex * .25, y - ey * .25)}" stroke="#f3d2ad" stroke-opacity=".85" stroke-width="2.2"/>`; };
     el.innerHTML = `<svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}" aria-hidden="true" fill="none">
-      <path d="${d(0, 0)}" stroke="#120b07" stroke-opacity=".55" stroke-width="${wide + 10}"/>
-      <path d="${d(0, 0)}" stroke="#5a3a26" stroke-width="${wide}" stroke-dasharray="7 11"/>
-      <path d="${d(0, 0)}" stroke="#2b1a10" stroke-opacity=".5" stroke-width="${wide}" stroke-dasharray="2 16" stroke-dashoffset="-7"/>
-      ${[[gx, gy], [-gx, -gy]].map(([x, y]) => `<path d="${d(x, y)}" stroke="#3a2418" stroke-width="7"/><path d="${d(x, y)}" stroke="#9a6544" stroke-width="4"/><path d="${d(x - (up ? 1 : 0), y - (up ? 0 : 1))}" stroke="#e0b083" stroke-opacity=".7" stroke-width="1.2"/>`).join("")}</svg>`;
+      <defs><pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#231710"/><circle cx="3" cy="4" r="1.6" fill="#5a4a3c"/><circle cx="10" cy="2" r="1.2" fill="#3d3027"/><circle cx="7" cy="9" r="1.8" fill="#4a3b30"/><circle cx="12" cy="12" r="1.3" fill="#6a584a"/><circle cx="2" cy="12" r="1" fill="#3a2d24"/></pattern></defs>
+      <path d="${d(ex * 2, ey * 2)}" stroke="#000" stroke-opacity=".45" stroke-width="${wide + 22}"/>
+      <path d="${d()}" stroke="url(#${id})" stroke-width="${wide + 18}"/>
+      <path d="${d(ex, ey)}" stroke="#24150c" stroke-width="${wide}" stroke-dasharray="12 16"/>
+      <path d="${d()}" stroke="#7a5236" stroke-width="${wide}" stroke-dasharray="12 16"/>
+      <path d="${d()}" stroke="#a37752" stroke-opacity=".7" stroke-width="${wide}" stroke-dasharray="2.5 25.5"/>
+      <path d="${d()}" stroke="#3a2416" stroke-opacity=".45" stroke-width="${wide - 8}" stroke-dasharray="1 5 1 21" stroke-dashoffset="-4"/>
+      ${rail(g)}${rail(-g)}</svg>`;
   }
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
