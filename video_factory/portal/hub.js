@@ -1257,6 +1257,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       // stuck: claimed and never started, or being made on a machine that has been off for a quarter of an hour
       const stuck = (j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000) || (dead && ["running", "waiting", "uploading"].includes(j.status) && now() - (j.updated || 0) > 15 * 60000);
       const acts = [];
+      // YouTube took no more today: "Đăng tay" opens the video on its machine's own page (title, description, tags,
+      // the video and thumbnail to download) to put it up by hand in YouTube Studio
+      if (j.worker && j.local_id && quotaWait(j)) acts.push(`<button class="btn small primary" data-open="${e(id)}" title="Mở video trên máy ${e(wname(j.worker))} (localhost): tiêu đề, mô tả, từ khoá, tải video và thumbnail để đăng tay">${icon("upload", "ic")} Đăng tay</button>`);
       if (j.worker && j.local_id && !quotaWait(j)) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) { for (let i = 0; i < acts.length; i++) acts[i] = acts[i].replace(/>Xem<\/button>$/, ">Chi tiết</button>"); acts.unshift(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`); }
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
@@ -1402,7 +1405,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
-      if (t.dataset.open) return void enterMachine(j.worker, j.local_id);
+      if (t.dataset.open) return void enterMachine(j.worker, j.local_id, quotaWait(j) ? " để lấy tiêu đề, mô tả, từ khoá, tải video và thumbnail rồi đăng tay trên YouTube Studio" : "");
       if (t.dataset.go) {
         const a = t.dataset.act;
         return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/${a}`, "POST", {}),
@@ -3367,7 +3370,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // bills every byte, so it is said before it opens
   // For an admin who is not the owner: the machine's screen is opened on the machine itself, from a link (free: nothing
   // goes through the database)
-  function localLink(id, video = 0) {
+  function localLink(id, video = 0, why = "") {
     const port = +(H.workers[id]?.info?.port || 8765);   // the machine says which port its screen answers on
     const url = `http://127.0.0.1:${port}/${video ? `#/v/${video}` : ""}`;
     // always the same character here: Noir, in her black bunny suit (the owner's choice)
@@ -3380,7 +3383,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         ${pic ? `<img src="${e(pic)}" alt="" aria-hidden="true" style="flex:0 0 auto;width:min(36%,190px);max-height:280px;object-fit:contain;align-self:flex-end;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))">` : ""}
         <div style="flex:1;min-width:0">
           <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
-          <p style="margin:0 0 12px">Mở link này ngay trên máy ${e(wname(id))}${video ? " để xem và duyệt video" : ""} nha~</p>
+          <p style="margin:0 0 12px">Mở link này ngay trên máy ${e(wname(id))}${video ? (why || " để xem và duyệt video") : ""} nha~</p>
           <input id="ll-url" readonly value="${e(url)}" style="width:100%;margin-bottom:10px" aria-label="Link mở trên máy">
           <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn small fit" id="ll-close">Đóng</button><button class="btn primary small fit" id="ll-open">Mở link</button></div>
         </div>
@@ -3396,7 +3399,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
 
   // The machine's own screen is never opened through the portal (every picture and list of it went through the
   // database): everyone, the owner too, gets the link to open it on the machine itself.
-  function enterMachine(id, video = 0) { return localLink(id, video); }
+  function enterMachine(id, video = 0, why = "") { return localLink(id, video, why); }
 
   function adminOptions(cur) {
     const people = [["", "— Chưa giao —"], ...(R().role() === "owner" && R().email() ? [[R().email(), `${R().email()} (chủ sở hữu)`]] : []), ...Object.values(H.members || {}).filter((m) => m?.email).map((m) => [m.email, m.email])];
