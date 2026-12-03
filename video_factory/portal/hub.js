@@ -1295,11 +1295,15 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       else if (j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
         acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
       if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
+        // fewer words, not fewer jobs: what the video waits for (approve, post by hand, try again, another machine,
+        // pause) and its chart stay, so nothing has to be done on the expert face
+        const keep = acts.filter((a) => /data-(go|mdone|retry|move|chart)=/.test(a) || (/data-open=/.test(a) && (isReview(j) || quotaWait(j))));
         acts.length = 0;
         if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
         if (j.teaser && !(mode === "channel" && !hid && !find)) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
         else if (!j.teaser && j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
           acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""}>${icon("shorts", "ic")} Cắt Short</button>`);
+        acts.push(...keep);
         if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
         if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá</button>`);
         else if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
