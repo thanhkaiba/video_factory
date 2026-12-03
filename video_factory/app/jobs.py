@@ -2565,6 +2565,26 @@ def _whole_sentences(text: str, limit: int) -> str:
     return cut[:para].rstrip() if para >= limit * 0.4 else cut.rsplit(" ", 1)[0].rstrip(" ,;:-") + "\u2026"
 
 
+def teaser_comment(vid: int, log=print) -> bool:
+    """The channel's own comment under its Short: the way to the full episode (a link in a Short's description cannot
+    be tapped; one in a comment can). Once per Short. True when posted."""
+    v = db.get_video(vid)
+    meta = (v or {}).get("meta") or {}
+    tid, yid = meta.get("teaser_id"), (v or {}).get("youtube_id")
+    if not tid or not yid or meta.get("teaser_comment_id"):
+        return False
+    ch = db.get_channel(v["channel_id"])
+    cta = languages.text(ch["config"].get("language") or "vi", "teaser_cta").rstrip(" »")
+    try:
+        cid = youtube.post_comment(ch["id"], tid, f"{cta}: https://youtu.be/{yid}")
+    except Exception as e:  # noqa: BLE001 - the Short stands without it
+        log(f"Chưa đăng được bình luận dẫn về tập dưới Shorts: {str(e)[:160]}")
+        return False
+    db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_comment_id": cid or "posted"})
+    log("Đã đăng bình luận dưới Shorts dẫn về tập đầy đủ. Muốn ghim thì ghim trong YouTube Studio.")
+    return True
+
+
 def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
     """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
     picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
@@ -2606,6 +2626,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
         db.log(vid, f"Đã đăng Shorts dẫn về tập: https://youtube.com/shorts/{tid}")
+        teaser_comment(vid, log=lambda m: db.log(vid, m))
     except Exception as e:  # noqa: BLE001
         db.log(vid, f"Chưa đăng được Shorts từ tập này: {e}")
 

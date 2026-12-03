@@ -1210,6 +1210,19 @@ def make_teaser(vid: int):
     return tasks.start(f"teaser_{vid}", f"Cắt Short - video {vid}", work)
 
 
+@app.post("/api/videos/{vid}/teaser/comment")
+def teaser_link_comment(vid: int):
+    """Post the comment under the video's Short that leads to the full episode (once)."""
+    v = _video(vid)
+    if not (v.get("meta") or {}).get("teaser_id"):
+        _fail(ValueError("Video này chưa có Short."))
+    if (v.get("meta") or {}).get("teaser_comment_id"):
+        return {"ok": True, "already": True}
+    if not jobs.teaser_comment(vid, log=lambda m: db.log(vid, m)):
+        _fail(ValueError("Chưa đăng được bình luận: xem nhật ký của video."))
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/thumbnail/youtube")
 def push_thumbnail(vid: int):
     """Send the current thumbnail to the video that is already on YouTube."""
