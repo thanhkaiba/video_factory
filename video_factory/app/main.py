@@ -570,6 +570,12 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
+    try:
+        from . import hub
+
+        hub._mem["caps_at"] = 0.0  # the portal sees a changed switch on the next round, not minutes later
+    except Exception:  # noqa: BLE001
+        pass
     if any(k.startswith("cloud_") for k in patch):
         threading.Thread(target=cloud.restart, daemon=True).start()  # connect to the portal with the new settings
     waiting = str(config.get("local_faces_state") or "")

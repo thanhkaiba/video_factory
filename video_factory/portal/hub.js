@@ -3043,10 +3043,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   // the AI a machine works with: which writes, which reviews, which takes over; whose account; out of quota or not
   // "Giữ mát": the card rests between pictures once it is hot (a laptop drawing for hours runs at its limit)
+  const held = (id, name) => { const h = H.capHold?.[id]?.[name]; return h && now() - h.at < 360000 ? h : null; };
+  const hold = (id, name, v) => { (((H.capHold ||= {})[id] ||= {})[name] = { v, at: now() }); };
   function coolView(id) {
-    const k = H.workers[id]?.caps?.keep_cool; if (!k) return "";
+    const k0 = H.workers[id]?.caps?.keep_cool; if (!k0) return "";
+    const k = held(id, "cool") ? { ...k0, on: held(id, "cool").v } : k0;
     const t = H.workers[id]?.info?.m?.gpus?.[0]?.temp;
-    const one = H.workers[id]?.caps?.one_job;
+    const one = held(id, "one") ? held(id, "one").v : H.workers[id]?.caps?.one_job;
     const solo = one == null ? "" : `<div class="md-cool"><div><b>${icon("cpu", "ic")} Mỗi lần một video</b> <span class="muted">${one ? "bật · máy làm xong video này mới bắt đầu video sau" : "tắt · máy viết trước / dựng song song video sau"}</span></div>
       ${boss() ? `<button type="button" class="btn small ${one ? "" : "primary"}" data-solo="${e(id)}" data-solo-on="${one ? 0 : 1}" ${live(id) ? "" : "disabled"}>${one ? "Tắt" : "Bật"}</button>` : ""}</div>`;
     return solo + `<div class="md-cool"><div><b>${icon("flame", "ic")} Giữ mát</b> <span class="muted">${k.on ? `bật · nghỉ khi card ${k.hot}°C, vẽ tiếp khi xuống ${k.ok}°C` : "tắt · card chạy hết sức"}${t != null ? ` · bây giờ ${Math.round(t)}°C` : ""}</span></div>
@@ -3054,10 +3057,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-solo]"); if (!b) return;
     const on = b.dataset.soloOn === "1", id = b.dataset.solo;
-    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { overlap_jobs: !on, write_ahead: !on }, 60000); const c = H.workers[id]?.caps; if (c) c.one_job = on; b.closest(".md-cool").outerHTML = ""; drawLive(id); }, on ? "Máy sẽ làm mỗi lần một video." : "Máy làm song song như trước."); });
+    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { overlap_jobs: !on, write_ahead: !on }, 60000); hold(id, "one", on); redrawCool(id); }, on ? "Máy sẽ làm mỗi lần một video." : "Máy làm song song như trước."); });
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-cool]"); if (!b) return;
     const on = b.dataset.coolOn === "1", id = b.dataset.cool;
-    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { keep_cool: on }, 60000); const k = H.workers[id]?.caps?.keep_cool; if (k) k.on = on; b.closest(".md-cool").outerHTML = coolView(id); }, on ? "Đã bật giữ mát: card nghỉ khi quá nóng." : "Đã tắt giữ mát."); });
+    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { keep_cool: on }, 60000); hold(id, "cool", on); redrawCool(id); }, on ? "Đã bật giữ mát: card nghỉ khi quá nóng." : "Đã tắt giữ mát."); });
+  // both switch boxes drawn again in place
+  function redrawCool(id) {
+    const boxes = [...document.querySelectorAll(".md-cool")]; if (!boxes.length) return;
+    const t = document.createElement("div"); t.innerHTML = coolView(id);
+    boxes[0].before(...t.children); boxes.forEach((b) => b.remove());
+  }
   function aiView(a) {
     if (!a || !a.ais) return "";
     const hm = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
