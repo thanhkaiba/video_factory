@@ -1690,6 +1690,8 @@ def run_pipeline(vid: int) -> None:
             except llm.QuotaError:
                 raise
             except script.ScriptError as e:
+                if llm._quota(str(e)):   # the AI's allowance ran out (wrapped by the research step): wait for it, not a failure
+                    raise llm.QuotaError(str(e), llm._reset_time(str(e)[-700:])) from e
                 if auto:
                     raise RuntimeError(f"AI chưa chọn được chủ đề ({e}). Bấm Thử lại, hoặc xoá video này và nhập chủ đề.") from e
                 log(f"Bỏ qua bước tìm hiểu trên web: {e}")
