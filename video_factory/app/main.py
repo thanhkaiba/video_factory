@@ -1190,6 +1190,26 @@ def thumbnail_variants(vid: int):
     return tasks.start(f"thumbs_{vid}", f"Làm 3 phương án thumbnail - video {vid}", work)
 
 
+@app.post("/api/videos/{vid}/teaser")
+def make_teaser(vid: int):
+    """Cut the Short of a video that is on YouTube and has none (the step was cut short, or the channel had it off then)."""
+    v = _video(vid)
+    if not v.get("youtube_id") or v["status"] not in ("published", "scheduled"):
+        _fail(ValueError("Video chưa lên YouTube: Short được cắt khi video đã đăng."))
+    if (v.get("meta") or {}).get("teaser_id"):
+        _fail(ValueError("Video này đã có Short."))
+    if not (jobs.project_dir(vid) / "final.mp4").exists():
+        _fail(ValueError("Không còn file video trên máy để cắt Short."))
+
+    def work(log):
+        jobs.post_teaser(vid, v["youtube_id"], v.get("publish_at") if v["status"] == "scheduled" else None)
+        if not (db.get_video(vid) or {}).get("meta", {}).get("teaser_id"):
+            raise RuntimeError("Chưa cắt được Short: xem nhật ký của video.")
+        db.update_video(vid)
+
+    return tasks.start(f"teaser_{vid}", f"Cắt Short - video {vid}", work)
+
+
 @app.post("/api/videos/{vid}/thumbnail/youtube")
 def push_thumbnail(vid: int):
     """Send the current thumbnail to the video that is already on YouTube."""

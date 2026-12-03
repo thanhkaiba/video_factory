@@ -1257,6 +1257,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (j.youtube_id && j.status === "published" && H.channels[j.channel]?.has_logins) acts.push(`<button class="btn small" data-chart="${e(id)}" title="Lượt xem từng ngày và quốc gia xem video này">${icon("chart", "ic")} Biểu đồ</button>`);
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
       if (j.teaser) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
+      else if (boss() && j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
+        acts.push(`<button class="btn small" data-teaser="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
       if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
         acts.length = 0;
         if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
@@ -1357,6 +1359,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const t = ev.target.closest("button"); if (!t) return;
       if (t.dataset.vsort != null) { H.vsort = t.dataset.vsort; box._html = ""; return void drawJobList(box); }
       if (t.dataset.chart) return void chartBox(H.jobs[t.dataset.chart]);
+      if (t.dataset.teaser) { const j = H.jobs[t.dataset.teaser]; if (!j) return;
+        return void sure(`Cắt một Short từ “${jobName(j)}” và đăng lên kênh (kèm link về video)?`, "Cắt và đăng Short").then((y) => y && run(async () => {
+          t.disabled = true;
+          try { await R().ask(j.worker, `/api/videos/${j.local_id}/teaser`, "POST", {}, 60000); }
+          catch (err) { throw new Error(/404|Not Found/i.test(err.message || "") ? "Máy chưa có bản mới để cắt Short lại (cần build)." : err.message); }
+        }, "Máy đang cắt Short (vài phút). Xong sẽ hiện ở hàng Shorts.")); }
       if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
       if (t.dataset.thumbs) return void thumbsBox(H.jobs[t.dataset.thumbs]);
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
