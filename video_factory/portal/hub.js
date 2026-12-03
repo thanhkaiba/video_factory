@@ -282,8 +282,12 @@
   const JOB = { queued: ["Chờ máy nhận", ""], claimed: ["Máy vừa nhận", "run"], waiting: ["Trong hàng đợi của máy", "run"], done: ["Xong", "ok"] };
   const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
   GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
-  const isReview = (j) => GROUPS.review.includes(j.status);
-  const jobLabel = (j) => { const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.later ? " · ⏸ tạm dừng" : ""}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
+  // a finished video YouTube would not take today (its daily upload limit): the machine posts it again by itself at the
+  // time it said, so it is not waiting for anybody
+  const quotaWait = (j) => j?.status === "review" && /Hết hạn mức YouTube/.test(j.error || "");
+  const isReview = (j) => GROUPS.review.includes(j.status) && !quotaWait(j);
+  const jobLabel = (j) => { if (quotaWait(j)) { const at = /lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1]; return `<span class="badge run">Chờ đăng lại${at ? ` ${at}` : ""}</span>`; }
+    const [t, c] = JOB[j.status] || STATUS[j.status] || [j.status || "?", ""]; return `<span class="badge ${c}">${e(t)}${j.later ? " · ⏸ tạm dừng" : ""}${j.status === "running" && j.stage ? ` · ${e(STAGE[j.stage] || j.stage)} ${Math.round((j.progress || 0) * 100)}%` : ""}</span>`; };
   // ---------------------------------------------------------------- one family of drawn icons instead of emoji
   // Labels all over these pages were written with an emoji in front ("👁 1.204", "🌐 IP công cộng"): each system draws
   // those its own way, in its own colours. A label that starts with one of them gets the drawn icon of the same meaning
@@ -1252,7 +1256,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       // stuck: claimed and never started, or being made on a machine that has been off for a quarter of an hour
       const stuck = (j.status === "claimed" && now() - (j.claimed || j.updated || 0) > 15 * 60000) || (dead && ["running", "waiting", "uploading"].includes(j.status) && now() - (j.updated || 0) > 15 * 60000);
       const acts = [];
-      if (j.worker && j.local_id) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
+      if (j.worker && j.local_id && !quotaWait(j)) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) { for (let i = 0; i < acts.length; i++) acts[i] = acts[i].replace(/>Xem<\/button>$/, ">Chi tiết</button>"); acts.unshift(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`); }
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
       if (["error", "cancelled"].includes(j.status) || stuck) {
@@ -1313,7 +1317,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       }
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
-        ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
+        ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="${quotaWait(j) ? "muted" : "err"}" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
