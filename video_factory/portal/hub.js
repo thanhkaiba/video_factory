@@ -1392,7 +1392,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       }, "Đã xoá video khỏi YouTube."));
       if (t.dataset.show) return run(() => setHidden([id], false), "Đã hiện lại video.");
       if (t.dataset.retry) return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/retry`, "POST", {}), "Máy đó làm lại video (giữ phần đã xong).");
-      if (t.dataset.cancel) return sure(`Huỷ video “${jobName(j).slice(0, 80)}” trên máy ${wname(j.worker)}? Máy dừng làm video này; phần đã làm vẫn nằm trên máy.`, "Huỷ video").then((y) => y && run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ."));
+      if (t.dataset.cancel) {
+        // a video going fine is not something to throw away by a slip of the finger: said plainly, "keep it" first
+        const fine = !j.error && live(j.worker), worked = workedTxt(j);
+        const ask = fine
+          ? `Video “${jobName(j).slice(0, 80)}” đang chạy bình thường${worked ? ` (máy đã làm ${worked})` : ""}, không có lỗi gì.
+Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn muốn huỷ?`
+          : `Huỷ video “${jobName(j).slice(0, 80)}” trên máy ${wname(j.worker)}? Máy dừng làm video này; phần đã làm vẫn nằm trên máy.`;
+        return sure(ask, fine ? "Vẫn huỷ" : "Huỷ video", true, "Không, để máy làm tiếp").then((y) => y && run(() => R().ask(j.worker, `/api/videos/${j.local_id}/cancel`, "POST", {}), "Đã gửi lệnh huỷ."));
+      }
       if (t.dataset.move) return (async () => {
         // the machine holding it is only off, not gone: when it comes back it will carry on with its own copy
         const half = ["running", "waiting", "uploading"].includes(j.status);
