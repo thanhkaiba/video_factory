@@ -289,7 +289,7 @@
     return own?.length ? own[hashOf(m.id) % own.length].src : m.src || `${W}${m.id}.webp`;
   };
   const pick = (id) => { const was = current().id; try { localStorage.setItem(KEY, id); } catch {} paint(); if (id !== was) dispatchEvent(new CustomEvent('vf-muse-picked', { detail: id })); };
-  const step = (d) => { const l = all(), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };
+  const step = (d) => { const l = pickList(current()), i = l.indexOf(current()); pick(l[(i + d + l.length) % l.length].id); };   // ‹ › skip a picture already passed
   const R = () => window.VF_REMOTE;
   const owner = () => !!R()?.uid?.() && R().role?.() === 'owner';
 
@@ -368,13 +368,19 @@
     return d;
   }
   let choosing = null;  // set while the picker chooses for a channel or a machine: (id | null) => void
+  // the picker shows each picture once: in the funny look (78 reaction pictures for every character) or with the
+  // owner's own character pictures, many characters wear the same one, and the list was the same picture again and again
+  function pickList(cur) {
+    const seen = new Set([thumbOf(cur)]);
+    return all().filter((m) => { if (m.id === cur.id || m.id.startsWith('c_')) return true; const t = thumbOf(m); if (seen.has(t)) return false; seen.add(t); return true; });
+  }
   function picker(opt) {
     const d = dialog(), ask = opt && typeof opt.done === 'function' ? opt : null, cur = (ask?.cur && all().find((m) => m.id === ask.cur)) || current();
     if (choosing && !ask) { const f = choosing; choosing = null; f(null); }
     choosing = ask ? ask.done : null;
     d.innerHTML = `<div class="wf-picker-head"><div><span class="mg-eyebrow">GACHA · 推しを選んで</span><h2>Chọn nhân vật đồng hành</h2></div><button type="button" class="btn icon-only" data-close aria-label="Đóng">×</button></div>
       <div class="wf-grid">${owner() ? '<button type="button" class="wf-add" data-wf-add><span>＋</span><strong>Thêm từ link</strong><small>ảnh hoặc GIF</small></button>' : ''}
-      ${all().map((m, i) => `<button type="button" data-wf="${esc(m.id)}" aria-pressed="${m.id === cur.id}" style="--muse:${m.color}"><img src="${esc(thumbOf(m))}" alt="" width="270" height="360" loading="lazy" decoding="async">${gifOf(m) ? '<em class="wf-gif">GIF</em>' : ''}<b class="wf-rar" aria-hidden="true">★★★★★<i>${String(i + 1).padStart(2, '0')}</i></b>${m.id === cur.id ? '<em class="wf-on">✓ Đang chọn</em>' : ''}<span><strong>${esc(m.name)}</strong><small>${esc(m.series)}</small></span>${m.own && owner() ? `<i data-wf-del="${esc(m.id.slice(2))}" role="button" aria-label="Xoá ${esc(m.name)}" title="Xoá ảnh này">×</i>` : ''}</button>`).join('')}</div>`;
+      ${pickList(cur).map((m, i) => `<button type="button" data-wf="${esc(m.id)}" aria-pressed="${m.id === cur.id}" style="--muse:${m.color}"><img src="${esc(thumbOf(m))}" alt="" width="270" height="360" loading="lazy" decoding="async">${gifOf(m) ? '<em class="wf-gif">GIF</em>' : ''}<b class="wf-rar" aria-hidden="true">★★★★★<i>${String(i + 1).padStart(2, '0')}</i></b>${m.id === cur.id ? '<em class="wf-on">✓ Đang chọn</em>' : ''}<span><strong>${esc(m.name)}</strong><small>${esc(m.series)}</small></span>${m.own && owner() ? `<i data-wf-del="${esc(m.id.slice(2))}" role="button" aria-label="Xoá ${esc(m.name)}" title="Xoá ảnh này">×</i>` : ''}</button>`).join('')}</div>`;
     if (!d.open) d.showModal();
     d.querySelector('.wf-grid > [aria-pressed="true"]')?.scrollIntoView({ block: 'center' });
   }
