@@ -276,7 +276,7 @@
   let jobsTimer = 0;
   function jobsChanged() {  // many small changes arrive together: draw once
     clearTimeout(jobsTimer);
-    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-pipe]").forEach((box) => drawPipe(box)); drawTurns(); if (H.route.page === "dash") (simple() ? simpleHome : drawDash)(); }, 120);
+    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-pipe]").forEach((box) => drawPipe(box)); qa("[data-waits]").forEach((box) => drawWaits(box)); drawTurns(); if (H.route.page === "dash") (simple() ? simpleHome : drawDash)(); }, 120);
   }
 
   // ---------------------------------------------------------------- statuses
@@ -1485,7 +1485,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   async function setTurns(ids, upto) {  // the first upto+1 videos, in this order, are placed by hand
     const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id) && !foreign(waitJob(id)));  // another channel's video is not mine to place
     ch.forEach(([id, p]) => { waitJob(id).prio = p; });
-    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box));
+    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-waits]").forEach((box) => { box._html = ""; drawWaits(box); });
     const real = ch.filter(([id]) => !id.startsWith("demo-"));
     try { for (let i = 0; i < real.length; i += 4) await Promise.all(real.slice(i, i + 4).map(([id, p]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: p, updated: now() }))); say("Đã đổi thứ tự làm."); }
     catch (err) { say(err.message || "Chưa đổi được thứ tự. Thử lại sau ít phút.", true); }
@@ -1609,12 +1609,13 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", end); grip.addEventListener("pointercancel", end);
     });
   }
-  // ---------------------------------------------------------------- the queue as a pipeline: where every video is now
-  // One column per step a video goes through (waiting for a machine, script, voice, pictures, editing, review and
-  // posting, just on air), each video a card in the column of the step it is in, with its channel, its machine, how far
-  // the step is and how long it has been worked on. What failed is a red strip above, what waits for the person is
-  // marked. Machines on top: which one is doing what. The full list with its filters and buttons stays below, folded.
-  const PIPE = [["wait", "待機", "Chờ máy", "clock"], ["script", "脚本", "Kịch bản", "edit"], ["voice", "声", "Giọng đọc", "chat"], ["pics", "絵", "Hình ảnh", "image"], ["cut", "編集", "Dựng", "film"], ["post", "公開", "Duyệt & đăng", "upload"], ["air", "放送", "Lên sóng 24 giờ", "play"]];
+  // ---------------------------------------------------------------- the queue: what waits, and the pipeline machine by machine
+  // Two parts. "Chưa vào dây chuyền": the videos nobody has started, those a machine has already taken (it makes them
+  // next, in its own order) and the shared line (put in order here: ⤒ to the front, ▲ ▼ one place). Then "Dây chuyền":
+  // one lane per machine, one column per step (script, voice, pictures, editing, review and posting); each video a card
+  // in its machine's lane, in the column of the step it is in. Failed videos are a red strip, the last day's videos on
+  // air a strip below. The full list with its filters and buttons stays at the end, folded.
+  const PIPE = [["script", "脚本", "Kịch bản", "edit"], ["voice", "声", "Giọng đọc", "chat"], ["pics", "絵", "Hình ảnh", "image"], ["cut", "編集", "Dựng", "film"], ["post", "公開", "Duyệt & đăng", "upload"]];
   const PIPE_STAGE = { download: "script", transcribe: "script", translate: "script", research: "script", script: "script", voice: "voice", images: "pics", sheets: "pics", clips: "pics", thumbnail: "cut", render: "cut", check: "cut" };
   function pipeOf(j) {
     if (j.hidden) return "";
@@ -1627,42 +1628,73 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     if (j.status === "running") return PIPE_STAGE[j.stage] || "script";
     return "";
   }
-  function pipeCard(id, j) {
-    const c = H.channels[j.channel] || {}, mine = !foreign(j) || boss(), p = Math.max(0, Math.min(100, Math.round((Number(j.progress) || 0) * 100)));
-    const name = mine ? jobName(j) : "Video của kênh khác", w = j.worker ? wname(j.worker) : "";
+  const pipeMine = (j) => !foreign(j) || boss();
+  function pipeCard(id, j, opt = {}) {
+    const c = H.channels[j.channel] || {}, mine = pipeMine(j), p = Math.max(0, Math.min(100, Math.round((Number(j.progress) || 0) * 100))), k = pipeOf(j);
+    const name = mine ? jobName(j) : "Video của kênh khác";
     const flag = quotaWait(j) ? `<span class="pp-flag info">${icon("clock", "ic")} Chờ đăng lại ${e(/lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1] || "")}</span>`
       : isReview(j) ? `<span class="pp-flag warn">${icon("edit", "ic")} Chờ bạn duyệt</span>`
-      : j.status === "error" ? `<span class="pp-flag bad">${icon("bad", "ic")} ${e(String(j.error || "Lỗi").slice(0, 70))}</span>`
-      : j.later ? `<span class="pp-flag">⏸ Tạm dừng</span>` : j.status === "uploading" ? `<span class="pp-flag info">${icon("upload", "ic")} Đang đăng</span>` : "";
-    const step = j.status === "running" ? `${e(STAGE[j.stage] || j.stage || "bắt đầu")}` : j.status === "queued" ? "hàng đợi chung" : ["claimed", "waiting"].includes(j.status) ? "hàng đợi của máy" : "";
-    const worked = mine ? workedTxt(j) : "";
-    return `<a class="pp-card" href="${mine ? href("c", j.channel, "videos") : "#"}" ${mine ? "" : 'aria-disabled="true"'}>
-      <span class="pp-ch">${mine ? avatar(c, 18) : ""}<span>${e(mine ? c.name || j.channel : "Kênh khác")}</span></span>
+      : j.status === "error" ? `<span class="pp-flag bad">${e(String(j.error || "Lỗi").slice(0, 90))}</span>`
+      : j.status === "uploading" ? `<span class="pp-flag info">${icon("upload", "ic")} Đang đăng</span>` : "";
+    const worked = mine ? workedTxt(j) : "", run = j.status === "running" || j.status === "uploading";
+    const steps = PIPE.findIndex(([x]) => x === k);
+    return `<a class="pp-card pp-k-${k} ${run ? "pp-run" : ""}" href="${mine ? href("c", j.channel, "videos") : "#"}" ${mine ? "" : 'aria-disabled="true"'}>
+      <span class="pp-ch">${mine ? avatar(c, 18) : ""}<span>${e(mine ? c.name || j.channel : "Kênh khác")}</span>${opt.machine && j.worker ? `<em>${e(wname(j.worker))}</em>` : ""}</span>
       <b class="pp-t">${e(name)}</b>${flag}
-      ${j.status === "running" || j.status === "uploading" ? `<span class="pp-bar"><i style="width:${p}%"></i></span>` : ""}
-      <span class="pp-m">${step ? `<span>${step}${j.status === "running" ? ` · ${p}%` : ""}</span>` : ""}${w ? `<span>${icon("cpu", "ic")} ${e(w)}${live(j.worker) ? "" : " (tắt)"}</span>` : ""}${worked ? `<span>${icon("clock", "ic")} ${e(worked)}</span>` : ""}</span></a>`;
+      ${steps >= 0 ? `<span class="pp-steps" aria-hidden="true">${PIPE.map((_, x) => `<i class="${x < steps ? "done" : x === steps ? "now" : ""}"></i>`).join("")}</span>` : ""}
+      ${run ? `<span class="pp-bar"><i style="width:${p}%"></i></span>` : ""}
+      <span class="pp-m">${j.status === "running" ? `<span>${e(STAGE[j.stage] || j.stage || "bắt đầu")} · ${p}%</span>` : ""}${worked ? `<span>${icon("clock", "ic")} ${e(worked)}</span>` : ""}</span></a>`;
   }
   function drawPipe(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), by = {};
     for (const [id, j] of all) { const k = pipeOf(j); if (k) (by[k] ||= []).push([id, j]); }
-    for (const k in by) by[k].sort(([, a], [, b]) => (k === "air" ? (+b.updated || 0) - (+a.updated || 0) : (Number(b.progress) || 0) - (Number(a.progress) || 0) || (+a.created || 0) - (+b.created || 0)));
-    const need = all.filter(([, j]) => isReview(j)).length, err = (by.err || []).length;
-    const making = all.filter(([, j]) => ["running", "uploading"].includes(j.status)).length, waiting = (by.wait || []).length;
-    // the machines: each one's state and the video it is on
-    const mach = machines().map((id) => { const i = H.workers[id]?.info || {}, d = i.doing, j = d?.hub && H.jobs[d.hub], on = live(id);
-      const what = !on ? "tắt" : d ? `${STAGE[d.stage] || d.stage || "đang làm"} ${Math.round((Number(d.progress) || 0) * 100)}%` : i.state === "setup" ? "đang cài đặt" : "rảnh";
-      return `<span class="pp-mach ${on ? (d ? "run" : "ok") : "off"}" title="${e(j && (!foreign(j) || boss()) ? jobName(j) : "")}"><i></i><b>${e(wname(id))}</b><small>${e(what)}</small></span>`; }).join("");
-    const html = `<div class="pp-top"><div class="pp-sum"><span><b>${making}</b> đang làm</span><span><b>${waiting}</b> chờ máy</span>${need ? `<a href="${href("queue")}?f=review" class="warn"><b>${need}</b> chờ bạn duyệt</a>` : ""}${err ? `<span class="bad"><b>${err}</b> lỗi</span>` : ""}</div><div class="pp-machs">${mach}</div></div>
-      ${err ? `<div class="pp-err"><span class="pp-k bad">${icon("bad", "ic")} Lỗi</span><div class="pp-row">${by.err.map(([id, j]) => pipeCard(id, j)).join("")}</div></div>` : ""}
-      <div class="pp-board" role="list">${PIPE.map(([k, jp, vn, ic]) => { const list = by[k] || [];
-        return `<section class="pp-col pp-${k}" role="listitem"><h3 class="pp-h">${icon(ic, "ic")}<span>${vn}</span><small lang="ja">${jp}</small><i>${list.length}</i></h3><div class="pp-cards">${list.length ? list.map(([id, j]) => pipeCard(id, j)).join("") : '<div class="pp-none">—</div>'}</div></section>`; }).join("")}</div>`;
+    const err = by.err || [], air = (by.air || []).sort(([, a], [, b]) => (+b.updated || 0) - (+a.updated || 0));
+    const need = all.filter(([, j]) => isReview(j)).length, making = all.filter(([, j]) => ["running", "uploading"].includes(j.status)).length;
+    // the lanes: every machine, then (rarely) videos in the pipeline with no machine named
+    const inPipe = all.filter(([, j]) => PIPE.some(([x]) => x === pipeOf(j)));
+    const ids = machines(), lost = inPipe.filter(([, j]) => !ids.includes(j.worker));
+    const lane = (id) => {
+      const mine = inPipe.filter(([, j]) => (id ? j.worker === id : !ids.includes(j.worker)));
+      const i = id ? H.workers[id]?.info || {} : {}, on = id ? live(id) : true, g = i.m?.gpus?.[0];
+      const st = !id ? "" : !on ? "Tắt" : mine.some(([, j]) => j.status === "running") ? "Đang làm" : i.state === "setup" ? "Đang cài đặt" : mine.length ? "Chờ" : "Rảnh";
+      const cls = !id ? "" : !on ? "off" : st === "Đang làm" ? "run" : "ok";
+      return `<div class="pp-lane ${cls}"><div class="pp-lh"><i class="pp-dot"></i><b>${id ? e(wname(id)) : "Chưa rõ máy"}</b><small>${e(st)}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}</small></div>
+        ${PIPE.map(([k]) => { const here = mine.filter(([, j]) => pipeOf(j) === k); return `<div class="pp-cell" data-k="${k}">${here.map(([jid, j]) => pipeCard(jid, j)).join("")}</div>`; }).join("")}</div>`;
+    };
+    const html = `<div class="pp-sum"><span class="run"><b>${making}</b> đang làm</span>${need ? `<a href="${href("queue")}?f=review" class="warn"><b>${need}</b> chờ bạn duyệt</a>` : ""}${err.length ? `<span class="bad"><b>${err.length}</b> lỗi</span>` : ""}<span><b>${air.length}</b> lên sóng 24 giờ</span></div>
+      ${err.length ? `<div class="pp-strip pp-errs"><span class="pp-k bad">${icon("bad", "ic")} Lỗi</span><div class="pp-row">${err.map(([id, j]) => pipeCard(id, j, { machine: true })).join("")}</div></div>` : ""}
+      <div class="pp-grid"><div class="pp-head"><span></span>${PIPE.map(([, jp, vn, ic]) => `<span class="pp-hc">${icon(ic, "ic")}<b>${vn}</b><small lang="ja">${jp}</small></span>`).join("")}</div>
+        ${ids.map(lane).join("")}${lost.length ? lane("") : ""}${ids.length ? "" : '<div class="muted" style="padding:12px">Chưa có máy nào.</div>'}</div>
+      ${air.length ? `<div class="pp-strip pp-airs"><span class="pp-k ok">${icon("play", "ic")} Lên sóng 24 giờ</span><div class="pp-row">${air.map(([id, j]) => pipeCard(id, j)).join("")}</div></div>` : ""}`;
     if (box._html !== html) { box._html = html; box.innerHTML = html; }
   }
+  // ---- what has not started yet: taken by a machine (it makes them next) and the shared line, in order
+  function drawWaits(box) {
+    if (!box) return;
+    const taken = [...jobsOf(), ...othersJobs()].filter(([, j]) => !j.hidden && j.worker && ["claimed", "waiting"].includes(j.status)).sort(([, a], [, b]) => (+a.claimed || +a.created || 0) - (+b.claimed || +b.created || 0));
+    const line = turnOrder(), mineCount = line.filter(([, j]) => pipeMine(j)).length;
+    const row = (id, j, n, where, move) => { const c = H.channels[j.channel] || {}, mine = pipeMine(j);
+      return `<li class="pw-row" data-id="${e(id)}"><span class="pw-n">${n}</span>${mine ? avatar(c, 26) : '<span class="pw-x"></span>'}<span class="pw-txt"><b>${e(mine ? jobName(j) : "Video của kênh khác")}</b><small>${e(mine ? c.name || j.channel : "Kênh khác")} · ${where} · chờ ${e(ago(+j.created || now()).replace(/ trước$/, ""))}</small></span>
+        ${move && mine ? `<span class="pw-acts"><button type="button" class="btn small icon-only" data-pw="top" title="Lên đầu">⤒</button><button type="button" class="btn small icon-only" data-pw="up" title="Lên một chỗ">▲</button><button type="button" class="btn small icon-only" data-pw="down" title="Xuống một chỗ">▼</button></span>` : ""}</li>`; };
+    const byMach = {}; for (const [id, j] of taken) (byMach[j.worker] ||= []).push([id, j]);
+    const html = !taken.length && !line.length ? '<div class="muted pw-empty">Không có video nào đang chờ: máy nào rảnh sẽ nhận ngay khi bạn tạo video.</div>'
+      : `${Object.entries(byMach).map(([w, list]) => `<div class="pw-g"><div class="pw-gh">${icon("cpu", "ic")} <b>${e(wname(w))}</b> sẽ làm tiếp <small>(máy đã nhận, làm theo thứ tự của máy)</small></div><ol class="pw-list">${list.map(([id, j], n) => row(id, j, n + 1, "máy đã nhận", false)).join("")}</ol></div>`).join("")}
+        ${line.length ? `<div class="pw-g"><div class="pw-gh">${icon("list", "ic")} <b>Hàng đợi chung</b> <small>máy rảnh nhận từ trên xuống${mineCount > 1 ? " · ⤒ ▲ ▼ để đổi chỗ" : ""}</small></div><ol class="pw-list" data-line>${line.map(([id, j], n) => row(id, j, n + 1, "chờ máy rảnh", true)).join("")}</ol></div>` : ""}`;
+    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+    const card = box.closest(".card"); if (card) card.querySelector(".pw-count").textContent = String(taken.length + line.length);
+    box.onclick = (ev) => {
+      const b = ev.target.closest("[data-pw]"); if (!b) return;
+      const order = line.map(([id]) => id), id = b.closest("li").dataset.id, i = order.indexOf(id); if (i < 0) return;
+      if (b.dataset.pw === "top") { order.splice(i, 1); order.unshift(id); setTurns(order, 0); }
+      else if (b.dataset.pw === "up" && i > 0) { [order[i - 1], order[i]] = [order[i], order[i - 1]]; setTurns(order, i); }
+      else if (b.dataset.pw === "down" && i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; setTurns(order, i + 1); }
+    };
+  }
   function drawQueue() {
-    $v().innerHTML = `<div class="card pp-card-wrap"><div class="head"><h2>Dây chuyền video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-pipe></div></div><div class="card" id="turns" hidden></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
+    $v().innerHTML = `<div class="card pw-card"><div class="head"><h2>Chưa vào dây chuyền <span class="badge pw-count">0</span></h2>${newVideoBtn("btn primary small") || ""}</div><div data-waits></div></div><div class="card pp-wrap"><div class="head"><h2>Dây chuyền theo máy</h2></div><div data-pipe></div></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
       <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></details>`;
-    bindFilter(); drawJobList(q("[data-jobs]")); drawPipe(q("[data-pipe]"));
+    bindFilter(); drawJobList(q("[data-jobs]")); drawPipe(q("[data-pipe]")); drawWaits(q("[data-waits]"));
     { const d = q("#pp-list"); try { d.open = sessionStorage.getItem("vf-pp-list") === "1" || !!H.filter.q || (H.route.f && H.route.f !== "now"); } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-pp-list", d.open ? "1" : "0"); } catch {} }); }
     if (/[?&]demo=turns\b/.test(location.search) && !DEMO["demo-1"]) chans().slice(0, 3).forEach(([k], c) => { for (let i = 0; i < (c ? 2 : 5); i++) DEMO[`demo-${c * 10 + i + 1}`] = { channel: k, status: "queued", topic: `Video thử ${"ABC"[c]}${i + 1} (không có thật)`, created: now() - 100000 + c * 1000 + i, kind: "video" }; });
     drawTurns();
