@@ -1228,7 +1228,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const cardOf = ([id, j]) => {
       const name = jobName(j), chName = H.channels[j.channel]?.name || j.channel || "(không rõ)";
       const [art, kind, col, p, was] = vcArt(j, id), st = `--p:${was};${col ? `--m:${e(col)};` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
-      const worked = GROUPS.active.includes(j.status) || isReview(j) ? workedTxt(j) : "";
+      const worked = (GROUPS.active.includes(j.status) || isReview(j)) && !foreign(j) ? workedTxt(j) : "";   // another channel's video: its hours are not said
       const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>${worked ? `<span class="vc-worked" title="Thời gian máy đã làm video này (không tính lúc chờ)">${icon("clock", "ic")} ${worked}</span>` : ""}`;
       if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
         <h3 class="vc-title">${X_NAME}</h3><div class="vc-x-step">${["running", "uploading"].includes(j.status) ? `Đang ${e((STAGE[j.stage] || j.stage || "làm").toLowerCase())} · <b>${p}%</b>` : j.worker ? "Máy đã nhận, chờ tới lượt" : "Chờ máy nhận"}</div><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
