@@ -3520,3 +3520,9 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 @media (prefers-reduced-motion:reduce) { .fx-hall.run .fx-belt, .fx-mc.on .fx-girl { animation:none !important; } }
 .fx-box .fx-crate, .fx-hall .fx-ride .fx-crate, .fx-dock .fx-box .fx-crate { width:100% !important; height:100% !important; border:0 !important; border-radius:0 !important; background:none !important; }
 .fx-box .fx-face { display:none; }
+
+/* the flat 2D carton: the number on its front */
+.fx-box .fx-crate { position:absolute; inset:0; width:100% !important; height:100% !important; overflow:visible; }
+.fx-box .fx-num { margin-top:14px; font:900 15px/1 var(--display,inherit); color:#fff; text-shadow:0 0 3px #1a1423, 0 1px 0 #1a1423, 1px 0 0 #1a1423, -1px 0 0 #1a1423, 0 -1px 0 #1a1423; }
+.fx-hall .fx-ride .fx-num { font-size:17px; }
+.fx-box { filter:drop-shadow(0 5px 4px #0009); }
