@@ -1260,6 +1260,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       // YouTube took no more today: "Đăng tay" opens the video on its machine's own page (title, description, tags,
       // the video and thumbnail to download) to put it up by hand in YouTube Studio
       if (j.worker && j.local_id && quotaWait(j)) acts.push(`<button class="btn small primary" data-open="${e(id)}" title="Mở video trên máy ${e(wname(j.worker))} (localhost): tiêu đề, mô tả, từ khoá, tải video và thumbnail để đăng tay">${icon("upload", "ic")} Đăng tay</button>`);
+      if (j.worker && j.local_id && quotaWait(j)) acts.push(`<button class="btn small" data-mdone="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'} title="Đã tự đăng video này trong YouTube Studio: dán link để máy ghi nhận và không tự đăng lại">Đã đăng tay</button>`);
       if (j.worker && j.local_id && !quotaWait(j)) acts.push(`<button class="btn small ${isReview(j) ? "primary" : ""}" data-open="${e(id)}" ${live(j.worker) ? `title="Mở màn hình của máy ${e(wname(j.worker))} để ${isReview(j) ? "xem và duyệt" : "xem"} video này"` : `disabled title="Máy ${e(wname(j.worker))} đang tắt — bật máy để ${isReview(j) ? "duyệt" : "xem"}"`}>${isReview(j) ? "Xem &amp; duyệt" : "Xem"}</button>`);
       if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) { for (let i = 0; i < acts.length; i++) acts[i] = acts[i].replace(/>Xem<\/button>$/, ">Chi tiết</button>"); acts.unshift(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`); }
       if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
@@ -1402,6 +1403,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         }, "Máy đang cắt Short (vài phút). Xong sẽ hiện ở hàng Shorts.")); }
       if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
       if (t.dataset.thumbs) return void thumbsBox(H.jobs[t.dataset.thumbs]);
+      // put up by hand in YouTube Studio: its link makes the machine take the video as published and stop uploading it
+      if (t.dataset.mdone) { const j = H.jobs[t.dataset.mdone]; if (!j) return;
+        return void dialog(e(`Dán link YouTube của “${jobName(j).slice(0, 80)}” bạn vừa đăng tay. Máy ghi nhận video đã lên và không tự đăng lại nữa.`), "Xác nhận đã đăng", false, true, "").then((url) => url && run(async () => {
+          try { await R().ask(j.worker, `/api/videos/${j.local_id}/manual_done`, "POST", { url: url.trim() }, 60000); }
+          catch (err) { throw new Error(/404|Not Found/i.test(err.message || "") ? "Máy chưa có bản mới để ghi nhận đăng tay (cần build)." : err.message); }
+        }, "Đã ghi nhận: video đã lên YouTube, máy không tự đăng lại nữa.")); }
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
