@@ -2729,8 +2729,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     box.innerHTML = machineOverview();
     stageArt();
   }
-  function addMachineBox() {
-    if (!boss()) return;
+  function addMachineBox() {   // Admin tổng or a channel manager (the server checks)
     const d = document.createElement("dialog");
     if (!d.showModal) return;
     d.className = "vf-dlg"; d.style.cssText = "border:0;padding:0;background:transparent;color:inherit;width:min(540px,calc(100vw - 32px));max-width:none";

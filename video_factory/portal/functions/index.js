@@ -16,10 +16,12 @@ const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 const ROLES = ["both", "gpu", "ai"];
 
-const { ownerOnly } = require("./access");  // machines are the owner's alone
+const { ownerOnly, actingOwner, emailKey } = require("./access");  // taking machines away stays the owner's alone
 
+// A new machine: Admin tổng, or a channel manager (the machine is then in their charge from the start)
 exports.createWorker = onCall(async (req) => {
-  const uid = await ownerOnly(req);
+  const uid = await actingOwner(req);
+  const member = req.auth.uid !== uid ? emailKey(req.auth.token.email) : "";
   const name = String(req.data?.name || "").trim().slice(0, 60);
   // Every machine is a full worker (writes, makes the video, uploads it). The narrower roles stay possible
   // for a set-up that wants them, but the portal no longer offers the choice.
@@ -30,7 +32,7 @@ exports.createWorker = onCall(async (req) => {
   const old = (await ref.get()).val();
   if (old && !old.revoked) throw new HttpsError("already-exists", "Đã có máy tên này. Thu hồi nó trước, hoặc đặt tên khác.");
   const key = crypto.randomBytes(32).toString("base64url");
-  await ref.set({ name, roles, hash: sha(key), created: Date.now(), revoked: false });
+  await ref.set({ name, roles, hash: sha(key), created: Date.now(), revoked: false, ...(member ? { admin: String(req.auth.token.email).toLowerCase().slice(0, 120), by: member } : {}) });
   return { id, key, roles };
 });
 
