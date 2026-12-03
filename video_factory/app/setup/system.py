@@ -774,6 +774,8 @@ def recommend() -> dict:
         tier = "GPU 12-16 GB"
         # 8-bit Z-Image: the whole model on the card (the 16-bit one spills into RAM on 12 GB and runs slow)
         small = vram < 14
+        if small or (ram and ram < 48):   # one video at a time: two at once run a small card or 32 GB of RAM out
+            settings.update(overlap_jobs=False, write_ahead=False)
         settings.update(image_workflow="z_image_turbo_fp8.json" if small else "z_image_turbo.json", music_backend="comfyui", comfy_extra_args="")
         models = ["z_image_turbo_fp8" if small else "z_image_turbo", "ace_step"]
         notes.append("Clip video AI (Wan 2.2 14B) quá nặng cho mức VRAM này nên để tắt.")

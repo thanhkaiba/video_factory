@@ -3030,9 +3030,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function coolView(id) {
     const k = H.workers[id]?.caps?.keep_cool; if (!k) return "";
     const t = H.workers[id]?.info?.m?.gpus?.[0]?.temp;
-    return `<div class="md-cool"><div><b>${icon("flame", "ic")} Giữ mát</b> <span class="muted">${k.on ? `bật · nghỉ khi card ${k.hot}°C, vẽ tiếp khi xuống ${k.ok}°C` : "tắt · card chạy hết sức"}${t != null ? ` · bây giờ ${Math.round(t)}°C` : ""}</span></div>
+    const one = H.workers[id]?.caps?.one_job;
+    const solo = one == null ? "" : `<div class="md-cool"><div><b>${icon("cpu", "ic")} Mỗi lần một video</b> <span class="muted">${one ? "bật · máy làm xong video này mới bắt đầu video sau" : "tắt · máy viết trước / dựng song song video sau"}</span></div>
+      ${boss() ? `<button type="button" class="btn small ${one ? "" : "primary"}" data-solo="${e(id)}" data-solo-on="${one ? 0 : 1}" ${live(id) ? "" : "disabled"}>${one ? "Tắt" : "Bật"}</button>` : ""}</div>`;
+    return solo + `<div class="md-cool"><div><b>${icon("flame", "ic")} Giữ mát</b> <span class="muted">${k.on ? `bật · nghỉ khi card ${k.hot}°C, vẽ tiếp khi xuống ${k.ok}°C` : "tắt · card chạy hết sức"}${t != null ? ` · bây giờ ${Math.round(t)}°C` : ""}</span></div>
       ${boss() ? `<button type="button" class="btn small ${k.on ? "" : "primary"}" data-cool="${e(id)}" data-cool-on="${k.on ? 0 : 1}" ${live(id) ? "" : "disabled"}>${k.on ? "Tắt" : "Bật"}</button>` : ""}</div>`;
   }
+  document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-solo]"); if (!b) return;
+    const on = b.dataset.soloOn === "1", id = b.dataset.solo;
+    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { overlap_jobs: !on, write_ahead: !on }, 60000); const c = H.workers[id]?.caps; if (c) c.one_job = on; b.closest(".md-cool").outerHTML = ""; drawLive(id); }, on ? "Máy sẽ làm mỗi lần một video." : "Máy làm song song như trước."); });
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-cool]"); if (!b) return;
     const on = b.dataset.coolOn === "1", id = b.dataset.cool;
     run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { keep_cool: on }, 60000); const k = H.workers[id]?.caps?.keep_cool; if (k) k.on = on; b.closest(".md-cool").outerHTML = coolView(id); }, on ? "Đã bật giữ mát: card nghỉ khi quá nóng." : "Đã tắt giữ mát."); });
