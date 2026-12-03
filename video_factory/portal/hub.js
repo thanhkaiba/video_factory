@@ -1708,7 +1708,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // [key, name, x (% of the hall), the share of the video's progress the step covers]
   const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
   const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
-  const FX_ART = "/static/art/factory2/";
+  const FX_ART = "/static/art/factory3/";
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
   // where a video is in the factory: its station (a video on air the last 6 hours whose Short is still being cut is at the last one)
   const fxStage = (j) => { const k = pipeOf(j); return k === "air" ? "" : k; };   // the Short is a step of the video itself (status uploading, stage short)   // a Short is cut and posted in a few minutes: one not there after 20 is not being made (YouTube's limit, a failure), and the box leaves
@@ -1731,7 +1731,11 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     err: ["#3a1a1f", "#2a1216", "#ef4444", '<path d="M20 22l8 10-4 6 10 12" stroke="#ef4444" stroke-width="2" fill="none"/><circle cx="46" cy="26" r="4" fill="#ef4444"/>'],
   };
   FX_BOX.script = FX_BOX.wait; FX_BOX.air = FX_BOX.short;
-  const fxCarton = (k) => { const [lid, body, neon, deco] = FX_BOX[k] || FX_BOX.wait;
+  // the boxes are drawn (1920s steam factory): a rusty iron box at first, finer at each step, a worn 1930s red tin
+  // box for YouTube and the Short; a failed one is the rusty box, cracked by the page (fx-k-err)
+  const FX_BOXPIC = { wait: "wait", script: "wait", voice: "voice", pics: "pics", cut: "cut", post: "post", short: "short", air: "short", err: "wait" };
+  const fxCarton = (k) => `<img class="fx-crate" src="${FX_ART}box_${FX_BOXPIC[k] || "wait"}.webp" alt="" draggable="false">`;
+  const fxCartonSvg = (k) => { const [lid, body, neon, deco] = FX_BOX[k] || FX_BOX.wait;
     return `<svg class="fx-crate" viewBox="0 0 64 60" aria-hidden="true"><rect x="6" y="18" width="52" height="38" rx="3" fill="${body}" stroke="${neon}" stroke-width="2.5"/><path d="M4 12h56v8H4z" fill="${lid}" stroke="${neon}" stroke-width="2.5" stroke-linejoin="round"/><path d="M9 21h46" stroke="#fff1" stroke-width="2"/><path d="M8 52h6M50 52h6" stroke="${neon}" stroke-width="2" stroke-linecap="round" opacity=".8"/>${deco}</svg>`; };
   // the video a machine makes after the one it is on: one it has already taken and keeps waiting, else the first
   // package on its own rail or on the shared rail that it can make
@@ -1789,7 +1793,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="fx-shared"><img class="fx-store-art" src="${FX_ART}store.webp" alt=""><div class="fx-rail-box"><span class="fx-lbl">${icon("box", "ic")} Ray chung <b data-fx-n>0</b> <small>máy nào rảnh trước nhận trước · giữ hộp rồi kéo</small></span><div data-lane-box=""></div></div></div>
         <div class="fx-floor">${ids.map((id) => `<section class="fx-shop" data-shop="${e(id)}">
           <div class="fx-branch"><div data-lane-box="${e(id)}"></div></div>
-          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span>
+          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span><img class="fx-house-girl" src="${FX_ART}dock.webp" alt="" aria-hidden="true" draggable="false">
             <span class="fx-house-h"><b>Xưởng ${e(wname(id))}</b><small data-fx-st2></small></span>
             <span class="fx-house-now" data-now></span><span class="fx-house-go" aria-hidden="true">${icon("down", "ic")}</span></button>
           <div class="fx-pan" data-pan="${e(id)}" hidden><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">

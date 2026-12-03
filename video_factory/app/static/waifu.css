@@ -3655,3 +3655,38 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-house, .fx-pan { position:relative; z-index:1; }
 .fx-branch .fx-rail .fx-slot:first-child { box-shadow:0 0 0 2px #22d3ee55, 0 0 14px #22d3ee33; }
 @media (max-width:760px) { .fx-shop { --c:50px; } .fx-branch .fx-rail { margin-right:54px; } .fx-shop::before { right:10px; width:44px; } .fx-shop::after { right:27px; width:27px; } }
+
+/* ================================================================== 1920s steam factory: rusty track, iron boxes, sepia and soot */
+.fx-yard { --rust1:#9a6544; --rust2:#6e4128; }
+.fx-rail::before, .fx-floor::before { filter:drop-shadow(0 4px 8px #000a); box-shadow:none; border-radius:2px; }
+.fx-rail::before { background:url('/static/art/factory3/rail.webp') left center / auto 100% repeat-x; height:44px; }
+.fx-floor::before { background:url('/static/art/factory3/rail_v.webp') center top / 100% auto repeat-y; width:44px; left:2px; }
+.fx-branch::before, .fx-shop::before { border-color:var(--rust1); filter:drop-shadow(0 1px 0 #2b1a10) drop-shadow(0 3px 4px #000a); }
+.fx-branch::after, .fx-shop::after { border-color:var(--rust2); filter:drop-shadow(0 1px 0 #2b1a10) drop-shadow(0 3px 4px #000a); }
+.fx-shared { background:linear-gradient(180deg,#2b2019,#1b140f); border:2px solid #5a3e2a; box-shadow:inset 0 0 0 1px #0008, 0 10px 24px #0008; }
+.fx-shared .fx-lbl, .fx-shared .fx-lbl b { color:#f3d9a8; } .fx-lbl small { color:#c9ab84 !important; }
+.fx-house { background:linear-gradient(180deg,#1b140fee,#120d0aee), url('/static/art/factory3/hall.webp') center/cover; border:2px solid #5a3e2a; box-shadow:0 10px 26px #0009, inset 0 0 40px #e0782018; }
+.fx-roof { background:repeating-linear-gradient(90deg,#6e4128 0 22px,#4a2c1b 22px 24px); opacity:1; height:14px; top:-14px; box-shadow:inset 0 3px 0 #9a6544; }
+.fx-house:hover { border-color:#c98a4b; } .fx-shop.run .fx-house { border-color:#c98a4b; box-shadow:0 10px 26px #0009, 0 0 0 2px #c98a4b44, inset 0 0 40px #e0782022; }
+.fx-house-h b { color:#f8e7c4; font-family:Georgia, 'Times New Roman', serif; letter-spacing:.02em; } .fx-house-h small { color:#c9ab84; }
+.fx-house-now small { color:#f0b46a; } .fx-house-go .ic { color:#e0a35c; }
+.fx-slot { border-color:#c9ab8466; background:#1b140f88; border-radius:6px; }
+.fx-slot-n { color:#f3d9a8cc; font-family:Georgia, serif; }
+.fx-slot.hot { border-color:#f0b46a; background:#f0b46a22; box-shadow:0 0 16px #f0b46a55; }
+.fx-lifting .fx-slot { border-color:#f0b46acc; }
+.fx-branch .fx-rail .fx-slot:first-child { box-shadow:0 0 0 2px #f0b46a55, 0 0 14px #f0b46a33; }
+.fx-box .fx-crate { object-fit:contain; filter:drop-shadow(0 4px 3px #000b); }
+.fx-box.fx-k-post .fx-crate, .fx-box.fx-k-short .fx-crate, .fx-box.fx-k-air .fx-crate { filter:drop-shadow(0 0 8px #ff3b3b66) drop-shadow(0 4px 3px #000b); }
+.fx-box.fx-k-err .fx-crate { filter:sepia(.4) hue-rotate(-20deg) saturate(1.6) brightness(.8) drop-shadow(0 0 6px #ef4444aa); }
+.fx-box[class*="fx-k-"] { filter:none !important; }
+.fx-box .fx-num { color:#fff7e6; text-shadow:0 0 3px #000, 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 0 8px #000; }
+.fx-box .fx-ch { box-shadow:0 0 0 2px #1b140f, 0 0 0 3px #c98a4b; }
+.fx-hall { filter:sepia(.15); }
+.fx-mc .fx-st-n { background:#2b2019; color:#f3d9a8; border:1px solid #6e4128; font-family:Georgia, serif; }
+.fx-mc.on .fx-st-n { background:#c9782f; color:#1b140f; border-color:#f0b46a; }
+.fx-belt { background:repeating-linear-gradient(90deg,#3a2a1f 0 14px,#2a1d14 14px 16px) !important; border-top:3px solid #6e4128 !important; border-bottom:3px solid #4a2c1b !important; }
+/* the dock girl lifting a crate at each workshop's door */
+.fx-house { overflow:visible; padding-right:150px; min-height:96px; }
+.fx-house-girl { position:absolute; right:44px; bottom:-2px; height:150px; width:auto; pointer-events:none; z-index:2; filter:drop-shadow(0 6px 8px #000a); }
+.fx-shop.off .fx-house-girl { filter:grayscale(.8) brightness(.7); }
+@media (max-width:760px) { .fx-house { padding-right:96px; } .fx-house-girl { right:30px; height:118px; } }
