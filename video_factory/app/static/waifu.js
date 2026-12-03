@@ -255,6 +255,10 @@
     if (!funnyOn() || img.classList.contains('mx-photo') || img.closest('.md-pk, .md-card, .md-view, .av-pick, .wf-grid, .md-like-bar')) return;
     const nw = img.naturalWidth, nh = img.naturalHeight, cw = img.clientWidth, ch = img.clientHeight;
     if (!nw || !nh || !cw || !ch || Math.max(cw / nw, ch / nh) < 1.8) return;
+    // only a picture that fills a frame of its own: a small face (an avatar, the dot beside a heading) is left as it is,
+    // else it was laid absolute over the page with a blurred copy covering whatever is around it
+    const frame = img.parentElement;
+    if (cw < 140 || ch < 100 || img.matches('.sp-dot, .av, [class*="ava"], summary img') || !frame || getComputedStyle(frame).position === 'static') return;
     // at most 1.5 times its own size, in the middle of the frame
     const k = Math.min(cw / nw, ch / nh, 1.5), w = Math.round(nw * k), h = Math.round(nh * k);
     const set = (p, v) => img.style.setProperty(p, v, 'important');

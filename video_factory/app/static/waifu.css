@@ -2246,7 +2246,7 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3a,#0704
 .gt-stat b { color:var(--c); font-weight:800; }
 @media (prefers-reduced-motion:reduce) { .gt-card { transition:none; } .gt-card .gt-face { animation:none!important; } }
 /* the "funny" look: every picture of a character is a funny anime reaction (art/funny), filling the frame it is put in */
-:root[data-show="funny"] img[src*="/static/art/funny/"]:not(.mx-card):not(.mx-photo):not(.md-zoom-img) { left:0!important; top:0!important; width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:50% 35%!important;
+:root[data-show="funny"] img[src*="/static/art/funny/"]:not(.mx-card):not(.mx-photo):not(.md-zoom-img):not(.sp-dot):not(.av-img):not(.ll-pic) { left:0!important; top:0!important; width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:50% 35%!important;
   transform:none!important; translate:none!important; rotate:none!important; scale:none!important; -webkit-mask-image:none!important; mask-image:none!important; }
 :root[data-show="funny"] .vcard .vc-l.b img { filter:blur(18px) brightness(.4)!important; }
 /* ---- the theme library page (portal, hub.js drawMedia) */
@@ -2927,3 +2927,6 @@ dialog[open] .on-body, dialog[open] .ch-body, dialog[open] .adv-body { overscrol
 
 .ll-pin { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; font-size:15px; }
 .ll-pin b { font:800 1.5rem/1 var(--display, inherit); letter-spacing:.18em; font-variant-numeric:tabular-nums; }
+
+/* the small round face beside a heading keeps its size in every look */
+img.sp-dot { width:30px !important; height:30px !important; max-width:30px !important; position:static !important; }
