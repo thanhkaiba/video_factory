@@ -2854,3 +2854,4 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .md-cool { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:12px 0 0; padding:10px 14px; border:1px solid var(--line,rgba(127,127,127,.3)); border-radius:12px; background:var(--surface); font-size:14px; }
 .sp-row-v .sp-up { color:#16a34a; } :root[data-theme="dark"] .sp-row-v .sp-up { color:#4ade80; } .sp-row-v .sp-up.zero { color:var(--text-2); }
 .sh-side.loading span { opacity:.75; } .sh-side.loading i { animation:sh-pulse 1.2s ease-in-out infinite; } @keyframes sh-pulse { 50% { opacity:.45; } }
+.vc-nums.loading b, .vr-n.loading b { opacity:.6; } .vc-nums.loading svg, .vr-n.loading svg { animation:sh-pulse 1.2s ease-in-out infinite; }

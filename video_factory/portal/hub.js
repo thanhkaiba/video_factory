@@ -1202,10 +1202,18 @@
     }
     // "Video gần đây" on a channel's overview: the newest few as plain rows (state, title, when, its numbers, the way
     // to it) - the full cards with every button are one tap away, on the channel's Video page
+    // the numbers of a channel's videos on YouTube (read once, kept ten minutes): the cards show "…" until they come
+    const statsFor = key && (mode === "channel" || mode === "recent") && H.channels[key]?.has_logins;
+    if (statsFor && !(now() - (H.vstatsGot?.[key] || 0) < 600000) && !H.vstatsBusy) {
+      H.vstatsBusy = true;
+      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); })
+        .catch((err) => { (H.vstatsGot ||= {})[key] = now() - 480000; if (H.vsort) { H.vsort = ""; say(`Chưa lấy được số liệu YouTube: ${err.message || ""}`); } })
+        .finally(() => { H.vstatsBusy = false; if (box.isConnected) { box._html = ""; drawJobList(box); } });
+    }
     if (mode === "recent") {
       const rows = [...list].sort((x, y) => (y[1].updated || y[1].created || 0) - (x[1].updated || x[1].created || 0)).slice(0, box._all ? 200 : 8);
       const html = `<ul class="vrecent">${rows.map(([, j]) => { const vs = j.youtube_id && H.vstats?.[j.youtube_id], on = j.youtube_id && GROUPS.done.includes(j.status);
-        return `<li class="vrc"><div class="vrc-b"><span class="vrc-t" title="${e(jobName(j))}">${e(jobName(j))}</span><div class="vrc-m">${jobLabel(j)}<span class="muted">${ago(j.updated || j.created)}</span>${GROUPS.active.includes(j.status) && workedTxt(j) ? `<span class="vc-worked">${icon("clock", "ic")} đã làm ${workedTxt(j)}</span>` : ""}${vs ? `<span class="vr-n">${icon("eye", "ic")}<b>${nf(vs.views)}</b></span><span class="vr-n">${icon("like", "ic")}<b>${nf(vs.likes)}</b></span><span class="vr-n">${icon("comment", "ic")}<b>${nf(vs.comments)}</b></span>` : ""}</div></div>${on ? `<a class="btn small" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">${icon("play", "ic")} YouTube</a>` : ""}</li>`; }).join("")}</ul>${list.length > rows.length ? `<button type="button" class="btn small" style="margin-top:10px" data-rec-all>Xem cả ${list.length} video</button>` : ""}`;
+        return `<li class="vrc"><div class="vrc-b"><span class="vrc-t" title="${e(jobName(j))}">${e(jobName(j))}</span><div class="vrc-m">${jobLabel(j)}<span class="muted">${ago(j.updated || j.created)}</span>${GROUPS.active.includes(j.status) && workedTxt(j) ? `<span class="vc-worked">${icon("clock", "ic")} đã làm ${workedTxt(j)}</span>` : ""}${vs ? `<span class="vr-n">${icon("eye", "ic")}<b>${nf(vs.views)}</b></span><span class="vr-n">${icon("like", "ic")}<b>${nf(vs.likes)}</b></span><span class="vr-n">${icon("comment", "ic")}<b>${nf(vs.comments)}</b></span><span class="vr-n">${icon("share", "ic")}<b>${vs.shares == null ? "—" : nf(vs.shares)}</b></span>` : j.youtube_id && GROUPS.done.includes(j.status) ? `<span class="vr-n loading">${icon("eye", "ic")}<b>…</b></span><span class="vr-n loading">${icon("like", "ic")}<b>…</b></span><span class="vr-n loading">${icon("comment", "ic")}<b>…</b></span><span class="vr-n loading">${icon("share", "ic")}<b>…</b></span>` : ""}</div></div>${on ? `<a class="btn small" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">${icon("play", "ic")} YouTube</a>` : ""}</li>`; }).join("")}</ul>${list.length > rows.length ? `<button type="button" class="btn small" style="margin-top:10px" data-rec-all>Xem cả ${list.length} video</button>` : ""}`;
       if (box._html !== html) { box._html = html; box.innerHTML = html; }
       box.onclick = (ev) => { if (ev.target.closest("[data-rec-all]")) { box._all = true; box._html = ""; drawJobList(box); } };
       return;
@@ -1282,7 +1290,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       // on air: its picture on YouTube, played right here with a tap (in a window over the page, so the list
       // redrawing as other videos move on never stops it)
       const tv = simple() && j.youtube_id && GROUPS.done.includes(j.status) ? `<button type="button" class="vc-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.remove()" onload="if (this.naturalWidth <= 120) this.parentNode.remove()"><span class="vc-play" aria-hidden="true">▶</span></button>` : "";
-      const vs = j.youtube_id && H.vstats?.[j.youtube_id], nums = vs ? `<div class="vc-nums" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:6px 0"><span title="Lượt xem">👁 <b>${nf(vs.views)}</b></span><span title="Lượt thích">👍 <b>${nf(vs.likes)}</b></span><span title="Bình luận">💬 <b>${nf(vs.comments)}</b></span></div>` : "";
+      // a video on YouTube always shows its four numbers; "…" while they are being read
+      const vs = j.youtube_id && H.vstats?.[j.youtube_id], onYt = j.youtube_id && ["published", "scheduled"].includes(j.status) && H.channels[j.channel]?.has_logins;
+      const n4 = (ic, t, v) => `<span title="${t}">${icon(ic, "ic")} <b>${vs ? (v == null ? "—" : nf(v)) : "…"}</b></span>`;
+      const nums = onYt || vs ? `<div class="vc-nums${vs ? "" : " loading"}" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:6px 0">${n4("eye", "Lượt xem", vs?.views)}${n4("like", "Lượt thích", vs?.likes)}${n4("comment", "Bình luận", vs?.comments)}${n4("share", "Lượt chia sẻ", vs?.shares)}</div>` : "";
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
@@ -1326,7 +1337,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     }).join("");
     // a channel's videos by their numbers on YouTube: which one has the most views, likes, comments. A plain ranked
     // list (place, title, the three numbers, the way to YouTube) instead of the cards; "Mới nhất" brings the cards back.
-    const SORTS = [["", "Mới nhất"], ["views", "Lượt xem"], ["likes", "Lượt thích"], ["comments", "Bình luận"]];
+    const SORTS = [["", "Mới nhất"], ["views", "Lượt xem"], ["likes", "Lượt thích"], ["comments", "Bình luận"], ["shares", "Chia sẻ"]];
     const canSort = mode === "channel" && key && !hid && H.channels[key]?.has_logins;
     const sortKey = canSort ? H.vsort || "" : "";
     const sortBar = canSort ? `<div class="vsort" role="group" aria-label="Sắp xếp video"><span class="vsort-l">${icon("sort", "ic")} Sắp xếp</span>${SORTS.map(([k, t]) => `<button type="button" class="vsort-b" data-vsort="${k}" aria-pressed="${k === sortKey}">${t}</button>`).join("")}</div>` : "";
@@ -1336,13 +1347,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (!rows.length) return '<div class="muted" style="padding:8px 0">Chưa có video nào của kênh trên YouTube.</div>';
       const cell = (k, ic, title, vs) => `<span class="vr-n${k === sortKey ? " on" : ""}" title="${title}">${icon(ic, "ic")}<b>${nf(vs[k] || 0)}</b></span>`;
       return `<ol class="vrank">${rows.map(([id, j, vs], i) => `<li class="vr${i < 3 ? " top" : ""}"><span class="vr-i">${i + 1}</span><a class="vr-pic" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></a>
-        <div class="vr-b"><a class="vr-t" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" title="${e(jobName(j))}">${e(jobName(j))}</a><div class="vr-nums">${cell("views", "eye", "Lượt xem", vs)}${cell("likes", "like", "Lượt thích", vs)}${cell("comments", "comment", "Bình luận", vs)}<button type="button" class="vr-chart" data-chart="${e(id)}" title="Biểu đồ của video này">${icon("chart", "ic")} Biểu đồ</button><span class="vr-when muted">${ago(j.updated || j.created)}</span></div></div></li>`).join("")}</ol>`;
+        <div class="vr-b"><a class="vr-t" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" title="${e(jobName(j))}">${e(jobName(j))}</a><div class="vr-nums">${cell("views", "eye", "Lượt xem", vs)}${cell("likes", "like", "Lượt thích", vs)}${cell("comments", "comment", "Bình luận", vs)}${cell("shares", "share", "Lượt chia sẻ", vs)}<button type="button" class="vr-chart" data-chart="${e(id)}" title="Biểu đồ của video này">${icon("chart", "ic")} Biểu đồ</button><span class="vr-when muted">${ago(j.updated || j.created)}</span></div></div></li>`).join("")}</ol>`;
     };
-    if (sortKey && !H.vstatsGot?.[key] && !H.vstatsBusy) {
-      H.vstatsBusy = true;
-      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); })
-        .catch((err) => { H.vsort = ""; say(`Chưa lấy được số liệu YouTube: ${err.message || ""}`); }).finally(() => { H.vstatsBusy = false; box._html = ""; drawJobList(box); });
-    }
     const raw = sortBar + (sortKey ? ranked() : secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
       + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : ""));
     if (!box._moreBound) { box._moreBound = true; box.addEventListener("toggle", (ev) => { if (ev.target.matches?.(".sp-more")) H.moreOpen = ev.target.open; }, true); }
