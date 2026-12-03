@@ -1713,20 +1713,21 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     return st[2];
   }
   // the box: a crate that gets finer at every step (drawn too), the video's number on it, a small tag for what it waits for
-  // the box: a flat 2D carton seen from the front (lid, body, outline), finer at every step - kraft, taped, a photo
-  // sticker, a film label, gift-wrapped, red with a gold ribbon for YouTube
+  // the box: a flat 2D cyberpunk crate seen from the front (gunmetal, neon edges), finer and more alluring at every
+  // step: unlit, a cyan strip lit, a holo photo, a neon film strip, glossy black with magenta neon and a kiss mark,
+  // chrome red with gold and a glow for YouTube; a failed one cracked with a warning light
   const FX_BOX = {
-    wait: ["#c9a06a", "#b88b52", ""], script: ["#c9a06a", "#b88b52", ""],
-    voice: ["#d6ad73", "#c0955a", '<rect x="27" y="12" width="10" height="42" fill="#5ee7f0" opacity=".9"/>'],
-    pics: ["#e2bd85", "#cfa468", '<rect x="27" y="12" width="10" height="42" fill="#5ee7f0" opacity=".9"/><rect x="38" y="30" width="16" height="13" rx="2" fill="#fff" stroke="#1a1423" stroke-width="1.5"/><path d="M40 41l4-5 3 3 2-2 3 4z" fill="#f472b6"/>'],
-    cut: ["#2b2440", "#211b33", '<rect x="8" y="34" width="48" height="10" fill="#f8fafc"/><path d="M10 36h3v6h-3zM17 36h3v6h-3zM24 36h3v6h-3zM31 36h3v6h-3zM38 36h3v6h-3zM45 36h3v6h-3zM52 36h2v6h-2z" fill="#1a1423"/>'],
-    post: ["#e879f9", "#c026d3", '<rect x="28" y="12" width="8" height="42" fill="#fde047"/><rect x="6" y="30" width="52" height="7" fill="#fde047"/><path d="M32 12c-9-9-15-3-9 1 3 2 9 0 9-1zm0 0c9-9 15-3 9 1-3 2-9 0-9-1z" fill="#fde047" stroke="#1a1423" stroke-width="1.5"/>'],
-    short: ["#f87171", "#dc2626", '<rect x="28" y="12" width="8" height="42" fill="#fcd34d"/><path d="M32 12c-9-9-15-3-9 1 3 2 9 0 9-1zm0 0c9-9 15-3 9 1-3 2-9 0-9-1z" fill="#fcd34d" stroke="#1a1423" stroke-width="1.5"/><path d="M50 18l1.5 3 3 1.5-3 1.5L50 27l-1.5-3-3-1.5 3-1.5z" fill="#fff"/>'],
-    err: ["#9ca3af", "#6b7280", '<path d="M22 26l20 18M42 26L22 44" stroke="#ef4444" stroke-width="5" stroke-linecap="round"/>'],
+    wait: ["#2a2633", "#1f1b29", "#4b4560", ""],
+    voice: ["#2c2838", "#211d2e", "#22d3ee", '<rect x="8" y="27" width="48" height="4" rx="2" fill="#22d3ee"/>'],
+    pics: ["#2e2a3c", "#231f31", "#22d3ee", '<rect x="8" y="27" width="48" height="4" rx="2" fill="#22d3ee"/><rect x="36" y="35" width="17" height="14" rx="2" fill="#a5f3fc" opacity=".9" stroke="#e0f2fe" stroke-width="1"/><path d="M38 47l4-5 3 3 2-2 4 4z" fill="#f0abfc"/>'],
+    cut: ["#18141f", "#100d16", "#f472b6", '<rect x="7" y="34" width="50" height="10" fill="#f472b6"/><path d="M9 36h3v6H9zM16 36h3v6h-3zM23 36h3v6h-3zM30 36h3v6h-3zM37 36h3v6h-3zM44 36h3v6h-3zM51 36h3v6h-3z" fill="#100d16"/>'],
+    post: ["#1a0f1f", "#120a17", "#ff2bd6", '<path d="M8 50l10-10M14 54l14-14" stroke="#ff2bd6" stroke-width="1.5" opacity=".7"/><path d="M38 33c2-3 7-3 7 1 0 3-4 4-5 6-1-2-5-3-5-6 0-4 4-3 3-1z" fill="#ff2bd6"/><path d="M41 46c2-1 4-1 5 0-1 2-4 2-5 0zm0 0c1-1 3-2 5-1" fill="#fb7185" stroke="#be123c" stroke-width=".8"/>'],
+    short: ["#b91c1c", "#7f1d1d", "#fbbf24", '<rect x="28" y="12" width="8" height="42" fill="#fbbf24"/><path d="M32 12c-9-9-15-3-9 1 3 2 9 0 9-1zm0 0c9-9 15-3 9 1-3 2-9 0-9-1z" fill="#fbbf24" stroke="#0b0716" stroke-width="1.5"/><path d="M50 18l1.5 3 3 1.5-3 1.5L50 27l-1.5-3-3-1.5 3-1.5z" fill="#fff"/>'],
+    err: ["#3a1a1f", "#2a1216", "#ef4444", '<path d="M20 22l8 10-4 6 10 12" stroke="#ef4444" stroke-width="2" fill="none"/><circle cx="46" cy="26" r="4" fill="#ef4444"/>'],
   };
-  FX_BOX.air = FX_BOX.short;
-  const fxCarton = (k) => { const [lid, body, deco] = FX_BOX[k] || FX_BOX.wait;
-    return `<svg class="fx-crate" viewBox="0 0 64 60" aria-hidden="true"><rect x="6" y="18" width="52" height="38" rx="3" fill="${body}" stroke="#1a1423" stroke-width="2.5"/><path d="M4 12h56v8H4z" fill="${lid}" stroke="#1a1423" stroke-width="2.5" stroke-linejoin="round"/><path d="M10 24h44" stroke="#0002" stroke-width="2"/>${deco}</svg>`; };
+  FX_BOX.script = FX_BOX.wait; FX_BOX.air = FX_BOX.short;
+  const fxCarton = (k) => { const [lid, body, neon, deco] = FX_BOX[k] || FX_BOX.wait;
+    return `<svg class="fx-crate" viewBox="0 0 64 60" aria-hidden="true"><rect x="6" y="18" width="52" height="38" rx="3" fill="${body}" stroke="${neon}" stroke-width="2.5"/><path d="M4 12h56v8H4z" fill="${lid}" stroke="${neon}" stroke-width="2.5" stroke-linejoin="round"/><path d="M9 21h46" stroke="#fff1" stroke-width="2"/><path d="M8 52h6M50 52h6" stroke="${neon}" stroke-width="2" stroke-linecap="round" opacity=".8"/>${deco}</svg>`; };
   function fxBox(id, j, cls = "", style = "") {
     const mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100), k = fxStage(j) || (j.status === "error" ? "err" : "wait");
     const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : j.status === "uploading" ? "↑" : "";

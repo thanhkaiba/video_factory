@@ -3526,3 +3526,11 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-box .fx-num { margin-top:14px; font:900 15px/1 var(--display,inherit); color:#fff; text-shadow:0 0 3px #1a1423, 0 1px 0 #1a1423, 1px 0 0 #1a1423, -1px 0 0 #1a1423, 0 -1px 0 #1a1423; }
 .fx-hall .fx-ride .fx-num { font-size:17px; }
 .fx-box { filter:drop-shadow(0 5px 4px #0009); }
+
+/* the 2077 crates glow by their step */
+.fx-box.fx-k-voice, .fx-box.fx-k-pics { filter:drop-shadow(0 0 6px #22d3ee88) drop-shadow(0 5px 4px #0009); }
+.fx-box.fx-k-cut { filter:drop-shadow(0 0 7px #f472b699) drop-shadow(0 5px 4px #0009); }
+.fx-box.fx-k-post { filter:drop-shadow(0 0 10px #ff2bd6cc) drop-shadow(0 5px 4px #0009); }
+.fx-box.fx-k-short, .fx-box.fx-k-air { filter:drop-shadow(0 0 12px #fbbf24aa) drop-shadow(0 0 4px #ef4444) drop-shadow(0 5px 4px #0009); }
+.fx-box.fx-k-err { filter:drop-shadow(0 0 8px #ef4444aa) drop-shadow(0 5px 4px #0009); }
+.fx-box .fx-num { text-shadow:0 0 4px #0b0716, 0 1px 0 #0b0716, 1px 0 0 #0b0716, -1px 0 0 #0b0716, 0 0 10px #ff2bd6; }
