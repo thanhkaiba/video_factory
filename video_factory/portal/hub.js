@@ -1827,7 +1827,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     if (el._key === key) return; el._key = key;
     const L = (hall._lay = fxLayout(W, Hh, up)), d = L.d, g = up ? 21 : 20, wide = up ? 66 : 62, ey = 5, id = `fxg${Math.random().toString(36).slice(2, 8)}`;
     hall.style.setProperty("--path", `path("${d}")`); hall.style.setProperty("--mh", `${Math.round(L.mh)}px`); hall.style.setProperty("--tw", `${wide}px`);
-    hall.querySelectorAll(".fx-mc").forEach((m, i) => { const [x, y] = L.pts[i] || [0, 0]; m.style.cssText = `--sx:${(x + W * (up ? 0.1 : 0.03)).toFixed(0)}px;--sy:${(y - wide / 2 + 6).toFixed(0)}px;--p:${FX_ST[i]?.[2] ?? 0}`; });
+    hall.querySelectorAll(".fx-mc").forEach((m, i) => { const [x, y] = L.pts[i] || [0, 0]; const off = W * (up ? 0.1 : 0.03);
+      m.style.cssText = `--sx:${(x + off).toFixed(0)}px;--sy:${(y - wide / 2 + 6).toFixed(0)}px;--bx:${(-off).toFixed(0)}px;--lx:${(up ? W * 0.24 - off : 128 - off).toFixed(0)}px;--p:${FX_ST[i]?.[2] ?? 0}`; });
     // a heavy track seen a little from above: a gravel bed, thick wooden sleepers (lit top, dark side) and two steel
     // rails standing on them (shadow, foot, web, worn bright head): each rail is a band of the path's stroke, the
     // middle masked away
@@ -1882,7 +1883,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const hall of box.querySelectorAll(".fx-hall")) {
       const id = hall.dataset.m, on = live(id), i = H.workers[id]?.info || {}, g = i.m?.gpus?.[0];
       const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(fxStage(j))), err = mine.filter(([, j]) => j.status === "error");
-      const busy = belt.some(([, j]) => ["running", "uploading"].includes(j.status)), at = new Set(belt.filter(([, j]) => ["running", "uploading"].includes(j.status) || fxStage(j) === "short").map(([, j]) => fxStage(j)));
+      const busy = belt.some(([, j]) => ["running", "uploading"].includes(j.status)), at = new Set(belt.map(([, j]) => fxStage(j)));
       hall.className = `fx-hall ${!on ? "off" : busy ? "run" : "idle"}`;
       const stTxt = `${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}`;
       hall.querySelector("[data-fx-st]").textContent = stTxt;
