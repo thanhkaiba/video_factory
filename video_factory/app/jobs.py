@@ -3023,6 +3023,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     costs.begin()
     seg_start = time.time()
     WORKING_SINCE[vid] = seg_start   # the portal shows the time worked so far (hub._job_view)
+    images._log_hook = lambda m, v=vid: db.log(v, m)   # "giữ mát" says its rests in this video's log
     try:
         run_pipeline(vid)
     except Cancelled:

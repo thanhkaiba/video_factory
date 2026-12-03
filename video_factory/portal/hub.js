@@ -3001,6 +3001,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     return `<div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px">${parts.join("")}</div>`;
   }
   // the AI a machine works with: which writes, which reviews, which takes over; whose account; out of quota or not
+  // "Giữ mát": the card rests between pictures once it is hot (a laptop drawing for hours runs at its limit)
+  function coolView(id) {
+    const k = H.workers[id]?.caps?.keep_cool; if (!k) return "";
+    const t = H.workers[id]?.info?.m?.gpus?.[0]?.temp;
+    return `<div class="md-cool"><div><b>${icon("flame", "ic")} Giữ mát</b> <span class="muted">${k.on ? `bật · nghỉ khi card ${k.hot}°C, vẽ tiếp khi xuống ${k.ok}°C` : "tắt · card chạy hết sức"}${t != null ? ` · bây giờ ${Math.round(t)}°C` : ""}</span></div>
+      ${boss() ? `<button type="button" class="btn small ${k.on ? "" : "primary"}" data-cool="${e(id)}" data-cool-on="${k.on ? 0 : 1}" ${live(id) ? "" : "disabled"}>${k.on ? "Tắt" : "Bật"}</button>` : ""}</div>`;
+  }
+  document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-cool]"); if (!b) return;
+    const on = b.dataset.coolOn === "1", id = b.dataset.cool;
+    run(async () => { b.disabled = true; await R().ask(id, "/api/settings", "POST", { keep_cool: on }, 60000); const k = H.workers[id]?.caps?.keep_cool; if (k) k.on = on; b.closest(".md-cool").outerHTML = coolView(id); }, on ? "Đã bật giữ mát: card nghỉ khi quá nóng." : "Đã tắt giữ mát."); });
   function aiView(a) {
     if (!a || !a.ais) return "";
     const hm = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
@@ -3170,7 +3180,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         : note(`<b>Máy đang mất liên lạc.</b> Cách xử lý: mở Video Factory trên máy đó, hoặc kiểm tra mạng của máy. Khi máy kết nối lại, trang này tự cập nhật và các nút điều khiển mở lại.${w.info?.at ? ` Liên lạc cuối: ${ago(w.info.at)}.` : ""}`, "warn");
       // what the machine is doing first, how loaded it is, the AI it works with, what it is made of; the line, the
       // battery and the electricity last, folded
-      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) : offHelp)) + aiView((H.workers[id]?.caps || {}).ai) + specView(id) + techView(id, techOpen);
+      box.innerHTML = (H.workerReadError ? note("Chưa tải được trạng thái mới. Các thao tác từ xa tạm khoá cho tới khi kết nối trở lại.", "warn") : statusView(id) + (live(id) ? loadView(w.info?.m) + coolView(id) : offHelp)) + aiView((H.workers[id]?.caps || {}).ai) + specView(id) + techView(id, techOpen);
     }
     const lf = q("#md-logfiles");
     if (lf && !lf.querySelector(".note, [role=alert]")) {

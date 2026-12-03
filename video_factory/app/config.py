@@ -96,6 +96,9 @@ DEFAULTS: dict = {
     "image_workflow": "qwen_image_2_1.json",
     "image_long_edge": 1344,  # 1344 -> 1344x768, 1920 -> 1920x1088
     "image_qa": True,  # Claude looks at each image and asks for a retry when it is off
+    "keep_cool": False,   # the graphics card rests between jobs once it reaches keep_cool_hot degrees, until keep_cool_ok
+    "keep_cool_hot": 85,
+    "keep_cool_ok": 78,
     "image_steps": 0,  # sampling steps for local pictures; 0 = what the workflow says
     "ref_megapixels_max": 0.6,  # the most one reference picture gets (a full megapixel doubled a picture's time)
     "image_sec_per_scene": 110,  # the picture stage's time budget per scene still to draw; past it, rejected pictures are not drawn again

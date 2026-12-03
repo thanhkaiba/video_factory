@@ -89,6 +89,7 @@ def caps() -> dict:
         "llm": {p: bool(llm.available(p)[0]) for p in llm.PROVIDERS}, "providers": ready,
         "defaults": {**{k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")}, **_ai_defaults()},
         "ai": _ai_status(),
+        "keep_cool": {"on": bool(_setting("keep_cool")), "hot": _setting("keep_cool_hot") or 85, "ok": _setting("keep_cool_ok") or 78},
     }
 
 

@@ -100,8 +100,51 @@ def comfy_alive() -> bool:
     return http.alive(config.get("comfy_url").rstrip("/") + "/system_stats")
 
 
+_cool = {"said": 0.0}
+_log_hook = None   # set by the job runner: where the rests are said
+
+
+def gpu_temp() -> float | None:
+    """The hottest NVIDIA card's temperature now (degrees C), or None when it cannot be read."""
+    import shutil
+    import subprocess
+
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        vals = [float(x) for x in out.split() if x.strip().replace(".", "", 1).isdigit()]
+        return max(vals) if vals else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def keep_cool(log=None) -> None:
+    """"Giữ mát": a card at keep_cool_hot degrees or more rests before its next job until it is down to keep_cool_ok
+    (at most 10 minutes; a laptop drawing hundreds of pictures in a row runs at its limit for hours otherwise)."""
+    if not config.get("keep_cool"):
+        return
+    hot, ok = float(config.get("keep_cool_hot") or 85), float(config.get("keep_cool_ok") or 78)
+    t = gpu_temp()
+    if t is None or t < hot:
+        return
+    start = time.time()
+    if log and time.time() - _cool["said"] > 600:
+        _cool["said"] = time.time()
+        log(f"Giữ mát: card đồ hoạ {t:.0f}°C, nghỉ cho xuống {ok:.0f}°C rồi vẽ tiếp.")
+    while time.time() - start < 600:
+        time.sleep(10)
+        t = gpu_temp()
+        if t is None or t <= ok:
+            break
+    _cool["rested"] = _cool.get("rested", 0.0) + (time.time() - start)
+
+
 def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
+    keep_cool(_log_hook)
     base = config.get("comfy_url").rstrip("/")
     try:
         pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
