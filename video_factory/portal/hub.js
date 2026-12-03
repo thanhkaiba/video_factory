@@ -86,11 +86,12 @@
     const w = H.workers[id];
     if (!w || !live(id)) return [w?.info?.at ? "Offline · mất liên lạc" : "Chưa kết nối", ""];
     const i = w.info || {};
-    if (i.state === "setup") return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
+    // a video being made comes first: an install waiting in the background for it to end is not what the machine does now
+    if (i.state === "setup" && !i.doing) return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
     if (i.update && !i.update.error || /^Đang cập nhật chương trình/.test(i.alert || "")) return [`Đang cập nhật${i.update?.percent ? ` · ${Math.round(i.update.percent)}%` : ""}`, "warn"];
     if (i.alert) return [`Tạm dừng: ${i.alert}`, "warn"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
-    if (["busy", "running"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
@@ -113,7 +114,7 @@
   function workerMood(id) {
     if (H.reg[id]?.revoked || !live(id)) return "offline";
     const info = H.workers[id]?.info || {};
-    return info.state === "setup" || (!info.alert && !!info.doing && ["busy", "running"].includes(info.state)) ? "running" : "online";
+    return info.state === "setup" || (!info.alert && !!info.doing && ["busy", "running", "setup"].includes(info.state)) ? "running" : "online";
   }
   function workerPortrait(id) {
     const mood = workerMood(id);
@@ -2812,7 +2813,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function statusView(id) {
     const i = H.workers[id]?.info || {}, on = live(id), [st, cls] = stateOf(id), d = i.doing, mood = workerMood(id);
     const pct = d ? Math.max(0, Math.min(100, Math.round((Number(d.progress) || 0) * 100))) : 0;
-    const big = H.reg[id]?.revoked ? "Đã thu hồi" : on ? (i.state === "setup" ? "Đang cài đặt" : i.alert ? "Tạm dừng · cần bạn xem" : mood === "running" ? "Đang làm video" : "Online · sẵn sàng") : i.at ? "Offline · đang ngủ" : "Chưa kết nối lần nào";
+    const big = H.reg[id]?.revoked ? "Đã thu hồi" : on ? (i.state === "setup" && !i.doing ? "Đang cài đặt" : i.alert ? "Tạm dừng · cần bạn xem" : mood === "running" ? "Đang làm video" : "Online · sẵn sàng") : i.at ? "Offline · đang ngủ" : "Chưa kết nối lần nào";
     const small = on ? st : i.at ? `Liên lạc cuối ${ago(i.at)}` : "Chờ dán mã ghép nối trên máy";
     return `<div class="md-status ${on ? cls || "ok" : "off"}"><span class="md-dot" aria-hidden="true"></span><div class="md-status-t"><b>${e(big)}</b><small>${e(small)}</small>${on && d ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}</div>${on ? `<span class="md-q"><b>${Number(i.queued) || 0}</b> video chờ</span>` : ""}</div>`;
   }
@@ -3466,8 +3467,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function moodLine(id) {
     const v = window.VFVoice;
     if (!v?.machineLine || H.reg[id]?.revoked) return "";
-    const i = H.workers[id]?.info || {}, d = i.doing, busy = ["busy", "running"].includes(i.state);
-    const st = !live(id) ? (i.at ? "off" : "never") : i.state === "setup" ? "setup" : i.alert ? "paused" : busy && d ? "work" : busy ? "busy" : "idle";
+    const i = H.workers[id]?.info || {}, d = i.doing, busy = ["busy", "running"].includes(i.state) || (i.state === "setup" && !!i.doing);
+    const st = !live(id) ? (i.at ? "off" : "never") : i.state === "setup" && !i.doing ? "setup" : i.alert ? "paused" : busy && d ? "work" : busy ? "busy" : "idle";
     const line = v.machineLine(st, { stage: d?.stage, n: st === "work" ? Math.max(0, Math.min(100, Math.round((Number(d.progress) || 0) * 100))) : Number(i.queued) || 0, ago: ago(i.at) }, id);
     return line ? `<small class="gv-mood" aria-hidden="true">${e(line)}</small>` : "";
   }
