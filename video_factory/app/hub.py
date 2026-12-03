@@ -380,6 +380,26 @@ def _catalog(base: str) -> None:
 
 
 # ------------------------------------------------------------------ copying progress back to the server
+_heard: dict = {}   # machine id -> (when asked, when it was last heard from)
+
+
+def _may_stand_in(base: str, e: dict, me: str) -> bool:
+    """A channel with a main machine (e["prefer"]): the others take its videos only once that machine has been silent
+    for e["standby_min"] minutes (60 by default) - off, asleep, or gone."""
+    main = str(e.get("prefer") or "")
+    if not main or main == me:
+        return True
+    hit = _heard.get(main)
+    if not hit or time.time() - hit[0] > 60:
+        try:
+            at = cloud._db("GET", f"{base}/workers/{urllib.parse.quote(main, safe='')}/info/at")
+        except Exception:  # noqa: BLE001 - not known: the main machine is taken to be there
+            return False
+        hit = _heard[main] = (time.time(), float(at or 0))
+    wait = max(5, int(e.get("standby_min") or 60)) * 60000
+    return bool(hit[1]) and _ms() - hit[1] > wait or not hit[1]
+
+
 def _job_view(v: dict, full: bool) -> dict:
     out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2),
            "title": v.get("title") or "", "topic": v.get("topic") or "", "error": (v.get("error") or "")[:500],  # (the topic the AI picked, as soon as it does)
@@ -592,6 +612,8 @@ def claim_next() -> bool:
         if (run_by and run_by != me) or (cloud.mode() == "sync" and run_by != me):
             continue
         if (allowed and not allowed.get(me)) or missing(_cfg_of(e)):
+            continue
+        if not _may_stand_in(base, e, me):
             continue
         mine[key] = e
         got = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"q"', "equalTo": json.dumps(key), "limitToFirst": 5}) or {}

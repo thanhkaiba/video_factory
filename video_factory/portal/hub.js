@@ -2135,12 +2135,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const fit = !f ? '<span class="muted">Chưa kiểm tra (máy tắt hoặc chạy bản cũ)</span>' : staleFit(f, key) ? fixList(id, f, key) : f.ok ? '<span class="badge ok">Đủ</span>' : fixList(id, f, key);
         return `<tr><td><label class="check" style="margin:0;align-items:center"><input type="checkbox" data-w="${e(id)}" ${allowed?.includes(id) ? "checked" : ""} aria-label="Cho ${e(wname(id))} chạy kênh này"> <a href="${href("m", id)}"><b>${e(wname(id))}</b></a></label></td><td><span class="badge ${cls}">${e(st)}</span></td><td>${fit}</td></tr>`;
       }).join("") || `<tr><td colspan="3">${emptyState("Chưa có máy nào.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`)}</td></tr>`}</tbody></table></div>
+      <div class="cm-main" style="margin-top:14px;display:grid;gap:8px;max-width:640px">
+        <label for="c-prefer" style="margin:0"><b>Máy chính</b> <span class="muted">— các máy khác chỉ làm kênh này khi máy chính tắt quá lâu</span></label>
+        <select id="c-prefer"><option value="">Không có máy chính (máy nào rảnh thì làm)</option>${machines().map((id) => `<option value="${e(id)}" ${c.prefer === id ? "selected" : ""}>${e(wname(id))}</option>`).join("")}</select>
+        <div class="sp-line" style="gap:8px;flex-wrap:wrap"><span>Máy khác thay khi máy chính tắt quá</span><input id="c-standby" type="number" min="5" max="1440" value="${e(c.standby_min || 60)}" style="width:90px"><span>phút</span></div></div>
       <div class="savebar"><button class="btn primary" id="cm-save">Lưu</button></div></div>`;
     $v().onclick = (ev) => onFix(ev, key);
     q("#cm-save").onclick = () => run(async () => {
       const pick = q("#c-wmode").value === "pick", ws = Object.fromEntries(qa("[data-w]").filter((b) => b.checked).map((b) => [b.dataset.w, true]));
       if (pick && !Object.keys(ws).length) throw new Error("Tích ít nhất một máy, hoặc chọn \"Mọi máy đủ điều kiện\".");
-      await R().rest("PATCH", `channels/${key}`, { workers: pick ? ws : null, at: now() });
+      const prefer = q("#c-prefer").value, standby = Math.min(1440, Math.max(5, +q("#c-standby").value || 60));
+      await R().rest("PATCH", `channels/${key}`, { workers: pick ? ws : null, prefer: prefer || null, standby_min: prefer ? standby : null, at: now() });
       await bump(); await loadChannels(); render();
     }, "Đã lưu.");
   }
