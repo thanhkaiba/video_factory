@@ -3329,3 +3329,54 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-line.off .fx-track { filter:grayscale(1) brightness(.8); }
 .fx-st:not(.on) .fx-arm { opacity:.75; }
 @media (max-width:760px) { .fx-line { overflow-x:auto; } .fx-belt { min-width:440px; } }
+
+/* ================================================================== the factory, full width, big machines */
+.fx-card { margin:0 calc(-1 * var(--fx-bleed, 0px)) 24px; }
+.fx-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; }
+.fx-top h2 { margin:0; font-size:1.4rem; }
+/* the store: the stack of boxes, then the boxes waiting, in order */
+.fx-store { display:grid; grid-template-columns:150px minmax(0,1fr); align-items:center; gap:12px; padding:10px 14px 10px 6px; margin-bottom:16px; border-radius:18px; background:linear-gradient(180deg,#fff7e6,#ffe9c2); border:2px solid #e8c48a; color:#3b2a12; }
+:root[data-theme="dark"] .fx-store { background:linear-gradient(180deg,#3a2c17,#2a2012); border-color:#6b4f22; color:#f5e6c8; }
+.fx-store-art { height:120px; } .fx-store-in { display:grid; gap:6px; min-width:0; }
+.fx-store .fx-lbl, .fx-store .fx-lbl b { color:inherit; } .fx-store .fx-empty { color:inherit; opacity:.7; }
+/* a machine's hall */
+.fx-floor { display:grid; gap:18px; }
+.fx-hall { position:relative; aspect-ratio:16/6.2; min-height:300px; border-radius:22px; overflow:hidden; background:#9ec9d6; border:3px solid #263238; box-shadow:0 12px 30px #0004; isolation:isolate; }
+.fx-bg { position:absolute; inset:0; z-index:0; }
+.fx-bg svg { width:100% !important; height:100% !important; }
+.fx-shade { position:absolute; inset:0; z-index:1; background:linear-gradient(180deg,#0000 55%,#0003); pointer-events:none; }
+.fx-hall.off .fx-bg, .fx-hall.off .fx-mc { filter:grayscale(1) brightness(.75); }
+.fx-hall.off::after { content:'TẮT'; position:absolute; inset:0; display:grid; place-items:center; z-index:6; font:900 46px var(--display,inherit); letter-spacing:.2em; color:#fff9; background:#0004; }
+.fx-plate { position:absolute; left:14px; top:12px; z-index:5; display:grid; gap:2px; padding:8px 14px; border-radius:12px; background:#263238e6; color:#fff; border:2px solid #fff3; box-shadow:0 4px 0 #0005; }
+.fx-plate b { font-size:15px; } .fx-plate small { font-size:12px; opacity:.85; }
+.fx-hall.run .fx-plate { border-color:#60a5fa; } .fx-hall.run .fx-plate small::before { content:'● '; color:#4ade80; }
+.fx-dock { position:absolute; left:16px; bottom:14%; z-index:5; display:flex; flex-direction:column-reverse; gap:4px; }
+/* the big machines at the stations */
+.fx-mc { position:absolute; top:12%; transform:translateX(-50%); z-index:3; display:grid; justify-items:center; width:min(17%,190px); }
+.fx-mc-art { width:100%; aspect-ratio:1; filter:drop-shadow(0 8px 10px #0004); transition:transform .3s; }
+.fx-mc span { margin-top:-6px; padding:3px 10px; border-radius:999px; background:#263238d9; color:#fff; font:800 12px var(--font,inherit); white-space:nowrap; }
+.fx-mc:not(.on) .fx-mc-art { opacity:.72; transform:scale(.88); }
+.fx-mc.on span { background:#2563eb; box-shadow:0 0 0 3px #93c5fd88; }
+.fx-mc.on .fx-mc-art { transform:scale(1.06); }
+/* the boxes ride low on the hall's belt */
+.fx-boxes { position:absolute; left:0; right:0; bottom:0; top:0; z-index:4; pointer-events:none; }
+.fx-boxes .fx-box { pointer-events:auto; }
+.fx-hall .fx-ride { bottom:16%; width:54px; height:54px; }
+.fx-hall .fx-ride img, .fx-hall .fx-ride .fx-ini { width:34px; height:34px; }
+.fx-hall .fx-fall { bottom:3%; }
+.fx-hall .fx-yt { position:absolute; right:14px; bottom:12%; z-index:5; width:64px; height:64px; border-radius:16px; background:#fff; border:3px solid #263238; box-shadow:0 4px 0 #0005; }
+.fx-hall .fx-yt .svc { width:38px; height:28px; }
+.fx-credit { margin-top:10px; font-size:11px; color:var(--text-2); text-align:right; }
+@media (max-width:760px) {
+  .fx-hall { aspect-ratio:auto; min-height:260px; }
+  .fx-mc { width:22%; top:16%; } .fx-mc span { font-size:10.5px; padding:2px 6px; }
+  .fx-store { grid-template-columns:90px minmax(0,1fr); } .fx-store-art { height:80px; }
+  .fx-hall .fx-ride { width:42px; height:42px; } .fx-hall .fx-ride img, .fx-hall .fx-ride .fx-ini { width:26px; height:26px; }
+  .fx-plate { padding:6px 10px; } .fx-plate b { font-size:13px; }
+  .fx-hall .fx-yt { width:48px; height:48px; } .fx-hall .fx-yt .svc { width:28px; height:20px; }
+}
+/* boxes sit on the hall's own belt */
+.fx-hall .fx-ride { bottom:40%; }
+.fx-hall .fx-fall { bottom:5%; }
+.fx-hall.off::after { z-index:7; }
+@media (max-width:760px) { .fx-hall .fx-ride { bottom:38%; } }

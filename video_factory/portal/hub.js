@@ -1485,7 +1485,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   async function setTurns(ids, upto) {  // the first upto+1 videos, in this order, are placed by hand
     const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id) && !foreign(waitJob(id)));  // another channel's video is not mine to place
     ch.forEach(([id, p]) => { waitJob(id).prio = p; });
-    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-factory]").forEach((box) => { box._html = ""; drawFactory(box); });
+    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-factory]").forEach((box) => { const p = box.querySelector("[data-pile]"); if (p) p._html = ""; drawFactory(box); });
     const real = ch.filter(([id]) => !id.startsWith("demo-"));
     try { for (let i = 0; i < real.length; i += 4) await Promise.all(real.slice(i, i + 4).map(([id, p]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: p, updated: now() }))); say("Đã đổi thứ tự làm."); }
     catch (err) { say(err.message || "Chưa đổi được thứ tự. Thử lại sau ít phút.", true); }
@@ -1713,31 +1713,63 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : "";
     return `<button type="button" class="fx-box ${cls}" data-fx="${e(id)}" style="${style}" title="${e(mine ? jobName(j) : "Video của kênh khác")}">${face}${tag ? `<i>${tag}</i>` : ""}</button>`;
   }
+  // The art (LottieFiles, Lottie Simple License; credited at the foot of the page) plays with lottie-web (MIT), loaded
+  // only on this page. Each machine's line is a factory hall (its belt and robots moving while the machine works, still
+  // when it rests, grey when it is off) with a big machine at every station; only the boxes change when videos move, so
+  // the animations are made once and keep running.
+  const FX_ART = "/static/art/factory/", FX_MACH = { script: "control_conveyor", voice: "blue_arms", pics: "arm_conveyor", cut: "blue_arms", post: "yellow_arm" };
+  let fxLib = null;
+  const fxLottie = () => (fxLib ||= window.lottie ? Promise.resolve(window.lottie) : new Promise((ok, no) => { const s = document.createElement("script"); s.src = FX_ART + "lottie_light.min.js"; s.onload = () => ok(window.lottie); s.onerror = no; document.head.append(s); }));
+  const fxCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function fxPlay(el, name, opt = {}) {
+    if (el._anim || el._loading) return;
+    el._loading = true;
+    fxLottie().then((L) => { if (!el.isConnected) return; el._anim = L.loadAnimation({ container: el, renderer: "svg", loop: true, autoplay: false, path: FX_ART + name + ".json", rendererSettings: { preserveAspectRatio: opt.fit || "xMidYMid meet", progressiveLoad: true } }); el._anim.addEventListener("DOMLoaded", () => fxRun(el)); }).catch(() => {});
+  }
+  function fxRun(el) { const a = el._anim; if (!a) return; const on = el.dataset.on === "1" && !fxCalm() && !document.hidden; if (on) a.play(); else a.pause(); }
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
     const taken = [...all, ...othersJobs()].filter(([, j]) => j.worker && ["claimed", "waiting"].includes(j.status));
     const line = turnOrder(), air = all.filter(([, j]) => pipeOf(j) === "air");
-    const store = `<div class="fx-store"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b>${line.length}</b></span><div class="fx-pile" data-pile>${line.length ? line.map(([id, j]) => fxBox(id, j, pipeMine(j) ? "fx-drag" : "")).join("") : '<span class="fx-empty">trống</span>'}</div></div>`;
-    const lineOf = (id) => {
-      const on = live(id), i = H.workers[id]?.info || {}, g = i.m?.gpus?.[0];
+    // the frame, made once for these machines: the store, a hall per machine with its stations
+    const skel = ids.join("|");
+    if (box._skel !== skel) {
+      box._skel = skel;
+      box.innerHTML = `<div class="fx-store"><div class="fx-store-art" data-art="yellow_arm"></div><div class="fx-store-in"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b data-fx-n>0</b></span><div class="fx-pile" data-pile></div></div></div>
+        <div class="fx-floor">${ids.map((id) => `<section class="fx-hall" data-m="${e(id)}"><div class="fx-bg" data-art="hall"></div><div class="fx-shade"></div>
+          <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div><div class="fx-dock" data-dock></div>
+          ${FX_ST.map(([k, label, , x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%"><div class="fx-mc-art" data-art="${FX_MACH[k]}"></div><span>${label}</span></div>`).join("")}
+          <div class="fx-boxes" data-boxes></div><div class="fx-yt">${SVC.yt}<b data-fx-air></b></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
+        <div class="fx-stray" data-stray hidden></div>
+        <div class="fx-credit">Animation: manju, Dheerendra chaturvedi, MD Abdur Rahim, Abdul Latif, Andrii Artamonov (LottieFiles)</div>`;
+      box.querySelectorAll("[data-art]").forEach((el) => fxPlay(el, el.dataset.art, { fit: el.dataset.art === "hall" ? "xMidYMid slice" : "xMidYMid meet" }));
+    }
+    // what changes: the store, and per machine its state, its stations at work, its boxes
+    if (!box.dataset.drag) {
+      const pile = box.querySelector("[data-pile]"), ph = line.length ? line.map(([id, j]) => fxBox(id, j, pipeMine(j) ? "fx-drag" : "")).join("") : '<span class="fx-empty">trống · máy rảnh nhận ngay khi tạo video</span>';
+      if (pile._html !== ph) { pile._html = ph; pile.innerHTML = ph; }
+      box.querySelector("[data-fx-n]").textContent = String(line.length);
+      const st = box.querySelector('.fx-store-art'); st.dataset.on = line.length ? "1" : "0"; fxRun(st);
+    }
+    for (const hall of box.querySelectorAll(".fx-hall")) {
+      const id = hall.dataset.m, on = live(id), i = H.workers[id]?.info || {}, g = i.m?.gpus?.[0];
       const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(pipeOf(j))), err = mine.filter(([, j]) => j.status === "error");
-      const dock = taken.filter(([, j]) => j.worker === id), busy = belt.some(([, j]) => j.status === "running" || j.status === "uploading");
-      const at = new Set(belt.filter(([, j]) => j.status === "running").map(([, j]) => pipeOf(j)));
-      const out = air.filter(([, j]) => j.worker === id).length;
-      return `<div class="fx-line ${!on ? "off" : busy ? "run" : "idle"}">
-        <div class="fx-mach"><b>${e(wname(id))}</b><small>${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°` : ""}</small></div>
-        <div class="fx-dock">${dock.map(([jid, j]) => fxBox(jid, j, "fx-wait")).join("")}</div>
-        <div class="fx-belt"><div class="fx-track"></div>
-          ${FX_ST.map(([k, label, em, x]) => `<div class="fx-st ${at.has(k) ? "on" : ""}" style="left:${x}%">${ARM}<span class="fx-em">${em}</span><small>${label}</small></div>`).join("")}
-          ${belt.map(([jid, j]) => fxBox(jid, j, `fx-ride ${j.status === "uploading" ? "fx-fly" : ""} ${isReview(j) ? "fx-need" : ""} ${quotaWait(j) ? "fx-hold" : ""}`, `left:${fxPos(j)}%`)).join("")}
-          ${err.map(([jid, j], n) => fxBox(jid, j, "fx-fall", `left:calc(${fxSt(PIPE_STAGE[j.stage] || "script")?.[3] ?? 10}% + ${n * 16}px)`)).join("")}
-        </div>
-        <div class="fx-yt" title="Lên YouTube trong 24 giờ: ${out}">${SVC.yt}${out ? `<b>+${out}</b>` : ""}</div></div>`;
-    };
-    const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker));
-    const html = `${store}<div class="fx-floor">${ids.map(lineOf).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>${stray.length ? `<div class="fx-stray"><span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}</div>` : ""}`;
-    if (box._html !== html && !box.dataset.drag) { box._html = html; box.innerHTML = html; }
+      const busy = belt.some(([, j]) => j.status === "running" || j.status === "uploading"), at = new Set(belt.filter(([, j]) => j.status === "running").map(([, j]) => pipeOf(j)));
+      hall.className = `fx-hall ${!on ? "off" : busy ? "run" : "idle"}`;
+      hall.querySelector("[data-fx-st]").textContent = `${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}`;
+      const bg = hall.querySelector(".fx-bg"); bg.dataset.on = on && busy ? "1" : "0"; fxRun(bg);
+      hall.querySelectorAll(".fx-mc").forEach((m) => { const act = at.has(m.dataset.k) || (m.dataset.k === "post" && belt.some(([, j]) => j.status === "uploading")); m.classList.toggle("on", act); const a = m.querySelector(".fx-mc-art"); a.dataset.on = act ? "1" : "0"; fxRun(a); });
+      const dock = taken.filter(([, j]) => j.worker === id).map(([jid, j]) => fxBox(jid, j, "fx-wait")).join("");
+      const dk = hall.querySelector("[data-dock]"); if (dk._html !== dock) { dk._html = dock; dk.innerHTML = dock; }
+      const bx = belt.map(([jid, j]) => fxBox(jid, j, `fx-ride ${j.status === "uploading" ? "fx-fly" : ""} ${isReview(j) ? "fx-need" : ""} ${quotaWait(j) ? "fx-hold" : ""}`, `left:${fxPos(j)}%`)).join("")
+        + err.map(([jid, j], n) => fxBox(jid, j, "fx-fall", `left:calc(${fxSt(PIPE_STAGE[j.stage] || "script")?.[3] ?? 10}% + ${n * 16}px)`)).join("");
+      const bl = hall.querySelector("[data-boxes]"); if (bl._html !== bx) { bl._html = bx; bl.innerHTML = bx; }
+      const out = air.filter(([, j]) => j.worker === id).length; hall.querySelector("[data-fx-air]").textContent = out ? `+${out}` : "";
+    }
+    const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker)), sb = box.querySelector("[data-stray]");
+    if (sb) { sb.hidden = !stray.length; const h = stray.length ? `<span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}` : ""; if (sb._html !== h) { sb._html = h; sb.innerHTML = h; } }
     fxWire(box);
+    if (!box._vis) { box._vis = true; document.addEventListener("visibilitychange", () => box.querySelectorAll("[data-art]").forEach(fxRun)); }
   }
   // a tap on a box: what it is, where it is, and what can be done
   function fxPop(btn) {
@@ -1778,16 +1810,16 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       if (!d.on) { fxPop(d.b); return; }
       d.b.classList.remove("fx-lift"); delete box.dataset.drag;
       const order = [...d.b.parentElement.querySelectorAll(".fx-box")].map((x) => x.dataset.fx), at = order.indexOf(d.b.dataset.fx);
-      box._html = ""; setTurns(order, at);
+      const pile = box.querySelector("[data-pile]"); if (pile) pile._html = ""; setTurns(order, at);
     };
-    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", () => { if (drag?.on) { drag.b.classList.remove("fx-lift"); delete box.dataset.drag; box._html = ""; drawFactory(box); } drag = null; });
+    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", () => { if (drag?.on) { drag.b.classList.remove("fx-lift"); delete box.dataset.drag; const pile = box.querySelector("[data-pile]"); if (pile) pile._html = ""; drawFactory(box); } drag = null; });
     box.addEventListener("click", (ev) => { const b = ev.target.closest(".fx-box"); if (b && !b.classList.contains("fx-drag")) fxPop(b); });
     box.addEventListener("keydown", (ev) => { const b = ev.target.closest(".fx-drag"); if (!b || !["ArrowLeft", "ArrowRight"].includes(ev.key)) return; ev.preventDefault();
       const order = turnOrder().map(([x]) => x), i = order.indexOf(b.dataset.fx), k = ev.key === "ArrowLeft" ? i - 1 : i + 1; if (i < 0 || k < 0 || k >= order.length) return;
-      [order[i], order[k]] = [order[k], order[i]]; box._html = ""; setTurns(order, Math.max(i, k)); });
+      [order[i], order[k]] = [order[k], order[i]]; const pile = box.querySelector("[data-pile]"); if (pile) pile._html = ""; setTurns(order, Math.max(i, k)); });
   }
   function drawQueue() {
-    $v().innerHTML = `<div class="card fx-card"><div class="head"><h2>Nhà máy video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-factory></div></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
+    $v().innerHTML = `<div class="fx-card"><div class="fx-top"><h2>Nhà máy video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-factory></div></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
       <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></details>`;
     bindFilter(); drawJobList(q("[data-jobs]")); drawFactory(q("[data-factory]"));
