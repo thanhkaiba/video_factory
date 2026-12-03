@@ -3132,3 +3132,23 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 #bell-panel .bn-push .btn { min-height:0; padding:6px 12px; font-size:13px; margin-top:6px; }
 
 .bn-x { font-weight:800; color:var(--text-2); }
+/* ---- readable colours in every theme (WCAG contrast): words on buttons and coloured numbers at least 4:1 */
+:root[data-vt="full"][data-theme="light"], :root:not([data-vt])[data-show="full"][data-theme="light"] { --neon:linear-gradient(120deg,#e0247f 0%,#a633d6 55%,#4a63e0 100%); }
+:root[data-vt="calm"][data-theme="light"], :root:not([data-vt])[data-show="calm"][data-theme="light"] { --primary:#1f7d63; --neon:linear-gradient(120deg,#1f8a6c 0%,#3a78b8 55%,#c8603f 100%); }
+:root[data-vt="calm"][data-theme="dark"], :root:not([data-vt])[data-show="calm"][data-theme="dark"] { --neon:linear-gradient(120deg,#5fd4b0 0%,#7fb6f0 55%,#f0a184 100%); }
+:root[data-vt="calm"][data-theme="dark"] .btn.primary, :root:not([data-vt])[data-show="calm"][data-theme="dark"] .btn.primary { color:#06201a; text-shadow:none; }
+:root[data-vt="funny"][data-theme="light"], :root:not([data-vt])[data-show="funny"][data-theme="light"] { --primary:#c2410c; }
+:root[data-vt="funny"][data-theme="light"] .sp-tile b, :root:not([data-vt])[data-show="funny"][data-theme="light"] .sp-tile b,
+:root[data-vt="funny"][data-theme="light"] .kpi .n, :root:not([data-vt])[data-show="funny"][data-theme="light"] .kpi .n { background:none !important; color:#c2410c !important; -webkit-text-fill-color:#c2410c !important; }
+:root[data-vt="none"][data-theme="dark"], :root:not([data-vt])[data-show="none"][data-theme="dark"] { --neon:linear-gradient(120deg,#2563eb,#1d4ed8); }
+.sp-tile.up b { color:#15803d !important; -webkit-text-fill-color:#15803d !important; background:none !important; }
+:root[data-theme="dark"] .sp-tile.up b { color:#4ade80 !important; -webkit-text-fill-color:#4ade80 !important; }
+/* the night rules written for Gợi cảm's purple (cards, buttons, sort chips) take each theme's own lines */
+:root[data-theme="dark"]:is([data-vt="calm"],[data-vt="funny"],[data-vt="none"]) .card { border-color:var(--ink); }
+:root[data-theme="dark"]:is([data-vt="calm"],[data-vt="funny"],[data-vt="none"]) .btn,
+:root[data-theme="dark"]:is([data-vt="calm"],[data-vt="funny"],[data-vt="none"]) .vsort-b { border-color:var(--ink); }
+:root[data-theme="dark"]:is([data-vt="calm"],[data-vt="funny"],[data-vt="none"]) .btn.primary { border-color:var(--ink); box-shadow:4px 4px 0 #000; }
+:root[data-theme="dark"][data-vt="calm"] .btn, :root[data-theme="dark"][data-vt="calm"] .btn.primary { box-shadow:none; }
+:root[data-theme="dark"][data-vt="none"] .card { box-shadow:0 1px 2px #0006, 0 8px 22px #0005; }
+:root[data-theme="dark"][data-vt="none"] .btn, :root[data-theme="dark"][data-vt="none"] .btn.primary { box-shadow:none; border-color:var(--border); }
+:root[data-theme="dark"][data-vt="none"] .btn.primary { border-color:transparent; }
