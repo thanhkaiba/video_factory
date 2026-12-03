@@ -3690,3 +3690,17 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-house-girl { position:absolute; right:44px; bottom:-2px; height:150px; width:auto; pointer-events:none; z-index:2; filter:drop-shadow(0 6px 8px #000a); }
 .fx-shop.off .fx-house-girl { filter:grayscale(.8) brightness(.7); }
 @media (max-width:760px) { .fx-house { padding-right:96px; } .fx-house-girl { right:30px; height:118px; } }
+
+/* ---- a workshop opened full screen; the operators all the same height (the art differs in shape) */
+html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
+.fx-shop.open .fx-pan { position:fixed !important; inset:0; z-index:1200; margin:0 !important; border-radius:0 !important; background:#0d0906f5;
+  display:flex; align-items:center; overflow-x:auto !important; overflow-y:hidden; overscroll-behavior:contain; }
+.fx-shop.open .fx-hall { flex:0 0 auto; height:min(88vh, 680px); width:max(100vw, calc(min(88vh, 680px) * 2.5)) !important; border-radius:0; margin:auto 0; }
+.fx-close { position:fixed; top:max(10px, env(safe-area-inset-top)); right:12px; z-index:1210; width:46px; height:46px; display:grid; place-items:center; border-radius:50%;
+  border:2px solid #c98a4b; background:#1b140fee; color:#f3d9a8; cursor:pointer; box-shadow:0 6px 18px #000a; }
+.fx-close .ic { width:22px; height:22px; }
+.fx-pan:not([hidden]) .fx-close { display:grid; } .fx-shop:not(.open) .fx-close { display:none; }
+.fx-mc { height:72%; justify-content:flex-end; }
+.fx-girl { height:calc(100% - 30px) !important; width:auto !important; max-width:none !important; aspect-ratio:auto !important; object-fit:contain; object-position:50% 100%; margin-top:0 !important; }
+.fx-mc[data-k="post"] .fx-girl, .fx-mc[data-k="short"] .fx-girl { margin-top:0 !important; }
+.fx-close { font:900 20px/1 system-ui, sans-serif; }

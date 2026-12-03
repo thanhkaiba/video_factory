@@ -1709,6 +1709,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
   const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
   const FX_ART = "/static/art/factory3/";
+  // each workshop has its own crew: the 4090 the bikini set, the 5070 the qipao set ("2"); another machine takes turns
+  const fxSet = (id) => ({ "5090-12g": "2", "may-anh-hung-4090": "" })[id] ?? (machines().indexOf(id) % 2 ? "2" : "");
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
   // where a video is in the factory: its station (a video on air the last 6 hours whose Short is still being cut is at the last one)
   const fxStage = (j) => { const k = pipeOf(j); return k === "air" ? "" : k; };   // the Short is a step of the video itself (status uploading, stage short)   // a Short is cut and posted in a few minutes: one not there after 20 is not being made (YouTube's limit, a failure), and the box leaves
@@ -1777,7 +1779,14 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
   // a rail: numbered dashed slots with a package in each, and one free slot at the end to drop into
   const fxRail = (lane, list) => `<div class="fx-rail" data-lane="${e(lane)}">${list.map(([id, j], n) => `<div class="fx-slot" data-slot="${n}"><span class="fx-slot-n">${n + 1}</span>${fxBox(id, j, pipeMine(j) && j.status === "queued" ? "fx-drag" : "fx-wait")}</div>`).join("")}<div class="fx-slot fx-slot-free" data-slot="${list.length}"></div></div>`;
-  const fxOpen = () => { try { return JSON.parse(localStorage.getItem("vf-shops-open") || "[]"); } catch { return []; } };
+  const fxOpen = () => (H.shopOpen ? [H.shopOpen] : []);
+  function fxShop(box, id) {   // a workshop opened over the whole screen (null: closed)
+    H.shopOpen = id || null;
+    document.documentElement.classList.toggle("fx-noscroll", !!H.shopOpen);
+    const pan = box.querySelector(`[data-pan="${CSS.escape(id || "")}"]`); if (pan) pan._at = "";
+    drawFactory(box);
+    if (id) requestAnimationFrame(() => box.querySelector(`[data-pan="${CSS.escape(id)}"] .fx-close`)?.focus());
+  }
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
     const taken = [...all, ...othersJobs()].filter(([, j]) => j.worker && ["claimed", "waiting"].includes(j.status));
@@ -1793,12 +1802,12 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="fx-shared"><img class="fx-store-art" src="${FX_ART}store.webp" alt=""><div class="fx-rail-box"><span class="fx-lbl">${icon("box", "ic")} Ray chung <b data-fx-n>0</b> <small>máy nào rảnh trước nhận trước · giữ hộp rồi kéo</small></span><div data-lane-box=""></div></div></div>
         <div class="fx-floor">${ids.map((id) => `<section class="fx-shop" data-shop="${e(id)}">
           <div class="fx-branch"><div data-lane-box="${e(id)}"></div></div>
-          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span><img class="fx-house-girl" src="${FX_ART}dock.webp" alt="" aria-hidden="true" draggable="false">
+          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span><img class="fx-house-girl" src="${FX_ART}dock${fxSet(id)}.webp" alt="" aria-hidden="true" draggable="false">
             <span class="fx-house-h"><b>Xưởng ${e(wname(id))}</b><small data-fx-st2></small></span>
             <span class="fx-house-now" data-now></span><span class="fx-house-go" aria-hidden="true">${icon("down", "ic")}</span></button>
-          <div class="fx-pan" data-pan="${e(id)}" hidden><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
+          <div class="fx-pan" data-pan="${e(id)}" hidden role="dialog" aria-modal="true" aria-label="Xưởng ${e(wname(id))}"><button type="button" class="fx-close" data-close-shop aria-label="Đóng xưởng">✕</button><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
             <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div>
-            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
+            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
             <div class="fx-belt"></div><div class="fx-boxes" data-boxes></div></section></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
         <div class="fx-stray" data-stray hidden></div></div>`;
     }
@@ -1919,12 +1928,11 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       setTurns(order, order.indexOf(id));
     };
     box.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-close-shop]")) return fxShop(box, null);
       const h = ev.target.closest("[data-house]"); if (!h || ev.target.closest(".fx-box")) return;
-      const id = h.dataset.house, list = fxOpen(), was = list.includes(id), next = was ? list.filter((x) => x !== id) : [...list, id];
-      try { localStorage.setItem("vf-shops-open", JSON.stringify(next)); } catch {}
-      drawFactory(box);
-      if (!was) requestAnimationFrame(() => h.nextElementSibling?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      fxShop(box, h.dataset.house);
     });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && H.shopOpen && box.isConnected) fxShop(box, null); });
     box.addEventListener("pointerup", end);
     box.addEventListener("pointercancel", (ev) => { if (drag?.on) { drag.b.classList.remove("fx-lift"); drag.b.style.cssText = ""; drop(); const pile = box.querySelector("[data-pile]"); if (pile) pile._html = ""; drawFactory(box); } clearTimeout(box._hold); drag = null; });
     box.addEventListener("contextmenu", (ev) => { if (ev.target.closest(".fx-drag")) ev.preventDefault(); });   // a long press does not open the phone's menu
