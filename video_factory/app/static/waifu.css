@@ -2930,3 +2930,20 @@ dialog[open] .on-body, dialog[open] .ch-body, dialog[open] .adv-body { overscrol
 
 /* the small round face beside a heading keeps its size in every look */
 img.sp-dot { width:30px !important; height:30px !important; max-width:30px !important; position:static !important; }
+
+/* ---------------------------------------------------------------- the channel frame: name, numbers, buttons, tabs */
+.ch-frame { padding-bottom:0; }
+.chf-top { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.chf-name { flex:1; min-width:180px; } .chf-name h2 { margin:0; font-size:1.35rem; line-height:1.2; }
+.chf-where { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13.5px; margin-top:3px; } .chf-where a { color:inherit; text-decoration:none; display:inline-flex; gap:5px; align-items:center; }
+.chf-acts { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.chf-tiles { margin:12px 0 4px; }
+.sp-tile.warn b { background:none; color:#d97706; -webkit-text-fill-color:#d97706; }
+.chf-tabs { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; margin:8px -4px 0; border-top:1px solid var(--border, rgba(127,127,127,.25)); }
+.chf-tabs::-webkit-scrollbar { display:none; }
+.chf-tabs a { position:relative; display:inline-flex; align-items:center; gap:6px; padding:11px 14px 12px; font-weight:700; font-size:14.5px; color:var(--text-2, inherit); text-decoration:none; white-space:nowrap; border-bottom:3px solid transparent; }
+.chf-tabs a .ic { width:17px; height:17px; }
+.chf-tabs a[aria-current="page"] { color:var(--text, inherit); border-bottom-color:var(--primary, #ff4fa3); }
+.chf-tabs a:hover { color:var(--text, inherit); }
+.chf-n { font-style:normal; font-size:11.5px; font-weight:800; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#f59e0b; color:#fff; display:inline-grid; place-items:center; }
+@media (max-width:640px) { .chf-acts { width:100%; } .chf-acts .btn { flex:1 1 auto; justify-content:center; } .chf-tabs a { padding:10px 11px 11px; font-size:13.5px; } .chf-tabs a span { display:inline; } }

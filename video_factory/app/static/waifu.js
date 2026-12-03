@@ -739,7 +739,7 @@
   }
   // the strip at the top of every inner page of the portal: the page's name, a manga number, and the character
   const PA_PAGES = { queue: ['Hàng đợi', 'キュー', '02'], machines: ['Máy làm video', 'マシン', '03'], new: ['Kênh mới', '新チャンネル', '04'], import: ['Lấy kênh từ một máy', 'インポート', '04'], keys: ['Tài khoản & dịch vụ AI', 'キー', '05'], admins: ['Người quản trị', 'スタッフ', '06'] };
-  const PA_TABS = { overview: 'Tổng quan', videos: 'Video', settings: 'Thiết lập kênh', machines: 'Máy chạy kênh' };
+  const PA_TABS = { overview: 'Video', videos: 'Video', stats: 'Số liệu', comments: 'Bình luận', settings: 'Cài đặt', form: 'Mọi thiết lập', machines: 'Máy chạy kênh' };
   function paPage() {
     const p = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
     if (p[0] !== 'hub' || !p[1]) return null;

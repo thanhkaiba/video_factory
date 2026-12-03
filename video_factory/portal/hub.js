@@ -577,7 +577,7 @@
     a.pause(); a.src = SILENT; a.play().catch(() => {});
     return a;
   };
-  function simpleChannel(key) {
+  function simpleChannel(key, part = "") {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, type = cfg.content_type, cat = H.cat || {};
     const js = jobsOf(key).map(([, j]) => j), act = js.filter((j) => GROUPS.active.includes(j.status)).length, aired = js.filter((j) => GROUPS.done.includes(j.status)).length;
     const style = STYLES.find((x) => x[4] === String(cfg.style_prompt || "").trim())?.[0] || (cfg.style_prompt ? "own" : "");
@@ -615,12 +615,20 @@
         <div class="sp-dsum" id="sp-dsum" role="status"></div></div>
         <div class="sp-line" style="margin-top:18px"><button class="btn primary" id="sp-save">Lưu cài đặt</button><a class="btn small" href="#" id="sp-full">Mọi thiết lập</a></div></details></div>
       <div class="card sp-advc"><div class="sp-advr"><span>${museDot()}<b>AI tư vấn kênh</b><small class="muted">điểm tiềm năng, lộ trình, mô tả, ảnh đại diện, ảnh bìa</small></span>${adviceBtn(key, "btn primary small")}</div></div></div>`;
+    // a tab shows its own card (the rest stays in the page, hidden, so every handler below finds its element)
+    if (part) {
+      const mine = { comments: "#sp-cmts", settings: "#sp-set" }[part];
+      $v().querySelectorAll(".sp-one > .card").forEach((x) => { x.hidden = !(x.matches(mine) || x.querySelector(mine)); });
+      q("#sp-shorts")?.remove();   // the Shorts are the Video tab's (their row fills itself in wherever it is)
+      if (part === "settings") { const d = q("#sp-set"); d.open = true; d.querySelector("summary").hidden = true; }
+      if (part === "comments" && !(c.has_logins && yt.title)) { const card = q("#sp-cmts"); card.hidden = false; q("#sp-cmbox").innerHTML = '<div class="muted">Liên kết YouTube để đọc và trả lời bình luận ở đây.</div>'; }
+    }
     // making videos
     const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes: "", status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
     q("#sp-go").onclick = () => run(async () => { const n = Math.max(1, Math.min(20, +q("#sp-n").value || 1)); for (let i = 0; i < n; i++) await (type === "vietsub" ? add({ kind: "crawl", count: 1, topic: "Quét nguồn lấy video mới" }) : add({})); q("#sp-n").value = 1; done(n); });
     q("#sp-ref")?.addEventListener("click", (ev) => refreshStats([key], ev.currentTarget));
-    { const fold = q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") === "1"; } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); } }
+    { const fold = !part && q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") === "1"; } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); } }
     q("#sp-own")?.addEventListener("click", () => { const b = q("#sp-ownbox"); b.hidden = !b.hidden; if (!b.hidden) q("#sp-topics").focus(); });
     q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
     // the folds stay as they were left
@@ -694,15 +702,15 @@
       }
     });
     q("#sp-cmre")?.addEventListener("click", (ev) => run(async () => { ev.target.disabled = true; try { await ytCmts(true); } finally { ev.target.disabled = false; } }));
-    ytCmts();
-    for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); if (id === "sp-adv" && d.open && !q("#adv").childElementCount) advisorBox(key); }); }
+    if (!part || part === "comments") ytCmts();
+    for (const id of ["sp-vids", "sp-set"]) { const d = q("#" + id); if (part === "settings" && id === "sp-set") continue; try { d.open = sessionStorage.getItem(`vf-${id}`) === "1"; } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem(`vf-${id}`, d.open ? "1" : "0"); } catch {} if (id === "sp-vids" && d.open) { drawJobList(q("[data-jobs]")); ytNums(); } if (id === "sp-set" && d.open) voices(); if (id === "sp-adv" && d.open && !q("#adv").childElementCount) advisorBox(key); }); }
     // settings drawn as choices
     let fmt = cfg.format === "short" ? "short" : "long", sty = style;
     $v().onclick = (ev) => {
       const t = ev.target.closest("[data-fmt],[data-style],[data-day],[data-pub],[data-link],#sp-full");
       if (!t) return;
       if (t.dataset.link) return link(t.dataset.key, t.dataset.link);
-      if (t.id === "sp-full") { ev.preventDefault(); return go("c", key, "settings"); }
+      if (t.id === "sp-full") { ev.preventDefault(); return go("c", key, "form"); }
       if (t.dataset.fmt) { fmt = t.dataset.fmt; qa("[data-fmt]").forEach((b) => b.setAttribute("aria-pressed", b === t)); q("#sp-unit").textContent = fmt === "short" ? "giây" : "phút"; q("#sp-dur").value = fmt === "short" ? cfg.duration_sec || 50 : cfg.duration_min || 8; }
       if (t.dataset.style) { sty = t.dataset.style; qa("[data-style]").forEach((b) => b.setAttribute("aria-pressed", b === t)); }
       if (t.dataset.day) { t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") !== "true"); daySum(); }
@@ -745,7 +753,8 @@
       await R().rest("PATCH", `channels/${key}`, { config: JSON.stringify(x), at: now(), from: "portal" });
       await bump(); await loadChannels();
     }, "Đã lưu. Video làm từ giờ theo cài đặt mới.");
-    if (q("#sp-vids").open) { drawJobList(q("[data-jobs]")); ytNums(); }
+    if (part) { /* a tab: the list is the Video tab's */ }
+    else if (q("#sp-vids").open) { drawJobList(q("[data-jobs]")); ytNums(); }
     else if (jobsOf(key).some(([, j]) => j.teaser)) ytNums();   // the Shorts card shows its numbers without the list open
     if (q("#sp-set").open) voices();
 
@@ -767,7 +776,7 @@
     const safe = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
     const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || ["hidden", "all"].includes(f0) ? f0 : "";
     if (p[0] !== "hub") return { page: "dash" };
-    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: ["overview", "videos", "settings", "machines", "stats"].includes(p[3]) ? p[3] : simple() ? "videos" : "overview", f };
+    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: chanTab(["overview", "videos", "settings", "machines", "stats", "comments", "form"].includes(p[3]) ? p[3] : "videos"), f };
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
@@ -891,9 +900,8 @@
     html += item("Máy", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`);
     html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => {
       const n = jobsOf(k).filter(([, j]) => isReview(j)).length, open = r.page === "channel" && r.key === k;
-      const row = `<a href="${href("c", k, "overview")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
-      return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${item("Tổng quan kênh", "chart", href("c", k, "overview"), r.tab === "overview") + item("Video", "film", href("c", k, "videos"), r.tab === "videos", n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")
-        + item("Thiết lập kênh", "sliders", href("c", k, "settings"), r.tab === "settings") + item("Máy chạy kênh", "cpu", href("c", k, "machines"), r.tab === "machines")}</div>` : row;
+      const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
+      return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${CH_TABS.map(([t, label, ic]) => item(label, ic, href("c", k, t), chanTab(r.tab) === t, t === "videos" && n ? `<span class="badge warn">${n}</span>` : "")).join("")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
     if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
     html += uiSwitch;
@@ -903,7 +911,7 @@
       <button type="button" id="vf-out" class="side-out"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Đăng xuất</span><i aria-hidden="true" lang="ja">またね</i></button></div>`;
     q("#side").innerHTML = html + (VFStudio.companion?.() || "");
     q("#crumbs").innerHTML = r.page === "channel"
-      ? `<a href="${href()}">Kênh</a> <span>/</span> <a href="${href("c", r.key, simple() ? "videos" : "overview")}">${e(H.channels[r.key]?.name || r.key)}</a> <span>/</span> ${CHAN_TAB[r.tab]}`
+      ? `<a href="${href()}">Kênh</a> <span>/</span> <a href="${href("c", r.key, "videos")}">${e(H.channels[r.key]?.name || r.key)}</a> <span>/</span> ${CHAN_TAB[r.tab]}`
       : r.page === "machine" ? `<a href="${href("machines")}">Máy</a> <span>/</span> ${e(wname(r.id))}` : PAGE_NAME[r.page] || "";
     // the browser tab says which page this is (and how many videos wait for you)
     document.title = `${need ? `(${need}) ` : ""}${pageTitle(r)} · Video Factory`;
@@ -911,7 +919,7 @@
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
   const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
-  const CHAN_TAB = { overview: "Tổng quan kênh", videos: "Video", settings: "Thiết lập kênh", machines: "Máy chạy kênh", stats: "Chỉ số" };
+  const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Số liệu", comments: "Bình luận", settings: "Cài đặt", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
   function pageHead() {
@@ -945,7 +953,7 @@
     const fail = (err) => { if (tok === H.tok) failView(err, render, PAGE_NAME[r.page] ? `trang ${PAGE_NAME[r.page]}` : "trang này"); };
     try {
       const lite = simple(), page = { dash: lite ? simpleHome : drawDash, queue: drawQueue, machines: lite ? simpleMachines : drawMachines, machine: () => machineDetail(r.id),
-        channel: lite ? (r.tab === "settings" ? () => channelForm(r.key, true) : () => simpleChannel(r.key)) : drawChannel, new: () => channelForm("", lite), import: importFrom, keys: drawKeys,
+        channel: drawChannel, new: () => channelForm("", lite), import: importFrom, keys: drawKeys,
         games: drawGames, admins: drawAdmins, opening: drawMedia, yt: () => simplePlatform("yt"), fb: () => simplePlatform("fb") };
       const out = page[r.page]();
       if (r.page === "channel") setTimeout(() => fillPoll(r.key), 0);
@@ -1622,18 +1630,49 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
 
   // ---------------------------------------------------------------- a channel's workspace
+  // ---------------------------------------------------------------- one channel page for both faces
+  // On top of every tab: the channel (picture, name, where it posts), its numbers counting up, the buttons used every
+  // day (numbers again, make videos, the AI's advice) and the tabs. Each tab is one job: the videos, the numbers, the
+  // comments, the settings, the machines. The simple face has the same tabs; only its settings tab is the short one.
+  const CH_TABS = [["videos", "Video", "film"], ["stats", "Số liệu", "chart"], ["comments", "Bình luận", "comment"], ["settings", "Cài đặt", "sliders"], ["machines", "Máy", "cpu"]];
+  const chanTab = (t) => (t === "overview" || !t ? "videos" : t);
+  function chanFrame(key, tab) {
+    const v = $v(), c = H.channels[key]; if (!v || !c) return;
+    v.querySelector(":scope > #ch-frame")?.remove();
+    const yt = c.youtube || {}, js = jobsOf(key).map(([, j]) => j);
+    const act = js.filter((j) => GROUPS.active.includes(j.status)).length, aired = js.filter((j) => GROUPS.done.includes(j.status)).length, wait = js.filter((j) => isReview(j)).length;
+    const tile = (inner, label, cls = "") => `<div class="sp-tile ${cls}">${inner}<small>${label}</small></div>`;
+    const today = todayGain(yt, "views");
+    const head = document.createElement("div"); head.id = "ch-frame"; head.className = "card ch-frame";
+    // (the page's banner above already shows the channel's picture and name)
+    head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
+        <div class="chf-acts">${c.has_logins && yt.title ? refreshBtn("chf-ref", "Cập nhật số") : ""}${adviceBtn(key, "btn small")}${boss() ? `<button type="button" class="btn small" id="chf-muse" title="Chọn nhân vật phụ trách kênh này">✦</button>` : ""}<a class="btn small primary" href="${href("c", key, "videos")}" data-chf-make>${icon("plus", "ic")} Tạo video</a></div></div>
+      <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${tile(`<b>${act}</b>`, "đang làm")}${wait ? tile(`<b>${wait}</b>`, "chờ duyệt", "warn") : ""}${tile(`<b>${aired}</b>`, "đã đăng")}</div>
+      <nav class="chf-tabs" aria-label="Các trang của kênh">${CH_TABS.map(([t, label, ic]) => `<a href="${href("c", key, t)}" ${t === tab ? 'aria-current="page"' : ""}>${icon(ic, "ic")}<span>${label}</span>${t === "videos" && wait ? `<i class="chf-n">${wait}</i>` : ""}</a>`).join("")}</nav>`;
+    v.prepend(head);
+    head.addEventListener("click", (ev) => {
+      const b = ev.target.closest("#chf-ref, #chf-muse, [data-chf-link], [data-chf-make]"); if (!b) return;
+      if (b.id === "chf-ref") return refreshStats([key], b);
+      if (b.id === "chf-muse") return giveMuse(key, `Chọn nhân vật phụ trách kênh ${c.name}`);
+      if (b.dataset.chfLink) return link(key, b.dataset.chfLink);
+      if (b.hasAttribute("data-chf-make") && tab === "videos") { ev.preventDefault(); const n = q("#nv-auto") || q("#nv-go"); q(".nv-card")?.scrollIntoView({ block: "start", behavior: "smooth" }); n?.focus({ preventScroll: true }); }
+    });
+  }
   function drawChannel() {
-    const r = H.route;
-    ({ overview: chanOverview, videos: chanVideos, settings: () => channelForm(r.key), machines: chanMachines, stats: chanOverview })[r.tab](r.key);
+    const r = H.route, key = r.key, tab = chanTab(r.tab), lite = simple();
+    const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), settings: (k) => (lite ? simpleChannel(k, "settings") : channelForm(k)), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
+    const out = page(key);
+    chanFrame(key, tab);
+    if (out?.then) return out.then((x) => { chanFrame(key, tab); return x; });
+    return out;
   }
   function chanOverview(key) {
     const c = H.channels[key], cfg = cfgOf(c), yt = c.youtube || {}, f = c.fb || {}, js = jobsOf(key).map(([, j]) => j), able = runners(key);
-    $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">${avatar(c, 64)}
+    $v().innerHTML = `${noCat()}${ownNote(c)}<div class="card"><h2 style="margin:0 0 6px">Số liệu chi tiết</h2>${ytLongNote(c)}${yppBox(c)}<div hidden>${avatar(c, 64)}
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}${boss() ? ' <button type="button" class="btn small" id="ch-muse" style="vertical-align:middle;margin-left:8px" title="Chọn nhân vật phụ trách kênh này: mặt cô ấy trên thẻ kênh, banner và mọi thông báo về kênh">✦ Nhân vật phụ trách</button>' : ""}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">${adviceBtn(key, "btn")}<a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div></div>
+        </div>
       ${chanStats(c, key, yt, f, js)}</div>
       ${yt.title && c.has_logins ? `<div class="card"><details class="sp-fold ch-fold" id="ch-fold"><summary>${icon("chart", "ic")} Biểu đồ kênh <small>lượt xem từng ngày, video và Shorts, nguồn, quốc gia</small></summary><div class="ch-box" id="ch-chan" style="margin-top:10px"></div></details></div>` : ""}
-      <div class="card"><div class="head"><h2>Video gần đây</h2><a class="btn small" href="${href("c", key, "videos")}">Tất cả video</a></div><div data-jobs="recent" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2></div>
         <div class="grid">
           <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
@@ -1645,9 +1684,9 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         ${yt.stats_at || f.stats_at ? `<div class="muted" style="margin-top:8px;font-size:12.5px">Cập nhật ${ago(Math.max(yt.stats_at || 0, f.stats_at || 0))}</div>` : ""}</div>
       <div class="card"><div class="head"><h2>Máy chạy kênh</h2><a class="btn small" href="${href("c", key, "machines")}">Chọn máy</a></div>
         ${able.length ? `<div>${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " (tắt)"}</span>`).join(" ")}</div>` : note("Chưa có máy nào đủ điều kiện chạy kênh này. Xem trang <b>Máy chạy kênh</b> để biết máy thiếu gì.", "warn")}</div>`;
-    const fold = q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") === "1"; } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); }
+    const fold = q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") !== "0"; } catch { fold.open = true; } if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); }
     const box = q("[data-jobs]");
-    drawJobList(box);
+    if (box) drawJobList(box);
     q("#ch-muse")?.addEventListener("click", () => giveMuse(key, `Chọn nhân vật phụ trách kênh ${c.name}`));
     // The name, picture and numbers are a copy taken from YouTube / Facebook. A copy older than ten minutes is taken
     // again when the page opens, and one older than a minute when the person comes back to this tab (from YouTube
