@@ -3203,7 +3203,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // for Admin tổng, the people signed in (the same records the "Người quản trị" page reads, without going there).
   // what a machine is making, as this viewer may see it: a channel manager sees "video của kênh khác" for a channel
   // that is not theirs (the same rule as the machine's state line)
-  const doingName = (d) => (!boss() && !(H.jobs[d.hub] && !foreign(H.jobs[d.hub])) ? "video của kênh khác" : e(String(d.title || "video").slice(0, 60)));
+  const doingName = (d) => (!boss() && !(H.jobs[d.hub] && !foreign(H.jobs[d.hub])) ? "video của kênh khác" : e(String(d.title || "video")));
   // the theme someone is in (セクシー Gợi cảm…) and whether they laid "Tối giản" over it
   const SHOW_NAME = { full: "Gợi cảm", calm: "Êm dịu", funny: "Hài hước", none: "Tập trung" };
   function lookName(v) {

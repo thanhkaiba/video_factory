@@ -2911,3 +2911,4 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 @media (min-width:900px) { .sp-tiles { grid-template-columns:repeat(6,minmax(0,1fr)) !important; } }
 .cf-box i { animation-name:cf-pop; } @keyframes cf-pop { 0% { opacity:1; transform:translate(0,0) rotate(0) scale(.6); } 60% { opacity:1; transform:translate(var(--x),var(--y)) rotate(calc(var(--r) * .6)) scale(1); } 100% { opacity:0; transform:translate(var(--x), calc(var(--y) + 70px)) rotate(var(--r)); } }
 .sp-tiles .sp-tile, .cs-kpis .kpi { overflow:visible !important; }
+.on-b small { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
