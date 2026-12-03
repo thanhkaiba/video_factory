@@ -544,6 +544,10 @@ def install_claude_code(log) -> None:
     npm = _npm()
     if not npm:
         raise RuntimeError("Đã cài Node.js nhưng chưa tìm thấy npm. Đóng chương trình, chạy lại run.bat rồi bấm cài lại.")
+    # Node.js just installed: this program still has the PATH it started with, and npm's install script calls `node`
+    node_dir = str(Path(npm).parent)
+    if node_dir.lower() not in os.environ.get("PATH", "").lower():
+        os.environ["PATH"] = node_dir + os.pathsep + os.environ.get("PATH", "")
     _unlock_npm_package("@anthropic-ai/claude-code", log)
     # npm 11 no longer runs a package's install script unless told to; Claude Code's puts the real claude.exe in place,
     # and without it a stub stays that Windows refuses ("not compatible with the version of Windows")
@@ -749,7 +753,7 @@ def recommend() -> dict:
         notes.append("GPU dưới 8 GB VRAM khó sinh ảnh local đẹp. Cách hợp nhất: dùng NHÀ CUNG CẤP API cho ảnh (trang Kết nối nhập API key, vd Replicate · FLUX schnell ~$0.003/ảnh, rồi chọn nguồn đó ở Cài đặt) — nhanh, đẹp, không lo VRAM.")
         notes.append("Phương án khác: trỏ \"Địa chỉ ComfyUI\" sang một máy có GPU mạnh trong cùng mạng (bật ComfyUI bên đó với --listen). Giọng đọc (VieNeu, chạy CPU) và dựng video (NVENC nếu có card) vẫn chạy tốt ngay trên máy này.")
         notes.append("Nhạc nền cũng lấy qua API (Replicate MusicGen, dùng chung API key với ảnh). Clip video AI (Wan) để tắt vì cần 12 GB+ VRAM.")
-    elif vram < 12:
+    elif vram < 11.5:   # a "12 GB" card reports 11.9
         tier = "GPU 8-11 GB"
         settings.update(image_workflow="z_image_turbo.json", music_backend="library", comfy_extra_args="--lowvram")
         models = ["z_image_turbo"]
