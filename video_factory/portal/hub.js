@@ -3644,7 +3644,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const themeRec = () => { try { return JSON.parse(localStorage.getItem(gateKey()) || "null"); } catch { return null; } };
   const themeOf = (id) => GATE_THEMES.find((t) => t.id === id);
   const nextTheme = (id, sealed = "") => { const i = GATE_THEMES.findIndex((t) => t.id === id); for (let k = 1; k <= GATE_THEMES.length; k++) { const t = GATE_THEMES[(i + k) % GATE_THEMES.length]; if (t.id !== sealed && t.id !== id) return t.id; } return GATE_THEMES[0].id; };
-  const showTheme = (id) => { const want = minimal() ? "none" : id; if (window.VFStudio?.show && window.VFStudio.show.get() !== want) window.VFStudio.show.set(want); };
+  const showTheme = (id) => { if (id && id !== "skip") document.documentElement.dataset.vt = id; const want = minimal() ? "none" : id; if (window.VFStudio?.show && window.VFStudio.show.get() !== want) window.VFStudio.show.set(want); };
   function takeTheme(id, sealed) {   // a theme runs from now for GC.hold hours (sealed: {theme, open} carried along)
     const until = Date.now() + GC.hold * 3600000, rec = { theme: id, until, login: signInAt(), ...(sealed?.open > Date.now() ? { sealed } : {}) };
     try { localStorage.setItem(gateKey(), JSON.stringify(rec)); localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf(), until, ...(rec.sealed ? { sealed } : {}) })); } catch {}
