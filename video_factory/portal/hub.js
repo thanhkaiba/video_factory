@@ -4102,8 +4102,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function watchMachines() {  // off, out of AI / credit / refused, hot, short of disk or memory
     for (const id of machines()) {
       const w = H.workers[id] || {}, i = w.info || {}, m = i.m || {}, on = live(id), n = wname(id), link = href("m", id);
-      if (wasLive[id] && !on) notify(`off:${id}:${i.at}`, `Máy ${n} mất kết nối (tắt hoặc mất mạng)`, "off", link, voice("machineOff", { m: n }, id + i.at));
-      if (wasLive[id] === false && on) notify(`on:${id}:${Math.floor(now() / 60000)}`, `Máy ${n} đã kết nối lại`, "done", link, voice("machineBack", { m: n }, id));
+      // a machine restarting into a new build (its last heartbeat said "updating") is not said to be gone, nor back
+      const updating = !!(i.update && i.update.step && !i.update.error) && now() - (i.at || 0) < 20 * 60000;
+      if (wasLive[id] && !on && !updating) notify(`off:${id}:${i.at}`, `Máy ${n} mất kết nối (tắt hoặc mất mạng)`, "off", link, voice("machineOff", { m: n }, id + i.at));
+      if (on && i.update?.step) H.wasUpdating = { ...(H.wasUpdating || {}), [id]: now() };
+      if (wasLive[id] === false && on && !(now() - (H.wasUpdating?.[id] || 0) < 20 * 60000)) notify(`on:${id}:${Math.floor(now() / 60000)}`, `Máy ${n} đã kết nối lại`, "done", link, voice("machineBack", { m: n }, id));
       wasLive[id] = on;
       if (!on) continue;
       if (i.alert) notify(`p:${id}:${i.alert.slice(0, 80)}`, `Máy ${n} tạm dừng: ${i.alert}`, "warn", link, voice("machinePaused", { m: n }, id), i.alert);

@@ -67,8 +67,11 @@ function machineNews(id, name, info, marks, t = now()) {
   const out = [], i = info || {}, m = i.m || {}, k = marks || {}, n = cut(name || id, 60), url = hubLink("m", id);
   if (!i.at) return out;  // never connected: nothing to miss
   const silent = t - i.at;
+  // its last word was "updating": the silence is the app restarting into the new build, not a machine gone (said
+  // only if it stays away past 20 minutes)
+  const updating = !!(i.update && i.update.step && !i.update.error) && silent < 20 * 60000;
   if (silent > OFF_MS) {
-    if (k.off !== i.at) out.push({ key: "off", mark: { off: i.at }, msg: silent < OFF_NEWS_MS ? { title: `Máy ${n} mất kết nối`, body: `Không còn tín hiệu từ ${clock(i.at)} — máy tắt hoặc mất mạng.`, tag: `m-${id}-off`, url, at: t } : null });
+    if (k.off !== i.at && !updating) out.push({ key: "off", mark: { off: i.at }, msg: silent < OFF_NEWS_MS ? { title: `Máy ${n} mất kết nối`, body: `Không còn tín hiệu từ ${clock(i.at)} — máy tắt hoặc mất mạng.`, tag: `m-${id}-off`, url, at: t } : null });
     return out;  // a machine that is off says nothing else
   }
   const hot = [...(m.gpus || []).filter((g) => g && g.temp >= 85).map((g) => `GPU ${g.temp}°C`), ...(m.cpu_temp >= 90 ? [`CPU ${m.cpu_temp}°C`] : [])];
