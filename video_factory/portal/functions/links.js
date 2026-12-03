@@ -414,8 +414,13 @@ exports.linkStats = onCall(async (req) => {
       // "hôm nay +N": the first reading of each day (Vietnam time) is kept; today's gain is now minus that
       const ref = db().ref(`vf/${uid}/channels/${channel}/youtube`), prev = (await ref.get()).val() || {};
       const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-      const base = prev.day0 === today ? prev : { day0: today, day0_views: prev.views ?? out.youtube.views, day0_subs: prev.subs ?? out.youtube.subs };
-      Object.assign(out.youtube, { day0: base.day0, day0_views: base.day0_views ?? out.youtube.views, day0_subs: base.day0_subs ?? out.youtube.subs });
+      // the base is a reading made today: the last one kept if it was taken today, else this one (an older reading
+      // would count days of growth as today's - the first version did, and said +894 for a day of a few dozen)
+      const dayOf = (t) => new Date((+t || 0) + 7 * 3600000).toISOString().slice(0, 10);
+      const keep = prev.day0 === today && prev.day0_at;   // a base made by this rule
+      const fromPrev = !keep && dayOf(prev.stats_at) === today && prev.views != null;
+      const base = keep ? prev : fromPrev ? { day0_views: prev.views, day0_subs: prev.subs, day0_at: prev.stats_at } : { day0_views: out.youtube.views, day0_subs: out.youtube.subs, day0_at: now() };
+      Object.assign(out.youtube, { day0: today, day0_views: base.day0_views ?? out.youtube.views, day0_subs: base.day0_subs ?? out.youtube.subs, day0_at: base.day0_at || now() });
       await ref.set(out.youtube);
     } catch (e) { errors.push(e.message); }
   } else {  // no login on the server yet: at least the avatar and name, from the channel's public page
