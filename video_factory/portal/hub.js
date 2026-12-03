@@ -2049,6 +2049,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối ở Tổng quan kênh</a></div>`}
         <div class="muted" style="margin-top:8px">Phím tắt: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> trong ô chủ đề để tạo.</div>
         <div class="muted" style="margin-top:8px">${able.length ? `Máy làm được kênh này: ${able.map((id) => `<b>${e(wname(id))}</b>${live(id) ? "" : " (tắt)"}`).join(", ")}. Máy rảnh sẽ tự nhận.` : `<span class="err">Chưa có máy nào đủ điều kiện chạy kênh này</span> — xem <a href="${href("c", key, "machines")}">Máy chạy kênh</a>.`}</div></div>
+      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
         <div class="muted">Mọi video đang có trên kênh YouTube, kể cả video không làm từ server (ghi "ngoài server").</div><div id="yt-list" style="margin-top:10px"></div></div>`;
