@@ -81,7 +81,7 @@ def download(url: str, dest: Path, log, headers: dict | None = None) -> None:
         resp = _opener.open(req, timeout=60)
     except urllib.error.HTTPError as e:
         if e.code == 416 and have:  # already complete
-            part.replace(dest)
+            _settle(part, dest)
             return
         hint = " (model yêu cầu đăng nhập: nhập Hugging Face token ở trang Cài đặt và chấp nhận điều khoản trên trang model)" if e.code in (401, 403) and "huggingface.co" in url else ""
         raise RuntimeError(f"Tải {url} lỗi HTTP {e.code}{hint}") from e
@@ -99,7 +99,20 @@ def download(url: str, dest: Path, log, headers: dict | None = None) -> None:
                     last = time.time()
                     pct = f"{100 * have / total:.0f}%" if total else ""
                     log(f"{dest.name}: {have / 1e6:.0f} MB {pct}", replace=True)
-    part.replace(dest)
+    _settle(part, dest)
+
+
+def _settle(part: Path, dest: Path) -> None:
+    """The finished download takes its name. A virus scanner (Windows Defender) reads a big new file for a while
+    and keeps it open meanwhile ("being used by another process"): the rename is tried again for up to 3 minutes."""
+    for i in range(36):
+        try:
+            part.replace(dest)
+            return
+        except PermissionError:
+            if i == 35:
+                raise
+            time.sleep(5)
 
 
 def unzip(archive: Path, dest: Path, strip_top: bool = True) -> None:
