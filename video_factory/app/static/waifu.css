@@ -2868,3 +2868,12 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .vdone .vd-r .btn { width:100%; justify-content:center; padding:6px 8px; font-size:12.5px; min-height:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 @media (max-width:420px) { .vdone .vd-r { width:112px; } }
 @media (min-width:700px) { .vdone .vd-l { grid-template-columns:minmax(180px,300px) minmax(0,1fr); align-items:start; } .vdone .vd-r { width:150px; } }
+
+/* the chart, smaller and folded; long videos and Shorts apart; today's gain */
+.ch-cols { height:96px; } .ch-ret svg { height:84px; } .ch-read b { font-size:1.15rem; }
+.ch-fold > summary small { font-weight:500; }
+.ch-col { flex-direction:column; justify-content:flex-end; } .ch-col i.sh { background:#f97316; border-radius:4px 4px 0 0; } .ch-col i.sh + i { border-radius:0; }
+:root[data-theme="dark"] .ch-col i.sh { background:#fb923c; }
+.ch-split { display:flex; gap:14px; font-size:13px; margin:-2px 0 6px; } .ch-split .lg { display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--ch); margin-right:5px; vertical-align:-1px; } .ch-split .lg.sh { background:#f97316; }
+.up-today { display:block; font:700 12px/1.3 system-ui,sans-serif; color:#16a34a; margin-top:3px; -webkit-text-fill-color:#16a34a; } :root[data-theme="dark"] .up-today { color:#4ade80; -webkit-text-fill-color:#4ade80; }
+.up-inline { color:#16a34a; font-weight:700; } :root[data-theme="dark"] .up-inline { color:#4ade80; } .sp-chips > span.chip-up b { color:#16a34a; } :root[data-theme="dark"] .sp-chips > span.chip-up b { color:#4ade80; }

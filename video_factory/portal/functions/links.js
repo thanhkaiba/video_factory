@@ -258,6 +258,8 @@ exports.linkCharts = onCall(async (req) => {
     return d.rows || [];
   };
   const from28 = day(Date.now() - (DAYS - 1) * 86400000);
+  // the days again, long videos and Shorts apart (channel only; a dimension older accounts may not have)
+  const split = video ? [] : await rep({ startDate: from28, dimensions: "day,creatorContentType", metrics: "views", sort: "day" }).catch(() => []);
   const [byDay, byCountry, bySource, curve] = await Promise.all([
     rep({ startDate: from28, dimensions: "day", metrics: "views,estimatedMinutesWatched,subscribersGained,averageViewDuration", sort: "day" }),
     rep({ startDate: day(Date.now() - 89 * 86400000), dimensions: "country", metrics: "views,estimatedMinutesWatched", sort: "-views", maxResults: "10" }).catch(() => []),
@@ -268,7 +270,11 @@ exports.linkCharts = onCall(async (req) => {
   ]);
   const got = Object.fromEntries(byDay.map((r) => [r[0], r])), days = [];
   for (let i = DAYS - 1; i >= 0; i--) { const d = day(Date.now() - i * 86400000), r = got[d] || []; days.push({ d, views: +r[1] || 0, min: +r[2] || 0, subs: +r[3] || 0, avd: +r[4] || 0 }); }
-  return { days, sources: bySource.map((r) => ({ s: String(r[0] || ""), views: +r[1] || 0 })), retention: curve.map((r) => [+r[0] || 0, +r[1] || 0]), countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
+  if (split.length) {
+    const sh = {}; for (const r of split) if (String(r[1]).toUpperCase() === "SHORTS") sh[r[0]] = (sh[r[0]] || 0) + (+r[2] || 0);
+    for (const d of days) { d.shorts = sh[d.d] || 0; d.long = Math.max(0, d.views - d.shorts); }
+  }
+  return { days, split: !!split.length, sources: bySource.map((r) => ({ s: String(r[0] || ""), views: +r[1] || 0 })), retention: curve.map((r) => [+r[0] || 0, +r[1] || 0]), countries: byCountry.map((r) => ({ c: String(r[0] || ""), views: +r[1] || 0, min: +r[2] || 0 })), at: now() };
 });
 
 // A reply from the portal, as the channel, under one comment thread (what the owner typed there)
@@ -403,7 +409,15 @@ exports.linkStats = onCall(async (req) => {
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel), out = {}, errors = [];
   if (cur.youtube) {
-    try { out.youtube = await ytChannel(await googleAccess(cur.youtube)); await db().ref(`vf/${uid}/channels/${channel}/youtube`).set(out.youtube); } catch (e) { errors.push(e.message); }
+    try {
+      out.youtube = await ytChannel(await googleAccess(cur.youtube));
+      // "hôm nay +N": the first reading of each day (Vietnam time) is kept; today's gain is now minus that
+      const ref = db().ref(`vf/${uid}/channels/${channel}/youtube`), prev = (await ref.get()).val() || {};
+      const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+      const base = prev.day0 === today ? prev : { day0: today, day0_views: prev.views ?? out.youtube.views, day0_subs: prev.subs ?? out.youtube.subs };
+      Object.assign(out.youtube, { day0: base.day0, day0_views: base.day0_views ?? out.youtube.views, day0_subs: base.day0_subs ?? out.youtube.subs });
+      await ref.set(out.youtube);
+    } catch (e) { errors.push(e.message); }
   } else {  // no login on the server yet: at least the avatar and name, from the channel's public page
     const known = (await db().ref(`vf/${uid}/channels/${channel}/youtube`).get()).val() || {};
     if (known.channel_id && /^UC[\w-]{20,}$/.test(known.channel_id)) {

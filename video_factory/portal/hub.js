@@ -317,6 +317,10 @@
 
   // A channel's numbers, by where they come from: YouTube (all time, the last 28 days, the Partner Programme's 12 months),
   // its Facebook page if it has one, and the studio's own work on it
+  // today's gain since the first reading of the day (the server keeps it): "+12 hôm nay"
+  const todayGain = (yt, k) => { const day = new Date(now() + 7 * 3600000).toISOString().slice(0, 10), base = yt?.[k === "subs" ? "day0_subs" : "day0_views"];
+    return yt?.day0 === day && base != null && yt[k] != null ? Math.max(0, yt[k] - base) : null; };
+  const todayUp = (yt, k) => { const g = todayGain(yt, k); return g == null ? "" : `<small class="up-today">+${nf(g)} hôm nay</small>`; };
   function chanStats(c, key, yt, f, js) {
     const sec = (cls, title, sub, body, act = "") => `<section class="cs-sec ${cls}"><h3 class="cs-h" data-raw><span class="cs-h-t">${title}${sub ? ` <small class="muted">${sub}</small>` : ""}</span>${act}</h3><div class="kpis cs-kpis">${body}</div></section>`;
     const again = c.has_logins ? `<button type="button" class="btn small cs-again" data-stats="1" title="Lấy số liệu mới nhất từ YouTube và Facebook">${icon("refresh", "ic")} Cập nhật</button>` : "";
@@ -327,7 +331,7 @@
     const ypp = yt.watch_h365 != null ? `<div class="kpi cs-ypp" title="YouTube Partner Program cần 1.000 người đăng ký và 4.000 giờ xem công khai trong 12 tháng (hoặc 10 triệu lượt xem Shorts trong 90 ngày)"><div class="n">${nf(Math.round(yt.watch_h365))}<small>/4.000 giờ</small></div><div class="l">Giờ xem 12 tháng (bật kiếm tiền)</div><div class="cs-bar"><i style="width:${pct}%"></i></div><div class="l">${nf(yt.subs)}/1.000 người đăng ký</div></div>` : "";
     const why = yt.watch_err ? `YouTube chưa trả số liệu Analytics: ${yt.watch_err}` : "Bấm “Cập nhật thông số” để lấy";
     const ytBody = !yt.title ? '<div class="muted">Chưa kết nối YouTube.</div>'
-      : kpi(nf(yt.subs), "Người đăng ký") + kpi(nf(yt.views), "Lượt xem (tổng)") + (yt.watch_h != null ? kpi(`${nf(Math.round(yt.watch_h))} giờ`, "Giờ xem (tổng)") : dash("Giờ xem (tổng)", why))
+      : kpi(nf(yt.subs) + todayUp(yt, "subs"), "Người đăng ký") + kpi(nf(yt.views) + todayUp(yt, "views"), "Lượt xem (tổng)") + (yt.watch_h != null ? kpi(`${nf(Math.round(yt.watch_h))} giờ`, "Giờ xem (tổng)") : dash("Giờ xem (tổng)", why))
         + kpi(nf(yt.videos), "Video trên YouTube") + (yt.videos ? kpi(nf(Math.round((yt.views || 0) / yt.videos)), "Lượt xem TB / video") : "")
         + kpi(nf(yt.likes), "Lượt thích") + kpi(nf(yt.comments), "Bình luận")
         + (yt.last_upload ? kpi(ago(yt.last_upload), "Video mới nhất đăng") : "") + ypp;
@@ -478,9 +482,9 @@
       ${GC.on ? '<div class="sp-theme" data-theme-strip></div>' : ""}
       <section class="sp-sec"><div class="sp-sec-h"><h2>Đang làm</h2><a class="sp-link" href="${href("queue")}">Tất cả ▸</a></div><div data-jobs="all"></div></section>
       <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
-        <div class="sp-kpis"><div><b>${nf(sum("v"))}</b><small>lượt xem</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
+        <div class="sp-kpis"><div><b>${nf(sum("v"))}</b><small>lượt xem${rows.some((r) => todayGain(r.c.youtube, "views") != null) ? ` · <span class="up-inline">+${nf(rows.reduce((n, r) => n + (todayGain(r.c.youtube, "views") || 0), 0))} hôm nay</span>` : ""}</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
         ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
-            <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}</small></span></a>`).join("")}</div>`
+            <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}${todayGain(r.c.youtube, "views") ? ` · <span class="up-inline">+${nf(todayGain(r.c.youtube, "views"))} hôm nay</span>` : ""}</small></span></a>`).join("")}</div>`
           : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
     themeNews();
@@ -577,11 +581,11 @@
     const engines = [...L.engines.filter((k) => cat.engines?.[k]).map((k) => [k, cat.engines[k].label]), ...(cat.api_providers?.voice || []).map((p) => [p.id, `${p.label} (API)`])];
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
       <div class="card"><div class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div>
-        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div>${ytLongNote(c)}${yppBox(c)}</div>
+        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}${todayGain(yt, "views") != null ? `<span class="chip-up"><b>+${nf(todayGain(yt, "views"))}</b>lượt xem hôm nay</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div>${ytLongNote(c)}${yppBox(c)}</div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
-      ${yt.title && c.has_logins ? `<div class="card"><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">グラフ</b>Biểu đồ</span></h2></div><div class="ch-box" id="ch-chan"></div></div>` : ""}
+      ${yt.title && c.has_logins ? `<div class="card"><details class="sp-fold ch-fold" id="ch-fold"><summary>${museDot()}Biểu đồ <small>lượt xem từng ngày, video và Shorts, nguồn, quốc gia</small></summary><div class="ch-box" id="ch-chan" style="margin-top:10px"></div></details></div>` : ""}
       <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
       <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap"><h2 style="margin:0;font-size:1.05rem;min-width:0"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small icon-only" id="sp-cmre" style="margin-left:auto" title="Đọc lại bình luận" aria-label="Đọc lại bình luận">${icon("refresh")}</button></div><div class="cmlist" id="sp-cmbox"></div></div>
@@ -610,7 +614,7 @@
     const done = (n) => { const can = runners(key); say(!can.length ? `Đã đưa ${n} video vào hàng đợi, nhưng chưa có máy nào làm được kênh này.` : !can.some(live) ? `Đã đưa ${n} video vào hàng đợi. Máy đang tắt: bật máy để bắt đầu.` : `Đã đưa ${n} video vào hàng đợi.`, !can.length); };
     q("#sp-go").onclick = () => run(async () => { const n = Math.max(1, Math.min(20, +q("#sp-n").value || 1)); for (let i = 0; i < n; i++) await (type === "vietsub" ? add({ kind: "crawl", count: 1, topic: "Quét nguồn lấy video mới" }) : add({})); q("#sp-n").value = 1; done(n); });
     q("#sp-ref")?.addEventListener("click", (ev) => refreshStats([key], ev.currentTarget));
-    chartInto(q("#ch-chan"), key, "");
+    { const fold = q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") === "1"; } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); } }
     q("#sp-own")?.addEventListener("click", () => { const b = q("#sp-ownbox"); b.hidden = !b.hidden; if (!b.hidden) q("#sp-topics").focus(); });
     q("#sp-go2")?.addEventListener("click", () => run(async () => { const ts = q("#sp-topics").value.split("\n").map((t) => t.trim()).filter(Boolean); if (!ts.length) throw new Error("Gõ ít nhất một chủ đề, mỗi dòng một video."); for (const t of ts) await add({ topic: t }); q("#sp-topics").value = ""; done(ts.length); }));
     // the folds stay as they were left
@@ -1605,7 +1609,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div style="flex:1;min-width:220px"><h2 style="margin:0">${e(c.name)}${boss() ? ' <button type="button" class="btn small" id="ch-muse" style="vertical-align:middle;margin-left:8px" title="Chọn nhân vật phụ trách kênh này: mặt cô ấy trên thẻ kênh, banner và mọi thông báo về kênh">✦ Nhân vật phụ trách</button>' : ""}</h2><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language)} · ${cfg.format === "short" ? `Short dọc ${cfg.duration_sec} giây` : `Video dài ${cfg.duration_min} phút`}${cfg.niche ? ` · ${e(cfg.niche)}` : ""}</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${adviceBtn(key, "btn")}<a class="btn primary" href="${href("c", key, "videos")}">${icon("plus")}Tạo video</a></div></div>
       ${chanStats(c, key, yt, f, js)}</div>
-      ${yt.title && c.has_logins ? `<div class="card"><div class="head"><h2 data-raw>${icon("chart", "ic")} Biểu đồ kênh</h2></div><div class="ch-box" id="ch-chan"></div></div>` : ""}
+      ${yt.title && c.has_logins ? `<div class="card"><details class="sp-fold ch-fold" id="ch-fold"><summary>${icon("chart", "ic")} Biểu đồ kênh <small>lượt xem từng ngày, video và Shorts, nguồn, quốc gia</small></summary><div class="ch-box" id="ch-chan" style="margin-top:10px"></div></details></div>` : ""}
       <div class="card"><div class="head"><h2>Video gần đây</h2><a class="btn small" href="${href("c", key, "videos")}">Tất cả video</a></div><div data-jobs="recent" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2><span class="svc-pair">${SVC.yt}${SVC.fb}</span> YouTube &amp; Facebook</h2></div>
         <div class="grid">
@@ -1618,7 +1622,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="muted" style="margin-top:8px">${yt.stats_at || f.stats_at ? `Số liệu lúc ${new Date(Math.max(yt.stats_at || 0, f.stats_at || 0)).toLocaleString("vi-VN")} · ` : ""}Đăng nhập lưu trên server; máy nhận khi làm video của kênh. Lần đầu cần khai báo một lần với Google để portal được phép kết nối (OAuth client loại Web) — làm ở trang <a href="${href("keys")}">Tài khoản &amp; dịch vụ AI</a>.</div></div>
       <div class="card"><div class="head"><h2>Máy chạy kênh</h2><a class="btn small" href="${href("c", key, "machines")}">Chọn máy</a></div>
         ${able.length ? `<div>${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " (tắt)"}</span>`).join(" ")}</div>` : note("Chưa có máy nào đủ điều kiện chạy kênh này. Xem trang <b>Máy chạy kênh</b> để biết máy thiếu gì.", "warn")}</div>`;
-    chartInto(q("#ch-chan"), key, "");
+    const fold = q("#ch-fold"); if (fold) { try { fold.open = sessionStorage.getItem("vf-ch-fold") === "1"; } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); fold.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-ch-fold", fold.open ? "1" : "0"); } catch {} if (fold.open) chartInto(q("#ch-chan"), key, ""); }); }
     const box = q("[data-jobs]");
     drawJobList(box);
     q("#ch-muse")?.addEventListener("click", () => giveMuse(key, `Chọn nhân vật phụ trách kênh ${c.name}`));
@@ -3062,11 +3066,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const ms = CH_METRICS.filter(([k]) => !(video && k === "subs")), [mk, , fmt] = ms.find(([k]) => k === metric) || ms[0];
     const days = data.days || [], max = Math.max(1, ...days.map((d) => d[mk] || 0)), had = days.filter((d) => d.views), sum = mk === "avd" ? (had.reduce((a, d) => a + d.avd * d.views, 0) / Math.max(1, had.reduce((a, d) => a + d.views, 0))) : days.reduce((a, d) => a + (d[mk] || 0), 0);
     const dm = (d) => `${+d.slice(8)}/${+d.slice(5, 7)}`;
-    const cols = days.map((d, i) => `<button type="button" class="ch-col" data-i="${i}" aria-label="${dm(d.d)}: ${fmt(d[mk] || 0)}"><i style="height:${Math.max(d[mk] ? 3 : 0, Math.round(((d[mk] || 0) / max) * 100))}%"></i></button>`).join("");
+    const two = mk === "views" && data.split;   // views: long videos and Shorts stacked
+    const cols = days.map((d, i) => { const h = Math.max(d[mk] ? 3 : 0, Math.round(((d[mk] || 0) / max) * 100));
+      return `<button type="button" class="ch-col" data-i="${i}" aria-label="${dm(d.d)}: ${fmt(d[mk] || 0)}">${two ? `<i class="sh" style="height:${d.views ? Math.round((h * d.shorts) / d.views) : 0}%"></i><i style="height:${d.views ? h - Math.round((h * d.shorts) / d.views) : 0}%"></i>` : `<i style="height:${h}%"></i>`}</button>`; }).join("");
+    const sums = two ? `<div class="ch-split"><span><i class="lg"></i>Video <b>${nf(days.reduce((a, d) => a + (d.long || 0), 0))}</b></span><span><i class="lg sh"></i>Shorts <b>${nf(days.reduce((a, d) => a + (d.shorts || 0), 0))}</b></span></div>` : "";
     const cs = (data.countries || []).filter((c) => c.views > 0), ctot = cs.reduce((a, c) => a + c.views, 0) || 1, cmax = Math.max(1, ...cs.map((c) => c.views));
     return `<div class="ch-tabs" role="group" aria-label="Chỉ số">${ms.map(([k, t]) => `<button type="button" class="vsort-b" data-ch-m="${k}" aria-pressed="${k === mk}">${t}</button>`).join("")}</div>
       <div class="ch-read" aria-live="polite"><b>${fmt(sum)}</b> <span class="muted">${mk === "avd" ? "trung bình mỗi lượt xem, 28 ngày qua" : "trong 28 ngày qua"}</span></div>
-      ${sum ? `<div class="ch-plot"><span class="ch-max">${fmt(max)}</span><div class="ch-cols">${cols}</div><div class="ch-x"><span>${days.length ? dm(days[0].d) : ""}</span><span>${days.length ? dm(days[Math.floor(days.length / 2)].d) : ""}</span><span>${days.length ? dm(days[days.length - 1].d) : ""}</span></div></div>`
+      ${sums}${sum ? `<div class="ch-plot"><span class="ch-max">${fmt(max)}</span><div class="ch-cols">${cols}</div><div class="ch-x"><span>${days.length ? dm(days[0].d) : ""}</span><span>${days.length ? dm(days[Math.floor(days.length / 2)].d) : ""}</span><span>${days.length ? dm(days[days.length - 1].d) : ""}</span></div></div>`
         : '<div class="muted" style="padding:14px 0">YouTube chưa có số liệu cho 28 ngày qua (Analytics chậm 1–2 ngày, video hay kênh mới cần thêm thời gian).</div>'}
       ${retentionHtml(data.retention)}${sourcesHtml(data.sources)}
       <h3 class="ch-h" data-raw>${icon("globe", "ic")} Quốc gia xem nhiều nhất <small class="muted">90 ngày qua, theo lượt xem</small></h3>
@@ -3100,7 +3107,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       if (m) { st.metric = m.dataset.chM; return paint(); }
       if (col) { const d = H.charts[id].data.days[+col.dataset.i], [, name, fmt] = CH_METRICS.find(([k]) => k === st.metric) || CH_METRICS[0];
         box.querySelectorAll(".ch-col").forEach((x) => x.classList.toggle("on", x === col));
-        box.querySelector(".ch-read").innerHTML = `<b>${fmt(d[st.metric] || 0)}</b> <span class="muted">${name.toLowerCase()} · ngày ${+d.d.slice(8)}/${+d.d.slice(5, 7)}</span>`; }
+        box.querySelector(".ch-read").innerHTML = `<b>${fmt(d[st.metric] || 0)}</b> <span class="muted">${name.toLowerCase()} · ngày ${+d.d.slice(8)}/${+d.d.slice(5, 7)}${st.metric === "views" && d.shorts != null ? ` · video ${nf(d.long)} · Shorts ${nf(d.shorts)}` : ""}</span>`; }
     };
     box.onmouseover = (ev) => { const col = ev.target.closest(".ch-col"); if (col) col.click(); };
     const got = H.charts[id];
@@ -3133,6 +3140,16 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // ---------------------------------------------------------------- who and what is on right now
   // One button in the top bar, on both faces of the portal: the machines that are on (and what each is doing) and,
   // for Admin tổng, the people signed in (the same records the "Người quản trị" page reads, without going there).
+  // what a machine is making, as this viewer may see it: a channel manager sees "video của kênh khác" for a channel
+  // that is not theirs (the same rule as the machine's state line)
+  const doingName = (d) => (!boss() && !(H.jobs[d.hub] && !foreign(H.jobs[d.hub])) ? "video của kênh khác" : e(String(d.title || "video").slice(0, 60)));
+  // the theme someone is in (セクシー Gợi cảm…) and whether they laid "Tối giản" over it
+  const SHOW_NAME = { full: "Gợi cảm", calm: "Êm dịu", funny: "Hài hước", none: "Tập trung" };
+  function lookName(v) {
+    const id = v?.look || "", t = themeOf(id), name = t ? `${t.jp} ${t.vn.split(" · ")[0]}` : id === "minimal" ? "" : SHOW_NAME[id] || id;
+    const min = v?.min || id === "minimal";
+    return name ? `${name}${min ? " (đang tối giản)" : ""}` : min ? "Tối giản" : "";
+  }
   function onlineBtn() {
     const bar = q("#bell-btn")?.parentElement?.parentElement; if (!bar) return;
     let b = q("#online-btn");
@@ -3151,7 +3168,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!d) { d = document.createElement("dialog"); d.id = "vf-online"; d.className = "vf-tv vf-online"; d.addEventListener("click", (ev) => { if (ev.target === d || ev.target.closest("[data-tv-x]")) d.close(); }); document.body.append(d); }
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid());
     const mach = () => machines().map((id) => { const w = H.workers[id] || {}, on = live(id), doing = w.info?.doing;
-      return `<a class="on-row" href="${href("m", id)}" data-tv-x><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b>${e(wname(id))}</b><small>${on ? (doing?.title ? `Đang làm: ${e(doing.title.slice(0, 60))} · ${Math.round((doing.progress || 0) * 100)}%` : "Đang bật · rảnh") : `Tắt${w.info?.at ? ` · thấy lần cuối ${ago(w.info.at)}` : ""}`}</small></span></a>`; }).join("") || '<div class="muted">Chưa có máy nào.</div>';
+      return `<a class="on-row" href="${href("m", id)}" data-tv-x><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b>${e(wname(id))}</b><small>${on ? (doing?.title ? `Đang làm: ${doingName(doing)} · ${Math.round((doing.progress || 0) * 100)}%` : "Đang bật · rảnh") : `Tắt${w.info?.at ? ` · thấy lần cuối ${ago(w.info.at)}` : ""}`}</small></span></a>`; }).join("") || '<div class="muted">Chưa có máy nào.</div>';
     const draw = (people) => { d.innerHTML = `<div class="vf-tv-head"><b>Đang online</b><button type="button" class="btn small" data-tv-x>Đóng</button></div><div class="on-body">
       <h3 class="on-h">${icon("cpu", "ic")} Máy làm video <small class="muted">${machines().filter(live).length}/${machines().length} đang bật</small></h3>${mach()}
       ${owner ? `<h3 class="on-h">${icon("users", "ic")} Người dùng portal</h3>${people}` : ""}</div>`; };
@@ -3179,7 +3196,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         const from = +v?.since || 0, mins = from ? Math.max(0, Math.round((now() - from) / 60000)) : 0;
         const since = !from ? "" : mins >= 1 ? `từ ${mins >= 60 ? `${Math.floor(mins / 60)} giờ${mins % 60 ? ` ${mins % 60} phút` : ""}` : `${mins} phút`} trước` : "· vừa vào";
         const where = devs.map((x) => `${x.mobile ? "điện thoại" : "máy tính"}${x.city ? ` · ${x.city}` : ""}`).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3).join("; ");
-        const uses = v && (v.ui || v.look) ? ` · ${v.ui === "simple" ? "Đơn giản" : "Chuyên gia"}${v.look ? ` · ${e(v.look === "minimal" ? "Tối giản" : ((themeOf(v.look)?.vn || v.look).split(" · ")[0]))}` : ""}` : "";
+        const uses = v && (v.ui || v.look) ? ` · ${v.ui === "simple" ? "Đơn giản" : "Chuyên gia"}${lookName(v) ? ` · ${e(lookName(v))}` : ""}` : "";
         return [on, `<div class="on-row"><span class="on-dot${on ? " ok" : ""}"></span><span class="on-b"><b data-raw>${e(String(mail).split("@")[0])}</b><small>${role} · ${on ? `đang online${since ? ` ${since}` : ""}${where ? ` (${e(where)})` : ""}` : kicked ? "đã bị buộc đăng xuất" : v?.seen ? `offline · thấy lần cuối ${ago(v.seen)}` : "chưa có ghi nhận"}${uses}</small></span></div>`];
       }).sort((a, b) => b[0] - a[0]).map((x) => x[1]).join("");
       if (d.open) draw(rows + (boss() ? `<a class="btn small" style="margin-top:10px" href="${href("admins")}" data-tv-x>Xem phiên đăng nhập chi tiết</a>` : ""));
@@ -4935,7 +4952,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     // the face and the look someone is using, as their page last said
     const usesOf = (v) => { if (!v || (!v.ui && !v.look)) return "";
-      const t = v.look === "minimal" ? "Tối giản" : (themeOf(v.look)?.vn || "").split(" · ")[0] || v.look || "";
+      const t = lookName(v);
       return `<span class="ad-chip">${v.ui === "simple" ? "Đơn giản" : "Chuyên gia"}</span>${t ? `<span class="ad-chip">${icon("palette", "ic")} ${e(t)}</span>` : ""}`; };
     const nameOf = (mail) => e(String(mail || "").split("@")[0]);
     const lastIn = (k) => {
@@ -5003,7 +5020,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     logSession();
     if (Date.now() - seenAt < 60000 || document.hidden || R().test) return;
     seenAt = Date.now();
-    R().db("PUT", seenPath(), { login: loginAt(), since: PAGE_AT, seen: { ".sv": "timestamp" }, ui: simple() ? "simple" : "pro", look: minimal() ? "minimal" : (themeRec()?.theme || document.documentElement.dataset.show || "") }).catch(() => {});
+    R().db("PUT", seenPath(), { login: loginAt(), since: PAGE_AT, seen: { ".sv": "timestamp" }, ui: simple() ? "simple" : "pro", look: (themeRec()?.theme && themeRec().theme !== "skip" ? themeRec().theme : "") || document.documentElement.dataset.show || "", min: minimal() }).catch(() => {});
   }
   // each sign-in is written down by the server (functions/people.js): how, from which IP, which device and where;
   // the page adds what only it knows. Once when the portal opens, then every ten minutes while it is looked at.
