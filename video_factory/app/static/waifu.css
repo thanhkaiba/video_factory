@@ -3249,3 +3249,83 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
   .pp-steps { display:flex; }
   .pp-strip .pp-card { flex-basis:78%; }
 }
+
+/* ================================================================== the factory floor */
+.fx-card .head h2::after { content:'工場'; font:700 12px var(--jp,sans-serif); color:var(--text-2); margin-left:8px; }
+.fx-lbl { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:800; color:var(--text-2); white-space:nowrap; } .fx-lbl .ic { width:15px; height:15px; } .fx-lbl b { color:var(--text); }
+.fx-lbl.bad { color:#ef4444; }
+/* the store: boxes in the order they will be taken */
+.fx-store { display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:14px; border-radius:14px; background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,color-mix(in srgb,var(--surface-2) 70%,var(--surface)) 12px 24px); border:1px dashed var(--border); }
+.fx-pile { display:flex; flex-wrap:wrap; gap:8px; min-height:46px; align-items:center; flex:1; }
+.fx-empty { color:var(--text-2); font-size:13px; }
+/* a box: the channel's face, a small tag */
+.fx-box { position:relative; width:44px; height:44px; padding:0; border-radius:10px; border:2px solid color-mix(in srgb,#b45309 70%,var(--border)); background:linear-gradient(160deg,#f6d9a8,#d9a467); box-shadow:0 3px 0 #8a5a2b, 0 6px 12px #0003; cursor:pointer; display:grid; place-items:center; overflow:visible; touch-action:none; transition:transform .15s; }
+.fx-box::before { content:''; position:absolute; left:50%; top:-2px; bottom:-2px; width:6px; transform:translateX(-50%); background:#c58b4a55; border-radius:2px; }
+.fx-box img, .fx-box .fx-ini { position:relative; width:28px; height:28px; border-radius:50%; object-fit:cover; border:2px solid #fff; background:#fff; display:grid; place-items:center; font-weight:800; font-size:13px; color:#7c4a1c; }
+.fx-box > i { position:absolute; right:-8px; top:-9px; min-width:20px; height:18px; padding:0 4px; border-radius:9px; font-style:normal; font-size:10.5px; font-weight:800; display:grid; place-items:center; background:var(--surface); color:var(--text); border:1px solid var(--border); white-space:nowrap; }
+.fx-box:hover { transform:translateY(-2px); }
+.fx-drag { cursor:grab; } .fx-lift { cursor:grabbing; transform:scale(1.15) rotate(-4deg); z-index:5; box-shadow:0 10px 24px #0005; }
+/* the floor: a line per machine */
+.fx-floor { display:grid; gap:14px; }
+.fx-line { display:grid; grid-template-columns:120px auto minmax(0,1fr) 52px; align-items:center; gap:10px; }
+.fx-mach { display:grid; gap:2px; padding:10px; border-radius:12px; background:var(--surface-2); border:1px solid var(--border); border-left:4px solid #9ca3af; }
+.fx-line.run .fx-mach { border-left-color:#3b82f6; } .fx-line.idle .fx-mach { border-left-color:#22c55e; } .fx-line.off { opacity:.55; }
+.fx-mach b { font-size:12.5px; line-height:1.2; } .fx-mach small { font-size:11.5px; color:var(--text-2); }
+.fx-dock { display:flex; flex-direction:column; gap:4px; min-width:0; } .fx-dock:empty { display:none; }
+.fx-dock .fx-box { width:36px; height:36px; } .fx-dock .fx-box img, .fx-dock .fx-box .fx-ini { width:22px; height:22px; }
+/* the belt and its stations */
+.fx-belt { position:relative; height:118px; min-width:520px; }
+.fx-track { position:absolute; left:0; right:0; bottom:14px; height:22px; border-radius:11px; background:repeating-linear-gradient(90deg,#3f3f46 0 14px,#52525b 14px 28px); border:2px solid #27272a; box-shadow:inset 0 2px 4px #0006; }
+.fx-line.run .fx-track { animation:fx-roll 1.4s linear infinite; }
+@keyframes fx-roll { to { background-position:28px 0; } }
+.fx-st { position:absolute; top:0; transform:translateX(-50%); display:grid; justify-items:center; width:70px; pointer-events:none; }
+.fx-st small { font-size:10.5px; color:var(--text-2); font-weight:700; white-space:nowrap; margin-top:-2px; }
+.fx-em { position:absolute; top:-2px; right:6px; font-size:14px; }
+.fx-arm { width:44px; height:44px; fill:#94a3b8; stroke:#64748b; stroke-width:1; }
+.fx-st.on .fx-arm { fill:#60a5fa; stroke:#2563eb; }
+.fx-claw { fill:none; stroke-width:2.5; stroke-linecap:round; stroke:inherit; }
+.fx-a1, .fx-a2 { transform-box:view-box; }
+.fx-a1 { transform-origin:30px 52px; } .fx-a2 { transform-origin:30px 26px; }
+.fx-st.on .fx-a1 { animation:fx-a1 1.8s ease-in-out infinite; } .fx-st.on .fx-a2 { animation:fx-a2 1.8s ease-in-out infinite; }
+@keyframes fx-a1 { 0%,100% { transform:rotate(-14deg); } 50% { transform:rotate(16deg); } }
+@keyframes fx-a2 { 0%,100% { transform:rotate(-10deg); } 50% { transform:rotate(28deg); } }
+/* a box on the belt */
+.fx-ride { position:absolute; bottom:34px; transform:translateX(-50%); transition:left 1.2s ease; z-index:2; }
+.fx-line.run .fx-ride:not(.fx-need):not(.fx-hold) { animation:fx-bob 1.4s ease-in-out infinite; }
+@keyframes fx-bob { 50% { margin-bottom:2px; } }
+.fx-need { box-shadow:0 3px 0 #8a5a2b, 0 0 0 4px #f59e0b88; } .fx-need > i { background:#f59e0b; color:#fff; border-color:#f59e0b; }
+.fx-hold > i { background:#3b82f6; color:#fff; border-color:#3b82f6; }
+.fx-fly { animation:fx-fly 2.2s ease-in infinite !important; }
+@keyframes fx-fly { 0% { transform:translateX(-50%); opacity:1; } 80% { transform:translate(40%,-30px) scale(.6) rotate(20deg); opacity:.9; } 100% { transform:translate(60%,-36px) scale(.3); opacity:0; } }
+/* fallen off the belt */
+.fx-fall { position:absolute; bottom:-6px; transform:translateX(-50%) rotate(-18deg); z-index:1; border-color:#ef4444; background:linear-gradient(160deg,#fecaca,#f87171); box-shadow:0 2px 0 #991b1b; }
+.fx-fall > i, .fx-fall-x > i { background:#ef4444; color:#fff; border-color:#ef4444; }
+.fx-stray { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+/* YouTube at the end of the belt */
+.fx-yt { position:relative; display:grid; place-items:center; width:52px; height:52px; border-radius:14px; background:var(--surface-2); border:1px solid var(--border); }
+.fx-yt .svc { width:30px; height:22px; } .fx-yt b { position:absolute; right:-6px; top:-8px; font-size:11px; padding:1px 6px; border-radius:9px; background:#16a34a; color:#fff; }
+/* the card a tap opens */
+.fx-pop { position:fixed; z-index:9990; display:grid; gap:4px; padding:12px 14px; border-radius:12px; background:var(--surface); color:var(--text); border:1px solid var(--border); box-shadow:0 16px 40px #0006; }
+.fx-pop b { font-size:14px; line-height:1.3; } .fx-pop small { color:var(--text-2); font-size:12px; } .fx-where { font-size:13px; font-weight:700; }
+.fx-pa { display:flex; gap:6px; margin-top:6px; } .fx-pa:empty { display:none; }
+/* a phone: the machine's name above its belt, the belt slides sideways */
+@media (max-width:760px) {
+  .fx-line { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"m y" "d d" "b b"; gap:6px; padding:8px; border-radius:14px; border:1px solid var(--border); }
+  .fx-mach { grid-area:m; } .fx-yt { grid-area:y; } .fx-dock { grid-area:d; flex-direction:row; } .fx-belt { grid-area:b; }
+  .fx-line > .fx-belt { overflow-x:auto; } .fx-belt { min-width:0; } .fx-belt > * { } .fx-floor { gap:10px; }
+  .fx-belt { width:100%; overflow:visible; }
+  .fx-store { flex-direction:column; align-items:flex-start; }
+}
+@media (prefers-reduced-motion:reduce) { .fx-track, .fx-a1, .fx-a2, .fx-ride, .fx-fly { animation:none !important; } }
+/* the belt, larger: arms above, boxes riding on the track, the station's name under it */
+.fx-belt { height:150px; }
+.fx-track { bottom:26px; height:20px; }
+.fx-st { top:0; bottom:0; display:flex; flex-direction:column; align-items:center; justify-content:space-between; width:84px; }
+.fx-arm { width:58px; height:58px; }
+.fx-st small { margin:0; font-size:11px; }
+.fx-em { top:0; right:8px; }
+.fx-ride { bottom:44px; }
+.fx-fall { bottom:2px; }
+.fx-line.off .fx-track { filter:grayscale(1) brightness(.8); }
+.fx-st:not(.on) .fx-arm { opacity:.75; }
+@media (max-width:760px) { .fx-line { overflow-x:auto; } .fx-belt { min-width:440px; } }

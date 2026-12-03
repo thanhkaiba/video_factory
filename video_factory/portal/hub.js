@@ -276,7 +276,7 @@
   let jobsTimer = 0;
   function jobsChanged() {  // many small changes arrive together: draw once
     clearTimeout(jobsTimer);
-    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-pipe]").forEach((box) => drawPipe(box)); qa("[data-waits]").forEach((box) => drawWaits(box)); drawTurns(); if (H.route.page === "dash") (simple() ? simpleHome : drawDash)(); }, 120);
+    jobsTimer = setTimeout(() => { shareJobs(); if (!H.active) return; drawSide(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-factory]").forEach((box) => drawFactory(box)); drawTurns(); if (H.route.page === "dash") (simple() ? simpleHome : drawDash)(); }, 120);
   }
 
   // ---------------------------------------------------------------- statuses
@@ -1485,7 +1485,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   async function setTurns(ids, upto) {  // the first upto+1 videos, in this order, are placed by hand
     const base = now(), ch = ids.slice(0, upto + 1).map((id, i) => [id, base + (upto - i)]).filter(([id]) => waitJob(id) && !foreign(waitJob(id)));  // another channel's video is not mine to place
     ch.forEach(([id, p]) => { waitJob(id).prio = p; });
-    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-waits]").forEach((box) => { box._html = ""; drawWaits(box); });
+    drawTurns(); qa("[data-jobs]").forEach((box) => drawJobList(box)); qa("[data-factory]").forEach((box) => { box._html = ""; drawFactory(box); });
     const real = ch.filter(([id]) => !id.startsWith("demo-"));
     try { for (let i = 0; i < real.length; i += 4) await Promise.all(real.slice(i, i + 4).map(([id, p]) => R().rest("PATCH", `hub/jobs/${id}`, { prio: p, updated: now() }))); say("Đã đổi thứ tự làm."); }
     catch (err) { say(err.message || "Chưa đổi được thứ tự. Thử lại sau ít phút.", true); }
@@ -1690,11 +1690,107 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       else if (b.dataset.pw === "down" && i < order.length - 1) { [order[i + 1], order[i]] = [order[i], order[i + 1]]; setTurns(order, i + 1); }
     };
   }
+  // ---------------------------------------------------------------- the queue as a factory floor
+  // Each machine is a conveyor belt. Its stations, left to right: script, voice, pictures, editing, packing (thumbnail
+  // and the last check), and at the end YouTube. A video is a box with its channel's face on it: it rides the belt to
+  // the station it is at, as far along as it has got; at packing it waits for the person if it must; posting, it flies
+  // into YouTube. Boxes not started stand in front of their machine (taken by it) or in the shared store on top, whose
+  // order is changed by dragging a box (or with its menu). A failed box has fallen off the belt under its station.
+  // Few words: a tap on a box tells its name, its step, how long it has been worked on, and what can be done.
+  const FX_ST = [["script", "Kịch bản", "✍", 10, [0, .15]], ["voice", "Giọng", "🎙", 29, [.15, .25]], ["pics", "Hình ảnh", "🎨", 48, [.25, .7]], ["cut", "Dựng", "🎬", 67, [.7, .95]], ["post", "Đóng gói", "📦", 85, [.95, 1]]];
+  const fxSt = (k) => FX_ST.find(([x]) => x === k);
+  const ARM = '<svg class="fx-arm" viewBox="0 0 60 60" aria-hidden="true"><rect x="22" y="50" width="16" height="8" rx="2"/><g class="fx-a1"><rect x="27" y="24" width="6" height="28" rx="3"/><circle cx="30" cy="26" r="5"/><g class="fx-a2"><rect x="28" y="8" width="5" height="20" rx="2.5" transform="rotate(35 30 26)"/><path class="fx-claw" d="M36 6 l6 -3 M36 6 l6 3" transform="rotate(35 30 26)"/></g></g></svg>';
+  function fxPos(j) {
+    const k = pipeOf(j), st = fxSt(k); if (!st) return null;
+    if (j.status === "uploading") return 96;
+    if (["review", "script_review", "refs"].includes(j.status)) return st[3];
+    const [lo, hi] = st[4], f = Math.max(0, Math.min(1, ((Number(j.progress) || 0) - lo) / (hi - lo || 1)));
+    return st[3] - 6 + f * 12;
+  }
+  function fxBox(id, j, cls = "", style = "") {
+    const c = H.channels[j.channel] || {}, mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100);
+    const face = mine ? (c.youtube?.avatar ? `<img src="${e(c.youtube.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="fx-ini">${e((c.name || j.channel || "?").slice(0, 1).toUpperCase())}</span>`) : '<span class="fx-ini">?</span>';
+    const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : "";
+    return `<button type="button" class="fx-box ${cls}" data-fx="${e(id)}" style="${style}" title="${e(mine ? jobName(j) : "Video của kênh khác")}">${face}${tag ? `<i>${tag}</i>` : ""}</button>`;
+  }
+  function drawFactory(box) {
+    const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
+    const taken = [...all, ...othersJobs()].filter(([, j]) => j.worker && ["claimed", "waiting"].includes(j.status));
+    const line = turnOrder(), air = all.filter(([, j]) => pipeOf(j) === "air");
+    const store = `<div class="fx-store"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b>${line.length}</b></span><div class="fx-pile" data-pile>${line.length ? line.map(([id, j]) => fxBox(id, j, pipeMine(j) ? "fx-drag" : "")).join("") : '<span class="fx-empty">trống</span>'}</div></div>`;
+    const lineOf = (id) => {
+      const on = live(id), i = H.workers[id]?.info || {}, g = i.m?.gpus?.[0];
+      const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(pipeOf(j))), err = mine.filter(([, j]) => j.status === "error");
+      const dock = taken.filter(([, j]) => j.worker === id), busy = belt.some(([, j]) => j.status === "running" || j.status === "uploading");
+      const at = new Set(belt.filter(([, j]) => j.status === "running").map(([, j]) => pipeOf(j)));
+      const out = air.filter(([, j]) => j.worker === id).length;
+      return `<div class="fx-line ${!on ? "off" : busy ? "run" : "idle"}">
+        <div class="fx-mach"><b>${e(wname(id))}</b><small>${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°` : ""}</small></div>
+        <div class="fx-dock">${dock.map(([jid, j]) => fxBox(jid, j, "fx-wait")).join("")}</div>
+        <div class="fx-belt"><div class="fx-track"></div>
+          ${FX_ST.map(([k, label, em, x]) => `<div class="fx-st ${at.has(k) ? "on" : ""}" style="left:${x}%">${ARM}<span class="fx-em">${em}</span><small>${label}</small></div>`).join("")}
+          ${belt.map(([jid, j]) => fxBox(jid, j, `fx-ride ${j.status === "uploading" ? "fx-fly" : ""} ${isReview(j) ? "fx-need" : ""} ${quotaWait(j) ? "fx-hold" : ""}`, `left:${fxPos(j)}%`)).join("")}
+          ${err.map(([jid, j], n) => fxBox(jid, j, "fx-fall", `left:calc(${fxSt(PIPE_STAGE[j.stage] || "script")?.[3] ?? 10}% + ${n * 16}px)`)).join("")}
+        </div>
+        <div class="fx-yt" title="Lên YouTube trong 24 giờ: ${out}">${SVC.yt}${out ? `<b>+${out}</b>` : ""}</div></div>`;
+    };
+    const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker));
+    const html = `${store}<div class="fx-floor">${ids.map(lineOf).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>${stray.length ? `<div class="fx-stray"><span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}</div>` : ""}`;
+    if (box._html !== html && !box.dataset.drag) { box._html = html; box.innerHTML = html; }
+    fxWire(box);
+  }
+  // a tap on a box: what it is, where it is, and what can be done
+  function fxPop(btn) {
+    q("#fx-pop")?.remove();
+    const id = btn.dataset.fx, j = H.jobs[id] || waitJob(id); if (!j) return;
+    const mine = pipeMine(j), c = H.channels[j.channel] || {}, k = pipeOf(j), st = fxSt(k);
+    const where = j.status === "queued" ? "Kho chờ · máy rảnh sẽ nhận" : ["claimed", "waiting"].includes(j.status) ? `Trước máy ${wname(j.worker)}` : j.status === "error" ? `Lỗi: ${String(j.error || "").slice(0, 160)}` : quotaWait(j) ? `Chờ đăng lại ${/lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1] || ""}` : isReview(j) ? "Chờ bạn duyệt" : j.status === "uploading" ? "Đang bay lên YouTube" : st ? `${STAGE[j.stage] || st[1]} · ${Math.round((Number(j.progress) || 0) * 100)}%` : "";
+    const line = j.status === "queued" && !j.worker ? turnOrder().map(([x]) => x) : null, pos = line ? line.indexOf(id) : -1;
+    const d = document.createElement("div"); d.id = "fx-pop"; d.className = "fx-pop"; d.setAttribute("role", "dialog");
+    d.innerHTML = `<b>${e(mine ? jobName(j) : "Video của kênh khác")}</b><small>${e(mine ? c.name || j.channel : "Kênh khác")}${j.worker ? ` · ${e(wname(j.worker))}` : ""}${mine && workedTxt(j) ? ` · ⏱ ${e(workedTxt(j))}` : ""}</small><span class="fx-where">${e(where)}</span>
+      <div class="fx-pa">${mine ? `<a class="btn small primary" href="${href("c", j.channel, "videos")}">Mở</a>` : ""}${line && mine && pos > 0 ? '<button type="button" class="btn small" data-fxa="top">⤒ Lên đầu</button>' : ""}</div>`;
+    document.body.append(d);
+    const r = btn.getBoundingClientRect(), w = Math.min(300, innerWidth - 16);
+    d.style.width = `${w}px`; d.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    const below = r.bottom + 8 + d.offsetHeight < innerHeight; d.style.top = `${below ? r.bottom + 8 : r.top - d.offsetHeight - 8}px`;
+    d.onclick = (ev) => { const a = ev.target.closest("[data-fxa]"); if (a && line) { const o = line.filter((x) => x !== id); o.unshift(id); setTurns(o, 0); d.remove(); } };
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!d.contains(ev.target)) { d.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+  }
+  // dragging a box in the store changes the order the machines take them in
+  function fxWire(box) {
+    if (box._wired) return; box._wired = true;
+    let drag = null;
+    box.addEventListener("pointerdown", (ev) => {
+      const b = ev.target.closest(".fx-box"); if (!b) return;
+      if (!b.classList.contains("fx-drag")) return;
+      drag = { b, x: ev.clientX, y: ev.clientY, on: false, id: ev.pointerId };
+    });
+    box.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      if (!drag.on) { if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 8) return; drag.on = true; box.dataset.drag = "1"; drag.b.classList.add("fx-lift"); drag.b.setPointerCapture(drag.id); }
+      ev.preventDefault();
+      const pile = drag.b.parentElement, kids = [...pile.children].filter((x) => x !== drag.b && x.classList.contains("fx-box"));
+      const after = kids.find((x) => { const r = x.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2 && ev.clientY < r.bottom; });
+      if (after) pile.insertBefore(drag.b, after); else pile.append(drag.b);
+    });
+    const end = () => {
+      if (!drag) return; const d = drag; drag = null;
+      if (!d.on) { fxPop(d.b); return; }
+      d.b.classList.remove("fx-lift"); delete box.dataset.drag;
+      const order = [...d.b.parentElement.querySelectorAll(".fx-box")].map((x) => x.dataset.fx), at = order.indexOf(d.b.dataset.fx);
+      box._html = ""; setTurns(order, at);
+    };
+    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", () => { if (drag?.on) { drag.b.classList.remove("fx-lift"); delete box.dataset.drag; box._html = ""; drawFactory(box); } drag = null; });
+    box.addEventListener("click", (ev) => { const b = ev.target.closest(".fx-box"); if (b && !b.classList.contains("fx-drag")) fxPop(b); });
+    box.addEventListener("keydown", (ev) => { const b = ev.target.closest(".fx-drag"); if (!b || !["ArrowLeft", "ArrowRight"].includes(ev.key)) return; ev.preventDefault();
+      const order = turnOrder().map(([x]) => x), i = order.indexOf(b.dataset.fx), k = ev.key === "ArrowLeft" ? i - 1 : i + 1; if (i < 0 || k < 0 || k >= order.length) return;
+      [order[i], order[k]] = [order[k], order[i]]; box._html = ""; setTurns(order, Math.max(i, k)); });
+  }
   function drawQueue() {
-    $v().innerHTML = `<div class="card pw-card"><div class="head"><h2>Chưa vào dây chuyền <span class="badge pw-count">0</span></h2>${newVideoBtn("btn primary small") || ""}</div><div data-waits></div></div><div class="card pp-wrap"><div class="head"><h2>Dây chuyền theo máy</h2></div><div data-pipe></div></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
+    $v().innerHTML = `<div class="card fx-card"><div class="head"><h2>Nhà máy video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-factory></div></div><details class="card pp-list" id="pp-list"><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
       <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
       <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></details>`;
-    bindFilter(); drawJobList(q("[data-jobs]")); drawPipe(q("[data-pipe]")); drawWaits(q("[data-waits]"));
+    bindFilter(); drawJobList(q("[data-jobs]")); drawFactory(q("[data-factory]"));
     { const d = q("#pp-list"); try { d.open = sessionStorage.getItem("vf-pp-list") === "1" || !!H.filter.q || (H.route.f && H.route.f !== "now"); } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-pp-list", d.open ? "1" : "0"); } catch {} }); }
     if (/[?&]demo=turns\b/.test(location.search) && !DEMO["demo-1"]) chans().slice(0, 3).forEach(([k], c) => { for (let i = 0; i < (c ? 2 : 5); i++) DEMO[`demo-${c * 10 + i + 1}`] = { channel: k, status: "queued", topic: `Video thử ${"ABC"[c]}${i + 1} (không có thật)`, created: now() - 100000 + c * 1000 + i, kind: "video" }; });
     drawTurns();

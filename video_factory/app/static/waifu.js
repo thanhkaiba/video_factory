@@ -1227,6 +1227,8 @@
 
   // ---- lying or sitting at the foot of every page: one clip per page, the same one each time that page is opened
   const lounge = () => {
+    // the owner took the TV off the foot of the pages: none is drawn, one left from before goes
+    document.getElementById('fx-lounge')?.remove(); return;
     const page = document.getElementById('page'), view = document.getElementById('view');
     if (!page || !view || !view.children.length) return;
     const seat = location.hash.split('?')[0] || '#';
