@@ -1191,17 +1191,26 @@ def thumbnail_variants(vid: int):
 
 
 @app.post("/api/videos/{vid}/teaser")
-def make_teaser(vid: int):
-    """Cut the Short of a video that is on YouTube and has none (the step was cut short, or the channel had it off then)."""
+def make_teaser(vid: int, body: dict | None = None):
+    """Cut the Short of a video that is on YouTube and has none (the step was cut short, or the channel had it off then).
+    {"replace": true}: the Short it has is taken off YouTube for good (its views go with it) and a new one is cut."""
     v = _video(vid)
     if not v.get("youtube_id") or v["status"] not in ("published", "scheduled"):
         _fail(ValueError("Video chưa lên YouTube: Short được cắt khi video đã đăng."))
-    if (v.get("meta") or {}).get("teaser_id"):
+    old = (v.get("meta") or {}).get("teaser_id")
+    if old and not (body or {}).get("replace"):
         _fail(ValueError("Video này đã có Short."))
     if not (jobs.project_dir(vid) / "final.mp4").exists():
         _fail(ValueError("Không còn file video trên máy để cắt Short."))
 
     def work(log):
+        if old:
+            youtube.delete(v["channel_id"], old)
+            m = dict(db.get_video(vid)["meta"])
+            m.pop("teaser_id", None)
+            m.pop("teaser_comment_id", None)
+            db.update_video(vid, meta=m)
+            db.log(vid, f"Đã xoá Short cũ trên YouTube ({old}) để cắt lại từ bản mới.")
         jobs.post_teaser(vid, v["youtube_id"], v.get("publish_at") if v["status"] == "scheduled" else None)
         if not (db.get_video(vid) or {}).get("meta", {}).get("teaser_id"):
             raise RuntimeError("Chưa cắt được Short: xem nhật ký của video.")
