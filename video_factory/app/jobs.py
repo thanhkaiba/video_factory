@@ -2388,6 +2388,7 @@ def publish(vid: int) -> None:
         ch = db.get_channel(v["channel_id"])
         cfg = ch["config"]
         proj = project_dir(vid)
+        uploaded = False
         try:
             now = bool(v["meta"].get("publish_now"))   # the owner wants this one out at once, not at the channel's time
             publish_at = None if now else v["publish_at"]
@@ -2411,10 +2412,17 @@ def publish(vid: int) -> None:
                 proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
-            db.update_video(vid, status="scheduled" if publish_at else "published", youtube_id=yid, progress=1.0, meta={**db.get_video(vid)["meta"], "published_at": time.time()})
-            if cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id"):
-                threading.Thread(target=post_teaser, args=(vid, yid, publish_at), daemon=True).start()
-            elif v["meta"].get("teaser_id"):
+            uploaded = True
+            final = "scheduled" if publish_at else "published"
+            want_short = bool(cfg.get("shorts_teaser") and cfg.get("format", "long") != "short" and not v["meta"].get("teaser_id"))
+            done_meta = {**db.get_video(vid)["meta"], "published_at": time.time()}
+            for k in ("upload_retry_at", "upload_retries"):
+                done_meta.pop(k, None)
+            if want_short:   # the episode is up; the video now stands at the Short step until its Short is up too
+                db.update_video(vid, status="uploading", stage="short", youtube_id=yid, progress=0.0, error="", meta={**done_meta, "short_for": final})
+            else:
+                db.update_video(vid, status=final, stage="", youtube_id=yid, progress=1.0, error="", meta=done_meta)
+            if v["meta"].get("teaser_id"):
                 # the episode was put up again (a new copy, another time): its Short follows it - the link in its
                 # description goes to the new copy, and it comes out when the episode does, not before
                 try:
@@ -2428,7 +2436,14 @@ def publish(vid: int) -> None:
             if cfg.get("fb_publish", True) and facebook.info(ch["id"])["connected"]:
                 publish_facebook(vid, publish_at)
             _drop_old_uploads(vid, yid)
+            if want_short:
+                short_step(vid)
         except Exception as e:
+            if uploaded:   # the episode is up already: what failed after it (Facebook, old copies) is said, never a new upload
+                db.log(vid, f"Sau khi đăng lên YouTube có việc chưa xong: {e}")
+                if db.get_video(vid)["status"] == "uploading" and db.get_video(vid).get("stage") == "short":
+                    short_step(vid)
+                return
             db.log(vid, f"Upload lỗi: {e}")
             meta = dict(db.get_video(vid)["meta"])
             back = meta.pop("was", "") or "review"  # a re-upload that failed: the earlier copy is still the live one
@@ -2443,7 +2458,14 @@ def publish(vid: int) -> None:
                 db.log(vid, f"Hết hạn mức YouTube: xếp đăng lại lúc {when}.")
                 db.notify(vid, "error", f"Hết hạn mức YouTube, sẽ tự đăng lại lúc {when}: {v['title']}")
                 return
-            db.update_video(vid, status=back, error=f"Upload lỗi: {e}", meta=meta)
+            tries = int(meta.get("upload_retries") or 0)
+            if tries < 3:
+                meta["upload_retry_at"] = time.time() + 30 * 60
+                meta["upload_retries"] = tries + 1
+                when = dt.datetime.fromtimestamp(meta["upload_retry_at"]).strftime("%H:%M")
+                db.update_video(vid, status=back, error=f"Upload lỗi: {e} - máy tự thử lại lúc {when}.", meta=meta)
+            else:
+                db.update_video(vid, status=back, error=f"Upload lỗi: {e}", meta=meta)
             db.notify(vid, "error", f"Upload lỗi: {v['title']}")
 
     threading.Thread(target=work, daemon=True).start()
@@ -2475,11 +2497,79 @@ def retry_quota_uploads() -> int:
         meta = {**v["meta"]}
         meta.pop("upload_retry_at", None)
         if int(meta.get("upload_retries") or 0) > 5:
-            db.update_video(v["id"], meta=meta, error="Đăng lại nhiều lần vẫn hết hạn mức YouTube: bấm Đăng lại khi muốn.")
+            db.update_video(v["id"], meta=meta, error="Đăng lại nhiều lần vẫn không được: bấm Đăng lại khi muốn.")
             continue
         db.update_video(v["id"], meta=meta, error="")
-        db.log(v["id"], "Hạn mức YouTube đã có lại: đăng lại.")
+        db.log(v["id"], "Đăng lại lên YouTube (tự động).")
         publish(v["id"])
+        n += 1
+        time.sleep(5)
+    return n
+
+
+def short_step(vid: int) -> bool:
+    """The Short, a step of its own after the episode is up: the video is finished (published / scheduled) only once its
+    Short is up. A Short that fails leaves the video at this step ("error", stage "short") and is tried again by itself:
+    the next day when YouTube's daily allowance ran out, else in 30 minutes (3 times); then by the owner (Thử lại)."""
+    v = db.get_video(vid)
+    if not v or not v.get("youtube_id"):
+        return False
+    meta = dict(v["meta"])
+    final = meta.get("short_for") or ("scheduled" if v.get("publish_at") else "published")
+
+    def finish():
+        m = dict(db.get_video(vid)["meta"])
+        for k in ("short_for", "short_retry_at", "short_retries"):
+            m.pop(k, None)
+        db.update_video(vid, status=final, stage="", progress=1.0, error="", meta=m)
+
+    if meta.get("teaser_id"):
+        finish()
+        return True
+    publish_at = v.get("publish_at") if final == "scheduled" else None
+    if publish_at:   # the episode's time has passed while the Short waited: the Short comes out at once, like it
+        try:
+            if dt.datetime.fromisoformat(publish_at.replace("Z", "+00:00")) < dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15):
+                publish_at = None
+        except ValueError:
+            publish_at = None
+    db.update_video(vid, status="uploading", stage="short", progress=0.0, error="", meta={**meta, "short_for": final})
+    try:
+        post_teaser(vid, v["youtube_id"], publish_at)
+    except Exception as e:  # noqa: BLE001
+        m = dict(db.get_video(vid)["meta"])
+        tries = int(m.get("short_retries") or 0) + 1
+        m["short_retries"] = tries
+        if _quota_error(e) and tries <= 5:
+            m["short_retry_at"] = _quota_reset()
+            when = dt.datetime.fromtimestamp(m["short_retry_at"]).strftime("%H:%M %d/%m")
+            err = f"Short: Hết hạn mức YouTube hôm nay: máy tự đăng lại lúc {when}."
+        elif tries <= 3:
+            m["short_retry_at"] = time.time() + 30 * 60
+            when = dt.datetime.fromtimestamp(m["short_retry_at"]).strftime("%H:%M")
+            err = f"Short lỗi: {str(e)[:300]} - máy tự thử lại lúc {when}."
+        else:
+            m.pop("short_retry_at", None)
+            err = f"Short lỗi: {str(e)[:300]} - bấm Thử lại."
+        db.update_video(vid, status="error", stage="short", progress=0.0, error=err, meta=m)
+        db.notify(vid, "error", f"{err.split(':')[0]}: {v['title']}")
+        return False
+    finish()
+    return True
+
+
+def retry_shorts() -> int:
+    """Shorts that failed and are due to be tried again (see short_step)."""
+    n = 0
+    for v in db.list_videos():
+        at = float(v["meta"].get("short_retry_at") or 0)
+        if not at or at > time.time() or v["status"] != "error" or v.get("stage") != "short":
+            continue
+        meta = {**v["meta"]}
+        meta.pop("short_retry_at", None)
+        db.update_video(v["id"], meta=meta)
+        db.log(v["id"], "Làm lại Short (tự động).")
+        threading.Thread(target=short_step, args=(v["id"],), daemon=True).start()
         n += 1
         time.sleep(5)
     return n
@@ -2594,7 +2684,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
     """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
     picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
     word as they are said, "full episode on the channel" at the bottom; posted with the full episode's link, at the same
-    time as the episode. Never a reason for the episode itself to fail."""
+    time as the episode. Raises when the Short could not be made or put up (short_step decides what then)."""
     from .pipeline import fonts
     from .proc import run
 
@@ -2613,6 +2703,8 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         except Exception as e:  # noqa: BLE001 - the opening is always there
             db.log(vid, f"Shorts: AI chưa chọn được đoạn ({e}); dùng đoạn mở đầu.")
             t0, length, why = 0.0, float(secs), ""
+        # the whole width of the picture is kept (fitted into the band, never cut at the sides: the name tags and
+        # words at its edges stay whole)
         # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
         # subtitles at the bottom of its picture are cut off so the words are not shown twice
         burned = cfg.get("subtitle_enabled", True)
@@ -2622,7 +2714,7 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         caps = teaser_text(proj, cfg, title, cta, events, t0, length)
         keep = "crop=iw:ih*0.78:0:0," if burned and events and caps else ""
         vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
-              f"[b]{keep}scale=-2:{TEASER['pic_h']},crop='min(iw,1080)':{TEASER['pic_h']}[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}{caps}[v]")
+              f"[b]{keep}scale=1080:{TEASER['pic_h']}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}+({TEASER['pic_h']}-h)/2{caps}[v]")
         db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
@@ -2632,9 +2724,13 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
         db.log(vid, f"Đã đăng Shorts dẫn về tập: https://youtube.com/shorts/{tid}")
-        teaser_comment(vid, log=lambda m: db.log(vid, m))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         db.log(vid, f"Chưa đăng được Shorts từ tập này: {e}")
+        raise
+    try:
+        teaser_comment(vid, log=lambda m: db.log(vid, m))
+    except Exception as e:  # noqa: BLE001 - the Short is up; its pinned comment is a nicety
+        db.log(vid, f"Shorts: chưa ghim được bình luận ({str(e)[:160]}).")
 
 
 def _drop_old_uploads(vid: int, new_youtube_id: str) -> None:
@@ -2920,7 +3016,11 @@ def _facebook_loop() -> None:
                 time.sleep(120)
                 continue
             try:
-                retry_quota_uploads()   # uploads stopped by YouTube's daily allowance: again once it is back
+                retry_quota_uploads()   # uploads stopped by YouTube's daily allowance (or a passing error): again
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                retry_shorts()   # Shorts that failed: again when due
             except Exception:  # noqa: BLE001
                 pass
             for ch in db.list_channels():
@@ -3132,6 +3232,9 @@ def requeue_interrupted() -> None:
     back to the queue (it resumes from the cached stage), an uploading one waits for the owner."""
     changed = False
     for v in db.list_videos():
+        if v["status"] == "uploading" and v.get("stage") == "short" and v.get("youtube_id"):
+            db.update_video(v["id"], status="error", error="Short bị ngắt khi máy khởi động lại: máy tự làm lại.", meta={**v["meta"], "short_retry_at": time.time() + 60})
+            continue
         if v["status"] in ("running", "uploading"):
             db.update_video(v["id"], status="queued" if v["status"] == "running" else "review")
             changed = True

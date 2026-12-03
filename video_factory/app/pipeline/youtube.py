@@ -120,7 +120,11 @@ def _service(channel_id: int):
         import google_auth_httplib2
         import httplib2
 
-        return build("youtube", "v3", http=google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=240)), cache_discovery=False)
+        h = httplib2.Http(timeout=240)
+        # 308 is how YouTube says "go on with the next piece" of an upload in pieces, not a redirect: without this
+        # httplib2 follows it and fails ("Redirected but the response is missing a Location: header")
+        h.redirect_codes = set(h.redirect_codes) - {308}
+        return build("youtube", "v3", http=google_auth_httplib2.AuthorizedHttp(creds, http=h), cache_discovery=False)
     except ImportError:
         return build("youtube", "v3", credentials=creds, cache_discovery=False)
 

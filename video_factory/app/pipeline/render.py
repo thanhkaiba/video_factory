@@ -212,7 +212,7 @@ def _dips(holds: list[tuple[float, float]] | None) -> str:
 
 
 def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] | None = None, ambience: Path | None = None, master: bool = True,
-              holds: list[tuple[float, float]] | None = None) -> None:
+              holds: list[tuple[float, float]] | None = None, music_db: float = 0.0) -> None:
     """voice.wav (+ ducked music, + sound effects at their scene) -> mix.wav at -14 LUFS, measured first then corrected (two-pass loudnorm)."""
     ff = config.find_tool("ffmpeg")
     inputs = ["-i", "voice.wav"]
@@ -228,6 +228,8 @@ def mix_audio(project: Path, music: Path | None, total: float, sfx: list[tuple] 
             lufs = loudness(Path(music))
             if lufs is not None and -60 < lufs < 0:
                 vol = round(max(0.02, min(0.4, 10 ** ((MUSIC_BED - lufs) / 20))), 4)
+        if music_db:   # the channel's own lift (or cut) of its music, in dB, on top of the level above
+            vol = round(max(0.0, min(0.6, vol * 10 ** (max(-20.0, min(12.0, float(music_db))) / 20))), 4)
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         graph = (
             f"[0:a]{VOICE_CHAIN + ',' if master else ''}asplit=2[v1][v2];"
@@ -460,7 +462,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
     try:
         holds = [(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")]
-        mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True), holds=holds)
+        mix_audio(project, music, total, effects, bed, master=(fx or {}).get("voice_master", True), holds=holds, music_db=float((fx or {}).get("music_db") or 0))
     except Exception as e:  # noqa: BLE001
         if not effects and not bed:
             raise
@@ -468,7 +470,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         for path, *_ in effects:  # a generated effect that is broken is made again next time
             if Path(path).parent == project / "sfx":
                 Path(path).unlink(missing_ok=True)
-        mix_audio(project, music, total, master=(fx or {}).get("voice_master", True), holds=[(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")])
+        mix_audio(project, music, total, master=(fx or {}).get("voice_master", True), music_db=float((fx or {}).get("music_db") or 0), holds=[(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")])
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"

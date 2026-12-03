@@ -1501,7 +1501,9 @@ def video_action(vid: int, action: str):
         if action == "retry" and v["status"] == "queued":
             return {"ok": True}  # already waiting
         _idle(v)
-    if action == "retry":  # resumes: finished stages are kept
+    if action == "retry" and v.get("stage") == "short" and v.get("youtube_id") and v["status"] == "error":
+        threading.Thread(target=jobs.short_step, args=(vid,), daemon=True).start()   # the episode is up: only its Short again
+    elif action == "retry":  # resumes: finished stages are kept
         jobs.enqueue(vid)
     elif action in ("revoice", "revoice_replace"):
         # Read the whole video again (with the channel's voice settings as they are now) and render it again.
@@ -1562,6 +1564,25 @@ def video_action(vid: int, action: str):
         db.update_video(vid, meta=meta)
         db.log(vid, "Nâng cấp hình ảnh: giữ kịch bản, giọng, nhạc và tiếng động; chỉnh mô tả ảnh theo thời đại, tra ảnh tham khảo thật, "
                     "duyệt góc máy, vẽ lại các cảnh cần thiết rồi dựng lại" + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
+        jobs.enqueue(vid)
+    elif action in ("remix", "remix_replace", "remix_new"):
+        # The sound mixed again and the video put together again with the channel's settings as they are now (music
+        # level, burned-in subtitles...): the script, voices, pictures and music track are kept. YouTube cannot replace
+        # a video's file, so it goes up as a new video; "replace" deletes the earlier copy once the new one is up.
+        if v["status"] not in ("review", "error", "cancelled", "published", "scheduled") or not jobs.load_storyboard(vid):
+            _fail(ValueError("Video này chưa dựng xong lần nào."))
+        proj = jobs.project_dir(vid)
+        for name in ("mix.wav", "final.mp4", "final.key"):
+            (proj / name).unlink(missing_ok=True)
+        meta = dict(v["meta"])
+        if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["delete_old"] = action == "remix_replace" and bool(meta.get("youtube_before"))
+        if action == "remix_new" and meta.get("teaser_id"):   # the old copies are gone already: a new Short is cut from the new video
+            meta["teaser_before"] = [*meta.get("teaser_before", []), meta.pop("teaser_id")][-5:]
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Trộn lại tiếng và dựng lại theo thiết lập kênh hiện tại (mức nhạc, phụ đề); kịch bản, giọng, ảnh, nhạc giữ nguyên"
+                    + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
         jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
