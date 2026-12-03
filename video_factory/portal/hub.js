@@ -3606,16 +3606,26 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     b.setAttribute("aria-label", unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo");
   }
   function openBellHub() {
-    const panel = q("#bell-panel"), ICON = { done: "✅", review: "📝", error: "⛔", off: "🔌", hot: "🔥", warn: "⚠️" };
+    // a plain notification list, the way apps show one: a header with the count and "clear", the ask to get news on
+    // this device as one slim line, then the news newest first, the unread ones grouped on top. Each row: a small face
+    // with the kind of news on it, the fact in words (two lines at most), its kind and when. A tap goes to it.
+    const panel = q("#bell-panel");
+    const KIND = { done: ["Đã xong", "ok", "ok"], review: ["Chờ duyệt", "warn", "edit"], error: ["Lỗi", "bad", "bad"], off: ["Máy tắt", "bad", "plug"], hot: ["Máy nóng", "bad", "flame"], warn: ["Chú ý", "warn", "warn"] };
     const V = window.VFVoice, desk = !simple() && !pushCan() && window.Notification && Notification.permission === "default" ? '<button class="btn small" id="bn-desk">Báo cả khi tab ẩn</button>' : "";
-    // with the character: her face (the kind of news as a small mark on it) and her words; a screen reader gets the plain fact
-    const who = (a) => (V?.face ? `<span class="gv-who">${V.face("", a.who || teller(a.id))}<i aria-hidden="true">${ICON[a.kind] || "•"}</i></span>` : `<span>${ICON[a.kind] || "•"}</span>`);
-    const body = (a) => (V ? `${V.balloon ? V.balloon(a.say || String(a.text || "").replace(/[.…]*$/, "!"), { error: "bad", off: "bad", hot: "bad", warn: "bad", done: "good", review: "ask" }[a.kind]) : `<span class="fuki" aria-hidden="true">${e(a.say || a.text)}</span>`}<span class="sr-only">${e(a.text)}</span>${a.detail ? `<div class="gv-detail" aria-hidden="true">${e(a.detail)}</div>` : ""}` : e(a.text));
-    // a device that does not get the news yet is asked at the top of the panel; one that does keeps its switches at the bottom
-    const pushBox = `<div id="bn-push" style="${pushBoxCss(pushTop())}"></div>`, askFirst = pushTop();
-    panel.innerHTML = (askFirst ? pushBox : "") + (H.alerts.length ? H.alerts.map((a, i) => `<button class="item ${a.read ? "" : "unread"}" data-i="${i}">${who(a)}<span style="flex:1">${body(a)}<div class="muted" style="font-weight:400;font-size:12px">${ago(a.at)}</div></span></button>`).join("")
-      + `<div style="display:flex;gap:6px;padding:6px"><button class="btn small" id="bn-clear">Xoá hết</button>${desk}</div>`
-      : V ? emptyState("Chưa có thông báo.", desk, "noNotes") : '<div class="muted" style="padding:10px">Chưa có thông báo.</div>')
+    const face = (a) => { const k = KIND[a.kind] || ["", "", "bell"]; return `<span class="bn-face">${V?.face && !noArt() ? V.face("", a.who || teller(a.id)) : `<span class="bn-dot ${k[1]}">${icon(k[2], "ic")}</span>`}<i class="bn-kind ${k[1]}" aria-hidden="true">${icon(k[2], "ic")}</i></span>`; };
+    const row = (a, i) => { const k = KIND[a.kind] || ["Tin", "", "bell"];
+      return `<button class="bn-row ${a.read ? "" : "unread"}" data-i="${i}">${face(a)}<span class="bn-txt"><span class="bn-t">${e(String(a.text || a.say || "").replace(/\s+/g, " "))}</span><span class="bn-m"><span class="bn-tag ${k[1]}">${k[0]}</span>${e(ago(a.at))}${times[`${a.kind}|${a.text}`] > 1 ? `<span class="bn-x">×${times[`${a.kind}|${a.text}`]}</span>` : ""}</span></span>${a.read ? "" : '<span class="bn-new" aria-label="chưa đọc"></span>'}</button>`; };
+    // the same news again and again (a machine dropping off several times) is one row with how many times
+    const times = {}, firstOf = new Set();
+    H.alerts.forEach((a, i) => { const k = `${a.kind}|${a.text}`; if (!(k in times)) { times[k] = 0; firstOf.add(i); } times[k]++; });
+    const once = H.alerts.map((a, i) => [a, i]).filter(([, i]) => firstOf.has(i));
+    const unread = once.filter(([a]) => !a.read), seen = once.filter(([a]) => a.read);
+    const pushBox = `<div id="bn-push" class="bn-push" style="${pushBoxCss(pushTop())}"></div>`, askFirst = pushTop();
+    panel.innerHTML = `<div class="bn-head"><b>Thông báo</b>${unread.length ? `<span class="bn-count">${unread.length} mới</span>` : ""}<span style="flex:1"></span>${H.alerts.length ? '<button class="btn small" id="bn-clear" title="Xoá hết thông báo">Xoá hết</button>' : ""}</div>`
+      + (askFirst ? pushBox : "")
+      + (H.alerts.length
+        ? (unread.length ? `<div class="bn-sec">Mới</div>${unread.map(([a, i]) => row(a, i)).join("")}` : "") + (seen.length ? `<div class="bn-sec">Trước đó</div>${seen.map(([a, i]) => row(a, i)).join("")}` : "") + (desk ? `<div class="bn-foot">${desk}</div>` : "")
+        : `<div class="bn-empty">${icon("bell", "ic")}<span>Chưa có thông báo nào</span>${desk}</div>`)
       + (askFirst ? "" : pushBox);  // push to this device (drawPush)
     drawPush();
     panel.hidden = false;
@@ -4231,10 +4241,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!box) return;
     const top = st !== "on" && st !== "none", panel = box.parentNode;
     box.style.cssText = pushBoxCss(top);
-    if (top ? panel.firstElementChild !== box : panel.lastElementChild !== box) panel[top ? "prepend" : "append"](box);
+    const head = panel.querySelector(".bn-head");   // asked right under the panel's header, else at its foot
+    if (top) { if (box.previousElementSibling !== head) (head ? head.after(box) : panel.prepend(box)); } else if (panel.lastElementChild !== box) panel.append(box);
     const line = {
-      on: "<b>Thông báo đẩy đang bật</b> trên máy này. Video chờ duyệt, video xong, video lỗi hay máy gặp sự cố là báo ngay, kể cả khi đã đóng portal.",
-      off: "<b>🔔 Bật thông báo trên máy này?</b> Nhận tin ngay, kể cả khi đã đóng portal: video chờ duyệt, video xong, video lỗi, máy gặp sự cố.",
+      on: "<b>Thông báo đẩy đang bật</b> trên máy này.",
+      off: "<b>Nhận thông báo trên máy này</b>, kể cả khi đã đóng portal.",
       blocked: "Thông báo đang <b>bị chặn trong trình duyệt</b>. Mở cài đặt của trang (biểu tượng cạnh ô địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.",
       ios: "Trên iPhone / iPad, thông báo đẩy chỉ chạy sau khi bấm <b>Chia sẻ → Thêm vào Màn hình chính</b> và mở Video Factory từ biểu tượng đó.",
       none: "Trình duyệt này <b>chưa hỗ trợ</b> thông báo đẩy.",
