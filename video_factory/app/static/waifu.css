@@ -3088,3 +3088,14 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .vsec-need .vsec-tag { border-color:#f59e0b; }
 
 .chf-tiles .sp-tile.chf-0, .sp-tiles .sp-tile.chf-0 { display:none !important; }
+
+/* the pulse inside the channel's frame: no card of its own, between the numbers and the tabs */
+.ch-frame .chf-pulse { margin:10px 0 0; padding:12px 0 12px; border:0; border-top:1px solid var(--border); border-radius:0; box-shadow:none; background:none; }
+.ch-frame .chf-pulse .pl-goal { padding-top:8px; }
+@media (max-width:760px) {
+  .ch-frame .chf-pulse { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px 12px; }
+  .ch-frame .chf-pulse .pl-col + .pl-col { padding-top:0; border-top:0; }
+  .ch-frame .chf-pulse .pl-needs { grid-column:1/-1; }
+  .ch-frame .chf-pulse .pl-top { grid-template-columns:64px minmax(0,1fr); } .ch-frame .chf-pulse .pl-top img { width:64px; }
+}
+.chf-tiles { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)) !important; }

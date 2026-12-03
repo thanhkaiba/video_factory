@@ -1698,7 +1698,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     // (the page's banner above already shows the channel's picture and name)
     head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
         <div class="chf-acts">${c.has_logins && yt.title ? refreshBtn("chf-ref", "Cập nhật số") : ""}${adviceBtn(key, "btn small")}${boss() ? `<button type="button" class="btn small" id="chf-muse" title="Chọn nhân vật phụ trách kênh này">✦</button>` : ""}<a class="btn small primary" href="${href("c", key, "videos")}" data-chf-make>${icon("plus", "ic")} Tạo video</a></div></div>
-      <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${tile(`<b data-chf="act">${act}</b>`, "đang làm")}${tile(`<b data-chf="wait">${wait}</b>`, "chờ duyệt", `warn${wait ? "" : " chf-0"}`)}${tile(`<b data-chf="air">${aired}</b>`, "đã đăng")}</div>
+      <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${yt.title ? "" : tile(`<b data-chf="air">${aired}</b>`, "đã đăng")}</div>
+      <div class="pl-card chf-pulse" id="ch-pulse"></div>
       <nav class="chf-tabs" aria-label="Các trang của kênh">${CH_TABS.map(([t, label, ic]) => `<a href="${href("c", key, t)}" ${t === tab ? 'aria-current="page"' : ""}>${icon(ic, "ic")}<span>${label}</span>${t === "videos" && wait ? `<i class="chf-n">${wait}</i>` : ""}</a>`).join("")}</nav>`;
     v.prepend(head);
     head.addEventListener("click", (ev) => {
@@ -1714,8 +1715,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), settings: (k) => (lite ? simpleChannel(k, "settings") : channelForm(k)), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
     const out = page(key);
     chanFrame(key, tab);
-    if (tab === "videos") pulseInto(key);
-    if (out?.then) return out.then((x) => { chanFrame(key, tab); return x; });
+    pulseInto(key);
+    if (out?.then) return out.then((x) => { chanFrame(key, tab); pulseInto(key); return x; });
     return out;
   }
   function chanOverview(key) {
@@ -2188,7 +2189,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     // and the rest folded: the channel's topic lines, a note for this time, which machines will take it
     const KIND = { facts: "Kiến thức", story: "Truyện kể", news: "Tin tức", book: "Chuyển thể sách", vietsub: "Sub video" };
     const chip = (t) => `<span class="nv-chip">${t}</span>`;
-    $v().innerHTML = `${noCat()}<div class="card pl-card" id="ch-pulse"></div><div class="card nv-card"><div class="nv-head"><b class="nv-h">${icon("plus", "ic")} Tạo video</b>
+    $v().innerHTML = `${noCat()}<div class="card nv-card"><div class="nv-head"><b class="nv-h">${icon("plus", "ic")} Tạo video</b>
         <div class="nv-chips">${type ? chip(e(KIND[type] || type)) : ""}${cfg.format === "short" ? (cfg.duration_sec ? chip(`Short ${cfg.duration_sec}s`) : "") : cfg.duration_min ? chip(`${cfg.duration_min} phút`) : ""}${cfg.language ? chip(e(H.cat?.languages?.[cfg.language]?.label || cfg.language)) : ""}${pillars.length ? chip(`${pillars.length} tuyến chủ đề`) : ""}</div><a class="btn small nv-set" href="${href("c", key, "settings")}" title="Cài đặt kênh">${icon("sliders", "ic")}</a></div>
         <div class="nv-go-row"><span class="fit" id="nv-auto-box" style="display:flex;gap:8px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Quét thêm" : type === "book" ? "Làm" : "Tạo"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:68px"><span>${type === "book" ? "tập" : "video"}</span></span>
           <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button></div>
