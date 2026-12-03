@@ -2852,3 +2852,4 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .md-ai .md-h3 { font-size:1rem; letter-spacing:.04em; }
 @media (prefers-reduced-motion: reduce) { .side-peek img { transition:none; } }
 .md-cool { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:12px 0 0; padding:10px 14px; border:1px solid var(--line,rgba(127,127,127,.3)); border-radius:12px; background:var(--surface); font-size:14px; }
+.sp-row-v .sp-up { color:#16a34a; } :root[data-theme="dark"] .sp-row-v .sp-up { color:#4ade80; } .sp-row-v .sp-up.zero { color:var(--text-2); }

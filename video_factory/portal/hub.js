@@ -472,7 +472,7 @@
   // the home page: YouTube and Facebook first, the queue, and each channel's views
   function simpleHome() {
     const cs = chans();
-    const rows = cs.map(([k, c]) => ({ k, c, v: +c.youtube?.views || 0, d: +c.youtube?.d28?.views || 0, s: +c.youtube?.subs || 0, f: +c.fb?.followers || 0 })).sort((a, b) => b.v - a.v);
+    const rows = cs.map(([k, c]) => ({ k, c, v: +c.youtube?.views || 0, d: +c.youtube?.d28?.views || 0, s: +c.youtube?.subs || 0, f: +c.fb?.followers || 0 })).sort((a, b) => b.d - a.d || b.v - a.v);   // the channel growing most first
     const sum = (x) => rows.reduce((n, r) => n + r[x], 0);
     $v().innerHTML = `<div id="dash-body" class="sp-home">${noCat()}
       ${GC.on ? '<div class="sp-theme" data-theme-strip></div>' : ""}
@@ -480,7 +480,7 @@
       <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
         <div class="sp-kpis"><div><b>${nf(sum("v"))}</b><small>lượt xem</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
         ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
-            <span class="sp-row-v"><b>${r.c.youtube?.title ? nf(r.v) : "—"}</b><small>${r.c.youtube?.d28 ? `+${nf(r.d)} / 28 ngày` : "lượt xem"}</small></span></a>`).join("")}</div>`
+            <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}</small></span></a>`).join("")}</div>`
           : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
     themeNews();
