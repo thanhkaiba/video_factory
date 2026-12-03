@@ -3438,11 +3438,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     try { localStorage.setItem(NKEY(), JSON.stringify(H.alerts)); } catch {}
     drawBellHub();
     // she also says it at the bottom of the screen, but only for news that arrives while the page is open and in view
-    H.toastAt = (H.toastAt || []).filter((t) => now() - t < 20000);
-    if (say && jobsBaseline && H.active && !document.hidden) {
-      if (H.toastAt.length < 2) { H.toastAt.push(now()); window.VFVoice?.toast?.(say, text, link, who); }
-      else if (!H.burstSaid || now() - H.burstSaid > 20000) { H.burstSaid = now(); say(`Có thêm tin mới, xem ở chuông`); }
-    }
+    // news goes to the bell only: nothing pops up over the page (the owner asked for a quiet screen)
     if (window.Notification?.permission === "granted" && document.hidden && !pushFlag() /* with push on, the server's notice is the one shown */) try { new Notification("Video Factory", { body: text }); } catch {}
   }
   function drawBellHub() {
