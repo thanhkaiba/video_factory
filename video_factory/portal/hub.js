@@ -1205,7 +1205,12 @@
     if (!box) return;
     const mode = box.dataset.jobs, key = box.dataset.key || "";
     // before the first answer from the server an empty list would say "no videos": it says it is loading instead
-    if (!H.jobsReady) { box.innerHTML = mode === "review" ? "" : '<div class="muted ld-tag" role="status" style="padding:8px 0">Đang tải danh sách video…</div>'; return; }
+    if (!H.jobsReady) {
+      box.innerHTML = mode === "review" ? "" : '<div class="muted ld-tag" role="status" style="padding:8px 0">Đang tải danh sách video…</div>';
+      const card = mode === "channel" && q("#sp-shorts"), row = card && q("#sp-shbox");
+      if (row) { card.hidden = false; const h = '<div class="muted ld-tag" role="status" style="padding:8px 0">Đang tải danh sách Shorts…</div>'; if (row._html !== h) { row._html = h; row.innerHTML = h; } }
+      return;
+    }
     const hid = H.filter.st === "hidden" && (mode === "all" || mode === "channel");  // the "Đã ẩn" list
     let list = hid ? hiddenOf(key) : jobsOf(key);
     if (mode === "one") list = [...jobsOf(), ...othersJobs()].filter(([id]) => id === box.dataset.id);
@@ -1367,8 +1372,9 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
           const vs = H.vstats?.[j.teaser];
           return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"><span class="sh-side${vs ? "" : " loading"}" ${vs ? "" : 'aria-label="Đang lấy số liệu"'}><span title="Lượt thích"><i>${icon("like", "ic")}</i>${vs ? nf(vs.likes) : "…"}</span><span title="Bình luận"><i>${icon("comment", "ic")}</i>${vs ? nf(vs.comments) : "…"}</span><span title="Lượt chia sẻ"><i>${icon("share", "ic")}</i>${vs ? (vs.shares == null ? "—" : nf(vs.shares)) : "…"}</span><span title="Lượt xem"><i>${icon("eye", "ic")}</i>${vs ? nf(vs.views) : "…"}</span></span></span><span class="sh-t">${e(jobName(j))}</span></a>`;
         }).join("");
-        card.hidden = !items.length;
-        if (row._html !== html) { row._html = html; row.innerHTML = html; }
+        const wants = !!cfgOf(H.channels[key] || {}).shorts_teaser, shown = html || (wants ? '<div class="muted" style="padding:8px 0">Kênh chưa có Short nào. Mỗi video đăng xong sẽ tự có một Short ở đây.</div>' : "");
+        card.hidden = !shown;
+        if (row._html !== shown) { row._html = shown; row.innerHTML = shown; }
         const ul = q("#sp-upl"); if (ul) { const t = uploadLine(key); if (ul._t !== t) { ul._t = t; ul.innerHTML = t; } }
         const n = q("#sp-shn"); if (n) n.textContent = items.length ? String(items.length) : "";
       }
@@ -1787,6 +1793,21 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     drawFactory(box);
     if (id) requestAnimationFrame(() => box.querySelector(`[data-pan="${CSS.escape(id)}"] .fx-close`)?.focus());
   }
+  const fxWave = (p) => Math.cos(((p - 8) * 10.78 * Math.PI) / 180);   // +1 at a station, -1 at the next: the rail swings from one to the other
+  function fxTrack(hall) {
+    const W = hall.clientWidth, Hh = hall.clientHeight, el = hall.querySelector(".fx-track"); if (!W || !Hh || !el) return;
+    const up = matchMedia("(orientation:portrait) and (max-width:820px)").matches, key = `${W}x${Hh}${up}`;
+    if (el._key === key) return; el._key = key;
+    const pts = [];
+    for (let p = -6; p <= 106; p += 0.5) pts.push(up ? [W * (0.16 + 0.06 * fxWave(p)), (Hh * p) / 100 + 0.12 * W] : [(W * p) / 100, Hh - (0.15 * Hh + 20 + 14 * fxWave(p))]);
+    const d = (dx, dy) => "M" + pts.map(([x, y]) => `${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`).join("L");
+    const [gx, gy] = up ? [13, 0] : [0, 11], wide = up ? 40 : 34;
+    el.innerHTML = `<svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}" aria-hidden="true" fill="none">
+      <path d="${d(0, 0)}" stroke="#120b07" stroke-opacity=".55" stroke-width="${wide + 10}"/>
+      <path d="${d(0, 0)}" stroke="#5a3a26" stroke-width="${wide}" stroke-dasharray="7 11"/>
+      <path d="${d(0, 0)}" stroke="#2b1a10" stroke-opacity=".5" stroke-width="${wide}" stroke-dasharray="2 16" stroke-dashoffset="-7"/>
+      ${[[gx, gy], [-gx, -gy]].map(([x, y]) => `<path d="${d(x, y)}" stroke="#3a2418" stroke-width="7"/><path d="${d(x, y)}" stroke="#9a6544" stroke-width="4"/><path d="${d(x - (up ? 1 : 0), y - (up ? 0 : 1))}" stroke="#e0b083" stroke-opacity=".7" stroke-width="1.2"/>`).join("")}</svg>`;
+  }
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
     const taken = [...all, ...othersJobs()].filter(([, j]) => j.worker && ["claimed", "waiting"].includes(j.status));
@@ -1795,7 +1816,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const [id, j] of [...taken, ...line]) (lanes[fxLane(j)] || lanes[""]).push([id, j]);
     // the yard, made once for these machines: the shared rail on top, a trunk rail down the side, a branch into each
     // machine's workshop: its own rail, then the hall
-    const skel = ids.join("|");
+    const skel = "v3|" + ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-yard">
@@ -1808,8 +1829,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
           <div class="fx-pan" data-pan="${e(id)}" hidden role="dialog" aria-modal="true" aria-label="Xưởng ${e(wname(id))}"><button type="button" class="fx-close" data-close-shop aria-label="Đóng xưởng">✕</button><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
             <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div>
             ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%;--p:${x}">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
-            <div class="fx-belt"></div><div class="fx-boxes" data-boxes></div></section></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
-        <div class="fx-stray" data-stray hidden></div></div>`;
+            <div class="fx-belt"></div><div class="fx-track"></div><div class="fx-boxes" data-boxes></div></section></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
+        <div class="fx-bad" data-bad><img class="fx-bad-art" src="${FX_ART}inspect.webp" alt="" draggable="false" onerror="this.hidden=true"><div class="fx-bad-in"><span class="fx-lbl bad">✕ Kho lỗi <b data-bad-n>0</b> <small>hộp hỏng của mọi máy nằm đây · chạm vào hộp để xem lỗi và thử lại</small></span><div class="fx-bad-list" data-bad-list></div></div></div></div>`;
     }
     if (!box.dataset.drag) {
       for (const el of box.querySelectorAll("[data-lane-box]")) {
@@ -1839,7 +1860,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       const bl = hall.querySelector("[data-boxes]"), had = new Map([...bl.children].map((b) => [b.dataset.fx, b]));
       const errAt = err.length ? fxSt(PIPE_STAGE[err[0][1].stage] || "script")?.[2] ?? 8 : 0;
       const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%;--p:${fxPos(j)}`]),
-        ...(err.length ? [[err[0][0], err[0][1], "fx-fall", `left:${errAt}%;--p:${errAt}`, err.length]] : [])];
+];
       for (const [jid, j, cls, sty, many] of want) {
         let html = fxBox(jid, j, cls, sty); if (many > 1) html = html.replace("<i>✕</i>", `<i>✕${many}</i>`);
         const b = had.get(jid); had.delete(jid);
@@ -1853,8 +1874,13 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       if (pan?.scrollWidth > pan.clientWidth + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollLeft = Math.max(0, (fxPos(first[1]) / 100) * pan.scrollWidth - pan.clientWidth / 2); }); }
       else if (pan?.scrollHeight > pan.clientHeight + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollTop = Math.max(0, (fxPos(first[1]) / 100) * hall.offsetHeight - pan.clientHeight / 2); }); }
     }
-    const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker)), sb = box.querySelector("[data-stray]");
-    if (sb) { sb.hidden = !stray.length; const h = stray.length ? `<span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}` : ""; if (sb._html !== h) { sb._html = h; sb.innerHTML = h; } }
+    const bad = all.filter(([, j]) => j.status === "error" && !quotaWait(j)), bl2 = box.querySelector("[data-bad-list]");
+    if (bl2) {
+      const h = bad.length ? bad.map(([id, j]) => `<span class="fx-bad-it">${fxBox(id, j, "fx-fall-x")}${ids.length > 1 && ids.includes(j.worker) ? `<small>${e(wname(j.worker))}</small>` : ""}</span>`).join("") : '<span class="muted">Không có hộp lỗi nào.</span>';
+      if (bl2._html !== h) { bl2._html = h; bl2.innerHTML = h; }
+      box.querySelector("[data-bad-n]").textContent = String(bad.length); box.querySelector("[data-bad]").classList.toggle("empty", !bad.length);
+    }
+    const openHall = H.shopOpen && box.querySelector(`.fx-shop.open .fx-hall`); if (openHall) fxTrack(openHall);
     fxWire(box);
   }
   const fxCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1934,6 +1960,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       fxShop(box, h.dataset.house);
     });
     document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && H.shopOpen && box.isConnected) fxShop(box, null); });
+    addEventListener("resize", () => { if (H.shopOpen && box.isConnected) drawFactory(box); });
     box.addEventListener("pointerup", end);
     box.addEventListener("pointercancel", (ev) => { if (drag?.on) { drag.b.classList.remove("fx-lift"); drag.b.style.cssText = ""; drop(); const pile = box.querySelector("[data-pile]"); if (pile) pile._html = ""; drawFactory(box); } clearTimeout(box._hold); drag = null; });
     box.addEventListener("contextmenu", (ev) => { if (ev.target.closest(".fx-drag")) ev.preventDefault(); });   // a long press does not open the phone's menu
