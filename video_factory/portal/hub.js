@@ -1303,7 +1303,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (j.youtube_id && GROUPS.done.includes(j.status) && !j.hidden) {
         const pic = `<button type="button" class="vd-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy"><span class="vd-play" aria-hidden="true">▶</span></button>`;
         return `<article class="vcard vdone k-${kind}"><div class="vd-l">${pic}<div class="vd-meta"><div class="vc-who vd-who">${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${jobLabel(j)}${when}</div>
-          <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}</div></div><div class="vd-r">${acts.join("")}</div></article>`;
+          <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}</div></div><div class="vd-r">${acts.filter((a) => !a.includes("data-hide=")).map((a) => a.replace(">Xoá khỏi YouTube<", ">Xoá<").replace(">Ẩn khỏi danh sách<", ">Ẩn<")).join("")}</div></article>`;
       }
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
