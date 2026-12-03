@@ -482,7 +482,7 @@
       ${GC.on ? '<div class="sp-theme" data-theme-strip></div>' : ""}
       <section class="sp-sec"><div class="sp-sec-h"><h2>Đang làm</h2><a class="sp-link" href="${href("queue")}">Tất cả ▸</a></div><div data-jobs="all"></div></section>
       <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
-        <div class="sp-kpis"><div><b>${nf(sum("v"))}</b><small>lượt xem${rows.some((r) => todayGain(r.c.youtube, "views") != null) ? ` · <span class="up-inline">+${nf(rows.reduce((n, r) => n + (todayGain(r.c.youtube, "views") || 0), 0))} hôm nay</span>` : ""}</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
+        <div class="sp-kpis"><div>${cn(sum("v"), "all:views")}<small>lượt xem${rows.some((r) => todayGain(r.c.youtube, "views") != null) ? ` · <span class="up-inline">+${nf(rows.reduce((n, r) => n + (todayGain(r.c.youtube, "views") || 0), 0))} hôm nay</span>` : ""}</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
         ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
             <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}${todayGain(r.c.youtube, "views") ? ` · <span class="up-inline">+${nf(todayGain(r.c.youtube, "views"))} hôm nay</span>` : ""}</small></span></a>`).join("")}</div>`
           : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
@@ -581,7 +581,8 @@
     const engines = [...L.engines.filter((k) => cat.engines?.[k]).map((k) => [k, cat.engines[k].label]), ...(cat.api_providers?.voice || []).map((p) => [p.id, `${p.label} (API)`])];
     $v().innerHTML = `<style>${SP_CSS}</style>${noCat()}<div class="sp-one">
       <div class="card"><div class="muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${yt.title ? `${SVC.yt} ${e(yt.title)}` : `<button class="btn small primary" data-link="youtube" data-key="${e(key)}">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div>
-        <div class="sp-chips">${c.has_logins ? refreshBtn("sp-ref") : ""}${yt.title ? `<span><b>${nf(yt.subs)}</b>người đăng ký</span><span><b>${nf(yt.views)}</b>lượt xem</span>${yt.d28 ? `<span><b>${nf(yt.d28.views)}</b>lượt xem 28 ngày</span>` : ""}${todayGain(yt, "views") != null ? `<span class="chip-up"><b>+${nf(todayGain(yt, "views"))}</b>lượt xem hôm nay</span>` : ""}` : ""}<span><b id="sp-n-act">${act}</b>đang làm</span><span><b id="sp-n-air">${aired}</b>đã đăng</span></div>${ytLongNote(c)}${yppBox(c)}</div>
+        ${c.has_logins ? `<div style="margin:10px 0 2px">${refreshBtn("sp-ref")}</div>` : ""}
+        <div class="sp-tiles">${yt.title ? `<div class="sp-tile">${cn(yt.subs, `${key}:subs`)}<small>người đăng ký</small></div><div class="sp-tile">${cn(yt.views, `${key}:views`)}<small>lượt xem</small></div>${yt.d28 ? `<div class="sp-tile">${cn(yt.d28.views, `${key}:d28`)}<small>lượt xem 28 ngày</small></div>` : ""}${todayGain(yt, "views") != null ? `<div class="sp-tile up">${cn(todayGain(yt, "views"), `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+")}<small>lượt xem hôm nay</small></div>` : ""}` : ""}<div class="sp-tile"><b id="sp-n-act">${act}</b><small>đang làm</small></div><div class="sp-tile"><b id="sp-n-air">${aired}</b><small>đã đăng</small></div></div>${ytLongNote(c)}${yppBox(c)}</div>
       <div class="card sp-make"><div class="sp-line"><b style="font-size:18px">Tạo</b><input id="sp-n" type="number" min="1" max="20" value="1" aria-label="Số video"><b style="font-size:18px">video</b><button class="btn primary" id="sp-go">Tạo</button>
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
@@ -957,7 +958,12 @@
   const noCat = () => (H.cat || !(["new", "import"].includes(H.route?.page) || (H.route?.page === "channel" && H.route.tab === "settings")) ? ""
     : note(`Chưa có máy nào đang bật để lấy danh sách giọng đọc và model. <a class="btn small primary" style="margin-left:6px" href="${href("machines")}">Thêm máy</a>`, "warn"));
   // (a long value - a date, "1.350 giờ" - is set smaller so it stays inside its tile)
-  const kpi = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n${String(n).replace(/<[^>]*>/g, "").length > 7 ? " n-long" : ""}">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
+  const kpi = (n, l, link) => {
+    // a number on its own (with a "+" and a small note after it, at most) counts up; its key is the page and the label
+    const m = /^([+]?)([\d.]+)(?=$|<)/.exec(String(n)), num = m ? +m[2].replace(/\./g, "") : NaN;
+    const big = Number.isFinite(num) ? String(n).replace(m[0], `<span data-count="${num}" data-ck="${e(`${location.hash}|${String(l).replace(/<[^>]*>/g, "")}`)}" data-pre="${m[1]}">${m[0]}</span>`) : n;
+    return `<${link ? `a href="${link}"` : "div"} class="kpi" style="text-decoration:none;color:inherit"><div class="n${String(n).replace(/<[^>]*>/g, "").length > 7 ? " n-long" : ""}">${big}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
+  };
 
   // ---------------------------------------------------------------- dashboard: a manga page
   // The cover (waifu.js), a slanted strip of numbers, then one panel per channel and per machine.
@@ -3147,6 +3153,41 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   const adviceBtn = (key, cls = "btn small") => `<button type="button" class="${cls}" data-adv-open="${e(key)}">${icon("bulb", "ic")} AI tư vấn</button>`;
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-adv-open]"); if (b) adviceOpen(b.dataset.advOpen); });
+  // ---------------------------------------------------------------- numbers that count up, paper that flies when they grow
+  // A number written with data-count="N" (data-ck = which number it is) runs up to N the first time it is seen in this
+  // session, and from the last value seen after that; when it is higher than last time, a little confetti goes up from it.
+  const CK = "vf-counts";
+  const counts = (() => { try { return JSON.parse(localStorage.getItem(CK) || "{}"); } catch { return {}; } })();
+  const seenNow = new Set();
+  let countSave = 0;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function confetti(el) {
+    if (calm()) return;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    const box = document.createElement("span"); box.className = "cf-box"; box.setAttribute("aria-hidden", "true");
+    box.style.left = `${r.left + r.width / 2}px`; box.style.top = `${r.top + r.height / 2}px`;
+    const cols = ["#ff4fa3", "#ffd23f", "#38bdf8", "#4ade80", "#a78bfa", "#fb923c"];
+    box.innerHTML = Array.from({ length: 26 }, (_, i) => { const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90;
+      return `<i style="--x:${(Math.cos(a) * d).toFixed(0)}px;--y:${(Math.sin(a) * d - 40).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg;background:${cols[i % cols.length]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s"></i>`; }).join("");
+    document.body.append(box); setTimeout(() => box.remove(), 1600);
+  }
+  function countUp(el) {
+    if (el.dataset.cdone) return;
+    el.dataset.cdone = "1";
+    const to = +el.dataset.count, key = el.dataset.ck || "", pre = el.dataset.pre || "", suf = el.dataset.suf || "";
+    if (!Number.isFinite(to)) return;
+    const had = key in counts ? +counts[key] : null, from = key && seenNow.has(key) ? to : had == null ? 0 : had;
+    if (key) { counts[key] = to; seenNow.add(key); clearTimeout(countSave); countSave = setTimeout(() => { try { localStorage.setItem(CK, JSON.stringify(counts)); } catch {} }, 500); }
+    if (had != null && to > had && !(key && el.dataset.quiet)) setTimeout(() => confetti(el), 650);
+    if (from === to || calm()) { el.textContent = pre + nf(to) + suf; return; }
+    const t0 = performance.now(), dur = 900;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), v = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))); el.textContent = pre + nf(v) + suf; if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  let countDue = false;
+  new MutationObserver(() => { if (countDue) return; countDue = true; requestAnimationFrame(() => { countDue = false; document.querySelectorAll("[data-count]:not([data-cdone])").forEach(countUp); }); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  const cn = (n, ck, pre = "") => `<b data-count="${Math.round(+n || 0)}" data-ck="${e(ck)}" data-pre="${e(pre)}">${pre}${nf(n)}</b>`;
   // ---------------------------------------------------------------- who and what is on right now
   // One button in the top bar, on both faces of the portal: the machines that are on (and what each is doing) and,
   // for Admin tổng, the people signed in (the same records the "Người quản trị" page reads, without going there).
