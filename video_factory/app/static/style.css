@@ -309,3 +309,8 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 
 .ph-lock { display:grid; place-items:center; color:var(--muted, #888); }
 .ph-lock svg { width:22px; height:22px; }
+
+.mu-studio ul { margin:4px 0 0; padding:0; list-style:none; display:grid; gap:4px; }
+.mu-studio li { display:flex; justify-content:space-between; gap:12px; font-size:13.5px; padding:5px 8px; border-radius:8px; background:rgba(127,127,127,.08); }
+.mu-studio li b { text-align:right; }
+.mu-studio li:first-child { background:rgba(234,179,8,.16); }

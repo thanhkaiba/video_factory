@@ -2499,6 +2499,22 @@ async function drawHandover() {
 // ---------------------------------------------------------------- "Đăng tay": a finished video put up by hand in YouTube Studio
 // Opened by the portal's "Đăng tay" (http://127.0.0.1:8765/#/v/<id>/up) when YouTube took no more uploads from the app
 // today: only what is needed, each with a Copy button, the two files to pick, and where to paste the link afterwards.
+// What the app's own upload would choose, to pick the same by hand in YouTube Studio. The AI label comes first:
+// YouTube asks it of realistic altered or synthetic content, and the app always declares it.
+const YT_CATS = { 1: "Phim và hoạt hình", 2: "Ô tô và xe cộ", 10: "Âm nhạc", 15: "Thú cưng và động vật", 17: "Thể thao", 19: "Du lịch và sự kiện", 20: "Trò chơi", 22: "Mọi người và blog", 23: "Hài kịch", 24: "Giải trí", 25: "Tin tức và chính trị", 26: "Hướng dẫn và phong cách", 27: "Giáo dục", 28: "Khoa học và công nghệ", 29: "Tổ chức phi lợi nhuận" };
+const YT_SEEN = { public: "Công khai", unlisted: "Không công khai", private: "Riêng tư" };
+function studioList(s, id) {
+  const li = (k, v) => `<li><span>${k}</span><b>${v}</b></li>`;
+  return `<div class="mu-row mu-studio"><b>Chọn trong YouTube Studio</b><ul>
+    ${li("Nội dung bị thay đổi / tạo bằng AI (phần Hiện thêm)", "Có")}
+    ${li("Dành cho trẻ em", s.kids ? "Có, nội dung dành cho trẻ em" : "Không, nội dung này không dành cho trẻ em")}
+    ${li("Danh mục", esc(YT_CATS[s.category] || s.category || "Giáo dục"))}
+    ${s.language ? li("Ngôn ngữ video và ngôn ngữ tiêu đề", esc(s.language)) : ""}
+    ${s.playlist ? li("Danh sách phát", esc(s.playlist)) : ""}
+    ${s.srt ? li("Phụ đề", `<a href="/files/${id}/subs.srt" download>Tải file phụ đề</a> rồi tải lên ở bước Phần tử video`) : ""}
+    ${li("Chế độ hiển thị", s.publish_time ? `Lên lịch, giờ đăng của kênh ${esc(s.publish_time)}` : esc(YT_SEEN[s.privacy] || s.privacy || "Riêng tư"))}
+  </ul></div>`;
+}
 async function openManual(id) {
   if (!(await unlockVideo(id))) return;
   let m;
@@ -2520,6 +2536,7 @@ async function openManual(id) {
     ${row(`Tiêu đề <small class="muted">(${(m.title || "").length}/100)</small>`, "title", m.title)}
     ${row("Mô tả (đã kèm mốc chương)", "desc", m.description, 7)}
     ${row("Từ khoá (ô Thẻ, phần Hiện thêm)", "tags", tags, 2)}
+    ${studioList(m.studio || {}, id)}
     <div class="mu-row mu-done"><b>Đăng xong: dán link video YouTube</b>
       <div class="mu-h"><input id="mu-url" placeholder="https://youtu.be/…" value="${esc(m.youtube_id ? `https://youtu.be/${m.youtube_id}` : "")}"><button type="button" class="btn primary" id="mu-ok">Đã đăng</button></div>
       <div class="muted" style="font-size:12.5px">App ghi nhận video đã lên và không tự đăng lại nữa.</div></div>

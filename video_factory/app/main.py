@@ -1305,6 +1305,14 @@ def video_manual(vid: int):
         "has_video": (proj / "final.mp4").exists(), "has_thumb": (proj / "thumbnail.jpg").exists(),
         "status": v["status"], "youtube_id": v.get("youtube_id") or "", "error": v.get("error") or "",
         "channel": ch.get("name") or "", "yt_channel": (ch.get("config") or {}).get("yt_title") or "",
+        # the choices the app's own upload makes (youtube.upload), to pick the same by hand in YouTube Studio
+        "studio": {
+            "ai": True, "kids": bool((ch.get("config") or {}).get("made_for_kids")),
+            "category": str((ch.get("config") or {}).get("category_id") or "27"), "language": (ch.get("config") or {}).get("language") or "",
+            "privacy": (ch.get("config") or {}).get("privacy", "private"), "publish_time": (ch.get("config") or {}).get("publish_time") or "",
+            "playlist": v["meta"].get("pillar") or "",
+            "srt": not (ch.get("config") or {}).get("subtitle_enabled", True) and (proj / "subs.srt").exists(),
+        },
     }
 
 
