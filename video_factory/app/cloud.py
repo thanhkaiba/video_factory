@@ -245,10 +245,15 @@ def _set_clock(at, date: str, sent: float, got: float) -> None:
 
 
 # ---------------------------------------------------------------- answering one request
+# Made fresh each time the app starts and known only inside it: a request carrying it came through the portal (which
+# checked who may see what), not from someone typing in a browser on this machine.
+PORTAL_KEY = __import__("secrets").token_hex(24)
+
+
 def _local(method: str, path: str, body, files: list | None) -> tuple[int, str, bytes]:
     """Carry a request to this app's own API. Returns (status, content type, raw answer)."""
     url = f"http://127.0.0.1:{int(config.get('port') or 8765)}{path}"
-    headers, data = {"X-From-Portal": "1"}, None
+    headers, data = {"X-From-Portal": "1", "X-VF-Key": PORTAL_KEY}, None
     if files:  # the portal sent files (a voice sample, reference pictures): rebuild the form
         boundary = uuid.uuid4().hex
         parts = []

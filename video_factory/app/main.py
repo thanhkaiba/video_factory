@@ -26,6 +26,64 @@ STATIC = Path(__file__).parent / "static"
 SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json")
 
 
+# ---------------------------------------------------------------- one PIN per video, for this machine's own page
+# Someone at this machine (or on it through remote control) opens a video, its files or its actions only after typing
+# that video's PIN, which the portal shows to the people allowed to see the video. Typed once, the browser keeps a
+# signed mark for 12 hours. The portal's own requests carry PORTAL_KEY and are not asked. The files on the disk are not
+# covered: that is what the Windows account is for.
+_LOCKED = re.compile(r"^/(?:api/videos|files)/(\d+)(?:/|$)")
+PIN_HOURS = 12
+
+
+def _pin_secret() -> str:
+    s = config.get("pin_secret") or ""
+    if not s:
+        import secrets
+
+        s = secrets.token_hex(24)
+        config.save_settings({"pin_secret": s})
+    return s
+
+
+def video_pin(vid: int) -> str:
+    v = db.get_video(vid)
+    if not v:
+        return ""
+    pin = str((v.get("meta") or {}).get("pin") or "")
+    if not pin:
+        import secrets
+
+        pin = f"{secrets.randbelow(10 ** 6):06d}"
+        db.update_video(vid, meta={**db.get_video(vid)["meta"], "pin": pin})
+    return pin
+
+
+def _pin_mark(vid: int, pin: str, exp: int) -> str:
+    import hashlib
+    import hmac
+
+    return hmac.new(_pin_secret().encode(), f"{vid}.{pin}.{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _from_portal(request: Request) -> bool:
+    import hmac
+
+    return hmac.compare_digest(request.headers.get("x-vf-key") or "", cloud.PORTAL_KEY)
+
+
+def video_open(request: Request, vid: int) -> bool:
+    if not config.get("video_pin") or _from_portal(request):
+        return True
+    raw = request.cookies.get(f"vfp{vid}") or ""
+    exp, _, sig = raw.partition(".")
+    if not exp.isdigit() or int(exp) < time.time():
+        return False
+    import hmac
+
+    pin = str((db.get_video(vid) or {}).get("meta", {}).get("pin") or "")
+    return bool(pin) and hmac.compare_digest(sig, _pin_mark(vid, pin, int(exp)))
+
+
 @app.middleware("http")
 async def same_origin_only(request: Request, call_next):
     """The app listens on localhost, where any web page the user visits could otherwise post to it.
@@ -45,6 +103,11 @@ async def same_origin_only(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/") and not path.startswith(("/api/settings", "/api/update/", "/api/queue/", "/api/system/", "/api/setup")) and cloud.unpaired():
             return JSONResponse({"detail": cloud.unpaired()}, status_code=403)
+    lock = _LOCKED.match(request.url.path)
+    if lock and not request.url.path.endswith("/unlock") and not video_open(request, int(lock.group(1))):
+        return JSONResponse({"detail": "Video này đã khoá: nhập mã PIN của video (xem trên portal).", "locked": True}, status_code=423)
+    if request.url.path.endswith("/pin") and lock and not _from_portal(request):
+        return JSONResponse({"detail": "Mã PIN chỉ xem được trên portal."}, status_code=403)
     resp = await call_next(request)
     if request.url.path.startswith("/static/"):
         # Without this a browser may keep running the page's old script for a while after an update (it guesses how
@@ -748,6 +811,8 @@ def preview_voice(body: dict):
 
 # --- videos -----------------------------------------------------------------
 def _video_out(v: dict, detail: bool = False) -> dict:
+    if isinstance(v.get("meta"), dict) and "pin" in v["meta"]:  # the PIN is told only by /pin, to the portal
+        v["meta"] = {k: x for k, x in v["meta"].items() if k != "pin"}
     proj = jobs.project_dir(v["id"])
     v["has_video"] = (proj / "final.mp4").exists()
     v["has_thumb"] = (proj / "thumbnail.jpg").exists()
@@ -769,7 +834,7 @@ def _video_out(v: dict, detail: bool = False) -> dict:
 
 # What the list of videos leaves out: the detail dialog reads it from /api/videos/{id} (the description, tags and chapters
 # alone were half of the list, and through the portal every byte of it is billed by the database each time it is asked)
-_LIST_DROP = ("description", "tags", "chapters", "feedback_log", "feedback")
+_LIST_DROP = ("description", "tags", "chapters", "feedback_log", "feedback", "pin")
 
 
 def _list_meta(meta: dict) -> dict:
@@ -785,13 +850,13 @@ ACTIVE = ("queued", "running", "uploading")
 
 
 @app.get("/api/videos")
-def list_videos(active: int = 0):
+def list_videos(request: Request, active: int = 0):
     """Every video (lighter than the detail), with the notifications. active=1: only the videos being made or waiting
     (a few hundred bytes: what a page through the portal asks every few seconds), without the notifications."""
     videos = db.list_videos()
     pace = jobs.stage_pace(videos)
     chans = {c["id"]: c["config"] for c in db.list_channels()}
-    out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {})} for v in videos if not active or v["status"] in ACTIVE]
+    out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {}), "locked": not video_open(request, v["id"])} for v in videos if not active or v["status"] in ACTIVE]
     ahead = 0.0  # seconds of work in front of each queued video (the running one, then earlier queued ones)
     for v in sorted(out, key=lambda x: x["id"]):
         cfg = chans.get(v["channel_id"])
@@ -1199,6 +1264,30 @@ def thumbnail_variants(vid: int):
         db.update_video(vid)
 
     return tasks.start(f"thumbs_{vid}", f"Làm 3 phương án thumbnail - video {vid}", work)
+
+
+@app.get("/api/videos/{vid}/pin")
+def video_pin_get(vid: int):
+    """The video's PIN, for the portal (it shows it only to the people allowed to see this video)."""
+    if not db.get_video(vid):
+        _fail(KeyError("Không có video này"), 404)
+    return {"pin": video_pin(vid), "on": bool(config.get("video_pin"))}
+
+
+@app.post("/api/videos/{vid}/unlock")
+def video_unlock(vid: int, body: dict):
+    """The PIN typed on this machine's page: right, and this browser may open the video for PIN_HOURS hours."""
+    import hmac
+
+    if not db.get_video(vid):
+        _fail(KeyError("Không có video này"), 404)
+    time.sleep(0.6)  # trying every number by hand stays slow
+    if not hmac.compare_digest("".join(str(body.get("pin") or "").split()), video_pin(vid)):
+        _fail(ValueError("Mã PIN không đúng."), 403)
+    exp = int(time.time()) + PIN_HOURS * 3600
+    r = JSONResponse({"ok": True})
+    r.set_cookie(f"vfp{vid}", f"{exp}.{_pin_mark(vid, video_pin(vid), exp)}", max_age=PIN_HOURS * 3600, httponly=True, samesite="strict")
+    return r
 
 
 @app.get("/api/videos/{vid}/manual")

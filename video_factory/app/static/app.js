@@ -14,7 +14,7 @@ async function api(path, method = "GET", body) {
   if (!r.ok) {
     let msg = r.statusText;
     try { const d = (await r.json()).detail; msg = typeof d === "string" ? d : d ? JSON.stringify(d).slice(0, 200) : msg; } catch {}
-    throw new Error(msg);
+    const err = new Error(msg); err.status = r.status; throw err;
   }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r;
 }
@@ -1319,7 +1319,7 @@ function drawVideoList() {
     const pct = Math.round((v.progress || 0) * 100);
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
     const eta = etaText(v);
-    const thumb = v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
+    const thumb = v.locked ? `<div class="ph ph-lock" title="Đã khoá: mở video và nhập mã PIN">${icon("lock")}</div>` : v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg?${v.stamp}" alt="" width="128" height="72" loading="lazy">` : '<div class="ph"></div>';
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
@@ -1563,7 +1563,20 @@ async function openDetail(id) {
   $("#modal").hidden = false;
   $("#modal-box").innerHTML = '<div class="skeleton" style="height:300px"></div><div class="skeleton"></div>';
   $("#modal-box").focus();
+  if (!(await unlockVideo(id))) { closeModal?.(); return; }
   await drawDetail();
+}
+// A video locked on this machine (each has a PIN, shown on the portal): asked once, then this browser may open it
+// for 12 hours. true = it may be opened now.
+async function unlockVideo(id) {
+  if (window.VF_REMOTE) return true;
+  try { await api(`/api/videos/${id}/manual`); return true; } catch (e) { if (e.status !== 423) return true; }
+  for (let i = 0; i < 5; i++) {
+    const pin = await vfDialog(i ? "Mã PIN không đúng. Nhập lại mã PIN của video này (xem trên portal, ở nút mở video trên máy):" : "Video này đã khoá. Nhập mã PIN của video (xem trên portal, ở nút mở video trên máy):", "Mở video", false, true, "");
+    if (pin == null) return false;
+    try { await api(`/api/videos/${id}/unlock`, "POST", { pin }); pollVideos?.(); return true; } catch (e) { if (e.status !== 403) { toast(e.message, 6000, true); return false; } }
+  }
+  return false;
 }
 function localToIso(v) { return v ? new Date(v).toISOString().replace(/\.\d+Z$/, "Z") : null; }
 function isoToLocal(v) { if (!v) return ""; const d = new Date(v); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
@@ -2487,6 +2500,7 @@ async function drawHandover() {
 // Opened by the portal's "Đăng tay" (http://127.0.0.1:8765/#/v/<id>/up) when YouTube took no more uploads from the app
 // today: only what is needed, each with a Copy button, the two files to pick, and where to paste the link afterwards.
 async function openManual(id) {
+  if (!(await unlockVideo(id))) return;
   let m;
   try { m = await api(`/api/videos/${id}/manual`); } catch (e) { toast(e.message || "Không mở được video này.", 6000, true); return; }
   const tags = (m.tags || []).join(", ");

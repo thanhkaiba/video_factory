@@ -2924,3 +2924,6 @@ dialog[open] .on-body, dialog[open] .ch-body, dialog[open] .adv-body { overscrol
 
 .up-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13px; color:var(--text-2); margin:-2px 0 10px; }
 .up-line.bad { color:#b45309; } :root[data-theme="dark"] .up-line.bad { color:#fbbf24; }
+
+.ll-pin { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 12px; font-size:15px; }
+.ll-pin b { font:800 1.5rem/1 var(--display, inherit); letter-spacing:.18em; font-variant-numeric:tabular-nums; }

@@ -3392,11 +3392,17 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           <h2 id="ll-h" style="margin-top:0">Mở trên máy ${e(wname(id))}</h2>
           <p style="margin:0 0 12px">Mở link này ngay trên máy ${e(wname(id))}${video ? (why || " để xem và duyệt video") : ""} nha~</p>
           <input id="ll-url" readonly value="${e(url)}" style="width:100%;margin-bottom:10px" aria-label="Link mở trên máy">
+          ${video ? `<div class="ll-pin" id="ll-pin" hidden>Mã PIN mở video: <b id="ll-pin-n"></b><button type="button" class="btn small" id="ll-pin-c">Copy</button></div>` : ""}
           <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn small fit" id="ll-close">Đóng</button><button class="btn primary small fit" id="ll-open">Mở link</button></div>
         </div>
       </div></div>`;
     document.body.appendChild(box);
     const close = () => box.remove();
+    if (video) R().ask(id, `/api/videos/${parseInt(video, 10)}/pin`).then((r) => {
+      if (!r?.pin || !r.on || !box.isConnected) return;
+      box.querySelector("#ll-pin-n").textContent = r.pin; box.querySelector("#ll-pin").hidden = false;
+      box.querySelector("#ll-pin-c").onclick = () => { navigator.clipboard?.writeText(r.pin); say("Đã chép mã PIN."); };
+    }).catch(() => {});
     box.onclick = (ev) => { if (ev.target === box) close(); };
     box.querySelector("#ll-close").onclick = close;
     box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });

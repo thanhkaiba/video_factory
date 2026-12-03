@@ -306,3 +306,6 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .mu-h { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .mu-h input { flex:1; }
 .mu-done { margin-top:6px; padding-top:12px; border-top:1px dashed var(--border, rgba(127,127,127,.4)); }
+
+.ph-lock { display:grid; place-items:center; color:var(--muted, #888); }
+.ph-lock svg { width:22px; height:22px; }
