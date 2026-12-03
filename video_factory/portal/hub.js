@@ -3460,7 +3460,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // then while it stays open (a phone shows the menu over the page; a wide screen keeps it open)
   function peek() {
     const side = q("#side");
-    if (!side || peekBusy || noArt() || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches || !side.getClientRects().length) return;
+    if (!side || peekBusy || noArt() || document.hidden || !side.getClientRects().length) return;   // (asked for less motion: she still looks, without sliding)
     const r = side.getBoundingClientRect(); if (r.right < 40 || r.width < 120) return;
     peekBusy = true;
     let who; do { who = PEEKERS[Math.floor(Math.random() * PEEKERS.length)]; } while (who === peekLast && PEEKERS.length > 1);
@@ -3473,7 +3473,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     img.onload = () => { document.body.append(box); requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("on"))); setTimeout(() => box.classList.remove("on"), 2600); setTimeout(() => { box.remove(); peekBusy = false; }, 3300); };
     img.onerror = () => { peekBusy = false; };
   }
-  q("#menu-btn")?.addEventListener("click", () => setTimeout(() => { if (document.body.classList.contains("menu")) peek(); }, 260));
+  // the menu opening (however it was opened), and a tap on the menu anywhere but a link
+  let menuWas = document.body.classList.contains("menu");
+  new MutationObserver(() => { const on = document.body.classList.contains("menu"); if (on && !menuWas) setTimeout(peek, 380); menuWas = on; }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.("#side") && !ev.target.closest("a,button,input,select,label")) peek(); });
   (function peekLater() { setTimeout(() => { const side = q("#side"); if (H.active && side && (document.body.classList.contains("menu") || innerWidth > 1000)) peek(); peekLater(); }, 20000 + Math.random() * 40000); })();
   // the snail of the running theme: a cartoon with goggly eyes that can be dragged back to the start of its bar; it
   // yells, then crawls back where it belongs (only for fun: the theme's time does not change)
