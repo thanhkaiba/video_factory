@@ -1196,6 +1196,45 @@ def thumbnail_variants(vid: int):
     return tasks.start(f"thumbs_{vid}", f"Làm 3 phương án thumbnail - video {vid}", work)
 
 
+@app.get("/api/videos/{vid}/manual")
+def video_manual(vid: int):
+    """What the owner needs to put a finished video up by hand in YouTube Studio (when YouTube took no more uploads
+    from the app today): the exact title, description and tags the app would send, and where the files are."""
+    v = db.get_video(vid)
+    if not v:
+        _fail(KeyError("Không có video này"), 404)
+    proj = config.PROJECTS / str(vid)
+    ch = db.get_channel(v["channel_id"]) or {}
+    return {
+        "id": vid, "title": v["title"], "description": jobs.full_description(v["meta"]), "tags": v["meta"].get("tags") or [],
+        "video": str(proj / "final.mp4"), "thumb": str(proj / "thumbnail.jpg"), "folder": str(proj),
+        "has_video": (proj / "final.mp4").exists(), "has_thumb": (proj / "thumbnail.jpg").exists(),
+        "status": v["status"], "youtube_id": v.get("youtube_id") or "", "error": v.get("error") or "",
+        "channel": ch.get("name") or "", "yt_channel": (ch.get("config") or {}).get("yt_title") or "",
+    }
+
+
+@app.post("/api/videos/{vid}/manual_done")
+def video_manual_done(vid: int, body: dict):
+    """The owner put the video up by hand: the app takes its YouTube link as the video's own, stops trying to upload it
+    again, and from then on treats it as published (stats, comments, the Short cut by hand)."""
+    v = db.get_video(vid)
+    if not v:
+        _fail(KeyError("Không có video này"), 404)
+    m = re.search(r"(?:youtu\.be/|v=|shorts/|video/|^)([A-Za-z0-9_-]{11})(?:[?&/#]|$)", str(body.get("url") or "").strip())
+    if not m:
+        _fail(ValueError("Không đọc được link YouTube. Dán link dạng https://youtu.be/XXXXXXXXXXX hoặc link trong YouTube Studio."))
+    yid = m.group(1)
+    meta = dict(v["meta"])
+    for k in ("upload_retry_at", "upload_retries", "was"):
+        meta.pop(k, None)
+    meta.update(published_at=time.time(), manual_upload=True)
+    db.update_video(vid, status="published", youtube_id=yid, error="", progress=1.0, meta=meta)
+    db.log(vid, f"Đã đăng tay lên YouTube: https://youtu.be/{yid} (app không tự đăng lại video này nữa).")
+    db.notify(vid, "published", f"Đã đăng (đăng tay) lên YouTube: {v['title']}")
+    return {"ok": True, "youtube_id": yid}
+
+
 @app.post("/api/videos/{vid}/teaser")
 def make_teaser(vid: int, body: dict | None = None):
     """Cut the Short of a video that is on YouTube and has none (the step was cut short, or the channel had it off then).

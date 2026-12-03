@@ -2483,19 +2483,67 @@ async function drawHandover() {
 }
 
 // ---------------------------------------------------------------------- boot
+// ---------------------------------------------------------------- "Đăng tay": a finished video put up by hand in YouTube Studio
+// Opened by the portal's "Đăng tay" (http://127.0.0.1:8765/#/v/<id>/up) when YouTube took no more uploads from the app
+// today: only what is needed, each with a Copy button, the two files to pick, and where to paste the link afterwards.
+async function openManual(id) {
+  let m;
+  try { m = await api(`/api/videos/${id}/manual`); } catch (e) { toast(e.message || "Không mở được video này.", 6000, true); return; }
+  const tags = (m.tags || []).join(", ");
+  const row = (label, key, val, rows) => `<div class="mu-row"><div class="mu-h"><b>${label}</b><button type="button" class="btn small" data-mu-copy="${key}">Copy</button></div>
+    ${rows ? `<textarea readonly rows="${rows}" data-mu="${key}">${esc(val)}</textarea>` : `<input readonly data-mu="${key}" value="${esc(val)}">`}</div>`;
+  const d = document.createElement("dialog");
+  d.className = "vf-dlg mu-dlg";
+  d.innerHTML = `<form method="dialog" class="mu-in">
+    <div class="mu-top"><h2 style="margin:0">Đăng tay lên YouTube</h2><button class="btn small" value="x" aria-label="Đóng">×</button></div>
+    <div class="muted" style="margin:4px 0 12px">${m.yt_channel ? `Kênh YouTube: <b>${esc(m.yt_channel)}</b> · ` : ""}YouTube Studio → <b>Tạo</b> → <b>Tải video lên</b>, rồi dán từng mục dưới đây.</div>
+    <div class="mu-files">
+      ${m.has_video ? `<a class="btn primary" href="/files/${id}/final.mp4" download="video_${id}.mp4">Tải video</a>` : `<span class="err">Chưa có file video</span>`}
+      ${m.has_thumb ? `<a class="btn" href="/files/${id}/thumbnail.jpg" download="thumbnail_${id}.jpg">Tải thumbnail</a>` : ""}
+    </div>
+    ${row("File video trên máy", "video", m.video)}
+    ${m.has_thumb ? row("File thumbnail trên máy", "thumb", m.thumb) : ""}
+    ${row(`Tiêu đề <small class="muted">(${(m.title || "").length}/100)</small>`, "title", m.title)}
+    ${row("Mô tả (đã kèm mốc chương)", "desc", m.description, 7)}
+    ${row("Từ khoá (ô Thẻ, phần Hiện thêm)", "tags", tags, 2)}
+    <div class="mu-row mu-done"><b>Đăng xong: dán link video YouTube</b>
+      <div class="mu-h"><input id="mu-url" placeholder="https://youtu.be/…" value="${esc(m.youtube_id ? `https://youtu.be/${m.youtube_id}` : "")}"><button type="button" class="btn primary" id="mu-ok">Đã đăng</button></div>
+      <div class="muted" style="font-size:12.5px">App ghi nhận video đã lên và không tự đăng lại nữa.</div></div>
+  </form>`;
+  document.body.appendChild(d);
+  d.addEventListener("close", () => d.remove());
+  d.addEventListener("click", async (ev) => {
+    const c = ev.target.closest("[data-mu-copy]");
+    if (c) {
+      const f = d.querySelector(`[data-mu="${c.dataset.muCopy}"]`);
+      try { await navigator.clipboard.writeText(f.value); } catch { f.select(); document.execCommand("copy"); }
+      c.textContent = "Đã copy"; setTimeout(() => { c.textContent = "Copy"; }, 1500);
+      return;
+    }
+    if (ev.target.id === "mu-ok") {
+      const b = ev.target; b.disabled = true;
+      try {
+        const r = await api(`/api/videos/${id}/manual_done`, "POST", { url: d.querySelector("#mu-url").value });
+        toast(`Đã ghi nhận: https://youtu.be/${r.youtube_id}`); d.close(); pollVideos?.();
+      } catch (e) { toast(e.message || "Chưa ghi nhận được.", 6000, true); b.disabled = false; }
+    }
+  });
+  d.showModal();
+}
+
 (async () => {
   drawBell();
   await loadState();
   const res = await api("/api/videos");
   S.videos = res.videos;
   // a link given by the portal to an admin, opened on this machine: http://127.0.0.1:8765/#/v/<video id>
-  const deep = +((/^#\/v\/(\d+)/.exec(location.hash) || [])[1] || 0);
+  const deep = +((/^#\/v\/(\d+)/.exec(location.hash) || [])[1] || 0), up = /^#\/v\/\d+\/up/.test(location.hash);
   if (deep) history.replaceState(null, "", "#/queue");
   route = parseHash();
   if (!S.settings.setup_done && !location.hash) { location.hash = "#/setup"; route = parseHash(); }  // first launch starts with the guide
   render();
   const asked = window.VF_REMOTE?.takeOpen?.() || deep;  // the portal's video list sent us here to look at one video
-  if (asked && S.videos.some((v) => v.id === asked)) openDetail(asked);
+  if (asked && S.videos.some((v) => v.id === asked)) (up ? openManual : openDetail)(asked);
   onNotifications(res.notifications || []);
   // through the portal every poll is a round trip to the worker: slower, and not while the tab is hidden
   // (unchanged lists cost almost nothing there, but each question is still a round trip: ask less when nothing is running)

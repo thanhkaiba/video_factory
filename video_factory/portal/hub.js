@@ -1405,7 +1405,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const id = t.dataset.open || t.dataset.go || t.dataset.del || t.dataset.retry || t.dataset.move || t.dataset.cancel || t.dataset.hide || t.dataset.show || t.dataset.cmt || t.dataset.ytrm, j = H.jobs[id];
       if (!j) return;
       if (t.dataset.cmt) return commentsBox(j);
-      if (t.dataset.open) return void enterMachine(j.worker, j.local_id, quotaWait(j) ? " để lấy tiêu đề, mô tả, từ khoá, tải video và thumbnail rồi đăng tay trên YouTube Studio" : "");
+      if (t.dataset.open) return void enterMachine(j.worker, quotaWait(j) ? `${j.local_id}/up` : j.local_id, quotaWait(j) ? " để lấy tiêu đề, mô tả, từ khoá, tải video và thumbnail rồi đăng tay trên YouTube Studio" : "");
       if (t.dataset.go) {
         const a = t.dataset.act;
         return run(() => R().ask(j.worker, `/api/videos/${j.local_id}/${a}`, "POST", {}),

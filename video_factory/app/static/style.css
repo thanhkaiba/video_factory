@@ -295,3 +295,14 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .vd-box { margin:10px 0 14px; padding:12px; border:1px dashed var(--border); border-radius:10px; }
 .vd-list { display:grid; gap:10px; margin-top:12px; }
 .vd-row { display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid var(--border); border-radius:8px; }
+
+/* "Đăng tay" window */
+.mu-dlg { width:min(640px, 96vw); max-height:92dvh; overflow:auto; overscroll-behavior:contain; }
+.mu-in { display:grid; gap:10px; }
+.mu-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.mu-files { display:flex; gap:10px; flex-wrap:wrap; }
+.mu-row { display:grid; gap:5px; }
+.mu-row textarea, .mu-row input { width:100%; }
+.mu-h { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.mu-h input { flex:1; }
+.mu-done { margin-top:6px; padding-top:12px; border-top:1px dashed var(--border, rgba(127,127,127,.4)); }
