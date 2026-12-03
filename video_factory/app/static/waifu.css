@@ -3417,3 +3417,20 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 }
 @media (prefers-reduced-motion:reduce) { .fx-hall .fx-box, .fx-mc-art { transition:none; } .fx-hall .fx-box, .fx-hall .fx-yt { animation:none !important; } .fx-fly { animation:none !important; opacity:0; } }
 .fx-hall.off { background:var(--surface-2); border-width:2px; box-shadow:none; }
+
+/* ---- a box: its video's number big in the middle, the channel's face small on its corner */
+.fx-box { display:grid; place-items:center; }
+.fx-box .fx-face { position:absolute; left:-7px; bottom:-7px; width:24px; height:24px; z-index:1; }
+.fx-box .fx-face img, .fx-box .fx-face .fx-ini, .fx-hall .fx-ride .fx-face img, .fx-hall .fx-ride .fx-face .fx-ini, .fx-dock .fx-box .fx-face img, .fx-dock .fx-box .fx-face .fx-ini { width:24px !important; height:24px !important; font-size:11px; border-width:1.5px; }
+.fx-num { position:relative; font:900 14px/1 var(--display, inherit); color:#4a2c0f; letter-spacing:-.02em; text-shadow:0 1px 0 #fff8; }
+.fx-hall .fx-ride .fx-num { font-size:17px; }
+.fx-dock .fx-num { font-size:11px; }
+.fx-fall .fx-num { color:#7f1d1d; }
+/* the video's window */
+.fx-detail { width:min(720px,96vw); max-height:90dvh; overflow:auto; overscroll-behavior:contain; padding:16px; border-radius:18px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:0 30px 80px #0007; }
+.fx-detail::backdrop { background:#0008; }
+.fxd-head { display:flex; align-items:flex-start; gap:12px; }
+.fxd-num { flex:0 0 auto; padding:8px 12px; border-radius:12px; background:linear-gradient(160deg,#f6d9a8,#d9a467); color:#4a2c0f; font:900 20px/1 var(--display, inherit); border:2px solid #b45309; }
+.fxd-t { flex:1; min-width:0; display:grid; gap:3px; } .fxd-t b { font-size:16px; line-height:1.3; } .fxd-t small { color:var(--text-2); font-size:12.5px; }
+.fxd-where { margin:10px 0; font-weight:800; font-size:14px; }
+.fxd-acts, .fxd-foot { display:flex; gap:8px; margin:8px 0; }

@@ -1205,8 +1205,9 @@
     if (!H.jobsReady) { box.innerHTML = mode === "review" ? "" : '<div class="muted ld-tag" role="status" style="padding:8px 0">Đang tải danh sách video…</div>'; return; }
     const hid = H.filter.st === "hidden" && (mode === "all" || mode === "channel");  // the "Đã ẩn" list
     let list = hid ? hiddenOf(key) : jobsOf(key);
-    if (mode === "review") list = list.filter(([, j]) => isReview(j));
-    else if (GROUPS[H.filter.st]) list = list.filter(([, j]) => GROUPS[H.filter.st].includes(j.status));
+    if (mode === "one") list = [...jobsOf(), ...othersJobs()].filter(([id]) => id === box.dataset.id);
+    else if (mode === "review") list = list.filter(([, j]) => isReview(j));
+    else if (GROUPS[H.filter.st] && mode !== "one") list = list.filter(([, j]) => GROUPS[H.filter.st].includes(j.status));
     const find = mode === "all" ? plain(H.filter.q).trim() : "";  // the queue's search box: by video title or channel name, accents or not
     if (find) {
       list = list.filter(([, j]) => plain(`${jobName(j)} ${j.topic || ""} ${H.channels[j.channel]?.name || ""}`).includes(find));
@@ -1708,7 +1709,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const c = H.channels[j.channel] || {}, mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100);
     const face = mine ? (c.youtube?.avatar ? `<img src="${e(c.youtube.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="fx-ini">${e((c.name || j.channel || "?").slice(0, 1).toUpperCase())}</span>`) : '<span class="fx-ini">?</span>';
     const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : "";
-    return `<button type="button" class="fx-box ${cls}" data-fx="${e(id)}" style="${style}" title="${e(mine ? jobName(j) : "Video của kênh khác")}">${face}${tag ? `<i>${tag}</i>` : ""}</button>`;
+    const num = j.local_id ? `#${j.local_id}` : "mới";
+    return `<button type="button" class="fx-box ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? jobName(j) : "Video của kênh khác"}`)}"><span class="fx-face">${face}</span><b class="fx-num">${e(num)}</b>${tag ? `<i>${tag}</i>` : ""}</button>`;
   }
   // The art (LottieFiles, Lottie Simple License; credited at the foot of the page) plays with lottie-web (MIT), loaded
   // only on this page. Each machine's line is a factory hall (its belt and robots moving while the machine works, still
@@ -1794,21 +1796,27 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     if (!box._vis) { box._vis = true; document.addEventListener("visibilitychange", () => box.querySelectorAll("[data-art]").forEach(fxRun)); }
   }
   // a tap on a box: what it is, where it is, and what can be done
+  // a tap on a box: the video's own window, its number and what it is, and its card with every button it has
   function fxPop(btn) {
-    q("#fx-pop")?.remove();
     const id = btn.dataset.fx, j = H.jobs[id] || waitJob(id); if (!j) return;
-    const mine = pipeMine(j), c = H.channels[j.channel] || {}, k = pipeOf(j), st = fxSt(k);
-    const where = j.status === "queued" ? "Kho chờ · máy rảnh sẽ nhận" : ["claimed", "waiting"].includes(j.status) ? `Trước máy ${wname(j.worker)}` : j.status === "error" ? `Lỗi: ${String(j.error || "").slice(0, 160)}` : quotaWait(j) ? `Chờ đăng lại ${/lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1] || ""}` : isReview(j) ? "Chờ bạn duyệt" : j.status === "uploading" ? "Đang bay lên YouTube" : st ? `${STAGE[j.stage] || st[1]} · ${Math.round((Number(j.progress) || 0) * 100)}%` : "";
+    q("#fx-detail")?.remove();
+    const mine = pipeMine(j), c = H.channels[j.channel] || {}, st = fxSt(pipeOf(j));
+    const where = j.status === "queued" ? "Kho chờ · máy rảnh sẽ nhận" : ["claimed", "waiting"].includes(j.status) ? `Trước máy ${wname(j.worker)}` : j.status === "error" ? "Lỗi" : quotaWait(j) ? `Chờ đăng lại ${/lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1] || ""}` : isReview(j) ? "Chờ bạn duyệt" : j.status === "uploading" ? "Đang đăng lên YouTube" : st ? `${STAGE[j.stage] || st[1]} · ${Math.round((Number(j.progress) || 0) * 100)}%` : (STATUS[j.status]?.[0] || j.status || "");
     const line = j.status === "queued" && !j.worker ? turnOrder().map(([x]) => x) : null, pos = line ? line.indexOf(id) : -1;
-    const d = document.createElement("div"); d.id = "fx-pop"; d.className = "fx-pop"; d.setAttribute("role", "dialog");
-    d.innerHTML = `<b>${e(mine ? jobName(j) : "Video của kênh khác")}</b><small>${e(mine ? c.name || j.channel : "Kênh khác")}${j.worker ? ` · ${e(wname(j.worker))}` : ""}${mine && workedTxt(j) ? ` · ⏱ ${e(workedTxt(j))}` : ""}</small><span class="fx-where">${e(where)}</span>
-      <div class="fx-pa">${mine ? `<a class="btn small primary" href="${href("c", j.channel, "videos")}">Mở</a>` : ""}${line && mine && pos > 0 ? '<button type="button" class="btn small" data-fxa="top">⤒ Lên đầu</button>' : ""}</div>`;
+    const d = document.createElement("dialog"); d.id = "fx-detail"; d.className = "fx-detail";
+    d.innerHTML = `<div class="fxd-head"><b class="fxd-num">${e(j.local_id ? `#${j.local_id}` : "Video mới")}</b><div class="fxd-t"><b>${e(mine ? jobName(j) : "Video của kênh khác")}</b><small>${e(mine ? c.name || j.channel : "Kênh khác")}${j.worker ? ` · ${e(wname(j.worker))}` : ""}${mine && workedTxt(j) ? ` · ⏱ ${e(workedTxt(j))}` : ""}</small></div><button type="button" class="btn small icon-only" data-x aria-label="Đóng">×</button></div>
+      <div class="fxd-where">${e(where)}</div>
+      ${line && mine && pos > 0 ? '<div class="fxd-acts"><button type="button" class="btn small" data-fxa="top">⤒ Lên đầu kho chờ</button></div>' : ""}
+      <div data-jobs="one" data-id="${e(id)}"></div>
+      ${mine ? `<div class="fxd-foot"><a class="btn small" href="${href("c", j.channel, "videos")}">Mở kênh</a></div>` : ""}`;
     document.body.append(d);
-    const r = btn.getBoundingClientRect(), w = Math.min(300, innerWidth - 16);
-    d.style.width = `${w}px`; d.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
-    const below = r.bottom + 8 + d.offsetHeight < innerHeight; d.style.top = `${below ? r.bottom + 8 : r.top - d.offsetHeight - 8}px`;
-    d.onclick = (ev) => { const a = ev.target.closest("[data-fxa]"); if (a && line) { const o = line.filter((x) => x !== id); o.unshift(id); setTurns(o, 0); d.remove(); } };
-    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!d.contains(ev.target)) { d.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+    drawJobList(d.querySelector("[data-jobs]"));
+    d.addEventListener("click", (ev) => {
+      if (ev.target === d || ev.target.closest("[data-x]") || ev.target.closest(".fxd-foot a")) return d.close();
+      if (ev.target.closest("[data-fxa]") && line) { const o = line.filter((x) => x !== id); o.unshift(id); setTurns(o, 0); d.close(); }
+    });
+    d.addEventListener("close", () => d.remove());
+    d.showModal();
   }
   // dragging a box in the store changes the order the machines take them in
   function fxWire(box) {
