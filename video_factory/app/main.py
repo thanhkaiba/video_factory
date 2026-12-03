@@ -45,7 +45,12 @@ async def same_origin_only(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/") and not path.startswith(("/api/settings", "/api/update/", "/api/queue/", "/api/system/", "/api/setup")) and cloud.unpaired():
             return JSONResponse({"detail": cloud.unpaired()}, status_code=403)
-    return await call_next(request)
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        # Without this a browser may keep running the page's old script for a while after an update (it guesses how
+        # long a file stays fresh); asking each time costs almost nothing here: an unchanged file answers "not modified".
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.on_event("startup")
