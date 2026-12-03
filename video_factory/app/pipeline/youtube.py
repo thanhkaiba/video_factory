@@ -114,7 +114,15 @@ def _service(channel_id: int):
         else:
             ch = db.get_channel(channel_id)
             db.set_channel_token(channel_id, creds.to_json(), ch["yt_channel_id"], ch["yt_title"])
-    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+    # every call to YouTube gives up after a while: a connection that hangs (a Short's upload once waited for hours)
+    # fails, is said in the log, and can be tried again, instead of holding the step forever
+    try:
+        import google_auth_httplib2
+        import httplib2
+
+        return build("youtube", "v3", http=google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=240)), cache_discovery=False)
+    except ImportError:
+        return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
 LONG_LIMIT = 15 * 60  # what a YouTube channel that has not verified a phone number may upload

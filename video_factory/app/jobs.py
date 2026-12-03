@@ -2625,7 +2625,8 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
               f"[b]{keep}scale=-2:{TEASER['pic_h']},crop='min(iw,1080)':{TEASER['pic_h']}[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}{caps}[v]")
         db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj)
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
+        db.log(vid, "Shorts: đã cắt xong, đang tải lên YouTube...")
         desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
         tid = youtube.upload(ch["id"], out, f"{title} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
