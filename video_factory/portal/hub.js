@@ -591,7 +591,7 @@
           ${type === "vietsub" ? "" : '<button type="button" class="btn small" id="sp-own">Tự nhập chủ đề</button>'}</div>
         <div id="sp-ownbox" hidden><textarea id="sp-topics" rows="3" placeholder="Mỗi dòng một video" style="margin-top:10px"></textarea><button class="btn" id="sp-go2" style="margin-top:8px">Tạo theo chủ đề</button></div></div>
       ${yt.title && c.has_logins ? `<div class="card"><details class="sp-fold ch-fold" id="ch-fold"><summary>${museDot()}Biểu đồ <small>lượt xem từng ngày, video và Shorts, nguồn, quốc gia</small></summary><div class="ch-box" id="ch-chan" style="margin-top:10px"></div></details></div>` : ""}
-      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
+      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div id="sp-upl"></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><details class="sp-fold" id="sp-vids"><summary>Video của kênh <small id="sp-vsum">${act} đang làm · ${aired} đã đăng · ${js.length} tất cả</small></summary><div data-jobs="channel" data-key="${e(key)}" style="margin-top:10px"></div></details></div>
       <div class="card" id="sp-cmts" hidden><div class="sp-sec-h" style="margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap"><h2 style="margin:0;font-size:1.05rem;min-width:0"><span class="vsec-tag"><b lang="ja">コメント</b>Bình luận</span> <small id="sp-cmn" class="muted"></small></h2><button class="btn small icon-only" id="sp-cmre" style="margin-left:auto" title="Đọc lại bình luận" aria-label="Đọc lại bình luận">${icon("refresh")}</button></div><div class="cmlist" id="sp-cmbox"></div></div>
       <div class="card"><details class="sp-fold sp-set" id="sp-set"><summary>Cài đặt <small>giọng, chủ đề, dạng video, kiểu ảnh, lịch đăng</small></summary>
@@ -628,7 +628,7 @@
       H.vstats ||= {}; H.vstatsAt ||= {};
       if (now() - (H.vstatsAt[key] || 0) < 600000) return;
       H.vstatsAt[key] = now();
-      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); } catch { H.vstatsAt[key] = 0; return; }
+      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vup ||= {})[v.id] = { at: Date.parse(v.at) || 0, ch: key, short: /^PT(?:[0-5]?\d)S$|^PT1M$/.test(v.duration || "") }; (H.vstatsGot ||= {})[key] = now(); } catch { H.vstatsAt[key] = 0; return; }
       const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
     };
     // the newest comments under the channel's videos and Shorts, read from YouTube (kept ten minutes)
@@ -1220,7 +1220,7 @@
     const statsFor = key && (mode === "channel" || mode === "recent") && H.channels[key]?.has_logins;
     if (statsFor && !(now() - (H.vstatsGot?.[key] || 0) < 600000) && !H.vstatsBusy) {
       H.vstatsBusy = true;
-      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); })
+      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vup ||= {})[v.id] = { at: Date.parse(v.at) || 0, ch: key, short: /^PT(?:[0-5]?\d)S$|^PT1M$/.test(v.duration || "") }; (H.vstatsGot ||= {})[key] = now(); })
         .catch((err) => { (H.vstatsGot ||= {})[key] = now() - 480000; if (H.vsort) { H.vsort = ""; say(`Chưa lấy được số liệu YouTube: ${err.message || ""}`); } })
         .finally(() => { H.vstatsBusy = false; if (box.isConnected) { box._html = ""; drawJobList(box); } });
     }
@@ -1280,13 +1280,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
       if (j.teaser) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
       else if (j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
-        acts.push(`<button class="btn small" data-teaser="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
+        acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
       if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
         acts.length = 0;
         if (j.youtube_id && ["published", "scheduled", "done"].includes(j.status)) acts.push(`<a class="btn small primary" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener">▶ YouTube</a>`);
         if (j.teaser && !(mode === "channel" && !hid && !find)) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
         else if (!j.teaser && j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
-          acts.push(`<button class="btn small" data-teaser="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>${icon("shorts", "ic")} Cắt Short</button>`);
+          acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""}>${icon("shorts", "ic")} Cắt Short</button>`);
         if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
         if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá</button>`);
         else if (j.status === "queued") acts.push(`<button class="btn small" data-del="${e(id)}">Huỷ</button>`);
@@ -1347,6 +1347,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         }).join("");
         card.hidden = !items.length;
         if (row._html !== html) { row._html = html; row.innerHTML = html; }
+        const ul = q("#sp-upl"); if (ul) { const t = uploadLine(key); if (ul._t !== t) { ul._t = t; ul.innerHTML = t; } }
         const n = q("#sp-shn"); if (n) n.textContent = items.length ? String(items.length) : "";
       }
     }
@@ -1389,9 +1390,10 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (t.dataset.vsort != null) { H.vsort = t.dataset.vsort; box._html = ""; return void drawJobList(box); }
       if (t.dataset.chart) return void chartBox(H.jobs[t.dataset.chart]);
       if (t.dataset.teaser) { const j = H.jobs[t.dataset.teaser]; if (!j) return;
+        const why = cutWhy(j.channel); if (why) return void say(why, true);
         return void sure(`Cắt một Short từ “${jobName(j)}” và đăng lên kênh (kèm link về video)?`, "Cắt và đăng Short").then((y) => y && run(async () => {
           t.disabled = true;
-          try { await R().ask(j.worker, `/api/videos/${j.local_id}/teaser`, "POST", {}, 60000); }
+          try { await R().ask(j.worker, `/api/videos/${j.local_id}/teaser`, "POST", {}, 60000); const at = now(); await R().rest("PATCH", `channels/${j.channel}/short_cuts`, { [at]: true }).catch(() => {}); ((H.channels[j.channel] ||= {}).short_cuts ||= {})[at] = true; }
           catch (err) { throw new Error(/404|Not Found/i.test(err.message || "") ? "Máy chưa có bản mới để cắt Short lại (cần build)." : err.message); }
         }, "Máy đang cắt Short (vài phút). Xong sẽ hiện ở hàng Shorts.")); }
       if (t.dataset.play) return void playYT(H.jobs[t.dataset.play]);
@@ -2098,7 +2100,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
           <div class="muted" style="margin-top:8px;font-size:12.5px">Ctrl+Enter trong ô chủ đề để tạo.</div></details>
         ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối</a></div>`}
         <div class="nv-mach">${able.length ? `${icon("cpu", "ic")} ${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " · tắt"}</span>`).join(" ")}` : `<span class="err">Chưa có máy nào chạy được kênh này</span> · <a href="${href("c", key, "machines")}">xem</a>`}</div></div>
-      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div class="shcards" id="sp-shbox"></div></div>
+      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div id="sp-upl"></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
       <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
         <div class="muted">Mọi video đang có trên kênh YouTube, kể cả video không làm từ server (ghi "ngoài server").</div><div id="yt-list" style="margin-top:10px"></div></div>`;
@@ -3202,6 +3204,30 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   new MutationObserver(() => { if (countDue) return; countDue = true; requestAnimationFrame(() => { countDue = false; document.querySelectorAll("[data-count]:not([data-cdone])").forEach(countUp); }); })
     .observe(document.documentElement, { childList: true, subtree: true });
   const cn = (n, ck, pre = "") => `<b data-count="${Math.round(+n || 0)}" data-ck="${e(ck)}" data-pre="${e(pre)}">${pre}${nf(n)}</b>`;
+  // ---------------------------------------------------------------- a channel's uploads in the last 24 hours
+  // YouTube lets a channel upload only so many videos a day (a Short counts as one). The portal counts what went up in
+  // the last 24 hours, knows when YouTube last said "no more today" (a video waiting with that note) and keeps the
+  // Shorts cut by hand to SHORT_CUTS a day, so a long episode always finds a slot.
+  const SHORT_CUTS = 2;
+  function uploadsOf(key) {
+    const since = now() - 86400000, list = Object.values(H.vup || {}).filter((v) => v.ch === key && v.at > since);
+    const blocked = jobsOf(key).map(([, j]) => j).filter((j) => quotaWait(j)).map((j) => /lúc (\d{1,2}:\d{2})/.exec(j.error || "")?.[1]).filter(Boolean)[0] || "";
+    const cuts = Object.keys(H.channels[key]?.short_cuts || {}).map(Number).filter((t) => t > since);
+    return { n: list.length, shorts: list.filter((v) => v.short).length, known: !!H.vstatsGot?.[key], blocked, cuts: cuts.length, cutsLeft: Math.max(0, SHORT_CUTS - cuts.length), nextCut: cuts.length >= SHORT_CUTS ? Math.min(...cuts) + 86400000 : 0 };
+  }
+  const hm2 = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  // why "Cắt Short" cannot be pressed now ("" = it can)
+  function cutWhy(key) {
+    const u = uploadsOf(key);
+    if (u.blocked) return `YouTube đã hết lượt tải lên hôm nay, mở lại lúc ${u.blocked}`;
+    if (!u.cutsLeft) return `Đã cắt tay ${SHORT_CUTS} Short trong 24 giờ, cắt tiếp được lúc ${hm2(u.nextCut)}`;
+    return "";
+  }
+  function uploadLine(key) {
+    const u = uploadsOf(key);
+    if (!u.known && !u.blocked) return "";
+    return `<div class="up-line${u.blocked ? " bad" : ""}">${icon("upload", "ic")} ${u.known ? `Tải lên 24 giờ: <b>${u.n}</b> video${u.shorts ? ` (trong đó ${u.shorts} Short)` : ""}` : "Tải lên"}${u.blocked ? ` · <b>hết lượt hôm nay, mở lại ${u.blocked}</b>` : ""} · cắt Short tay còn <b>${u.cutsLeft}/${SHORT_CUTS}</b></div>`;
+  }
   // ---------------------------------------------------------------- who and what is on right now
   // One button in the top bar, on both faces of the portal: the machines that are on (and what each is doing) and,
   // for Admin tổng, the people signed in (the same records the "Người quản trị" page reads, without going there).

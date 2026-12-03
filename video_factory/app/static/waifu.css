@@ -2921,3 +2921,6 @@ html:not([data-show="none"]) #online-btn .on-p { top:auto; bottom:-8px; }
 html:has(dialog[open]), html:has(dialog[open]) body { overflow:hidden !important; overscroll-behavior:none; }
 dialog[open] { overscroll-behavior:contain; max-height:92dvh; overflow:auto; }
 dialog[open] .on-body, dialog[open] .ch-body, dialog[open] .adv-body { overscroll-behavior:contain; }
+
+.up-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13px; color:var(--text-2); margin:-2px 0 10px; }
+.up-line.bad { color:#b45309; } :root[data-theme="dark"] .up-line.bad { color:#fbbf24; }
