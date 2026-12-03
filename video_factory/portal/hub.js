@@ -619,7 +619,7 @@
       H.vstats ||= {}; H.vstatsAt ||= {};
       if (now() - (H.vstatsAt[key] || 0) < 600000) return;
       H.vstatsAt[key] = now();
-      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; (H.vstatsGot ||= {})[key] = now(); } catch { H.vstatsAt[key] = 0; return; }
+      try { for (const v of (await R().fn("linkVideos", { channel: key })).videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); } catch { H.vstatsAt[key] = 0; return; }
       const box = q("[data-jobs]"); if (box) { box._html = ""; drawJobList(box); }
     };
     // the newest comments under the channel's videos and Shorts, read from YouTube (kept ten minutes)
@@ -1311,7 +1311,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         const items = jobsOf(key).filter(([, j]) => j.teaser && !j.hidden);
         const html = items.map(([, j]) => {
           const vs = H.vstats?.[j.teaser];
-          return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }">${vs ? `<span class="sh-side"><span title="Lượt thích"><i>👍</i>${nf(vs.likes)}</span><span title="Bình luận"><i>💬</i>${nf(vs.comments)}</span><span title="Lượt xem"><i>👁</i>${nf(vs.views)}</span></span>` : ""}</span><span class="sh-t">${e(jobName(j))}</span></a>`;
+          return `<a class="shcard" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Mở Shorts này trên YouTube"><span class="sh-pic"><img src="https://i.ytimg.com/vi/${e(j.teaser)}/oar2.jpg" alt="" loading="lazy" onerror="if (!this.dataset.b) { this.dataset.b = 1; this.src = 'https://i.ytimg.com/vi/${e(j.teaser)}/hqdefault.jpg'; }"><span class="sh-side${vs ? "" : " loading"}" ${vs ? "" : 'aria-label="Đang lấy số liệu"'}><span title="Lượt thích"><i>${icon("like", "ic")}</i>${vs ? nf(vs.likes) : "…"}</span><span title="Bình luận"><i>${icon("comment", "ic")}</i>${vs ? nf(vs.comments) : "…"}</span><span title="Lượt chia sẻ"><i>${icon("share", "ic")}</i>${vs ? (vs.shares == null ? "—" : nf(vs.shares)) : "…"}</span><span title="Lượt xem"><i>${icon("eye", "ic")}</i>${vs ? nf(vs.views) : "…"}</span></span></span><span class="sh-t">${e(jobName(j))}</span></a>`;
         }).join("");
         card.hidden = !items.length;
         if (row._html !== html) { row._html = html; row.innerHTML = html; }
@@ -1340,7 +1340,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
     };
     if (sortKey && !H.vstatsGot?.[key] && !H.vstatsBusy) {
       H.vstatsBusy = true;
-      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments }; (H.vstatsGot ||= {})[key] = now(); })
+      R().fn("linkVideos", { channel: key }).then((r) => { H.vstats ||= {}; for (const v of r.videos || []) H.vstats[v.id] = { views: v.views, likes: v.likes, comments: v.comments, shares: v.shares }; (H.vstatsGot ||= {})[key] = now(); })
         .catch((err) => { H.vsort = ""; say(`Chưa lấy được số liệu YouTube: ${err.message || ""}`); }).finally(() => { H.vstatsBusy = false; box._html = ""; drawJobList(box); });
     }
     const raw = sortBar + (sortKey ? ranked() : secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')

@@ -231,6 +231,12 @@ exports.linkVideos = onCall(async (req) => {
       privacy: v.status?.privacyStatus || "", publish_at: v.status?.publishAt || "", duration: v.contentDetails?.duration || "", views: +v.statistics?.viewCount || 0, likes: +v.statistics?.likeCount || 0, comments: +v.statistics?.commentCount || 0 });
     page = pl.nextPageToken || ""; if (!page) break;
   }
+  // shares exist only in YouTube Analytics (a day or two behind): one report, every video of the channel
+  try {
+    const u = "https://youtubeanalytics.googleapis.com/v2/reports?" + new URLSearchParams({ ids: "channel==MINE", startDate: "2005-04-23", endDate: new Date().toISOString().slice(0, 10), dimensions: "video", metrics: "shares", sort: "-shares", maxResults: "200" });
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }), d = await r.json().catch(() => ({}));
+    if (r.ok) { const by = Object.fromEntries((d.rows || []).map((x) => [x[0], +x[1] || 0])); for (const v of out) v.shares = by[v.id] || 0; }
+  } catch { /* the other numbers still go */ }
   return { videos: out };
 });
 
