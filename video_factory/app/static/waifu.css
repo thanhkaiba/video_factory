@@ -2917,3 +2917,7 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .online-btn .on-n svg.ic { width:10px; height:10px; stroke-width:2.6; vertical-align:0; }
 .online-btn .on-p { top:auto !important; bottom:-8px; right:-8px; background:#2563eb; } .online-btn .on-p:not(.ok) { background:#9ca3af; }
 html:not([data-show="none"]) #online-btn .on-p { top:auto; bottom:-8px; }
+/* a window open over the page holds the page still: swiping scrolls the window, never the page behind it */
+html:has(dialog[open]), html:has(dialog[open]) body { overflow:hidden !important; overscroll-behavior:none; }
+dialog[open] { overscroll-behavior:contain; max-height:92dvh; overflow:auto; }
+dialog[open] .on-body, dialog[open] .ch-body, dialog[open] .adv-body { overscroll-behavior:contain; }
