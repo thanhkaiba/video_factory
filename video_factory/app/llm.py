@@ -262,12 +262,28 @@ def _exe(name: str) -> str | None:
     return next((str(c) for c in cands if c.exists()), None)
 
 
+def _shim_ok(exe: str) -> bool:
+    """An npm launcher (.cmd) on Windows names the program it starts: that program must be there."""
+    if not exe.lower().endswith(".cmd"):
+        return True
+    try:
+        text = Path(exe).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return True
+    targets = re.findall(r'"%~?dp0%?\\([^"%]+\.(?:exe|js|cjs|mjs))"', text, re.I)
+    return not targets or (Path(exe).parent / targets[-1]).exists()
+
+
 def available(provider: str) -> tuple[bool, str]:
     if provider == "anthropic":
         ok = bool(config.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"))
         return ok, "Đã có API key" if ok else "Chưa nhập API key"
     name = "claude" if provider == "claude_code" else "codex"
     exe = _exe(name)
+    if exe and not _shim_ok(exe):
+        # npm wrote its launcher but the install stopped half way (the program it points at is not there): a machine
+        # that believed it had an AI took videos and failed each one at the first step
+        return False, f"Lệnh {name} cài dở (thiếu file chương trình): bấm cài lại"
     if exe:
         given = bool(config.get("claude_code_token")) if name == "claude" else bool(config.get("codex_api_key") or config.get("codex_auth_json"))
         return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else "")
