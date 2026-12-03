@@ -3161,15 +3161,25 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const seenNow = new Set();
   let countSave = 0;
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // the confetti comes out of the number itself: put inside its tile (it moves with it), fired once the number is on
+  // screen (a number further down the page waits until it is scrolled to)
   function confetti(el) {
-    if (calm()) return;
-    const r = el.getBoundingClientRect(); if (!r.width) return;
-    const box = document.createElement("span"); box.className = "cf-box"; box.setAttribute("aria-hidden", "true");
-    box.style.left = `${r.left + r.width / 2}px`; box.style.top = `${r.top + r.height / 2}px`;
-    const cols = ["#ff4fa3", "#ffd23f", "#38bdf8", "#4ade80", "#a78bfa", "#fb923c"];
-    box.innerHTML = Array.from({ length: 26 }, (_, i) => { const a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90;
-      return `<i style="--x:${(Math.cos(a) * d).toFixed(0)}px;--y:${(Math.sin(a) * d - 40).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg;background:${cols[i % cols.length]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s"></i>`; }).join("");
-    document.body.append(box); setTimeout(() => box.remove(), 1600);
+    if (calm() || !el.isConnected) return;
+    const fire = () => {
+      const host = el.closest(".sp-tile, .kpi, .sp-kpis > div") || el.parentElement;
+      if (!host) return;
+      if (getComputedStyle(host).position === "static") host.style.position = "relative";
+      host.style.overflow = "visible";
+      const hr = host.getBoundingClientRect(), r = el.getBoundingClientRect();
+      const box = document.createElement("span"); box.className = "cf-box"; box.setAttribute("aria-hidden", "true");
+      box.style.left = `${r.left - hr.left + r.width / 2}px`; box.style.top = `${r.top - hr.top + r.height / 2}px`;
+      const cols = ["#ff4fa3", "#ffd23f", "#38bdf8", "#4ade80", "#a78bfa", "#fb923c"];
+      box.innerHTML = Array.from({ length: 26 }, (_, i) => { const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.6, d = 40 + Math.random() * 80;
+        return `<i style="--x:${(Math.cos(a) * d).toFixed(0)}px;--y:${(Math.sin(a) * d).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg;background:${cols[i % cols.length]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s"></i>`; }).join("");
+      host.append(box); setTimeout(() => box.remove(), 1600);
+    };
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); fire(); } }, { threshold: 0.6 });
+    io.observe(el);
   }
   function countUp(el) {
     if (el.dataset.cdone) return;
