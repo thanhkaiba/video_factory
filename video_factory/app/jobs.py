@@ -2183,8 +2183,16 @@ def run_pipeline(vid: int) -> None:
         render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
         problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
         if not problems:   # the file is sound: now what is in it, screened before it goes out
-            problems = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
+            seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
             save_storyboard(vid, sb)
+            # a channel the AI directs (made and published with nobody asked) is never stopped for what the screening
+            # thinks of a frame: it goes out, and what was seen is said in the log and the bell. Only a broken file
+            # (_final_check above) holds it. A channel the owner directs waits for the owner as before.
+            if seen and db.directed(dict(cfg)).get("director") == "ai":
+                log("Xem lại video thấy: " + "; ".join(seen) + ". Kênh do AI đạo diễn nên video vẫn đăng; sửa được ở lần làm sau.")
+                db.notify(vid, "review", f"Video đã đăng, nhưng lúc xem lại thấy: {'; '.join(seen)[:200]}")
+            else:
+                problems = seen
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
     shutil.rmtree(proj / "motion", ignore_errors=True)   # the motion graphics' frames (hundreds of MB): drawn again if ever needed

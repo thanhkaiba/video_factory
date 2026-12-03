@@ -99,9 +99,11 @@ ROUTE_MAP = (0.9, 0.82)   # the map inside the route card's box (shares of the b
 
 CSS = {
     "hook": """
-.hook { position: absolute; left: 6%; right: 6%; top: 12%; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 calc(var(--u) * 22);
+.hook { position: absolute; left: 6%; right: 6%; top: 12%; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 10) calc(var(--u) * 12);
   font-family: VFHead, sans-serif; font-weight: 900; font-size: calc(var(--u) * 78); line-height: 1.12; text-align: center; text-transform: uppercase; }
-.hook span { display: inline-block; opacity: 0; text-shadow: 0 calc(var(--u) * 5) calc(var(--u) * 22) rgba(0,0,0,.85), 0 0 calc(var(--u) * 3) rgba(0,0,0,.9); }
+/* each word on its own dark plate: readable over any picture, a yellow wall included */
+.hook span { display: inline-block; opacity: 0; padding: 0 calc(var(--u) * 14); border-radius: calc(var(--u) * 10); background: rgba(10,8,18,.78);
+  -webkit-text-stroke: calc(var(--u) * 2) rgba(0,0,0,.55); paint-order: stroke fill; text-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 10) rgba(0,0,0,.6); }
 .hook span.hot { color: #ffd23f; }""",
     "chapter": """
 .shade { position: absolute; inset: 0; background: radial-gradient(closest-side ellipse at 42% 50%, rgba(5,4,12,.68) 0%, rgba(5,4,12,.4) 55%, rgba(5,4,12,0) 100%); opacity: 0; }
