@@ -1710,7 +1710,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const face = mine ? (c.youtube?.avatar ? `<img src="${e(c.youtube.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="fx-ini">${e((c.name || j.channel || "?").slice(0, 1).toUpperCase())}</span>`) : '<span class="fx-ini">?</span>';
     const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : "";
     const num = j.local_id ? `#${j.local_id}` : "mới";
-    return `<button type="button" class="fx-box ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? jobName(j) : "Video của kênh khác"}`)}"><span class="fx-face">${face}</span><b class="fx-num">${e(num)}</b>${tag ? `<i>${tag}</i>` : ""}</button>`;
+    const grade = j.status === "uploading" || pipeOf(j) === "air" ? "air" : pipeOf(j) || "wait";   // the box gets finer step by step
+    return `<button type="button" class="fx-box fx-g-${grade} ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? jobName(j) : "Video của kênh khác"}`)}"><span class="fx-face">${face}</span><b class="fx-num">${e(num)}</b>${tag ? `<i>${tag}</i>` : ""}</button>`;
   }
   // The art (LottieFiles, Lottie Simple License; credited at the foot of the page) plays with lottie-web (MIT), loaded
   // only on this page. Each machine's line is a factory hall (its belt and robots moving while the machine works, still
