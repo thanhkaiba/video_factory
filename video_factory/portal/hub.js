@@ -281,7 +281,7 @@
 
   // ---------------------------------------------------------------- statuses
   const JOB = { queued: ["Chờ máy nhận", ""], claimed: ["Máy vừa nhận", "run"], waiting: ["Trong hàng đợi của máy", "run"], done: ["Xong", "ok"] };
-  const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
+  const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "music", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
   GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
   // a finished video YouTube would not take today (its daily upload limit): the machine posts it again by itself at the
   // time it said, so it is not waiting for anybody
@@ -1627,6 +1627,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     if (["queued", "claimed", "waiting"].includes(j.status)) return "wait";
     if (j.status === "script_review") return "script";
     if (j.status === "refs") return "pics";
+    if (j.status === "music") return "cut";   // the music heard before the render
     if (j.status === "uploading" && j.stage === "short") return "short";   // the episode is up; its Short is being made
     if (["review", "uploading"].includes(j.status)) return "post";
     if (GROUPS.done.includes(j.status)) return now() - (+j.updated || 0) < 86400000 ? "air" : "";

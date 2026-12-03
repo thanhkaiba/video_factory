@@ -133,7 +133,7 @@ def cancel(vid: int) -> None:
     v = db.get_video(vid)
     # a video stopped for the owner (script, reference pictures, final check) or not started is cancelled at once:
     # nothing runs that could be interrupted, and leaving it waiting kept it on the portal as if nothing happened
-    if v and v["status"] in ("queued", "script_review", "refs", "review", "error"):
+    if v and v["status"] in ("queued", "script_review", "refs", "music", "review", "error"):
         db.update_video(vid, status="cancelled")
     elif vid in busy():
         _interrupt(vid)
@@ -2177,10 +2177,22 @@ def run_pipeline(vid: int) -> None:
                 beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
         if beds:
             timeline[0]["ambience"] = beds
+    # the music's level: the channel's, or what the owner chose for this video when hearing it (music_db, in dB)
+    vmeta = db.get_video(vid)["meta"]
+    rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
+    if cfg.get("music_review") and track and not vmeta.get("music_ok"):
+        # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
+        log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")
+        render.preview_mix(proj, timeline, track, rcfg, proj / "music_check.mp3")
+        gpu_done(vid)
+        db.update_video(vid, status="music", stage="", progress=0.74)
+        log(f"Chờ bạn duyệt nhạc (mức nhạc {rcfg['music_db']:+g} dB): nghe đoạn thử rồi bấm Duyệt, To hơn, Nhỏ hơn hoặc Nhạc khác.")
+        db.notify(vid, "review", f"Chờ duyệt nhạc: {sb['title']}")
+        return
     gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
     with _render_lock:
         _check(vid)
-        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=cfg)
+        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=rcfg)
         problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
         if not problems:   # the file is sound: now what is in it, screened before it goes out
             seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)

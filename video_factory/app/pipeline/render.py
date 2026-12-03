@@ -301,6 +301,27 @@ def _keep(out: Path, key: str) -> None:
         pass
 
 
+def preview_mix(project: Path, scenes: list[dict], music: Path | None, fx: dict, out: Path) -> Path:
+    """The sound of the video as the render will make it (voice, the music at its level, the sounds, the air) for the
+    owner to hear before the render: the opening 45 s and 40 s from the middle, as one mp3."""
+    total = sum(sc["dur"] for sc in scenes)
+    build_voice_track(scenes, project / "voice.wav")
+    effects = [(sc["sfx"], sc.get("sfx_at", sc["start"] + 0.05), sc.get("sfx_vol", 0.5), sc.get("sfx_len", 3.5)) for sc in scenes if sc.get("sfx")]
+    bed = next((sc["ambience"] for sc in scenes if sc.get("ambience")), None)
+    holds = [(sc["start"], sc["start"] + sc["dur"]) for sc in scenes if sc.get("music_hold")]
+    mix_audio(project, music, total, effects, bed, master=fx.get("voice_master", True), holds=holds, music_db=float(fx.get("music_db") or 0))
+    a = min(45.0, total)
+    mid = max(a, total / 2 - 20)
+    b = max(0.0, min(40.0, total - mid))
+    graph = f"[0:a]atrim=0:{a:.2f},asetpts=PTS-STARTPTS,afade=t=out:st={max(0.0, a - 0.6):.2f}:d=0.6[x]"
+    if b > 3:
+        graph += f";[0:a]atrim={mid:.2f}:{mid + b:.2f},asetpts=PTS-STARTPTS,afade=t=in:d=0.6[y];[x][y]concat=n=2:v=0:a=1[o]"
+    else:
+        graph = graph.replace("[x]", "[o]")
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(project / "mix.wav"), "-filter_complex", graph, "-map", "[o]", "-c:a", "libmp3lame", "-b:a", "128k", str(out)])
+    return out
+
+
 def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: bool, music: Path | None, log=print, tick=lambda f: None, fx: dict | None = None) -> Path:
     """scenes: [{image, audio, dur, voice_start, motion, clip?}] -> project/final.mp4
 
@@ -326,7 +347,7 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         subs_text = ""
     final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
                      _stamp(music) if music else None, subs, _sig(subs_text),
-                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics")}, width, height, fps, fade, config.get("crossfade"), encoder())
+                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")}, width, height, fps, fade, config.get("crossfade"), encoder())
     if _kept(final, final_key):
         log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
         tick(1.0)

@@ -1584,6 +1584,20 @@ def video_action(vid: int, action: str):
         db.log(vid, "Trộn lại tiếng và dựng lại theo thiết lập kênh hiện tại (mức nhạc, phụ đề); kịch bản, giọng, ảnh, nhạc giữ nguyên"
                     + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
         jobs.enqueue(vid)
+    elif action in ("music_ok", "music_up", "music_down"):   # the owner heard the music (status "music")
+        if v["status"] != "music":
+            _fail(ValueError("Video không ở bước duyệt nhạc."))
+        meta = dict(v["meta"])
+        if action == "music_ok":
+            meta["music_ok"] = True
+            db.log(vid, "Nhạc đã được duyệt: dựng video.")
+        else:
+            ch = db.get_channel(v["channel_id"]) or {}
+            base = float(meta["music_db"] if meta.get("music_db") is not None else ((ch.get("config") or {}).get("music_db") or 0))
+            meta["music_db"] = max(-12.0, min(12.0, base + (2.0 if action == "music_up" else -2.0)))
+            db.log(vid, f"Nhạc {'to' if action == 'music_up' else 'nhỏ'} hơn: {meta['music_db']:+g} dB. Trộn thử lại để nghe.")
+        db.update_video(vid, meta=meta)
+        jobs.enqueue(vid)
     elif action == "new_music":  # drop the generated track; a new one is made on the next render
         (jobs.project_dir(vid) / "music.mp3").unlink(missing_ok=True)
         db.update_video(vid, meta={**v["meta"], "music_n": int(v["meta"].get("music_n", 0)) + 1})
