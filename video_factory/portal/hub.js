@@ -3438,7 +3438,11 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     try { localStorage.setItem(NKEY(), JSON.stringify(H.alerts)); } catch {}
     drawBellHub();
     // she also says it at the bottom of the screen, but only for news that arrives while the page is open and in view
-    if (say && jobsBaseline && H.active && !document.hidden) window.VFVoice?.toast?.(say, text, link, who);
+    H.toastAt = (H.toastAt || []).filter((t) => now() - t < 20000);
+    if (say && jobsBaseline && H.active && !document.hidden) {
+      if (H.toastAt.length < 2) { H.toastAt.push(now()); window.VFVoice?.toast?.(say, text, link, who); }
+      else if (!H.burstSaid || now() - H.burstSaid > 20000) { H.burstSaid = now(); say(`Có thêm tin mới, xem ở chuông`); }
+    }
     if (window.Notification?.permission === "granted" && document.hidden && !pushFlag() /* with push on, the server's notice is the one shown */) try { new Notification("Video Factory", { body: text }); } catch {}
   }
   function drawBellHub() {
@@ -4187,6 +4191,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const prev = seenStatus[id];
       seenStatus[id] = j.status;
       if (!jobsBaseline || prev === j.status || !j.status) continue;
+      // old news is not news: a video that changed long ago (copied again after a machine restarted) says nothing
+      if (now() - (j.updated || 0) > 30 * 60000) continue;
       const ch = H.channels[j.channel]?.name || "", name = jobName(j), link = isReview(j) ? withFilter(href("queue"), "review") : j.status === "error" ? withFilter(href("queue"), "bad") : href("c", j.channel, "videos"), d = { t: name, c: ch };
       if (isReview(j)) notify(`r:${id}:${j.status}`, `Chờ bạn duyệt: ${name} · ${ch}`, "review", link, voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id));
       else if (["published", "scheduled", "done"].includes(j.status)) {
