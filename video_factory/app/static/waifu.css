@@ -3016,3 +3016,46 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 :root[data-vt="none"] .kpi, :root[data-vt="none"] .sp-tile, :root:not([data-vt])[data-show="none"] .kpi, :root:not([data-vt])[data-show="none"] .sp-tile { border-width:1px; box-shadow:none; }
 :root[data-vt="none"] .card > h2::before, :root:not([data-vt])[data-show="none"] .card > h2::before { display:none; }
 :root[data-vt="none"] .sp-tile b, :root:not([data-vt])[data-show="none"] .sp-tile b { background:none; color:var(--text); -webkit-text-fill-color:currentColor; }
+
+/* ================================================================== the Video tab laid out for checking videos */
+/* make: two short rows */
+.nv-card { padding:14px 18px; }
+.nv-head { display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; }
+.nv-h { display:inline-flex; align-items:center; gap:6px; font-size:16px; } .nv-h .ic { width:18px; height:18px; }
+.nv-head .nv-chips { margin:0; flex:1; min-width:0; }
+.nv-head .nv-set { margin-left:auto; padding:6px 9px; }
+.nv-card .nv-go-row { margin-top:10px; }
+.nv-card .nv-more { margin-top:10px; padding-top:8px; }
+.nv-card .nv-mach { margin-top:8px; }
+/* a published video: the picture and its words side by side, the buttons in one row under them */
+.vcard.vdone { grid-template-columns:minmax(0,1fr); gap:10px; }
+.vdone .vd-l { grid-template-columns:132px minmax(0,1fr) !important; gap:12px; align-items:start; }
+.vdone .vd-r { display:flex !important; flex-wrap:wrap; gap:6px; width:auto !important; }
+.vdone .vd-r .btn { width:auto !important; flex:0 0 auto; padding:6px 11px; white-space:nowrap !important; }
+@media (min-width:700px) { .vdone .vd-l { grid-template-columns:220px minmax(0,1fr) !important; } .vdone .vd-r { padding-left:232px; } }
+@media (max-width:420px) { .vdone .vd-l { grid-template-columns:112px minmax(0,1fr) !important; } .vdone .vd-r .btn { padding:5px 9px; font-size:12px; } }
+/* a video being made: its name on two lines, not cut after a few words */
+.vcard:not(.vdone) .vc-title { white-space:normal !important; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+/* the channel frame on a phone: the small buttons as icons, the numbers in one sliding row */
+@media (max-width:640px) {
+  .ch-frame { padding:14px 14px 0; }
+  .chf-acts { width:100%; flex-wrap:nowrap; }
+  .chf-acts .btn { flex:0 0 auto !important; padding:7px 10px; }
+  .chf-acts [data-chf-make] { flex:1 1 auto !important; }
+  .chf-acts #chf-ref span, .chf-acts [data-adv-open] span { display:none; }
+  .chf-tiles { display:flex !important; overflow-x:auto; scrollbar-width:none; gap:8px; margin:10px -14px 2px; padding:2px 14px 6px; }
+  .chf-tiles::-webkit-scrollbar { display:none; }
+  .chf-tiles .sp-tile { flex:0 0 auto; min-width:92px; padding:8px 10px; }
+  .chf-tiles .sp-tile b { font-size:1.2rem; }
+}
+/* the filters and the sort order on a phone: one sliding row each */
+@media (max-width:640px) {
+  #jf.tabs, .vsort { display:flex !important; flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; gap:6px; margin-left:-4px; margin-right:-4px; padding:2px 4px 6px; }
+  #jf.tabs::-webkit-scrollbar, .vsort::-webkit-scrollbar { display:none; }
+  #jf.tabs > button, .vsort > * { flex:0 0 auto; white-space:nowrap; }
+}
+/* a published video's name on two whole lines and its numbers inside the card, on every screen */
+.vdone .vc-title { white-space:normal !important; display:-webkit-box !important; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-overflow:clip; }
+.vdone .vc-nums { display:inline-flex; flex-wrap:wrap; max-width:100%; row-gap:2px; }
+@media (max-width:420px) { .vdone .vd-l { grid-template-columns:96px minmax(0,1fr) !important; gap:10px; } .vdone .vc-title { font-size:14px; } }
+@media (max-width:640px) { #view > .card, #view .sp-one > .card { padding:14px 12px; } }

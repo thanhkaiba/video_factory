@@ -2140,8 +2140,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     // and the rest folded: the channel's topic lines, a note for this time, which machines will take it
     const KIND = { facts: "Kiến thức", story: "Truyện kể", news: "Tin tức", book: "Chuyển thể sách", vietsub: "Sub video" };
     const chip = (t) => `<span class="nv-chip">${t}</span>`;
-    $v().innerHTML = `${noCat()}<div class="card nv-card"><div class="head"><h2 style="margin:0">Tạo video mới</h2><a class="btn small" href="${href("c", key, "settings")}">${icon("sliders", "ic")} Thiết lập</a></div>
-        <div class="nv-chips">${type ? chip(e(KIND[type] || type)) : ""}${cfg.format === "short" ? (cfg.duration_sec ? chip(`Short ${cfg.duration_sec}s`) : "") : cfg.duration_min ? chip(`${cfg.duration_min} phút`) : ""}${cfg.language ? chip(e(H.cat?.languages?.[cfg.language]?.label || cfg.language)) : ""}${pillars.length ? chip(`${pillars.length} tuyến chủ đề`) : ""}</div>
+    $v().innerHTML = `${noCat()}<div class="card nv-card"><div class="nv-head"><b class="nv-h">${icon("plus", "ic")} Tạo video</b>
+        <div class="nv-chips">${type ? chip(e(KIND[type] || type)) : ""}${cfg.format === "short" ? (cfg.duration_sec ? chip(`Short ${cfg.duration_sec}s`) : "") : cfg.duration_min ? chip(`${cfg.duration_min} phút`) : ""}${cfg.language ? chip(e(H.cat?.languages?.[cfg.language]?.label || cfg.language)) : ""}${pillars.length ? chip(`${pillars.length} tuyến chủ đề`) : ""}</div><a class="btn small nv-set" href="${href("c", key, "settings")}" title="Cài đặt kênh">${icon("sliders", "ic")}</a></div>
         <div class="nv-go-row"><span class="fit" id="nv-auto-box" style="display:flex;gap:8px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Quét thêm" : type === "book" ? "Làm" : "Tạo"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:68px"><span>${type === "book" ? "tập" : "video"}</span></span>
           <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button></div>
         <div class="muted nv-hint" id="nv-hint"></div>
@@ -2154,10 +2154,10 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
           <div class="muted" style="margin-top:8px;font-size:12.5px">Ctrl+Enter trong ô chủ đề để tạo.</div></details>
         ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối</a></div>`}
         <div class="nv-mach">${able.length ? `${icon("cpu", "ic")} ${able.map((id) => `<span class="badge ${live(id) ? "ok" : ""}">${e(wname(id))}${live(id) ? "" : " · tắt"}</span>`).join(" ")}` : `<span class="err">Chưa có máy nào chạy được kênh này</span> · <a href="${href("c", key, "machines")}">xem</a>`}</div></div>
-      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div id="sp-upl"></div><div class="shcards" id="sp-shbox"></div></div>
       <div class="card"><h2>Video của kênh</h2>${filterTabs()}<div data-jobs="channel" data-key="${e(key)}"></div></div>
-      <div class="card"><div class="head"><h2 style="margin:0">Tất cả video trên YouTube</h2><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
-        <div class="muted">Mọi video đang có trên kênh YouTube, kể cả video không làm từ server (ghi "ngoài server").</div><div id="yt-list" style="margin-top:10px"></div></div>`;
+      <div class="card" id="sp-shorts" hidden><div class="sp-sec-h" style="margin:0 0 10px"><h2 style="margin:0;font-size:1.05rem"><span class="vsec-tag"><b lang="ja">ショート</b>Shorts</span> <small id="sp-shn" class="muted"></small></h2></div><div id="sp-upl"></div><div class="shcards" id="sp-shbox"></div></div>
+      <div class="card"><details class="sp-fold"><summary>Tất cả video trên YouTube <small>kể cả video không làm từ server</small></summary><div class="head" style="margin-top:8px"><span></span><button class="btn small" id="yt-load">Tải danh sách từ YouTube</button></div>
+        <div id="yt-list" style="margin-top:10px"></div></details></div>`;
     q("#yt-load").onclick = () => run(async () => {
       const r = await R().fn("linkVideos", { channel: key }), mine = new Set(jobsOf(key).map(([, j]) => j.youtube_id).filter(Boolean));
       const dur = (d) => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || "") || []; const h = +m[1] || 0, mi = +m[2] || 0, s = +m[3] || 0; return `${h ? h + ":" : ""}${h ? String(mi).padStart(2, "0") : mi}:${String(s).padStart(2, "0")}`; };
@@ -3220,7 +3220,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!d.open) d.showModal();
     advisorBox(key);
   }
-  const adviceBtn = (key, cls = "btn small") => `<button type="button" class="${cls}" data-adv-open="${e(key)}">${icon("bulb", "ic")} AI tư vấn</button>`;
+  const adviceBtn = (key, cls = "btn small") => `<button type="button" class="${cls}" data-adv-open="${e(key)}" title="AI tư vấn kênh">${icon("bulb", "ic")}<span>AI tư vấn</span></button>`;
   document.addEventListener("click", (ev) => { const b = ev.target.closest?.("[data-adv-open]"); if (b) adviceOpen(b.dataset.advOpen); });
   // ---------------------------------------------------------------- numbers that count up, paper that flies when they grow
   // A number written with data-count="N" (data-ck = which number it is) runs up to N the first time it is seen in this
