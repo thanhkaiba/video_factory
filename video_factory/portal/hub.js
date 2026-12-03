@@ -3680,7 +3680,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 8, cool: 4, unlock: true, keep: true };
   const gateCfgOf = (c) => {
     const x = { ...GATE_DEF, ...(c || {}) }, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
-    return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: num(x.cool, 0, 72, 4), unlock: x.unlock !== false, keep: x.keep !== false };
+    return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: 0, unlock: false, keep: x.keep !== false };
   };
   let GC = gateCfgOf(null);
   const gateCfg = async () => (GC = gateCfgOf(await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)));
@@ -3719,6 +3719,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   function armTheme() {
     clearTimeout(armTheme.t);
+    return;   // a theme stays until its person changes it (it used to hand over to the next one by itself)
     const r = themeRec(); if (!r?.until || r.theme === "skip" || GC.mode !== "pick") return;
     armTheme.t = setTimeout(() => { rotateTheme(); }, Math.min(2 ** 31 - 1, Math.max(1000, r.until - Date.now())));
   }
@@ -3727,7 +3728,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function themeLine() {
     const r = themeRec(); if (!r?.theme || r.theme === "skip" || !(r.until > Date.now()) || !GC.on) return "";
     const nm = (id) => e(themeOf(id)?.vn.split(" · ")[0] || id), nx = nextTheme(r.theme, r.theme);
-    return `${minimal() ? "Tối giản · " : ""}Theme <b>${nm(r.theme)}</b> · còn ${hm(r.until - Date.now())} · tiếp theo: <b>${nm(nx)}</b>`;
+    return `${minimal() ? "Tối giản · " : ""}Theme <b>${nm(r.theme)}</b>${nx ? "" : ""}`;
   }
   function themeStrip() {
     const r = themeRec(), on = r?.theme && r.theme !== "skip" && r.until > Date.now(), t = on && themeOf(r.theme);
@@ -3735,8 +3736,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const pct = Math.max(0, Math.min(1, 1 - (r.until - Date.now()) / (GC.hold * 3600000))), nx = themeOf(nextTheme(r.theme, r.theme));
     const left = r.until - Date.now(), hh = Math.floor(left / 3600000), mm = Math.floor((left % 3600000) / 60000);
     return `<span class="th-l"><b class="th-jp" lang="ja">${t.jp}</b><span class="th-n">${e(t.vn.split(" · ")[0])}${minimal() ? " · tối giản" : ""}</span></span>
-      <span class="th-bar" style="--vp:${(pct * 100).toFixed(1)}%" title="${nx ? `Tiếp theo: ${e(nx.vn.split(" · ")[0])}` : ""}"><i></i><s></s></span>
-      <span class="th-t" title="Thời gian còn lại của theme">${hh}:${String(mm).padStart(2, "0")}</span><button type="button" class="btn small icon-only th-btn" data-theme-open title="Đổi theme" aria-label="Đổi theme">${icon("palette")}</button>`;
+      ${pct > 2 || nx === 0 || hh < 0 || mm < 0 ? "" : ""}<button type="button" class="btn small icon-only th-btn" data-theme-open title="Đổi theme" aria-label="Đổi theme">${icon("palette")}</button>`;
   }
   function themeNews() {
     qa("[data-theme-line]").forEach((x) => { x.innerHTML = themeLine(); x.hidden = !x.innerHTML; });
@@ -3800,7 +3800,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   addEventListener("vf-show", () => { if (H.active && simple() && !isDirty() && q(".sp-ref")) render(); });   // the refresh button's little scene follows the theme
   function setMinimal(on) {
     try { localStorage.setItem(MIN_KEY(), on ? "1" : "0"); } catch {}
-    const r = themeRec(); showTheme(r?.theme && r.theme !== "skip" ? r.theme : "full");
+    const r = themeRec(); showTheme(r?.theme && r.theme !== "skip" ? r.theme : "calm");
     if (!r?.theme && window.VFStudio?.show) window.VFStudio.show.set(on ? "none" : "full");
     if (H.active) { drawSide(); themeNews(); }
   }
@@ -3854,7 +3854,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     let box = dialog.querySelector(".vf-themes");
     if (!box) { box = document.createElement("div"); box.className = "vf-themes"; (dialog.querySelector(".studio-themes") || dialog.lastElementChild).after(box); }
     dialog.querySelector(".studio-focus")?.setAttribute("hidden", "");   // "Tối giản" below takes its place
-    const r = themeRec(), cur = r?.until > Date.now() ? r.theme : "", seal = r?.sealed?.open > Date.now() ? r.sealed : null, H_MS = GC.hold * 3600000;
+    const r = themeRec(), cur = r?.until > Date.now() ? r.theme : "", seal = null, H_MS = GC.hold * 3600000;   // no theme is ever sealed now
     // when each theme's turn comes: the running one ends at r.until, the others follow it in turn order, the sealed one opens
     const order = []; if (cur) { let id = cur; for (let k = 0; k < GATE_THEMES.length - 1; k++) { id = nextTheme(id, k === 0 ? seal?.theme : ""); if (!order.includes(id) && id !== cur) order.push(id); } }
     const clock = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
@@ -3864,14 +3864,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const sealed = seal?.theme === t.id, on = t.id === cur, now_ = Date.now(), nm = e(t.vn.split(" · ")[0]);
       const left = on ? r.until - now_ : sealed ? seal.open - now_ : 0;
       const art = t.pic && !minimal(), pic = art ? `background-image:url('${e(t.pic)}')` : "background:linear-gradient(135deg,#2a2440,#5b4f7d)";   // no anime under "Tối giản"
-      const foot = on ? `<small class="vft-wait">▶ đang chạy · còn <b>${clock(left)}</b></small>`   // the snail lives on the home page's strip only
+      const foot = on ? `<small class="vft-wait">▶ đang dùng</small>`   // the snail lives on the home page's strip only
         : sealed ? `<small class="vft-wait">🔑 mở lại sau <b>${clock(left)}</b></small>` : "";
       const tag = on || sealed ? "div" : "button";
       return `<${tag} ${tag === "button" ? `type="button" data-take="${t.id}"` : ""} class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" aria-label="${nm}${on ? `: đang chạy, còn ${clock(left)}` : sealed ? `: đang khoá, mở lại sau ${clock(left)}` : ""}">
         <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${sealed ? '<span class="vft-lock" aria-hidden="true">🔑</span>' : ""}</span>
         <span class="vft-h"><span lang="ja">${t.jp}</span></span>${foot}${sealed ? '<span class="vft-chain" aria-hidden="true"></span>' : ""}</${tag}>`;
     };
-    box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">mỗi theme ${GC.hold} giờ rồi tự đổi</small></h3>
+    box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">chọn theme nào cũng được, giữ tới khi bạn đổi</small></h3>
       <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
       <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b></span></label>`;
     clearInterval(themePicker.t);
@@ -4096,9 +4096,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   }
   // Won: the four looks face up, pick one. Lost: face down, the cards are dealt and one turns over by lot.
   function result(d, won, done, opt = {}) {
-    const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage"), pick = d.dataset.mode === "pick";
+    const beat = won, played = d.dataset.mode !== "pick" && !opt.note;
+    won = true;   // the theme is chosen by its person either way; the game only adds a little celebration
+    if (played) opt = { ...opt, note: beat ? "Thắng rồi! Chọn theme bạn thích cho hôm nay." : "Chưa qua lần này, không sao: vẫn chọn theme bạn thích nhé." };
+    const box = d.querySelector(".gt-result"), stage = d.querySelector(".gt-stage"), pick = true;
     stage.hidden = true; box.hidden = false;
-    const lock = pick ? opt.lock || "" : "", opensAt = +opt.open || 0;
+    const lock = "", opensAt = 0;
     const left = () => { const ms = Math.max(0, opensAt - Date.now()), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), sec = Math.floor((ms % 60000) / 1000); return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`; };
     const seal = `<span class="gt-seal" aria-hidden="true"><svg viewBox="0 0 64 64" class="gt-key"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 6 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z M54 10 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2z" fill="#fff"/></svg><b lang="ja">封印中</b><span>Hồi chiêu · mở sau <i data-cd>${left()}</i></span>${GC.unlock ? "<small>hoặc bấm để chơi, mở ngay</small>" : ""}</span>`;
     const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won && !(t.id === lock && !GC.unlock) ? "" : "disabled"} ${t.id === lock ? `title="Theme này vừa hết hạn: hồi ${GC.cool} giờ${GC.unlock ? ", hoặc chơi qua trò chơi để mở ngay" : ""}"` : ""}>${t.id === lock ? seal : ""}
@@ -4133,7 +4136,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     const settle = (i, how = "") => {
       const t = GATE_THEMES[i];
-      R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won, mode: how || d.dataset.mode || "", theme: t.id, char: String(window.VFWaifu?.current?.()?.id || "").slice(0, 60), at: now() }).catch(() => {});   // the owner reads these on the admins page
+      R().db("POST", `vfgate/${encodeURIComponent(R().uid())}/${encodeURIComponent(boss() ? "owner" : myKey())}`, { won: beat, mode: how || d.dataset.mode || "", theme: t.id, char: String(window.VFWaifu?.current?.()?.id || "").slice(0, 60), at: now() }).catch(() => {});   // the owner reads these on the admins page
       cards.forEach((c, k) => c.classList.toggle("picked", k === i));
       box.querySelector(".gt-end").innerHTML = `<p class="gt-today">Theme hôm nay: <b lang="ja">${t.jp}</b> · ${e(t.vn)}</p><button type="button" class="btn primary gt-enter">Vào portal</button>`;
       const go = box.querySelector(".gt-enter"); go.focus(); go.onclick = () => done(t.id);
@@ -4143,7 +4146,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         if (GATE_THEMES[i].id === lock) return GC.unlock ? unlock(i) : undefined;   // the sealed theme: the game first (or not at all, when Admin tổng turned that off)
         cards.forEach((x) => (x.disabled = true)); settle(i, opt.unlocked === GATE_THEMES[i].id ? "unlock" : "");
       }; });
-      if (opt.pre != null) { cards.forEach((x) => (x.disabled = true)); settle(opt.pre, "unlock"); } else (cards.find((c) => !c.classList.contains("gt-locked")) || cards[0]).focus();
+      if (opt.pre != null) { cards.forEach((x) => (x.disabled = true)); settle(opt.pre, "unlock"); }
+      else { const was = themeRec()?.theme, i = Math.max(0, GATE_THEMES.findIndex((t) => t.id === (was && was !== "skip" ? was : "calm"))); cards[i]?.focus(); cards[i]?.classList.add("gt-last"); }
+      if (played && beat) setTimeout(() => { try { confetti(box.querySelector(".gt-say")); } catch {} }, 250);
       return;
     }
     // lost: the cards lie face down and the player opens one ("Mở thẻ", or a card itself); a light runs over them, slowing down,

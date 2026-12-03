@@ -3152,3 +3152,6 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 :root[data-theme="dark"][data-vt="none"] .card { box-shadow:0 1px 2px #0006, 0 8px 22px #0005; }
 :root[data-theme="dark"][data-vt="none"] .btn, :root[data-theme="dark"][data-vt="none"] .btn.primary { box-shadow:none; border-color:var(--border); }
 :root[data-theme="dark"][data-vt="none"] .btn.primary { border-color:transparent; }
+
+/* the day's theme card: the one used last time is marked */
+.gt-card.gt-last { outline:3px solid var(--primary, #ff4fa3); outline-offset:3px; }
