@@ -1715,6 +1715,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
   const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
   const FX_ART = "/static/art/factory3/";
+  const FX_V = "?v=6";   // the pictures are kept a week by browsers: a new number when the crews are redrawn
   // each workshop has its own crew: the 4090 the bikini set, the 5070 the qipao set ("2"); another machine takes turns
   const fxSet = (id) => ({ "5090-12g": "2", "may-anh-hung-4090": "" })[id] ?? (machines().indexOf(id) % 2 ? "2" : "");
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
@@ -1857,21 +1858,21 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const [id, j] of [...taken, ...line]) (lanes[fxLane(j)] || lanes[""]).push([id, j]);
     // the yard, made once for these machines: the shared rail on top, a trunk rail down the side, a branch into each
     // machine's workshop: its own rail, then the hall
-    const skel = "v3|" + ids.join("|");
+    const skel = "v4|" + ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-yard">
-        <div class="fx-shared"><img class="fx-store-art" src="${FX_ART}store.webp" alt=""><div class="fx-rail-box"><span class="fx-lbl">${icon("box", "ic")} Ray chung <b data-fx-n>0</b> <small>máy nào rảnh trước nhận trước · giữ hộp rồi kéo</small></span><div data-lane-box=""></div></div></div>
+        <div class="fx-shared"><img class="fx-store-art" src="${FX_ART}store.webp${FX_V}" alt=""><div class="fx-rail-box"><span class="fx-lbl">${icon("box", "ic")} Ray chung <b data-fx-n>0</b> <small>máy nào rảnh trước nhận trước · giữ hộp rồi kéo</small></span><div data-lane-box=""></div></div></div>
         <div class="fx-floor">${ids.map((id) => `<section class="fx-shop" data-shop="${e(id)}">
           <div class="fx-branch"><div data-lane-box="${e(id)}"></div></div>
-          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span><img class="fx-house-girl" src="${FX_ART}dock${fxSet(id)}.webp" alt="" aria-hidden="true" draggable="false">
+          <button type="button" class="fx-house" data-house="${e(id)}" aria-expanded="false"><span class="fx-roof" aria-hidden="true"></span><img class="fx-house-girl" src="${FX_ART}dock${fxSet(id)}.webp${FX_V}" alt="" aria-hidden="true" draggable="false">
             <span class="fx-house-h"><b>Xưởng ${e(wname(id))}</b><small data-fx-st2></small></span>
             <span class="fx-house-now" data-now></span><span class="fx-house-go" aria-hidden="true">${icon("down", "ic")}</span></button>
           <div class="fx-pan" data-pan="${e(id)}" hidden role="dialog" aria-modal="true" aria-label="Xưởng ${e(wname(id))}"><button type="button" class="fx-close" data-close-shop aria-label="Đóng xưởng">✕</button><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
             <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div>
-            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%;--p:${x}">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
+            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%;--p:${x}">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp${FX_V}" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
             <div class="fx-belt"></div><div class="fx-track"></div><div class="fx-boxes" data-boxes></div></section></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
-        <div class="fx-bad" data-bad><img class="fx-bad-art" src="${FX_ART}inspect.webp" alt="" draggable="false" onerror="this.hidden=true"><div class="fx-bad-in"><span class="fx-lbl bad">✕ Kho lỗi <b data-bad-n>0</b> <small>hộp hỏng của mọi máy nằm đây · chạm vào hộp để xem lỗi và thử lại</small></span><div class="fx-bad-list" data-bad-list></div></div></div></div>`;
+        <div class="fx-bad" data-bad><img class="fx-bad-art" src="${FX_ART}inspect.webp${FX_V}" alt="" draggable="false" onerror="this.hidden=true"><div class="fx-bad-in"><span class="fx-lbl bad">✕ Kho lỗi <b data-bad-n>0</b> <small>hộp hỏng của mọi máy nằm đây · chạm vào hộp để xem lỗi và thử lại</small></span><div class="fx-bad-list" data-bad-list></div></div></div></div>`;
     }
     if (!box.dataset.drag) {
       for (const el of box.querySelectorAll("[data-lane-box]")) {
