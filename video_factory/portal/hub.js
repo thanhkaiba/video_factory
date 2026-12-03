@@ -1294,6 +1294,13 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const vs = j.youtube_id && H.vstats?.[j.youtube_id], onYt = j.youtube_id && ["published", "scheduled"].includes(j.status) && H.channels[j.channel]?.has_logins;
       const n4 = (ic, t, v) => `<span title="${t}">${icon(ic, "ic")} <b>${vs ? (v == null ? "—" : nf(v)) : "…"}</b></span>`;
       const nums = onYt || vs ? `<div class="vc-nums${vs ? "" : " loading"}" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:6px 0">${n4("eye", "Lượt xem", vs?.views)}${n4("like", "Lượt thích", vs?.likes)}${n4("comment", "Bình luận", vs?.comments)}${n4("share", "Lượt chia sẻ", vs?.shares)}</div>` : "";
+      // on YouTube: the video on the left (its picture, played here with a tap), its numbers under it; the buttons on
+      // the right; no speech bubble
+      if (j.youtube_id && GROUPS.done.includes(j.status) && !j.hidden) {
+        const pic = `<button type="button" class="vd-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy"><span class="vd-play" aria-hidden="true">▶</span></button>`;
+        return `<article class="vcard vdone k-${kind}"><div class="vd-l">${pic}<div class="vd-meta"><div class="vc-who vd-who">${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${jobLabel(j)}${when}</div>
+          <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}</div></div><div class="vd-r">${acts.join("")}</div></article>`;
+      }
       return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
         <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="err" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
