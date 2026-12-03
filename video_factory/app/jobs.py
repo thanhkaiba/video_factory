@@ -1749,10 +1749,11 @@ def run_pipeline(vid: int) -> None:
     if not v["title"] or not v["meta"].get("description"):
         tags_line = " ".join("#" + h.lstrip("#").replace(" ", "") for h in sb.get("hashtags", []) if h.strip())
         desc = sb.get("description", "")
-        if cfg.get("content_type") == "news":  # a news video names where its facts come from
-            urls = list(dict.fromkeys(u.rstrip(").,;") for u in re.findall(r"https?://[^\s)\]>\"']+", research_text)))[:6]
+        if cfg.get("content_type") == "news" or cfg.get("cite_sources"):  # the video names where its facts come from
+            urls = [u + (")" if u.count("(") > u.count(")") else "") for u in dict.fromkeys(u.rstrip(").,;*") for u in re.findall(r"https?://[^\s)\]>\"']+", research_text))][:8]
             if urls:
-                desc += "\n\nNguồn tham khảo:\n" + "\n".join(f"- {u}" for u in urls)
+                head = {"vi": "Nguồn tham khảo:", "en": "Sources and further reading:", "ja": "参考資料:"}.get(cfg.get("language") or "vi", "Sources:")
+                desc += f"\n\n{head}\n" + "\n".join(f"- {u}" for u in urls)
         if cfg.get("content_type") == "book":  # say what is being adapted, and which part this is
             plan_ = book.get_plan(ch["id"]) or {}
             number, total = int(v["meta"].get("episode") or 0), len(plan_.get("episodes") or [])

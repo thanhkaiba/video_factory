@@ -3704,3 +3704,37 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
 .fx-girl { height:calc(100% - 30px) !important; width:auto !important; max-width:none !important; aspect-ratio:auto !important; object-fit:contain; object-position:50% 100%; margin-top:0 !important; }
 .fx-mc[data-k="post"] .fx-girl, .fx-mc[data-k="short"] .fx-girl { margin-top:0 !important; }
 .fx-close { font:900 20px/1 system-ui, sans-serif; }
+
+/* ---- boxes on a rail are never cut: the slots narrow to fit the rail (a long line scrolls only past six or so) */
+.fx-rail .fx-slot { flex:0 1 78px; width:auto; min-width:46px; height:auto; aspect-ratio:1; }
+.fx-rail .fx-slot .fx-box { width:84% !important; height:84% !important; }
+.fx-rail .fx-slot .fx-num { font-size:clamp(11px, 3.4vw, 16px); }
+.fx-branch .fx-rail { scroll-snap-type:x proximity; } .fx-rail .fx-slot { scroll-snap-align:end; }
+/* ---- inside a workshop the boxes ride the same rusty rail as outside */
+.fx-shop.open .fx-belt { background:url('/static/art/factory3/rail.webp') left center / auto 100% repeat-x !important; border:0 !important; height:40px; border-radius:2px; filter:drop-shadow(0 4px 8px #000a); animation:none !important; }
+.fx-hall .fx-box { transition:left 2.4s cubic-bezier(.45,0,.25,1), top 2.4s cubic-bezier(.45,0,.25,1), bottom .45s cubic-bezier(.55,0,1,.45), rotate .45s; }
+/* ---- a phone held upright: the workshop is its rail running down the screen, a station beside it at each stop
+   (the same places, top to bottom), scrolled like a page; nothing is cut at the sides */
+@media (orientation:portrait) and (max-width:820px) {
+  .fx-shop.open .fx-pan { display:block; overflow-x:hidden !important; overflow-y:auto !important; }
+  .fx-shop.open .fx-hall { width:100vw !important; height:384vw !important; min-height:100vh; margin:0; }
+  .fx-shop.open .fx-hall.off { height:100vh !important; }
+  .fx-shop.open .fx-belt { left:14px; right:auto; top:0; bottom:0; width:48px; height:auto;
+    background:url('/static/art/factory3/rail_v.webp') center top / 100% auto repeat-y !important; }
+  .fx-shop.open .fx-mc { left:74px !important; right:6px; width:auto !important; top:calc(var(--p) * 1%); bottom:auto; height:60vw; transform:none; translate:0 -50%; align-items:flex-start; }
+  .fx-shop.open .fx-girl { height:calc(100% - 26px) !important; max-width:100% !important; object-position:0 100%; transform-origin:0 100%; }
+  .fx-shop.open .fx-st-n { position:static; margin-top:4px; font-size:13px; }
+  .fx-shop.open .fx-sign { top:6px; right:6px; left:auto; }
+  .fx-shop.open .fx-hall .fx-ride { left:38px !important; top:calc(var(--p) * 1% + 12vw); bottom:auto !important; translate:-50% -50%; width:62px !important; height:62px !important; }
+  .fx-shop.open .fx-hall .fx-fall { left:38px !important; top:calc(var(--p) * 1% + 26vw); bottom:auto !important; translate:-50% -50%; width:54px !important; height:54px !important; }
+  .fx-shop.open .fx-plate { left:auto; right:64px; top:12px; }
+}
+/* ---- a rail never pushes its yard wider than the screen; a line longer than the rail scrolls, and fades at the edge it
+   goes on past (so a box there reads as "more this way", not as cut) */
+.fx-rail { min-width:0; max-width:100%; } .fx-rail-box, [data-lane-box], .fx-branch, .fx-shared { min-width:0; }
+.fx-shared .fx-rail { -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),#0000); mask-image:linear-gradient(90deg,#000 calc(100% - 26px),#0000); }
+.fx-branch .fx-rail { -webkit-mask-image:linear-gradient(270deg,#000 calc(100% - 26px),#0000); mask-image:linear-gradient(270deg,#000 calc(100% - 26px),#0000); }
+.fx-shop.off.open .fx-pan { opacity:1; }
+@media (orientation:portrait) and (max-width:820px) {
+  .fx-shop.open .fx-hall .fx-plate { display:grid !important; left:auto; right:66px; top:14px; translate:none; }
+}

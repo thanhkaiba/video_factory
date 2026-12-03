@@ -83,6 +83,7 @@ CHANNEL_DEFAULTS = {
     "book_episodes": 0,  # book channels: how many episodes to plan (0 = the AI decides)
     "title_style": "",  # "" = auto (book: episode, else hook) | episode | chapter | free | hook | clickbait | question | emotional | quote | number | seo
     "title_rules": "",  # the owner's own rules for titles, in their words
+    "cite_sources": False,  # the pages the research drew on are listed in the description (a news channel always does)
     "rights_ok": False,  # the owner confirms they may republish the videos of these sources
     "niche": "",
     "topics": "",  # content pillars, one per line: what the AI picks from and researches when it chooses the topic itself

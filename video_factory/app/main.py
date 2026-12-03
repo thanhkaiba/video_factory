@@ -1310,6 +1310,11 @@ def video_go_public(vid: int, body: dict):
     if v["youtube_id"] in done:
         db.update_video(vid, status="published", publish_at=None)
         db.log(vid, "Đã công khai ngay trên YouTube" + (" (cả Short)" if len(done) > 1 else "") + ".")
+        if len(done) > 1:
+            try:
+                jobs.teaser_comment(vid, log=lambda m: db.log(vid, m))
+            except Exception:  # noqa: BLE001 - a nicety
+                pass
     if errs and not done:
         _fail(RuntimeError("; ".join(errs)))
     return {"ok": True, "public": done, "errors": errs}
@@ -1580,6 +1585,7 @@ def video_action(vid: int, action: str):
         meta["delete_old"] = action == "remix_replace" and bool(meta.get("youtube_before"))
         if action == "remix_new" and meta.get("teaser_id"):   # the old copies are gone already: a new Short is cut from the new video
             meta["teaser_before"] = [*meta.get("teaser_before", []), meta.pop("teaser_id")][-5:]
+            meta.pop("teaser_comment_id", None)
         db.update_video(vid, meta=meta)
         db.log(vid, "Trộn lại tiếng và dựng lại theo thiết lập kênh hiện tại (mức nhạc, phụ đề); kịch bản, giọng, ảnh, nhạc giữ nguyên"
                     + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))

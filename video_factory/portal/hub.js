@@ -1807,7 +1807,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
             <span class="fx-house-now" data-now></span><span class="fx-house-go" aria-hidden="true">${icon("down", "ic")}</span></button>
           <div class="fx-pan" data-pan="${e(id)}" hidden role="dialog" aria-modal="true" aria-label="Xưởng ${e(wname(id))}"><button type="button" class="fx-close" data-close-shop aria-label="Đóng xưởng">✕</button><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
             <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div>
-            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
+            ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%;--p:${x}">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}${fxSet(id)}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
             <div class="fx-belt"></div><div class="fx-boxes" data-boxes></div></section></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
         <div class="fx-stray" data-stray hidden></div></div>`;
     }
@@ -1838,19 +1838,20 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       // boxes keyed by video: one that moves travels; a new one rolls in from the rail; one that is done flies off
       const bl = hall.querySelector("[data-boxes]"), had = new Map([...bl.children].map((b) => [b.dataset.fx, b]));
       const errAt = err.length ? fxSt(PIPE_STAGE[err[0][1].stage] || "script")?.[2] ?? 8 : 0;
-      const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%`]),
-        ...(err.length ? [[err[0][0], err[0][1], "fx-fall", `left:${errAt}%`, err.length]] : [])];
+      const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%;--p:${fxPos(j)}`]),
+        ...(err.length ? [[err[0][0], err[0][1], "fx-fall", `left:${errAt}%;--p:${errAt}`, err.length]] : [])];
       for (const [jid, j, cls, sty, many] of want) {
         let html = fxBox(jid, j, cls, sty); if (many > 1) html = html.replace("<i>✕</i>", `<i>✕${many}</i>`);
         const b = had.get(jid); had.delete(jid);
         if (b?._html === html) continue;
         const t = document.createElement("template"); t.innerHTML = html; const n = t.content.firstElementChild;
         if (b) { b._html = html; b.className = n.className; b.title = n.title; b.innerHTML = n.innerHTML; b.style.cssText = n.style.cssText; }
-        else { n._html = html; n.style.left = "-4%"; bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
+        else { n._html = html; n.style.left = "-4%"; n.style.setProperty("--p", "-4"); bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
       }
       for (const b of had.values()) { if (!fxCalm()) { b.classList.add("fx-fly"); setTimeout(() => b.remove(), 1200); } else b.remove(); }
       const pan = hall.parentElement, first = belt.find(([, j]) => j.status === "running") || belt[0];
       if (pan?.scrollWidth > pan.clientWidth + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollLeft = Math.max(0, (fxPos(first[1]) / 100) * pan.scrollWidth - pan.clientWidth / 2); }); }
+      else if (pan?.scrollHeight > pan.clientHeight + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollTop = Math.max(0, (fxPos(first[1]) / 100) * hall.offsetHeight - pan.clientHeight / 2); }); }
     }
     const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker)), sb = box.querySelector("[data-stray]");
     if (sb) { sb.hidden = !stray.length; const h = stray.length ? `<span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}` : ""; if (sb._html !== h) { sb._html = h; sb.innerHTML = h; } }
