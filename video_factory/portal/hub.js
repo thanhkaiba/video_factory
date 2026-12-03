@@ -1736,10 +1736,10 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-store"><div class="fx-store-art" data-art="yellow_arm"></div><div class="fx-store-in"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b data-fx-n>0</b></span><div class="fx-pile" data-pile></div></div></div>
-        <div class="fx-floor">${ids.map((id) => `<section class="fx-hall" data-m="${e(id)}"><div class="fx-bg" data-art="hall"></div><div class="fx-shade"></div>
+        <div class="fx-floor">${ids.map((id) => `<div class="fx-cap" data-cap="${e(id)}"><b>${e(wname(id))}</b><small data-fx-st2></small></div><div class="fx-pan" data-pan="${e(id)}"><section class="fx-hall" data-m="${e(id)}"><div class="fx-bg" data-art="hall"></div><div class="fx-shade"></div>
           <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div><div class="fx-dock" data-dock></div>
           ${FX_ST.map(([k, label, , x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%"><div class="fx-mc-art" data-art="${FX_MACH[k]}"></div><span>${label}</span></div>`).join("")}
-          <div class="fx-boxes" data-boxes></div><div class="fx-yt">${SVC.yt}<b data-fx-air></b></div></section>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
+          <div class="fx-boxes" data-boxes></div><div class="fx-yt">${SVC.yt}<b data-fx-air></b></div></section></div>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
         <div class="fx-stray" data-stray hidden></div>
         <div class="fx-credit">Animation: manju, Dheerendra chaturvedi, MD Abdur Rahim, Abdul Latif, Andrii Artamonov (LottieFiles)</div>`;
       box.querySelectorAll("[data-art]").forEach((el) => fxPlay(el, el.dataset.art, { fit: el.dataset.art === "hall" ? "xMidYMid slice" : "xMidYMid meet" }));
@@ -1756,7 +1756,9 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(pipeOf(j))), err = mine.filter(([, j]) => j.status === "error");
       const busy = belt.some(([, j]) => j.status === "running" || j.status === "uploading"), at = new Set(belt.filter(([, j]) => j.status === "running").map(([, j]) => pipeOf(j)));
       hall.className = `fx-hall ${!on ? "off" : busy ? "run" : "idle"}`;
-      hall.querySelector("[data-fx-st]").textContent = `${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}`;
+      const stTxt = `${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}`;
+      hall.querySelector("[data-fx-st]").textContent = stTxt;
+      const cap = box.querySelector(`[data-cap="${CSS.escape(id)}"]`); if (cap) { cap.className = `fx-cap ${!on ? "off" : busy ? "run" : "idle"}`; cap.querySelector("[data-fx-st2]").textContent = stTxt; }
       const bg = hall.querySelector(".fx-bg"); bg.dataset.on = on && busy ? "1" : "0"; fxRun(bg);
       hall.querySelectorAll(".fx-mc").forEach((m) => { const act = at.has(m.dataset.k) || (m.dataset.k === "post" && belt.some(([, j]) => j.status === "uploading")); m.classList.toggle("on", act); const a = m.querySelector(".fx-mc-art"); a.dataset.on = act ? "1" : "0"; fxRun(a); });
       const dock = taken.filter(([, j]) => j.worker === id).map(([jid, j]) => fxBox(jid, j, "fx-wait")).join("");
@@ -1764,6 +1766,9 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       const bx = belt.map(([jid, j]) => fxBox(jid, j, `fx-ride ${j.status === "uploading" ? "fx-fly" : ""} ${isReview(j) ? "fx-need" : ""} ${quotaWait(j) ? "fx-hold" : ""}`, `left:${fxPos(j)}%`)).join("")
         + err.map(([jid, j], n) => fxBox(jid, j, "fx-fall", `left:calc(${fxSt(PIPE_STAGE[j.stage] || "script")?.[3] ?? 10}% + ${n * 16}px)`)).join("");
       const bl = hall.querySelector("[data-boxes]"); if (bl._html !== bx) { bl._html = bx; bl.innerHTML = bx; }
+      // a phone shows the hall large and slides it sideways: it opens on the station at work (once, then left to the finger)
+      const pan = hall.parentElement, first = belt.find(([, j]) => j.status === "running") || belt[0];
+      if (pan?.scrollWidth > pan.clientWidth + 4 && first && pan._at !== pipeOf(first[1])) { pan._at = pipeOf(first[1]); requestAnimationFrame(() => { pan.scrollLeft = Math.max(0, (fxPos(first[1]) / 100) * pan.scrollWidth - pan.clientWidth / 2); }); }
       const out = air.filter(([, j]) => j.worker === id).length; hall.querySelector("[data-fx-air]").textContent = out ? `+${out}` : "";
     }
     const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker)), sb = box.querySelector("[data-stray]");

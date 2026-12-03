@@ -3380,3 +3380,24 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-hall .fx-fall { bottom:5%; }
 .fx-hall.off::after { z-index:7; }
 @media (max-width:760px) { .fx-hall .fx-ride { bottom:38%; } }
+
+/* ---- the factory on a phone: the machine's name above, its hall large and sliding sideways */
+.fx-cap { display:none; }
+.fx-pan { min-width:0; }
+@media (max-width:760px) {
+  .fx-floor { gap:8px; }
+  .fx-cap { display:flex; align-items:baseline; gap:8px; margin-top:8px; padding:0 4px; }
+  .fx-cap b { font-size:15px; } .fx-cap small { font-size:12.5px; color:var(--text-2); }
+  .fx-cap.run small::before { content:'● '; color:#22c55e; } .fx-cap.off { opacity:.6; }
+  .fx-pan { overflow-x:auto; overscroll-behavior-x:contain; scroll-behavior:smooth; border-radius:18px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .fx-pan::-webkit-scrollbar { display:none; }
+  .fx-hall { width:860px; aspect-ratio:16/6.6; min-height:0; border-radius:18px; }
+  .fx-hall .fx-plate { display:none; }
+  .fx-mc { width:150px; top:12%; } .fx-mc span { font-size:12px; padding:3px 10px; }
+  .fx-hall .fx-ride { width:50px; height:50px; bottom:40%; } .fx-hall .fx-ride img, .fx-hall .fx-ride .fx-ini { width:30px; height:30px; }
+  .fx-hall .fx-yt { width:56px; height:56px; } .fx-hall .fx-yt .svc { width:32px; height:24px; }
+  .fx-store { grid-template-columns:72px minmax(0,1fr); padding:8px 10px 8px 4px; } .fx-store-art { height:70px; }
+  .fx-pile .fx-box { width:46px; height:46px; }
+  .fx-top h2 { font-size:1.2rem; }
+  .fx-credit { text-align:left; }
+}
