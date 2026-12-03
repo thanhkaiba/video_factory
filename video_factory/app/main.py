@@ -1290,6 +1290,31 @@ def video_unlock(vid: int, body: dict):
     return r
 
 
+@app.post("/api/videos/{vid}/go_public")
+def video_go_public(vid: int, body: dict):
+    """A video waiting for its scheduled time (and the Short cut from it) made public on YouTube now."""
+    v = db.get_video(vid)
+    if not v or not v.get("youtube_id"):
+        _fail(KeyError("Video này chưa lên YouTube."), 404)
+    done, errs = [], []
+    for yid in [v["youtube_id"], (v.get("meta") or {}).get("teaser_id")]:
+        if not yid:
+            continue
+        try:
+            from .pipeline import youtube
+
+            youtube.go_public(v["channel_id"], yid)
+            done.append(yid)
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"{yid}: {str(e)[:200]}")
+    if v["youtube_id"] in done:
+        db.update_video(vid, status="published", publish_at=None)
+        db.log(vid, "Đã công khai ngay trên YouTube" + (" (cả Short)" if len(done) > 1 else "") + ".")
+    if errs and not done:
+        _fail(RuntimeError("; ".join(errs)))
+    return {"ok": True, "public": done, "errors": errs}
+
+
 @app.get("/api/videos/{vid}/manual")
 def video_manual(vid: int):
     """What the owner needs to put a finished video up by hand in YouTube Studio (when YouTube took no more uploads

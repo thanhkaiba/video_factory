@@ -303,6 +303,17 @@ def follow(channel_id: int, video_id: str, old_link: str, new_link: str, publish
     yt.videos().update(part="snippet,status", body={"id": video_id, "snippet": snippet, "status": new}).execute()
 
 
+def go_public(channel_id: int, video_id: str) -> None:
+    """A video that is private or waiting for its scheduled time made public now (its schedule dropped)."""
+    yt = _service(channel_id)
+    items = yt.videos().list(part="status", id=video_id).execute().get("items", [])
+    if not items:
+        raise RuntimeError("Không tìm thấy video này trên YouTube.")
+    st = dict(items[0].get("status") or {})
+    new = {"privacyStatus": "public", "selfDeclaredMadeForKids": bool(st.get("selfDeclaredMadeForKids")), "containsSyntheticMedia": bool(st.get("containsSyntheticMedia", True))}
+    yt.videos().update(part="status", body={"id": video_id, "status": new}).execute()
+
+
 def set_thumbnail(channel_id: int, video_id: str, thumbnail: Path) -> None:
     """Replace the thumbnail of a video that is already on YouTube."""
     key = _elsewhere(channel_id)

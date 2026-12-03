@@ -643,6 +643,8 @@ def claim_next() -> bool:
         if jid in seen:
             continue
         seen.add(jid)
+        if j.get("pin") and j.get("pin") != me:   # put on another machine's rail on the portal: that one makes it
+            continue
         job = _take(base, jid, abandoned=left)
         if not job:
             continue
