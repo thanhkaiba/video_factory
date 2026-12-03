@@ -1706,7 +1706,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   const FX_ART = "/static/art/factory2/";
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
   // where a video is in the factory: its station (a video on air the last 6 hours whose Short is still being cut is at the last one)
-  const fxStage = (j) => { const k = pipeOf(j); if (k === "air") return !j.teaser && cfgOf(H.channels[j.channel] || {}).shorts_teaser && now() - (+j.updated || 0) < 6 * 3600000 ? "short" : ""; return k; };
+  const fxStage = (j) => { const k = pipeOf(j); if (k === "air") return !j.teaser && cfgOf(H.channels[j.channel] || {}).shorts_teaser && now() - (+j.updated || 0) < 20 * 60000 ? "short" : ""; return k; };   // a Short is cut and posted in a few minutes: one not there after 20 is not being made (YouTube's limit, a failure), and the box leaves
   function fxPos(j) {
     const st = fxSt(fxStage(j)); if (!st) return null;
     if (j.status === "uploading") return st[2] + 4;
