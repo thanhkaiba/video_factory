@@ -2912,3 +2912,8 @@ button.cm-vid { font:inherit; font-size:12.5px; border:0; cursor:pointer; }
 .cf-box i { animation-name:cf-pop; } @keyframes cf-pop { 0% { opacity:1; transform:translate(0,0) rotate(0) scale(.6); } 60% { opacity:1; transform:translate(var(--x),var(--y)) rotate(calc(var(--r) * .6)) scale(1); } 100% { opacity:0; transform:translate(var(--x), calc(var(--y) + 70px)) rotate(var(--r)); } }
 .sp-tiles .sp-tile, .cs-kpis .kpi { overflow:visible !important; }
 .on-b small { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+/* the online button: machines on (top right), people on (bottom right) */
+.online-btn .on-n { display:inline-flex; align-items:center; gap:1px; width:auto; padding:0 5px 0 3px; }
+.online-btn .on-n svg.ic { width:10px; height:10px; stroke-width:2.6; vertical-align:0; }
+.online-btn .on-p { top:auto !important; bottom:-8px; right:-8px; background:#2563eb; } .online-btn .on-p:not(.ok) { background:#9ca3af; }
+html:not([data-show="none"]) #online-btn .on-p { top:auto; bottom:-8px; }

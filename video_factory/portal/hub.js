@@ -3220,9 +3220,19 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       q("#bell-btn").parentElement.before(b);
       b.onclick = () => onlineBox();
     }
-    const n = machines().filter(live).length;
-    const html = `${icon("users")}<i class="on-n${n ? " ok" : ""}">${n}</i>`;
+    // two counts: the machines that are on (top) and the people signed in now (bottom)
+    const n = machines().filter(live).length, p = H.peopleOn;
+    const html = `${icon("users")}<i class="on-n on-m${n ? " ok" : ""}" title="Máy đang bật">${icon("cpu", "ic")}${n}</i>${p != null ? `<i class="on-n on-p${p ? " ok" : ""}" title="Người đang online">${icon("users", "ic")}${p}</i>` : ""}`;
     if (b._html !== html) { b._html = html; b.innerHTML = html; }
+    if (!H.peopleAt || now() - H.peopleAt > 120000) { H.peopleAt = now(); peopleOnline().then((c) => { H.peopleOn = c; onlineBtn(); }).catch(() => {}); }
+  }
+  // how many people are on the portal now (Admin tổng: everyone; a channel manager: the other managers)
+  async function peopleOnline() {
+    const uid = encodeURIComponent(R().uid()), on = (v) => !!v && !(v.out && v.out >= v.seen - 5000) && now() - v.seen < 150000;
+    if (R().role() === "owner") return Object.values((await R().db("GET", `vfseen/${uid}`)) || {}).filter(on).length;
+    const list = Object.keys((await R().db("GET", `vfm/${uid}`)) || {});
+    const seen = await Promise.all(list.map((k) => R().db("GET", `vfseen/${uid}/${encodeURIComponent(k)}`).catch(() => null)));
+    return seen.filter(on).length;
   }
   async function onlineBox() {
     let d = q("#vf-online");
