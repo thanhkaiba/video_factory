@@ -966,16 +966,12 @@ function pairScreen() {
     o.style.cssText = "position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:var(--bg);padding:16px;overflow:auto";
     document.body.appendChild(o);
     o.innerHTML = `<div class="card" style="max-width:560px;width:100%"><h2 style="margin-top:0">Ghép máy này với portal</h2>
-      <p>Bản Video Factory này chỉ chạy như <b>worker của portal</b>. Trên portal, vào <b>Quản lý máy</b> → tạo mã ghép nối cho máy này, rồi dán mã vào đây.</p>
+      <p>Trên portal, vào <b>Máy → Thêm máy</b> để lấy mã, rồi dán vào đây.</p>
       <label for="pair-code">Mã ghép nối</label><textarea id="pair-code" rows="4" placeholder="Dán nguyên mã do portal cấp" style="font-family:monospace;font-size:12px"></textarea>
-      <label style="margin-top:12px">Máy này sẽ</label>
-      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="" checked style="margin-top:4px"> <span><b>Làm worker của portal</b> — nhận video của mọi kênh nó được phép làm; kênh, key và đăng nhập quản lý trên portal. Máy thành worker vĩnh viễn, tự chạy ngầm cùng Windows.</span></label>
-      <label class="check" style="align-items:flex-start"><input type="radio" name="pair-mode" value="sync" style="margin-top:4px"> <span><b>Chỉ đồng bộ kênh lên server</b> — máy vẫn chạy độc lập như trước (giữ giao diện đầy đủ, tự làm video cho các kênh của nó); kênh và video của nó hiện trên portal. Không nhận việc của kênh khác. Sau này vẫn ghép lại làm worker được.</span></label>
-      <div class="muted" style="margin-top:6px">Kênh, video và cài đặt đang có trên máy được giữ nguyên trong cả hai cách.</div>
       <div id="pair-msg" class="muted" style="margin-top:8px"></div>
       <div class="row" style="margin-top:12px"><button class="btn primary fit" id="pair-go">Ghép máy</button><button class="btn fit" id="pair-upd">Kiểm tra bản mới</button><span></span></div></div>`;
     $("#pair-go").onclick = () => act(async () => {
-      const code = $("#pair-code").value.trim(), mode = document.querySelector('input[name="pair-mode"]:checked')?.value || "";
+      const code = $("#pair-code").value.trim(), mode = "";   // every machine is a worker of the portal
       if (!code) throw new Error("Dán mã ghép nối trước.");
       await api("/api/settings", "POST", { cloud_pairing: code, cloud_enabled: true, cloud_mode: mode });
       $("#pair-msg").textContent = "Đang kết nối tới server...";

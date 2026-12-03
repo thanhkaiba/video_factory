@@ -178,6 +178,13 @@ def status() -> dict:
     """{'limited','valid','until','days_left','trial','machine','reason'} — the whole app reads this."""
     today = dt.date.today()
     me = machine_id()
+    try:   # a worker of the portal (paired with it) runs without a licence: the portal is where access is given
+        from . import cloud
+
+        if cloud.pairing():
+            return {"limited": False, "machine": me, "valid": True, "until": "", "days_left": None, "trial": False, "reason": "", "worker": True}
+    except Exception:  # noqa: BLE001 - not paired, or the cloud module not ready: the licence decides as before
+        pass
     base = {"limited": True, "machine": me}
 
     # 1. an explicit licence file takes priority over the trial
