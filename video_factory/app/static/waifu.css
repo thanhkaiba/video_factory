@@ -3464,3 +3464,59 @@ img.sp-dot { width:30px !important; height:30px !important; max-width:30px !impo
 .fx-hall .fx-box.fx-up { animation:fx-feed 1.4s ease-in-out infinite, fx-shine 3.2s ease-in-out infinite; }
 .fx-hall.run .fx-box.fx-work.fx-g-cut { animation:fx-press 1.6s cubic-bezier(.3,0,.3,1) infinite, fx-shine 3.2s ease-in-out infinite; }
 @media (prefers-reduced-motion:reduce) { .fx-hall .fx-box.fx-need, .fx-hall .fx-box.fx-up, .fx-hall.run .fx-box.fx-work.fx-g-cut { animation:none !important; } }
+
+/* ================================================================== the factory, 2077: the studio's own art, big */
+.fx-hall { position:relative; aspect-ratio:auto; height:clamp(340px, 34vw, 460px); min-height:0; border-radius:22px; overflow:hidden; isolation:isolate;
+  background:linear-gradient(180deg,#0b0716cc,#0b071699 55%,#05030acc), var(--hall) center/cover no-repeat, #0b0716; border:2px solid #2a1f45; box-shadow:0 18px 40px #0007, inset 0 0 80px #ff4fa31a; }
+.fx-hall::before { content:''; position:absolute; inset:0; z-index:0; background:radial-gradient(60% 50% at 50% 100%, #ff4fa322, #0000 70%), linear-gradient(90deg,#00e5ff10,#0000 30%,#0000 70%,#ff4fa310); pointer-events:none; }
+.fx-bg, .fx-shade { display:none !important; }
+/* the belt: a steel band along the floor that runs while the machine works */
+.fx-belt { position:absolute; left:-2%; right:-2%; bottom:15%; height:26px; z-index:2; border-radius:6px; border-top:3px solid #ff4fa3aa; border-bottom:3px solid #00e5ffaa;
+  background:repeating-linear-gradient(90deg,#1d1730 0 22px,#2c2347 22px 26px), #1d1730; box-shadow:0 0 18px #ff4fa355, 0 8px 18px #0008; }
+.fx-hall.run .fx-belt { animation:fx-belt 1.1s linear infinite; }
+@keyframes fx-belt { to { background-position:26px 0; } }
+.fx-hall:not(.run) .fx-belt { filter:saturate(.4) brightness(.8); }
+/* a station: her and her machine, big, standing on the belt line; the one at work lit, the others dimmed */
+.fx-mc { position:absolute; bottom:calc(15% + 10px); top:auto; transform:translateX(-50%); z-index:1; display:flex; flex-direction:column; align-items:center; width:min(19%, 250px); pointer-events:none; }
+.fx-girl { width:100%; height:auto; aspect-ratio:1; object-fit:contain; filter:drop-shadow(0 10px 18px #000a) saturate(.55) brightness(.62); transition:filter .5s, transform .6s cubic-bezier(.34,1.56,.64,1); transform-origin:50% 100%; }
+.fx-mc.on .fx-girl { filter:drop-shadow(0 0 22px #ff4fa388) drop-shadow(0 12px 18px #000a); transform:scale(1.07); animation:fx-breathe 3.2s ease-in-out infinite; }
+@keyframes fx-breathe { 50% { transform:scale(1.09) translateY(-3px); } }
+.fx-st-n { position:absolute; bottom:-34px; padding:3px 12px; border-radius:999px; background:#0b0716e6; color:#e9e3ff; font:800 12px var(--font,inherit); border:1px solid #ffffff22; white-space:nowrap; }
+.fx-mc.on .fx-st-n { background:linear-gradient(90deg,#ff4fa3,#8b5cf6); color:#fff; border-color:#fff6; box-shadow:0 0 14px #ff4fa388; }
+.fx-sign { position:absolute; top:-6px; z-index:3; width:64px; height:46px; display:grid; place-items:center; border-radius:14px; background:#fff; border:2px solid #0b0716; box-shadow:0 0 0 3px #ff4fa355, 0 8px 16px #0007; }
+.fx-sign .svc { width:40px; height:28px; } .fx-sign .fx-sh { width:34px; height:34px; }
+.fx-mc[data-k="post"] .fx-girl, .fx-mc[data-k="short"] .fx-girl { margin-top:30px; }
+/* the plate and the store */
+.fx-plate { z-index:5; background:#0b0716d9; border:1px solid #ff4fa366; box-shadow:0 0 18px #ff4fa333; }
+.fx-store { grid-template-columns:150px minmax(0,1fr); background:linear-gradient(90deg,#140c24,#1d1233); border:2px solid #2a1f45; color:#e9e3ff; padding:6px 14px 6px 4px; }
+.fx-store-art { width:150px; height:150px; object-fit:contain; filter:drop-shadow(0 8px 14px #000a); }
+.fx-store.empty .fx-store-art { width:70px; height:70px; display:block; }
+/* the boxes: drawn crates riding the belt */
+.fx-box { width:70px !important; height:70px !important; padding:0 !important; border:0 !important; background:none !important; box-shadow:none !important; filter:drop-shadow(0 6px 6px #000a); }
+.fx-box::before, .fx-box::after { display:none !important; }
+.fx-crate { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; }
+.fx-box .fx-num { position:relative; z-index:1; font:900 16px/1 var(--display,inherit); color:#fff; text-shadow:0 0 4px #000, 0 1px 2px #000, 0 0 8px #ff4fa3; }
+.fx-box > i { z-index:2; right:-8px; top:-6px; background:#0b0716; color:#fff; border:1px solid #ff4fa3; font-size:11.5px; height:20px; }
+.fx-hall .fx-ride { bottom:calc(15% + 16px); width:74px !important; height:74px !important; translate:-50% 0; transform:none; }
+.fx-hall .fx-ride::after { display:none !important; }
+.fx-hall .fx-fall { bottom:3%; rotate:-14deg; filter:drop-shadow(0 0 10px #ef4444) grayscale(.3); }
+.fx-hall .fx-need { animation:fx-call 2s ease-out infinite; border-radius:12px !important; }
+.fx-pile .fx-box { width:62px !important; height:62px !important; }
+.fx-dock .fx-box { width:46px !important; height:46px !important; } .fx-dock .fx-num { font-size:11px; }
+.fx-fly { animation:fx-fly2 1s cubic-bezier(.5,-.3,.8,.6) forwards !important; }
+@keyframes fx-fly2 { to { transform:translate(140px,-120px) scale(.2) rotate(30deg); opacity:0; } }
+.fx-hall.off { height:64px; background:#140c24; }
+.fx-hall.off .fx-mc, .fx-hall.off .fx-belt, .fx-hall.off .fx-dock { display:none; }
+/* a phone: the hall stays big and slides sideways */
+@media (max-width:760px) {
+  .fx-pan { overflow-x:auto !important; overscroll-behavior-x:contain; scroll-behavior:smooth; border-radius:18px; scrollbar-width:none; }
+  .fx-pan::-webkit-scrollbar { display:none; }
+  .fx-hall { width:1000px !important; height:400px; aspect-ratio:auto !important; background:linear-gradient(180deg,#0b0716cc,#0b071699 55%,#05030acc), var(--hall) center/cover no-repeat, #0b0716 !important; }
+  .fx-hall.off { width:auto !important; height:52px; }
+  .fx-mc { width:190px; } .fx-mc span { font-size:12px; } .fx-mc span::before { content:none !important; }
+  .fx-st-n { font-size:12px !important; padding:3px 12px !important; }
+  .fx-store { grid-template-columns:90px minmax(0,1fr); } .fx-store-art { width:90px; height:90px; }
+}
+@media (prefers-reduced-motion:reduce) { .fx-hall.run .fx-belt, .fx-mc.on .fx-girl { animation:none !important; } }
+.fx-box .fx-crate, .fx-hall .fx-ride .fx-crate, .fx-dock .fx-box .fx-crate { width:100% !important; height:100% !important; border:0 !important; border-radius:0 !important; background:none !important; }
+.fx-box .fx-face { display:none; }

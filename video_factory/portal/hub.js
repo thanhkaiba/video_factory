@@ -1698,105 +1698,84 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // into YouTube. Boxes not started stand in front of their machine (taken by it) or in the shared store on top, whose
   // order is changed by dragging a box (or with its menu). A failed box has fallen off the belt under its station.
   // Few words: a tap on a box tells its name, its step, how long it has been worked on, and what can be done.
-  const FX_ST = [["script", "Kịch bản", "✍", 10, [0, .15]], ["voice", "Giọng", "🎙", 29, [.15, .25]], ["pics", "Hình ảnh", "🎨", 48, [.25, .7]], ["cut", "Dựng", "🎬", 67, [.7, .95]], ["post", "Đóng gói", "📦", 85, [.95, 1]]];
+  // The stations, left to right, each with its operator and her machine (drawn for the studio in the 2077 anime style):
+  // script, voice, pictures, editing, posting to YouTube (YouTube's sign above it), cutting the Short (the Shorts sign).
+  // [key, name, x (% of the hall), the share of the video's progress the step covers]
+  const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
+  const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
+  const FX_ART = "/static/art/factory2/";
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
+  // where a video is in the factory: its station (a video on air the last 6 hours whose Short is still being cut is at the last one)
+  const fxStage = (j) => { const k = pipeOf(j); if (k === "air") return !j.teaser && cfgOf(H.channels[j.channel] || {}).shorts_teaser && now() - (+j.updated || 0) < 6 * 3600000 ? "short" : ""; return k; };
   function fxPos(j) {
-    const k = pipeOf(j), st = fxSt(k); if (!st) return null;
-    if (j.status === "uploading") return 91;
-    return st[3];
+    const st = fxSt(fxStage(j)); if (!st) return null;
+    if (j.status === "uploading") return st[2] + 4;
+    return st[2];
   }
+  // the box: a crate that gets finer at every step (drawn too), the video's number on it, a small tag for what it waits for
+  const FX_CRATE = { wait: "box_wait", script: "box_wait", voice: "box_voice", pics: "box_pics", cut: "box_cut", post: "box_post", short: "box_air", air: "box_air", err: "box_wait" };
   function fxBox(id, j, cls = "", style = "") {
-    const c = H.channels[j.channel] || {}, mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100);
-    const face = mine ? (c.youtube?.avatar ? `<img src="${e(c.youtube.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="fx-ini">${e((c.name || j.channel || "?").slice(0, 1).toUpperCase())}</span>`) : '<span class="fx-ini">?</span>';
-    const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : "";
+    const mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100), k = fxStage(j) || (j.status === "error" ? "err" : "wait");
+    const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : j.status === "uploading" ? "↑" : "";
     const num = j.local_id ? `#${j.local_id}` : "mới";
-    const grade = j.status === "uploading" || pipeOf(j) === "air" ? "air" : pipeOf(j) || "wait";   // the box gets finer step by step
-    return `<button type="button" class="fx-box fx-g-${grade} ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? jobName(j) : "Video của kênh khác"}`)}"><span class="fx-face">${face}</span><b class="fx-num">${e(num)}</b>${tag ? `<i>${tag}</i>` : ""}</button>`;
+    return `<button type="button" class="fx-box fx-k-${k} ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? jobName(j) : "Video của kênh khác"}`)}"><img class="fx-crate" src="${FX_ART}${FX_CRATE[k] || "box_wait"}.webp" alt="" draggable="false"><b class="fx-num">${e(num)}</b>${tag ? `<i>${tag}</i>` : ""}</button>`;
   }
-  // The art (LottieFiles, Lottie Simple License; credited at the foot of the page) plays with lottie-web (MIT), loaded
-  // only on this page. Each machine's line is a factory hall (its belt and robots moving while the machine works, still
-  // when it rests, grey when it is off) with a big machine at every station; only the boxes change when videos move, so
-  // the animations are made once and keep running.
-  const FX_ART = "/static/art/factory/", FX_MACH = { script: "control_conveyor", voice: "blue_arms", pics: "arm_conveyor", cut: "blue_arms", post: "yellow_arm" };
-  let fxLib = null;
-  const fxLottie = () => (fxLib ||= window.lottie ? Promise.resolve(window.lottie) : new Promise((ok, no) => { const s = document.createElement("script"); s.src = FX_ART + "lottie_light.min.js"; s.onload = () => ok(window.lottie); s.onerror = no; document.head.append(s); }));
-  const fxCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function fxPlay(el, name, opt = {}) {
-    if (el._anim || el._loading) return;
-    el._loading = true;
-    fxLottie().then((L) => { if (!el.isConnected) return; el._anim = L.loadAnimation({ container: el, renderer: "svg", loop: true, autoplay: false, path: FX_ART + name + ".json", rendererSettings: { preserveAspectRatio: opt.fit || "xMidYMid meet", progressiveLoad: true } }); el._anim.setSubframe(false); if (name === "hall") el._anim.setSpeed(0.5); fxIO?.observe(el); el._anim.addEventListener("DOMLoaded", () => fxRun(el)); }).catch(() => {});
-  }
-  const fxIO = window.IntersectionObserver ? new IntersectionObserver((es) => es.forEach((x) => { x.target._vis = x.isIntersecting; fxRun(x.target); }), { rootMargin: "80px" }) : null;
-  function fxRun(el) {
-    const a = el._anim; if (!a) return;
-    const want = el.dataset.on === "1" && !fxCalm();
-    if (want && !document.hidden && el._vis !== false) { if (a.isPaused) a.play(); return; }
-    if (el._rest !== want || !a.isPaused) { el._rest = want; if (want) a.pause(); else a.goToAndStop(0, true); }   // off: back to its first pose; only hidden: keeps its pose
-  }
-  try { matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => document.querySelectorAll("[data-art]").forEach(fxRun)); } catch {}
+  const fxSign = (k) => ({ post: SVC.yt, short: '<svg class="fx-sh" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff0033" d="M17.8 9.6 14 7.3l3.2-1.8a3.5 3.5 0 0 0-3.4-6.1L6.4 3.6a3.5 3.5 0 0 0 .2 6.2l1.2.6-3.2 1.8a3.5 3.5 0 0 0 3.4 6.1l7.4-4.2a3.5 3.5 0 0 0 2.4-4.5z" transform="translate(2 3)"/><path fill="#fff" d="m10 9.5 5 2.8-5 2.8z"/></svg>' })[k] || "";
   function drawFactory(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), ids = machines();
     const taken = [...all, ...othersJobs()].filter(([, j]) => j.worker && ["claimed", "waiting"].includes(j.status));
-    const line = turnOrder(), air = all.filter(([, j]) => pipeOf(j) === "air");
-    // the frame, made once for these machines: the store, a hall per machine with its stations
+    const line = turnOrder();
+    // the frame, made once for these machines: the store with its operator, then a hall per machine with its stations
     const skel = ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
-      box.innerHTML = `<div class="fx-store"><div class="fx-store-art" data-art="yellow_arm"></div><div class="fx-store-in"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b data-fx-n>0</b></span><div class="fx-pile" data-pile></div></div></div>
-        <div class="fx-floor">${ids.map((id) => `<div class="fx-cap" data-cap="${e(id)}"><b>${e(wname(id))}</b><small data-fx-st2></small></div><div class="fx-pan" data-pan="${e(id)}"><section class="fx-hall" data-m="${e(id)}"><div class="fx-bg" data-art="hall"></div><div class="fx-shade"></div>
+      box.innerHTML = `<div class="fx-store"><img class="fx-store-art" src="${FX_ART}store.webp" alt=""><div class="fx-store-in"><span class="fx-lbl">${icon("box", "ic")} Kho chờ <b data-fx-n>0</b></span><div class="fx-pile" data-pile></div></div></div>
+        <div class="fx-floor">${ids.map((id) => `<div class="fx-cap" data-cap="${e(id)}"><b>${e(wname(id))}</b><small data-fx-st2></small></div><div class="fx-pan" data-pan="${e(id)}"><section class="fx-hall" data-m="${e(id)}" style="--hall:url('${FX_ART}hall.webp')">
           <div class="fx-plate"><b>${e(wname(id))}</b><small data-fx-st></small></div><div class="fx-dock" data-dock></div>
-          ${FX_ST.map(([k, label, ic, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%"><div class="fx-mc-art" data-art="${FX_MACH[k]}"></div><span data-i="${ic}">${label}</span></div>`).join("")}
-          <div class="fx-boxes" data-boxes></div><div class="fx-yt">${SVC.yt}<b data-fx-air></b></div></section></div>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
-        <div class="fx-stray" data-stray hidden></div>
-`;
-      box.title = "";
-      box.closest(".fx-card")?.setAttribute("data-credit", "Animation: manju, Dheerendra chaturvedi, MD Abdur Rahim, Abdul Latif, Andrii Artamonov (LottieFiles)");
-      box.querySelectorAll("[data-art]").forEach((el) => fxPlay(el, el.dataset.art, { fit: el.dataset.art === "hall" ? "xMidYMid slice" : "xMidYMid meet" }));
+          ${FX_ST.map(([k, label, x]) => `<div class="fx-mc" data-k="${k}" style="left:${x}%">${fxSign(k) ? `<span class="fx-sign">${fxSign(k)}</span>` : ""}<img class="fx-girl" src="${FX_ART}${FX_PIC[k]}.webp" alt="" loading="lazy" draggable="false"><span class="fx-st-n">${label}</span></div>`).join("")}
+          <div class="fx-belt"></div><div class="fx-boxes" data-boxes></div></section></div>`).join("") || '<div class="muted">Chưa có máy nào.</div>'}</div>
+        <div class="fx-stray" data-stray hidden></div>`;
     }
-    // what changes: the store, and per machine its state, its stations at work, its boxes
     if (!box.dataset.drag) {
       const pile = box.querySelector("[data-pile]"), ph = line.length ? line.map(([id, j]) => fxBox(id, j, pipeMine(j) ? "fx-drag" : "")).join("") : '<span class="fx-empty">trống · máy rảnh nhận ngay khi tạo video</span>';
       if (pile._html !== ph) { pile._html = ph; pile.innerHTML = ph; }
       box.querySelector("[data-fx-n]").textContent = String(line.length);
       box.querySelector(".fx-store").classList.toggle("empty", !line.length);
-      const st = box.querySelector('.fx-store-art'); st.dataset.on = line.length ? "1" : "0"; fxRun(st);
     }
     for (const hall of box.querySelectorAll(".fx-hall")) {
       const id = hall.dataset.m, on = live(id), i = H.workers[id]?.info || {}, g = i.m?.gpus?.[0];
-      const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(pipeOf(j))), err = mine.filter(([, j]) => j.status === "error");
-      const busy = belt.some(([, j]) => j.status === "running" || j.status === "uploading"), at = new Set(belt.filter(([, j]) => j.status === "running").map(([, j]) => pipeOf(j)));
+      const mine = all.filter(([, j]) => j.worker === id), belt = mine.filter(([, j]) => fxSt(fxStage(j))), err = mine.filter(([, j]) => j.status === "error");
+      const busy = belt.some(([, j]) => ["running", "uploading"].includes(j.status)), at = new Set(belt.filter(([, j]) => ["running", "uploading"].includes(j.status) || fxStage(j) === "short").map(([, j]) => fxStage(j)));
       hall.className = `fx-hall ${!on ? "off" : busy ? "run" : "idle"}`;
       const stTxt = `${!on ? "tắt" : busy ? "đang chạy" : i.state === "setup" ? "cài đặt" : "rảnh"}${on && g?.temp != null ? ` · ${Math.round(g.temp)}°C` : ""}`;
       hall.querySelector("[data-fx-st]").textContent = stTxt;
       const cap = box.querySelector(`[data-cap="${CSS.escape(id)}"]`); if (cap) { cap.className = `fx-cap ${!on ? "off" : busy ? "run" : "idle"}`; cap.querySelector("[data-fx-st2]").textContent = stTxt; }
-      const bg = hall.querySelector(".fx-bg"); bg.dataset.on = on && busy ? "1" : "0"; fxRun(bg);
-      hall.querySelectorAll(".fx-mc").forEach((m) => { const act = on && at.has(m.dataset.k) || (m.dataset.k === "post" && belt.some(([, j]) => j.status === "uploading")); m.classList.toggle("on", act); const a = m.querySelector(".fx-mc-art"); a.dataset.on = act ? "1" : "0"; fxRun(a); });
+      hall.querySelectorAll(".fx-mc").forEach((m) => m.classList.toggle("on", on && at.has(m.dataset.k)));
       const dock = taken.filter(([, j]) => j.worker === id).map(([jid, j]) => fxBox(jid, j, "fx-wait")).join("");
       const dk = hall.querySelector("[data-dock]"); if (dk._html !== dock) { dk._html = dock; dk.innerHTML = dock; }
+      // boxes keyed by video: one that moves travels; a new one rolls in; one that is done flies off
       const bl = hall.querySelector("[data-boxes]"), had = new Map([...bl.children].map((b) => [b.dataset.fx, b]));
-      const errAt = err.length ? fxSt(PIPE_STAGE[err[0][1].stage] || "script")?.[3] ?? 10 : 0;
+      const errAt = err.length ? fxSt(PIPE_STAGE[err[0][1].stage] || "script")?.[2] ?? 8 : 0;
       const want = [...belt.map(([jid, j]) => [jid, j, `fx-ride${j.status === "uploading" ? " fx-up" : j.status === "running" ? " fx-work" : ""}${isReview(j) ? " fx-need" : ""}${quotaWait(j) ? " fx-hold" : ""}`, `left:${fxPos(j)}%`]),
-        ...(err.length ? [[err[0][0], err[0][1], "fx-fall", `left:${errAt}%`, err.length]] : [])];   // the failed ones: one box with how many
+        ...(err.length ? [[err[0][0], err[0][1], "fx-fall", `left:${errAt}%`, err.length]] : [])];
       for (const [jid, j, cls, sty, many] of want) {
         let html = fxBox(jid, j, cls, sty); if (many > 1) html = html.replace("<i>✕</i>", `<i>✕${many}</i>`);
         const b = had.get(jid); had.delete(jid);
         if (b?._html === html) continue;
         const t = document.createElement("template"); t.innerHTML = html; const n = t.content.firstElementChild;
         if (b) { b._html = html; b.className = n.className; b.title = n.title; b.innerHTML = n.innerHTML; b.style.cssText = n.style.cssText; }
-        else { n._html = html; n.style.left = "2%"; bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
+        else { n._html = html; n.style.left = "-4%"; bl.append(n); requestAnimationFrame(() => requestAnimationFrame(() => { n.style.cssText = sty; })); }
       }
-      for (const b of had.values()) {
-        const j = H.jobs[b.dataset.fx];
-        if (j && pipeOf(j) === "air" && !fxCalm()) { b.classList.add("fx-fly"); b.addEventListener("animationend", () => b.remove(), { once: true }); setTimeout(() => b.remove(), 1500); } else b.remove();
-      }
-      const out = air.filter(([, j]) => j.worker === id).length; hall.querySelector("[data-fx-air]").textContent = out ? `+${out}` : "";
+      for (const b of had.values()) { if (!fxCalm()) { b.classList.add("fx-fly"); setTimeout(() => b.remove(), 1200); } else b.remove(); }
+      // a phone slides the hall: it opens on the station at work (once, then the finger decides)
+      const pan = hall.parentElement, first = belt.find(([, j]) => j.status === "running") || belt[0];
+      if (pan?.scrollWidth > pan.clientWidth + 4 && first && pan._at !== fxStage(first[1])) { pan._at = fxStage(first[1]); requestAnimationFrame(() => { pan.scrollLeft = Math.max(0, (fxPos(first[1]) / 100) * pan.scrollWidth - pan.clientWidth / 2); }); }
     }
     const stray = all.filter(([, j]) => j.status === "error" && !ids.includes(j.worker)), sb = box.querySelector("[data-stray]");
     if (sb) { sb.hidden = !stray.length; const h = stray.length ? `<span class="fx-lbl bad">✕ Lỗi chưa rõ máy</span>${stray.map(([id, j]) => fxBox(id, j, "fx-fall-x")).join("")}` : ""; if (sb._html !== h) { sb._html = h; sb.innerHTML = h; } }
     fxWire(box);
-    if (!box._vis) { box._vis = true; document.addEventListener("visibilitychange", () => box.querySelectorAll("[data-art]").forEach(fxRun)); }
   }
-  // a tap on a box: what it is, where it is, and what can be done
+  const fxCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   // a tap on a box: the video's own window, its number and what it is, and its card with every button it has
   function fxPop(btn) {
     const id = btn.dataset.fx, j = H.jobs[id] || waitJob(id); if (!j) return;
