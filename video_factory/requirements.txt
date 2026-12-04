@@ -10,3 +10,4 @@ google-auth-oauthlib>=1.2
 uv>=0.5
 psutil>=5.9
 pystray>=0.19  # the icon by the clock (the packaged app has no console window)
+opentelemetry-api<1.46  # 1.46.0 changed get_logger(); FastAPI 0.165 calls it the old way and every request fails
