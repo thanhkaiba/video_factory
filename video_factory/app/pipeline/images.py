@@ -289,6 +289,11 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     except http.HttpError as e:
         raise ImageError(f"Không gửi được ảnh sang ComfyUI: {e}") from e
     w, h = clip_size(fmt)
+    # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
+    # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
+    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
+              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
+              "the camera moves only slowly.")
     wf = build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": uploaded.get("name", name), "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
     out.write_bytes(comfy_run(wf, "images", timeout=3600))
 

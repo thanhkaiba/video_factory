@@ -1578,6 +1578,29 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
     return out, sure
 
 
+def _check_clip(clip: Path, scene: dict, log) -> tuple[bool, str]:
+    """An AI clip judged from four of its frames, first to last, side by side (script.check_clip). A check that cannot
+    be made keeps the clip: it is no worse than before the check existed."""
+    strip = clip.with_suffix(".strip.jpg")
+    try:
+        n = 81
+        try:
+            n = max(4, int(round(media_duration(clip) * 16)))
+        except Exception:  # noqa: BLE001 - Wan's usual 81 frames
+            pass
+        picks = "+".join(f"eq(n\\,{round(k * (n - 1) / 3)})" for k in range(4))
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=480:-2,tile=4x1:padding=6",
+             "-frames:v", "1", "-q:v", "3", str(strip)])
+        return script.check_clip(strip, scene)
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        log(f"Chưa kiểm được clip AI ({str(e)[:120]}): giữ clip.")
+        return True, ""
+    finally:
+        strip.unlink(missing_ok=True)
+
+
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
                    budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
@@ -2125,17 +2148,38 @@ def run_pipeline(vid: int) -> None:
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
         log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
+        clip_qa = bool(qa)   # with the picture checks (off when the drawing ran over its time: no clip made twice then)
+        passed, redone, dropped = 0, 0, 0
         for k, i in enumerate(todo_clips):
             _check(vid)
             tmp = clip_file(vid, i).with_suffix(".tmp.mp4")
             try:
-                images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], tmp)
-                tmp.replace(clip_file(vid, i))
+                for attempt in range(2 if clip_qa else 1):
+                    images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], tmp)
+                    ok, problem = _check_clip(tmp, scenes[i], log) if clip_qa else (True, "")
+                    if ok:
+                        tmp.replace(clip_file(vid, i))
+                        passed += 1
+                        break
+                    if attempt == 0:
+                        redone += 1
+                        log(f"Cảnh {i + 1}: clip AI bị loại ({problem}), tạo lại.")
+                    else:
+                        # twice wrong: the scene keeps its approved still with a camera move rather than a clip that
+                        # adds a stranger or slides a basket across the floor (and is not made again on a resume)
+                        tmp.unlink(missing_ok=True)
+                        scenes[i]["video_prompt"] = ""
+                        save_storyboard(vid, sb)
+                        dropped += 1
+                        log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
             except images.ImageError as e:
                 tmp.unlink(missing_ok=True)
                 log(f"Không tạo được clip AI ({e}). Các cảnh này dùng zoom/pan trên ảnh tĩnh.")
                 break
             db.update_video(vid, progress=0.65 + 0.05 * (k + 1) / len(todo_clips))
+        if clip_qa:
+            log(f"Kiểm clip AI: {passed} clip đạt" + (f", {redone} clip phải tạo lại" if redone else "")
+                + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "") + ".")
 
     # 4. thumbnail --------------------------------------------------------------
     stage("thumbnail", 0.70)
