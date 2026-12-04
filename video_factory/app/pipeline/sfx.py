@@ -531,7 +531,7 @@ def _made(cues: list[dict], left: list[int], out: dict[int, Path], log, heard: d
                 _drop(row)
                 continue
         try:
-            out[k] = shape(Path(row["path"]), Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"))
+            out[k] = shape(Path(row["path"]), Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"), c.get("space"))
             good += 1
             if heard is not None and s:
                 heard[k] = s
@@ -634,10 +634,95 @@ def _lay_hits(single: Path, out: Path, hits: dict) -> None:
                    stdin=subprocess.DEVNULL, check=True, capture_output=True)
 
 
-def shape(raw: Path, out: Path, seconds: float, ambience: bool, hits: dict | None = None) -> Path:
+# --- where the sound is: near or far, in a room, a large hall or the open air ----------------------------------------
+# A library recording is made close to the microphone in a dead room. Laid as it is, the village kẻng across the yard
+# sounds as if struck beside the listener's ear, and a knock in a kitchen has no kitchen around it: that is what makes it
+# sound pasted on. So every effect is placed: a far sound loses its top and its level and comes mostly as echo; a sound
+# indoors gets the reverberation of a room of that size.
+_FAR = re.compile(r"\b(distant|distance|far|far-?off|faint|faintly|across (the|a|an) \w+|from outside|outside the|down the (lane|road|path)|"
+                  r"echoing|ringing out|carrying|over the (fields?|village|yard))\b", re.I)
+_CLOSE = re.compile(r"\b(close|hand|hands|palm|finger|fingers|pen|nib|page|pages|paper|book|notebook|ledger|abacus|teapot|teacup|cup|bowl|"
+                    r"spoon|chopsticks?|on (a|the) table|in (her|his) hands?|lighter|match|matches|coin|coins)\b", re.I)
+_HALL = re.compile(r"\b(granary|storehouse|store ?room|warehouse|hall|barn|temple|pagoda|church|meeting house|communal house|"
+                   r"đình|cave|tunnel|corridor|stairwell|gymnasium|factory)\b", re.I)
+_ROOM = re.compile(r"\b(kitchen|room|bedroom|hut|cottage|interior|indoors?|inside|house|home|cabin|shop|office|classroom|attic|"
+                   r"veranda|loft|bathroom|cellar)\b", re.I)
+_OPEN = re.compile(r"\b(yard|courtyard|field|fields|paddy|plot|road|lane|path|street|outside|outdoors?|village|market|riverbank|river|"
+                   r"pond|well|gate|stall|garden|forest|hill|beach|square|threshing floor|dyke|dike|open air)\b", re.I)
+_INSIDE = re.compile(r"\b(inside|interior|indoors)\b", re.I)
+# things that are out of doors and usually some way off, whatever room the scene is in (a rooster heard from a kitchen)
+_OUT_THERE = re.compile(r"\b(rooster|cock|crowing|dogs? bark|barking|buffalo|cows?|thunder|church bell)\b", re.I)
+
+
+def _room_of(text: str) -> str | None:
+    if _OPEN.search(text) and not _INSIDE.search(text):
+        return "open"
+    if _HALL.search(text):
+        return "large"
+    if _ROOM.search(text) or _INSIDE.search(text):
+        return "small"
+    return None
+
+
+def space_of(want: str, picture: str = "", place: str = "", look: str = "") -> dict:
+    """{"dist": "close" | "near" | "far", "room": "small" | "large" | "open"} for an effect: the distance from what the
+    director said about the sound; the place from the sound's own words ("in the granary"), else the scene's named place
+    ("the cooperative granary yard") and its look, else the picture."""
+    w = str(want or "")
+    if _OUT_THERE.search(w):
+        return {"dist": "far", "room": "open"}
+    dist = "far" if _FAR.search(w) else "close" if _CLOSE.search(w) else "near"
+    room = next((r for r in (_room_of(str(t or "")) for t in (w, place, look, picture)) if r), "open")
+    return {"dist": dist, "room": room}
+
+
+# (reverberation time s, how much of it is heard, its top) per room; a far sound hears more of the room than of itself
+_ROOMS = {"small": (0.45, 0.8, 5500), "large": (1.7, 0.7, 4000), "open": (0.9, 0.25, 3500)}
+_DIST = {"close": (0.0, 0.6, 12000, 0.0), "near": (-2.0, 1.0, 9000, 0.0), "far": (-8.0, 2.0, 3200, 180.0)}   # dB, wet x, lowpass, highpass
+
+
+def _ir(room: str) -> Path:
+    """The impulse response of a room of that kind (made once on this machine): decaying noise, darker as it fades."""
+    rt, _, top = _ROOMS[room]
+    f = _store() / f"ir_{room}_v1.wav"
+    if not f.exists():
+        decay = f"exp(-6.9*t/{rt})"
+        # an open place answers late and sparsely (a wall or a house across the yard), a room at once
+        start = "gte(t,0.06)*" if room == "open" else ""
+        subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i",
+                        f"aevalsrc='{start}(random(1)*2-1)*{decay}|{start}(random(2)*2-1)*{decay}':s=48000:d={rt:.2f}",
+                        "-af", f"lowpass=f={top},afade=t=out:st={rt * 0.8:.2f}:d={rt * 0.2:.2f}", "-c:a", "pcm_s16le", str(f)],
+                       stdin=subprocess.DEVNULL, check=True, capture_output=True)
+    return f
+
+
+def _place(cut: Path, space: dict) -> float:
+    """Put the sound where it is (space_of): its distance (top, bottom, level) and the room around it, in place.
+    Returns the level change in dB the distance asks for (applied with the loudness, which would otherwise undo it)."""
+    room = space.get("room") if space.get("room") in _ROOMS else "open"
+    db, wet_x, low, high = _DIST.get(space.get("dist") or "near", _DIST["near"])
+    rt, wet, _ = _ROOMS[room]
+    wet = min(0.9, wet * wet_x)
+    tone = f"lowpass=f={low}" + (f",highpass=f={high:.0f}" if high else "")
+    placed = cut.with_suffix(".placed.wav")
+    # afir gives the echo alone: the sound itself (dry) and its echo (wet) are mixed here
+    graph = (f"[0:a]{tone},apad=pad_dur={rt + 0.2:.2f},asplit[d][s];[1:a]aresample=48000[ir];"
+             f"[s][ir]afir=gtype=none:irnorm=2,volume={wet:.2f}[w];[d][w]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.95[o]")
+    try:
+        subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(cut), "-i", str(_ir(room)), "-filter_complex", graph,
+                        "-map", "[o]", "-c:a", "pcm_s16le", str(placed)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
+        placed.replace(cut)
+    except (subprocess.CalledProcessError, OSError):   # the sound stays dry rather than being lost
+        placed.unlink(missing_ok=True)
+        return 0.0
+    return db
+
+
+def shape(raw: Path, out: Path, seconds: float, ambience: bool, hits: dict | None = None, space: dict | None = None) -> Path:
     """Cut to start on the sound, cleaned (no rumble under 70 Hz, no harsh top over 12 kHz, no click at the start),
     brought to a common loudness by its average (a long sound is never as loud as the voice; the peak is capped).
-    hits (see counted): only the first hit of the recording is kept, laid down the asked number of times."""
+    hits (see counted): only the first hit of the recording is kept, laid down the asked number of times.
+    space (see space_of): the effect is placed at its distance and in its room."""
     ff = config.find_tool("ffmpeg")
     out.parent.mkdir(parents=True, exist_ok=True)
     cut = out.with_suffix(".cut.wav")
@@ -662,10 +747,13 @@ def shape(raw: Path, out: Path, seconds: float, ambience: bool, hits: dict | Non
             finally:
                 one.unlink(missing_ok=True)
                 laid.unlink(missing_ok=True)
+        extra = 0.0
+        if space and not ambience:
+            extra = _place(cut, space)
         mean, peak = _level(cut)
         # beds and effects alike by their average level (effects a little louder), the peak never past -6 dB: an effect
         # used to be pushed to its peak, so a long sound came out as loud as the narrator
-        gain = min(-24.0 - mean, -6.0 - peak) if ambience else min(-21.0 - mean, -6.0 - peak, 30.0)
+        gain = min(-24.0 - mean, -6.0 - peak) if ambience else min(-21.0 - mean + extra, -6.0 - peak, 30.0)
         subprocess.run([ff, "-y", "-v", "error", "-i", str(cut), "-af", f"volume={gain:.1f}dB", "-c:a", "libmp3lame", "-q:a", "3", str(out)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
     except subprocess.CalledProcessError as e:
         raise SfxError("không xử lý được file tiếng động tải về") from e
@@ -739,7 +827,7 @@ def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log,
     for k, (p, cand, raw, s) in best.items():
         c = cues[k]
         try:
-            out[k] = shape(raw, Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"))
+            out[k] = shape(raw, Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"), c.get("space"))
             _remember(cand, c["want"])
             if heard is not None:
                 heard[k] = s
