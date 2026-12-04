@@ -1769,7 +1769,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const mine = pipeMine(j), p = Math.round((Number(j.progress) || 0) * 100), k = fxStage(j) || (j.status === "error" ? "err" : "wait");
     const tag = quotaWait(j) ? "⏰" : isReview(j) ? "✋" : j.status === "error" ? "✕" : j.status === "running" ? `${p}%` : j.status === "uploading" ? "↑" : "";
     const num = j.local_id ? `#${j.local_id}` : `#${fxNo(id, j)}`, ch = mine ? H.channels[j.channel] : null;
-    return `<button type="button" class="fx-box fx-k-${k} ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? `${ch?.name || ""} · ${jobName(j)}` : "Video của kênh khác"}`)}">${fxCarton(k)}<b class="fx-num">${e(num)}</b>${ch ? `<span class="fx-ch">${avatar(ch, 20)}</span>` : ""}${tag ? `<i>${tag}</i>` : ""}</button>`;
+    return `<button type="button" class="fx-box fx-k-${k} ${cls}" data-fx="${e(id)}" style="${style}" title="${e(`${num} · ${mine ? `${ch?.name || ""} · ${jobName(j)}` : "Video của kênh khác"}`)}">${fxCarton(k)}<span class="fx-cart" aria-hidden="true"></span><b class="fx-num">${e(num)}</b>${ch ? `<span class="fx-ch">${avatar(ch, 20)}</span>` : ""}${tag ? `<i>${tag}</i>` : ""}</button>`;
   }
   const fxSign = (k) => ({ post: SVC.yt, short: '<svg class="fx-sh" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff0033" d="M17.8 9.6 14 7.3l3.2-1.8a3.5 3.5 0 0 0-3.4-6.1L6.4 3.6a3.5 3.5 0 0 0 .2 6.2l1.2.6-3.2 1.8a3.5 3.5 0 0 0 3.4 6.1l7.4-4.2a3.5 3.5 0 0 0 2.4-4.5z" transform="translate(2 3)"/><path fill="#fff" d="m10 9.5 5 2.8-5 2.8z"/></svg>' })[k] || "";
   // Where a waiting package stands: on a machine's own rail when that machine has taken it, when it was pinned to that
@@ -1794,26 +1794,37 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     drawFactory(box);
     if (id) requestAnimationFrame(() => box.querySelector(`[data-pan="${CSS.escape(id)}"] .fx-close`)?.focus());
   }
-  // Inside a workshop the rail climbs in levels: along the floor, up at the end, back along the next level, up again...
-  // (two levels of three stations on a wide screen, a level for each station on a phone held upright). The stations
-  // stand behind it where the rail passes them; the boxes ride it (CSS offset-path), --d being how far along they are.
-  function fxLayout(W, Hh, up) {
-    const rows = up ? 6 : 2, rc = up ? 46 : 60, m = up ? Math.max(48, W * 0.13) : Math.max(70, W * 0.06), xl = m, xr = W - m;
-    const gap = up ? W * 0.8 : Hh * 0.46, y0 = up ? Hh - W * 0.2 : Hh - Hh * 0.09 - 24, rowY = (i) => y0 - i * gap;
-    const xsOf = (i) => { const xs = up ? [W * 0.46] : [W * 0.2, W * 0.5, W * 0.78]; return i % 2 ? xs.reverse() : xs; };
-    const q = (Math.PI * rc) / 2, st = [], pts = [];
-    let d = `M-70 ${rowY(0).toFixed(1)}`, len = 0, cx = -70;
-    for (let i = 0; i < rows; i++) {
-      const y = rowY(i), ltr = i % 2 === 0, last = i === rows - 1, end = last ? (ltr ? W + 70 : -70) : ltr ? xr - rc : xl + rc;
-      for (const x of xsOf(i)) { st.push(len + Math.abs(x - cx)); pts.push([x, y]); }
-      len += Math.abs(end - cx); d += `H${end.toFixed(1)}`; cx = end;
-      if (last) break;
-      const ny = rowY(i + 1), ex = ltr ? xr : xl, sw = ltr ? 0 : 1, bx = ltr ? xr - rc : xl + rc;
-      d += `A${rc} ${rc} 0 0 ${sw} ${ex.toFixed(1)} ${(y - rc).toFixed(1)}V${(ny + rc).toFixed(1)}A${rc} ${rc} 0 0 ${sw} ${bx.toFixed(1)} ${ny.toFixed(1)}`;
-      len += q + (y - rc - (ny + rc)) + q; cx = bx;
+  // Inside a workshop the rail wanders through the hall: it comes in at the bottom, passes the six stations over little
+  // rises and dips, swings out to climb and leaves at the top (never the same bend twice; a workshop's neighbour is
+  // laid out the other way round). The route is a smooth curve through hand-placed points; the stations stand behind it
+  // where it passes them; the boxes ride it (CSS offset-path), --d being how far along they are.
+  // points: [x, y, station?] - wide screens in shares of the hall (y from the top), a phone held upright in screen
+  // widths (y from the bottom, a station every 0.8 of a width)
+  const FX_ROUTE = {
+    wide: [[-0.06, 0.93], [0.07, 0.905], [0.19, 0.885, 1], [0.33, 0.945], [0.47, 0.9, 1], [0.6, 0.845], [0.735, 0.885, 1], [0.87, 0.9], [0.955, 0.78], [0.965, 0.6], [0.9, 0.47],
+      [0.775, 0.445, 1], [0.635, 0.5], [0.495, 0.43, 1], [0.36, 0.385], [0.215, 0.45, 1], [0.09, 0.5], [-0.06, 0.4]],
+    tall: [[-0.1, 0.16], [0.12, 0.2], [0.4, 0.22, 1], [0.66, 0.27], [0.86, 0.36], [0.93, 0.6], [0.84, 0.9], [0.6, 1.02, 1], [0.36, 0.98], [0.14, 1.06], [0.07, 1.32], [0.1, 1.62], [0.22, 1.8],
+      [0.42, 1.82, 1], [0.62, 1.78], [0.8, 1.86], [0.94, 2.06], [0.9, 2.38], [0.78, 2.58], [0.58, 2.62, 1], [0.38, 2.68], [0.18, 2.62], [0.06, 2.8], [0.08, 3.12], [0.2, 3.36],
+      [0.4, 3.42, 1], [0.6, 3.46], [0.82, 3.42], [0.94, 3.62], [0.92, 3.92], [0.8, 4.16], [0.6, 4.22, 1], [0.38, 4.26], [0.16, 4.2], [-0.12, 4.34]],
+  };
+  function fxLayout(hall, W, Hh, up, flip) {
+    const P = FX_ROUTE[up ? "tall" : "wide"].map(([x, y, st]) => [(flip ? 1 - x : x) * W, up ? Hh - y * W : y * Hh, st]);
+    const f = (n) => n.toFixed(1), segs = [];
+    for (let i = 0; i < P.length - 1; i++) {   // a smooth curve through the points (Catmull-Rom as Béziers)
+      const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
+      segs.push(`C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`);
     }
+    const head = `M${f(P[0][0])} ${f(P[0][1])}`, d = head + segs.join("");
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+    svg.style.cssText = "position:absolute;width:0;height:0;visibility:hidden"; svg.append(path); hall.append(svg);
+    const lenOf = (dd) => { path.setAttribute("d", dd); return path.getTotalLength(); };
+    const len = lenOf(d), st = [], pts = [], tags = [];
+    P.forEach((q, i) => { if (q[2]) { st.push(lenOf(head + segs.slice(0, i).join(""))); pts.push([q[0], q[1]]); } });
+    path.setAttribute("d", d);
+    for (const at of st) { const q = path.getPointAtLength(Math.min(len, at + (up ? W * 0.21 : 132))); tags.push([q.x, q.y]); }   // where each station's name plate lies on the rail
+    svg.remove();
     const pc = (x) => (x / len) * 100;
-    return { d, len, pts, mh: up ? W * 0.56 : gap - 96, marks: [[0, pc(70)], ...FX_ST.map(([, , x], i) => [x, pc(st[i])]), [100, pc(len - 60)]] };
+    return { d, len, pts, tags, mh: up ? W * 0.56 : Hh * 0.33, marks: [[0, pc(Math.min(st[0] * 0.5, 90))], ...FX_ST.map(([, , x], i) => [x, pc(st[i])]), [100, pc(len - 50)]] };
   }
   // how far along the rail (in % of its length) a place of the old straight line (0..100) is
   function fxD(hall, p) {
@@ -1826,10 +1837,12 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const W = hall.clientWidth, Hh = hall.clientHeight, el = hall.querySelector(".fx-track"); if (!W || !Hh || !el) return;
     const up = matchMedia("(orientation:portrait) and (max-width:820px)").matches, key = `${W}x${Hh}${up}`;
     if (el._key === key) return; el._key = key;
-    const L = (hall._lay = fxLayout(W, Hh, up)), d = L.d, g = up ? 21 : 20, wide = up ? 66 : 62, ey = 5, id = `fxg${Math.random().toString(36).slice(2, 8)}`;
+    const flip = machines().indexOf(hall.dataset.m) % 2 === 1;
+    const L = (hall._lay = fxLayout(hall, W, Hh, up, flip)), d = L.d, g = up ? 21 : 20, wide = up ? 66 : 62, ey = 5, id = `fxg${Math.random().toString(36).slice(2, 8)}`;
     hall.style.setProperty("--path", `path("${d}")`); hall.style.setProperty("--mh", `${Math.round(L.mh)}px`); hall.style.setProperty("--tw", `${wide}px`);
-    hall.querySelectorAll(".fx-mc").forEach((m, i) => { const [x, y] = L.pts[i] || [0, 0]; const off = W * (up ? 0.1 : 0.03);
-      m.style.cssText = `--sx:${(x + off).toFixed(0)}px;--sy:${(y - wide / 2 + 6).toFixed(0)}px;--bx:${(-off).toFixed(0)}px;--lx:${(up ? W * 0.24 - off : 128 - off).toFixed(0)}px;--p:${FX_ST[i]?.[2] ?? 0}`; });
+    hall.querySelectorAll(".fx-mc").forEach((m, i) => {
+      const [x, y] = L.pts[i] || [0, 0], [tx, ty] = L.tags[i] || [x, y], cx = up ? W * 0.53 : x + W * 0.03, sy = y - wide / 2 + 6;
+      m.style.cssText = `--sx:${cx.toFixed(0)}px;--sy:${sy.toFixed(0)}px;--bx:${(x - cx).toFixed(0)}px;--lx:${(tx - cx).toFixed(0)}px;--lb:${(sy - ty - 12).toFixed(0)}px;--p:${FX_ST[i]?.[2] ?? 0}`; });
     // a heavy track seen a little from above: a gravel bed, thick wooden sleepers (lit top, dark side) and two steel
     // rails standing on them (shadow, foot, web, worn bright head): each rail is a band of the path's stroke, the
     // middle masked away
@@ -1858,7 +1871,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const [id, j] of [...taken, ...line]) (lanes[fxLane(j)] || lanes[""]).push([id, j]);
     // the yard, made once for these machines: the shared rail on top, a trunk rail down the side, a branch into each
     // machine's workshop: its own rail, then the hall
-    const skel = "v4|" + ids.join("|");
+    const skel = "v5|" + ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-yard">
