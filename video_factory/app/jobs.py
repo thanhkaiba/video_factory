@@ -279,6 +279,11 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
             and 0 < int((sb.get("review") or {}).get("score") or 0) < need and not v["meta"].get("script_approved")):
         sb["_todo"] = ["review", *(sb.get("_todo") or [])]
 
+    # a script whose direction never came out (the art director's answer was cut off, so the step was skipped: no fixed
+    # looks, no acting for the voice, no sounds) owes it again, while its other script steps are still open
+    if sb.get("_todo") and "direct" not in sb["_todo"] and "setting" not in sb and len(sb.get("scenes") or []) > script.DIRECT_BATCH:
+        sb["_todo"] = ["direct", "visref", *[x for x in sb["_todo"] if x != "visref"]]
+
     def fit():
         sb.update(script.fit_length(ch, sb, log, research_text))
 

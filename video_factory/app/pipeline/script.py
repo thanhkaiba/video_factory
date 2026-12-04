@@ -1016,6 +1016,9 @@ def _vary_motion(scenes: list[dict]) -> None:
             scenes[i]["motion"] = next(m for m in MOTIONS if m not in (scenes[i - 1]["motion"], nxt))
 
 
+DIRECT_BATCH = 70   # scenes directed in one answer: more than this and the answer runs past its length limit
+
+
 def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
     """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
 
@@ -1188,10 +1191,51 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         + ("Looks already fixed for this channel in earlier videos - reuse these names and looks word for word for the same people:\n"
            + "\n".join(f"- {c['name']}: {c['look']}" for c in known_cast) + "\n" if known_cast else "")
         + (f"Reference look from the owner's pictures: {sb['ref_style']}\n" if sb.get("ref_style") else "")
-        + f"Aspect: {'vertical 9:16' if cfg.get('format') == 'short' else 'horizontal 16:9'}\n\nSCENES\n{listing}\n\n"
-        f"Current thumbnail prompt: {sb.get('thumbnail_prompt', '')}\n\nReturn a prompt for every index from 0 to {len(scenes) - 1}."
+        + f"Aspect: {'vertical 9:16' if cfg.get('format') == 'short' else 'horizontal 16:9'}\n\n"
     )
-    out = _ask(system, prompt, DIRECT_SCHEMA, max_tokens=32000)
+    thumb = f"Current thumbnail prompt: {sb.get('thumbnail_prompt', '')}\n\n"
+    if len(scenes) <= DIRECT_BATCH:
+        out = _ask(system, prompt + f"SCENES\n{listing}\n\n{thumb}Return a prompt for every index from 0 to {len(scenes) - 1}.", DIRECT_SCHEMA, max_tokens=32000)
+    else:
+        # A long script in parts: one answer for every scene is longer than an answer can be and came back cut off, so the
+        # whole direction was lost. Every part sees the whole story; the first fixes the cast, places and period, the
+        # next ones are handed those decisions and write only their own scenes.
+        out: dict = {}
+        for a in range(0, len(scenes), DIRECT_BATCH):
+            b = min(len(scenes), a + DIRECT_BATCH)
+            story = "\n".join(f"[{i}] narration: {sc['narration']}" + (f"\n    current image_prompt: {sc['image_prompt']}" if a <= i < b else "") for i, sc in enumerate(scenes))
+            fixed = ""
+            if out:
+                fixed = ("DECISIONS ALREADY MADE for this video while its earlier scenes were directed. Keep them word for word: return the same "
+                         "`setting`, `period_look`, `ambience`, `hook_text`, `thumbnail_prompt`, `anachronisms` and `facts`; in `cast`, `places` and "
+                         "`factions` return these entries unchanged and add one only for a person, place or side that first appears in the "
+                         "scenes you write now; use these looks and place names in the prompts:\n"
+                         + json.dumps({k: out.get(k) for k in ("setting", "period_look", "cast", "places", "factions", "anachronisms", "ambience")}, ensure_ascii=False) + "\n\n")
+            ask = (prompt + fixed + f"SCENES (the whole story, so you know what happens; only the scenes of this part carry their current prompt)\n{story}\n\n{thumb}"
+                   f"This video is directed in parts. Return `prompts` ONLY for the indexes from {a} to {b - 1}, every one of them.")
+            part = None
+            for attempt in (1, 2):
+                try:
+                    part = _ask(system, ask, DIRECT_SCHEMA, max_tokens=32000)
+                    break
+                except llm.QuotaError:
+                    raise
+                except ScriptError as e:
+                    if attempt == 2 and not out:
+                        raise   # not even the first part: the step is skipped as before
+                    log(f"Đạo diễn hình ảnh, cảnh {a + 1}–{b}: chưa nhận được trả lời hợp lệ ({str(e)[:120]})" + ("; thử lại." if attempt == 1 else "; các cảnh này giữ mô tả của người viết."))
+            if part is None:
+                continue
+            mine = [p for p in part.get("prompts") or [] if isinstance(p, dict) and str(p.get("index", "")).lstrip("-").isdigit() and a <= int(p["index"]) < b]
+            if not out:
+                out = {**part, "prompts": mine}
+            else:
+                out["prompts"] += mine
+                for key in ("cast", "places", "factions"):   # someone or somewhere that first appears in this part
+                    have = {str(x.get("name")) for x in out.get(key) or [] if isinstance(x, dict)}
+                    out[key] = list(out.get(key) or []) + [x for x in part.get(key) or [] if isinstance(x, dict) and x.get("name") and str(x["name"]) not in have]
+                out["anachronisms"] = list(dict.fromkeys([*(out.get("anachronisms") or []), *(part.get("anachronisms") or [])]))
+            log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
     changed = 0
     for item in out.get("prompts") or []:
         try:
