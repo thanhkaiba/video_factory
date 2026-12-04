@@ -1579,7 +1579,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
 
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
-                   budget: float = 0.0, over=None, rejected=None) -> bool:
+                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -1647,7 +1647,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         else:
             f.unlink(missing_ok=True)
         if attempt + 1 < tries and state["qa"] and not out_of_time():
-            mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem)
+            mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem) and can_repair()
             if mend:
                 fixes[i] = problem
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), " + ("sửa chỗ sai." if mend else "sinh lại."))
@@ -2067,7 +2067,10 @@ def run_pipeline(vid: int) -> None:
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair,
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
         over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
-        rejected=learner.add if learner else None)
+        rejected=learner.add if learner else None,
+        # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
+        # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
+        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs())
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)
@@ -3275,7 +3278,8 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {v['title'] or v['topic']}")
     except Exception as e:
-        if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required", str(e), re.I):
+        # (ElevenLabs says it with HTTP 401 and "quota_exceeded": the account's characters for the month are used up)
+        if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required|quota_exceeded", str(e), re.I):
             # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.
             until = time.time() + 30 * 60
             reason = "Tài khoản nhà cung cấp API báo không có tiền (credit) để chạy. Kiểm tra số dư và API key đúng tài khoản đã nạp, vừa nạp thì chờ vài phút."
