@@ -705,6 +705,10 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         "thumbnail or the script as a whole. `verdict` is `revise` when any high or medium issue should be fixed "
         "before production, otherwise `approve`. `score` is 1-10. `fact_checks` lists specific claims a human should "
         "verify before publishing (empty when there are none). Write `summary`, `problem`, `fix` and `fact_checks` in Vietnamese."
+        + (f"\n\nThis channel produces a script only at {min_score(cfg)}/10 or above, and a script under it is sent back to "
+           f"the writer with your notes. Give {min_score(cfg)} or more only to a script you would put into production as it "
+           "is, with no high or medium issue left; for a lower score, every reason must be an issue with a concrete fix."
+           if min_score(cfg) else "")
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
     if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id")):
@@ -759,9 +763,9 @@ def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
     changed = 0
     for sc in out.get("scenes") or []:
         try:
-            idx = int(sc["index"])
+            idx = int(re.search(r"-?\d+", str(sc["index"])).group())   # "[12]" and "12" both name scene 12
             fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, AttributeError):
             continue
         if 0 <= idx < len(sb["scenes"]) and fields:
             sb["scenes"][idx].update(fields)
@@ -841,21 +845,44 @@ def describe_refs(images: list[Path]) -> str:
     return str(out.get("style", "")).strip()
 
 
+class LowScore(ScriptError):
+    """The script stayed under the channel's minimum review score: the video stops before anything is produced."""
+
+
+def min_score(cfg: dict) -> int:
+    """The review score a script of this channel must reach before production (0 = no minimum)."""
+    try:
+        return max(0, min(10, int(cfg.get("script_min_score") or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
-    """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"]."""
-    rounds = max(1, int(config.get("review_rounds") or 1))
+    """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"].
+    A channel with a minimum score gets at least four rounds, and a script still under it raises LowScore."""
+    need = min_score(ch["config"])
+    rounds = max(1, int(config.get("review_rounds") or 1), 4 if need else 1)
     result = None
     for n in range(1, rounds + 1):
         log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
         result = review(ch, sb, topic, research_text)
         todo = [i for i in result["issues"] if i["severity"] != "low"]
-        log(f"Điểm {result['score']}/10: {result['summary'][:200]}")
-        if result["verdict"] == "approve" or not todo:
+        ok = result["score"] >= need
+        log(f"Điểm {result['score']}/10{f' (kênh cần từ {need})' if need else ''}: {result['summary'][:200]}")
+        if ok and (result["verdict"] == "approve" or not todo):
             break
+        if not ok:
+            todo = todo or result["issues"]   # under the minimum with only small notes: those are what is left to fix
+            if n == rounds or not todo:
+                sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), "min_score": need, "passed": False}
+                weak = "; ".join(i["problem"][:160] for i in result["issues"][:3])
+                raise LowScore(f"Kịch bản mới đạt {result['score']}/10 sau {n} lượt duyệt, kênh đặt tối thiểu {need}/10: video dừng ở đây, "
+                               f"chưa đọc giọng và chưa vẽ ảnh. {('Còn yếu: ' + weak + '. ') if weak else ''}"
+                               "Bấm Thử lại để AI sửa và duyệt thêm, hoặc tạo video với chủ đề khác.")
         changed = revise(ch, sb, todo)
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
         result["revised"] = True
-    sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer")}
+    sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}
 
 
 def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
@@ -1262,7 +1289,7 @@ def shot_problems(scenes: list[dict], openers: bool = True) -> dict[int, str]:
     return out
 
 
-REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "array", "items": {"type": "object", "properties": {
+SHOT_REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "array", "items": {"type": "object", "properties": {
     "index": {"type": "integer"}, "shot": {"type": "string", "enum": list(SHOTS)}, "image_prompt": {"type": "string"}},
     "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
 
@@ -1297,7 +1324,7 @@ def revise_shots(ch: dict, sb: dict, log=print) -> int:
             "and action, keep every person's full look, every side's dress and arms, the period objects and the land exactly "
             "as in the current prompt, and put the framing and lighting words near the end. Keep the moment of the narration.",
             f"Setting: {sb.get('setting', '')}\nSides:\n{sides or '(none)'}\n\nSCENES TO REFRAME\n{listing}\n\nReturn every listed index.",
-            REVISE_SCHEMA, max_tokens=16000)
+            SHOT_REVISE_SCHEMA, max_tokens=16000)
         for item in out.get("prompts") or []:
             try:
                 i, text = int(item["index"]), str(item["image_prompt"]).strip()

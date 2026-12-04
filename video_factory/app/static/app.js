@@ -1851,6 +1851,7 @@ const PH = {
 };
 const CH_FIELDS = [
   ["Các bước duyệt", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
+    F("script_min_score", "Điểm duyệt tối thiểu của kịch bản (1–10; 0 = không đặt). Dưới mức này AI sửa và duyệt lại tối đa 4 lượt; vẫn chưa đạt thì video dừng, không đọc giọng và không vẽ ảnh", "number"),
     F("director", "Ai đạo diễn kênh này", "select", "ai:AI đạo diễn: tự làm từ đầu tới cuối và tự đăng, không hỏi tôi|human:Người đạo diễn: tôi duyệt kịch bản, ảnh tham khảo và video trước khi đăng"),
     F("video_check", "Kiểm tra file video cuối trước khi đăng (đoạn hình đen, mất tiếng, âm lượng quá nhỏ hoặc quá to, video bị cắt cụt); có vấn đề thì không tự đăng mà chờ tôi xem", "check")]],
   ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)", "area"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),

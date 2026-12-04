@@ -92,6 +92,7 @@ CHANNEL_DEFAULTS = {
     "tone": "",
     "script_rules": "",
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
+    "script_min_score": 0,  # the review score (1-10) a script must reach before anything is produced; 0 = no minimum
     "script_review": True,  # pause after the script is written until the owner approves it
     # Per-channel provider overrides. Empty = use the global default from Settings.
     "writer_ai": "",  # "" = default; else "provider/model" (picks AI + model together)

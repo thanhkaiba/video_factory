@@ -2797,7 +2797,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   ];
   const SECTION_OF = {
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
-    ai_review: "review", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
+    ai_review: "review", script_min_score: "review", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
     title_style: "title", title_rules: "title",
     transition: "look", look: "look", history_marks: "look", parallax: "look", motion_graphics: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",

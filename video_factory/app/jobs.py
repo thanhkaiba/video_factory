@@ -265,10 +265,19 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
                 fn()
             except (Cancelled, llm.QuotaError):
                 raise
+            except script.LowScore:   # under the channel's minimum: the video stops here, the review still owed
+                save_storyboard(vid, sb)   # what the writer fixed so far is kept for the next try
+                raise
             except Exception as e:
                 log(f"{skipped}: {e}")
         sb["_todo"] = [x for x in sb["_todo"] if x != name]
         save_storyboard(vid, sb)
+
+    # a script reviewed under the channel's minimum score (the minimum was set later, or the fixes did not get in) owes its review again
+    need = script.min_score(cfg)
+    if (need and cfg.get("ai_review", True) and "review" not in (sb.get("_todo") or [])
+            and 0 < int((sb.get("review") or {}).get("score") or 0) < need and not v["meta"].get("script_approved")):
+        sb["_todo"] = ["review", *(sb.get("_todo") or [])]
 
     def fit():
         sb.update(script.fit_length(ch, sb, log, research_text))
@@ -3183,6 +3192,12 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"{e} {where} Hàng đợi tạm dừng, tự chạy tiếp lúc {time.strftime('%H:%M', time.localtime(until))}; phần đã làm xong được giữ lại.")
         db.notify(vid, "error", f"{e} {where} Hàng đợi tạm dừng tới {time.strftime('%H:%M', time.localtime(until))}.")
+    except script.LowScore as e:
+        # Not a fault to repair: the script is under the channel's minimum score, so nothing is produced from it. (No "LỖI"
+        # line: the self-repair must not retry it or switch the review off to get it through.)
+        db.log(vid, f"Dừng video: {e}")
+        db.update_video(vid, status="error", error=str(e)[:1000])
+        db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {v['title'] or v['topic']}")
     except Exception as e:
         if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required", str(e), re.I):
             # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.
