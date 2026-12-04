@@ -85,13 +85,33 @@ def research(sb: dict, log=print) -> None:
     log(f"Tra cứu hình ảnh: {len(names)} phe được chỉnh lại trang phục, {len(sb['visual_refs'])} từ khoá ảnh tham khảo.")
 
 
+def _get(url: str, timeout: float = 60) -> bytes:
+    """One request to Wikimedia, waiting and asking again when it says too many came too fast (HTTP 429): it limits
+    a burst of picture downloads, and a picture asked a few seconds later comes."""
+    import time
+    import urllib.error
+
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 3:
+                raise
+            try:
+                wait = float(e.headers.get("Retry-After") or 0)
+            except ValueError:
+                wait = 0.0
+            time.sleep(min(30.0, max(wait, 3.0 * 2 ** attempt)))
+    raise RuntimeError("unreachable")
+
+
 def _commons(query: str, n: int) -> list[str]:
     """Picture links on Wikimedia Commons for a search (photos and paintings, not maps, diagrams or icons)."""
     params = {"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {query}", "gsrnamespace": 6,
               "gsrlimit": 10, "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": 1024}
     url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(params)
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-        got = json.loads(r.read())
+    got = json.loads(_get(url, 30))
     pages = sorted(((got.get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
     out = []
     for p in pages:
@@ -121,8 +141,7 @@ def fetch(sb: dict, folder: Path, log=print) -> dict[str, list[Path]]:
         if not have and total < MAX_FILES:
             try:
                 for j, link in enumerate(_commons(ref["query"], PER_QUERY)):
-                    with urllib.request.urlopen(urllib.request.Request(link, headers=UA), timeout=60) as r:
-                        raw = r.read()
+                    raw = _get(link)
                     if len(raw) > 5000:
                         f = folder / f"{k:02d}_{j}.jpg"
                         _save_jpeg(raw, f)
