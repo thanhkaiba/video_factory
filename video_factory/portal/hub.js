@@ -727,6 +727,7 @@
     const voices = async () => {
       const en = q("#sp-eng").value, sel = q("#sp-voice"), keep = sel.value, p = vprov(en);
       let list = p ? (p.voices || [p.voice]).filter(Boolean).map((v) => ({ id: v.id ?? v, name: v.name ?? v })) : null;
+      if (!list && en === "voxcpm") list = await MV.list().catch(() => null);
       if (!list) { const w = machines().find((id) => live(id) && H.workers[id]?.caps?.voices?.[en]); if (w) try { list = (await R().ask(w, `/api/voices?engine=${encodeURIComponent(en)}`, "GET", undefined, 30000)).voices || []; } catch { list = null; } }
       if (!list?.length) return;
       sel.innerHTML = `<option value="">Giọng mặc định</option>` + list.map((v) => `<option value="${e(v.id)}" ${v.id === keep ? "selected" : ""}>${e(v.name || v.id)}</option>`).join("");
@@ -782,7 +783,7 @@
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
-    return { page: ["queue", "machines", "new", "import", "keys", "admins", "games", "opening", "yt", "fb"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
+    return { page: ["queue", "machines", "new", "import", "keys", "admins", "games", "opening", "yt", "fb", "voices"].includes(p[1]) && !p[2] ? p[1] : "notfound", f };
   }
   const href = (...parts) => "#/" + ["hub", ...parts].map(encodeURIComponent).join("/");
   const go = (...parts) => { location.hash = href(...parts); };
@@ -895,7 +896,7 @@
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-      html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + uiSwitch;
+      html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + (boss() ? item("Giọng của tôi", "play", href("voices"), r.page === "voices") : "") + uiSwitch;
     } else {
     html += item("Tổng quan", "grid", href(), r.page === "dash", need ? `<span class="badge warn">${need} chờ duyệt</span>` : "");
     html += item("Hàng đợi", "list", href("queue"), r.page === "queue", busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
@@ -905,7 +906,7 @@
       const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${CH_TABS.map(([t, label, ic]) => item(label, ic, href("c", k, t), chanTab(r.tab) === t, t === "videos" && n ? `<span class="badge warn">${n}</span>` : "")).join("")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
+    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + item("Giọng của tôi", "play", href("voices"), r.page === "voices") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
     html += uiSwitch;
     }
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
@@ -920,7 +921,7 @@
     // installed as an app: the same count sits on its icon (where the system has such a badge)
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
-  const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
+  const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", voices: "Giọng của tôi", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
   const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Số liệu", comments: "Bình luận", settings: "Cài đặt", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
@@ -946,7 +947,7 @@
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     if (r.page === "channel" && !mine(H.channels[r.key])) { v.innerHTML = `<div class="card">${emptyState("Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
-    if ((!boss() && ["keys", "admins", "import"].includes(r.page)) || (["opening", "games"].includes(r.page) && R().role() !== "owner")) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
+    if ((!boss() && ["keys", "admins", "import", "voices"].includes(r.page)) || (["opening", "games"].includes(r.page) && R().role() !== "owner")) { v.innerHTML = `<div class="card">${emptyState("Trang này chỉ Admin tổng dùng được.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     // The page before is cleared at once and the loading blocks shown; a page that draws from what is already here
     // replaces them in the same instant, one that must ask the server first (keys, admins) when its answer comes.
     busy(true);
@@ -956,7 +957,7 @@
     try {
       const lite = simple(), page = { dash: lite ? simpleHome : drawDash, queue: drawQueue, machines: lite ? simpleMachines : drawMachines, machine: () => machineDetail(r.id),
         channel: drawChannel, new: () => channelForm("", lite), import: importFrom, keys: drawKeys,
-        games: drawGames, admins: drawAdmins, opening: drawMedia, yt: () => simplePlatform("yt"), fb: () => simplePlatform("fb") };
+        games: drawGames, admins: drawAdmins, voices: drawVoices, opening: drawMedia, yt: () => simplePlatform("yt"), fb: () => simplePlatform("fb") };
       const out = page[r.page]();
       if (r.page === "channel") setTimeout(() => fillPoll(r.key), 0);
       if (out?.then) out.then(done, fail); else done();
@@ -3092,6 +3093,13 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       dl.innerHTML = ""; hint.textContent = "";
       const p = vprov(eng);
       if (p) { dl.innerHTML = (p.voices || [p.voice]).filter(Boolean).map((v) => `<option value="${e(v.id ?? v)}">${e(v.name ?? v)}</option>`).join(""); return; }
+      if (eng === "voxcpm") {  // the owner's own voices: listed from the portal itself, no machine needed
+        const list = await MV.list().catch(() => []);
+        if (q("#c-tts_engine")?.value !== eng) return;
+        dl.innerHTML = list.map((v) => `<option value="${e(v.id)}">${e(v.name)}</option>`).join("");
+        hint.innerHTML = list.length ? "Gõ hoặc chọn tên một giọng ở trang Giọng của tôi." : `Chưa có giọng nào: tải bộ giọng ở trang <a href="${href("voices")}">Giọng của tôi</a>.`;
+        return;
+      }
       const w = machines().find((id) => live(id) && H.workers[id]?.caps?.voices?.[eng]);
       if (!w) { hint.textContent = "Bật một máy có engine này để chọn từ danh sách giọng; hoặc gõ tên giọng."; return; }
       try { const r = await R().ask(w, `/api/voices?engine=${encodeURIComponent(eng)}`, "GET", undefined, 30000); if (q("#c-tts_engine")?.value === eng) dl.innerHTML = (r.voices || []).map((v) => `<option value="${e(v.id)}">${e(v.name)}</option>`).join(""); } catch {}
@@ -5624,6 +5632,209 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const b = ev.target.closest("[data-gc]"), n = ev.target.closest("[data-gn]");
       if (b) save({ [b.dataset.gc]: b.checked }, b.checked ? "Đã bật." : "Đã tắt.");
       if (n) { const v = Math.round(+n.value); if (!Number.isFinite(v) || v < +n.min || v > +n.max) { n.value = C[n.dataset.gn]; return say(`Nhập số từ ${n.min} tới ${n.max}.`, true); } save({ [n.dataset.gn]: v }, "Đã lưu."); }
+    };
+  }
+  // ---- "Giọng của tôi": the owner's own voice, one recording per feeling, read by VoxCPM2 on the machines.
+  // The zip is opened and checked here in the browser (nothing is sent anywhere before the owner approves the
+  // table); then the voice is written ONCE to the database (vfv/<uid>/<name>, in parts), and each machine fetches
+  // it once (it compares hashes first, see app/myvoice.py). Never through Storage.
+  const MV = {
+    EMOS: ["ke_thuong", "buon", "so_hai", "cang_thang", "vui", "diu_dang", "gian", "thi_tham", "khoc"],
+    LABEL: { ke_thuong: "Kể thường", buon: "Buồn", so_hai: "Sợ hãi", cang_thang: "Căng thẳng", vui: "Vui", diu_dang: "Dịu dàng", gian: "Giận", thi_tham: "Thì thầm", khoc: "Khóc" },
+    AUDIO: [".mp3", ".wav", ".m4a", ".flac"], MAX: 30 * 1024 * 1024, MIN_S: 5, MAX_S: 30, CLIP_DB: -0.5, PART: 512 * 1024,
+    NAME: /^[a-z0-9_-]{1,40}$/,
+    path: (p = "") => `vfv/${encodeURIComponent(R().uid())}${p ? "/" + p : ""}`,
+    index: async () => (await R().db("GET", MV.path("_i"))) || {},
+    ext: (n) => { const m = /\.[^./]+$/.exec(n); return m ? m[0].toLowerCase() : ""; },
+    stem: (n) => n.replace(/\.[^./]+$/, ""),
+    emotionOf(name) {
+      const s = MV.stem(name).toLowerCase().replace(/[-\s]/g, "_");
+      return [...MV.EMOS].sort((a, b) => b.length - a.length).find((k) => s === k || s.endsWith("_" + k)) || "";
+    },
+    async hash(buf) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join(""); },
+    async voiceHash(files) {  // the same as myvoice.voice_hash on the machines
+      const s = Object.keys(files).sort().map((k) => `${k}|${files[k].hash}|${files[k].text}`).join("\n");
+      return MV.hash(new TextEncoder().encode(s));
+    },
+    text(bytes) {
+      const b = new Uint8Array(bytes), le = b[0] === 0xff && b[1] === 0xfe, be = b[0] === 0xfe && b[1] === 0xff;
+      try { return new TextDecoder(le ? "utf-16le" : be ? "utf-16be" : "utf-8", { fatal: true }).decode(b).replace(/\s+/g, " ").trim(); }
+      catch { throw new Error("không đọc được chữ (hãy lưu file .txt dạng UTF-8)"); }
+    },
+    // the files of a zip: only at its top (or the top of its one folder), no path that climbs out, 30 MB at most
+    async unzip(buf) {
+      if (buf.byteLength > MV.MAX) throw new Error(`File zip ${(buf.byteLength / 1e6).toFixed(1)} MB, tối đa 30 MB.`);
+      const v = new DataView(buf), u8 = new Uint8Array(buf);
+      let end = -1;
+      for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+      if (end < 0) throw new Error("Đây không phải file zip hợp lệ.");
+      const count = v.getUint16(end + 10, true);
+      let p = v.getUint32(end + 16, true);
+      const all = [], skipped = [];
+      for (let k = 0; k < count; k++) {
+        if (p + 46 > buf.byteLength || v.getUint32(p, true) !== 0x02014b50) throw new Error("File zip bị hỏng.");
+        const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), usize = v.getUint32(p + 24, true);
+        const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+        const raw = new TextDecoder("utf-8").decode(u8.subarray(p + 46, p + 46 + nlen)), name = raw.replace(/\\/g, "/");
+        p += 46 + nlen + xlen + clen;
+        const base = name.split("/").pop();
+        if (name.endsWith("/") || name.startsWith("__MACOSX/") || base.startsWith("._") || [".DS_Store", "Thumbs.db"].includes(base)) continue;
+        const parts = name.split("/").filter(Boolean);
+        if (!parts.length || name.startsWith("/") || parts.includes("..") || /^[A-Za-z]:/.test(parts[0])) { skipped.push(`${raw}: đường dẫn lạ, bỏ qua`); continue; }
+        if (flags & 1) { skipped.push(`${raw}: file có mật khẩu, bỏ qua`); continue; }
+        all.push({ parts, method, csize, usize, off });
+      }
+      const tops = new Set(all.map((f) => f.parts.slice(0, -1).join("/")));
+      const root = tops.has("") || tops.size !== 1 ? "" : [...tops][0];
+      let total = 0;
+      const out = [];
+      for (const f of all) {
+        if (f.parts.slice(0, -1).join("/") !== root || root.includes("/")) { skipped.push(`${f.parts.join("/")}: nằm trong thư mục con, bỏ qua`); continue; }
+        const name = f.parts[f.parts.length - 1], ext = MV.ext(name);
+        if (!MV.AUDIO.includes(ext) && ext !== ".txt") { skipped.push(`${name}: không phải file âm thanh hay .txt, bỏ qua`); continue; }
+        if (v.getUint32(f.off, true) !== 0x04034b50) throw new Error("File zip bị hỏng.");
+        const start = f.off + 30 + v.getUint16(f.off + 26, true) + v.getUint16(f.off + 28, true), packed = u8.subarray(start, start + f.csize);
+        let data;
+        if (f.method === 0) data = packed.slice();
+        else if (f.method === 8) {  // read with a limit: the sizes written in a zip can lie
+          const rd = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), bits = [];
+          let n = 0;
+          for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (total + n > MV.MAX) { rd.cancel(); throw new Error("Giải nén ra quá 30 MB."); } bits.push(value); }
+          data = new Uint8Array(n); let at = 0; for (const b of bits) { data.set(b, at); at += b.length; }
+        } else { skipped.push(`${name}: kiểu nén không hỗ trợ, bỏ qua`); continue; }
+        total += data.length;
+        if (total > MV.MAX) throw new Error("Giải nén ra quá 30 MB.");
+        out.push({ name, ext, data });
+      }
+      return { files: out, skipped };
+    },
+    async measure(data) {  // seconds and the loudest peak (dB), as the browser decodes it
+      const ctx = MV.ctx || (MV.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      const a = await ctx.decodeAudioData(data.slice().buffer);
+      let peak = 0;
+      for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) { const x = d[i] < 0 ? -d[i] : d[i]; if (x > peak) peak = x; } }
+      return { dur: Math.round(a.duration * 100) / 100, peak: peak > 0 ? Math.round(200 * Math.log10(peak)) / 10 : -99 };
+    },
+    // the zip checked file by file, as the machines check it (app/myvoice.py read_zip)
+    async check(buf) {
+      const { files, skipped } = await MV.unzip(buf), texts = {}, rows = [], seen = {};
+      for (const f of files) if (f.ext === ".txt") texts[MV.stem(f.name).toLowerCase()] = f.data;
+      const audios = files.filter((f) => f.ext !== ".txt").sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      for (const f of audios) {
+        const st = MV.stem(f.name).toLowerCase(), emo = MV.emotionOf(f.name), r = { file: f.name, ext: f.ext, emotion: emo, text: "", dur: 0, peak: 0, size: f.data.length, data: f.data, problems: [] };
+        r.hash = await MV.hash(f.data);
+        if (!emo) r.problems.push("tên file không kết thúc bằng một cảm xúc (" + MV.EMOS.join(", ") + ")");
+        else if (seen[emo]) r.problems.push(`trùng cảm xúc với ${seen[emo]}`);
+        else seen[emo] = f.name;
+        if (!(st in texts)) r.problems.push(`thiếu file lời ${MV.stem(f.name)}.txt`);
+        else { try { r.text = MV.text(texts[st]); if (!r.text) r.problems.push("file .txt trống"); else if (r.text.length > 2000) r.problems.push("lời dài quá 2000 ký tự"); } catch (err) { r.problems.push(err.message); } delete texts[st]; }
+        try {
+          Object.assign(r, await MV.measure(f.data));
+          if (r.dur < MV.MIN_S) r.problems.push(`ngắn quá (${r.dur.toFixed(1)} s, cần ít nhất 5 s)`);
+          else if (r.dur > MV.MAX_S) r.problems.push(`dài quá (${r.dur.toFixed(1)} s, tối đa 30 s)`);
+          if (r.peak >= MV.CLIP_DB) r.problems.push(`bị rè: đỉnh ${r.peak.toFixed(1)} dB chạm trần (cần dưới -0,5 dB, thu nhỏ âm lượng lại)`);
+        } catch { r.problems.push("không đọc được âm thanh"); }
+        r.ok = !r.problems.length;
+        r.url = URL.createObjectURL(new Blob([f.data], { type: { ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac" }[f.ext] }));
+        rows.push(r);
+      }
+      for (const st of Object.keys(texts)) skipped.push(`${st}.txt: không có file âm thanh cùng tên, bỏ qua`);
+      const problems = [];
+      if (!audios.length) problems.push("Trong zip không có file âm thanh nào (.mp3, .wav, .m4a, .flac) ở cấp gốc.");
+      else if (!rows.some((r) => r.ok && r.emotion === "ke_thuong")) problems.push("Bắt buộc có một file kể thường hợp lệ (tên kết thúc bằng _ke_thuong, kèm .txt).");
+      return { ok: !problems.length, problems, skipped, files: rows };
+    },
+    b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
+    // written once: the recordings in parts, then the manifest, then the index entry the machines look at (last,
+    // so a machine never sees a voice half-written)
+    async upload(name, gender, age, report, progress) {
+      const rows = report.files.filter((r) => r.ok), files = {};
+      for (const r of rows) files[r.emotion] = { ext: r.ext, orig: r.file, text: r.text, dur: r.dur, peak: r.peak, size: r.size, hash: r.hash, n: Math.ceil(r.size / MV.PART) };
+      const hash = await MV.voiceHash(files), total = rows.reduce((n, r) => n + r.size, 0);
+      let sent = 0;
+      await R().db("DELETE", MV.path(name));
+      for (const r of rows) for (let i = 0, k = 0; i < r.data.length; i += MV.PART, k++) {
+        const piece = r.data.subarray(i, i + MV.PART);
+        await R().db("PUT", MV.path(`${name}/f/${r.emotion}/${k}`), MV.b64(piece));
+        sent += piece.length; progress?.(sent / total);
+      }
+      const at = Date.now();
+      await R().db("PUT", MV.path(`${name}/m`), { name, gender, age, hash, at, files });
+      await R().db("PUT", MV.path(`_i/${name}`), { hash, at, gender, age, emos: Object.keys(files).join(","), size: total });
+      return hash;
+    },
+    async remove(name) { await R().db("DELETE", MV.path(`_i/${name}`)); await R().db("DELETE", MV.path(name)); },
+    // for the channel's voice list when the engine is VoxCPM2: straight from the index, no machine needed
+    async list() { return Object.entries(await MV.index()).sort().map(([id, v]) => ({ id, name: `${id} (${String(v.emos || "").split(",").filter(Boolean).length} cảm xúc)` })); },
+  };
+  async function drawVoices() {
+    const tok = H.tok, idx = await MV.index();
+    if (!fresh(tok) || H.route.page !== "voices") return;
+    const GEN = { "": "Không rõ", male: "Nam", female: "Nữ" }, AGE = { "": "Không rõ", child: "Trẻ con", young: "Trẻ", adult: "Trung niên", old: "Già" };
+    const has = (name, h) => machines().filter((id) => H.workers[id]?.caps?.myvoices?.[name] === String(h || "").slice(0, 12));
+    const vrow = ([n, v]) => { const on = has(n, v.hash), emos = String(v.emos || "").split(",").filter(Boolean);
+      return `<tr><td><b>${e(n)}</b><div class="muted">${e(GEN[v.gender] || "")}${v.age ? " · " + e(AGE[v.age] || "") : ""}</div></td>
+        <td>${emos.map((k) => `<span class="ad-chip">${e(MV.LABEL[k] || k)}</span>`).join(" ")}</td>
+        <td class="muted">${ago(v.at)}${v.size ? ` · ${(v.size / 1e6).toFixed(1)} MB` : ""}</td>
+        <td>${on.length ? on.map((id) => `<span class="badge ok">${e(wname(id))}</span>`).join(" ") : '<span class="muted">chưa máy nào nhận (máy nhận trong ~10 phút khi bật)</span>'}</td>
+        <td><button class="btn small danger" data-mv-rm="${e(n)}">Xoá</button></td></tr>`; };
+    $v().innerHTML = `<div class="card"><h2>Giọng của tôi</h2>
+      <p class="muted">Bộ giọng mẫu của bạn, mỗi cảm xúc một đoạn thu. Đọc bằng engine <b>VoxCPM2</b> trên máy đã cài nó (trang Máy → Cài đặt). Mỗi câu trong video dùng đoạn thu đúng cảm xúc đạo diễn gắn cho câu đó; cảm xúc nào không có đoạn thu thì dùng đoạn kể thường.</p>
+      ${Object.keys(idx).length ? `<div class="table-wrap"><table><thead><tr><th>Giọng</th><th>Cảm xúc</th><th>Cập nhật</th><th>Máy đã nhận</th><th></th></tr></thead><tbody>${Object.entries(idx).sort().map(vrow).join("")}</tbody></table></div>` : '<div class="muted">Chưa có giọng nào.</div>'}
+      </div>
+      <div class="card"><h2>Tải bộ giọng mới</h2>
+      <div class="muted" style="margin-bottom:8px">File zip gồm các file âm thanh (.mp3, .wav, .m4a, .flac) dài 5–30 giây, mỗi file kèm một file .txt cùng tên ghi <b>đúng</b> lời nói trong đó. Cảm xúc lấy từ đuôi tên file: ${MV.EMOS.map((k) => `<code>_${k}</code>`).join(", ")}. Bắt buộc có <code>_ke_thuong</code>. Ví dụ: <code>nam_ke_thuong.mp3</code> + <code>nam_ke_thuong.txt</code>, <code>nam_buon.mp3</code> + <code>nam_buon.txt</code>.</div>
+      <div class="row" style="gap:10px;align-items:end;flex-wrap:wrap">
+        <div style="max-width:220px"><label for="mv-name">Tên giọng</label><input id="mv-name" placeholder="anh_nam" maxlength="40" autocomplete="off"></div>
+        <div style="max-width:150px"><label for="mv-gender">Giới tính</label><select id="mv-gender">${Object.entries(GEN).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></div>
+        <div style="max-width:150px"><label for="mv-age">Tuổi</label><select id="mv-age">${Object.entries(AGE).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></div>
+        <div style="max-width:320px"><label for="mv-zip">File zip (tối đa 30 MB)</label><input id="mv-zip" type="file" accept=".zip,application/zip"></div>
+      </div>
+      <div id="mv-report" style="margin-top:12px"></div></div>`;
+    pageHead();
+    let report = null;
+    const draw = () => {
+      const box = q("#mv-report");
+      if (!report) { box.innerHTML = ""; return; }
+      const good = report.files.filter((r) => r.ok);
+      box.innerHTML = `${report.problems.map((p) => `<div class="note warn" role="alert">${e(p)}</div>`).join("")}
+        <div class="table-wrap"><table id="mv-table"><thead><tr><th>File</th><th>Cảm xúc</th><th>Kết quả</th><th>Độ dài</th><th>Đỉnh</th><th>Lời</th><th>Nghe thử</th></tr></thead><tbody>
+        ${report.files.map((r) => `<tr class="${r.ok ? "" : "mv-bad"}"><td>${e(r.file)}</td><td style="white-space:nowrap">${e(MV.LABEL[r.emotion] || "—")}</td>
+          <td style="min-width:180px">${r.ok ? '<span class="badge ok">Dùng được</span>' : r.problems.map((p) => `<div class="badge bad" style="white-space:normal;margin:2px 0">${e(p)}</div>`).join("")}</td>
+          <td style="white-space:nowrap">${r.dur ? r.dur.toFixed(1) + " s" : "—"}</td><td style="white-space:nowrap">${r.dur ? r.peak.toFixed(1) + " dB" : "—"}</td>
+          <td style="min-width:200px;max-width:340px">${e(r.text || "—")}</td><td><audio controls preload="none" src="${r.url}" style="width:200px;height:34px"></audio></td></tr>`).join("")}
+        </tbody></table></div>
+        ${report.skipped.length ? `<details style="margin-top:8px"><summary>${report.skipped.length} file bị bỏ qua</summary><ul>${report.skipped.map((s) => `<li>${e(s)}</li>`).join("")}</ul></details>` : ""}
+        <div class="row" style="gap:10px;margin-top:12px;align-items:center"><button class="btn primary fit" id="mv-save" ${report.ok ? "" : "disabled"}>Lưu giọng (${good.length} cảm xúc)</button>
+        <span class="muted" id="mv-prog">${report.ok && good.length < report.files.length ? `${report.files.length - good.length} file lỗi sẽ không được lưu.` : ""}</span></div>`;
+    };
+    q("#mv-zip").onchange = async (ev) => {
+      const f = ev.target.files?.[0];
+      report?.files.forEach((r) => URL.revokeObjectURL(r.url)); report = null; draw();
+      if (!f) return;
+      q("#mv-report").innerHTML = '<div class="muted">Đang mở và kiểm tra từng file…</div>';
+      if (!q("#mv-name").value.trim()) q("#mv-name").value = slug(f.name.replace(/\.zip$/i, "")).replace(/-/g, "_").slice(0, 40);
+      try { report = await MV.check(await f.arrayBuffer()); draw(); }
+      catch (err) { q("#mv-report").innerHTML = `<div class="note warn" role="alert">${e(err.message || String(err))}</div>`; }
+    };
+    $v().onclick = async (ev) => {
+      const rm = ev.target.closest("[data-mv-rm]");
+      if (rm) {
+        const n = rm.dataset.mvRm;
+        if (!(await sure(`Xoá giọng "${n}" khỏi portal? Các máy sẽ tự xoá bản của chúng ở lần đồng bộ sau. Kênh nào đang dùng giọng này sẽ không đọc được nữa.`, "Xoá giọng"))) return;
+        return run(async () => { await MV.remove(n); drawVoices(); }, `Đã xoá giọng ${n}.`);
+      }
+      if (ev.target.closest("#mv-save")) {
+        const name = q("#mv-name").value.trim().toLowerCase();
+        if (!MV.NAME.test(name)) return say("Tên giọng chỉ gồm chữ thường không dấu, số, _ và - (tối đa 40 ký tự), ví dụ anh_nam.", true);
+        if (idx[name] && !(await sure(`Đã có giọng "${name}". Thay bằng bộ mới này? Các máy sẽ nhận lại những file đã đổi.`, "Thay giọng", false))) return;
+        return run(async () => {
+          const pr = q("#mv-prog");
+          await MV.upload(name, q("#mv-gender").value, q("#mv-age").value, report, (x) => { if (pr) pr.textContent = `Đang tải lên ${Math.round(x * 100)}%…`; });
+          report.files.forEach((r) => URL.revokeObjectURL(r.url)); report = null;
+          await drawVoices();
+        }, `Đã lưu giọng ${name}. Các máy đang bật sẽ nhận về trong khoảng 10 phút.`);
+      }
     };
   }
   async function drawAdmins() {

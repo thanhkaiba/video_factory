@@ -29,11 +29,12 @@ ENGINES = {
     "vieneu": {"label": "VieNeu-TTS (tiếng Việt, giọng có sẵn hoặc nhân bản)"},
     "f5vi": {"label": "F5-TTS Vietnamese (tiếng Việt, nhân bản giọng)"},
     "kokoro": {"label": "Kokoro (tiếng Anh Mỹ/Anh, giọng tự nhiên, miễn phí, chạy trên máy)"},
+    "voxcpm": {"label": "VoxCPM2 — Giọng của tôi (bộ giọng mẫu theo cảm xúc tải lên ở portal; chạy trên máy có card NVIDIA)"},
     "fish": {"label": "Fish Audio S2 Pro (máy chủ riêng trong WSL/Docker, diễn cảm xúc theo chỉ dẫn; chỉ dùng cá nhân)"},
     "openai": {"label": "Server OpenAI-compatible tuỳ chọn (mọi ngôn ngữ)"},
     "dummy": {"label": "Giả lập (bíp, để chạy thử)"},
 }
-ANY_LANGUAGE = ["fish", "openai", "dummy"]  # offered for every language; the rest are listed per language in languages.json
+ANY_LANGUAGE = ["voxcpm", "fish", "openai", "dummy"]  # offered for every language; the rest are listed per language in languages.json
 
 
 class TTSError(RuntimeError):
@@ -205,6 +206,56 @@ KOKORO_VOICES = [
 _KOKORO_LANG = {"a": "en", "b": "en", "e": "es", "f": "fr", "p": "pt"}
 
 
+# --- VoxCPM2 reading the owner's own voices (app/myvoice.py): one recording per feeling ---------------------------
+# A line's delivery travels to the reader in front of its text (directed() below) and picks the recording of that
+# feeling; the plain recording stands in for a feeling the voice has none of.
+_EMO_MARK = re.compile(r"^⟨([a-z]*)⟩\s*")
+_VOICE_MARK = re.compile(r"^⟪([a-z0-9_-]{1,40})⟫\s*")
+
+
+def voiced(text: str, voice: str) -> str:
+    """A VoxCPM2 line that names its own voice, so the lines of every voice of a video (the narrator and each
+    character) go to the reader together and the model is loaded once for the whole video."""
+    return f"⟪{voice}⟫ {text}" if voice else text
+
+
+def voxcpm_model_dir() -> Path:
+    return config.TOOLS / "engines" / "voxcpm" / "model"
+
+
+def voxcpm_installed() -> bool:
+    return engine_python("voxcpm").exists() and (voxcpm_model_dir() / "config.json").exists()
+
+
+def _voxcpm_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> None:
+    from ... import myvoice
+
+    default = str(cfg.get("tts_voice") or "") or next(iter(myvoice.names()), "")
+    named = {m.group(1) for t, _ in items if (m := _VOICE_MARK.match(t))}
+    if not default and not named:
+        raise TTSError("Kênh dùng VoxCPM2 nhưng chưa chọn giọng. Tải bộ giọng lên ở portal (Giọng của tôi) rồi chọn trong cài đặt kênh.")
+    if not voxcpm_installed():
+        raise TTSError("VoxCPM2 chưa được cài trên máy này. Vào trang Hệ thống để cài.")
+    voices: dict[str, dict] = {}
+    try:
+        for name in sorted(named | ({default} if default else set())):
+            voices[name] = myvoice.job_refs(name)
+    except myvoice.VoiceError as e:
+        raise TTSError(str(e)) from e
+    refs, rows = {}, []
+    for text, out in items:
+        v = _VOICE_MARK.match(text)
+        name, text = (v.group(1), text[v.end():]) if v else (default, text)
+        m = _EMO_MARK.match(text)  # the line's own feeling comes first; a scene's mark left behind it is dropped
+        delivery, text = (m.group(1), text[m.end():]) if m else ("", text)
+        text = re.sub(r"⟨[a-z]*⟩\s*", "", text)
+        emo, _ = myvoice.pick({"name": name, "files": voices[name]}, delivery)
+        refs[f"{name}/{emo}"] = voices[name][emo]   # only the recordings this job reads
+        rows.append({"out": str(out), "ref": f"{name}/{emo}", "parts": myvoice.chunk_text(_plain(text))})
+    job = {"model_dir": str(voxcpm_model_dir()), "refs": refs, "items": rows, "cfg_value": 2.0, "steps": 10, "optimize": False}
+    _run_worker("voxcpm", "voxcpm_worker.py", job, items[0][1].parent / "tts_job.json", tick)
+
+
 def kokoro_voices(lang: str = "") -> list[dict]:
     return [{"id": v, "name": n} for v, n in KOKORO_VOICES if not lang or _KOKORO_LANG.get(v[0]) == lang]
 
@@ -305,6 +356,10 @@ def list_voices(engine: str) -> list[dict]:
         return vieneu_voices()
     if engine == "kokoro":
         return kokoro_voices()
+    if engine == "voxcpm":
+        from ... import myvoice
+
+        return myvoice.voices()
     return []
 
 
@@ -332,6 +387,13 @@ def health(engine: str) -> tuple[bool, str]:
                 return False, "chưa cài" if fish.local() else "máy chủ không phản hồi"
             n = len(fish_voices(refresh=True))
             return (True, f"đang chạy, {n} giọng mẫu") if n else ((False, "chưa có giọng mẫu: bấm Cài để tạo từ VieNeu") if engine == "fish_voices" else (True, "đang chạy, CHƯA có giọng mẫu"))
+        if engine == "voxcpm":
+            from ... import myvoice
+
+            n = len(myvoice.names())
+            if not voxcpm_installed():
+                return False, "chưa cài" + (f" · máy đã có {n} giọng của tôi" if n else "")
+            return True, f"đã cài · {n} giọng của tôi" if n else "đã cài · CHƯA có giọng: tải bộ giọng lên ở portal (Giọng của tôi)"
         if engine in ("f5vi", "vieneu"):
             return (True, "đã cài") if engine_python(engine).exists() else (False, "chưa cài")
         if engine == "kokoro":
@@ -505,7 +567,7 @@ _TAG = re.compile(r"\[(?:" + "|".join(sorted(set(_ACT.values()))) + r"|cười|t
 
 def acts(cfg: dict) -> bool:
     """True when the engine performs the delivery itself; otherwise the app shapes the finished line."""
-    if engine_for(cfg) == "fish":
+    if engine_for(cfg) in ("fish", "voxcpm"):
         return True
     p = _provider(engine_for(cfg))
     return bool(p and p.get("tags"))
@@ -530,6 +592,8 @@ def directed(text: str, delivery: str, cfg: dict) -> str:
     engine = engine_for(cfg)
     if engine == "fish":
         return f"[{_FISH_ACT.get(delivery, delivery)}] {text}"
+    if engine == "voxcpm":  # read by the reader, which picks the recording of that feeling (never said out loud)
+        return f"⟨{delivery}⟩ {text}" if re.fullmatch(r"[a-z]+", delivery) else text
     p = _provider(engine)
     if p and p.get("tags"):
         return f"[{_ACT.get(delivery, delivery)}] {text}"
@@ -578,6 +642,8 @@ def synthesize(items: list[Item], cfg: dict, tick: Callable[[int], None] = lambd
             _f5_synth(raw, cfg, on_item)
         elif engine == "fish":
             _fish_synth(raw, cfg, on_item)
+        elif engine == "voxcpm":
+            _voxcpm_synth(raw, cfg, on_item)
         elif engine == "dummy":
             _dummy_synth(raw, cfg, on_item)
         elif _provider(engine):

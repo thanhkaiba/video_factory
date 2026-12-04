@@ -208,6 +208,34 @@
           ".write": "auth != null && ((auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false))"
         }
       }
+    },
+    "vfv": {
+      "$uid": {
+        ".read": "(auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true) || (auth != null && auth.token.owner === $uid && root.child('vfk').child($uid).child(auth.token.worker).child('revoked').val() === false)",
+        ".write": "auth != null && auth.uid === $uid && root.child('vfo').child($uid).val() === true",
+        "_i": {
+          "$name": {
+            ".validate": "$name.matches(/^[a-z0-9_-]{1,40}$/) && newData.hasChildren(['hash', 'at']) && newData.child('hash').isString() && newData.child('hash').val().length === 64"
+          }
+        },
+        "$name": {
+          ".validate": "$name.matches(/^[a-z0-9_-]{1,40}$/)",
+          "m": {
+            ".validate": "newData.hasChildren(['hash', 'files'])"
+          },
+          "f": {
+            "$emo": {
+              ".validate": "$emo.matches(/^(ke_thuong|buon|so_hai|cang_thang|vui|diu_dang|gian|thi_tham|khoc)$/)",
+              "$part": {
+                ".validate": "newData.isString() && newData.val().length <= 800000"
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

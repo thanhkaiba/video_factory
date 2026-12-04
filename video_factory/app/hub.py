@@ -50,6 +50,15 @@ def _hash(x) -> str:
     return hashlib.sha1(json.dumps(x, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
+def _myvoices() -> dict:
+    try:
+        from . import myvoice
+
+        return myvoice.mine()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _setting(key: str):
     """This machine's own setting, not the one a channel is overriding for the video being made."""
     return config.load_settings().get(key, config.DEFAULTS.get(key))
@@ -85,6 +94,7 @@ def caps() -> dict:
     return {
         "gpu": g.get("detail", ""), "vram": float(g.get("vram_gb") or 0), "disk_free_gb": free, "version": getattr(_version, "VERSION", ""),
         "comfy": comfy_ok, "models": models, "workflows": workflows, "voices": voices,
+        "myvoices": _myvoices(),   # {name: short hash} of "Giọng của tôi" this machine holds
         "musicgen": tts.engine_python("musicgen").exists(), "vietsub": bool(vietsub.installed()),
         "llm": {p: bool(llm.available(p)[0]) for p in llm.PROVIDERS}, "providers": ready,
         "defaults": {**{k: _setting(k) or "" for k in ("image_backend", "image_workflow", "music_backend", "image_long_edge")}, **_ai_defaults()},

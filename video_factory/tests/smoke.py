@@ -7,6 +7,7 @@ Standard library only, so it runs with any Python. Used by the Windows CI job an
     python tests/smoke.py comfy           # install ComfyUI through the app, validate every workflow, run the pipeline through it
     python tests/smoke.py claude          # install Claude Code through the app and call it
     python tests/smoke.py f5 | voicevox   # optional voice engines
+    python tests/smoke.py myvoice         # "Giọng của tôi": reading a voice zip, feelings -> recordings (also run by core)
 
 Environment: VF_URL (default http://127.0.0.1:8765), VF_ROOT (folder that holds run.bat; default: parent of tests/).
 """
@@ -254,6 +255,7 @@ def core() -> None:
     ok("video delete", s == 200 and api(f"/api/videos/{b}")[0] == 404)
     s, ch = api("/api/channels", "POST", {"name": "x", "config": {"publish_time": "25:99"}})
     ok("bad publish time is rejected", s == 400, f"{s} {ch}")
+    myvoice()   # seconds, and only FFmpeg is needed
 
 
 # ------------------------------------------------------------------------- vieneu
@@ -391,6 +393,93 @@ def voicevox() -> None:
     cid = new_channel("VOICEVOX", language="ja", tts_engine="voicevox", tts_voice=voices[0]["id"], format="short", ai_review=False, script_review=False, ask_refs=False)
     v = wait_video(new_video(cid, "VOICEVOXのテスト"), ("review",), 1500)
     ok("pipeline with the real VOICEVOX engine reaches review (Japanese)", v["status"] == "review" and v["has_video"], v.get("error", ""))
+
+
+def tone_wav(seconds: float, amp: float = 0.4, rate: int = 16000, freq: float = 220.0) -> bytes:
+    """A mono 16-bit wav of a plain tone, without needing any audio library. amp 1.0 reaches the ceiling (0 dB)."""
+    import math
+
+    n = int(seconds * rate)
+    frames = b"".join(struct.pack("<h", max(-32767, min(32767, int(amp * 32767 * math.sin(2 * math.pi * freq * i / rate))))) for i in range(n))
+    return b"RIFF" + struct.pack("<I", 36 + len(frames)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(frames)) + frames
+
+
+def voice_zip(entries: dict) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def myvoice() -> None:
+    say("== Giọng của tôi (VoxCPM2 voices from a zip)")
+    # the rules themselves, in this process (app.myvoice needs only the standard library to load)
+    sys.path.insert(0, str(ROOT))
+    import ast
+
+    from app import myvoice as mv
+
+    ok("feeling from the end of the file name", mv.emotion_of("nam_ke_thuong.mp3") == "ke_thuong" and mv.emotion_of("Giong-Nam_CANG_THANG.wav") == "cang_thang"
+       and mv.emotion_of("x_so_hai.flac") == "so_hai" and mv.emotion_of("nam_buon_ba.mp3") == "" and mv.emotion_of("khoc.m4a") == "khoc")
+    want = {"": "ke_thuong", "curious": "ke_thuong", "sad": "buon", "sighs": "buon", "scared": "so_hai", "tense": "cang_thang", "excited": "vui", "playful": "vui",
+            "laughs": "vui", "tender": "diu_dang", "soft": "diu_dang", "angry": "gian", "loud": "gian", "shouts": "gian", "whispers": "thi_tham", "crying": "khoc"}
+    got = {d: mv.emotion_for(d) for d in want}
+    ok("every delivery of the director maps to its feeling", got == want, str({k: v for k, v in got.items() if want[k] != v}))
+    src = (ROOT / "app" / "pipeline" / "script.py").read_text(encoding="utf-8")
+    deliveries = next(ast.literal_eval(n.value) for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "DELIVERIES")
+    ok("no delivery of script.DELIVERIES is left without a feeling", set(deliveries) <= set(mv.DELIVERY_EMO), str(set(deliveries) - set(mv.DELIVERY_EMO)))
+    voice = {"name": "t", "files": {"ke_thuong": {"wav": "a.wav", "text": "a"}, "buon": {"wav": "b.wav", "text": "b"}}}
+    ok("a line is read from the recording of its feeling", mv.pick(voice, "sad")[0] == "buon" and mv.pick(voice, "sighs")[0] == "buon")
+    ok("a feeling the voice has no recording of falls back to ke_thuong", mv.pick(voice, "angry")[0] == "ke_thuong" and mv.pick(voice, "whispers")[0] == "ke_thuong" and mv.pick(voice, "")[0] == "ke_thuong")
+    parts = mv.chunk_text(" ".join(f"Câu số {i} kể một chuyện nhỏ trong làng." for i in range(30)))
+    ok("long text read in parts of about 300 characters, cut between sentences", len(parts) > 1 and all(len(p) <= 300 and p.endswith(".") for p in parts), str([len(p) for p in parts]))
+
+    # a zip through the app: what is wrong is said file by file, and only the good recordings are kept
+    good = tone_wav(6)
+    z = voice_zip({
+        "nam_ke_thuong.wav": good, "nam_ke_thuong.txt": "Ngày xửa ngày xưa, ở một làng nhỏ ven sông.".encode("utf-8"),
+        "nam_buon.wav": tone_wav(7, freq=180), "nam_buon.txt": "Bà ngồi lặng im bên bếp lửa đã tắt.".encode("utf-8-sig"),
+        "nam_vui.wav": tone_wav(6), # no .txt
+        "nam_gian.wav": tone_wav(2), "nam_gian.txt": "Ngắn quá.".encode(),
+        "nam_so_hai.wav": tone_wav(6, amp=1.0), "nam_so_hai.txt": "Tiếng gì ngoài cửa thế?".encode(),
+        "nam_khoc.wav": tone_wav(31), "nam_khoc.txt": "Dài quá.".encode(),
+        "ghi_chu.wav": good, "ghi_chu.txt": b"x",
+        "con/nam_thi_tham.wav": good, "../nam_diu_dang.wav": good, "readme.pdf": b"%PDF",
+    })
+    code, r = api("/api/myvoices/check", "POST", files={"file": ("giong_nam.zip", z)})
+    ok("voice zip checked", code == 200 and isinstance(r, dict) and "files" in r, f"{code} {str(r)[:300]}")
+    if code != 200:
+        return
+    rows = {f["file"]: f for f in r["files"]}
+    probs = lambda n: " ".join(rows.get(n, {}).get("problems", []))  # noqa: E731
+    ok("the plain and the sad recordings are usable", rows["nam_ke_thuong.wav"]["ok"] and rows["nam_buon.wav"]["ok"] and rows["nam_buon.wav"]["text"].startswith("Bà ngồi"), str(r["files"])[:400])
+    ok("a recording without its .txt is named", "thiếu file lời nam_vui.txt" in probs("nam_vui.wav"), probs("nam_vui.wav"))
+    ok("a recording under 5 s is named", "ngắn quá" in probs("nam_gian.wav"), probs("nam_gian.wav"))
+    ok("a recording over 30 s is named", "dài quá" in probs("nam_khoc.wav"), probs("nam_khoc.wav"))
+    ok("a recording that hits the ceiling is named as distorted", "bị rè" in probs("nam_so_hai.wav"), probs("nam_so_hai.wav"))
+    ok("a file without a feeling at the end of its name is named", "không kết thúc bằng một cảm xúc" in probs("ghi_chu.wav"), probs("ghi_chu.wav"))
+    sk = " | ".join(r["skipped"])
+    ok("files in a folder, a path that climbs out and other files are left out", "con/nam_thi_tham.wav" in sk and "../nam_diu_dang.wav" in sk and "readme.pdf" in sk, sk)
+    ok("the zip can be saved (a usable ke_thuong is there)", r["ok"], str(r["problems"]))
+    code, wav = api(f"/api/myvoices/check/{r['token']}/0", raw=True)
+    ok("a recording can be listened to before saving", code == 200 and wav[:4] == b"RIFF")
+    code, bad = api("/api/myvoices/save", "POST", {"token": r["token"], "name": "Anh Nam!"})
+    ok("a voice name with spaces or capitals is refused", code >= 400, f"{code} {bad}")
+    code, saved = api("/api/myvoices/save", "POST", {"token": r["token"], "name": "smoke_nam", "gender": "male", "age": "adult"})
+    ok("voice saved with only its good recordings", code == 200 and saved.get("emotions") == ["buon", "ke_thuong"], f"{code} {saved}")
+    code, lst = api("/api/voices?engine=voxcpm")
+    ok("the voice is offered to channels using VoxCPM2", code == 200 and any(v["id"] == "smoke_nam" and v.get("gender") == "male" for v in lst.get("voices", [])), str(lst)[:300])
+    code, r2 = api("/api/myvoices/check", "POST", files={"file": ("x.zip", voice_zip({"a_buon.wav": good, "a_buon.txt": b"Mot cau."}))})
+    ok("a zip without a plain recording cannot be saved", code == 200 and not r2["ok"] and "ke_thuong" in " ".join(r2["problems"]), str(r2)[:300])
+    code, r3 = api("/api/myvoices/check", "POST", files={"file": ("x.zip", b"not a zip at all")})
+    ok("a file that is no zip is refused", code >= 400, f"{code} {r3}")
+    api("/api/myvoices/smoke_nam", "DELETE")
+    code, lst = api("/api/voices?engine=voxcpm")
+    ok("a voice can be removed", not any(v["id"] == "smoke_nam" for v in lst.get("voices", [])))
 
 
 if __name__ == "__main__":

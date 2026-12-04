@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -124,6 +124,7 @@ def _startup() -> None:
     updater.start_auto()
     comments.start()
     ads.start()
+    myvoice.start()   # the owner's own voices (Giọng của tôi), fetched from the portal once per machine
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     threading.Timer(10, updater.confirm_started).start()   # right after an update: the new version says it works
     try:  # Windows: shutting down while a video is being made shows why first, with "Shut down anyway"
@@ -709,6 +710,70 @@ async def upload_voice(file: UploadFile):
         _fail(ValueError("Chỉ nhận file âm thanh (.wav, .mp3, .m4a, .flac, .ogg)."))
     (config.VOICES / name).write_bytes(await file.read())
     return {"name": name}
+
+
+# --- "Giọng của tôi": a zip of recordings, one per feeling, read by VoxCPM2 (see app/myvoice.py). The portal
+# checks a zip in the browser and keeps the voice in the database, from where every machine fetches it; these
+# are the same steps on the machine itself.
+_MV_CHECKS: dict[str, dict] = {}
+
+
+@app.get("/api/myvoices")
+def myvoices_list():
+    return {"voices": myvoice.voices(), "emotions": [{"id": k, "label": myvoice.EMO_LABEL[k]} for k in myvoice.EMOTIONS], "sync_error": myvoice._sync["error"]}
+
+
+@app.post("/api/myvoices/check")
+async def myvoices_check(file: UploadFile):
+    raw = await file.read(myvoice.MAX_ZIP + 1)
+    token = f"{int(time.time() * 1000)}"
+    try:
+        report = myvoice.read_zip(raw, config.DATA / "tmp" / f"myvoice_{token}")
+    except myvoice.VoiceError as e:
+        _fail(e)
+    for old in [k for k in _MV_CHECKS if time.time() * 1000 - int(k) > 3600_000]:  # checks left unsaved for an hour
+        shutil.rmtree(_MV_CHECKS.pop(old).get("work") or "", ignore_errors=True)
+    _MV_CHECKS[token] = report
+    return {"token": token, **myvoice.public(report)}
+
+
+@app.get("/api/myvoices/check/{token}/{i}")
+def myvoices_listen(token: str, i: int):
+    report = _MV_CHECKS.get(token)
+    if not report or not 0 <= i < len(report["files"]):
+        raise HTTPException(404)
+    return FileResponse(report["files"][i]["_path"], headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/myvoices/save")
+def myvoices_save(body: dict):
+    report = _MV_CHECKS.get(str(body.get("token") or ""))
+    if not report:
+        _fail(ValueError("Phiên kiểm tra đã hết hạn, chọn lại file zip."))
+    try:
+        meta = myvoice.save(str(body.get("name") or "").strip(), report, str(body.get("gender") or ""), str(body.get("age") or ""))
+    except myvoice.VoiceError as e:
+        _fail(e)
+    _MV_CHECKS.pop(str(body.get("token")), None)
+    tts._catalog.pop("voxcpm", None)
+    return {"name": meta["name"], "emotions": sorted(meta["files"]), "hash": meta["hash"]}
+
+
+@app.delete("/api/myvoices/{name}")
+def myvoices_delete(name: str):
+    try:
+        myvoice.delete(name)
+    except myvoice.VoiceError as e:
+        _fail(e)
+    tts._catalog.pop("voxcpm", None)
+    return {"ok": True}
+
+
+@app.post("/api/myvoices/sync")
+def myvoices_sync():
+    got = myvoice.sync(force=True)
+    tts._catalog.pop("voxcpm", None)
+    return {**got, "voices": myvoice.mine()}
 
 
 # --- finding a niche for a new channel (Opus 5.5 searching the web; started from the portal, asked until done)

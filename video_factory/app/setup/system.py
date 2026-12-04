@@ -511,6 +511,36 @@ def install_fish(log) -> None:
         fish.stop()  # leave the card free; it starts again by itself when a video needs a voice
 
 
+def install_voxcpm(log) -> None:
+    """VoxCPM2 (openbmb, Apache 2.0) for "Giọng của tôi": the owner's own recordings, one per feeling, read on an
+    NVIDIA card. Its own environment (PyTorch CUDA + voxcpm 2.x) and the model (~5 GB) in tools/engines/voxcpm."""
+    g = gpu()
+    if not g["ok"]:
+        raise RuntimeError("VoxCPM2 cần card NVIDIA. Máy này không có.")
+    vram = float(g.get("vram_gb") or 0)
+    if vram and vram < 8:
+        log(f"Lưu ý: card {vram:.0f} GB đọc được nhưng chậm (vài lần thời lượng câu). Card 12 GB trở lên đọc nhanh hơn nhiều.")
+    free = shutil.disk_usage(config.TOOLS).free / 1e9
+    if free < 15:
+        raise RuntimeError(f"Cần khoảng 15 GB trống (model + PyTorch), ổ đĩa còn {free:.0f} GB.")
+    venv = config.TOOLS / "engines" / "voxcpm" / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    log("Cài PyTorch (vài GB, có thể mất 10-20 phút)...")
+    _pip(py, ["torch", "torchaudio", "--index-url", _torch_index()], log)
+    _pip(py, ["voxcpm>=2,<3", "soundfile", "numpy"], log)
+    model = tts.voxcpm_model_dir()
+    if not (model / "config.json").exists():
+        log("Tải model VoxCPM2 (openbmb/VoxCPM2)...")
+        tasks.shell([py, "-c", "from huggingface_hub import snapshot_download; snapshot_download('openbmb/VoxCPM2', local_dir=r'%s')" % model], log)
+    log("Nạp thử model một lần...")
+    job = config.DATA / "tmp" / "voxcpm_check.json"
+    job.parent.mkdir(parents=True, exist_ok=True)
+    tts._run_worker("voxcpm", "voxcpm_worker.py", {"mode": "check", "model_dir": str(model)}, job, lambda n: None)
+    job.unlink(missing_ok=True)
+    log("Xong. Tải bộ giọng ở portal (Giọng của tôi), rồi chọn engine VoxCPM2 và giọng đó trong cài đặt kênh.")
+
+
 def install_fish_voices(log) -> None:
     """Fish S2 Pro has no voices of its own: lend it the VieNeu presets as reference recordings."""
     from . import fish
@@ -633,7 +663,7 @@ def setup_steps() -> dict:
     local = bool(rec["models"]) and "comfyui" in (config.get("image_backend"), config.get("music_backend"))
     local_models = rec["models"] if local else []
     core_missing = ([] if ff else ["FFmpeg"]) + ([] if not local or comfy.installed() or images.comfy_alive() else ["ComfyUI"]) + [m["title"].split(" (")[0] for m in local_models if not m["installed"]]
-    voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox", "kokoro")}
+    voices = {k: tts.health(k)[0] for k in ("vieneu", "f5vi", "aivis", "voicevox", "kokoro", "voxcpm")}
     # Machines that do not generate images locally get one more step: the API key images (and music) go through.
     api_step = []
     if analysed and not rec["settings"].get("image_workflow"):
@@ -726,6 +756,7 @@ INSTALLERS = {
     "vietsub": ("Cài bộ tải video và nhận dạng lời nói", install_vietsub),
     "tts_f5vi": ("Cài F5-TTS Vietnamese", install_f5),
     "tts_fish": ("Cài Fish Audio S2 Pro (thử nghiệm)", install_fish),
+    "tts_voxcpm": ("Cài VoxCPM2 (Giọng của tôi)", install_voxcpm),
     "tts_fish_voices": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
     "tts_aivis": ("Cài AivisSpeech Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("aivis")(log)),
@@ -1104,6 +1135,8 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Việt", "key": "tts_vieneu", "title": "VieNeu-TTS v3 Turbo (giọng có sẵn + nhân bản, chạy CPU)", **engine("vieneu"), "install": True},
         {"group": "Nhạc nền", "key": "music_local", "title": "MusicGen trên máy (nhạc nền miễn phí, ~3 GB, chạy GPU NVIDIA hoặc CPU)", "ok": tts.engine_python("musicgen").exists(), "detail": "đã cài" if tts.engine_python("musicgen").exists() else "chưa cài", "install": True},
         {"group": "Giọng đọc tiếng Việt", "key": "tts_f5vi", "title": "F5-TTS Vietnamese 1000h (nhân bản giọng, ~3 GB + PyTorch)", **engine("f5vi"), "install": True},
+        {"group": "Giọng của tôi", "key": "tts_voxcpm", "title": "VoxCPM2 (đọc bằng bộ giọng mẫu theo cảm xúc của bạn; ~15 GB ổ đĩa kèm PyTorch; cần card NVIDIA)", **engine("voxcpm"),
+         "install": True, "optional": True, "link": "https://huggingface.co/openbmb/VoxCPM2", "link_text": "Trang model"},
         _fish_row(vram),
         {"group": "Giọng đọc diễn cảm (thử nghiệm)", "key": "tts_fish_voices", "title": "Giọng mẫu cho Fish, mượn từ các giọng VieNeu (Fish không có giọng sẵn)", **engine("fish_voices"), "install": True, "optional": True},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "install": True, "link": "https://aivis-project.com/", "hint": "Bấm Cài: app tự tải AivisSpeech Engine (~0,3 GB + giọng mặc định), giải nén và tự bật ở cổng 10101 khi cần."},

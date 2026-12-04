@@ -177,7 +177,8 @@ def _send(req: urllib.request.Request, timeout: float):
     for attempt in (0, 1):
         c = pool.get(u.netloc)
         if c is None:
-            c = pool[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+            # (plain http only for the local emulator: _settings() lets nothing else but https through)
+            c = pool[u.netloc] = (http.client.HTTPConnection if u.scheme == "http" else http.client.HTTPSConnection)(u.netloc, timeout=timeout)
         try:
             c.timeout = timeout
             if c.sock is not None:

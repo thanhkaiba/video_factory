@@ -1213,7 +1213,7 @@ def split_lines(text: str, speech: list[dict]) -> list[tuple[str, str, str, bool
         return [(who, t, "", False) for who, t in segs]
     out, k = [], 0
     for piece in _QUOTE.split(text):
-        if not piece.strip() or not re.search(r"\w", piece):
+        if not piece.strip() or not re.search(r"\w", re.sub(r"⟨[a-z]*⟩", "", piece)):  # (a feeling mark alone is no line to read)
             if piece.strip() and _QUOTE.fullmatch(piece):
                 k += 1
             continue
@@ -1404,6 +1404,8 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
             groups.setdefault(voice, []).append((text, g["wav"]))
     done = 0
     total = sum(len(v) for v in groups.values())
+    if tts.engine_for(cfg) == "voxcpm" and len(groups) > 1:  # every voice in one go: the model is loaded once per video
+        groups = {"": [(tts.voiced(t, v), o) for v, items in groups.items() for t, o in items]}
     for voice, items in groups.items():
         if items:
             tts.synthesize(items, {**cfg, "tts_voice": voice} if voice else cfg, lambda k, base=done: tick(min(len(todo), round((base + k) * len(todo) / max(1, total)))))
