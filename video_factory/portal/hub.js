@@ -1257,7 +1257,8 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       const name = jobName(j), chName = H.channels[j.channel]?.name || j.channel || "(không rõ)";
       const [art, kind, col, p, was] = vcArt(j, id), st = `--p:${was};${col ? `--m:${e(col)};` : ""}`, dp = was !== p ? ` data-p="${p}"` : "";
       const worked = (GROUPS.active.includes(j.status) || isReview(j)) && !foreign(j) ? workedTxt(j) : "";   // another channel's video: its hours are not said
-      const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>${worked ? `<span class="vc-worked" title="Thời gian máy đã làm video này (không tính lúc chờ)">${icon("clock", "ic")} ${worked}</span>` : ""}`;
+      const fin = !foreign(j) && j.status === "running" ? finishTxt(finishOf(id, j)) : "";
+      const when = `<span class="vc-when">· ${ago(j.updated || j.created)}</span>${worked ? `<span class="vc-worked" title="Thời gian máy đã làm video này (không tính lúc chờ)">${icon("clock", "ic")} ${worked}</span>` : ""}${fin ? `<span class="vc-eta" title="Ước tính theo tốc độ của máy ở các video trước, chưa tính video khác xếp chen vào">${e(fin)}</span>` : ""}`;
       if (foreign(j)) return `<article class="vcard x k-${kind}" style="${st}"${dp}>${art}<div class="vc-body"><div class="vc-who">${xAvatar(40)}<span>Kênh khác</span>${when}</div>
         <h3 class="vc-title">${X_NAME}</h3><div class="vc-x-step">${["running", "uploading"].includes(j.status) ? `Đang ${e((STAGE[j.stage] || j.stage || "làm").toLowerCase())} · <b>${p}%</b>` : j.worker ? "Máy đã nhận, chờ tới lượt" : "Chờ máy nhận"}</div><div class="vc-bar" aria-hidden="true"><i></i></div></div><div class="vc-side">${jobLabel(j)}${j.worker ? `<div class="vc-mach">${e(wname(j.worker))}</div>` : ""}</div></article>`;
       const where = j.worker && !simple() ? `<div class="vc-mach" title="${e(wname(j.worker))}">${e(wname(j.worker))}${live(j.worker) ? "" : " (đang tắt)"}</div>` : "";
@@ -1655,7 +1656,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       <b class="pp-t">${e(name)}</b>${flag}
       ${steps >= 0 ? `<span class="pp-steps" aria-hidden="true">${PIPE.map((_, x) => `<i class="${x < steps ? "done" : x === steps ? "now" : ""}"></i>`).join("")}</span>` : ""}
       ${run ? `<span class="pp-bar"><i style="width:${p}%"></i></span>` : ""}
-      <span class="pp-m">${j.status === "running" ? `<span>${e(STAGE[j.stage] || j.stage || "bắt đầu")} · ${p}%</span>` : ""}${worked ? `<span>${icon("clock", "ic")} ${e(worked)}</span>` : ""}</span></a>`;
+      <span class="pp-m">${j.status === "running" ? `<span>${e(STAGE[j.stage] || j.stage || "bắt đầu")} · ${p}%</span>` : ""}${worked ? `<span>${icon("clock", "ic")} ${e(worked)}</span>` : ""}${mine && j.status === "running" && finishOf(id, j) ? `<span>${e(finishTxt(finishOf(id, j)))}</span>` : ""}</span></a>`;
   }
   function drawPipe(box) {
     const all = jobsOf().filter(([, j]) => !j.hidden), by = {};
@@ -2613,6 +2614,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="nv-go-row"><span class="fit" id="nv-auto-box" style="display:flex;gap:8px;align-items:center"><label for="nv-auto" style="margin:0;white-space:nowrap">${type === "vietsub" ? "Quét thêm" : type === "book" ? "Làm" : "Tạo"}</label><input id="nv-auto" type="number" min="1" max="20" value="1" style="width:68px"><span>${type === "book" ? "tập" : "video"}</span></span>
           <button class="btn primary fit" id="nv-go">${type === "vietsub" ? "Thêm video" : "Tạo video"}</button></div>
         <div class="muted nv-hint" id="nv-hint"></div>
+        <div class="muted nv-eta" id="nv-eta" aria-live="polite"></div>
         <details class="nv-more" id="nv-more"><summary>${type === "vietsub" ? "Dán link video nguồn" : "Tự nhập chủ đề, ghi chú cho AI"}</summary>
           <label for="nv-topics" style="margin-top:10px">${type === "vietsub" ? "Link video nguồn, mỗi dòng một video" : "Chủ đề, mỗi dòng một video"}</label>
           <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
@@ -2659,7 +2661,22 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       list.hidden = n < 2;
       list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t, i) => `<li><span>${e(t)}</span><button type="button" class="nv-del" data-nv-del="${i}" aria-label="Bỏ video ${i + 1}: ${e(t.slice(0, 60))}" title="Bỏ video này khỏi danh sách">✕</button></li>`).join("")}</ol>`;
       q("#nv-hint").textContent = n ? (n > 1 ? "" : "Sẽ tạo 1 video theo dòng bạn gõ.") : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
+      // how long each video takes with the channel's settings now, on the machines that can make it, and when the ones
+      // asked for would be done if nothing else were put in front of them (each goes to the machine free first)
+      const per = able.filter((id) => live(id) && Number(H.workers[id]?.info?.est?.[key]) > 0).map((id) => [id, Number(H.workers[id].info.est[key])]);
+      const box = q("#nv-eta");
+      if (!per.length) { box.textContent = ""; return; }
+      const count = n || Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), free = Object.fromEntries(per.map(([id]) => [id, busyUntil(id)]));
+      let end = 0;
+      for (let k = 0; k < count; k++) {
+        const [id, sec] = per.reduce((a, b) => (free[a[0]] + a[1] * 1000 <= free[b[0]] + b[1] * 1000 ? a : b));
+        free[id] += sec * 1000; end = Math.max(end, free[id]);
+      }
+      const each = per.sort((a, b) => a[1] - b[1]).map(([id, sec]) => `${durTxt(sec)} trên ${wname(id)}`).join(", ");
+      const stop = cfg.script_review || cfg.director === "human" ? " (chưa tính lúc chờ bạn duyệt)" : "";
+      box.textContent = `Mỗi video mất khoảng ${each} với cài đặt hiện tại. ${count > 1 ? `${count} video` : "Video này"} xong khoảng ${atTxt(end)}${stop}, nếu không có video khác xếp trước.`;
     };
+    q("#nv-auto").addEventListener("input", () => sync());
     try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; q("#nv-more").open = true; sessionStorage.removeItem(k); } } catch {}
     q("#nv-topics").oninput = sync; sync();
     q("#nv-list").onclick = (ev) => {  // a video not wanted is taken out of the list (and out of the box above)
@@ -3678,6 +3695,26 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // how long the machine has worked on a video so far (the stretches done, plus the one running now)
   const workedMs = (j) => (j.work_s || 0) * 1000 + (j.work_at && ["running", "uploading"].includes(j.status) ? Math.max(0, now() - j.work_at) : 0);
   const workedTxt = (j) => { const ms = workedMs(j); if (ms < 60000) return ""; const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}` : `${m}p`; };   // "2h41", "37p"
+  // ---------------------------------------------------------------- when things will be done (the machines' own estimates)
+  // A machine says in its heartbeat how many seconds are left on the video it is making (doing.eta, from the time of
+  // that heartbeat) and where it stops (until: done, or waiting for the owner), and how long a new video of each of its
+  // channels takes with the channel's settings now (est: {channel: seconds}).
+  const durTxt = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)} giờ${m % 60 ? ` ${m % 60} phút` : ""}` : `${m} phút`; };
+  const atTxt = (ms) => {
+    const d = new Date(ms), t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const day = (x) => new Date(x).toDateString(), today = now();
+    return day(ms) === day(today) ? t : day(ms) === day(today + 86400000) ? `${t} mai` : `${t} ${d.getDate()}/${d.getMonth() + 1}`;
+  };
+  function finishOf(id, j) {   // {at, until} for a video being made, or null
+    const info = H.workers[j?.worker]?.info, d = info?.doing;
+    if (!d || d.hub !== id || !Number.isFinite(Number(d.eta)) || !live(j.worker)) return null;
+    return { at: (Number(info.at) || now()) + Number(d.eta) * 1000, until: d.until || "done" };
+  }
+  const finishTxt = (f) => !f ? "" : f.until === "script_review" ? `chờ duyệt kịch bản ~${atTxt(f.at)}` : f.until === "refs" ? `chờ ảnh tham khảo ~${atTxt(f.at)}` : `xong ~${atTxt(f.at)}`;
+  function busyUntil(id) {   // when a machine is free for a new video (its current one done), by its own estimate
+    const info = H.workers[id]?.info, d = info?.doing;
+    return d && Number.isFinite(Number(d.eta)) ? Math.max(now(), (Number(info.at) || now()) + Number(d.eta) * 1000) : now();
+  }
   // ---------------------------------------------------------------- the channel's AI advice: one button, its own window
   function adviceOpen(key) {
     let d = q("#vf-adv");

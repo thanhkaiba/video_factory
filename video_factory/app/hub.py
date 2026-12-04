@@ -249,8 +249,38 @@ def state(vids: list[dict] | None = None) -> dict:
 
     u = updater.status()   # an update under way (or one that failed): the portal shows how far it got
     upd = {"step": str(u.get("step") or "")[:120], "percent": u.get("percent") or 0, "error": str(u.get("error") or "")[:200], "since": u.get("since") or 0} if u.get("running") or u.get("error") else None
-    return {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd,
-            "doing": {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None}
+    doing = {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None
+    out = {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd, "doing": doing}
+    try:
+        pace = jobs.stage_pace(vids)
+        if doing:   # seconds left on the video being made, and where it stops (done, or waiting for the owner)
+            ch = db.get_channel(v["channel_id"])
+            e = jobs.eta(v, ch["config"], pace) if ch else None
+            if e:
+                doing.update(eta=int(e["sec"]), until=e["until"])
+        est = _estimates(vids, pace)
+        if est != _est_sent.get("v"):   # sent only when it changes: a few bytes a round otherwise
+            out["est"] = est or None
+            _est_sent["v"] = est
+    except Exception:  # noqa: BLE001 - an estimate is never worth a missed heartbeat
+        pass
+    return out
+
+
+_est_sent: dict = {}
+
+
+def _estimates(vids: list[dict], pace: dict) -> dict:
+    """{channel key on the server: seconds a new video takes on this machine with the channel's settings now}, rounded to
+    five minutes so that it does not change every round."""
+    from . import jobs
+
+    out = {}
+    for ch in db.list_channels():
+        key = (ch.get("config") or {}).get("hub_key")
+        if key:
+            out[key] = int(round(jobs.new_video_seconds(ch, pace, vids) / 300) * 300) or 300
+    return out
 
 
 # ------------------------------------------------------------------ the regular round (every 30 s, from cloud.py)

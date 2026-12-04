@@ -2742,6 +2742,9 @@ details.vf-tech { margin-top:14px; }
 .vf-chart { width:min(640px,96vw); } .ch-body { padding:6px 14px 16px; max-height:76vh; overflow:auto; }
 .vr-chart { font:inherit; font-size:12.5px; font-weight:700; padding:3px 9px; border-radius:999px; border:1px solid var(--line,rgba(127,127,127,.45)); background:none; color:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
 .vc-worked { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; margin-left:6px; white-space:nowrap; }
+.vc-eta { display:inline-flex; align-items:center; font-size:12.5px; font-weight:700; margin-left:8px; white-space:nowrap; color:var(--accent, #0f766e); }
+.nv-eta { margin-top:6px; font-size:13px; }
+.nv-eta:empty { display:none; }
 
 /* the comments card, second pass: threads with their replies, quieter type */
 .cmlist { gap:0; max-height:560px; }

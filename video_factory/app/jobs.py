@@ -365,6 +365,27 @@ def _stage_seconds(name: str, scenes: int, cfg: dict, pace: dict) -> float:
     return fixed + per * scenes
 
 
+_DONE = ("review", "scheduled", "published")
+
+
+def new_video_seconds(ch: dict, pace: dict, vids: list[dict]) -> float:
+    """How long this machine takes to make one new video of the channel, with the channel's settings now: each step at
+    this machine's own pace (its recent videos; a rough default before it has any), for the number of scenes such a video
+    has - seconds of film per scene from the channel's own finished videos, else from all of this machine's."""
+    cfg = ch["config"]
+    target = int(cfg.get("duration_sec") or 50) if cfg.get("format") == "short" else int(cfg.get("duration_min") or 8) * 60
+
+    def per_scene(rows: list[dict]) -> float | None:
+        xs = sorted(float(v["meta"]["duration"]) / int(v["meta"]["scenes"]) for v in rows[:8]
+                    if v["status"] in _DONE and v["meta"].get("scenes") and v["meta"].get("duration"))
+        return xs[len(xs) // 2] if xs else None
+
+    sps = per_scene([v for v in vids if v["channel_id"] == ch["id"]]) or per_scene(vids) or 9.0
+    scenes = max(4, round(target / max(1.5, sps)))
+    total = sum(_stage_seconds(s, scenes, cfg, pace) for s in STAGES)
+    return total + sum(pace[k][0] for k in ("upload", "short") if k in pace)   # sending it up and cutting its Short
+
+
 def eta(v: dict, cfg: dict, pace: dict) -> dict | None:
     """Seconds until this running video stops (finished, or waiting for the owner), and where it stops."""
     stage, elapsed = costs.current(_ident_of(v["id"]) or None) if v["id"] in busy() else ("", 0.0)
