@@ -126,7 +126,7 @@
       "price": 0.15,
       "unit": "1K ky tu (tuy goi)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
-      "note": "Giong nguoi that nhat, ho tro tieng Viet/Nhat. Vai giong co san; Voice ID rieng thi them vao providers.json."
+      "note": "Giong nguoi that, 29 ngon ngu (co tieng Nhat). KHONG doc tieng Viet: kenh tieng Viet dung ban v4, v3 hoac Flash."
     },
     {
       "id": "elevenlabs_v3",
@@ -193,6 +193,37 @@
       "tags": true
     },
     {
+      "id": "elevenlabs_flash",
+      "kind": "voice",
+      "label": "ElevenLabs · Flash v2.5 (nửa giá, đọc được tiếng Việt)",
+      "driver": "elevenlabs",
+      "model": "eleven_flash_v2_5",
+      "key": "elevenlabs",
+      "voice": "21m00Tcm4TlvDq8ikWAM",
+      "voices": [
+        {
+          "id": "21m00Tcm4TlvDq8ikWAM",
+          "name": "Rachel (nu, mem)"
+        },
+        {
+          "id": "EXAVITQu4vr4xnSDxMaL",
+          "name": "Bella (nu, tre)"
+        },
+        {
+          "id": "pNInz6obpgDQGcFmaJgB",
+          "name": "Adam (nam, tram)"
+        },
+        {
+          "id": "ErXwobaYiN019PkySvjV",
+          "name": "Antoni (nam, am)"
+        }
+      ],
+      "price": 0.075,
+      "unit": "1K ky tu (tuy goi)",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
+      "note": "Nua gia so voi v4 (0,5 credit moi ky tu), doc duoc tieng Viet; it bieu cam hon v4."
+    },
+    {
       "id": "local_musicgen",
       "kind": "music",
       "label": "MusicGen trên máy (miễn phí)",
@@ -215,6 +246,18 @@
       "unit": "bai (~uoc tinh theo GPU)",
       "pricing_url": "https://replicate.com/meta/musicgen",
       "note": "Nhac nen khong loi. Gia thay doi theo do dai."
+    },
+    {
+      "id": "elevenlabs_music",
+      "kind": "music",
+      "label": "ElevenLabs · Music",
+      "driver": "elevenlabs_music",
+      "key": "elevenlabs",
+      "max_seconds": 300,
+      "price": 0.75,
+      "unit": "bai (toi da 5 phut, lap lai neu video dai hon)",
+      "pricing_url": "https://elevenlabs.io/pricing/api",
+      "note": "Nhac nen khong loi theo mo ta, duoc dung thuong mai tu goi Starter. Khoang 0,15 USD moi phut, tinh vao credit cua goi ElevenLabs."
     },
     {
       "id": "replicate_nano_banana",

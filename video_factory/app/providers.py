@@ -259,6 +259,18 @@ def generate_music(pid: str, prompt: str, mood: str, seconds: float, out: Path) 
         inp = {"prompt": f"{prompt}. {mood} instrumental background music, no vocals".strip(". "), "duration": int(max(8, min(seconds, 30))), "output_format": "mp3", **p.get("input", {})}
         res = _replicate_run(p["model"], inp, key, timeout=600)
         _download(res[0] if isinstance(res, list) else res, out)
+    elif p.get("driver") == "elevenlabs_music":
+        # One instrumental track (the service makes at most five minutes at a time; the renderer loops a shorter track).
+        length = max(10.0, min(seconds, float(p.get("max_seconds") or 300)))
+        body = {"prompt": f"{prompt}. {mood} instrumental background music for a narrated film, no vocals".strip(". "),
+                "music_length_ms": int(length * 1000), "force_instrumental": True}
+        if p.get("model"):
+            body["model_id"] = p["model"]
+        audio = http.request("https://api.elevenlabs.io/v1/music", method="POST", params={"output_format": "mp3_44100_128"},
+                             body=body, headers={"xi-api-key": key}, timeout=900)
+        if len(audio) < 20000:  # an error page or an empty answer, not a track
+            raise ProviderError("ElevenLabs không trả về bản nhạc.")
+        out.write_bytes(audio)
     elif p.get("driver") == "local_musicgen":  # this machine's GPU: no API, no download host to be blocked
         _local_music(p, f"{prompt}. {mood} instrumental background music, no vocals".strip(". "), seconds, out)
     else:

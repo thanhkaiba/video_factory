@@ -2800,7 +2800,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     ai_review: "review", script_min_score: "review", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
     title_style: "title", title_rules: "title",
     transition: "look", look: "look", history_marks: "look", parallax: "look", motion_graphics: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
-    subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs",
+    subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs", sfx_api: "subs",
     character_voices: "voice", voice_direction: "voice", voice_pace: "voice", voice_master: "voice",
     privacy: "youtube", publish_time: "youtube", publish_days: "youtube", keep_ready: "youtube", shorts_teaser: "youtube", shorts_seconds: "youtube", compile_day: "youtube", compile_count: "youtube", compile_time: "youtube", viewer_story_day: "youtube", viewer_story_name: "youtube", category_id: "youtube", made_for_kids: "youtube",
     auto_reply: "comments", reply_style: "comments", reply_daily: "comments", reply_days: "comments", comment_every: "comments",

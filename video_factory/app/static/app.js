@@ -1879,7 +1879,8 @@ const CH_FIELDS = [
     F("voice_direction", "Đạo diễn âm thanh: AI chỉnh nhịp nhanh/chậm, quãng nghỉ sau mỗi câu và sắc thái giọng (thì thầm, thở dài...) theo từng cảnh", "check"),
     F("voice_pace", "Nhịp đọc", "select", ":Tự chọn (truyện thì chậm rãi, còn lại tự nhiên)|calm:Chậm rãi, kể chuyện|natural:Tự nhiên|brisk:Nhanh, dồn dập (tin nhanh, video ngắn)"),
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
-    F("sfx", "Tiếng động và nền âm không gian: tự lấy từ thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; có API key ElevenLabs thì tạo theo mô tả", "check"),
+    F("sfx", "Tiếng động và nền âm không gian: tự lấy từ thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng", "check"),
+    F("sfx_api", "Tạo tiếng động bằng ElevenLabs theo mô tả thay vì tìm trong thư viện (cần API key ElevenLabs; tốn 40 credit cho mỗi giây tiếng động)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
   ["Facebook: đăng lên Trang và boost quảng cáo", [
     F("fb_publish", "Đăng mỗi video lên Trang Facebook đã kết nối (cùng lúc với YouTube)", "check"),

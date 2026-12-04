@@ -132,7 +132,8 @@ CHANNEL_DEFAULTS = {
     "reply_days": 14,  # comments are followed for this many days after a video is published
     "comment_every": 0,  # minutes between two reads of a video's comments (0 = by age: hourly while new, then rarer)
     "marketing": True,  # a packaging pass rewrites the title and designs the thumbnail, then a designer checks the result
-    "sfx": True,  # sound effects on key moments (needs a source: ElevenLabs key or files in data/sfx)
+    "sfx": True,  # sound effects on key moments (from the free library, files in data/sfx, or generated: sfx_api)
+    "sfx_api": False,  # generate the sounds with ElevenLabs (spends that account's credits) instead of finding them in the free library
     "music_provider": "",  # "" | comfyui | library | none | <music provider id>
     "ask_refs": True,  # pause before image generation to ask the owner for reference images
     "style_prompt": "cinematic digital painting, dramatic lighting, rich colors, highly detailed",
