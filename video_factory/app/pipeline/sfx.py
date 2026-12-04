@@ -174,20 +174,69 @@ def _own_files() -> list[dict]:
     return rows
 
 
-def search(text: str, ambience: bool = False, limit: int = 8, deeper: bool = False) -> list[dict]:
+QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {"cues": {"type": "array", "items": {"type": "object", "properties": {
+        "cue": {"type": "integer"}, "queries": {"type": "array", "items": {"type": "string"}}},
+        "required": ["cue", "queries"], "additionalProperties": False}}},
+    "required": ["cues"], "additionalProperties": False,
+}
+
+
+def queries(cues: list[dict]) -> dict[str, list[str]]:
+    """{wanted sound: search phrases} written by the AI the way a sound librarian searches Freesound: the names such a
+    recording really has in a library, not the first words of the director's sentence ("four slow clanging strikes on
+    a hanging iron bar" is filed as "metal pipe hit", "rail strike", "iron bar clang"). {} without an AI."""
+    if not cues or not llm.ready("writer"):
+        return {}
+    listing = "\n".join(f"CUE {k}: {c['want']}" + (" (a long background bed for a place)" if c.get("ambience") else "") + (f"\n  story line: {c['line'][:160]}" if c.get("line") else "") for k, c in enumerate(cues))
+    try:
+        got = llm.ask(
+            "You search free sound-effect libraries (Freesound, Wikimedia Commons) for a film's sound editor. For each wanted "
+            "sound write 4 search phrases of 2-3 English words each, best first, the way such recordings are really titled "
+            "and tagged there: the object and the action in plain library words ('metal pipe hit', 'wood knock', 'bamboo "
+            "stick tap', 'rice pouring', 'paper rustle'), then a near equivalent that sounds the same when the exact thing "
+            "is not in a Western library (a Vietnamese village gong made of a hanging rail or shell: 'rail strike', 'metal "
+            "bar clang', 'gong hit'; a bamboo walking stick: 'wooden cane tap'), then one wider phrase. For a background bed: the "
+            "place's air as libraries name it ('night crickets ambience', 'rural morning birds', 'farm yard ambience'). Never a count, "
+            "an adjective of mood or a place name; never 'sound' or 'effect'. The story line may be in another language: "
+            "it is only there so you know what is happening.",
+            listing, QUERY_SCHEMA, role="writer", max_tokens=3000,
+        )
+    except llm.QuotaError:
+        raise
+    except Exception:  # noqa: BLE001 - the words of the description are searched instead, as before
+        return {}
+    out: dict[str, list[str]] = {}
+    for r in got.get("cues") or []:
+        try:
+            c = cues[int(r["cue"])]
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        qs = [" ".join(_words(q)[:4]) for q in r.get("queries") or [] if isinstance(q, str)]
+        qs = [q for q in dict.fromkeys(qs) if q][:5]
+        if qs:
+            out[c["want"]] = qs
+    return out
+
+
+def search(text: str, ambience: bool = False, limit: int = 8, deeper: bool = False, phrases: list[str] | None = None) -> list[dict]:
     """Public-domain sounds for a description from the web: Freesound (with a key) or Openverse, then
     Wikimedia Commons. Answers are remembered on disk, so the same search is never sent twice.
+    `phrases`: the librarian's search phrases for it (queries); else the words of the description.
     `deeper`: the second try when nothing found the first time was right - other words of the description and the
     next page of results."""
     words = _words(text)
-    if not words:
+    if not words and not phrases:
         return []
     fits = lambda x: _fits(x, ambience)
     found: dict[str, dict] = {}
     cache_file = _store() / "search.json"
     cache = _json(cache_file, {})
     key = providers.key_for(providers.get("freesound") or {"key": "freesound"})
-    if deeper:
+    if phrases:   # the librarian's phrases first (the next page of each when looking deeper), then the plain words
+        tries = [(p.split(), 2 if deeper else 1) for p in phrases] + ([(words[:3], 1)] if deeper and words else [])
+    elif deeper:
         tries = [(words[1:3], 1), (words[-2:], 1), (words[:2], 2), ([words[0], words[-1]], 1), (words[:1], 1)]
     else:
         tries = [(words[:3], 1), (words[:2], 1)]
@@ -206,9 +255,9 @@ def search(text: str, ambience: bool = False, limit: int = 8, deeper: bool = Fal
         for x in got:
             if fits(x):
                 found.setdefault(x["id"], x)
-        if len(found) >= (8 if deeper else 4):
+        if len(found) >= (12 if phrases else 8 if deeper else 4):
             break
-    return list(found.values())[:limit]
+    return list(found.values())[:max(limit, 12) if phrases else limit]
 
 
 PICK_SCHEMA = {
@@ -712,10 +761,11 @@ def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Pa
     here = len(out)
     left = [k for k in range(len(cues)) if k not in out]
     if left and enabled():
-        _round(cues, left, search, out, log, heard)
+        qs = queries([cues[k] for k in left])   # searched as a sound librarian would, not by the first words of the cue
+        _round(cues, left, lambda text, amb: search(text, amb, phrases=qs.get(text)), out, log, heard)
         left = [k for k in range(len(cues)) if k not in out]
         if left:   # still missing (nothing right was found, or nothing was heard as right): other words, the next page
-            _round(cues, left, lambda text, amb: search(text, amb, deeper=True), out, log, heard)
+            _round(cues, left, lambda text, amb: search(text, amb, deeper=True, phrases=qs.get(text)), out, log, heard)
         if len(out) == here and all(t > time.time() for k, t in _throttled.items() if k != "freesound"):
             log("Thư viện tiếng động miễn phí trên mạng đang giới hạn lượt tìm (nhập API key Freesound miễn phí ở trang Kết nối để có hạn mức lớn hơn).")
     got = len(out)
