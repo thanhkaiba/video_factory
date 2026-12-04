@@ -1478,7 +1478,12 @@ def _ambience(proj: Path, text: str, name: str, log, api_ok: bool = False) -> Pa
     if not target.exists() and api:
         try:
             target.parent.mkdir(exist_ok=True)
-            providers.generate_sfx(api, text + ", seamless loop, no voices, no music", 12.0, target)
+            old = sfx.kept(text, True, 12.0)   # made before for the same place: used again, not paid for again
+            if old:
+                shutil.copyfile(old["path"], target)
+            else:
+                providers.generate_sfx(api, text + ", seamless loop, no voices, no music", 12.0, target)
+                sfx.keep(target, text, True, api)
         except Exception as e:
             log(f"Bỏ qua âm nền không gian ({text}): {e}")
     if not target.exists() and not api:
@@ -1502,13 +1507,21 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
     sure: set[int] = set()
     folder = proj / "sfx"
     folder.mkdir(exist_ok=True)
+    reused = 0
     web: list[int] = []  # cues for the sound editor (this machine's sounds first, then the web)
     for i, text in wanted.items():
         target = folder / f"{i:03d}.mp3"
         if not target.exists() and api:
             try:
                 folder.mkdir(exist_ok=True)
-                providers.generate_sfx(api, text, max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8), target)
+                secs = max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8)
+                old = sfx.kept(text, False, secs)   # made before for the same description: used again, not paid for again
+                if old:
+                    shutil.copyfile(old["path"], target)
+                    reused += 1
+                else:
+                    providers.generate_sfx(api, text, secs, target)
+                    sfx.keep(target, text, False, api)
             except Exception as e:  # sound effects are a garnish: never fail the video over one
                 log(f"Bỏ qua tiếng động cảnh {i + 1} ({text}): {e}")
                 continue
@@ -1526,7 +1539,8 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
             if (heard.get(k) or {}).get("p", 0) >= sfx.P_ALONE:
                 sure.add(web[k])
     if out:
-        log(f"Thêm tiếng động cho {len(out)} cảnh" + (f" ({len(sure)} tiếng đủ chắc để vang một mình)." if sure else "."))
+        log(f"Thêm tiếng động cho {len(out)} cảnh" + (f" ({len(sure)} tiếng đủ chắc để vang một mình)" if sure else "")
+            + (f"; {reused} tiếng lấy lại từ thư viện, không tạo lại." if reused else "."))
     elif not api and not sfx.enabled():
         log("Đạo diễn có đặt tiếng động nhưng chưa có nguồn: nhập API key ElevenLabs ở trang Kết nối, hoặc chép file vào data/sfx (đặt tên theo tiếng, vd door_slam.mp3).")
     return out, sure
@@ -2315,8 +2329,14 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
         try:
             from . import providers
 
+            old = music.kept(sb.get("music_prompt") or "", mood)   # a track made before for the same music: used again, not paid for again
+            if old:
+                shutil.copyfile(old, out)
+                log(f"Nhạc nền: dùng lại bản đã tạo trước đây trong thư viện ({old.name}), không tạo lại.")
+                return out
             log(f"Sinh nhạc nền qua API ({backend})...")
             providers.generate_music(backend, sb.get("music_prompt") or "", mood, seconds, out)
+            music.keep(out, sb.get("music_prompt") or "", mood, backend)
             return out
         except Exception as e:
             out.unlink(missing_ok=True)

@@ -32,9 +32,10 @@ def size_for(fmt: str) -> tuple[int, int]:
 
 
 def list_workflows(kind: str = "image") -> list[str]:
-    """Workflows by kind: file names starting with music_ or video_ are music / image-to-video, the rest are images."""
+    """Workflows by kind: file names starting with music_, video_ or sfx_ are music / image-to-video / sound effects,
+    the rest are images."""
     def kind_of(name: str) -> str:
-        return "music" if name.startswith("music_") else "video" if name.startswith("video_") else "image"
+        return "music" if name.startswith("music_") else "video" if name.startswith("video_") else "sfx" if name.startswith("sfx_") else "image"
 
     return sorted(p.name for p in config.WORKFLOWS.glob("*.json") if kind_of(p.name) == kind)
 

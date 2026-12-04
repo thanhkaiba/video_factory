@@ -39,6 +39,59 @@ def workflow() -> str:
     return name
 
 
+INDEX = "index.json"   # in data/music: what each made track is (mood, the words it was asked with, where it came from)
+
+
+def _tags(text: str) -> set[str]:
+    import re
+
+    return {w for w in re.findall(r"[a-z]+", str(text).lower()) if len(w) > 2 and w not in ("the", "and", "with", "for", "music", "background", "instrumental", "vocals")}
+
+
+def _index() -> list[dict]:
+    import json
+
+    try:
+        rows = json.loads((config.MUSIC / INDEX).read_text(encoding="utf-8"))
+        return rows if isinstance(rows, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def keep(src: Path, prompt: str, mood: str, source: str) -> Path:
+    """A track that was made through an API goes into the library (data/music/<mood>) with its tags: the library
+    backend can pick it, and the same music asked for again is found instead of being made (and paid for) again."""
+    import hashlib
+    import json
+    import shutil
+    import time
+
+    folder = config.MUSIC / (mood if mood in MOODS else "other")
+    folder.mkdir(parents=True, exist_ok=True)
+    dst = folder / f"gen_{hashlib.sha1((mood + '|' + prompt).encode('utf-8')).hexdigest()[:12]}.mp3"
+    shutil.copyfile(src, dst)
+    rel = dst.relative_to(config.MUSIC).as_posix()
+    rows = [r for r in _index() if r.get("file") != rel]
+    rows.append({"file": rel, "mood": mood, "prompt": prompt.strip(), "tags": sorted(_tags(prompt)), "source": source, "at": int(time.time())})
+    (config.MUSIC / INDEX).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dst
+
+
+def kept(prompt: str, mood: str) -> Path | None:
+    """The track already made for this music: the same mood and nearly the same words."""
+    want = _tags(prompt)
+    best = None
+    for r in _index():
+        have = set(r.get("tags") or [])
+        p = config.MUSIC / str(r.get("file") or "")
+        if not want or not have or (r.get("mood") or "") != (mood or "") or not p.is_file():
+            continue
+        j = len(want & have) / len(want | have)
+        if j >= 0.6 and (best is None or j > best[0]):
+            best = (j, p)
+    return best[1] if best else None
+
+
 def library_count() -> int:
     return sum(1 for p in config.MUSIC.rglob("*") if p.suffix.lower() in EXTS)
 

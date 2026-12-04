@@ -144,7 +144,26 @@ MODEL_SETS = {
             ("Comfy-Org/ace_step_1.5_ComfyUI_files", "split_files/vae/ace_1.5_vae.safetensors", "vae"),
         ],
     },
+    # sounds the free libraries do not have, made on this machine and listened to before use (pipeline/sfx.py). Free for
+    # commercial use under Stability's Community License while the owner's yearly revenue is under 1M USD.
+    "stable_audio": {
+        "size_gb": 6,
+        "title": "Stable Audio Open 1.0 (tạo tiếng động trên máy khi thư viện không có, ~6 GB)",
+        "min_vram": 8,
+        "group": "Tiếng động",
+        "files": [
+            ("Comfy-Org/stable-audio-open-1.0_repackaged", "stable-audio-open-1.0.safetensors", "checkpoints"),
+            ("google-t5/t5-base", "model.safetensors", "text_encoders"),
+        ],
+        "rename": {"model.safetensors": "t5_base.safetensors"},   # the name ComfyUI's workflow asks for
+    },
 }
+
+
+def _file_name(key: str, path: str) -> str:
+    """The name a model file has on this machine (a set may rename a file whose name in its repo says nothing)."""
+    name = Path(path).name
+    return (MODEL_SETS[key].get("rename") or {}).get(name, name)
 F5_REPO = "hynt/F5-TTS-Vietnamese-ViVoice"
 
 
@@ -320,7 +339,7 @@ def install_models(key: str):
         if not (config.comfy_dir() / "main.py").exists():
             raise RuntimeError("Hãy cài ComfyUI trước (hoặc đặt đường dẫn ComfyUI có sẵn ở trang Cài đặt).")
         for repo, path, folder in MODEL_SETS[key]["files"]:
-            dest = comfy.models_dir() / folder / Path(path).name
+            dest = comfy.models_dir() / folder / _file_name(key, path)
             if dest.exists():
                 log(f"Đã có {dest.name}")
                 continue
@@ -1035,7 +1054,7 @@ def _models_status(key: str) -> dict:
         if config.get("comfy_dir"):
             return {"ok": False, "detail": "Thư mục ComfyUI trong Cài đặt không có main.py."}
         return {"ok": False, "detail": "Cần cài ComfyUI trước. Nếu ComfyUI của bạn chạy ở nơi khác, hãy tự tải model trong đó."}
-    missing = [Path(p).name for _, p, folder in MODEL_SETS[key]["files"] if not (comfy.models_dir() / folder / Path(p).name).exists()]
+    missing = [_file_name(key, p) for _, p, folder in MODEL_SETS[key]["files"] if not (comfy.models_dir() / folder / _file_name(key, p)).exists()]
     return {"ok": not missing, "detail": "Đủ file" if not missing else "Thiếu: " + ", ".join(missing)}
 
 

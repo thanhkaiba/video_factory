@@ -16,8 +16,11 @@ a common loudness - by its average, so a long sound is never as loud as the voic
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import random
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -370,6 +373,124 @@ def _level(path: Path) -> tuple[float, float]:
     return float(m.group(1)), float(x.group(1))
 
 
+# --- sounds that were MADE (through an API key, or on this machine): kept in the library with their tags ----------
+GEN_WORKFLOW = "sfx_stable_audio_open.json"
+GEN_FILES = (("checkpoints", "stable-audio-open-1.0.safetensors"), ("text_encoders", "t5_base.safetensors"))
+GEN_MAX = 40          # sounds made for one video at most
+GEN_SECONDS = 47.0    # the longest sound the model makes
+
+
+def _gen_id(want: str, ambience: bool) -> str:
+    return "gen_" + hashlib.sha1((("bed:" if ambience else "fx:") + " ".join(sorted(_stems(want)))).encode("utf-8")).hexdigest()[:12]
+
+
+def keep(src: Path, want: str, ambience: bool, source: str) -> dict:
+    """A sound made for `want` goes into the library (data/sfx/web) with its tags, so the same request - from any
+    channel, by the library or by a generator - finds it on this machine instead of being made (and paid for) again."""
+    store = _store()
+    gid = _gen_id(want, ambience)
+    dst = store / f"{gid}.mp3"
+    if Path(src).resolve() != dst.resolve():
+        shutil.copyfile(src, dst)
+    try:
+        seconds = round(proc.media_duration(dst), 1)
+    except Exception:  # noqa: BLE001
+        seconds = 0.0
+    row = {"id": gid, "title": want.strip(), "creator": "", "license": "generated", "source": source, "page": "", "url": "", "seconds": seconds,
+           "tags": list(dict.fromkeys(_words(want)))[:12], "ambience": ambience, "wants": [want], "path": str(dst), "at": int(time.time())}
+    credits = store / "credits.json"
+    rows = [r for r in _json(credits, []) if r.get("id") != gid] + [row]
+    credits.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    return row
+
+
+def kept(want: str, ambience: bool, seconds: float = 0.0) -> dict | None:
+    """The sound already made for this description (the same words, give or take a few), long enough for the cue."""
+    w = _stems(want)
+    best = None
+    for r in _json(_store() / "credits.json", []):
+        if r.get("license") != "generated" or bool(r.get("ambience")) != ambience or not r.get("path") or not Path(r["path"]).exists():
+            continue
+        h = _stems(r.get("title", ""))
+        if not w or not h or float(r.get("seconds") or 0) < min(seconds, GEN_SECONDS) * 0.7:
+            continue
+        j = len(w & h) / len(w | h)
+        if j >= 0.6 and (best is None or j > best[0]):
+            best = (j, r)
+    return best[1] if best else None
+
+
+def _drop(row: dict) -> None:
+    """A made sound the listener did not hear as what it was made for: out of the library."""
+    credits = _store() / "credits.json"
+    credits.write_text(json.dumps([r for r in _json(credits, []) if r.get("id") != row.get("id")], ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(row.get("path") or "").unlink(missing_ok=True) if row.get("path") else None
+
+
+def can_make() -> bool:
+    """Is the sound model (Stable Audio Open, through ComfyUI) on this machine?"""
+    try:
+        from ..setup import comfy
+
+        return (config.WORKFLOWS / GEN_WORKFLOW).exists() and comfy.installed() and all((comfy.models_dir() / f / n).exists() for f, n in GEN_FILES)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def make(want: str, seconds: float, ambience: bool, log=print) -> dict:
+    """One sound made on this machine from its description, kept in the library. Returns its library row."""
+    from ..setup import comfy
+    from . import images
+
+    comfy.ensure_running(log)
+    length = min(GEN_SECONDS, max(20.0, seconds)) if ambience else min(GEN_SECONDS, max(3.0, seconds + 1.0))
+    prompt = want.strip().rstrip(".") + (", ambient field recording, continuous background, no music, no voices" if ambience else ", sound effect, clean close recording, no music, no voices")
+    wf = images.build_workflow(GEN_WORKFLOW, {"%PROMPT%": prompt, "%NEGATIVE%": "music, melody, singing, speech, talking, low quality, distortion",
+                                              "%SEED%": random.randint(1, 2**31 - 1), "%SECONDS%": float(round(length, 1))})
+    data = images.comfy_run(wf, "audio", timeout=900)
+    if len(data) < 2000:
+        raise SfxError("model tiếng động không trả về âm thanh")
+    tmp = _store() / f"{_gen_id(want, ambience)}.mp3"
+    tmp.write_bytes(data)
+    return keep(tmp, want, ambience, "stable-audio-open")
+
+
+def _made(cues: list[dict], left: list[int], out: dict[int, Path], log, heard: dict | None = None) -> None:
+    """The cues nothing in the libraries fits: each sound is made on this machine, then LISTENED to like any other -
+    only one heard as the wanted sound is used and stays in the library."""
+    from . import images
+
+    made: list[tuple[int, dict, dict]] = []
+    for k in left[:GEN_MAX]:
+        c = cues[k]
+        try:
+            made.append((k, c, make(c["want"], c["seconds"], c.get("ambience", False), log)))
+        except (SfxError, images.ImageError) as e:
+            log(f"Chưa tạo được tiếng \"{c['want'][:50]}\" trên máy: {str(e)[:160]}")
+            if not made:   # the model itself is not answering: no point in asking for the rest
+                return
+    if not made:
+        return
+    scores = listen([{"key": f"g{t}", "path": row["path"], "want": c["want"], "ambience": c.get("ambience", False)} for t, (_, c, row) in enumerate(made)], log)
+    good = 0
+    for t, (k, c, row) in enumerate(made):
+        s = None
+        if scores is not None:
+            s = scores.get(f"g{t}") or {}
+            need = P_ALONE if c.get("beat") else P_EFFECT
+            if "error" in s or float(s.get("p") or 0) < need or float(s.get("cos") or 0) < COS_MIN:
+                _drop(row)
+                continue
+        try:
+            out[k] = shape(Path(row["path"]), Path(c["out"]), c["seconds"], c.get("ambience", False))
+            good += 1
+            if heard is not None and s:
+                heard[k] = s
+        except SfxError as e:
+            log(f"Bỏ qua tiếng \"{c['want'][:50]}\": {e}")
+    log(f"Tạo tiếng động trên máy (Stable Audio Open): {len(made)} tiếng, giữ {good} tiếng nghe đúng và lưu vào thư viện.")
+
+
 def fetch(cand: dict, out: Path, seconds: float, ambience: bool) -> Path:
     """Download the chosen sound (kept in data/sfx/web), cut it to start on the sound itself, bring it to the
     level every effect shares, and write it to `out`."""
@@ -503,9 +624,9 @@ def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log,
 
 def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Path]:
     """cues: [{want, line, seconds, ambience, beat, out}] -> {cue number: file ready for the mix}.
-    The sounds on this machine come first (the pack shipped with the app, and everything downloaded for
-    earlier videos); the web is only asked for what is still missing. Never raises for a missing sound:
-    a cue nothing fits simply gets no file."""
+    The sounds on this machine come first (the pack shipped with the app, and everything downloaded or made for
+    earlier videos); the web is only asked for what is still missing; what is still missing after that is made on
+    this machine when it has the sound model. Never raises for a missing sound: a cue nothing fits simply gets no file."""
     out: dict[int, Path] = {}
     _round(cues, list(range(len(cues))), local, out, log, heard)
     here = len(out)
@@ -517,7 +638,12 @@ def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Pa
             _round(cues, left, lambda text, amb: search(text, amb, deeper=True), out, log, heard)
         if len(out) == here and all(t > time.time() for k, t in _throttled.items() if k != "freesound"):
             log("Thư viện tiếng động miễn phí trên mạng đang giới hạn lượt tìm (nhập API key Freesound miễn phí ở trang Kết nối để có hạn mức lớn hơn).")
+    got = len(out)
+    left = [k for k in range(len(cues)) if k not in out]
+    if left and can_make():
+        _made(cues, left, out, log, heard)
     skipped = len(cues) - len(out)
     if cues:
-        log(f"Biên tập âm thanh: {here} tiếng có sẵn trên máy, {len(out) - here} tiếng tải mới (CC0)" + (f", bỏ {skipped} tiếng vì không có bản nào đúng." if skipped else "."))
+        log(f"Biên tập âm thanh: {here} tiếng có sẵn trên máy, {got - here} tiếng tải mới (CC0)" + (f", {len(out) - got} tiếng tạo trên máy" if len(out) > got else "")
+            + (f", bỏ {skipped} tiếng vì không có bản nào đúng." if skipped else "."))
     return out
