@@ -1573,7 +1573,10 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
                          # near or far, in a room or the open air: from the director's words and the scene's picture
                          "space": sfx.space_of(wanted[i], scenes[i].get("image_prompt") or "", scenes[i].get("place") or "", looks.get(scenes[i].get("place") or "", "")),
                          "seconds": max(1.0, hits["tail"]) if hits else max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
-                         "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")})
+                         "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3"),
+                         # what the scene shows, for a sound made from it (sfx.mm_run): its AI clip when it has one, else its picture
+                         "picture": {"video": str(proj / "motion" / f"{i:03d}.mp4") if scenes[i].get("video_prompt") and (proj / "motion" / f"{i:03d}.mp4").exists() else "",
+                                     "image": str(proj / "images" / f"{i:03d}.png")}})
         heard: dict = {}
         for k, path in sfx.find(cues, log, heard).items():
             out[web[k]] = path

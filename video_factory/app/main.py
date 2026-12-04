@@ -1565,7 +1565,7 @@ def redo_thumbnail(vid: int, body: dict):
 
 
 @app.post("/api/videos/{vid}/{action}")
-def video_action(vid: int, action: str):
+def video_action(vid: int, action: str, body: dict | None = None):
     v = _video(vid)
     if action not in ("cancel", "later", "now"):
         if action == "retry" and v["status"] == "queued":
@@ -1654,6 +1654,40 @@ def video_action(vid: int, action: str):
         db.update_video(vid, meta=meta)
         db.log(vid, "Trộn lại tiếng và dựng lại theo thiết lập kênh hiện tại (mức nhạc, phụ đề); kịch bản, giọng, ảnh, nhạc giữ nguyên"
                     + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
+        jobs.enqueue(vid)
+    elif action in ("redraw", "redraw_replace"):
+        # The pictures, the AI clips and the sound effects made again with the channel's settings as they are now (its
+        # style, face keeping, what its picture checks learned, the sound makers this machine has), and the video put
+        # together again: the script, the voices and the music track are kept. {"music_db": -2} also changes the music's
+        # level for this video by that much. Like a remix it goes up as a new video, with a new Short.
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản và giọng đọc để vẽ lại."))
+        proj = jobs.project_dir(vid)
+        for sub in ("images", "motion", "sfx", "places", "sheets"):
+            shutil.rmtree(proj / sub, ignore_errors=True)
+        for name in ("mix.wav", "final.mp4", "final.key"):
+            (proj / name).unlink(missing_ok=True)
+        for sc in sb.get("scenes", []):   # a second picture the repairs asked for was for the old drawing
+            sc.pop("alt_prompt", None)
+        sb.pop("continuity_checked", None)
+        jobs.save_storyboard(vid, sb)
+        meta = dict(v["meta"])
+        if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["delete_old"] = action == "redraw_replace" and bool(meta.get("youtube_before"))
+        if meta.get("teaser_id"):   # a new Short is cut from the new video
+            meta["teaser_before"] = [*meta.get("teaser_before", []), meta.pop("teaser_id")][-5:]
+            meta.pop("teaser_comment_id", None)
+        change = float((body or {}).get("music_db") or 0)
+        if change:
+            ch = db.get_channel(v["channel_id"]) or {}
+            base = float(meta["music_db"] if meta.get("music_db") is not None else ((ch.get("config") or {}).get("music_db") or 0))
+            meta["music_db"] = max(-12.0, min(12.0, base + change))
+        meta["redrawn"] = int(meta.get("redrawn", 0)) + 1
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Vẽ lại ảnh, clip AI và làm lại tiếng động theo thiết lập kênh hiện tại; kịch bản, giọng và nhạc giữ nguyên"
+                    + (f"; mức nhạc {meta['music_db']:+g} dB" if change else "") + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
         jobs.enqueue(vid)
     elif action in ("music_ok", "music_up", "music_down"):   # the owner heard the music (status "music")
         if v["status"] != "music":

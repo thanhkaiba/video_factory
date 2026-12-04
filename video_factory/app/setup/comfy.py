@@ -51,6 +51,14 @@ def stop() -> None:
     _proc = None
 
 
+def free_memory() -> None:
+    """ComfyUI's models taken off the graphics card (loaded again by its next picture), so another engine has the room."""
+    if images.comfy_alive():
+        from .. import http
+
+        http.request(config.get("comfy_url").rstrip("/") + "/free", method="POST", body={"unload_models": True, "free_memory": True}, timeout=30)
+
+
 def ensure_running(log=print) -> None:
     if images.comfy_alive():
         return

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import config, db
 from .. import languages, llm
-from ..pipeline import fonts, images, music, render, script, tts
+from ..pipeline import fonts, images, music, render, script, sfx, tts
 from . import comfy, tasks
 
 FFMPEG_ZIP = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
@@ -156,6 +156,18 @@ MODEL_SETS = {
             ("google-t5/t5-base", "model.safetensors", "text_encoders"),
         ],
         "rename": {"model.safetensors": "t5_base.safetensors"},   # the name ComfyUI's workflow asks for
+    },
+    # Stability's model made for sound effects (2026): far more lifelike than Stable Audio Open, 8 steps; used in its
+    # place when installed. Same licence (Stability AI Community License). Needs ComfyUI 0.22 or later.
+    "stable_audio_3": {
+        "size_gb": 3.5,
+        "title": "Stable Audio 3 Small-SFX (tiếng động giống thật hơn nhiều, ~3,5 GB, cần ComfyUI mới)",
+        "min_vram": 6,
+        "group": "Tiếng động",
+        "files": [
+            ("Comfy-Org/stable-audio-3", "checkpoints/stable_audio_3_small_sfx.safetensors", "checkpoints"),
+            ("Comfy-Org/stable-audio-3", "text_encoders/t5gemma_b_b_ul2.safetensors", "text_encoders"),
+        ],
     },
 }
 
@@ -362,6 +374,29 @@ def install_musicgen(log) -> None:
     test.parent.mkdir(parents=True, exist_ok=True)
     providers.generate_music("local_musicgen", "calm acoustic guitar", "calm", 30, test)
     test.unlink(missing_ok=True)
+
+
+# MMAudio (sound effects from the scene's picture or clip), at the version its worker was written against
+MMAUDIO_ZIP = "https://github.com/hkchengrex/MMAudio/archive/974010a026c731054592d8f777218bd9d85a6c24.zip"
+
+
+def install_mmaudio(log) -> None:
+    """Sound effects made from what each scene shows. Its own environment; the weights (~6 GB with its CLIP) are
+    fetched by a first test sound, so a video never waits for them."""
+    venv = sfx.mm_home() / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    log("Cài PyTorch cho MMAudio (vài GB)...")
+    _pip(py, ["torch", "torchvision", "torchaudio", "--index-url", _torch_index()], log)
+    _pip(py, [f"mmaudio @ {MMAUDIO_ZIP}"], log)
+    log("Tải model MMAudio lần đầu (~6 GB) và tạo thử một tiếng động...")
+    test = sfx.mm_home() / "test.wav"
+    test.unlink(missing_ok=True)
+    got = sfx.mm_run([{"key": "t", "prompt": "a wooden door knock", "negative": sfx.MM_NEG, "seconds": 3.0, "seed": 1, "out": str(test)}], log)
+    if not (got.get("t") or {}).get("ok") or not test.exists():
+        raise RuntimeError("MMAudio chưa tạo được tiếng thử: " + str((got.get("t") or {}).get("error") or "không rõ lỗi"))
+    test.unlink(missing_ok=True)
+    log("MMAudio đã chạy được.")
 
 
 def install_vieneu(log) -> None:
@@ -759,6 +794,7 @@ INSTALLERS = {
     "tts_voxcpm": ("Cài VoxCPM2 (Giọng của tôi)", install_voxcpm),
     "tts_fish_voices": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
+    "sfx_mmaudio": ("Cài MMAudio (tiếng động theo hình)", install_mmaudio),
     "tts_aivis": ("Cài AivisSpeech Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("aivis")(log)),
     "tts_voicevox": ("Cài VOICEVOX Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("voicevox")(log)),
 }
@@ -1142,6 +1178,9 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "install": True, "link": "https://aivis-project.com/", "hint": "Bấm Cài: app tự tải AivisSpeech Engine (~0,3 GB + giọng mặc định), giải nén và tự bật ở cổng 10101 khi cần."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "install": True, "link": "https://voicevox.hiroshiba.jp/", "hint": "Bấm Cài: app tự tải VOICEVOX Engine (bản NVIDIA ~3 GB nếu máy có card NVIDIA, bản CPU ~1,9 GB), giải nén và tự bật ở cổng 50021 khi cần."},
         *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],
+        {"group": "Tiếng động", "key": "sfx_mmaudio", "title": "MMAudio (tạo tiếng động theo đúng hình và clip của cảnh, ~10 GB kèm PyTorch, cần card NVIDIA 8 GB; model chỉ được phép dùng phi thương mại - CC BY-NC)",
+         "ok": sfx.mm_ready() or None, "detail": "đã cài" if sfx.mm_ready() else "chưa cài",
+         "install": True, "optional": True, "link": "https://github.com/hkchengrex/MMAudio", "link_text": "Trang model"},
         {"group": "Nhạc nền", "key": "music", "title": "Thư viện nhạc có sẵn (dự phòng)", "ok": None if not tracks else True, "detail": f"{tracks} file trong data/music" if tracks else "Trống: chép file nhạc vào data/music/<mood>/ (không bắt buộc)"},
         {"group": "YouTube", "key": "youtube", "title": "OAuth client của Google", "ok": bool(config.get("youtube_client_secret")), "detail": "Đã nhập" if config.get("youtube_client_secret") else "Chưa nhập client_secret.json", "settings": True},
     ]
