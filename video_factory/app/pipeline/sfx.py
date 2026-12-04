@@ -482,7 +482,7 @@ def _made(cues: list[dict], left: list[int], out: dict[int, Path], log, heard: d
                 _drop(row)
                 continue
         try:
-            out[k] = shape(Path(row["path"]), Path(c["out"]), c["seconds"], c.get("ambience", False))
+            out[k] = shape(Path(row["path"]), Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"))
             good += 1
             if heard is not None and s:
                 heard[k] = s
@@ -521,18 +521,98 @@ def raw_file(cand: dict, ambience: bool = False) -> Path:
     return raw
 
 
-def shape(raw: Path, out: Path, seconds: float, ambience: bool) -> Path:
+# --- counted hits: "four slow strikes on the iron bar", "tapping twice" ---------------------------------------------
+# No library recording and no sound model keeps a count: a recording of someone tapping taps ten times, a recording of a
+# bell strikes when it likes, and an effect is cut to its few seconds wherever that falls. So a counted sound is found
+# (or made) as ONE hit, cut at the end of that hit, and laid down the asked number of times at a steady pace.
+_NUM = {"once": 1, "one": 1, "single": 1, "twice": 2, "thrice": 3, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+        **{str(k): k for k in range(2, 9)}}
+_HIT_WORDS = r"(?:times|strikes?|knocks?|taps?|raps?|clangs?|blows?|hits?|thumps?|claps?|beats?|bangs?|chimes?|tolls?|strokes?|thuds?|slaps?|stomps?|pounds?)"
+_STRUCK = re.compile(r"\b(tap|knock|strik|struck|clang|rap|hit|thump|thud|clap|bang|chime|toll|beat|stomp|slap|pound|gong|kẻng|gõ)", re.I)
+_METAL = re.compile(r"clang|iron|metal|steel|bell|gong|chime|toll|anvil|rail|kẻng|pot|pan|bowl", re.I)
+
+
+def counted(want: str) -> dict | None:
+    """{n, single, spacing, tail} for a struck sound asked for a number of times (one to eight), else None. `single`: the
+    same sound described as one hit, for the search, the listener and the sound model."""
+    w = " ".join(str(want or "").lower().split())
+    if not _STRUCK.search(w):   # a rooster crowing twice is two crows, each longer than a hit: left as it is
+        return None
+    m = (re.search(r"\b(once|twice|thrice)\b", w)
+         or re.search(rf"\b(one|single|two|three|four|five|six|seven|eight|[2-8])\s+(?:[a-z-]+\s+){{0,2}}?{_HIT_WORDS}\b", w))
+    if not m or _NUM.get(m.group(1), 0) < 1:
+        return None
+    n = _NUM[m.group(1)]
+    slow = bool(re.search(r"\bslow(ly)?\b", w))
+    single = w[:m.start()] + re.sub(rf"^{m.group(1)}\s*(times\b)?", "", w[m.start():m.end()]) + w[m.end():]
+    single = re.sub(r"\b(slow(ly)?|then silence|then stopping)\b", "", single)
+    single = re.sub(r"\s+", " ", re.sub(r"\s+,", ",", single)).strip(" ,") + ", a single hit"
+    metal = bool(_METAL.search(w))
+    return {"n": n, "single": single, "spacing": (1.4 if slow else 0.9) if metal else (0.7 if slow else 0.34),
+            "tail": 1.8 if metal else 0.4}
+
+
+def _first_hit(wav: Path, cap: float) -> float:
+    """Where the first hit of a recording ends (seconds; the recording starts on it): before the next hit starts, at
+    most `cap`. Read from the loudness every 10 ms: the next hit is a rise back above half the peak after a fall."""
+    import array
+    import wave
+
+    with wave.open(str(wav), "rb") as f:
+        rate, ch, data = f.getframerate(), f.getnchannels(), array.array("h", f.readframes(f.getnframes()))
+    step = max(1, rate // 100) * ch   # 10 ms of interleaved samples
+    env = [max((abs(x) for x in data[k:k + step]), default=0) for k in range(0, len(data), step)]
+    if not env or max(env) == 0:
+        return cap
+    peak, low = max(env[:30] or env), False
+    for k, e in enumerate(env):
+        if k < 6:
+            continue
+        if e < 0.2 * peak:
+            low = True
+        elif low and e >= 0.45 * peak:
+            return max(0.08, min(cap, k / 100 - 0.01))
+    return min(cap, len(env) / 100)
+
+
+def _lay_hits(single: Path, out: Path, hits: dict) -> None:
+    """The one hit laid down hits["n"] times, hits["spacing"] seconds apart (each rings on under the next)."""
+    n, gap = int(hits["n"]), float(hits["spacing"])
+    chain = f"[0:a]asplit={n}" + "".join(f"[s{k}]" for k in range(n)) + ";"
+    chain += "".join(f"[s{k}]adelay={int(k * gap * 1000)}:all=1[d{k}];" for k in range(n))
+    chain += "".join(f"[d{k}]" for k in range(n)) + f"amix=inputs={n}:normalize=0:duration=longest[m]"
+    subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(single), "-filter_complex", chain, "-map", "[m]", "-c:a", "pcm_s16le", str(out)],
+                   stdin=subprocess.DEVNULL, check=True, capture_output=True)
+
+
+def shape(raw: Path, out: Path, seconds: float, ambience: bool, hits: dict | None = None) -> Path:
     """Cut to start on the sound, cleaned (no rumble under 70 Hz, no harsh top over 12 kHz, no click at the start),
-    brought to a common loudness by its average (a long sound is never as loud as the voice; the peak is capped)."""
+    brought to a common loudness by its average (a long sound is never as loud as the voice; the peak is capped).
+    hits (see counted): only the first hit of the recording is kept, laid down the asked number of times."""
     ff = config.find_tool("ffmpeg")
     out.parent.mkdir(parents=True, exist_ok=True)
     cut = out.with_suffix(".cut.wav")
     # a bed skips the first second (handling noise) and keeps a long stretch; an effect starts exactly where
     # the sound starts, so it lands on the moment the director placed it
-    trim = f"atrim=start=1:end={1 + max(20.0, seconds):.1f},asetpts=PTS-STARTPTS" if ambience else f"silenceremove=start_periods=1:start_threshold=-42dB,atrim=0:{max(1.0, seconds):.1f}"
+    trim = f"atrim=start=1:end={1 + max(20.0, seconds):.1f},asetpts=PTS-STARTPTS" if ambience else f"silenceremove=start_periods=1:start_threshold=-42dB,atrim=0:{max(1.0, seconds, (hits or {}).get('tail', 0)):.1f}"
     clean = "highpass=f=70,lowpass=f=12000" + ("" if ambience else ",afade=t=in:d=0.015")
     try:
         subprocess.run([ff, "-y", "-v", "error", "-i", str(raw), "-af", trim + "," + clean + ",aresample=48000", "-ac", "2", "-c:a", "pcm_s16le", str(cut)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
+        if hits and not ambience:
+            one, laid = out.with_suffix(".one.wav"), out.with_suffix(".laid.wav")
+            try:
+                end = _first_hit(cut, float(hits["tail"]))
+                fade = min(0.25, end / 3)
+                subprocess.run([ff, "-y", "-v", "error", "-i", str(cut), "-af", f"atrim=0:{end:.3f},afade=t=out:st={end - fade:.3f}:d={fade:.3f}",
+                                "-c:a", "pcm_s16le", str(one)], stdin=subprocess.DEVNULL, check=True, capture_output=True)
+                if int(hits["n"]) > 1:
+                    _lay_hits(one, laid, hits)
+                    laid.replace(cut)
+                else:
+                    one.replace(cut)
+            finally:
+                one.unlink(missing_ok=True)
+                laid.unlink(missing_ok=True)
         mean, peak = _level(cut)
         # beds and effects alike by their average level (effects a little louder), the peak never past -6 dB: an effect
         # used to be pushed to its peak, so a long sound came out as loud as the narrator
@@ -610,7 +690,7 @@ def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log,
     for k, (p, cand, raw, s) in best.items():
         c = cues[k]
         try:
-            out[k] = shape(raw, Path(c["out"]), c["seconds"], c.get("ambience", False))
+            out[k] = shape(raw, Path(c["out"]), c["seconds"], c.get("ambience", False), c.get("hits"))
             _remember(cand, c["want"])
             if heard is not None:
                 heard[k] = s

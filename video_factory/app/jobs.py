@@ -1563,8 +1563,14 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
         elif not api:
             web.append(i)
     if web:  # the sounds on this machine first, then (when allowed) the free library on the web
-        cues = [{"want": wanted[i], "line": scenes[i]["narration"], "seconds": max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
-                 "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")} for i in web]
+        cues = []
+        for i in web:
+            # a sound asked for a number of times (four strikes of the bell bar, tapping twice) is found as ONE hit and laid
+            # down that many times (sfx.counted): no recording keeps the count, and cutting one to a few seconds breaks it
+            hits = sfx.counted(wanted[i])
+            cues.append({"want": hits["single"] if hits else wanted[i], "line": scenes[i]["narration"], "hits": hits,
+                         "seconds": max(1.0, hits["tail"]) if hits else max(3.0, float(scenes[i].get("sfx_beat") or 0) + 0.8),
+                         "beat": bool(scenes[i].get("sfx_beat")), "ambience": False, "out": str(folder / f"{i:03d}.mp3")})
         heard: dict = {}
         for k, path in sfx.find(cues, log, heard).items():
             out[web[k]] = path
@@ -2251,6 +2257,13 @@ def run_pipeline(vid: int) -> None:
     fps = int(config.get("fps") or 30)
     # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
     chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api"))) if cfg.get("sfx", True) else ({}, set())
+    counted_len: dict[int, float] = {}   # a counted sound (sfx.counted) is heard to its last hit, however long that is
+    for i, path in chosen.items():
+        if sfx.counted(scenes[i].get("sfx") or ""):
+            try:
+                counted_len[i] = media_duration(path)
+            except Exception:  # noqa: BLE001
+                pass
     timeline, t = [], 0.0
     rhythm = cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short"
     for i, sc in enumerate(scenes):
@@ -2260,6 +2273,8 @@ def run_pipeline(vid: int) -> None:
         if i in chosen and float(sc.get("sfx_at") or 0) >= 0.9:
             pause = max(pause, 0.7)  # the sound lands in the silence after the line
         beat = float(sc.get("sfx_beat") or 0) if cfg.get("voice_direction", True) and i in sure else 0.0
+        if beat and i in counted_len:   # four slow strikes take longer than the director's beat: the narrator waits for all of them
+            beat = max(beat, min(7.0, counted_len[i] - 0.5))
         opens = beat and float(sc.get("sfx_at") or 0) <= 0.1  # the sound first, then the line
         lead = VOICE_LEAD + (beat if opens else 0)
         if beat and not opens:
@@ -2284,7 +2299,7 @@ def run_pipeline(vid: int) -> None:
             at = float(scenes[i].get("sfx_at") or 0)
             tl = timeline[i]
             beat = tl.get("beat") or 0
-            tl["sfx_len"] = beat + 0.6 if beat else 3.5  # a beat is heard for as long as the narrator waits
+            tl["sfx_len"] = max(beat + 0.6 if beat else 3.5, counted_len.get(i, 0.0))  # a beat is heard for as long as the narrator waits
             if at >= 0.9:  # in the silence after the line: full level
                 tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + tl["audio_dur"] + (0.25 if beat else 0.05), 0.7 if beat else 0.6
             elif at <= 0.1:  # opens the scene, ahead of the first word (alone, when the director asked for a beat)
