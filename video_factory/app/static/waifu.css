@@ -3858,3 +3858,26 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
 
 /* ---- the workshop floor is a drawn one (worn stone and iron plates seen from above), laid as a tile that meets itself */
 .fx-shop.open .fx-hall { background:radial-gradient(ellipse 120% 90% at 50% 45%, #0000 30%, #0b0705d9 100%), url('/static/art/factory3/floor.webp?v=7') 0 0 / 560px 560px repeat, #241c17 !important; }
+
+/* ---- the yard outside the workshops stands on the same factory floor, in a frame of its own; on a phone the rail's
+   slots narrow further so a line of five or six boxes is not cut at the trunk */
+.fx-yard { padding:14px 12px 16px; border-radius:22px; background:radial-gradient(ellipse 130% 85% at 50% 25%, #0000 30%, #0b0705cc 100%), url('/static/art/factory3/floor.webp?v=7') 0 0 / 520px 520px repeat, #241c17; box-shadow:inset 0 0 0 2px #5a3e2a, inset 0 0 40px #000a, 0 14px 30px #0006; }
+@media (max-width:760px) {
+  .fx-yard { padding:8px 5px 10px; border-radius:16px; }
+  .fx-rail { gap:5px; }
+  .fx-rail .fx-slot { min-width:30px; }
+  .fx-rail .fx-slot-free { flex:0 1 38px; }
+  .fx-rail .fx-slot .fx-ch { width:18px; height:18px; left:-4px; top:-6px; } .fx-rail .fx-slot .fx-ch img, .fx-rail .fx-slot .fx-ch .avatar { width:16px !important; height:16px !important; }
+}
+
+/* ---- the boxes are drawn on their own iron trucks (wheels part of the picture, every plate at the same spot): the
+   number sits on the plate, the wheels stand on the rail, and the separate drawn truck is gone */
+.fx-box .fx-crate { object-fit:contain; object-position:50% 100%; }
+.fx-box .fx-num { position:relative; top:7%; }
+.fx-shop.open .fx-hall .fx-ride .fx-cart, .fx-cart { display:none !important; }
+.fx-shop.open .fx-hall .fx-ride, .fx-shop.open .fx-hall.run .fx-work, .fx-shop.open .fx-hall .fx-up, .fx-shop.open .fx-hall .fx-need { width:108px !important; height:108px !important; offset-anchor:50% 80%; }
+.fx-shop.open .fx-hall .fx-work::before, .fx-shop.open .fx-hall .fx-work::after, .fx-shop.open .fx-hall .fx-up::before, .fx-shop.open .fx-hall .fx-up::after { bottom:-2px; right:66%; }
+.fx-shop.open .fx-hall .fx-work::after, .fx-shop.open .fx-hall .fx-up::after { right:auto; left:66%; }
+@media (orientation:portrait) and (max-width:820px) {
+  .fx-shop.open .fx-hall .fx-ride, .fx-shop.open .fx-hall.run .fx-work, .fx-shop.open .fx-hall .fx-up, .fx-shop.open .fx-hall .fx-need { width:94px !important; height:94px !important; }
+}

@@ -1715,7 +1715,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
   const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
   const FX_ART = "/static/art/factory3/";
-  const FX_V = "?v=7";   // the pictures are kept a week by browsers: a new number when the crews are redrawn
+  const FX_V = "?v=8";   // the pictures are kept a week by browsers: a new number when the crews are redrawn
   // each workshop has its own crew: the 4090 the bikini set, the 5070 the qipao set ("2"); another machine takes turns
   const fxSet = (id) => ({ "5090-12g": "2", "may-anh-hung-4090": "" })[id] ?? (machines().indexOf(id) % 2 ? "2" : "");
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
@@ -1743,7 +1743,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // the boxes are drawn (1920s steam factory): a rusty iron box at first, finer at each step, a worn 1930s red tin
   // box for YouTube and the Short; a failed one is the rusty box, cracked by the page (fx-k-err)
   const FX_BOXPIC = { wait: "wait", script: "wait", voice: "voice", pics: "pics", cut: "cut", post: "post", short: "short", air: "short", err: "wait" };
-  const fxCarton = (k) => `<img class="fx-crate" src="${FX_ART}box_${FX_BOXPIC[k] || "wait"}.webp" alt="" draggable="false">`;
+  const fxCarton = (k) => `<img class="fx-crate" src="${FX_ART}box_${FX_BOXPIC[k] || "wait"}.webp${FX_V}" alt="" draggable="false">`;
   const fxCartonSvg = (k) => { const [lid, body, neon, deco] = FX_BOX[k] || FX_BOX.wait;
     return `<svg class="fx-crate" viewBox="0 0 64 60" aria-hidden="true"><rect x="6" y="18" width="52" height="38" rx="3" fill="${body}" stroke="${neon}" stroke-width="2.5"/><path d="M4 12h56v8H4z" fill="${lid}" stroke="${neon}" stroke-width="2.5" stroke-linejoin="round"/><path d="M9 21h46" stroke="#fff1" stroke-width="2"/><path d="M8 52h6M50 52h6" stroke="${neon}" stroke-width="2" stroke-linecap="round" opacity=".8"/>${deco}</svg>`; };
   // the video a machine makes after the one it is on: one it has already taken and keeps waiting, else the first
@@ -1808,7 +1808,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       [0.4, 3.42, 1], [0.6, 3.46], [0.82, 3.42], [0.94, 3.62], [0.92, 3.92], [0.8, 4.16], [0.6, 4.22, 1], [0.38, 4.26], [0.16, 4.2], [-0.12, 4.34]],
   };
   function fxLayout(hall, W, Hh, up, flip) {
-    const P = FX_ROUTE[up ? "tall" : "wide"].map(([x, y, st]) => [(flip ? 1 - x : x) * W, up ? Hh - y * W : y * Hh, st]);
+    const P = FX_ROUTE[up ? "tall" : "wide"].map(([x, y, st]) => [(flip ? 1 - x : x) * W, up ? (y + 0.62) * W : (1.345 - y) * Hh, st]);   // the rail comes in at the top and works its way down
     const f = (n) => n.toFixed(1), segs = [];
     for (let i = 0; i < P.length - 1; i++) {   // a smooth curve through the points (Catmull-Rom as Béziers)
       const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
@@ -1871,7 +1871,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const [id, j] of [...taken, ...line]) (lanes[fxLane(j)] || lanes[""]).push([id, j]);
     // the yard, made once for these machines: the shared rail on top, a trunk rail down the side, a branch into each
     // machine's workshop: its own rail, then the hall
-    const skel = "v6|" + ids.join("|");
+    const skel = "v7|" + ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-yard">
