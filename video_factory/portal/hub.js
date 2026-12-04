@@ -1715,7 +1715,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   const FX_ST = [["script", "Kịch bản", 8, [0, .15]], ["voice", "Giọng", 24.5, [.15, .25]], ["pics", "Hình ảnh", 41, [.25, .7]], ["cut", "Dựng", 57.5, [.7, .95]], ["post", "Đăng YouTube", 75, [.95, 1]], ["short", "Cắt Short", 91.5, [1, 1]]];
   const FX_PIC = { script: "script", voice: "voice", pics: "images", cut: "edit", post: "upload", short: "shorts" };
   const FX_ART = "/static/art/factory3/";
-  const FX_V = "?v=6";   // the pictures are kept a week by browsers: a new number when the crews are redrawn
+  const FX_V = "?v=7";   // the pictures are kept a week by browsers: a new number when the crews are redrawn
   // each workshop has its own crew: the 4090 the bikini set, the 5070 the qipao set ("2"); another machine takes turns
   const fxSet = (id) => ({ "5090-12g": "2", "may-anh-hung-4090": "" })[id] ?? (machines().indexOf(id) % 2 ? "2" : "");
   const fxSt = (k) => FX_ST.find(([x]) => x === k);
@@ -1871,7 +1871,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     for (const [id, j] of [...taken, ...line]) (lanes[fxLane(j)] || lanes[""]).push([id, j]);
     // the yard, made once for these machines: the shared rail on top, a trunk rail down the side, a branch into each
     // machine's workshop: its own rail, then the hall
-    const skel = "v5|" + ids.join("|");
+    const skel = "v6|" + ids.join("|");
     if (box._skel !== skel) {
       box._skel = skel;
       box.innerHTML = `<div class="fx-yard">

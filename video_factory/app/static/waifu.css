@@ -3855,3 +3855,6 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
   .fx-shop.open .fx-st-n { bottom:var(--lb, -40px); }
   .fx-shop.open .fx-hall .fx-ride .fx-cart { bottom:-19px; height:30px; }
 }
+
+/* ---- the workshop floor is a drawn one (worn stone and iron plates seen from above), laid as a tile that meets itself */
+.fx-shop.open .fx-hall { background:radial-gradient(ellipse 120% 90% at 50% 45%, #0000 30%, #0b0705d9 100%), url('/static/art/factory3/floor.webp?v=7') 0 0 / 560px 560px repeat, #241c17 !important; }
