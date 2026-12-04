@@ -190,7 +190,9 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # story's general one, which would carry one country's land and houses into every picture
     # What the channel's picture checks taught (learn.py): said positively, right after the scene, for a scene whose
     # prompt shows such a place - the only way to keep the fault out, since a negative prompt does nothing at CFG 1.
-    taught = learn.fixes(sb, prompt) if era else ""
+    # Also in a place's own reference picture (era=False): every scene there copies it, so a wall clock left in it was
+    # in every scene of video #81's granary yard on its redraw.
+    taught = learn.fixes(sb, prompt)
     parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
@@ -836,6 +838,15 @@ def _usable(path: Path) -> bool:
         return True
 
 
+def _sheet_brief(what: str, intended: str, sb: dict) -> dict:
+    """What a reference picture is checked against. The faults the channel's model keeps adding are named as part of
+    what it must show: a wall clock is small in a wide view of a yard and was let through as a small flaw (video #81's
+    granary yard), and every scene drawn from that picture then had it and was rejected for it."""
+    bad = learn.avoids(sb)
+    must = f" Every scene will copy this picture, so NOTHING of these may be anywhere in it, however small: {', '.join(bad)}." if bad else ""
+    return {"image_prompt": intended.rstrip(". ") + "." + must, "narration": f"Reference sheet: {what}"}
+
+
 def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
     """A reference picture made before, approved again under the current rules (once: a mark file keeps the answer).
     False when it fails now, so it is drawn again."""
@@ -843,7 +854,7 @@ def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
     if mark.exists() or path.with_suffix(f".kept{MASTER_RULES}").exists() or not (config.get("image_qa") and script.has_key()):
         return True   # approved, or already the best of its tries under these rules (not drawn again at every restart)
     try:
-        ok, problem, _ = script.check_image_scored(path, {"image_prompt": intended, "narration": f"Reference sheet: {what}"}, script.period_note(sb))
+        ok, problem, _ = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb))
     except llm.QuotaError:
         raise
     except script.ScriptError:
@@ -871,7 +882,7 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
         if not qa:
             return True
         try:
-            ok, problem, score = script.check_image_scored(path, {"image_prompt": intended, "narration": f"Reference sheet: {what}"}, script.period_note(sb))
+            ok, problem, score = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb))
         except llm.QuotaError:
             raise
         except script.ScriptError:
@@ -974,7 +985,8 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
             prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
         # drawn again when what it is drawn from changed (a new description, real photographs found, or a picture
         # made before these rules): every scene there copies it
-        key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")]).encode()).hexdigest()
+        taught = learn.fixes(sb, prompt)   # (a picture made before the place took these is drawn again)
+        key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")] + ([taught] if taught else [])).encode()).hexdigest()
         keyf = path.with_suffix(".key")
         if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key or not _master_ok(path, f"bối cảnh {name}", prompt, sb, log)):
             path.unlink(missing_ok=True)
