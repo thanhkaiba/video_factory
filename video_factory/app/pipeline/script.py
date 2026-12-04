@@ -2038,14 +2038,75 @@ def keep_promise(ch: dict, sb: dict, log=print) -> None:
     if out.get("ok"):
         log("Kiểm câu mở đầu: 60 giây đầu đã giữ đúng lời hứa của tiêu đề.")
         return
-    allowed, changed = {i for i, _ in opening}, 0
+    allowed, changed = {i for i, _ in opening}, []
     for r in out.get("scenes") or []:
         i, text = r.get("i"), str(r.get("narration") or "").strip()
         if i in allowed and text and 0.6 <= len(text) / max(1, len(scenes[i].get("narration") or "")) <= 1.6:
             scenes[i]["narration"] = text
             scenes[i].pop("spoken", None)  # the director's reading of the old line no longer fits
-            changed += 1
-    log(f"Kiểm câu mở đầu: {out.get('problem') or 'chưa giữ lời hứa của tiêu đề'} → viết lại {changed} cảnh mở đầu.")
+            changed.append(i)
+    log(f"Kiểm câu mở đầu: {out.get('problem') or 'chưa giữ lời hứa của tiêu đề'} → viết lại {len(changed)} cảnh mở đầu.")
+    if changed:
+        try:
+            refit_scenes(ch, sb, changed, log)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the new lines stay; only their check and pictures are not brought up to them
+            log(f"Chưa soát lại được các cảnh mở đầu vừa viết lại ({str(e)[:160]}).")
+
+
+REFIT_SCHEMA = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+        "i": {"type": "integer"}, "narration": {"type": "string"}, "image_prompt": {"type": "string"}, "fixed": {"type": "string"}},
+        "required": ["i", "narration", "image_prompt", "fixed"], "additionalProperties": False}}},
+    "required": ["scenes"],
+    "additionalProperties": False,
+}
+
+
+def refit_scenes(ch: dict, sb: dict, idxs: list[int], log=print) -> None:
+    """Scenes whose narration was rewritten after the review and the art direction (the opening, by keep_promise):
+    their new lines checked against the rest of the script (names, how people address each other, numbers, what has
+    happened so far) and fixed where they break it, and their picture described again for what the new line says -
+    the old picture was planned for the old words."""
+    scenes = sb.get("scenes") or []
+    idxs = [i for i in idxs if 0 <= i < len(scenes)]
+    if not idxs:
+        return
+    looks = "\n".join(f"- {c.get('name')}: {c.get('look')}" for c in sb.get("cast") or [] if isinstance(c, dict))
+    rest = "\n".join(f"[{i}] {sc.get('narration') or ''}" for i, sc in enumerate(scenes) if i not in idxs)[:9000]
+    mine = "\n".join(f"[{i}] narration: {scenes[i].get('narration') or ''}\n    picture planned for the OLD line: {scenes[i].get('image_prompt') or ''}"
+                     f"\n    shot: {scenes[i].get('shot') or ''} | cast: {', '.join(scenes[i].get('cast') or [])} | place: {scenes[i].get('place') or ''}" for i in idxs)
+    out = _ask(
+        "The opening lines of a narrated video were just rewritten so the first minute keeps the title's promise, after the "
+        "script had been reviewed and its pictures planned. Bring those scenes up to the rest of the video:\n"
+        "1. `narration`: the new line, fixed ONLY where it contradicts the rest of the script - a name, how a character "
+        "addresses another (keep the same form of address as everywhere else), a number or amount, the time of day, "
+        "something told as already known that the viewer has not learned yet. Same language and about the same length. "
+        "When nothing contradicts, return it unchanged. `fixed`: what you changed in a few words, '' when nothing.\n"
+        "2. `image_prompt`: the picture for the NEW line, in English, written like the old one (same style of description, "
+        "same shot size, the same people by their fixed looks, the same place), changed only so it shows what the new "
+        "line says. Never letters, numbers or words to be read in the picture.",
+        f"Setting: {sb.get('setting', '')}\nFixed looks of the cast:\n{looks or '(none)'}\n\n"
+        f"REWRITTEN SCENES:\n{mine}\n\nTHE REST OF THE SCRIPT (for consistency):\n{rest}",
+        REFIT_SCHEMA, max_tokens=8000,
+    )
+    fixed, redrawn = [], 0
+    for r in out.get("scenes") or []:
+        i = r.get("i")
+        if i not in idxs:
+            continue
+        text, prompt = str(r.get("narration") or "").strip(), str(r.get("image_prompt") or "").strip()
+        if text and text != scenes[i].get("narration") and 0.6 <= len(text) / max(1, len(scenes[i].get("narration") or "")) <= 1.6:
+            scenes[i]["narration"] = text
+            fixed.append(f"[{i + 1}] {str(r.get('fixed') or '')[:80]}")
+        if prompt and prompt != scenes[i].get("image_prompt"):
+            scenes[i]["image_prompt"] = prompt
+            scenes[i].pop("alt_prompt", None)   # a second angle planned for the old picture
+            redrawn += 1
+    log(f"Soát lại {len(idxs)} cảnh mở đầu vừa viết: " + (f"sửa cho khớp kịch bản ({'; '.join(fixed)}), " if fixed else "khớp với phần còn lại, ")
+        + f"mô tả lại ảnh {redrawn} cảnh theo lời mới.")
 
 
 def market(ch: dict, sb: dict, log=print) -> None:
