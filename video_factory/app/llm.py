@@ -364,12 +364,16 @@ def _parse(text: str, schema: dict, who: str) -> dict:
         data = None
     if not isinstance(data, dict):
         raise LLMError(f"{who} không trả về JSON hợp lệ: {text[:200] or '(trống)'}")
-    # A text or list the model left out because it had nothing to say there (the 'advice' of a check that found nothing):
-    # empty, not a failed step. Anything else missing (a yes/no, a number, an object) is still a failed answer.
+    # A verdict's explanation the model left out because it had nothing to say there (the 'advice' of a check that found
+    # nothing): empty, not a failed step. Only in a verdict (its yes/no answered) and only a text: a missing list or the
+    # text of a script, an outline or a title is a broken answer, to be asked again rather than taken as empty.
     props = schema.get("properties") or {}
-    for k in schema.get("required", []):
-        if k not in data and (props.get(k) or {}).get("type") in ("string", "array"):
-            data[k] = "" if props[k]["type"] == "string" else []
+    req = schema.get("required", [])
+    flags = [k for k in req if (props.get(k) or {}).get("type") == "boolean"]
+    if flags and all(k in data for k in flags):
+        for k in req:
+            if k not in data and (props.get(k) or {}).get("type") == "string":
+                data[k] = ""
     missing = [k for k in schema.get("required", []) if k not in data]
     if missing:
         raise LLMError(f"{who} trả về thiếu trường: {', '.join(missing)}")

@@ -183,6 +183,10 @@ class Learner:
         self.used = 0
         self.rules = load(ch)
         self.mine: set[str] = set(sb.get("learned_mine") or [])   # the rules this video was rejected for (each counted once for it)
+        # the keys a lesson writes exist from the start: the lesson thread then only replaces values, never adds a key
+        # while the storyboard is being saved by the drawing thread (a dict growing mid-save fails the save)
+        sb.setdefault("learned_mine", sorted(self.mine))
+        sb.setdefault("learned", [])
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
 
@@ -221,6 +225,10 @@ class Learner:
                 self.mine.add(key)
                 r["videos"] += 1
             fresh.append(r)
+        # a known rule the answer left out is kept as it was: one lesson that found nothing (or merged badly) must not
+        # wipe what the channel learned over many videos
+        back = {r["avoid"].lower() for r in fresh}
+        fresh += [r for k, r in old.items() if k not in back]
         self.rules = clean(fresh)
         with self._lock:
             self.used = upto
@@ -238,5 +246,7 @@ class Learner:
             return
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=300)
+            if self._thread.is_alive():   # still asking: a second lesson beside it would save over its answer
+                return
         if len(self.problems) - self.used >= 3:
             self._lesson()

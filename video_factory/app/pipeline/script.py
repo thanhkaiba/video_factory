@@ -2058,16 +2058,39 @@ def keep_promise(ch: dict, sb: dict, log=print) -> None:
             raise
         except Exception as e:  # noqa: BLE001 - the new lines stay; only their check and pictures are not brought up to them
             log(f"Chưa soát lại được các cảnh mở đầu vừa viết lại ({str(e)[:160]}).")
+            for i in changed:   # the old speakers only while they still match the new line's quotes
+                if len(_QUOTED.findall(scenes[i].get("narration") or "")) != len(scenes[i].get("speakers") or []):
+                    _respeak(scenes[i], None)
 
 
 REFIT_SCHEMA = {
     "type": "object",
     "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
-        "i": {"type": "integer"}, "narration": {"type": "string"}, "image_prompt": {"type": "string"}, "fixed": {"type": "string"}},
-        "required": ["i", "narration", "image_prompt", "fixed"], "additionalProperties": False}}},
+        "i": {"type": "integer"}, "narration": {"type": "string"}, "image_prompt": {"type": "string"}, "fixed": {"type": "string"},
+        "speakers": {"type": "array", "items": {"type": "string"}}},
+        "required": ["i", "narration", "image_prompt", "fixed", "speakers"], "additionalProperties": False}}},
     "required": ["scenes"],
     "additionalProperties": False,
 }
+
+
+_QUOTED = re.compile(r'("[^"]+"|“[^”]+”|「[^」]+」|『[^』]+』)')   # (as jobs._QUOTE: the quoted lines the voices read)
+
+
+def _respeak(sc: dict, speakers) -> None:
+    """A scene whose narration changed after the director split it among the voices: who says each quoted line is set
+    again from `speakers` (each keeping the feeling the director gave that speaker's line), or, when it does not match
+    the quotes, cleared - the narrator reads the scene rather than the wrong character reading a line."""
+    names = [str(n).strip() for n in speakers or [] if str(n).strip()][:8]
+    if not sc.get("speakers") and not names:
+        return
+    if names and len(_QUOTED.findall(sc.get("narration") or "")) == len(names):
+        old = {str(x.get("who") or ""): x.get("delivery") or "" for x in sc.get("speech") or [] if isinstance(x, dict)}
+        sc["speakers"] = names
+        sc["speech"] = [{"who": w, "delivery": old.get(w, "")} for w in names]
+    else:
+        sc.pop("speakers", None)
+        sc.pop("speech", None)
 
 
 def refit_scenes(ch: dict, sb: dict, idxs: list[int], log=print) -> None:
@@ -2092,7 +2115,9 @@ def refit_scenes(ch: dict, sb: dict, idxs: list[int], log=print) -> None:
         "When nothing contradicts, return it unchanged. `fixed`: what you changed in a few words, '' when nothing.\n"
         "2. `image_prompt`: the picture for the NEW line, in English, written like the old one (same style of description, "
         "same shot size, the same people by their fixed looks, the same place), changed only so it shows what the new "
-        "line says. Never letters, numbers or words to be read in the picture.",
+        "line says. Never letters, numbers or words to be read in the picture.\n"
+        "3. `speakers`: who says each quoted line (in quotation marks) of your final narration, in order, by the "
+        "character's name as the script uses it ('narrator' for a quote the narrator reads); [] when it has no quotes.",
         f"Setting: {sb.get('setting', '')}\nFixed looks of the cast:\n{looks or '(none)'}\n\n"
         f"REWRITTEN SCENES:\n{mine}\n\nTHE REST OF THE SCRIPT (for consistency):\n{rest}",
         REFIT_SCHEMA, max_tokens=8000,
@@ -2110,6 +2135,10 @@ def refit_scenes(ch: dict, sb: dict, idxs: list[int], log=print) -> None:
             scenes[i]["image_prompt"] = prompt
             scenes[i].pop("alt_prompt", None)   # a second angle planned for the old picture
             redrawn += 1
+        _respeak(scenes[i], r.get("speakers"))
+    for i in idxs:   # a scene the answer left out: its quotes no longer match the old speakers, so none is guessed
+        if not any(r.get("i") == i for r in out.get("scenes") or []):
+            _respeak(scenes[i], None)
     log(f"Soát lại {len(idxs)} cảnh mở đầu vừa viết: " + (f"sửa cho khớp kịch bản ({'; '.join(fixed)}), " if fixed else "khớp với phần còn lại, ")
         + f"mô tả lại ảnh {redrawn} cảnh theo lời mới.")
 
