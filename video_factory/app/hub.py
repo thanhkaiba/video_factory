@@ -620,13 +620,18 @@ def turn_key(job: dict, channel: str, served: dict) -> tuple:
     return (1, 0, last, created)
 
 
-def claim_next() -> bool:
-    """Called by the job runner when this machine has nothing queued. Returns True if it took a video."""
+def claim_next(only=None) -> bool:
+    """Called by the job runner when this machine has nothing queued. Returns True if it took a video.
+
+    only(key, entry, job) -> bool: take only a job it accepts (the made-ahead thread writing the scripts of a channel that
+    asks for them first, while the GPU is busy). Such a look keeps its own pace and stamp and says nothing about whether
+    the server is empty, so the free machine's own look (which takes anything) is never skipped because of it."""
     if not cloud.status().get("connected"):
         return False
-    if time.time() - _claim["at"] < 20:  # ask the server at most every 20 s
+    at, qkey, fkey = ("ahead_at", "ahead_qrev", "ahead_full") if only else ("at", "qrev", "full")
+    if time.time() - _claim.get(at, 0.0) < (60 if only else 20):  # ask the server at most every 20 s (60 s for a filtered look)
         return False
-    _claim["at"] = time.time()
+    _claim[at] = time.time()
     if _setting_up() or cloud.gate():
         return False  # installing (or not allowed to work): not free for new videos
     cfg = cloud._settings()
@@ -634,10 +639,11 @@ def claim_next() -> bool:
     # The portal stamps hub/qrev whenever it puts a video in the queue: when the stamp has not moved, there is nothing
     # new to take (a full look still every 10 minutes, for videos released by another machine).
     qrev = cloud._db("GET", f"{base}/hub/qrev")
-    if qrev == _claim.get("qrev") and time.time() - _claim.get("full", 0) < 600:
-        _claim["empty"] = time.time()  # nothing new on the server: a video kept for later may run
+    if qrev == _claim.get(qkey) and time.time() - _claim.get(fkey, 0) < 600:
+        if not only:
+            _claim["empty"] = time.time()  # nothing new on the server: a video kept for later may run
         return False
-    _claim.update(qrev=qrev, full=time.time())
+    _claim.update({qkey: qrev, fkey: time.time()})
     with _lock:
         if not _mem["channels"]:
             _mem["channels"] = cloud._db("GET", f"{base}/channels") or {}
@@ -685,6 +691,8 @@ def claim_next() -> bool:
         seen.add(jid)
         if j.get("pin") and j.get("pin") != me:   # put on another machine's rail on the portal: that one makes it
             continue
+        if only and (left or not only(key, e, j)):
+            continue
         job = _take(base, jid, abandoned=left)
         if not job:
             continue
@@ -697,8 +705,29 @@ def claim_next() -> bool:
         except Exception as ex:  # noqa: BLE001
             cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "error", "error": f"Máy {me} không bắt đầu được: {str(ex)[:300]}", "updated": _ms()})
             return False
-    _claim["empty"] = time.time()  # the server had nothing this machine could take
+    if not only:
+        _claim["empty"] = time.time()  # the server had nothing this machine could take
     return False
+
+
+def mine_only(key: str, entry: dict, job: dict) -> bool:
+    """A job no other machine would make: put on this machine's rail, or of a channel only this machine may run."""
+    me = cloud.worker_id()
+    allowed = {k for k, v in (entry.get("workers") or {}).items() if v}
+    return job.get("pin") == me or allowed == {me}
+
+
+def any_script_first() -> bool:
+    """Does a channel on the server write its scripts first? (From the channel list already in memory: no read.)"""
+    with _lock:
+        chans = dict(_mem["channels"])
+    return any(isinstance(e, dict) and _cfg_of(e).get("script_first") for e in chans.values())
+
+
+def script_first(key: str, entry: dict, job: dict) -> bool:
+    """For the made-ahead thread: a job of a channel that writes its scripts first (script_first), that only this
+    machine would make. Taking a job another machine could start now would make it wait here instead."""
+    return bool(_cfg_of(entry).get("script_first")) and mine_only(key, entry, job)
 
 
 def server_empty(within: float = 90) -> bool:

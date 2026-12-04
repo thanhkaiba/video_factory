@@ -888,7 +888,7 @@
     off: ['máy đang tắt — liên lạc cuối {ago}'],
     never: ['chưa tới studio lần nào'],
   };
-  const STAGE_SAY = { research: 'đang tìm ý tưởng', script: 'đang viết kịch bản', voice: 'đang thu giọng', images: 'đang vẽ ảnh', sheets: 'đang duyệt ảnh mẫu', clips: 'đang quay clip', thumbnail: 'đang vẽ thumbnail', render: 'đang dựng phim', download: 'đang tải video nguồn', transcribe: 'đang nghe chép lời', translate: 'đang dịch phụ đề' };
+  const STAGE_SAY = { research: 'đang tìm ý tưởng', script: 'đang viết kịch bản', voice: 'đang thu giọng', images: 'đang vẽ ảnh', sheets: 'đang duyệt ảnh mẫu', clips: 'đang quay clip', thumbnail: 'đang vẽ thumbnail', sound: 'đang làm tiếng động và nhạc', render: 'đang dựng phim', download: 'đang tải video nguồn', transcribe: 'đang nghe chép lời', translate: 'đang dịch phụ đề' };
   // the studio's own words for the plain page names; shown as a small second line, never instead of the name
   const LINGO = { dash: 'Phim trường', queue: 'Lịch quay của studio', machines: 'Tổ sản xuất', review: 'Chờ đạo diễn duyệt', channels: 'Các kênh của studio', keys: 'Tủ chìa khoá', admins: 'Ê-kíp' };
   const fill = (s, d = {}) => s.replace(/\{(\w+)\}/g, (_, k) => { const v = String(d[k] ?? ''); return k === 't' && v.length > 70 ? v.slice(0, 68) + '…' : v; });

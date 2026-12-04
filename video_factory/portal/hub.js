@@ -1542,7 +1542,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // one picture in a panel beside the waiting line: the channel of the video that is next
   const turnArt = (j) => { const [img, col] = artOf(j); return `<span class="turn-art" aria-hidden="true" style="${col ? `--muse:${e(col)}` : ""}"><span class="turn-art-bg">${img}</span>${img}<i class="turn-chip">つぎ · NEXT</i></span>`; };
   // How far a video is on its way, 0..100, over the six steps of the storyboard (script, voice, pictures, edit, review, on air).
-  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
+  const SB_AT = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, sound: 3, render: 3, check: 3 };
   const jobPct = (j) => {
     const s = j.status, at = SB_AT[j.stage] ?? 0, part = Math.max(0, Math.min(1, +j.progress || 0));
     const n = s === "running" || s === "error" ? at + (s === "running" ? part : 0) : { script_review: 1, refs: 2.5, review: 4.5, uploading: 5.5, scheduled: 6, published: 6, done: 6 }[s] || 0;
@@ -1628,7 +1628,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // in its machine's lane, in the column of the step it is in. Failed videos are a red strip, the last day's videos on
   // air a strip below. The full list with its filters and buttons stays at the end, folded.
   const PIPE = [["script", "脚本", "Kịch bản", "edit"], ["voice", "声", "Giọng đọc", "chat"], ["pics", "絵", "Hình ảnh", "image"], ["cut", "編集", "Dựng", "film"], ["post", "公開", "Duyệt & đăng", "upload"]];
-  const PIPE_STAGE = { download: "script", transcribe: "script", translate: "script", research: "script", script: "script", voice: "voice", images: "pics", sheets: "pics", clips: "pics", thumbnail: "cut", render: "cut", check: "cut", short: "short" };
+  const PIPE_STAGE = { download: "script", transcribe: "script", translate: "script", research: "script", script: "script", voice: "voice", images: "pics", sheets: "pics", clips: "pics", thumbnail: "cut", sound: "cut", render: "cut", check: "cut", short: "short" };
   function pipeOf(j) {
     if (j.hidden) return "";
     if (j.status === "error") return "err";
@@ -2815,7 +2815,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   ];
   const SECTION_OF = {
     content_type: "basic", niche: "basic", audience: "content", tone: "content", topics: "content", script_rules: "content", research: "content", characters: "content",
-    ai_review: "review", script_min_score: "review", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
+    ai_review: "review", script_min_score: "review", script_first: "review", image_learn: "look", director: "review", script_review: "review", ask_refs: "review", auto_publish: "review", video_check: "review", scene_refs: "look", sub_numbers: "subs", teaser_pick: "youtube",
     title_style: "title", title_rules: "title",
     transition: "look", look: "look", history_marks: "look", parallax: "look", motion_graphics: "look", motion_strength: "look", thumb_font: "look", thumb_layout: "look", thumb_template: "look", thumb_face: "look", marketing: "look", ai_clips: "look", style_prompt: "look", negative_prompt: "look", thumb_color: "look",
     subtitle_style: "subs", subtitle_highlight: "subs", subtitle_enabled: "subs", subtitle_font: "subs", subtitle_size: "subs", subtitle_color: "subs", music_mood: "subs", sfx: "subs", sfx_api: "subs",
@@ -4012,7 +4012,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // work in). Done steps are lit, the one in hand opens up with its name and percentage, and the usual badge stays
   // underneath. A status that has no place on the road (cancelled, a source scan, something new) gets null: the badge alone.
   const SB = [["kịch bản", "✎"], ["giọng", "♪"], ["ảnh", "▣"], ["dựng", "✂︎"], ["duyệt", "◉"], ["lên sóng", "▶︎"]];
-  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, render: 3, check: 3 };
+  const SB_STAGE = { download: 0, transcribe: 0, translate: 0, research: 0, script: 0, voice: 1, images: 2, sheets: 2, clips: 2, thumbnail: 3, sound: 3, render: 3, check: 3 };
   function storyboard(j) {
     if (!window.VFVoice || j.kind === "crawl") return null;
     const s = j.status, at = SB_STAGE[j.stage];

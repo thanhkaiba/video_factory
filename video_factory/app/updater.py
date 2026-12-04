@@ -106,6 +106,12 @@ def job_done() -> None:
     _auto["job_done"] = time.time()
 
 
+def pending() -> bool:
+    """A new build was found and waits to be installed between two videos: the made-ahead thread starts no new script
+    (a script being written ahead holds the install, and with scripts written one after another it would never come)."""
+    return bool(_auto.get("found")) and is_frozen() and (config.get("auto_update") or "idle") != "off"
+
+
 def between_jobs() -> bool:
     """Asked by the job runner each time it is about to take its next video. True = an update has just been started
     (the runner then waits; the queue carries on by itself in the new version).

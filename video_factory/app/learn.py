@@ -1,0 +1,242 @@
+"""What the picture checks of a channel keep rejecting, learned once and used for every picture after it.
+
+The image model adds the same wrong things again and again (a pendulum clock on a 1980s village wall, glass
+windows, Chinese barrel-tile roofs): the check rejects each picture, the picture is drawn again, and the next
+scene comes out with the same fault. Here the rejections are read while the pictures are being drawn; a fault
+behind several of them becomes a rule of the channel:
+
+    {"avoid": "pendulum wall clock",                 named to the picture check and in the negative prompt
+     "instead": "bare damp-stained lime-washed walls",   written into the prompt of a scene that shows such a place
+     "where": ["wall", "house", "interior"],         the words of a scene's prompt that call for it ([] = every scene)
+     "period": true,                                 wrong only because of the story's time (skipped in a present-day story)
+     "hits": 57}
+
+The positive words matter most: the image workflows sample at CFG 1, where a negative prompt does nothing, and an
+image model draws what a prompt names even after "no" - so `instead` says what is there, never the unwanted thing.
+
+Rules are kept per channel: on the server for a channel kept there (vf/<uid>/hub/learn/<key>, read by every
+machine that makes its videos), else in this machine's data folder. The art director reads them too, so the
+prompts it writes stop inviting the fault in the first place."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+import urllib.parse
+
+from . import config
+
+MAX_RULES = 12
+FIRST = 8     # rejections before the first lesson of a video
+EVERY = 20    # new rejections before the next one
+# A rule learned in one video holds for that video at once; for the channel's next videos only once it is established:
+# seen in two videos, or behind many rejections. One story's own fault (straw drawn where its threshed grain should be)
+# must not follow every later story of the channel.
+SETTLED_VIDEOS = 2
+SETTLED_HITS = 15
+_cache: dict = {}   # channel key -> (when read, rules)
+_cache_lock = threading.Lock()
+
+
+def _local_file(ch: dict):
+    return config.DATA / "learn" / f"images_{ch['id']}.json"
+
+
+def _hub_url(ch: dict) -> str | None:
+    from . import cloud
+
+    key = str((ch.get("config") or {}).get("hub_key") or "")
+    if not key or not (cloud.pairing() or config.get("cloud_enabled")):
+        return None
+    cfg = cloud._settings()
+    return f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}/hub/learn/{urllib.parse.quote(key, safe='')}"
+
+
+def clean(rules) -> list[dict]:
+    out, seen = [], set()
+    for r in rules if isinstance(rules, list) else []:
+        if not isinstance(r, dict):
+            continue
+        avoid = " ".join(str(r.get("avoid") or "").split())[:80]
+        if not avoid or avoid.lower() in seen:
+            continue
+        seen.add(avoid.lower())
+        where = [w.strip().lower()[:30] for w in (r.get("where") or []) if isinstance(w, str) and w.strip()][:12]
+        try:
+            hits, videos = max(0, int(r.get("hits") or 0)), max(0, int(r.get("videos") or 0))
+        except (TypeError, ValueError):
+            hits, videos = 0, 0
+        out.append({"avoid": avoid, "instead": " ".join(str(r.get("instead") or "").split())[:140], "where": where,
+                    "period": bool(r.get("period", True)), "hits": hits, "videos": videos})
+    out.sort(key=lambda r: (-settled(r), -r["hits"]))   # the established ones are never pushed out by one story's faults
+    return out[:MAX_RULES]
+
+
+def settled(rule: dict) -> bool:
+    return int(rule.get("videos") or 0) >= SETTLED_VIDEOS or int(rule.get("hits") or 0) >= SETTLED_HITS
+
+
+def load(ch: dict, fresh: bool = False) -> list[dict]:
+    """The channel's rules (the server's copy for a channel kept there, read at most every 10 minutes)."""
+    url = _hub_url(ch)
+    key = url or f"local:{ch['id']}"
+    with _cache_lock:
+        hit = _cache.get(key)
+    if hit and not fresh and time.time() - hit[0] < 600:
+        return list(hit[1])
+    rules = None
+    if url:
+        from . import cloud
+
+        try:
+            got = cloud._db("GET", url)
+            rules = clean((got or {}).get("rules") if isinstance(got, dict) else [])
+        except Exception:  # noqa: BLE001 - the server is not reachable: this machine's last copy
+            rules = None
+    if rules is None:
+        try:
+            rules = clean(json.loads(_local_file(ch).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            rules = []
+    else:
+        _write_local(ch, rules)
+    with _cache_lock:
+        _cache[key] = (time.time(), rules)
+    return list(rules)
+
+
+def _write_local(ch: dict, rules: list[dict]) -> None:
+    try:
+        f = _local_file(ch)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(rules, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def save(ch: dict, rules: list[dict]) -> None:
+    rules = clean(rules)
+    _write_local(ch, rules)
+    url = _hub_url(ch)
+    if url:
+        from . import cloud
+
+        try:
+            cloud._db("PUT", url, {"rules": rules, "at": cloud.now_ms(), "by": cloud.worker_id()})
+        except Exception:  # noqa: BLE001 - kept here; sent with the next lesson
+            pass
+    with _cache_lock:
+        _cache[url or f"local:{ch['id']}"] = (time.time(), rules)
+
+
+def apply(sb: dict, rules: list[dict], mine: set | None = None) -> None:
+    """The rules that hold for this video, kept with its storyboard: the channel's established ones, and those this very
+    video taught (`mine`: their `avoid`, lower-case); a period rule only in a story set in the past."""
+    past = bool(sb.get("period_look"))
+    sb["learned"] = [r for r in clean(rules) if (past or not r.get("period")) and (settled(r) or r["avoid"].lower() in (mine or set()))]
+
+
+def _calls_for(rule: dict, prompt: str) -> bool:
+    low = prompt.lower()
+    return any(re.search(r"\b" + re.escape(w), low) for w in rule.get("where") or [])
+
+
+def fixes(sb: dict | None, prompt: str) -> str:
+    """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
+    (`where`): words added to every picture would put baskets and walls into a close shot of a hand."""
+    out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt)]
+    return ", ".join(dict.fromkeys(out))
+
+
+def avoids(sb: dict | None) -> list[str]:
+    return [r["avoid"] for r in (sb or {}).get("learned") or []]
+
+
+def check_note(sb: dict | None) -> str:
+    """For the picture check: what this image model keeps adding here."""
+    a = avoids(sb)
+    return f"The image model keeps adding these, wrong here (reject a picture that shows one): {', '.join(a)}\n" if a else ""
+
+
+def director_note(rules: list[dict]) -> str:
+    """For the art director: the faults the channel's pictures kept being rejected for, and what to write instead
+    (it decides the story's period itself, so a rule that holds only in the past says so). Established rules only."""
+    rules = [r for r in rules if settled(r)]
+    if not rules:
+        return ""
+    lines = "\n".join(f"- {r['avoid']} (rejected {r['hits']} times{', only in a story set in the past' if r.get('period') else ''})"
+                      + (f": where such a thing could be seen, describe {r['instead']}" if r.get("instead") else "") for r in rules)
+    return ("FAULTS THE IMAGE MODEL KEEPS ADDING ON THIS CHANNEL (its pictures were rejected for them again and again). Write every "
+            "prompt so it does not invite them: never name the unwanted thing (the model draws what is named, even after 'no'), "
+            f"describe what is there instead:\n{lines}\n\n")
+
+
+class Learner:
+    """Reads the rejections of one video's pictures as they come and turns a repeated fault into a rule, used by
+    the pictures still to be drawn (the storyboard's `learned`) and by the channel's next videos."""
+
+    def __init__(self, ch: dict, sb: dict, log, on: bool = True):
+        """on: learn from this video's rejections (the picture check is on); the known rules are used either way."""
+        self.ch, self.sb, self.log, self.on = ch, sb, log, on
+        self.problems: list[str] = []
+        self.used = 0
+        self.rules = load(ch)
+        self.mine: set[str] = set(sb.get("learned_mine") or [])   # the rules this video was rejected for (each counted once for it)
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def add(self, i: int, problem: str) -> None:
+        if not self.on or not problem:
+            return
+        with self._lock:
+            self.problems.append(problem)
+            due = len(self.problems) - self.used >= (EVERY if self.used else FIRST)
+            if due and not (self._thread and self._thread.is_alive()):
+                self._thread = threading.Thread(target=self._lesson, daemon=True, name="learn-images")
+                self._thread.start()
+
+    def _lesson(self) -> None:
+        from . import llm
+        from .pipeline import script
+
+        with self._lock:
+            batch, upto = self.problems[self.used:], len(self.problems)
+        if not batch:
+            return
+        try:
+            with llm.channel(self.ch.get("config")):
+                rules = script.learn_image_faults(batch, self.rules, self.sb)
+        except Exception as e:  # noqa: BLE001 - a lesson not learned costs nothing: the checks go on as before
+            self.log(f"Chưa rút được kinh nghiệm từ ảnh bị loại ({str(e)[:120]}).")
+            with self._lock:
+                self.used = upto   # not asked again for the same rejections
+            return
+        old = {r["avoid"].lower(): r for r in self.rules}
+        fresh = []
+        for r in clean(rules):
+            key, was = r["avoid"].lower(), old.get(r["avoid"].lower())
+            r["videos"] = int((was or {}).get("videos") or 0)
+            if r["hits"] > int((was or {}).get("hits") or 0) and key not in self.mine:   # this video was rejected for it
+                self.mine.add(key)
+                r["videos"] += 1
+            fresh.append(r)
+        self.rules = clean(fresh)
+        with self._lock:
+            self.used = upto
+        save(self.ch, self.rules)
+        self.sb["learned_mine"] = sorted(self.mine)   # kept with the storyboard: a video resumed later still uses its own lessons
+        apply(self.sb, self.rules, self.mine)
+        new = [r["avoid"] for r in self.rules if r["avoid"].lower() not in old]
+        if new:
+            self.log(f"Rút kinh nghiệm từ {len(batch)} ảnh bị loại: từ giờ dặn máy vẽ tránh {', '.join(new)} "
+                     "(dùng ngay cho các ảnh còn lại; thành quy tắc của kênh khi gặp lại ở video sau hoặc bị loại nhiều lần).")
+
+    def finish(self) -> None:
+        """The video's pictures are drawn: what is still unread is learned now, before the next video starts."""
+        if not self.on:
+            return
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=300)
+        if len(self.problems) - self.used >= 3:
+            self._lesson()

@@ -94,6 +94,8 @@ CHANNEL_DEFAULTS = {
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
     "script_min_score": 0,  # the review score (1-10) a script must reach before anything is produced; 0 = no minimum
     "script_review": True,  # pause after the script is written until the owner approves it
+    "script_first": False,  # the script of every video asked for is written at once, one after another, while the GPU makes another video
+    "image_learn": True,  # what the picture checks keep rejecting becomes a rule for the channel's next pictures (learn.py)
     # Per-channel provider overrides. Empty = use the global default from Settings.
     "writer_ai": "",  # "" = default; else "provider/model" (picks AI + model together)
     "reviewer_ai": "",  # "" = default; else "provider/model"
@@ -325,9 +327,11 @@ def next_queued(later: bool = False) -> dict | None:
     waits until the server has nothing for this machine, so other channels go first."""
     with conn() as c:
         # a video already under way (a stage reached, some progress) first: one a restart sent back to the queue carries on
-        # before a new one starts; then the oldest
+        # before a new one starts; then the oldest. A video whose script was only written ahead (meta.ahead) keeps its
+        # place: written early, it does not jump the videos asked for before it.
         r = c.execute("SELECT * FROM videos WHERE status='queued' AND (? OR COALESCE(json_extract(meta, '$.later'), 0) = 0) "
-                      "ORDER BY CASE WHEN COALESCE(stage, '') != '' OR COALESCE(progress, 0) > 0 THEN 0 ELSE 1 END, id LIMIT 1", (1 if later else 0,)).fetchone()
+                      "ORDER BY CASE WHEN (COALESCE(stage, '') != '' OR COALESCE(progress, 0) > 0) AND COALESCE(json_extract(meta, '$.ahead'), 0) = 0 THEN 0 ELSE 1 END, id LIMIT 1",
+                      (1 if later else 0,)).fetchone()
         return _video(r) if r else None
 
 

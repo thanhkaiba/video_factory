@@ -17,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, languages, license, llm, proc
+from . import cast, config, costs, db, languages, learn, license, llm, proc
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -188,14 +188,18 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     sb = sb or {}
     # a scene in a place of its own (the enemy's capital, another country) takes that place's look instead of the
     # story's general one, which would carry one country's land and houses into every picture
-    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), place_look or (sb.get("period_look") if era else "")]
+    # What the channel's picture checks taught (learn.py): said positively, right after the scene, for a scene whose
+    # prompt shows such a place - the only way to keep the fault out, since a negative prompt does nothing at CFG 1.
+    taught = learn.fixes(sb, prompt) if era else ""
+    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
 def _negative(cfg: dict, sb: dict | None = None) -> str:
-    """The channel's negative prompt plus what would be out of period for this story (backends that take one)."""
-    parts = [str(cfg.get("negative_prompt") or "").strip(" ,"), *((sb or {}).get("anachronisms") or [])]
-    return ", ".join(p for p in parts if p)
+    """The channel's negative prompt plus what would be out of period for this story and what the channel's picture
+    checks taught (backends that take one)."""
+    parts = [str(cfg.get("negative_prompt") or "").strip(" ,"), *((sb or {}).get("anachronisms") or []), *learn.avoids(sb)]
+    return ", ".join(dict.fromkeys(p for p in parts if p))
 
 
 def episode_number(ch: dict, vid: int, v: dict) -> int:
@@ -333,9 +337,9 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
 
 
 # --- time-left estimate ----------------------------------------------------------
-STAGES = ["research", "script", "voice", "images", "clips", "thumbnail", "render"]
+STAGES = ["research", "script", "voice", "images", "clips", "thumbnail", "sound", "render"]
 # Seconds (fixed, per scene) used until this machine has its own history. Rough on purpose.
-_DEFAULT_PACE = {"research": (60, 0), "script": (150, 4), "voice": (10, 5), "images": (10, 14), "clips": (0, 90), "thumbnail": (45, 0), "render": (20, 5)}
+_DEFAULT_PACE = {"research": (60, 0), "script": (150, 4), "voice": (10, 5), "images": (10, 14), "clips": (0, 90), "thumbnail": (45, 0), "sound": (240, 1), "render": (20, 5)}
 _SPAN = {"voice": (0.10, 0.30), "images": (0.30, 0.65), "render": (0.74, 0.99)}  # progress range of the stages that report it
 
 
@@ -1575,7 +1579,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False) ->
 
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
-                   budget: float = 0.0, over=None) -> bool:
+                   budget: float = 0.0, over=None, rejected=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -1634,6 +1638,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             state["qa"], ok, problem, score = False, True, "", 10
         if ok:
             return finish(i, f)
+        if rejected and problem:   # read for what the image model keeps getting wrong (learn.Learner)
+            rejected(i, problem)
         best_file = img.with_suffix(".best.png")
         if score > best.get(i, -1):  # keep the least bad try, not simply the last one
             best[i] = score
@@ -1932,6 +1938,14 @@ def run_pipeline(vid: int) -> None:
 
         comfy.ensure_running(log)
     qa = bool(config.get("image_qa")) and script.has_key() and img_backend != "placeholder"
+    # what the channel's picture checks taught (learn.py): every picture of this video is drawn and checked with it, and
+    # this video's own rejections add to it as they come (the pictures still to be drawn use a new rule at once)
+    learner = None
+    if cfg.get("image_learn", True) is not False:
+        learner = learn.Learner(ch, sb, log, on=qa)
+        learn.apply(sb, learner.rules, learner.mine)
+        if sb.get("learned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+            log(f"Dặn máy vẽ theo kinh nghiệm của kênh: tránh {', '.join(learn.avoids(sb))}.")
     faces = _portraits(ch, sb, scenes, img_backend, log) if any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
@@ -2046,14 +2060,14 @@ def run_pipeline(vid: int) -> None:
             tmp.unlink(missing_ok=True)
 
     todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
-    period = script.period_note(sb)
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
-        (lambda i, f: script.check_image_scored(f, scenes[i], period)) if qa else None,
+        (lambda i, f: script.check_image_scored(f, scenes[i], script.period_note(sb))) if qa else None,   # (with what was learned so far)
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair,
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
-        over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."))
+        over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
+        rejected=learner.add if learner else None)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)
@@ -2069,8 +2083,9 @@ def run_pipeline(vid: int) -> None:
         second = {i: {**scenes[i], "image_prompt": scenes[i]["alt_prompt"], "shot": "close" if scenes[i].get("shot") in ("wide", "aerial", "group_back") else "wide"} for i in alt}
         try:
             draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
-                           (lambda i, f: script.check_image_scored(f, second[i], period)) if qa else None,
-                           1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid))
+                           (lambda i, f: script.check_image_scored(f, second[i], script.period_note(sb))) if qa else None,
+                           1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid),
+                           rejected=learner.add if learner else None)
         except (Cancelled, llm.QuotaError):
             raise
         except Exception as e:  # noqa: BLE001
@@ -2078,6 +2093,9 @@ def run_pipeline(vid: int) -> None:
         for i in alt:
             if alt_file(vid, i).exists():
                 alt_file(vid, i).with_suffix(".key").write_text(hashlib.sha1(scenes[i]["alt_prompt"].encode()).hexdigest(), encoding="utf-8")
+    if learner:
+        learner.finish()   # what is still unread is learned now, for the channel's next video
+        save_storyboard(vid, sb)
     db.update_video(vid, progress=0.65)
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
@@ -2179,8 +2197,10 @@ def run_pipeline(vid: int) -> None:
                     break
                 compose_thumb(sb, cfg, bg, thumb)
 
-    # 5. render -----------------------------------------------------------------
-    stage("render", 0.74)
+    # 5. sound, then render -------------------------------------------------------
+    # The sound effects, the place's air and the music come first and take a while (the music is made on the GPU): a
+    # step of its own, so the portal does not say "rendering" for half an hour before the render starts.
+    stage("sound", 0.72)
     fps = int(config.get("fps") or 30)
     # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
     chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api"))) if cfg.get("sfx", True) else ({}, set())
@@ -2246,6 +2266,7 @@ def run_pipeline(vid: int) -> None:
         db.notify(vid, "review", f"Chờ duyệt nhạc: {sb['title']}")
         return
     gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
+    stage("render", 0.74)
     with _render_lock:
         _check(vid)
         render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=rcfg)
@@ -3137,7 +3158,7 @@ def resume_now() -> None:
 
 
 STAGE_NAMES = {"script": "viết kịch bản", "voice": "đọc giọng", "refs": "ảnh tham khảo", "images": "vẽ ảnh", "sheets": "duyệt ảnh mẫu", "thumbnail": "làm thumbnail",
-               "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
+               "sound": "tiếng động và nhạc nền", "render": "dựng video", "check": "kiểm tra file video", "download": "tải video gốc", "transcribe": "nghe lời thoại", "translate": "dịch phụ đề", "burn": "ghép phụ đề"}
 
 
 def _where(vid: int) -> str:
@@ -3205,10 +3226,15 @@ def _work_once() -> None:
         return
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
     with _take_lock:   # the made-ahead thread may have taken it a moment ago: one video, one thread
-        if (db.get_video(vid) or {}).get("status") != "queued" or _ahead["vid"] == vid:
+        cur = db.get_video(vid) or {}
+        if cur.get("status") != "queued" or _ahead["vid"] == vid:
             return
         _worker.update(ident=0, vid=vid)
-        db.update_video(vid, status="running", error="")
+        meta = dict(cur.get("meta") or {})
+        if meta.pop("ahead", None):   # taken by the GPU line now: under way like any other (first again after a restart)
+            db.update_video(vid, status="running", error="", meta=meta)
+        else:
+            db.update_video(vid, status="running", error="")
     started = threading.Event()
     threading.Thread(target=_run_job, args=(vid, v, started), daemon=True, name=f"video-{vid}").start()
     started.wait(timeout=10)
@@ -3336,8 +3362,15 @@ def _ahead_only() -> bool:
 
 
 def _ahead_stop(vid: int, log, what: str) -> None:
-    db.update_video(vid, status="queued", stage="", progress=max(0.1, float((db.get_video(vid) or {}).get("progress") or 0)))
+    v = db.get_video(vid) or {}
+    db.update_video(vid, status="queued", stage="", progress=max(0.1, float(v.get("progress") or 0)), meta={**(v.get("meta") or {}), "ahead": True})
     log(f"Đã làm sẵn {what} trong lúc máy bận vẽ ảnh video khác; video chờ card đồ hoạ rảnh để làm tiếp.")
+
+
+def _writes_first(v: dict | None) -> bool:
+    """A video of a channel that has its scripts written as soon as they are asked for (script_first)."""
+    ch = db.get_channel(v["channel_id"]) if v else None
+    return bool(ch and ch["config"].get("script_first") and ch["config"].get("content_type") != "vietsub")
 
 
 def _ahead_once() -> None:
@@ -3347,22 +3380,44 @@ def _ahead_once() -> None:
     if not gpu:
         return  # nothing holds the GPU (a video only rendering does not): the queue takes the next video itself
     g = db.get_video(gpu)
-    if not g or (g.get("stage") or "") not in ("sheets", "images", "clips", "thumbnail", "render"):
-        return  # only while the video in hand is drawing, making clips or rendering: never next to its own script or voice
-    queued = [x for x in db.list_videos() if x["status"] == "queued"]
-    if any(load_storyboard(x["id"]) for x in queued):
-        return  # one is already made ahead and waits
-    nxt = db.next_queued()
+    if not g:
+        return
+    try:
+        from . import updater
+
+        if updater.pending():
+            return   # a new build waits for the moment between two videos: nothing new is started ahead meanwhile
+    except Exception:  # noqa: BLE001
+        pass
+    queued = sorted((x for x in db.list_videos() if x["status"] == "queued" and not x["meta"].get("later")), key=lambda x: x["id"])
+    # A channel that asks for its scripts first: every waiting video of it gets its script now, one after another (writing
+    # does not use the GPU), whatever the video in hand is doing - not just the one next in line.
+    nxt = next((x for x in queued if _writes_first(x) and not load_storyboard(x["id"]) and _ahead["failed"].get(x["id"], 0) <= time.time()), None)
     if not nxt:
         try:
             from . import hub
 
-            hub.claim_next()  # a video the server has for a channel this machine may run
+            if hub.any_script_first() and hub.claim_next(only=hub.script_first):   # such a video the server has for this machine alone: taken now, written next turn
+                return
         except Exception:  # noqa: BLE001
+            pass
+        if (g.get("stage") or "") not in ("sheets", "images", "clips", "thumbnail", "sound", "render"):
+            return  # only while the video in hand is drawing, making clips or rendering: never next to its own script or voice
+        if any(load_storyboard(x["id"]) for x in queued if not _writes_first(x)):
+            return  # one is already made ahead and waits
+        # the next in line that has no script yet (the scripts a script_first channel wrote ahead do not count)
+        under_way = lambda x: bool((x.get("stage") or "") or float(x.get("progress") or 0) > 0) and not x["meta"].get("ahead")  # noqa: E731
+        nxt = next((x for x in sorted(queued, key=lambda x: (0 if under_way(x) else 1, x["id"])) if not load_storyboard(x["id"])), None)
+        if not nxt:
+            try:
+                from . import hub
+
+                hub.claim_next()  # a video the server has for a channel this machine may run
+            except Exception:  # noqa: BLE001
+                return
+            nxt = db.next_queued()
+        if not nxt or load_storyboard(nxt["id"]) or _ahead["failed"].get(nxt["id"], 0) > time.time():
             return
-        nxt = db.next_queued()
-    if not nxt or load_storyboard(nxt["id"]) or _ahead["failed"].get(nxt["id"], 0) > time.time():
-        return
     ch = db.get_channel(nxt["channel_id"])
     if not ch or ch["config"].get("content_type") == "vietsub":
         return  # a subtitled video is mostly GPU work (speech to text): it waits for the GPU as before
@@ -3391,6 +3446,10 @@ def _ahead_job(vid: int) -> None:
         _ahead["until"] = e.retry_at or time.time() + 30 * 60
         db.update_video(vid, status="queued", error="")
         db.log(vid, f"Chưa làm sẵn được: {e}. Video vẫn trong hàng đợi.")
+    except script.LowScore as e:   # under the channel's minimum score: stopped here, as on the main line (not written again)
+        db.log(vid, f"Dừng video: {e}")
+        db.update_video(vid, status="error", error=str(e)[:1000])
+        db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {(db.get_video(vid) or {}).get('title') or (db.get_video(vid) or {}).get('topic') or vid}")
     except Exception as e:  # noqa: BLE001 - made ahead or not, the video is made as before
         _ahead["failed"][vid] = time.time() + 30 * 60   # not tried ahead again for a while: it waits for the GPU as before
         db.update_video(vid, status="queued", error="")

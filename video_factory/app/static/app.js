@@ -161,10 +161,10 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "render"];
+const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "sound", "render"];
 const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
-const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", render: "dựng video", check: "kiểm tra file video" };
+const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
@@ -1852,6 +1852,7 @@ const PH = {
 const CH_FIELDS = [
   ["Các bước duyệt", [F("ai_review", "AI thứ hai duyệt kịch bản và yêu cầu người viết sửa", "check"),
     F("script_min_score", "Điểm duyệt tối thiểu của kịch bản (1–10; 0 = không đặt). Dưới mức này AI sửa và duyệt lại tối đa 4 lượt; vẫn chưa đạt thì video dừng, không đọc giọng và không vẽ ảnh", "number"),
+    F("script_first", "Viết kịch bản ngay khi tạo video: máy đang bận vẽ video khác thì vẫn viết trước kịch bản của các video vừa tạo, lần lượt từng cái (không dùng card đồ hoạ). Chỉ áp dụng cho video đã giao cho một máy (gắn máy hoặc kênh chỉ cho một máy làm)", "check"),
     F("director", "Ai đạo diễn kênh này", "select", "ai:AI đạo diễn: tự làm từ đầu tới cuối và tự đăng, không hỏi tôi|human:Người đạo diễn: tôi duyệt kịch bản, ảnh tham khảo và video trước khi đăng"),
     F("video_check", "Kiểm tra file video cuối trước khi đăng (đoạn hình đen, mất tiếng, âm lượng quá nhỏ hoặc quá to, video bị cắt cụt); có vấn đề thì không tự đăng mà chờ tôi xem", "check")]],
   ["Nội dung kênh (AI dựa vào đây để chọn chủ đề, tìm hiểu và viết)", [F("content_type", "Loại nội dung của kênh", "select", "facts:Kiến thức, thông tin (AI tìm hiểu trên web, có nguồn)|story:Truyện kể, tình huống hư cấu (mỗi video một câu chuyện)|news:Tin tức (tin mới trong 2-3 ngày, có ngày và nguồn)|book:Chuyển thể sách theo tập (tải sách lên, AI chia tập và kể lại)|vietsub:Sub video nước ngoài (dịch và gắn phụ đề, ghi nguồn)"), F("niche", "① Chủ đề chính của kênh (bắt buộc, một câu)", "area"), F("audience", "Khán giả mục tiêu (không bắt buộc)"), F("tone", "Giọng văn (không bắt buộc)"),
@@ -1910,6 +1911,7 @@ const CH_FIELDS = [
     F("rights_ok", "Tôi xác nhận có quyền dùng nội dung nguồn của kênh này: đăng lại video từ các nguồn trên, hoặc chuyển thể cuốn sách đã tải lên (của tôi, hết hạn bảo hộ, có giấy phép hoặc được chủ sở hữu đồng ý)", "check"),
     F("book_episodes", "Kênh chuyển thể sách: số tập khi lập kế hoạch (0 = AI tự quyết)", "number")]],
   ["Hình ảnh", [F("scene_refs", "Khi giữ mặt nhân vật bằng ComfyUI trên máy: vẽ thêm ảnh toàn thân của từng nhân vật và ảnh các bối cảnh lặp lại (căn bếp, sân nhà…) làm mẫu, để dáng người, quần áo và nơi chốn giống nhau giữa các cảnh", "check"),
+    F("image_learn", "Tự rút kinh nghiệm khi duyệt ảnh: lỗi máy vẽ lặp lại (đồng hồ treo tường, cửa kính, mái ngói cong…) thành quy tắc của kênh, dùng ngay cho các ảnh còn lại và mọi video sau", "check"),
     F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],

@@ -1019,6 +1019,18 @@ def _vary_motion(scenes: list[dict]) -> None:
 DIRECT_BATCH = 70   # scenes directed in one answer: more than this and the answer runs past its length limit
 
 
+def _learned_block(ch: dict) -> str:
+    """What this channel's picture checks taught (learn.py), for the art director; '' when off or nothing yet."""
+    if (ch.get("config") or {}).get("image_learn") is False or not ch.get("id"):
+        return ""
+    from .. import learn
+
+    try:
+        return learn.director_note(learn.load(ch))
+    except Exception:  # noqa: BLE001 - the direction goes on without it
+        return ""
+
+
 def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
     """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
 
@@ -1192,6 +1204,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
            + "\n".join(f"- {c['name']}: {c['look']}" for c in known_cast) + "\n" if known_cast else "")
         + (f"Reference look from the owner's pictures: {sb['ref_style']}\n" if sb.get("ref_style") else "")
         + f"Aspect: {'vertical 9:16' if cfg.get('format') == 'short' else 'horizontal 16:9'}\n\n"
+        + _learned_block(ch)
     )
     thumb = f"Current thumbnail prompt: {sb.get('thumbnail_prompt', '')}\n\n"
     if len(scenes) <= DIRECT_BATCH:
@@ -2413,12 +2426,66 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
 
 
 def period_note(sb: dict) -> str:
-    """The era a video's pictures must stay in, for the image checks; empty for present-day stories."""
+    """The era a video's pictures must stay in, for the image checks (empty for present-day stories), and the faults
+    this channel's image model was found to keep adding (learn.py)."""
+    from .. import learn
+
+    learned = learn.check_note(sb)
     if not (sb.get("period_look") or sb.get("anachronisms")):
-        return ""
+        return learned
     return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
             + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else "")
-            + "".join(f"How the {f['name']} look: {f['look']}\n" for f in sb.get("factions") or []))
+            + "".join(f"How the {f['name']} look: {f['look']}\n" for f in sb.get("factions") or []) + learned)
+
+
+LEARN_SCHEMA = {
+    "type": "object",
+    "properties": {"rules": {"type": "array", "items": {"type": "object", "properties": {
+        "avoid": {"type": "string"}, "instead": {"type": "string"}, "where": {"type": "array", "items": {"type": "string"}},
+        "period": {"type": "boolean"}, "hits": {"type": "integer"}},
+        "required": ["avoid", "instead", "where", "period", "hits"], "additionalProperties": False}}},
+    "required": ["rules"],
+    "additionalProperties": False,
+}
+
+
+def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list[dict]:
+    """The channel's standing rules for its image model, updated from the reasons its pictures were just rejected
+    (see learn.py). Returns the whole list: the known rules kept (their hits added to), new ones added."""
+    listing = "\n".join(f"- {p[:300]}" for p in problems)
+    out = _ask(
+        "You keep the standing instructions an image model gets for every picture of one video channel. A picture "
+        "checker rejected the pictures below; each reason is an instruction to a painter. Find the faults the image "
+        "MODEL ITSELF keeps adding, the same kind of thing again and again across DIFFERENT scenes: an object, a kind of "
+        "building or roof, a material, a kind of window, writing or letters, a body fault. NOT a rule: a fault of one "
+        "scene's content (who stands where, how many people, a pose, the camera, the time of day, the wrong person), "
+        "nor a thing wrong only for this story's own events (straw drawn where its threshed grain should be, the wrong "
+        "tool for what a character does) - those teach nothing for the channel's next pictures.\n"
+        "Count how many of the reasons each fault is behind (`hits`) and keep only faults behind at least 3. Merge with "
+        "the KNOWN RULES: keep every known rule (add the new hits to its count), merge a new fault into a known rule "
+        "that names the same thing, never return two rules for one thing.\n"
+        "For each rule:\n"
+        "- `avoid`: 2-6 English words naming the unwanted thing, as a negative-prompt phrase ('pendulum wall clock', "
+        "'glass-paned windows', 'curved barrel roof tiles').\n"
+        "- `instead`: at most 14 English words saying what to paint where the model puts that thing, WITHOUT naming "
+        "the unwanted thing and without 'no' (an image model draws what a prompt names, even after 'no'): 'bare "
+        "damp-stained lime-washed walls', 'small window openings closed by plank shutters or wooden bars', 'straight "
+        "two-slope roofs of small flat mossy clay tiles'. '' when nothing should replace it.\n"
+        "- `where`: 3-10 lower-case English words that, found in a scene's prompt, mean the scene shows a place or thing "
+        "where the fault appears ('house', 'wall', 'interior', 'roof', 'village', 'kitchen'); `instead` is added only to "
+        "those scenes. [] only for a fault that can appear in any picture (letters, a floating hand).\n"
+        "- `period`: true when the thing is wrong only because of when and where the story is set; false when it is "
+        "wrong in any story (garbled letters, a floating hand).\n"
+        f"At most {12} rules, the most hits first.",
+        f"Setting of the video the pictures came from: {sb.get('setting', '') or '(present day)'}\n"
+        f"Look of the period: {sb.get('period_look', '') or '(none)'}\n\n"
+        f"KNOWN RULES:\n{json.dumps(known, ensure_ascii=False) if known else '(none yet)'}\n\n"
+        f"REASONS PICTURES WERE REJECTED ({len(problems)}):\n{listing}",
+        LEARN_SCHEMA,
+        max_tokens=4000,
+        role="reviewer",
+    )
+    return out.get("rules") or []
 
 
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
