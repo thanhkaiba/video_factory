@@ -78,14 +78,25 @@ def _motion(kind: str, n: int, zoom: float) -> tuple[str, str, str]:
     return table.get(kind, table["zoom_in"])
 
 
+CLIP_SLOW_MAX = 1.5   # an AI clip slowed at most this much to fill a longer scene (more reads as slow motion)
+
+
 def ai_clip(clip: Path, out: Path, frames: int, width: int, height: int, fps: int) -> None:
-    """Fit an AI-generated clip to a scene: play forward then backward, repeated, so it never freezes or jumps."""
+    """Fit an AI-generated clip (about 5 s) to its scene, always moving forward. A longer scene plays the clip a little
+    slower (up to CLIP_SLOW_MAX), and what is still left holds its last frame. (It used to play forward then backward to
+    fill the time: people walked backwards and smoke went down in the last second of the scene.) A shorter scene cuts it."""
     ff = config.find_tool("ffmpeg")
-    loop = out.with_suffix(".loop.mp4")
-    fit = f"framerate=fps={fps},scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,crop={width}:{height},setsar=1"
-    run([ff, "-y", "-v", "error", "-i", str(clip), "-filter_complex", f"[0:v]{fit},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1[v]", "-map", "[v]", *_venc(14), "-an", str(loop)])
-    run([ff, "-y", "-v", "error", "-stream_loop", "-1", "-i", str(loop), "-frames:v", str(frames), *_venc(15), "-an", str(out)])
-    loop.unlink(missing_ok=True)
+    try:
+        from ..proc import media_duration
+
+        have = media_duration(clip)
+    except Exception:  # noqa: BLE001 - unknown length: no slowing, the last frame holds
+        have = 0.0
+    need = frames / fps
+    slow = min(CLIP_SLOW_MAX, need / have) if have > 0 and need > have else 1.0
+    vf = (f"setpts={slow:.4f}*PTS,framerate=fps={fps},scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+          f"crop={width}:{height},setsar=1,tpad=stop_mode=clone:stop_duration={need + 1:.2f}")
+    run([ff, "-y", "-v", "error", "-i", str(clip), "-vf", vf, "-frames:v", str(frames), *_venc(15), "-an", str(out)])
 
 
 def scene_clip(image: Path, out: Path, frames: int, motion: str, width: int, height: int, fps: int, zoom: float = 0.14, overlay: Path | None = None,
