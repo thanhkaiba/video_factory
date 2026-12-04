@@ -3833,3 +3833,8 @@ html.fx-noscroll, html.fx-noscroll body { overflow:hidden !important; }
   .fx-shop.open .fx-st-n { bottom:calc(-1 * var(--tw, 62px) / 2 - 7px); font-size:12px; padding:2px 9px; }
 }
 @media (prefers-reduced-motion:reduce) { .fx-shop.open .fx-hall .fx-work::before, .fx-shop.open .fx-hall .fx-work::after, .fx-shop.open .fx-hall .fx-up::before, .fx-shop.open .fx-hall .fx-up::after { animation:none !important; opacity:0 !important; } }
+
+/* ---- a box being carried is never hidden: while one is lifted the rails drop their fading edges (a fade cuts
+   whatever is drawn inside the rail, the lifted box too) and nothing clips or snaps it */
+.fx-lifting .fx-rail { -webkit-mask-image:none !important; mask-image:none !important; scroll-snap-type:none !important; }
+.fx-box.fx-lift { max-width:none !important; max-height:none !important; }

@@ -1967,6 +1967,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         drag.on = true; box.dataset.drag = "1"; box.classList.add("fx-lifting");
         try { b.setPointerCapture(drag.id); } catch {}
         const r = b.getBoundingClientRect(); drag.dx = drag.x - (r.left + r.width / 2); drag.dy = drag.y - (r.top + r.height / 2);
+        // lifted out of its slot the box keeps the size it had there (its size in the slot is a share of the slot)
+        b.style.setProperty("width", `${r.width}px`, "important"); b.style.setProperty("height", `${r.height}px`, "important");
         b.classList.add("fx-lift"); b.style.position = "fixed"; b.style.left = `${r.left + r.width / 2}px`; b.style.top = `${r.top + r.height / 2}px`; b.style.zIndex = "9999";
         navigator.vibrate?.(25);
       }, 280);
