@@ -1,6 +1,7 @@
 """Web API + static UI. Bound to 127.0.0.1 only."""
 from __future__ import annotations
 
+import urllib.parse
 import html
 import os
 import re
@@ -17,13 +18,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
+from . import accounts, cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
+SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
 
@@ -92,6 +93,17 @@ async def same_origin_only(request: Request, call_next):
     host = (request.headers.get("host") or "").split(":")[0]
     if host not in ("127.0.0.1", "localhost"):
         return Response("Forbidden", status_code=403)
+    # Google accounts: once the owner has signed in, a browser must be signed in too, and an admin reaches only
+    # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
+    path = request.url.path
+    request.state.user = None
+    if path.startswith(("/api/", "/files/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
+        u = accounts.user_for(request.cookies.get("vf_session"))
+        if not u:
+            return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
+        if not accounts.allowed(u, request.method, path, lambda vid: (db.get_video(vid) or {}).get("channel_id")):
+            return JSONResponse({"detail": "Tài khoản admin không có quyền ở đây: hỏi admin tổng."}, status_code=403)
+        request.state.user = u
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         site = request.headers.get("sec-fetch-site")
@@ -283,7 +295,7 @@ def _ai_view() -> dict:
         label = "Máy AI: " + ", ".join(names) if names else "Máy AI (chưa có máy nào bật)"
         detail = "Việc AI được gửi sang máy AI" if names else "Không có máy AI nào đang bật và đã đăng nhập AI"
         return {role: {"label": label, "ready": bool(names), "detail": detail} for role in ("writer", "reviewer")}
-    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "provider": llm.provider_for(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")}
+    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "provider": llm.provider_for(role), "detail": llm.available(llm.provider_for(role))[1]} for role in llm.ROLES}
 
 
 @app.post("/api/queue/resume")
@@ -306,6 +318,38 @@ def video_comments_scan(vid: int):
         return {**comments.scan(vid, lambda m: db.log(vid, m)), **comments.view(vid)}
     except Exception as e:
         _fail(e)
+
+
+@app.get("/api/channels/{cid}/comments")
+def channel_comments(cid: int):
+    """Every comment the machine has read under the channel's videos (viewers' and the channel's own), newest first."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    out = []
+    for v in db.list_videos(cid):
+        for c in comments.load(v["id"])["items"].values():
+            out.append({**c, "video": v["id"], "video_title": v.get("title") or v.get("topic") or "", "youtube_id": v.get("youtube_id") or ""})
+    out.sort(key=lambda c: str(c.get("at") or ""), reverse=True)
+    return {"items": out[:600], "connected": bool(db.get_channel(cid).get("yt_connected"))}
+
+
+@app.post("/api/channels/{cid}/comments/scan")
+def channel_comments_scan(cid: int):
+    """Read the comments of the channel's public videos now (those still followed: reply_days)."""
+    ch = db.get_channel(cid)
+    if not ch:
+        _fail(KeyError("Không có kênh này"), 404)
+    if not ch.get("yt_connected"):
+        _fail(ValueError("Kênh chưa đăng nhập YouTube: đăng nhập ở Xưởng của kênh."))
+    done, errs = 0, []
+    for v in db.list_videos(cid):
+        if v["status"] == "published" and v.get("youtube_id"):
+            try:
+                comments.scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
+                done += 1
+            except Exception as e:  # noqa: BLE001 - one video failing does not stop the rest
+                errs.append(str(e)[:160])
+    return {**channel_comments(cid), "scanned": done, "errors": errs[:3]}
 
 
 @app.post("/api/comments/draft")
@@ -575,10 +619,11 @@ def _empty_use() -> dict:
 
 
 @app.get("/api/state")
-def state():
+def state(request: Request):
     return {
         "settings": _public_settings(),
-        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels()],
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels() if _mine(request, c["id"])],
+        "me": _me(request),
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
         "languages": {
@@ -774,7 +819,15 @@ class ChannelIn(BaseModel):
 
 
 @app.post("/api/channels")
-def save_channel(body: ChannelIn):
+def save_channel(body: ChannelIn, request: Request):
+    u = getattr(request.state, "user", None)
+    if u and u.get("role") != "owner":   # an admin: only a channel given to them, and only the factory modes they may use
+        if not body.id or body.id not in (u.get("channels") or []):
+            raise HTTPException(403, "Chỉ admin tổng tạo kênh mới hoặc cấp kênh.")
+        old = (db.get_channel(body.id) or {}).get("config") or {}
+        mode = body.config.get("factory") or old.get("factory") or "local"
+        if mode != (old.get("factory") or "local") and mode not in (u.get("modes") or []):
+            raise HTTPException(403, "Admin tổng chưa cho tài khoản này dùng chế độ xưởng đó.")
     if not body.name.strip():
         _fail(ValueError("Tên kênh không được trống."))
     slot = str(body.config.get("publish_time") or "").strip()
@@ -786,7 +839,18 @@ def save_channel(body: ChannelIn):
     if body.id:  # the settings form does not carry this switch: saving the form must not undo a hand-over
         body.config["handed_over"] = bool(db.get_channel(body.id)["config"].get("handed_over"))
     cid = db.save_channel(body.id, body.name.strip(), body.config)
+    _sync_rent()
     return db.get_channel(cid)
+
+
+def _sync_rent() -> None:
+    """Each channel's Xưởng says local or rented; the machine keeps renting (its watcher, the idle give-back) while any does."""
+    if not config.get("machine_mode"):
+        return
+    own = config.load_settings().get("machine_mode") == "rent"
+    want = any((c["config"].get("factory") or ("rent" if own else "local")) == "rent" for c in db.list_channels())
+    if bool(config.load_settings().get("gpu_rent")) != want:
+        config.save_settings({"gpu_rent": want})
 
 
 @app.delete("/api/channels/{cid}")
@@ -1031,7 +1095,7 @@ ACTIVE = ("queued", "running", "uploading")
 def list_videos(request: Request, active: int = 0):
     """Every video (lighter than the detail), with the notifications. active=1: only the videos being made or waiting
     (a few hundred bytes: what a page through the portal asks every few seconds), without the notifications."""
-    videos = db.list_videos()
+    videos = [v for v in db.list_videos() if _mine(request, v["channel_id"])]   # an admin: the videos of their channels
     pace = jobs.stage_pace(videos)
     chans = {c["id"]: c["config"] for c in db.list_channels()}
     out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {}), "locked": not video_open(request, v["id"])} for v in videos if not active or v["status"] in ACTIVE]
@@ -1135,6 +1199,7 @@ class VideosIn(BaseModel):
     topics: list[str] = []
     notes: str = ""
     auto: int = 0  # number of extra videos whose topic the AI chooses from the channel's pillars
+    title: str = ""  # the owner's title for a single video: the writer keeps it
 
 
 @app.post("/api/videos")
@@ -1149,9 +1214,13 @@ def create_videos(body: VideosIn):
     except RuntimeError as e:
         _fail(e)
     ids = []
-    for topic in (t.strip() for t in body.topics):
+    title = body.title.strip() if len([t for t in body.topics if t.strip()]) <= 1 else ""
+    notes = (f"Tiêu đề do chủ kênh đặt, giữ nguyên: {title}\n" if title else "") + body.notes
+    for topic in (t.strip() for t in body.topics or ([title] if title else [])):
         if topic:
-            vid = db.create_video(body.channel_id, topic, body.notes)
+            vid = db.create_video(body.channel_id, topic, notes)
+            if title:
+                db.update_video(vid, title=title)
             jobs.enqueue(vid)
             ids.append(vid)
     if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "book":
@@ -2625,6 +2694,83 @@ def comfy_action(action: str):
         comfy.start() if action == "start" else comfy.stop()
     except Exception as e:
         _fail(e)
+    return {"ok": True}
+
+
+def _me(request: Request) -> dict | None:
+    u = getattr(request.state, "user", None)
+    if not u:
+        return None
+    return {k: u.get(k) for k in ("email", "name", "picture", "role", "channels", "themes", "modes")}
+
+
+def _mine(request: Request, cid: int) -> bool:
+    u = getattr(request.state, "user", None)
+    return not u or u.get("role") == "owner" or cid in (u.get("channels") or [])
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    u = accounts.user_for(request.cookies.get("vf_session"))
+    try:
+        accounts._client(); ready = True
+    except ValueError:
+        ready = False
+    return {"enabled": accounts.enabled(), "me": {k: u.get(k) for k in ("email", "name", "picture", "role", "channels", "themes", "modes")} if u else None, "client": ready}
+
+
+@app.get("/api/auth/google")
+def auth_google(request: Request):
+    from fastapi.responses import RedirectResponse
+    try:
+        return RedirectResponse(accounts.start(f"{request.url.scheme}://{request.headers.get('host')}"))
+    except ValueError as e:
+        return HTMLResponse(f"<p>{e}</p><p><a href='/'>Quay lại</a></p>", status_code=400)
+
+
+@app.get("/api/auth/google/callback")
+def auth_google_back(request: Request, state: str = "", code: str = "", error: str = ""):
+    from fastapi.responses import RedirectResponse
+    import html as _html
+    if error or not code:
+        return RedirectResponse("/#/login?err=" + urllib.parse.quote(error or "Đã huỷ đăng nhập."))
+    try:
+        token = accounts.finish(state, code)
+    except Exception as e:  # noqa: BLE001 - refused, expired, or Google said no: shown on the sign-in page
+        return RedirectResponse("/#/login?err=" + urllib.parse.quote(str(e)[:200]))
+    r = RedirectResponse("/")
+    r.set_cookie("vf_session", token, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    accounts.logout(request.cookies.get("vf_session"))
+    r = JSONResponse({"ok": True})
+    r.delete_cookie("vf_session")
+    return r
+
+
+@app.get("/api/accounts")
+def accounts_list(request: Request):
+    return accounts.view(getattr(request.state, "user", None))
+
+
+@app.put("/api/accounts/{email}")
+def accounts_save(email: str, body: dict):
+    try:
+        accounts.save_user(email, body or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.delete("/api/accounts/{email}")
+def accounts_remove(email: str):
+    try:
+        accounts.remove_user(email)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"ok": True}
 
 

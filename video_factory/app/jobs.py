@@ -2996,12 +2996,17 @@ def teaser_comment(vid: int, log=print) -> bool:
     if not tid or not yid or meta.get("teaser_comment_id"):
         return False
     ch = db.get_channel(v["channel_id"])
+    if ch["config"].get("teaser_comment") is False:
+        return False
     lang = ch["config"].get("language") or "vi"
     link = f"https://youtu.be/{yid}"
     # in the channel's language, the way the channel speaks under its Shorts
     text = {"vi": f"Cảm ơn bạn đã xem! Tập đầy đủ ở đây nhé 👉 {link}",
             "en": f"Thanks for watching! The full episode is here 👉 {link}",
             "ja": f"ご視聴ありがとうございます！フルエピソードはこちら 👉 {link}"}.get(lang)         or f"{languages.text(lang, 'teaser_cta').rstrip(' »')}: {link}"
+    own = str(ch["config"].get("teaser_comment_text") or "").strip()
+    if own:
+        text = own.replace("{link}", link) if "{link}" in own else f"{own} {link}"
     try:
         cid = youtube.post_comment(ch["id"], tid, text)
     except Exception as e:  # noqa: BLE001 - the Short stands without it

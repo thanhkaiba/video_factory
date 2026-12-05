@@ -14,6 +14,8 @@ import contextlib
 import hashlib
 import json
 import re
+import contextvars
+import functools
 import os
 import shutil
 import subprocess
@@ -204,9 +206,29 @@ def channel(cfg: dict | None):
 # The AI for each role is stored as one value "provider/model" (e.g. "claude_code/claude-sonnet-5-5"),
 # so picking the AI picks the model too. "codex" has no model here (it uses the codex_model field).
 # Old settings (separate llm_provider/claude_model/reviewer_provider) are still read as a fallback.
+# The staff (Nhân sự): who writes, who reviews the script, the sound director, the picture director, the overall
+# director. Each is an AI picked among those this machine can use; one left empty does what the writer does.
+ROLES = {"writer": "Người viết kịch bản", "reviewer": "Người review kịch bản", "sound": "Đạo diễn âm thanh", "visual": "Đạo diễn hình ảnh", "director": "Đạo diễn tổng"}
+_acting: contextvars.ContextVar[str] = contextvars.ContextVar("vf_acting", default="")
+
+
+def acting(role: str):
+    """@llm.acting("visual"): every ask() inside the function that names no role of its own is that role's."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def run(*a, **k):
+            tok = _acting.set(role)
+            try:
+                return fn(*a, **k)
+            finally:
+                _acting.reset(tok)
+        return run
+    return wrap
+
+
 def _ai_value(role: str) -> str:
     c = _chan()
-    key = "reviewer_ai" if role == "reviewer" else "writer_ai"
+    key = f"{role}_ai" if role in ROLES else "writer_ai"
     return c.get(key) or config.get(key) or ""
 
 
@@ -217,8 +239,12 @@ def provider_for(role: str = "writer") -> str:
         if not v or v == "same":
             rp = c.get("reviewer_provider") or config.get("reviewer_provider")  # legacy
             return rp if rp in PROVIDERS and rp != "same" else provider_for("writer")
-        p = v.split("/", 1)[0]
+        p = v.split("/", 1)[0]   # ("human": the owner reviews; the AI checks of facts still go to the writer's AI)
         return p if p in PROVIDERS else provider_for("writer")
+    if role in ("sound", "visual", "director"):
+        v = _ai_value(role)
+        p = v.split("/", 1)[0] if v and v != "same" else ""
+        return _usable(p) if p in PROVIDERS else provider_for("writer")
     v = _ai_value("writer")
     if v and v.split("/", 1)[0] in PROVIDERS:
         return _usable(v.split("/", 1)[0])
@@ -251,7 +277,7 @@ def model_for(role: str, provider: str) -> str:
     c = _chan()
     if provider == "codex":
         v = _ai_value(role)
-        if role == "reviewer" and (not v or v == "same" or not v.startswith("codex")):
+        if role != "writer" and (not v or v == "same" or not v.startswith("codex")):
             v = _ai_value("writer")
         if v.startswith("codex/"):  # "codex/<model>" or "codex/<model>@<effort>", picked from the list
             return v.split("/", 1)[1]
@@ -259,12 +285,12 @@ def model_for(role: str, provider: str) -> str:
     v = _ai_value(role)
     if v and v != "same" and "/" in v and v.split("/", 1)[0] == provider:  # a model belongs to the provider it was picked with
         return v.split("/", 1)[1]
-    if role == "reviewer" and provider == provider_for("writer"):
+    if role != "writer" and provider == provider_for("writer"):
         w = _ai_value("writer")
         if "/" in w and w.split("/", 1)[0] == provider:
             return w.split("/", 1)[1]
-    if role == "reviewer":
-        rm = c.get("reviewer_model") or config.get("reviewer_model")  # legacy
+    if role != "writer":
+        rm = (c.get("reviewer_model") or config.get("reviewer_model")) if role == "reviewer" else ""  # legacy
         return rm if rm else model_for("writer", provider)
     return c.get("claude_model") or config.get("claude_model") or "claude-opus-5-5"
 
@@ -808,10 +834,18 @@ def status() -> dict:
     }
 
 
+def ask_as(role: str, *a, **k) -> dict:
+    """ask() for one member of the staff (Nhân sự): the sound director, the picture director..."""
+    k.setdefault("role", role)
+    return ask(*a, **k)
+
+
 def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None, model: str | None = None) -> dict:
     """One structured answer from the provider configured for `role` (or from `provider`/`model` when given)."""
     from . import cloud
 
+    if role == "writer" and _acting.get():   # inside a step done by another member of the staff
+        role = _acting.get()
     if cloud.delegates():  # a GPU-only worker: an AI machine writes for it
         return cloud.remote_llm("ask", system, prompt, schema, role, images, max_tokens)
     provider = provider if provider in PROVIDERS else provider_for(role)

@@ -788,7 +788,7 @@ def safer_prompt(prompt: str) -> str:
     from .. import llm
 
     try:
-        ans = llm.ask(
+        ans = llm.ask_as("visual", 
             "You rewrite prompts for an image generator whose automated safety filter wrongly refused a harmless scene.",
             "Rewrite this prompt so a strict content filter accepts it. Keep the same scene, place, period, mood, the "
             "characters' roles and the main action. Leave out close-ups and any detail of a child's body, skin or clothing "

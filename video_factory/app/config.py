@@ -150,6 +150,7 @@ DEFAULTS: dict = {
     "clip_height": 480,  # 480 or 720
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "google_login_client": "",  # JSON of the Google OAuth client used to sign in to the app (empty: the YouTube client)
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
     "onboard_done": False,
@@ -235,6 +236,10 @@ def channel_overrides(cfg: dict) -> dict:
     out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
     if cfg.get("image_workflow"):
         out["image_workflow"] = cfg["image_workflow"]
+    if cfg.get("factory") in ("local", "rent"):   # the channel's Xưởng: this machine or a rented GPU, and which provider
+        out["gpu_rent"] = cfg["factory"] == "rent"
+    if cfg.get("gpu_provider") in ("vast", "runpod"):
+        out["gpu_provider"] = cfg["gpu_provider"]
     return out
 
 
@@ -263,13 +268,14 @@ REMOTE: dict = {}
 
 
 def rented() -> bool:
-    """Is "GPU thuê" on?"""
-    return bool(load_settings().get("gpu_rent"))
+    """Is "GPU thuê" on? (for the channel this thread works for, when it chose; else for the machine)"""
+    vals = getattr(_run, "vals", None) or {}
+    return bool(vals["gpu_rent"] if "gpu_rent" in vals else load_settings().get("gpu_rent"))
 
 
 def get(key: str):
     settings = load_settings()
-    if settings.get("gpu_rent"):
+    if rented():
         if key in REMOTE:
             return REMOTE[key]
         if key in RENTED:

@@ -165,6 +165,11 @@ def has_key() -> bool:
     return llm.ready("writer")
 
 
+def _ask_as(role: str, *a, **k) -> dict:
+    k.setdefault("role", role)
+    return _ask(*a, **k)
+
+
 def _ask(system: str, content: str, schema: dict, max_tokens: int = 32000, role: str = "writer", images: list | None = None) -> dict:
     return llm.ask(system, content, schema, role=role, images=images, max_tokens=max_tokens)
 
@@ -173,6 +178,7 @@ TEASER_SCHEMA = {"type": "object", "properties": {"first": {"type": "integer"}, 
                  "required": ["first", "last", "hook", "why"], "additionalProperties": False}
 
 
+@llm.acting("director")
 def pick_teaser(lines: list[dict], lo: float, hi: float, title: str = "", lang: str = "") -> dict:
     """lines: [{start, dur, text}] of a finished long video, sentence by sentence (or scene by scene). The run that makes
     the best Short pointing to it: {first, last, hook, why} (indexes, inclusive; hook: its on-screen headline and title).
@@ -857,6 +863,7 @@ def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print, re
     return out
 
 
+@llm.acting("visual")
 def describe_refs(images: list[Path]) -> str:
     """Turn the owner's reference pictures into a style paragraph that is appended to every image prompt."""
     out = _ask(
@@ -993,6 +1000,7 @@ VOICE_CAST_SCHEMA = {
 }
 
 
+@llm.acting("sound")
 def cast_voices(ch: dict, people: list[dict], voices: list[dict], narrator: str, taken: dict) -> dict[str, str]:
     """The casting director gives each character one of the engine's voices -> {character name: voice id}.
     `taken`: voices already given to other characters of the channel (kept distinct where the list allows)."""
@@ -1076,6 +1084,7 @@ def _learned_block(ch: dict) -> str:
         return ""
 
 
+@llm.acting("visual")
 def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
     """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
 
@@ -1399,6 +1408,7 @@ SHOT_REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "arra
     "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
 
 
+@llm.acting("visual")
 def revise_shots(ch: dict, sb: dict, log=print) -> int:
     """Before anything is drawn: the scenes whose shot plan breaks the rules are framed again by the director (a new
     camera position and a prompt rewritten for it), so the pictures do not have to be redrawn after the fact."""
@@ -1453,6 +1463,7 @@ PERIOD_SCHEMA = {"type": "object", "properties": {
     "required": ["factions", "anachronisms", "prompts"], "additionalProperties": False}
 
 
+@llm.acting("reviewer")
 def period_pass(ch: dict, sb: dict, log=print) -> int:
     """For a video already directed (its narration, voices and pacing stay exactly as they are): the pictures' words
     brought up to the period rules - each side's dress and arms fixed once and named in every scene that shows it,
@@ -1518,6 +1529,7 @@ CAST_SCHEMA = {
 }
 
 
+@llm.acting("visual")
 def describe_cast(ch: dict, people: list[dict]) -> list[dict]:
     """The owner's short notes about each character -> a fixed look an image model can draw, how they talk, and
     their voice type. Used when a channel is set up, so the cast is fixed before the first episode."""
@@ -1651,6 +1663,7 @@ MARKS_SCHEMA = {
 }
 
 
+@llm.acting("director")
 def history_marks(ch: dict, sb: dict, log=print) -> None:
     """A history channel shows when and where: the scenes where the story moves to another time or place get a mark
     (the date and the place on screen, and a small map when the place has coordinates). Stored as scene["mark"]."""
@@ -1720,6 +1733,7 @@ def vary_sounds(scenes: list[dict]) -> int:
     return cut
 
 
+@llm.acting("director")
 def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
     """The edit's rhythm, planned from the whole story the way an editor does (what the research on film and video
     says holds attention): how tense each scene is - the render moves the camera gently in calm scenes and pushes in
@@ -1816,6 +1830,7 @@ MUSIC_SCHEMA = {
 }
 
 
+@llm.acting("sound")
 def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=print) -> list[dict] | None:
     """The music director's plan for this video, decided from the whole story (not a rule per chapter): where the
     music should change and where it must NOT, what each stretch sounds like, how present it is. Returns
@@ -1911,6 +1926,7 @@ FACTS_SCHEMA = {
 }
 
 
+@llm.acting("reviewer")
 def verify_facts(ch: dict, sb: dict, research_text: str, log=print) -> int:
     """A story about real events, checked claim by claim against the research it was written from (history channels
     made with AI are attacked for errors and for stating guesses as fact): each checkable claim in the narration -

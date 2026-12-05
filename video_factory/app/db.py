@@ -104,7 +104,12 @@ CHANNEL_DEFAULTS = {
     "image_learn": True,  # what the picture checks keep rejecting becomes a rule for the channel's next pictures (learn.py)
     # Per-channel provider overrides. Empty = use the global default from Settings.
     "writer_ai": "",  # "" = default; else "provider/model" (picks AI + model together)
-    "reviewer_ai": "",  # "" = default; else "provider/model"
+    "reviewer_ai": "",  # "" = default; else "provider/model"; "human" = the owner reviews the script
+    "sound_ai": "",     # Nhân sự: the sound director (voices of the cast, music, sound effects); "" = as the writer
+    "visual_ai": "",    # the picture director (shots, picture prompts, picture checks); "" = as the writer
+    "director_ai": "",  # the overall director (rhythm, teaser, on-screen marks); "human" = the owner directs; "" = as the writer
+    "factory": "",      # Xưởng: "local" (this machine's card) | "rent" (a rented GPU) | "" = the machine's own choice
+    "gpu_provider": "", # Xưởng, rented: vast | runpod ("" = the machine's)
     "writer_provider": "",  # legacy (read as fallback)
     "reviewer_provider": "",  # legacy
     "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
@@ -134,6 +139,10 @@ CHANNEL_DEFAULTS = {
     "boost_countries": "VN",
     "boost_age_min": 18,
     "boost_age_max": 65,
+    "video_comment": "off",   # the channel's own comment under each new video: off | text (video_comment_text) | ai (the AI writes one about the episode)
+    "video_comment_text": "",  # for "text": {title} and {link} are filled in
+    "teaser_comment": True,   # under the Short cut from an episode: a comment leading to the full episode
+    "teaser_comment_text": "",  # its words ("" = the default thanks + link); {link} = the full episode
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)
@@ -227,7 +236,12 @@ def _channel(row) -> dict:
     d = dict(row)
     cfg = dict(CHANNEL_DEFAULTS)
     cfg.update(json.loads(d.pop("config") or "{}"))
+    staffed = bool(config.get("machine_mode"))   # the new app: the channel's Nhân sự decides (a portal worker keeps the old switches)
+    if staffed and cfg.get("director_ai"):       # Đạo diễn tổng: "human" = the owner approves the script, gives pictures, approves the video
+        cfg["director"] = "human" if cfg["director_ai"] == "human" else "ai"
     directed(cfg)
+    if staffed and cfg.get("reviewer_ai") == "human":   # Người review kịch bản = the owner: no second AI, the script waits for a yes
+        cfg.update(ai_review=False, script_review=True)
     d["config"] = cfg
     d["yt_connected"] = bool(d.pop("yt_token"))
     if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login

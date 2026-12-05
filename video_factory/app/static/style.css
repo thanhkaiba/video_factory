@@ -371,26 +371,6 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 @media (prefers-reduced-motion: reduce) { .fl-chip, .fl-slot { transition: none; } }
 
 /* ---- a channel's overview (app.js drawOverview) and its characters' four views (drawAngles) ---- */
-.ov-hero { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; min-height: 200px; padding: 20px; margin-bottom: 14px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--border);
-  background: linear-gradient(180deg, rgb(0 0 0 / 0) 20%, rgb(0 0 0 / .72)), var(--ov-banner, linear-gradient(135deg, var(--primary-soft), var(--surface-2))) center / cover no-repeat; color: #fff; }
-.ov-hero .muted { color: rgb(255 255 255 / .82); }
-.ov-hero h1 { margin: 0; font-size: 26px; text-wrap: balance; }
-.ov-id { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.ov-ava { width: 84px; height: 84px; border-radius: 50%; border: 3px solid #fff; object-fit: cover; flex: 0 0 auto; background: var(--surface); }
-.ov-ava.ph { display: grid; place-items: center; font-size: 34px; font-weight: 800; color: var(--primary); }
-.ov-hero .row { display: flex; flex-wrap: wrap; gap: 8px; width: auto; }
-.ov-hero .row .btn { width: auto; flex: 0 0 auto; }
-.ov-vid { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; min-width: 0; }
-.ov-vid img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-2); }
-.ov-vid.short img { aspect-ratio: 9 / 16; }
-.ov-vid .t { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ov-vid .m { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.ov-vid:hover .t, .ov-vid:focus-visible .t { color: var(--primary); }
-.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.ov-shorts { display: grid; grid-auto-flow: column; grid-auto-columns: 168px; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding-bottom: 6px; }
-.ov-shorts > * { scroll-snap-align: start; }
-.ov-bests { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 200px); gap: 20px; align-items: start; }
-.ov-best .short { max-width: 220px; }
 .eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); margin-bottom: 6px; }
 .ov-made-top { margin-bottom: 12px; font-size: 16px; }
 .ov-steps { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

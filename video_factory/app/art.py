@@ -36,7 +36,7 @@ _lock = threading.Lock()
 def _english(idea: str) -> str:
     """An image prompt in English for an idea written in another language (older advice has no banner prompt)."""
     try:
-        r = llm.ask("You write prompts for image models.", "Turn this description of a picture into ONE English prompt for an image model, at most 70 words, "
+        r = llm.ask_as("visual", "You write prompts for image models.", "Turn this description of a picture into ONE English prompt for an image model, at most 70 words, "
                     "describing only what is seen (subject, setting, light, style). Leave out any lettering it asks for.\n\n" + idea,
                     {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]}, max_tokens=600)
         return str(r.get("prompt") or "").strip() or idea

@@ -205,7 +205,7 @@ def vet(sb: dict, found: dict[str, list[Path]], folder: Path, log=print) -> dict
                         "prominent (plaques, couplets, signs), when it shows modern things (museum ropes, tourists, cars, wires, roads, "
                         "concrete), or when people are a main part of the picture.")
             try:
-                ans = script._ask(
+                ans = script._ask_as("visual", 
                     "You vet reference photos for an illustrator who copies what is in them. Be strict: one wrong reference "
                     "spoils every scene drawn from it. For each picture answer use=true/false and why in a few words.",
                     script.period_note(sb) + f"\nThe pictures are a {want}\nThere are {len(todo)} pictures, index 0..{len(todo) - 1} in order.",
