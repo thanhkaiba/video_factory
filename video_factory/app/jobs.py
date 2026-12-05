@@ -305,6 +305,8 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
             ep = (v.get("meta") or {}).get("episode") or (m.group(1) if m else "")
             tag = f"Tập {ep}: " if ep else f"Video {vid}: "
             cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
+        if ch.get("id") and sb.get("devices"):   # the machinery this episode used: the next episodes are told not to use it again
+            cast.save_devices(ch["id"], cast.devices(ch["id"]) + [str(x).strip() for x in sb["devices"]])
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words

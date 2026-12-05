@@ -715,7 +715,10 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            "never pays off or a payoff nothing set up; feelings announced instead of shown; dialogue that only passes "
            "information or says exactly what the speaker means; two characters who sound alike (cover the names: could "
            "you tell who is speaking?); an ending that explains the moral or changes nothing between the people; "
-           "anything that contradicts what earlier episodes established; (2) the hook" if cfg.get("content_type") in STORY_KINDS else
+           "anything that contradicts what earlier episodes established; story machinery the series bible lists as "
+           "ALREADY USED (the same kind of evidence or turning point, the same place for the showdown, the same shape of "
+           "ending, an earlier episode's object or record leaned on again, a recurring gesture or image): a high issue, "
+           "since a viewer who watched the earlier episodes is bored by it; (2) the hook" if cfg.get("content_type") in STORY_KINDS else
            "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
            "confident; (2) the hook")
         + ": do the first two sentences earn the next thirty seconds; (3) substance: filler, "
@@ -1075,6 +1078,7 @@ DIRECT_SCHEMA = {
         "setting": {"type": "string"},
         "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}, "timbre": {"type": "string", "enum": list(TIMBRES)}}, "required": ["name", "look", "voice", "timbre"], "additionalProperties": False}},
         "facts": {"type": "array", "items": {"type": "string"}},
+        "devices": {"type": "array", "items": {"type": "string"}},
         "ambience": {"type": "string"},
         "prompts": {"type": "array", "items": {"type": "object", "properties": {
             "index": {"type": "integer"}, "image_prompt": {"type": "string"},
@@ -1100,7 +1104,7 @@ DIRECT_SCHEMA = {
         "factions": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
         "anachronisms": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places", "factions"],
+    "required": ["setting", "cast", "facts", "devices", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places", "factions"],
     "additionalProperties": False,
 }
 
@@ -1272,7 +1276,13 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
         "`facts`: up to 3 LASTING things this episode established that later episodes must not contradict (a debt, "
         "a secret now known, a change in how two people stand with each other, a new habit or possession); nothing "
-        "that ends with the episode; an empty list for a video that is not a story. Each one short plain sentence (at most 25 words) of what happened in THIS script, in the script's language: the main turn of the plot, not small details, and nothing that is not in the script.\n\n"
+        "that ends with the episode; an empty list for a video that is not a story. Each one short plain sentence (at most 25 words) of what happened in THIS script, in the script's language: the main turn of the plot, not small details, and nothing that is not in the script. "
+        "`devices`: up to 6 short phrases (in the script's language) naming the story MACHINERY this episode used, so "
+        "later episodes do not use it again: the kind of conflict; how the truth came out or the plot turned (e.g. a "
+        "written record proves who lied); the evidence or object the plot hinged on; where the high point happened; "
+        "the shape of the ending (e.g. the wrongdoer confesses in front of everyone); any image, gesture or phrase the "
+        "script leans on again and again. Name the kind of thing, not only this episode's names; an empty list for a "
+        "video that is not a story.\n\n"
         "SHOT PLAN - plan the pictures like a film, not a row of portraits. For each scene choose `shot`: "
         + "; ".join(f"{k} = {v}" for k, v in SHOTS.items())
         + ". Rules: (1) not every scene needs people - at least a third of the scenes are establishing, object, hands "
@@ -1321,7 +1331,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             fixed = ""
             if out:
                 fixed = ("DECISIONS ALREADY MADE for this video while its earlier scenes were directed. Keep them word for word: return the same "
-                         "`setting`, `period_look`, `ambience`, `hook_text`, `thumbnail_prompt`, `anachronisms` and `facts`; in `cast`, `places` and "
+                         "`setting`, `period_look`, `ambience`, `hook_text`, `thumbnail_prompt`, `anachronisms`, `facts` and `devices`; in `cast`, `places` and "
                          "`factions` return these entries unchanged and add one only for a person, place or side that first appears in the "
                          "scenes you write now; use these looks and place names in the prompts:\n"
                          + json.dumps({k: out.get(k) for k in ("setting", "period_look", "cast", "places", "factions", "anachronisms", "ambience")}, ensure_ascii=False) + "\n\n")
@@ -1406,6 +1416,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["places"] = [{"name": str(p["name"]).strip()[:80], "look": str(p.get("look") or "").strip()[:600]}
                     for p in out.get("places") or [] if isinstance(p, dict) and str(p.get("name") or "").strip()][:8]
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
+    sb["devices"] = [str(x).strip()[:160] for x in out.get("devices") or [] if str(x).strip()][:6] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
     sb["period_look"] = " ".join(str(out.get("period_look") or "").split()[:45])
     sb["anachronisms"] = [str(x).strip()[:60] for x in out.get("anachronisms") or [] if str(x).strip()][:14]

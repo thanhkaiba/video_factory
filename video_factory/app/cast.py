@@ -77,15 +77,40 @@ def save_facts(cid: int, items: list[str]) -> None:
     (_dir(cid) / "facts.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def devices(cid: int | None) -> list[str]:
+    """The story machinery earlier episodes already used (how the truth came out, the evidence, the place of the
+    showdown, the shape of the ending, a prop or gesture leaned on): never used again, so episode 3 is not episode 1."""
+    if not cid:
+        return []
+    try:
+        return [str(x) for x in json.loads((_dir(cid) / "devices.json").read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        return []
+
+
+def save_devices(cid: int, items: list[str]) -> None:
+    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-40:]
+    (_dir(cid) / "devices.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def bible(cid: int | None) -> str:
-    """The series bible for the writer: how each character talks, and what is already true in this world."""
+    """The series bible for the writer: how each character talks, what is already true in this world, and the story
+    machinery already used (not to be used again)."""
     voices = [f"- {c['name']}: {c['voice']}" for c in load(cid) if c.get("voice")]
     known = [f"- {x}" for x in facts(cid)]
+    used = [f"- {x}" for x in devices(cid)]
     parts = []
     if voices:
         parts.append("HOW EACH RECURRING CHARACTER TALKS (keep it the same in every episode):\n" + "\n".join(voices))
     if known:
-        parts.append("ESTABLISHED IN EARLIER EPISODES (do not contradict; you may build on it or call back to it):\n" + "\n".join(known))
+        parts.append("ESTABLISHED IN EARLIER EPISODES (do not contradict it). Mention it only where this story needs it, "
+                     "in passing: an object, record or detail from an earlier episode is never again what the plot turns "
+                     "on, and is not described again:\n" + "\n".join(known))
+    if used:
+        parts.append("ALREADY USED IN EARLIER EPISODES - the viewer has seen these and is bored by them. Do NOT use any "
+                     "of them again, not even renamed (another notebook is still a notebook): find a different kind of "
+                     "conflict, a different way the truth comes out (or does not), a different place for the high point, a "
+                     "different shape of ending, different recurring images and gestures, a different opening:\n" + "\n".join(used))
     return "\n\n".join(parts)
 
 
