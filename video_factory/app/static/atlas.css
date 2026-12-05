@@ -848,3 +848,14 @@ html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) > svg.icon { position:
 html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) { display: inline-grid !important; place-items: center; }
 /* a place that is not connected: its name above its state, like the others */
 html body .fx-node > span:not(.fx-port):not(.fl-logo) { display: grid; min-width: 0; }
+/* sidebar: type and icons two sizes up */
+html body #side a, html body #side a .label { font-size: 18px !important; }
+html body #side a > svg, html body #side a > .icon { width: 22px !important; height: 22px !important; flex: none; }
+html body #side .sec { font-size: 14px !important; }
+html body #side .side-ava { width: 26px; height: 26px; font-size: 13px; }
+html body #side .badge { font-size: 14px !important; }
+/* banner buttons: white pills with dark text, readable on any picture */
+html body .ov-banner .ov-bn-btn, html body .ov-banner .ov-bn-btn:hover { background: #fff !important; color: #111 !important; border: 0 !important; box-shadow: 0 2px 10px rgba(0,0,0,.45) !important; backdrop-filter: none; font-weight: 700; }
+html body .ov-banner .ov-bn-btn svg { stroke: #111 !important; color: #111 !important; }
+html body .ov-banner .ov-bn-btn:hover { background: #f1f1f1 !important; }
+html body .ov-banner .ov-banner-acts { opacity: 1; }

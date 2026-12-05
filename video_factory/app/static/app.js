@@ -77,6 +77,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
   key: '<circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
+  broom: '<path d="M19 3 12.5 9.5"/><path d="M9.6 9.2 14.8 14.4"/><path d="M14.8 14.4c-1 3.6-3.5 6.1-7.3 6.6-1.4.2-3.2.1-4.5-.3.3-1.3 1.2-2.6 2.4-3.4-1.4.1-2.3-.2-2.9-.6 2.3-1.3 3.6-3.8 3.6-6.1 1.8-1.4 4.6-1.5 6.5.4l2.2 3.4Z"/>',
   edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l3 3"/>',
   flame: '<path d="M12 22a7 7 0 0 0 7-7c0-3-1.5-5-3-6.5-.3 2-1.5 3-2.5 3 .5-3-1-6.5-4.5-9.5.5 4-4 6.5-4 13a7 7 0 0 0 7 7z"/>',
   phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
@@ -271,7 +272,7 @@ function parseHash() {
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
-const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal", usage: "chart", cleanup: "disk" };
+const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal", usage: "chart", cleanup: "broom" };
 const SUB_ICONS = { overview: "grid", charts: "chart", videos: "film", characters: "users", content: "bulb", comments: "chat", sources: "link", staff: "users", factory: "cpu", schedule: "calendar", settings: "sliders" };
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs", "music"), busy = count(S.videos, "queued", "running");
@@ -290,7 +291,7 @@ function drawSide() {
     else {
     html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "disk", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "broom", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     else html += '<div class="sec">Máy này</div>' + (S.channels.length ? "" : item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>')) + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
     }
