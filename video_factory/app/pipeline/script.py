@@ -673,8 +673,10 @@ REVISE_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"index": {"type": "integer"}, "narration": {"type": "string"}, "spoken": {"type": "string"}, "image_prompt": {"type": "string"}},
-                "required": ["index", "narration", "spoken", "image_prompt"],
+                # action: "edit" the scene at index, "delete" it, or "insert" a new scene right after it
+                "properties": {"index": {"type": "integer"}, "action": {"type": "string", "enum": ["edit", "delete", "insert"]},
+                               "narration": {"type": "string"}, "spoken": {"type": "string"}, "image_prompt": {"type": "string"}},
+                "required": ["index", "action", "narration", "spoken", "image_prompt"],
                 "additionalProperties": False,
             },
         },
@@ -776,9 +778,11 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
     }
 
 
-def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
-    """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed."""
-    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if i["severity"] != "low")
+def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> int:
+    """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed (edited,
+    cut or added). `small_too`: the low-severity notes are worked in as well (a script under the channel's minimum
+    score: the reviewer counts them, so leaving them out keeps the score where it was)."""
+    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if small_too or i["severity"] != "low")
     out = _ask(
         _system(ch),
         "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
@@ -786,24 +790,48 @@ def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
         "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
         f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{_script_text(sb)}\n\n"
         "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
-        "and in `scenes` ONLY the scenes you changed, each with its `index` (the number in brackets) and its full new "
-        "narration, spoken and image_prompt.",
+        "and in `scenes` ONLY the scenes you touch, each with its `index` (the number in brackets of the current script) "
+        "and an `action`: \"edit\" gives that scene's full new narration, spoken and image_prompt; \"delete\" cuts that "
+        "scene out (its texts empty); \"insert\" adds a NEW scene right after that index, with its full narration, "
+        "spoken and image_prompt (to add before the first scene use index -1). Every index names a scene of the script "
+        "as it is now, before any of your changes.",
         REVISE_SCHEMA,
     )
     for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
         if out.get(key):
             sb[key] = out[key]
-    changed = 0
+    scenes = sb["scenes"]
+    edits, cuts, adds = {}, set(), {}
     for sc in out.get("scenes") or []:
         try:
             idx = int(re.search(r"-?\d+", str(sc["index"])).group())   # "[12]" and "12" both name scene 12
-            fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
         except (TypeError, ValueError, KeyError, AttributeError):
             continue
-        if 0 <= idx < len(sb["scenes"]) and fields:
-            sb["scenes"][idx].update(fields)
-            changed += 1
-    return changed
+        fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
+        act = str(sc.get("action") or "").lower()
+        if act not in ("edit", "delete", "insert"):
+            act = "edit" if fields else "delete"   # an older answer without an action: a scene sent back empty is one to cut
+        if act == "insert" and -1 <= idx < len(scenes) and fields.get("narration"):
+            adds.setdefault(idx, []).append(fields)
+        elif act == "delete" and 0 <= idx < len(scenes):
+            cuts.add(idx)
+        elif act == "edit" and 0 <= idx < len(scenes) and fields:
+            edits[idx] = fields
+    if len(cuts) >= len(scenes):
+        cuts = set()   # never the whole script
+    for idx, fields in edits.items():
+        if idx not in cuts:
+            scenes[idx].update(fields)
+    new = []
+    for idx in range(-1, len(scenes)):
+        if idx >= 0 and idx not in cuts:
+            new.append(scenes[idx])
+        for fields in adds.get(idx, []):
+            # a new scene takes its neighbour's chapter and motion; no AI clip of its own (the clip budget is already shared out)
+            near = scenes[max(0, idx)]
+            new.append({**{k: v for k, v in near.items() if k in ("chapter", "motion")}, "spoken": "", "image_prompt": "", **fields, "video_prompt": ""})
+    sb["scenes"] = new
+    return len([i for i in edits if i not in cuts]) + len(cuts) + sum(len(v) for v in adds.values())
 
 
 REWRITE_SCHEMA = {
@@ -901,7 +929,8 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
     if need and last.get("passed") is False and last.get("issues"):
         # tried again after it stopped under the minimum: the last round's notes are worked in first, not thrown away
         todo = [i for i in last["issues"] if i["severity"] != "low"] or last["issues"]
-        changed = revise(ch, sb, todo)
+        todo = last["issues"]
+        changed = revise(ch, sb, todo, small_too=True)
         log(f"Sửa theo {len(todo)} góp ý của lượt duyệt trước: {changed} cảnh.")
         before = last["issues"]
     for n in range(1, rounds + 1):
@@ -931,7 +960,9 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
                 raise LowScore(f"Kịch bản mới đạt {result['score']}/10 sau {n} lượt duyệt, kênh đặt tối thiểu {need}/10: video dừng ở đây, "
                                f"chưa đọc giọng và chưa vẽ ảnh. {('Còn yếu: ' + weak + '. ') if weak else ''}"
                                "Bấm Thử lại để AI sửa và duyệt thêm, hoặc tạo video với chủ đề khác.")
-        changed = revise(ch, sb, todo)
+        if not ok:
+            todo = result["issues"]   # under the minimum: the small notes count in the score too, so they are fixed as well
+        changed = revise(ch, sb, todo, small_too=not ok)
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
         result["revised"] = True
     sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}

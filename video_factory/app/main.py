@@ -93,7 +93,9 @@ async def same_origin_only(request: Request, call_next):
     """The app listens on localhost, where any web page the user visits could otherwise post to it.
     Requests must be addressed to this machine, and anything that changes state must come from this app's own pages."""
     host = (request.headers.get("host") or "").split(":")[0]
-    if host not in ("127.0.0.1", "localhost"):
+    # also this machine's name on the owner's Tailscale network (a *.ts.net name resolves only inside that network, and
+    # `tailscale serve` hands the requests over to 127.0.0.1): the owner opens the app from their phone or another PC
+    if host not in ("127.0.0.1", "localhost") and not host.endswith(".ts.net"):
         return Response("Forbidden", status_code=403)
     # Google accounts: once the owner has signed in, a browser must be signed in too, and an admin reaches only
     # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
