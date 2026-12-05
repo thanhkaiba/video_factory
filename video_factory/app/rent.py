@@ -598,6 +598,18 @@ def reattach(log=print) -> bool:
             return False
         if info.get("status") == "gone":
             log(f"Máy GPU thuê {pod} trên {name} đã tự xoá (xong việc hoặc hết giờ).")
+            # gone without our destroy() (deleted on the provider's page, the PC off): its time still goes in the
+            # log, up to when it was last known alive, so Mức dùng does not say $0 for money that was spent
+            since = float(rec.get("since") or 0)
+            try:
+                end = max(since, STATE.stat().st_mtime)
+            except OSError:
+                end = since
+            if since:
+                hours = (end - since) / 3600
+                _history({"pod": pod, "provider": name, "gpu": rec.get("gpu"), "price": rec.get("price"), "since": since, "ready_at": rec.get("ready_at"),
+                          "ended": end, "hours": round(hours, 3), "cost": round(hours * float(rec.get("price") or 0), 3), "features": rec.get("features"),
+                          "reason": "máy đã mất khi app không chạy (ước tính)", "destroyed": True, "error": ""})
             STATE.unlink(missing_ok=True)
             return False
         base = str(rec.get("base") or "") or (prov.url(pod) or "")

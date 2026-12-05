@@ -883,6 +883,7 @@ function renderChannel(el) {
             : S.settings.fb_app_id && S.settings.fb_app_secret_set ? '<button class="btn primary small" id="fb-conn" type="button">Đăng nhập & chọn Trang</button>' : '<span class="fb-wait" title="Cần nhập App ID và App Secret của ứng dụng Meta ở Cài đặt trước" tabindex="0"><button class="btn primary small" id="fb-conn" type="button" disabled>Đăng nhập & chọn Trang</button></span>'}</div></header>
         <div id="ov-fb-kpis" class="ov-mlist">${ch.fb?.connected ? '<div class="skeleton" style="height:150px"></div>' : `<p class="muted">Kết nối Trang Facebook để thấy số liệu ở đây và tự đăng video lên Trang.</p><details class="ov-conn-more"><summary>Hoặc dán token</summary><textarea id="fb-token" rows="2" placeholder="Token của Trang hoặc của tài khoản (Graph API Explorer)"></textarea><div id="fb-pages"></div><button class="btn small" id="fb-token-go" type="button">Kết nối bằng token</button></details>`}</div></section>
     </div>
+    ${ch.yt_connected ? `<div class="card"><div class="head"><h2>Lượt xem</h2><a href="#/c/${ch.id}/charts" class="muted">28 ngày qua · mở trang Biểu đồ</a></div><div id="ch-box">${loading("Đang lấy số liệu từ YouTube Analytics…")}</div></div>` : ""}
     <div id="ov-vids"></div>
     <div class="two">
       ${todo.length ? "" : "<!--"}      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
@@ -893,6 +894,7 @@ function renderChannel(el) {
   drawOverview(ch);
   el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) { if (d.new) nvNext = true; go("channel", ch.id, d.sub); } };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
+  if ($("#ch-box")) drawCharts(ch);   // the views of the last 28 days, on the overview too (the same chart as the Biểu đồ page)
   if ($("#fb-conn")) $("#fb-conn").onclick = () => act(async () => {
     const r = await api(`/api/facebook/connect/${ch.id}`);
     window.open(r.url, "_blank");

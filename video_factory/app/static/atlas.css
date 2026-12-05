@@ -973,3 +973,11 @@ html body .ypp-row.ok .ypp-bar i { background: #3fb950; }
 html body .ypp-or { align-self: center; color: var(--text-2); font-weight: 700; font-size: 13px; text-transform: uppercase; }
 /* what the running step has done, in words ("Vẽ ảnh: xong 40/187 cảnh"), under a video's badge */
 .vstep { font-size: 12.5px; color: var(--text-2); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+/* a header inside a card is the card's own head, not the page's bar: it scrolls with the card (the YouTube /
+   Facebook boxes on a channel's overview stuck to the top over the page's bar on a phone) */
+.ov-col > header, .card header, article header, section.card > header { position: static; top: auto; z-index: auto; min-height: 0; backdrop-filter: none; }
+.ov-col > header { padding: 0 0 12px; background: none; }
+/* Mức dùng: AI, API and GPU thuê in a row, the total on its own line under them (on a phone it sat beside GPU thuê) */
+.us-tot { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.us-tot > div:last-child { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--border); }
+@media (max-width: 520px) { .us-tot > div { padding: 12px 10px; } .us-tot > div:nth-child(-n+3) b { font-size: 22px; } }
