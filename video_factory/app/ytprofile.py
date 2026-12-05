@@ -108,12 +108,13 @@ def _with_api(cid: int) -> dict | None:
         pl = yt.playlistItems().list(part="contentDetails", playlistId=uploads, maxResults=50, pageToken=page).execute()
         ids = [x["contentDetails"]["videoId"] for x in pl.get("items") or []]
         if ids:
-            for v in yt.videos().list(part="snippet,statistics,contentDetails", id=",".join(ids)).execute().get("items") or []:
+            for v in yt.videos().list(part="snippet,statistics,contentDetails,status", id=",".join(ids)).execute().get("items") or []:
                 sn, vs = v.get("snippet") or {}, v.get("statistics") or {}
                 secs = _iso_seconds((v.get("contentDetails") or {}).get("duration", ""))
                 items.append({"id": v["id"], "title": sn.get("title", ""), "at": sn.get("publishedAt", ""), "views": int(vs.get("viewCount") or 0),
                               "likes": int(vs.get("likeCount") or 0), "comments": int(vs.get("commentCount") or 0), "seconds": secs,
-                              "short": 0 < secs <= 180, "thumb": ((sn.get("thumbnails") or {}).get("high") or {}).get("url", "")})
+                              "short": 0 < secs <= 180, "thumb": ((sn.get("thumbnails") or {}).get("high") or {}).get("url", ""),
+                              "privacy": (v.get("status") or {}).get("privacyStatus", "public")})
         page = pl.get("nextPageToken")
         if not page:
             break
@@ -198,7 +199,7 @@ def view(cid: int) -> dict:
     d = load(cid)
     if not d:
         return {}
-    items = d.get("items") or []
+    items = [i for i in d.get("items") or [] if i.get("privacy", "public") == "public"]   # the page shows what viewers can see
     month = today()[:7]
     pub = [i for i in items if (i.get("at") or "")[:7] == month]
     best = lambda xs: max(xs, key=lambda i: i.get("views", 0), default=None)   # noqa: E731

@@ -11,11 +11,11 @@ import json
 import re
 from collections import Counter, defaultdict
 
-from . import db
+from . import config, db
 
 DONE = ("review", "scheduled", "published", "done")
 STEP_NAMES = {"research": "Tìm tư liệu", "script": "Viết kịch bản", "voice": "Đọc giọng", "refs": "Ảnh tham khảo", "sheets": "Duyệt ảnh mẫu",
-              "images": "Vẽ ảnh", "clips": "Clip AI", "thumbnail": "Thumbnail", "sound": "Âm thanh", "render": "Dựng video", "upload": "Đăng"}
+              "images": "Vẽ ảnh", "clips": "Clip AI", "thumbnail": "Thumbnail", "music": "Nhạc nền", "sound": "Âm thanh", "render": "Dựng video", "upload": "Đăng"}
 
 
 def _spread(xs: list[float]) -> dict | None:
@@ -60,8 +60,18 @@ def _kind_of(problem: str) -> str:
     return "Khác"
 
 
+def _earlier(cid: int) -> dict:
+    """Videos the channel made on another machine before this one (data/backfill/chstats_<cid>.json, made once from
+    that machine's log): their step times, failures, reviewer notes and problems count with this machine's own."""
+    try:
+        return json.loads((config.DATA / "backfill" / f"chstats_{cid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def channel(cid: int) -> dict:
     videos = db.list_videos(cid)
+    old = _earlier(cid)
     logs = _log([v["id"] for v in videos])
     total, steps, fails = [], defaultdict(list), Counter()
     for v in videos:
@@ -80,7 +90,20 @@ def channel(cid: int) -> dict:
                 fails[before[-1] if before else (v.get("stage") or "?")] += 1
         if v["status"] == "error" and not any(w == "status:error" for w, _ in rows):
             fails[v.get("stage") or "?"] += 1
+    for r in old.get("videos") or []:
+        if r.get("total"):
+            total.append(r["total"])
+        for k, sec in (r.get("steps") or {}).items():
+            steps[k].append(sec)
+        for k in r.get("fails") or []:
+            fails[k] += 1
     notes, groups, severity = [], Counter(), Counter()
+    for i in old.get("issues") or []:
+        prob = str(i.get("problem") or "").strip()
+        if prob:
+            groups[_kind_of(prob)] += 1
+            severity[i.get("severity") or "medium"] += 1
+            notes.append({"video": None, "title": i.get("title") or "", "severity": i.get("severity") or "medium", "problem": prob[:240]})
     for v in videos[:60]:
         for i in _issues(v["id"]):
             prob = str(i.get("problem") or "").strip()
@@ -96,9 +119,11 @@ def channel(cid: int) -> dict:
             for r in c.execute(f"SELECT kind, message FROM incidents WHERE video_id IN ({','.join('?' * len(vids))}) ORDER BY ts DESC LIMIT 400", vids):
                 msg = re.sub(r"\d+", "#", str(r["message"] or r["kind"] or ""))[:140]
                 problems[msg] += 1
+    for msg in old.get("problems") or []:
+        problems[re.sub(r"\d+", "#", str(msg))[:140]] += 1
     order = list(STEP_NAMES)
     return {
-        "made": len(total), "total": _spread(total),
+        "made": len(total), "total": _spread(total), "earlier": {"source": old.get("source"), "videos": len(old.get("videos") or [])} if old else None,
         "steps": [{"step": k, "name": STEP_NAMES.get(k, k), **_spread(v)} for k, v in sorted(steps.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99)],
         "fails": [{"step": k, "name": STEP_NAMES.get(k, k), "n": n} for k, n in fails.most_common(6)],
         "review": {"groups": [{"name": k, "n": n} for k, n in groups.most_common(6)], "severity": dict(severity),
