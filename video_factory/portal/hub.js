@@ -250,6 +250,45 @@
   }
   setInterval(reviveStreams, 20000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(reviveStreams, 300); });
+  // A tab left open on a screen nobody looks at (no mouse, key or touch for 10 minutes, or another window in front of
+  // it for 10 minutes) counts as hidden: every stream and poll that stops for a hidden tab stops for it too, so a page
+  // left on overnight downloads nothing. The tab holding the stream the other tabs share lets it go as well (after 10
+  // minutes hidden or away): a tab still in use opens its own. Touched again, it all comes back at once.
+  const AWAY_MS = 600000;
+  const docHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+  const docState = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+  const reallyHidden = () => !!docHidden?.get?.call(document);
+  let away = false, lastUse = now(), blurAt = document.hasFocus() ? 0 : now(), hiddenAt = reallyHidden() ? now() : 0;
+  if (docHidden?.get && docState?.get) try {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => reallyHidden() || away });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (reallyHidden() || away ? "hidden" : docState.get.call(document)) });
+  } catch { /* an old browser: only a really hidden tab rests */ }
+  const playing = () => [...document.querySelectorAll("video,audio")].some((m) => !m.paused && !m.ended);
+  const restLead = () => { if (lead && H.es) { H.es.close(); H.es = null; } };
+  const wakeLead = () => { if (lead && !H.es && H.active) listenJobs(); };
+  const setAway = (v) => {
+    if (v === away) return;
+    away = v;
+    if (v) restLead();
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    if (!v) wakeLead();
+  };
+  const used = () => { lastUse = now(); if (away && !reallyHidden()) setAway(false); };
+  for (const t of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"]) addEventListener(t, used, { passive: true, capture: true });
+  addEventListener("focus", () => { blurAt = 0; used(); });
+  addEventListener("blur", () => { blurAt = now(); });
+  // runs before every other listener (window, capture): a tab really shown again is in use again
+  addEventListener("visibilitychange", (ev) => {
+    if (!ev.isTrusted) return;
+    if (reallyHidden()) { hiddenAt = now(); return; }
+    hiddenAt = 0; lastUse = now(); away = false; wakeLead();
+  }, true);
+  setInterval(() => {
+    if (reallyHidden()) { if (hiddenAt && now() - hiddenAt > AWAY_MS) restLead(); return; }
+    if (away) return;
+    if (playing()) { lastUse = now(); return; }
+    if (now() - lastUse > AWAY_MS || (blurAt && now() - blurAt > AWAY_MS)) setAway(true);
+  }, 30000);
   let hideTimer = 0;
   document.addEventListener("visibilitychange", () => {
     if (!H.active || !H.started || lead) return;  // the tab holding the shared stream keeps it for the others
