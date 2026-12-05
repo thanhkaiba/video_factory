@@ -115,5 +115,27 @@ def remove(cid: int, name: str) -> None:
     portrait(cid, name).unlink(missing_ok=True)
 
 
+def rename(cid: int, old: str, new: str) -> None:
+    """A character's new name; their pictures follow it (the portrait, the full-length picture, the turnaround views)."""
+    new = " ".join(str(new or "").split())[:60]
+    if not new:
+        raise ValueError("Cần tên mới.")
+    items = load(cid)
+    who = next((c for c in items if slug(c["name"]) == slug(old)), None)
+    if not who:
+        raise ValueError("Không thấy nhân vật này.")
+    if slug(new) != slug(old) and any(slug(c["name"]) == slug(new) for c in items):
+        raise ValueError(f"Đã có nhân vật tên {new}.")
+    a, b = slug(old), slug(new)
+    if a != b:
+        d = _dir(cid)
+        for tail in ["", "_body"] + [f"_{v}" for v in ANGLES if v != "front"]:
+            f = d / f"{a}{tail}.jpg"
+            if f.exists():
+                f.replace(d / f"{b}{tail}.jpg")
+    who["name"] = new
+    save(cid, items)
+
+
 def view(cid: int) -> list[dict]:
     return [{**c, "slug": slug(c["name"]), "has_portrait": portrait(cid, c["name"]).exists()} for c in load(cid)]

@@ -730,3 +730,121 @@ html body .nv-pillars { align-items: center !important; }
 html body .nv-pillars .eyebrow { line-height: 24px !important; margin: 0 6px 0 0 !important; }
 html body .nv-pillar { line-height: 18px; }
 html body .nv-spec { align-items: center; }
+
+/* ===== 2026-12-05 night: chart, banner, reviewer notes, factory rules, staff gears, sidebar avatars, bigger account chips ===== */
+/* chart: an SVG with its scale; bars stand on the floor, Shorts stacked in red */
+.ch-plot2 { margin: 6px 0 4px; }
+.ch-svg { width: 100%; height: 260px; display: block; overflow: visible; }
+.ch-svg text { fill: var(--text-2); font: 12px var(--ui); }
+.ch-svg line.g { stroke: var(--border); stroke-dasharray: 3 4; } .ch-svg line.g0 { stroke: var(--text-2); }
+.ch-svg .hit { fill: transparent; }
+.ch-svg .b { fill: #e8e8e8; transition: fill .15s; } .ch-svg .b.sh { fill: #ff3b30; }
+.ch-svg .ch-col { cursor: pointer; outline: none; }
+.ch-svg .ch-col:hover .hit, .ch-svg .ch-col.on .hit, .ch-svg .ch-col:focus-visible .hit { fill: rgba(255,255,255,.06); }
+.ch-svg .ch-col:hover .b:not(.sh), .ch-svg .ch-col.on .b:not(.sh) { fill: #fff; }
+html[data-theme="light"] .ch-svg .b:not(.sh), :root:not([data-theme="dark"]) body.light .ch-svg .b:not(.sh) { fill: #3a3a3a; }
+/* banner: change it or draw one */
+.ov-banner { position: relative; }
+.ov-banner-acts { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; opacity: 0; transition: opacity .15s; }
+.ov-banner:hover .ov-banner-acts, .ov-banner:focus-within .ov-banner-acts { opacity: 1; }
+@media (hover: none) { .ov-banner-acts { opacity: 1; } }
+.ov-bn-btn { background: rgba(0,0,0,.72) !important; color: #fff !important; border-color: rgba(255,255,255,.35) !important; backdrop-filter: blur(4px); cursor: pointer; display: inline-flex !important; align-items: center; gap: 6px; }
+.ov-bn-btn svg { width: 16px; height: 16px; }
+.bn-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 6px 0 14px; }
+.bn-place { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.bn-place input { position: absolute; opacity: 0; pointer-events: none; }
+.bn-place:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.bn-place:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bn-place small { color: var(--text-2); }
+.bn-prev { width: 100%; border-radius: 10px; margin: 12px 0 8px; aspect-ratio: 16 / 9; object-fit: cover; }
+.bn-dlg .row { align-items: center; gap: 12px; margin-top: 10px; }
+/* reviewer's notes: readable, with the adviser on top */
+.rv-notes { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px; }
+.rv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.rv-head h3 { margin: 0; font-size: 20px; }
+.rv-head .btn svg { width: 15px; height: 15px; }
+.rv-notes > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rv-notes > ul > li { display: grid; grid-template-columns: 58px 1fr; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.rv-notes li p { margin: 0 0 4px; font-size: 15.5px; line-height: 1.55; }
+.rv-sev { align-self: start; text-align: center; font-size: 13px; font-weight: 700; padding: 3px 0; border-radius: 999px; background: rgba(255,255,255,.08); }
+.rv-high .rv-sev { background: rgba(245,158,11,.18); color: #fbbf24; }
+.rv-low .rv-sev { color: var(--text-2); }
+.rv-adv { margin: 4px 0 14px; padding: 14px 16px; border-radius: 12px; background: var(--primary-soft, rgba(235,16,0,.08)); border: 1px solid rgba(235,16,0,.25); }
+.rv-adv > p { margin: 0 0 8px; font-size: 15.5px; }
+.rv-adv ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.rv-adv li { display: grid; gap: 2px; font-size: 15px; }
+.rv-adv li a { font-size: 14px; }
+/* factory rules: wide rows, a switch, a short name and one line */
+.fx-rules { display: grid; gap: 8px; }
+.fx-rule { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; position: relative; }
+.fx-rule input { position: absolute; opacity: 0; pointer-events: none; }
+.fx-sw { width: 40px; height: 22px; border-radius: 999px; background: rgba(255,255,255,.18); position: relative; transition: background .15s; }
+.fx-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.fx-rule input:checked + .fx-sw { background: var(--accent); }
+.fx-rule input:checked + .fx-sw::after { transform: translateX(18px); }
+.fx-rule input:focus-visible + .fx-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fx-rule b { display: block; font-size: 16px; } .fx-rule small { color: var(--text-2); font-size: 14px; }
+.fx-ok { color: #22c55e; font-weight: 600; }
+/* inline parts saved by themselves */
+.savebar-auto #c-save { display: none !important; }
+.save-say { font-size: 13px; }
+/* staff: a gear beside each one */
+html body .fl-staff .fl-node[data-role] { display: flex; align-items: stretch; gap: 0; }
+html body .fl-staff .fl-node[data-role] > .fl-open { flex: 1; min-width: 0; }
+.fl-gear { flex: none; width: 40px; border: 0; border-right: 1px solid var(--border); background: none; color: var(--text-2); cursor: pointer; display: grid; place-items: center; order: 2; border-left: 1px solid var(--border); border-right: 0; }
+.fl-gear svg { width: 18px; height: 18px; }
+.fl-gear:hover, .fl-gear:focus-visible { color: var(--text); background: rgba(255,255,255,.06); }
+/* characters: rename in place */
+.cast-ren svg { width: 15px; height: 15px; }
+.cast-renf { display: flex; gap: 6px; align-items: center; }
+.cast-renf input { max-width: 240px; font-size: 17px; font-weight: 700; }
+/* sidebar: each channel with its picture */
+.side-ch { display: flex; align-items: center; gap: 10px; }
+.side-ava { position: relative; width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--surface-2, #2a2a2a); font: 700 11px/1 var(--ui); color: var(--text-2); overflow: hidden; }
+.side-ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* service accounts: bigger chips */
+html body .fl-bar .fl-group { gap: 10px !important; margin-bottom: 6px; }
+html body .fl-bar .fl-group > span:first-child { font-size: 13px !important; }
+html body .fl-chip { padding: 10px 18px 10px 10px !important; font-size: 16px !important; gap: 12px !important; min-height: 52px; }
+html body .fl-chip .fl-logo { width: 34px !important; height: 34px !important; font-size: 15px !important; }
+html body .fl-chip small { font-size: 13.5px !important; }
+html body .fl-x { width: 28px; height: 28px; font-size: 18px; }
+
+/* ===== bigger type everywhere (the owner found 15px too small) ===== */
+html body { font-size: 17px !important; line-height: 1.55; }
+html body label, html body .studio-section label, html body .grid > div > label { font-size: 14.5px !important; }
+html body small, html body .muted small, html body .badge { font-size: 13.5px !important; }
+html body .muted { font-size: inherit; }
+html body .side a, html body nav a, html body .sidebar a { font-size: 16px !important; }
+html body .vf-tabs button, html body [role="tab"] { font-size: 15.5px !important; }
+html body input, html body select, html body textarea, html body .btn { font-size: 16px !important; }
+html body .btn.small { font-size: 14.5px !important; }
+html body .eyebrow, html body .fl-coltitle { font-size: 12.5px !important; }
+html body .fx-step-main b, html body .fx-node b, html body .fl-open b { font-size: 16.5px !important; }
+html body .fx-step-main small, html body .fx-node small, html body .fl-open small { font-size: 14px !important; }
+html body .ct-text { font-size: 16.5px; } html body .ct-head b { font-size: 15.5px; }
+html body .studio-config-nav button, html body .studio-config-nav a { font-size: 16px !important; }
+/* ===== Xưởng: errors on the map, places not connected, easier drag ===== */
+.fx-alert { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 14px; padding: 14px 16px; border-radius: 12px; background: rgba(235, 16, 0, .08); border: 1px solid rgba(235, 16, 0, .45); color: var(--text); }
+.fx-alert > svg { width: 22px; height: 22px; flex: none; color: #eb1000; stroke: currentColor; fill: none; stroke-width: 2; }
+.fx-alert b { color: #eb1000; } .fx-alert ul { margin: 6px 0 0; padding-left: 18px; } .fx-alert li b { color: inherit; }
+.fx-step.bad .fx-step-main { border-color: #eb1000 !important; box-shadow: 0 0 0 1px #eb1000 inset; }
+.fx-step.bad .fx-handle { background: #eb1000 !important; border-color: #eb1000 !important; }
+.fx-err { color: #eb1000; font-weight: 700; }
+.fx-wires path.bad { stroke: #eb1000 !important; opacity: 1 !important; stroke-dasharray: 6 4; stroke-width: 2; }
+html body .fx-node.off { opacity: 1 !important; text-decoration: none !important; background: var(--surface) !important; border-style: dashed !important; cursor: default; }
+html body .fx-node.off b, html body .fx-node.off small { text-decoration: none !important; color: var(--text) !important; }
+html body .fx-node.off .fl-logo { filter: grayscale(1); opacity: .6; }
+.fx-node.off.has-bad { border-color: #eb1000 !important; border-style: solid !important; }
+.fx-no { color: #eb1000; font-weight: 700; }
+.fx-connect { margin-left: auto; flex: none; text-decoration: none !important; }
+html body .fx-step { cursor: grab; } html body .fx-step.drag { cursor: grabbing; }
+html body .fx-handle { width: 18px !important; height: 18px !important; }
+html body .fx-map.dragging .fx-node.can { outline: 2px dashed var(--accent); outline-offset: 2px; }
+html body .fx-map.dragging .fx-node.no { opacity: .35 !important; }
+html body .fx-map.dragging .fx-node.hot { outline: 3px solid var(--accent); box-shadow: 0 0 0 6px rgba(235, 16, 0, .15); transform: scale(1.01); }
+/* header buttons: the icon in the middle (the art theme's corner badge waited for a picture that is not there) */
+html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) > svg.icon { position: static !important; inset: auto !important; width: 20px !important; height: 20px !important; margin: auto !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; }
+html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) { display: inline-grid !important; place-items: center; }
+/* a place that is not connected: its name above its state, like the others */
+html body .fx-node > span:not(.fx-port):not(.fl-logo) { display: grid; min-width: 0; }

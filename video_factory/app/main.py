@@ -2560,6 +2560,108 @@ def cast_make(cid: int, slug: str):
     return {"cast": cast.view(cid)}
 
 
+@app.post("/api/channels/{cid}/cast/{slug}/rename")
+def cast_rename(cid: int, slug: str, body: dict):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if not who:
+        raise HTTPException(404)
+    try:
+        cast.rename(cid, who["name"], str(body.get("name") or ""))
+    except ValueError as e:
+        _fail(e)
+    return {"cast": cast.view(cid)}
+
+
+# --- the channel's banner: a picture of the owner's, or one drawn here, on the rented GPU or by an image API
+@app.post("/api/channels/{cid}/banner/draw")
+def channel_banner_draw(cid: int, body: dict):
+    from . import art
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    c = ch["config"]
+    place = str(body.get("place") or "")   # "local", "rent" or an image API's id
+    idea = str(body.get("idea") or "").strip() or (
+        f"A YouTube channel banner for the channel '{ch['name']}' about {c.get('niche') or c.get('topics') or 'its stories'}. "
+        f"Visual style: {c.get('style_prompt') or 'its own'}. A wide scene that says what the channel is about.")
+    try:
+        return art.start({"kind": "banner", "idea": idea, "prompt": str(body.get("prompt") or ""), "cfg": c,
+                          "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/channels/{cid}/banner")
+def channel_banner_set(cid: int, body: dict):
+    """{image: data: address} or {art: drawing id}: the picture becomes the channel's banner here and, when the channel
+    is signed in to YouTube, on YouTube."""
+    import base64
+    import tempfile
+
+    from . import art, ytprofile
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    raw = art.full(str(body.get("art") or "")) if body.get("art") else None
+    if raw is None and body.get("image"):
+        try:
+            raw = base64.b64decode(str(body["image"]).split(",", 1)[-1])
+        except ValueError:
+            raw = None
+    if not raw:
+        _fail(ValueError("Không đọc được ảnh (ảnh vẽ chỉ giữ một giờ: vẽ lại)."))
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "in.img"
+        src.write_bytes(raw)
+        try:
+            jpg = art._jpeg(src, (2560, 1440), 5_500_000)   # YouTube: 16:9, at least 2048 x 1152, under 6 MB
+        except Exception as e:  # noqa: BLE001
+            _fail(ValueError(f"Ảnh không mở được: {e}"))
+        out = ytprofile.folder(cid) / "banner.jpg"
+        out.write_bytes(jpg)
+        d = ytprofile.load(cid)
+        d["banner"] = "banner.jpg"
+        ytprofile._save(cid, d)
+        if not ch.get("yt_connected"):
+            return {"ok": True, "youtube": False, "note": "Đã đổi ảnh bìa ở đây. Kênh chưa đăng nhập YouTube nên chưa đưa lên YouTube."}
+        try:
+            youtube.set_banner(cid, out)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": True, "youtube": False, "note": f"Đã đổi ảnh bìa ở đây, nhưng YouTube chưa nhận: {str(e)[:240]}"}
+    return {"ok": True, "youtube": True, "note": "Đã đặt ảnh bìa mới cho kênh trên YouTube (YouTube có thể mất vài phút mới hiện)."}
+
+
+# --- the reviewer's notes, read by an adviser: what to change so they stop coming back
+@app.post("/api/channels/{cid}/review/advise")
+def channel_review_advise(cid: int):
+    from . import chstats
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    r = (chstats.channel(cid) or {}).get("review") or {}
+    notes = [f"[{n.get('severity')}] {n.get('problem')}" for n in r.get("latest") or []]
+    if not notes:
+        _fail(ValueError("Chưa có nhận xét nào của reviewer để tư vấn."))
+    c = ch["config"]
+    prompt = (f"A YouTube channel '{ch['name']}' makes {('story' if c.get('content_type') == 'story' else 'explainer')} videos in {c.get('language')} with AI "
+              f"(an AI writer, an AI picture model drawing each scene, an AI reviewer). Its reviewer keeps raising these problems:\n" + "\n".join(notes)
+              + "\n\nThe kinds that come back most: " + ", ".join(f"{g['name']} ({g['n']})" for g in r.get("groups") or [])
+              + f"\n\nThe channel's look prompt: {c.get('style_prompt') or '(none)'}\nIts recurring characters: {c.get('recurring') or '(none)'}\n\n"
+              "Advise the owner, in Vietnamese, plainly and briefly: what is behind these problems and what to change so they stop. "
+              "For each tip say where in the app to change it: one of 'Nhân vật' (characters' looks), 'Thiết lập kênh' (the channel's settings: look prompt, rules), "
+              "'Nhân sự' (which AI does a job), 'Xưởng' (which model draws), or 'Không cần sửa' when the reviewer is being too strict.")
+    schema = {"type": "object", "properties": {"summary": {"type": "string"}, "tips": {"type": "array", "items": {"type": "object", "properties": {
+        "problem": {"type": "string"}, "fix": {"type": "string"}, "where": {"type": "string"}}, "required": ["problem", "fix", "where"]}}}, "required": ["summary", "tips"]}
+    try:
+        out = llm.ask_as("reviewer", "You advise the owner of an AI video channel. Short, concrete, no jargon.", prompt, schema, max_tokens=3000)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    return {"summary": str(out.get("summary") or ""), "tips": (out.get("tips") or [])[:6]}
+
+
 @app.post("/api/channels/{cid}/cast/{slug}/remove")
 def cast_remove(cid: int, slug: str):
     who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)

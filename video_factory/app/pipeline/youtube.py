@@ -544,3 +544,17 @@ def charts(channel_id: int, days: int = 28) -> dict:
             x["long"] = max(0, x["views"] - x["shorts"])
     return {"days": out, "split": bool(split), "sources": [{"s": str(r[0]), "views": int(r[1] or 0)} for r in sources],
             "countries": [{"c": str(r[0]), "views": int(r[1] or 0), "min": float(r[2] or 0)} for r in countries]}
+
+
+def set_banner(channel_id: int, path) -> str:
+    """The channel's banner on YouTube: the picture is sent (channelBanners.insert), then named the channel's banner
+    (brandingSettings.image); the rest of the branding is sent back as it was. Returns the banner's address."""
+    from googleapiclient.http import MediaFileUpload
+
+    yt = _service(channel_id)
+    url = yt.channelBanners().insert(media_body=MediaFileUpload(str(path), mimetype="image/jpeg", resumable=False)).execute()["url"]
+    me = yt.channels().list(part="brandingSettings", mine=True).execute()["items"][0]
+    b = me.get("brandingSettings") or {}
+    b.setdefault("image", {})["bannerExternalUrl"] = url
+    yt.channels().update(part="brandingSettings", body={"id": me["id"], "brandingSettings": {k: v for k, v in b.items() if k in ("channel", "image")}}).execute()
+    return url

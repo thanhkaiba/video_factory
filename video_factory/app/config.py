@@ -156,6 +156,7 @@ DEFAULTS: dict = {
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
     "onboard_done": False,
+    "local_image": None, "local_voice": None, "local_music": None,   # this machine's own models offered in Xưởng (None: unless machine_mode is "rent")
     "machine_mode": "",  # chosen on first run: "local" (models on this machine's card) or "rent" (GPU rented by the hour: the machine pages are hidden)  # the first-run "import from an old install" card was used or dismissed
     # Self-healing (app/selfheal.py): watch video generation, apply safe workarounds, report or fix bugs
     "selfheal_enabled": True,  # watch failures and apply safe workarounds (retry, reinstall a tool, switch image source)

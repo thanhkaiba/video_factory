@@ -77,14 +77,21 @@ def _run(tid: str, p: dict) -> None:
         if backend == "placeholder":
             raise ValueError("Máy này đang đặt nguồn ảnh là “ảnh giữ chỗ”: chọn nguồn ảnh thật ở Thiết lập kênh hoặc Cài đặt của máy.")
         out.parent.mkdir(parents=True, exist_ok=True)
-        if backend == "comfyui":  # as before a video: ComfyUI is started when it is not running
+        place = str(p.get("place") or "")
+        if backend == "comfyui" and place == "rent":   # on the rented GPU: one is rented (or the one up is used)
+            from . import rent
+
+            config._run.vals = {**(config.channel_overrides(p["cfg"]) if p.get("cfg") else {}), "gpu_rent": True}
+            rent.ensure(lambda *_: None, {"images"})
+        elif backend == "comfyui":  # as before a video: ComfyUI is started when it is not running
             from .setup import comfy
 
+            config._run.vals = {**(config.channel_overrides(p["cfg"]) if p.get("cfg") else {}), "gpu_rent": False}
             comfy.ensure_running(lambda *_: None)
         images.generate(f"{prompt}, {kind['tail']}", NEGATIVE, *kind["draw"], out, backend=backend)
         t["full"] = _jpeg(out, kind["give"], FULL_MAX)
         t["small"] = _jpeg(out, (480, 480) if t["kind"] == "avatar" else (640, 360), 60_000)
-        t["by"], t["status"] = backend, "done"
+        t["by"], t["status"] = ("GPU thuê" if place == "rent" else backend), "done"
     except Exception as e:  # noqa: BLE001 - shown to the person who asked
         t["status"], t["error"] = "error", str(e)[:500]
     finally:
@@ -110,6 +117,12 @@ def start(body: dict) -> dict:
 
 def _data(raw: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode()
+
+
+def full(tid: str) -> bytes | None:
+    """The finished picture at full size (None when it is gone or not done)."""
+    t = _tasks.get(tid)
+    return t.get("full") if t and t["status"] == "done" else None
 
 
 def state(tid: str, full: bool = False) -> dict:
