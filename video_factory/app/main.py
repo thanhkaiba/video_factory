@@ -2709,6 +2709,32 @@ def _mine(request: Request, cid: int) -> bool:
     return not u or u.get("role") == "owner" or cid in (u.get("channels") or [])
 
 
+@app.get("/api/models")
+def models_list(where: str = "local"):
+    """The model files a factory can use: on this machine (ComfyUI's models folder) or on the rented GPU (what has been
+    pushed to R2's vf-models), grouped by their folder."""
+    files: list[dict] = []
+    if where == "rent":
+        from . import r2
+        try:
+            files = r2.model_files()
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            return {"where": where, "files": [], "error": f"Không đọc được R2: {e}"[:300]}
+        if not files and not config.get("gpu_r2_key_id"):
+            return {"where": where, "files": [], "error": "Chưa có khoá R2 chỉ đọc (Cài đặt › Cloudflare R2)."}
+    else:
+        from .setup import comfy as _comfy
+        root = _comfy.models_dir()
+        if root.is_dir():
+            for f in root.rglob("*"):
+                if f.is_file() and f.suffix.lower() in (".safetensors", ".ckpt", ".pt", ".pth", ".gguf", ".bin", ".onnx", ".sft"):
+                    files.append({"key": f.relative_to(root).as_posix(), "size": f.stat().st_size})
+        if not files:
+            return {"where": where, "files": [], "error": "Máy này chưa có model nào trong ComfyUI." if root.is_dir() else "Máy này chưa cài ComfyUI."}
+    files.sort(key=lambda x: x["key"])
+    return {"where": where, "files": [{**f, "group": f["key"].split("/")[0] if "/" in f["key"] else ""} for f in files]}
+
+
 @app.get("/api/auth/me")
 def auth_me(request: Request):
     u = accounts.user_for(request.cookies.get("vf_session"))

@@ -333,7 +333,7 @@ def _system(ch: dict) -> str:
         bible = castlib.bible(ch.get("id"))
         if bible:
             parts.append(bible)
-    for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
+    for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
     perf = performance_block(ch)
@@ -425,7 +425,7 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     the channel. Returns (topic, research brief)."""
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
-    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
+    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
     if cfg.get("content_type") in STORY_KINDS:
         return _story_premise(ch, topic, notes, existing, about, log)
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
@@ -733,7 +733,7 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            "is, with no high or medium issue left; for a lower score, every reason must be an issue with a concrete fix."
            if min_score(cfg) else "")
     )
-    extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
+    extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Channel rules", "script_rules")) if cfg.get(key))
     if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id")):
         extra += "\n\n" + castlib.bible(ch.get("id"))
     facts = ""

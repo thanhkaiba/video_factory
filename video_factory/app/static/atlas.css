@@ -314,9 +314,9 @@ html body .card h2 + .badge, html body .head .badge { margin-left: auto; }
 .cm-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .cm-cols > .card { margin: 0; }
 .cm-auto .studio-settings, .cm-auto .studio-settings-content { display: block; }
-.cm-auto .grid, #src-form .grid, #staff-review .grid { grid-template-columns: 1fr; }
-#src-form .grid, #staff-review .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-.cm-auto .savebar, #src-form .savebar, #staff-review .savebar { position: static; margin-top: 12px; }
+#cm-auto .grid { grid-template-columns: 1fr !important; }
+.ch-inline .grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.ch-inline .savebar { position: static; margin-top: 12px; }
 .cast-note { margin: 4px 0 12px; }
 @media (max-width: 1100px) { .cm-cols { grid-template-columns: 1fr; } }
 /* the side panel: a centred dialog as tall as what it holds (the old rule stretched it to the screen and spread its rows) */
@@ -334,9 +334,157 @@ html body .fl-body select { height: auto; }
 html body .skeleton { display: grid; place-items: center; }
 html body .skeleton::before { content: "Đang tải…"; position: relative; z-index: 1; font-size: 13px; color: var(--text-2); }
 /* a settings group drawn inside its own tab: full width, without the group's own title (the card has one) */
-:is(#staff-review, #src-form, #cm-auto) .studio-settings { display: block !important; }
-:is(#staff-review, #src-form, #cm-auto) .studio-settings-content { display: block !important; max-width: none !important; }
-:is(#staff-review, #src-form, #cm-auto) .studio-section { display: block; padding: 0 !important; border: 0 !important; background: none !important; }
-:is(#staff-review, #src-form, #cm-auto) .studio-section > h3 { display: none; }
-:is(#staff-review, #src-form, #cm-auto) > .card { padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
-:is(#staff-review, #src-form, #cm-auto) #c-delete { display: none; }
+.ch-inline .studio-settings { display: block !important; }
+.ch-inline .studio-settings-content { display: block !important; max-width: none !important; }
+.ch-inline .studio-section { display: block; padding: 0 !important; border: 0 !important; background: none !important; }
+.ch-inline .studio-section > h3 { display: none; }
+.ch-inline > .card { padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+.ch-inline #c-delete { display: none; }
+/* Xưởng: steps on the left, the places they run in the middle, publishing on the right; wires drawn between */
+.fx-map { position: relative; }
+.fx-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; overflow: visible; }
+.fx-wires path { fill: none; stroke: var(--primary); stroke-width: 1.6; opacity: .75; }
+.fx-wires path.live { stroke-dasharray: 6 5; opacity: 1; stroke-width: 2; }
+.fx-wires path.off { stroke: var(--text-2); stroke-dasharray: 3 5; opacity: .5; }
+.fx-wires path.out { opacity: .5; }
+.fx-tip { margin: 0 0 12px; font-size: 13px; }
+.fx-cols { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) minmax(200px, .8fr); gap: 16px 72px; align-items: start; }
+.fx-col { display: grid; gap: 10px; align-content: start; }
+.fx-step { position: relative; display: flex; align-items: center; touch-action: none; user-select: none; }
+.fx-step-main { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 11px 26px 11px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: grab; }
+.fx-step.fixed .fx-step-main { cursor: default; opacity: .85; }
+.fx-step-main svg { width: 20px; height: 20px; flex: 0 0 auto; color: var(--primary); }
+.fx-step-main > span, .fx-node > span:last-child { display: grid; min-width: 0; }
+.fx-step-main small, .fx-node small { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-step-main:hover, .fx-step-main:focus-visible { border-color: var(--primary); }
+.fx-step.drag .fx-step-main { cursor: grabbing; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.fx-handle { position: absolute; right: -7px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--primary); border: 3px solid var(--surface-2); box-shadow: 0 0 0 1px var(--primary); cursor: crosshair; }
+.fx-handle.fixed { background: var(--text-2); box-shadow: 0 0 0 1px var(--text-2); cursor: default; }
+.fx-node { position: relative; display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, opacity .15s, box-shadow .15s; }
+.fx-node:hover, .fx-node:focus-visible { border-color: var(--primary); }
+.fx-port { position: absolute; left: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--primary); }
+.fx-map.dragging .fx-node.no { opacity: .35; }
+.fx-map.dragging .fx-node.can { border-style: dashed; border-color: var(--primary); }
+.fx-node.hot { box-shadow: 0 0 0 3px var(--primary-soft); background: var(--primary-soft); }
+.fx-here { background: var(--accent) !important; color: #fff; display: grid; place-items: center; }
+.fx-here svg { width: 60%; height: 60%; }
+.fx-more { font-size: 13px; color: var(--text-2); text-align: center; padding: 8px; border: 1px dashed var(--border); border-radius: 12px; }
+.fx-more:hover { color: var(--primary); border-color: var(--primary); }
+.fx-menu { position: absolute; z-index: 5; min-width: 220px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); box-shadow: 0 20px 50px rgba(0,0,0,.55); display: grid; gap: 2px; }
+.fx-menu-h { padding: 6px 8px; font: 600 10.5px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
+.fx-menu button { display: flex; align-items: center; gap: 8px; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.fx-menu button:hover, .fx-menu button:focus-visible { background: var(--primary-soft); }
+.fx-menu button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--primary); }
+.fx-part { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.fx-part:last-child { border-bottom: 0; }
+.fx-part h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.fx-part h3 svg { width: 18px; height: 18px; color: var(--primary); }
+.fx-models summary { cursor: pointer; padding: 6px 0; }
+.fx-models ul { list-style: none; margin: 0 0 6px; padding: 0 0 0 12px; display: grid; gap: 3px; }
+.fx-models li { display: flex; gap: 10px; justify-content: space-between; font-size: 13px; overflow-wrap: anywhere; }
+.fx-models li small { color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) { .fx-cols { grid-template-columns: 1fr 1fr; } .fx-outs { grid-column: 1 / -1; } }
+/* language by flag */
+.lang-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.lang-tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(244,235,223,.03); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.lang-tile img { width: 32px; height: 24px; object-fit: cover; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.3); flex: 0 0 auto; }
+.lang-tile:hover { border-color: var(--primary); }
+.lang-tile[aria-checked="true"] { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 1px var(--primary) inset; font-weight: 700; }
+.fx-outs { align-self: end; }
+/* line-per-item fields as a list with an add button */
+.line-list { display: grid; gap: 6px; }
+.line-row { display: flex; gap: 6px; align-items: center; }
+.line-row input { flex: 1; }
+.line-row .btn { flex: 0 0 auto; width: 32px; height: 32px; padding: 0; }
+.line-add { justify-self: start; }
+/* a switch that matters: full width, first */
+label.check.big-opt { grid-column: 1 / -1; padding: 14px 16px; font-size: 15px; font-weight: 600; border-color: var(--primary) !important; background: var(--primary-soft) !important; }
+.fx-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ch-inline .grid > :is(div, label):has(textarea, .line-list, .lang-pick), .ch-inline .grid > .wide { grid-column: 1 / -1; }
+.ch-inline .studio-settings-content > .studio-section { width: 100% !important; }
+
+/* ===== Editorial look (after maximkorea.net): paper white or ink black, black type, one red, hairline rules, square
+   corners; headlines in a Didone serif (Playfair Display), everything else in Noto Sans, small upper-case labels ===== */
+:root:root {
+  --display: "Playfair Display", "Times New Roman", serif !important; --ui: "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  --r-sm: 2px !important; --r: 2px !important; --r-lg: 3px !important; --red: #d0021b;
+  --bg: #0a0a0a !important; --surface: #111111 !important; --surface-2: #171717 !important; --text: #f5f5f5 !important; --text-2: #9b9b9b !important;
+  --border: rgba(255, 255, 255, .13) !important; --primary: #f5f5f5 !important; --on-primary: #0a0a0a !important; --primary-soft: rgba(255, 255, 255, .08) !important;
+  --accent: #e4002b !important; --hard: #f5f5f5 !important; --cyan: #f5f5f5 !important; --violet: #e4002b !important; --muse: #e4002b !important; --gold: #f5f5f5 !important;
+  --neon: linear-gradient(120deg, #f5f5f5, #e4002b) !important; --ink: #f5f5f5 !important; --ink-soft: rgba(255, 255, 255, .25) !important;
+  --shadow: none !important;
+}
+:root:root[data-theme="light"] {
+  --bg: #ffffff !important; --surface: #ffffff !important; --surface-2: #f6f6f6 !important; --text: #111111 !important; --text-2: #6b6b6b !important;
+  --border: #e3e3e3 !important; --primary: #111111 !important; --on-primary: #ffffff !important; --primary-soft: rgba(0, 0, 0, .05) !important;
+  --accent: #d0021b !important; --hard: #111111 !important; --cyan: #111111 !important; --violet: #d0021b !important; --muse: #d0021b !important; --gold: #111111 !important;
+  --ink: #111111 !important; --ink-soft: rgba(0, 0, 0, .25) !important;
+}
+html body, html body button, html body input, html body select, html body textarea { font-family: var(--ui); }
+html:root body { background: var(--bg) !important; background-attachment: initial; }
+html body .card { border-radius: var(--r-lg) !important; backdrop-filter: none; box-shadow: none !important; }
+/* headlines: serif, sentence case, black; a hairline under the card title like a magazine section head */
+html body .card > h2, html body .card .head h2, html body h1, html body .mg-sec-h, html body .studio-config-nav h2 {
+  font-family: var(--display) !important; font-weight: 700 !important; text-transform: none !important; letter-spacing: -.01em !important; }
+html body .card > h2, html body .card .head h2 { font-size: 26px !important; line-height: 1.15; }
+html body .card .head { padding-bottom: 10px; border-bottom: 1px solid var(--text); }
+html body .card > h2 { padding-bottom: 10px !important; border-bottom: 1px solid var(--text) !important; }
+html body h3 { font-family: var(--ui); font-weight: 700; letter-spacing: 0; }
+html body .card > h2 *, html body .card .head h2 * { text-decoration: none !important; box-shadow: none !important; background: none !important; }
+.eyebrow, html body .studio-eyebrow, html body #side .sec, .fl-coltitle, .fx-menu-h { font-family: var(--ui) !important; font-weight: 600 !important; letter-spacing: .14em !important; }
+.kpi .n, .ov-kpis .n { font-family: var(--display) !important; font-weight: 700 !important; }
+/* sidebar: the wordmark in the serif, items in small upper case, the current one underlined in red */
+html body #side { background: var(--bg) !important; backdrop-filter: none; }
+html body #side a { border-radius: 0 !important; font: 500 12.5px/1.2 var(--ui) !important; letter-spacing: .08em; text-transform: uppercase; }
+html body #side a:hover { background: none !important; color: var(--text) !important; }
+html body #side a[aria-current="page"] { background: none !important; color: var(--text) !important; box-shadow: inset 3px 0 0 var(--accent) !important; font-weight: 700 !important; }
+html body #side .brand b, html body #side .logo b, html body .brand-name { font-family: var(--display) !important; font-weight: 700 !important; letter-spacing: 0 !important; }
+/* buttons: square; the main one solid black (white in the dark), the rest outlined */
+html body .btn { border-radius: var(--r) !important; background: transparent !important; border-color: var(--text) !important; font-family: var(--ui) !important; font-weight: 600; letter-spacing: .02em; }
+html body .btn:hover { background: var(--primary-soft) !important; }
+html body .btn.primary { background: var(--primary) !important; color: var(--on-primary) !important; border-color: var(--primary) !important; }
+html body .btn.danger { color: var(--accent) !important; border-color: var(--accent) !important; }
+html body .btn.small, html body .btn.icon-only { border-color: var(--border) !important; }
+html body input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]), html body select, html body textarea {
+  border-radius: var(--r) !important; background: transparent !important; border-color: var(--border) !important; }
+html body input:focus-visible, html body select:focus-visible, html body textarea:focus-visible { outline: 1px solid var(--text) !important; border-color: var(--text) !important; }
+html body .badge { border-radius: 0 !important; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+html body input[type=checkbox], html body input[type=radio] { accent-color: var(--accent); }
+/* selected tiles and cards: a black (white) edge instead of a tan glow */
+:is(.lang-tile, .sp-chips button, .fl-pick, .fl-mode, .fx-step-main, .fx-node, .fl-node .fl-open, .cm-card, .us-row, .set-tabs button, label.check) { border-radius: var(--r) !important; }
+:is(.lang-tile, .fl-mode, .fl-pick)[aria-checked="true"], :is(.lang-tile, .fl-mode, .fl-pick)[aria-pressed="true"], .fl-mode.on, .fl-pick.on { border-color: var(--text) !important; box-shadow: inset 0 0 0 1px var(--text) !important; background: var(--primary-soft) !important; }
+label.check.big-opt { border-color: var(--text) !important; background: var(--primary-soft) !important; }
+.fx-wires path { stroke: var(--text); opacity: .55; }
+.fx-wires path.live { stroke: var(--accent); opacity: 1; }
+.fx-handle { background: var(--accent); box-shadow: 0 0 0 1px var(--accent); border-color: var(--surface-2); border-radius: 50%; }
+.fx-port { border-color: var(--text); }
+.fx-node.hot { box-shadow: inset 0 0 0 2px var(--accent); background: var(--primary-soft); }
+.fx-here { background: var(--accent) !important; }
+/* tabs and the settings menu: upper-case labels, the open one underlined in red */
+.set-tabs button[aria-selected="true"], .set-tabs button.on, html body .studio-config-list button[aria-current="true"], html body .studio-config-list button.on {
+  box-shadow: inset 0 -2px 0 var(--accent) !important; background: none !important; border-color: transparent !important; color: var(--text) !important; }
+a { color: inherit; }
+html body a:not(.btn):not([class]) { text-decoration-color: var(--accent); text-underline-offset: 3px; }
+::selection { background: var(--accent); color: #fff; }
+:root:root body #side { background: var(--bg) !important; }
+html body .card > h2, html body .card .head h2 { text-decoration: none !important; }
+html body .card > h2::after, html body .card .head h2::after, html body .card > h2::before { content: none !important; display: none !important; background: none !important; }
+html body .brand.wf-brand > div { font: 700 italic 22px/1 var(--display) !important; color: var(--text) !important; letter-spacing: -.01em; text-transform: none; }
+html body .brand.wf-brand small { display: block; margin-top: 4px; font: 600 9.5px/1 var(--ui) !important; letter-spacing: .22em !important; color: var(--accent) !important; font-style: normal; }
+html body .brand.wf-brand .logo { background: var(--text) !important; color: var(--bg) !important; border-radius: 0 !important; box-shadow: none !important; border: 0 !important; }
+html body #side .chan { border: 1px solid var(--text) !important; box-shadow: none !important; border-radius: 0 !important; background: none !important; }
+html body header .studio-tag, html body #crumbs .tag { border-radius: 0 !important; }
+/* the home cover stays a dark picture: its type stays white whatever the theme */
+html body section.kv h1, html body section.kv h1 * { color: #fff !important; -webkit-text-fill-color: #fff !important; }
+html body section.kv h1 .kv-l2, html body section.kv h1 em { color: #fff !important; }
+html body section.kv .btn:not(.primary) { color: #fff !important; border-color: rgba(255, 255, 255, .6) !important; }
+html body section.kv .btn.primary { background: #fff !important; color: #111 !important; border-color: #fff !important; }
+html body section.kv { border-radius: var(--r-lg) !important; }
+/* tables: a black rule under small upper-case heads, no dark slanted bar */
+html body table.list th, html body table th { background: none !important; color: var(--text-2) !important; clip-path: none !important; transform: none !important;
+  font: 600 11px/1.3 var(--ui) !important; font-style: normal !important; letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid var(--text) !important; }
+html body table.list th::before, html body table.list th::after, html body table.list tr:first-child th:last-child::after { content: none !important; display: none !important; }
+html body table td { border-color: var(--border) !important; }
+html body .wf-thanks-link { color: var(--text) !important; border-color: var(--text) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+html body [class*="wf-guide"], html body [class*="guide-btn"] { border-radius: 0 !important; }

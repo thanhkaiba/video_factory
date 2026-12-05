@@ -96,6 +96,7 @@ CHANNEL_DEFAULTS = {
     "research": True,  # look the subject up on the web before writing
     "audience": "",
     "tone": "",
+    "narrator": "",  # who tells it (non-story channels): "" = the AI picks | first | third | host
     "script_rules": "",
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
     "script_min_score": 0,  # the review score (1-10) a script must reach before anything is produced; 0 = no minimum
