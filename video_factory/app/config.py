@@ -90,6 +90,9 @@ DEFAULTS: dict = {
     "sfx_web": True,  # sound effects with no other source are taken from a free public-domain library on the web
     "provider_keys": {},  # {replicate, openai, fal, bfl, elevenlabs: "<api key>"} for API providers
     "comfy_url": "http://127.0.0.1:8188",
+    # other machines on this network whose ComfyUI draws pictures and thumbnails too (images.helpers), e.g.
+    # "http://192.168.1.20:8188"; their ComfyUI runs with --listen and the port open to the network
+    "comfy_helpers": "",
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,
     "comfy_extra_args": "",

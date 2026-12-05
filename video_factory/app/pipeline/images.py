@@ -12,8 +12,10 @@ import hashlib
 import json
 import random
 import re
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -143,12 +145,95 @@ def keep_cool(log=None) -> None:
     _cool["rested"] = _cool.get("rested", 0.0) + (time.time() - start)
 
 
+# --- helper machines --------------------------------------------------------------------------------------------
+# Another machine of the owner's on the same network can draw pictures too: its ComfyUI (started with --listen, the
+# port open to the network) is named in `comfy_helpers`. A video's pictures and thumbnails are then drawn on both at
+# once - each picture on whichever is free; the AI clips and sounds stay on this machine. A helper is used only while
+# its ComfyUI has nothing else to do (it is making its own video otherwise), and one that fails is left alone for ten
+# minutes: the picture is drawn here instead.
+_tls = threading.local()
+_lease_lock = threading.Condition()
+_leased: set = set()
+_helper_bad: dict = {}    # url -> until
+_helper_idle: dict = {}   # url -> (when looked, idle)
+_ours: set = set()        # prompt ids this machine sent to a helper
+
+
+def _base() -> str:
+    return (getattr(_tls, "base", None) or config.get("comfy_url")).rstrip("/")
+
+
+def helpers() -> list[str]:
+    own = config.get("comfy_url").rstrip("/")
+    out = []
+    for u in re.split(r"[\s,;]+", str(config.get("comfy_helpers") or "")):
+        u = u.strip().rstrip("/")
+        if u and u != own:
+            out.append(u if u.startswith("http") else "http://" + u)
+    return out
+
+
+def _helper_free(url: str) -> bool:
+    """Up, and its ComfyUI has nothing queued that this machine did not send (asked at most every 15 s)."""
+    if _helper_bad.get(url, 0) > time.time():
+        return False
+    hit = _helper_idle.get(url)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    try:
+        q = http.get_json(url + "/queue", timeout=5)
+        ids = [x[1] for x in (q.get("queue_running") or []) + (q.get("queue_pending") or []) if isinstance(x, list) and len(x) > 1]
+        idle = all(i in _ours for i in ids)
+    except Exception:  # noqa: BLE001 - off, or not reachable from here
+        idle = False
+        _helper_bad[url] = time.time() + 120
+    _helper_idle[url] = (time.time(), idle)
+    return idle
+
+
+def helper_slots() -> int:
+    """How many pictures can be drawn at once now: this machine and each helper that is free."""
+    return 1 + sum(1 for u in helpers() if _helper_free(u))
+
+
+@contextmanager
+def drawing_on(prefer_helper: bool = False):
+    """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
+    every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one."""
+    own = config.get("comfy_url").rstrip("/")
+    with _lease_lock:
+        while True:
+            free = [u for u in helpers() if u not in _leased and _helper_free(u)]
+            order = (free + [own]) if prefer_helper else ([own] + free)
+            pick = next((u for u in order if u not in _leased), None)
+            if pick:
+                _leased.add(pick)
+                break
+            _lease_lock.wait(timeout=2)
+    prev = getattr(_tls, "base", None)
+    _tls.base = pick if pick != own else None
+    try:
+        yield pick
+    finally:
+        _tls.base = prev
+        with _lease_lock:
+            _leased.discard(pick)
+            _lease_lock.notify_all()
+
+
+def on_helper() -> bool:
+    return bool(getattr(_tls, "base", None))
+
+
 def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
-    keep_cool(_log_hook)
-    base = config.get("comfy_url").rstrip("/")
+    base = _base()
+    if not on_helper():
+        keep_cool(_log_hook)
     try:
         pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
+        if on_helper():
+            _ours.add(pid)
     except http.HttpError as e:
         hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
         raise ImageError(f"ComfyUI từ chối workflow{hint}: {e}") from e
@@ -234,7 +319,7 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
 
 
 def _upload_refs(refs: list[Path]) -> list[str]:
-    base = config.get("comfy_url").rstrip("/")
+    base = _base()   # (a helper gets its own copies)
     names = []
     for p in refs:
         name = "vf_ref_" + hashlib.md5(p.read_bytes()).hexdigest()[:12] + ".png"  # same portrait, same name: uploaded once
@@ -356,6 +441,14 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         _placeholder(prompt, width, height, out, seed)
         return
     if backend == "comfyui":
+        if on_helper():
+            try:
+                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                return
+            except Exception as e:  # noqa: BLE001 - the helper failed (gone, a model missing): drawn here instead
+                _helper_bad[_tls.base] = time.time() + 600
+                print(f"[helper] {_tls.base} failed, drawing here for 10 minutes: {str(e)[:200]}")
+                _tls.base = None
         for attempt in range(3):
             try:
                 _comfy_generate(prompt, negative, width, height, out, seed, refs)

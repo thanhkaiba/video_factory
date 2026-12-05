@@ -1034,10 +1034,11 @@ def make_thumb_bg(ch: dict, sb: dict, bg: Path, img_backend: str | None = None, 
         want.insert(0, cfg["thumb_face"])
     faces = _portraits(ch, sb, [{"cast": want}], img_backend, log) if want else {}
     who = [n for n in want if n in faces]
-    if who:
-        images.generate(_with_faces(prompt, who, ch), _negative(cfg, sb), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
-    else:
-        images.generate(prompt, _negative(cfg, sb), tw, th, bg, backend=img_backend)
+    with images.drawing_on(prefer_helper=True):   # a helper on the network draws it when one is free (this machine animates)
+        if who:
+            images.generate(_with_faces(prompt, who, ch), _negative(cfg, sb), tw, th, bg, backend=cfg["face_provider"], refs=[faces[n] for n in who])
+        else:
+            images.generate(prompt, _negative(cfg, sb), tw, th, bg, backend=img_backend)
 
 
 THUMB_BADGE = (0.75, 0.75)   # from here right and down is YouTube's duration badge: nothing important there
@@ -1717,39 +1718,63 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
             finish(i, best_file)
 
+    def draw_one(i: int, attempt: int, f: Path, fault: str) -> None:
+        """One try of scene i into f, on whichever ComfyUI is free (this machine's or a helper's: images.drawing_on)."""
+        with images.drawing_on():
+            mended = False
+            if fault:
+                try:
+                    mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
+                except (Cancelled, llm.QuotaError):
+                    raise
+                except Exception:  # noqa: BLE001 - not repaired: drawn again
+                    mended = False
+            if not mended:
+                paint(*briefs[i], f)
+
+    # Pictures are drawn on as many machines as are free (this one, and helpers on the network: images.helpers), each
+    # try handed to the checks as soon as it is drawn. With no helper this is the same one-at-a-time drawing as before.
+    gpus = 1 + len(images.helpers())   # (a helper busy with its own video is not leased: images.drawing_on waits for one that is free)
+    vals = dict(getattr(config._run, "vals", {}) or {})   # the channel's image model, for the drawing threads too
+
+    def on_thread(fn, *a):
+        config._run.vals = vals
+        return fn(*a)
+
+    from concurrent.futures import FIRST_COMPLETED, wait
+
+    painter = ThreadPoolExecutor(max_workers=gpus, thread_name_prefix="paint")
+    painting: list = []   # (i, attempt, f, future)
     with ThreadPoolExecutor(max_workers=ahead, thread_name_prefix="qa") as pool:
         try:
-            while work or waiting:
+            while work or waiting or painting:
+                for item in [p for p in painting if p[3].done()]:
+                    painting.remove(item)
+                    i, attempt, f, fut = item
+                    fut.result()   # a picture that could not be drawn fails the stage, as before
+                    if not state["qa"] or check is None:
+                        finish(i, f)
+                    else:
+                        waiting.append((i, attempt, f, pool.submit(check, i, f)))
                 while waiting and waiting[0][3].done():
                     settle(*waiting.popleft())
-                if work and len(waiting) < ahead:
+                if work and len(painting) < gpus and len(waiting) < ahead + gpus - 1:
                     check_cancel()
                     i, attempt = work.popleft()
                     if i not in briefs:
                         briefs[i] = brief(i)
                     f = img_of(i).with_suffix(f".try{attempt}.png")
-                    fault = fixes.pop(i, "")
-                    mended = False
-                    if fault:
-                        try:
-                            mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
-                        except (Cancelled, llm.QuotaError):
-                            raise
-                        except Exception:  # noqa: BLE001 - not repaired: drawn again
-                            mended = False
-                    if not mended:
-                        paint(*briefs[i], f)
-                    if not state["qa"] or check is None:
-                        finish(i, f)
-                        continue
-                    waiting.append((i, attempt, f, pool.submit(check, i, f)))
-                elif waiting:
+                    painting.append((i, attempt, f, painter.submit(on_thread, draw_one, i, attempt, f, fixes.pop(i, ""))))
+                    continue
+                if painting or waiting:
                     check_cancel()
-                    settle(*waiting.popleft())   # waits for the oldest check
+                    wait([p[3] for p in painting] + ([waiting[0][3]] if waiting else []), timeout=2, return_when=FIRST_COMPLETED)
         except BaseException:
-            for *_, fut in waiting:   # cancelled or failed: the checks still queued are not run
+            for *_, fut in list(waiting) + painting:   # cancelled or failed: the checks and drawings still queued are not run
                 fut.cancel()
             raise
+        finally:
+            painter.shutdown(wait=False, cancel_futures=True)
     return state["qa"]
 
 
