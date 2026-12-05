@@ -3373,6 +3373,8 @@ def _where(vid: int) -> str:
 def _work_once() -> None:
     from . import cloud
 
+    if config.rented():   # "GPU thuê": the rented machine is given back when no video wants it (also while paused)
+        _rent_idle()
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
     if _worker["vid"] or len(_tails) >= 2:
         _wake.wait(timeout=3)
@@ -3390,7 +3392,10 @@ def _work_once() -> None:
         _wake.wait(timeout=5)
         _wake.clear()
         return
-    if not _tails and images.serving():   # its ComfyUI draws another machine's video (images.helpers): nothing of its own, no update
+    if config.rented():   # "GPU thuê": scripts first, then the GPU is rented; given back when no video wants it
+        if _rent_turn():
+            return
+    elif not _tails and images.serving():   # its ComfyUI draws another machine's video (images.helpers): nothing of its own, no update
         _wake.wait(timeout=10)
         _wake.clear()
         return
@@ -3428,6 +3433,8 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
         time.sleep(5)
         return
+    if config.rented() and not _rent_ready(v):
+        return
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
     with _take_lock:   # the made-ahead thread may have taken it a moment ago: one video, one thread
         cur = db.get_video(vid) or {}
@@ -3442,6 +3449,76 @@ def _work_once() -> None:
     started = threading.Event()
     threading.Thread(target=_run_job, args=(vid, v, started), daemon=True, name=f"video-{vid}").start()
     started.wait(timeout=10)
+
+
+def _gpu_wanted() -> bool:
+    """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script), or one waiting
+    whose script is written (its GPU steps come next)."""
+    if _worker["vid"]:
+        v = db.get_video(_worker["vid"]) or {}
+        if (v.get("stage") or "") not in ("", "research", "script"):
+            return True
+    return any(x["status"] == "queued" and load_storyboard(x["id"]) for x in db.list_videos())
+
+
+_rent_seen = {"at": 0.0}
+
+
+def _rent_idle() -> None:
+    from . import rent
+
+    if not rent.live() and not rent._s["pod"] or time.time() - _rent_seen["at"] < 10:
+        return
+    _rent_seen["at"] = time.time()
+    try:
+        rent.idle_check(_gpu_wanted(), log=lambda m: print(f"[rent] {m}"))
+    except Exception:  # noqa: BLE001 - the queue goes on; the machine deletes itself when idle anyway
+        traceback.print_exc()
+
+
+def _rent_turn() -> bool:
+    """"GPU thuê" (app/rent.py), one turn of the queue: the machine is given back when no video wants it for a few
+    minutes; while none is rented, every waiting video gets its script first (Claude needs no GPU, and a rented card
+    waiting for a script is paid for nothing), one per turn, here. True when this turn was used."""
+    from . import rent
+
+    if rent.live() or _ahead["vid"] or config.get("write_ahead") is False:
+        return False
+    queued = sorted((x for x in db.list_videos() if x["status"] == "queued"), key=lambda x: (1 if x["meta"].get("later") else 0, x["id"]))
+    for x in queued:
+        ch = db.get_channel(x["channel_id"])
+        if not ch or ch["config"].get("content_type") == "vietsub" or load_storyboard(x["id"]) or _ahead["failed"].get(x["id"], 0) > time.time():
+            continue
+        vid = x["id"]
+        with _take_lock:
+            if (db.get_video(vid) or {}).get("status") != "queued" or _ahead["vid"]:
+                return False
+            _ahead["vid"] = vid
+            db.update_video(vid, status="running", error="")
+        db.log(vid, "GPU thuê: viết kịch bản trước khi thuê card đồ hoạ.")
+        _ahead_job(vid)   # the script (and a voice read on this machine's CPU); the video then waits in the queue again
+        return True
+    return False
+
+
+def _rent_ready(v: dict) -> bool:
+    """"GPU thuê": a machine is up before a video that needs one starts (a failure to rent pauses the queue instead of
+    failing the video: it waits, with what it has)."""
+    from . import rent
+
+    if rent.live() or not rent.needed_features([v]):
+        return True
+    try:
+        rent.ensure(lambda m: db.log(v["id"], m))
+        return True
+    except rent.RentError as e:
+        reason = f"GPU thuê: {e}"
+    except Exception as e:  # noqa: BLE001
+        reason = f"GPU thuê lỗi: {str(e)[:300]}"
+    _pause.update(until=time.time() + 15 * 60, reason=reason + " Hàng đợi thử lại sau 15 phút.", known=False, manual=False, quota=False)
+    db.log(v["id"], reason)
+    db.notify(v["id"], "error", reason[:300])
+    return False
 
 
 def _run_job(vid: int, v: dict, started: threading.Event) -> None:

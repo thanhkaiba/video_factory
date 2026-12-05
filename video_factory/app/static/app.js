@@ -2405,6 +2405,21 @@ function renderSettings() {
     <div data-only="comfy"><h3>ComfyUI (chỉ dùng khi ảnh hoặc nhạc chạy trên máy)</h3><div class="grid">
       ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
       ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div></div>
+    <h3>GPU thuê</h3>
+    <div class="muted" style="margin-bottom:6px">Mọi việc cần card đồ hoạ (ảnh, clip AI, nhạc, giọng VoxCPM2, tiếng động MMAudio, nghe lời Whisper) chạy trên một GPU thuê theo giờ (RunPod, dự phòng Vast.ai). App viết kịch bản cho mọi video đang chờ trước, rồi mới thuê một máy cho cả lượt, làm xong các bước GPU, kéo kết quả về và <b>xoá máy</b>. Máy thuê không lưu gì, tự xoá sau ${esc(s.gpu_idle_minutes)} phút không ai gọi. Chỉ chạy khi Portal trên cloud tắt.</div>
+    <div class="grid">${chk("gpu_rent", "Bật GPU thuê cho máy này")}${chk("gpu_fallback", "Hết máy hoặc quá giá thì thử nhà cung cấp còn lại")}</div>
+    <div class="grid">
+      <div><label>Nhà cung cấp</label><select id="s-gpu_provider">${[["runpod", "RunPod (Community Cloud)"], ["vast", "Vast.ai"]].map(([v, t]) => `<option value="${v}" ${v === s.gpu_provider ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      ${secret("gpu_runpod_key", "API key RunPod", "rpa_...")}${secret("gpu_vast_key", "API key Vast.ai")}
+      ${txt("gpu_type", "Loại card (tên trên RunPod, vd NVIDIA GeForce RTX 4090)")}${txt("gpu_max_price", "Giá tối đa (USD/giờ)", "number")}
+      ${txt("gpu_image", "Image (ghcr.io/.../vf-gpu:tag)")}${txt("gpu_disk_gb", "Ổ đĩa máy thuê (GB)", "number")}${txt("gpu_idle_minutes", "Tự xoá sau (phút không dùng)", "number")}
+      ${txt("gpu_r2_endpoint", "R2 endpoint (https://&lt;account&gt;.r2.cloudflarestorage.com)")}${secret("gpu_r2_key_id", "R2 Access Key ID (token CHỈ ĐỌC)")}${secret("gpu_r2_secret", "R2 Secret Access Key")}
+    </div>
+    <details style="margin-top:6px"><summary class="muted">Nâng cao</summary><div class="grid">
+      ${txt("gpu_boot_minutes", "Chờ máy sẵn sàng tối đa (phút)", "number")}${txt("gpu_registry_auth", "RunPod: mã registry auth (khi image trên GHCR để riêng tư)")}${secret("gpu_destroy_key", "Khoá để máy thuê tự xoá (trống = khoá riêng của máy do nhà cung cấp cấp)")}
+    </div></details>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="rent-prices" type="button">Xem giá</button><button class="btn small" id="rent-trial" type="button">Thử thuê (đo tốc độ, ~$1)</button><button class="btn small" id="rent-stop" type="button">Trả máy ngay</button><button class="btn small" id="rent-cleanup" type="button">Dọn máy thuê còn sót</button></div>
+    <div id="rent-status" class="muted" style="margin-top:6px"></div>
     <h3>Máy phụ</h3>
     <div class="muted" style="margin-bottom:6px">Các máy khác của bạn đang rảnh làm cùng video của máy này, qua portal (không cần chung mạng). Trong lúc làm giúp, máy phụ không nhận video khác; xong lại là máy bình thường.</div>
     <div class="grid">${chk("helpers_on", "Dùng máy phụ cho video của máy này")}${chk("lend_gpu", "Cho máy khác mượn máy này khi nó rảnh")}</div>
@@ -2459,6 +2474,19 @@ function renderSettings() {
     document.querySelectorAll("[data-only]").forEach((e) => { e.style.display = show[e.dataset.only] ? "" : "none"; });
   };
   $("#s-image_backend").onchange = $("#s-music_backend").onchange = syncSources;
+  const rentShow = async () => {
+    const box = $("#rent-status"); if (!box) return;
+    let r; try { r = await api("/api/rent"); } catch (e) { box.textContent = e.message; return; }
+    const now = r.live ? `<b>Đang thuê</b> ${esc(r.gpu || "")} trên ${esc(r.provider)} (${esc(r.pod)}), $${(+r.price || 0).toFixed(2)}/giờ, đã tốn khoảng $${(+r.cost_so_far || 0).toFixed(2)}.` : r.pod ? `Đang khởi động máy ${esc(r.pod)} trên ${esc(r.provider)}...` : "Không thuê máy nào.";
+    const left = r.leftover ? ` <span class="badge warn">còn ghi nhận máy ${esc(r.leftover.pod)} (${esc(r.leftover.provider)}) chưa xoá được</span>` : "";
+    const hist = (r.history || []).filter((h) => h.pod).slice(0, 5).map((h) => `${new Date(h.since * 1000).toLocaleString()}: ${esc(h.gpu || h.provider)} ${Math.round((h.hours || 0) * 60)} phút ~$${(+h.cost || 0).toFixed(2)}${h.boot_s ? `, sẵn sàng sau ${Math.round(h.boot_s / 60)} phút` : ""}${h.destroyed ? "" : " <b>(chưa xoá được!)</b>"}`).join("<br>");
+    box.innerHTML = now + left + (hist ? `<br>${hist}` : "");
+  };
+  rentShow();
+  $("#rent-prices").onclick = () => act(async () => { const p = await api("/api/rent/prices"); $("#rent-status").innerHTML = Object.entries(p).map(([k, v]) => `${esc(k)}: ${typeof v === "number" ? "$" + v.toFixed(2) + "/giờ" : esc(v ?? "không rõ")}`).join(" · "); });
+  $("#rent-trial").onclick = () => act(async () => { await api("/api/rent/trial", "POST"); }, "Đã bắt đầu thử thuê: xem tiến trình ở tab Hệ thống (công việc nền).");
+  $("#rent-stop").onclick = () => act(async () => { await api("/api/rent/stop", "POST"); await rentShow(); }, "Đã trả máy.");
+  $("#rent-cleanup").onclick = () => act(async () => { await api("/api/rent/cleanup", "POST"); }, "Đang dọn máy thuê còn sót (xem tab Hệ thống).");
   $("#helpers-scan").onclick = () => act(async () => {
     const r = await api("/api/helpers");
     $("#helpers-list").innerHTML = r.note ? esc(r.note) : r.machines.length ? r.machines.map((m) => `<b>${esc(m.name)}</b> (${esc(m.id)}): ${m.helping_me ? "đang vẽ cùng máy này" : m.free ? "rảnh, dùng được" : esc(m.why)}`).join(" · ") : "Không thấy máy nào khác của bạn.";

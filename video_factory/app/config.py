@@ -160,6 +160,25 @@ DEFAULTS: dict = {
     "selfheal_dev": False,  # developer machine: Claude fixes the code in selfheal_repo and opens a pull request
     "selfheal_repo": "",  # path to a git clone of the app's repository (developer machine only)
     "selfheal_max_fixes": 3,  # code fixes per day at most
+    # "GPU thuê" (app/rent.py): every GPU step (pictures, AI clips, music, VoxCPM2, MMAudio, Whisper) runs on a GPU rented
+    # by the hour for the batch, then the machine is destroyed. This machine keeps the script, the edit, the render and
+    # the uploads. Off by default; only with the portal (cloud) off.
+    "gpu_rent": False,
+    "gpu_provider": "runpod",       # runpod | vast
+    "gpu_fallback": True,           # no card at the price on the first provider: try the other one (when it has a key)
+    "gpu_runpod_key": "",           # RunPod API key (or env VF_RUNPOD_API_KEY)
+    "gpu_vast_key": "",             # Vast.ai API key (or env VF_VAST_API_KEY)
+    "gpu_type": "NVIDIA GeForce RTX 4090",   # RunPod's name of the card (Vast.ai: "RTX 4090")
+    "gpu_max_price": 0.7,           # USD an hour at most; a dearer card is not rented
+    "gpu_image": "ghcr.io/thanhkaiba/vf-gpu:latest",
+    "gpu_disk_gb": 150,             # the models of a full batch are ~75 GB, plus the image and the work
+    "gpu_idle_minutes": 20,         # the rented machine deletes itself after this long without a request
+    "gpu_boot_minutes": 45,         # longest wait for it to be ready (models pulled, ComfyUI up)
+    "gpu_registry_auth": "",        # RunPod: id of saved registry credentials, when the image on GHCR is private
+    "gpu_r2_endpoint": "",          # Cloudflare R2 (S3 API) holding the models: https://<account>.r2.cloudflarestorage.com
+    "gpu_r2_key_id": "",            # a READ-ONLY R2 token (or env R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_ENDPOINT)
+    "gpu_r2_secret": "",
+    "gpu_destroy_key": "",          # optional: a key the machine uses to delete itself (else the provider's own pod key)
     "port": 8765,
 }
 
@@ -221,11 +240,31 @@ def for_channel(cfg: dict | None):
         _run.vals = prev
 
 
+# While "GPU thuê" is on, the GPU work runs on the rented machine with the models it pulls there, whatever this machine
+# (or a channel) would pick for itself: FLUX 3 Klein bf16 (a 24 GB card, never the int8 of the 16 GB laptop), Wan 2.2
+# fp8_scaled, ACE-Step SFT. No other machine draws (no helpers, no lending). The machine's address (comfy_url) is put in
+# REMOTE by app/rent.py while one is rented.
+RENTED = {"image_workflow": "flux3_klein.json", "video_workflow": "video_wan2_2_i2v.json", "music_workflow": "music_ace_step_1_5_xl_sft.json",
+          "comfy_helpers": "", "helpers_on": False, "lend_gpu": False, "comfy_autostart": False}
+REMOTE: dict = {}
+
+
+def rented() -> bool:
+    """Is "GPU thuê" on?"""
+    return bool(load_settings().get("gpu_rent"))
+
+
 def get(key: str):
+    settings = load_settings()
+    if settings.get("gpu_rent"):
+        if key in REMOTE:
+            return REMOTE[key]
+        if key in RENTED:
+            return RENTED[key]
     vals = getattr(_run, "vals", None)
     if vals and key in vals:
         return vals[key]
-    own = load_settings().get(key, DEFAULTS.get(key))
+    own = settings.get(key, DEFAULTS.get(key))
     if key in OVERLAY:
         if key == "provider_keys":
             return {**(own or {}), **{k: v for k, v in OVERLAY[key].items() if v}}

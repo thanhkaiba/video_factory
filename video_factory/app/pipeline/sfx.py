@@ -446,6 +446,8 @@ GEN_SECONDS = 47.0    # the longest sound kept for reuse is judged against this
 
 def _generators() -> list[dict]:
     """The sound models installed on this machine, best first."""
+    if config.rented():   # "GPU thuê": the rented machine makes sounds with MMAudio only (no Stable Audio there)
+        return []
     try:
         from ..setup import comfy
 
@@ -528,7 +530,10 @@ def mm_python() -> Path:
 
 
 def mm_ready() -> bool:
-    """MMAudio installed here with its weights (fetched when it was installed), and not failing in this run."""
+    """MMAudio installed here with its weights (fetched when it was installed), and not failing in this run (with "GPU
+    thuê": on the rented machine)."""
+    if config.rented():
+        return _GEN_FAILED.get("mmaudio", 0) < time.time()
     return (mm_python().exists() and (mm_home() / "weights" / f"mmaudio_{config.get('mmaudio_variant') or MM_VARIANT}.pth").exists()
             and _GEN_FAILED.get("mmaudio", 0) < time.time())
 
@@ -536,6 +541,13 @@ def mm_ready() -> bool:
 def mm_run(items: list[dict], log=print) -> dict:
     """items: [{key, prompt, negative, seconds, video, image, seed, out(.wav)}] -> {key: {ok} | {error}}: one MMAudio
     process for all of them (the model is loaded once). Raises SfxError when MMAudio itself does not run."""
+    if config.rented():   # "GPU thuê": the same sounds made on the rented GPU, each written to its "out"
+        from .. import gpu_remote
+
+        try:
+            return gpu_remote.sfx(items, config.get("mmaudio_variant") or MM_VARIANT)
+        except (gpu_remote.GpuError, http.HttpError) as e:
+            raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
     work = _store() / "mmaudio"
     work.mkdir(parents=True, exist_ok=True)
     result = work / "result.json"

@@ -23,7 +23,8 @@ from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json")
+SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
+           "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_destroy_key")
 
 
 # ---------------------------------------------------------------- one PIN per video, for this machine's own page
@@ -125,6 +126,7 @@ def _startup() -> None:
     comments.start()
     ads.start()
     myvoice.start()   # the owner's own voices (Giọng của tôi), fetched from the portal once per machine
+    _rent_start()
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     threading.Timer(10, updater.confirm_started).start()   # right after an update: the new version says it works
     try:  # Windows: shutting down while a video is being made shows why first, with "Shut down anyway"
@@ -136,6 +138,17 @@ def _startup() -> None:
     # machines that can run FLUX 3 Klein set up free local face keeping by themselves
     threading.Timer(15, faces.auto_start).start()
     threading.Timer(20, _jp_voices).start()   # the Japanese voice engines the app installed come up with it (hidden)
+
+
+def _rent_start() -> None:
+    """"GPU thuê": a machine left rented by a crash is deleted at start, and the one rented now is given back at exit."""
+    import atexit
+
+    from . import rent
+
+    atexit.register(rent.stop_all)
+    if config.rented() and (rent._read_state() or config.get("gpu_runpod_key") or config.get("gpu_vast_key")):
+        threading.Thread(target=lambda: rent.cleanup(lambda m: print(f"[rent] {m}")), daemon=True).start()
 
 
 def _jp_voices() -> None:
@@ -617,6 +630,61 @@ def api_helpers():
     return {"machines": helper.scan(force=True), "on": helper.wanted("images")}
 
 
+@app.get("/api/rent")
+def rent_status():
+    """"GPU thuê": the machine rented now (if any), what it costs so far, and the last rentals with their numbers."""
+    from . import rent
+
+    rows = []
+    try:
+        rows = [json.loads(x) for x in rent.HISTORY.read_text(encoding="utf-8").splitlines()[-10:] if x.strip()]
+    except (OSError, ValueError):
+        pass
+    return {**rent.status(), "history": rows[::-1]}
+
+
+@app.post("/api/rent/stop")
+def rent_stop():
+    from . import rent
+
+    return {"ok": rent.destroy("bấm Trả máy ngay")}
+
+
+@app.post("/api/rent/cleanup")
+def rent_cleanup():
+    from . import rent
+
+    return tasks.start("rent_cleanup", "Dọn máy GPU thuê còn sót", lambda log: rent.cleanup(log))
+
+
+@app.post("/api/rent/trial")
+def rent_trial():
+    """The first trial rental: rent, time a few pictures, a clip, music, a voice, a sound; give the machine back."""
+    from . import rent
+
+    if not config.rented():
+        _fail(ValueError("Bật \"GPU thuê\" và lưu cài đặt trước."))
+    try:
+        rent.check_cloud_off()
+    except rent.RentError as e:
+        _fail(ValueError(str(e)))
+    return tasks.start("rent_trial", "Thử thuê GPU (đo tốc độ)", rent.benchmark)
+
+
+@app.get("/api/rent/prices")
+def rent_prices():
+    """The price of the chosen card on each provider with a key, now (nothing is rented)."""
+    from . import rent
+
+    out = {}
+    for name in ("runpod", "vast"):
+        try:
+            out[name] = rent.provider(name).price(str(config.get("gpu_type")))
+        except rent.RentError as e:
+            out[name] = str(e)
+    return out
+
+
 @app.post("/api/settings")
 def save_settings(patch: dict):
     clear = set(patch.pop("_clear", []))
@@ -640,6 +708,17 @@ def save_settings(patch: dict):
     for k in SECRETS:  # an empty secret field means "keep what is stored"
         if k in patch and not patch[k] and k not in clear:
             del patch[k]
+    if patch.get("gpu_rent") and not config.rented():
+        from . import rent
+
+        try:   # the rented-GPU mode never runs with the portal: nothing in it may touch Firebase
+            rent.check_cloud_off()
+        except rent.RentError as e:
+            _fail(ValueError(str(e)))
+    if patch.get("gpu_rent") is False and config.rented():
+        from . import rent
+
+        threading.Thread(target=rent.destroy, args=("GPU thuê được tắt",), daemon=True).start()
     if "provider_keys" in patch:  # merge: only overwrite keys sent with a non-empty value
         merged = dict(config.get("provider_keys") or {})
         for name, val in (patch["provider_keys"] or {}).items():

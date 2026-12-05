@@ -234,7 +234,7 @@ def _voxcpm_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
     named = {m.group(1) for t, _ in items if (m := _VOICE_MARK.match(t))}
     if not default and not named:
         raise TTSError("Kênh dùng VoxCPM2 nhưng chưa chọn giọng. Tải bộ giọng lên ở portal (Giọng của tôi) rồi chọn trong cài đặt kênh.")
-    if not voxcpm_installed():
+    if not config.rented() and not voxcpm_installed():
         raise TTSError("VoxCPM2 chưa được cài trên máy này. Vào trang Hệ thống để cài.")
     voices: dict[str, dict] = {}
     try:
@@ -253,6 +253,14 @@ def _voxcpm_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
         refs[f"{name}/{emo}"] = voices[name][emo]   # only the recordings this job reads
         rows.append({"out": str(out), "ref": f"{name}/{emo}", "parts": myvoice.chunk_text(_plain(text))})
     job = {"model_dir": str(voxcpm_model_dir()), "refs": refs, "items": rows, "cfg_value": 2.0, "steps": 10, "optimize": False}
+    if config.rented():   # "GPU thuê": the same job, read on the rented GPU; each wav lands where the worker would write it
+        from ... import gpu_remote
+
+        try:
+            gpu_remote.tts(job, tick)
+        except gpu_remote.GpuError as e:
+            raise TTSError(f"VoxCPM2 trên GPU thuê lỗi: {e}") from e
+        return
     _run_worker("voxcpm", "voxcpm_worker.py", job, items[0][1].parent / "tts_job.json", tick)
 
 
@@ -391,6 +399,8 @@ def health(engine: str) -> tuple[bool, str]:
             from ... import myvoice
 
             n = len(myvoice.names())
+            if config.rented():
+                return True, f"chạy trên GPU thuê · {n} giọng của tôi" if n else "chạy trên GPU thuê · CHƯA có giọng của tôi trên máy này"
             if not voxcpm_installed():
                 return False, "chưa cài" + (f" · máy đã có {n} giọng của tôi" if n else "")
             return True, f"đã cài · {n} giọng của tôi" if n else "đã cài · CHƯA có giọng: tải bộ giọng lên ở portal (Giọng của tôi)"
