@@ -2682,7 +2682,7 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
         try:
             from .setup import comfy
 
-            comfy.ensure_running(log)
+            comfy.ensure_running(log, {"music"})
             # each chapter its own music in its own mood (unless the channel fixes one mood for all its videos)
             # the music director decides the score from the whole story: where it changes and where it must not, what
             # each stretch sounds like (one identity throughout), how present it is. Without one (no AI now, a short,

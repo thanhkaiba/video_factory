@@ -54,7 +54,7 @@ stage pulling
 tail -n 3 "$LOGS/pull.log" || true
 
 # --- ComfyUI, on this machine only --------------------------------------------------------------------------------
-case ",$VF_FEATURES," in
+case ",$VF_FEATURES,${VF_LATER_FEATURES:-}," in
   *,images,*|*,clips,*|*,music,*)
     stage comfyui
     (

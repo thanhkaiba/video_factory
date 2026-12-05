@@ -542,10 +542,13 @@ def mm_run(items: list[dict], log=print) -> dict:
     """items: [{key, prompt, negative, seconds, video, image, seed, out(.wav)}] -> {key: {ok} | {error}}: one MMAudio
     process for all of them (the model is loaded once). Raises SfxError when MMAudio itself does not run."""
     if config.rented():   # "GPU thuê": the same sounds made on the rented GPU, each written to its "out"
-        from .. import gpu_remote
+        from .. import gpu_remote, rent
 
         try:
+            rent.ensure(log, {"sfx"})   # MMAudio's weights may still be coming in the background
             return gpu_remote.sfx(items, config.get("mmaudio_variant") or MM_VARIANT)
+        except rent.RentError as e:
+            raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
         except (gpu_remote.GpuError, http.HttpError) as e:
             raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
     work = _store() / "mmaudio"

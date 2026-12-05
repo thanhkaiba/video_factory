@@ -71,7 +71,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
     async def lifespan(_app):
         if start_threads:
             watch.start()
-            if s.features & COMFY_FEATURES:
+            if (s.features | s.later) & COMFY_FEATURES:
                 cwatch.start()
         try:
             yield
@@ -96,7 +96,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
 
     def free_comfy() -> None:
         # ComfyUI keeps its models on the card; a voice or a sound model needs the room
-        if s.features & COMFY_FEATURES:
+        if (s.features | s.later) & COMFY_FEATURES:
             httpx.post(s.comfy_url + "/free", json={"unload_models": True, "free_memory": True}, timeout=30)
 
     backup = backup if backup is not None else Backup.from_env()
@@ -108,7 +108,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         """Work under way or results not yet in R2: the pod does not delete itself (the owner's PC may be gone)."""
         if jobs.busy() or backup.pending():
             return True
-        if s.features & COMFY_FEATURES:
+        if (s.features | s.later) & COMFY_FEATURES:
             cwatch.scan()
             uncopied = backup.enabled and any(r.get("done") and not r.get("copied") and not r.get("error") for r in cwatch.keys.values())
             return cwatch.busy or uncopied
