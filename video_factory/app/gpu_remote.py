@@ -127,6 +127,21 @@ class Box:
             pass   # its folder goes by itself after some hours
 
 
+def _marked(kind: str):
+    """The rented machine is shown doing this while the call runs (rent.doing)."""
+    def wrap(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def run(*a, **k):
+            from . import rent
+
+            with rent.doing(kind):
+                return fn(*a, **k)
+        return run
+    return wrap
+
+
 def ref(path: Path) -> dict:
     """How a job names a file: {"blob": sha256, "ext"} (uploaded later, only when the job is really sent)."""
     path = Path(path)
@@ -176,6 +191,7 @@ def _box() -> Box:
 
 
 # ---------------------------------------------------------------- the jobs the app's engines would have run here
+@_marked("tts")
 def tts(job: dict, tick: Callable[[int], None], log=None) -> dict:
     """VoxCPM2 on the rented GPU. `job` is the very job app/pipeline/tts::_voxcpm_synth builds for voxcpm_worker.py
     ({"refs": {key: {"wav", "text"}}, "items": [{"out", "ref", "parts"}], "cfg_value", "steps"}); each item's wav is
@@ -216,6 +232,7 @@ def tts(job: dict, tick: Callable[[int], None], log=None) -> dict:
     return stats
 
 
+@_marked("sfx")
 def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5) -> dict:
     """MMAudio on the rented GPU. `items` as app/pipeline/sfx::mm_run gets them ({key, prompt, negative, seconds, seed,
     video, image, out}); each sound made is written to its "out"; returns the worker's {key: {"ok"} | {"error"}}."""
@@ -250,6 +267,7 @@ def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5) -> d
     return res
 
 
+@_marked("align")
 def align(audio: Path, lang: str, model: str = "large-v3", tick: Callable[[int], None] = lambda n: None) -> dict:
     """faster-whisper on the rented GPU: 16 kHz mono wav -> {"language", "segments": [{start, end, text}]}."""
     spec = {"audio": ref(Path(audio)), "lang": lang or "", "model": model}

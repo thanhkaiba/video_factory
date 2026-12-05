@@ -228,7 +228,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Kết nối", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
+const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
 const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
@@ -412,6 +412,14 @@ $("#cmd-btn").onclick = openCmd;
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (document.querySelector("dialog.vf-cmd")) document.querySelector("dialog.vf-cmd").close(); else openCmd(); }
 });
+
+// The owner's theme library on this machine (data/media/media.json, served by /api/media): the same window.VFMedia the
+// portal gives waifu.js, so the looks show the owner's pictures. The portal sets its own (hub.js) after this.
+if (!window.VF_REMOTE) fetch("/api/media").then((r) => r.json()).then((m) => {
+  const gone = new Set(Object.values(m._gone || {})), own = (t, s) => (m[t] && m[t][s]) || undefined;
+  window.VFMedia = { own, list: (t, s) => (own(t, s)?.items || []).filter((x) => x && x.src && !gone.has(x.src)) };
+  if (S.languages && document.documentElement.dataset.show !== "none") render();
+}).catch(() => {});
 
 function render() {
   if (!S.languages) return;  // state not loaded yet (a link opened before the first load finishes); loadState renders
@@ -2257,40 +2265,153 @@ function spendTable() {
       ${i ? "" : `<td rowspan="${rows.length}">${["claude_code", "codex"].includes(acc) ? '<span class="muted">dùng gói thuê bao<br>(tiền chỉ để tham khảo)</span>' : `<input data-budget="${esc(acc)}" type="number" min="0" step="1" style="width:90px" value="${a.budget || ""}" placeholder="chưa đặt"><div class="muted">${esc(acc)} · tiêu ${usd(a.spent)}</div>`}</td><td rowspan="${rows.length}">${left}</td><td rowspan="${rows.length}">${a.spent ? `<button class="btn small" data-reset="${esc(acc)}">Đặt lại</button>` : ""}</td>`}</tr>`).join("");
   }).join("")}</tbody></table></div>`;
 }
+// ------------------------------------------------------------------ Nhân sự: who does what, as a diagram
+// The factory (this machine) in the middle; each job (writing, GPU, storage, voice, publishing) is a slot joined to it.
+// The providers wait in the bar on top: drag one onto its slot (or press Enter / click "Nối") to take it on, click a
+// provider in the diagram to set it up in the side panel, × to let it go.
+const FLOW_SLOTS = [
+  { id: "ai", title: "Viết & duyệt kịch bản", single: true, side: "l" },
+  { id: "voice", title: "Giọng đọc", side: "l" },
+  { id: "gpu", title: "GPU thuê", single: true, side: "r" },
+  { id: "storage", title: "Kho model & sao lưu", side: "r" },
+  { id: "publish", title: "Đăng video", side: "r" },
+];
+const flSec = (k, label, ph = "", help = "") => ({ k, label, ph, help, type: "password" });
+const flTxt = (k, label, type = "text", help = "") => ({ k, label, type, help });
+const FLOW_PROVIDERS = {
+  claude_code: { slot: "ai", name: "Claude Code", color: "#d97757", fields: [flSec("claude_code_token", "Token (để trống nếu máy đã đăng nhập Claude Code)", "sk-ant-oat…", "Lấy bằng lệnh <code>claude setup-token</code>.")],
+    on: () => S.ai?.writer?.provider === "claude_code", join: { writer_ai: "claude_code/claude-opus-5-5" }, state: () => S.connections?.claude_code?.detail },
+  anthropic: { slot: "ai", name: "Claude API", color: "#d97757", fields: [flSec("anthropic_api_key", "API key", "sk-ant-…")],
+    on: () => S.ai?.writer?.provider === "anthropic", join: { writer_ai: "anthropic/claude-opus-5-5" }, state: () => S.connections?.anthropic?.detail },
+  codex: { slot: "ai", name: "Codex", color: "#10a37f", fields: [flSec("codex_api_key", "API key (để trống nếu máy đã đăng nhập Codex)", "sk-…")],
+    on: () => S.ai?.writer?.provider === "codex", join: { writer_ai: "codex" }, state: () => S.connections?.codex?.detail },
+  vast: { slot: "gpu", name: "Vast.ai", color: "#4f46e5", fields: [flSec("gpu_vast_key", "API key"), flTxt("gpu_max_price", "Giá tối đa (USD/giờ)", "number"), flTxt("gpu_type", "Loại card, rẻ nhất trước")],
+    adv: [flTxt("gpu_min_ram_gb", "RAM tối thiểu (GB)", "number"), flTxt("gpu_min_reliability", "Độ tin cậy tối thiểu (0–1)", "number"), flTxt("gpu_min_inet_mbps", "Mạng tối thiểu (Mbit/s)", "number"), flTxt("gpu_disk_gb", "Ổ đĩa (GB)", "number"), flTxt("gpu_image", "Image"), flTxt("gpu_boot_minutes", "Chờ máy sẵn sàng tối đa (phút)", "number")],
+    on: () => !!S.settings.gpu_rent && (S.settings.gpu_provider || "vast") === "vast", join: { gpu_rent: true, gpu_provider: "vast", machine_mode: "rent" }, leave: { gpu_rent: false, machine_mode: "local" },
+    state: () => S.settings.gpu_vast_key_set ? "Đã có API key" : "Chưa có API key", rent: true },
+  runpod: { slot: "gpu", name: "RunPod", color: "#673ab7", fields: [flSec("gpu_runpod_key", "API key", "rpa_…"), flTxt("gpu_max_price", "Giá tối đa (USD/giờ)", "number"), flTxt("gpu_type", "Loại card, rẻ nhất trước")],
+    adv: [flTxt("gpu_registry_auth", "Registry auth (image để riêng tư)"), flTxt("gpu_disk_gb", "Ổ đĩa (GB)", "number"), flTxt("gpu_image", "Image")],
+    on: () => !!S.settings.gpu_rent && S.settings.gpu_provider === "runpod", join: { gpu_rent: true, gpu_provider: "runpod", machine_mode: "rent" }, leave: { gpu_rent: false, machine_mode: "local" },
+    state: () => S.settings.gpu_runpod_key_set ? "Đã có API key" : "Chưa có API key", rent: true },
+  r2: { slot: "storage", name: "Cloudflare R2", color: "#f38020", fields: [flTxt("gpu_r2_endpoint", "Endpoint", "text", "https://&lt;account&gt;.r2.cloudflarestorage.com"), flSec("gpu_r2_key_id", "Key ID · vf-models (chỉ đọc)"), flSec("gpu_r2_secret", "Secret · vf-models"), flSec("gpu_r2_work_key_id", "Key ID · vf-work (đọc + ghi)"), flSec("gpu_r2_work_secret", "Secret · vf-work")],
+    adv: [flTxt("gpu_r2_work_bucket", "Bucket sao lưu"), flTxt("gpu_r2_work_endpoint", "Endpoint vf-work (trống = như trên)"), flSec("gpu_cf_api_token", "Cloudflare API token (khoá tạm cho mỗi lượt thuê)")],
+    on: () => !!(S.settings.gpu_r2_endpoint || S.settings.gpu_r2_key_id_set), clear: ["gpu_r2_endpoint", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret"],
+    state: () => S.settings.gpu_r2_key_id_set && S.settings.gpu_r2_work_key_id_set ? "Đủ khoá model + sao lưu" : S.settings.gpu_r2_key_id_set ? "Thiếu khoá vf-work" : "Chưa có khoá" },
+  hf: { slot: "storage", name: "Hugging Face", color: "#ffcc4d", fields: [flSec("hf_token", "Token (loại Read)", "hf_…")], on: () => !!S.settings.hf_token_set, clear: ["hf_token"], state: () => "Tải model cần đăng nhập" },
+  elevenlabs: { slot: "voice", name: "ElevenLabs", color: "#111827", pk: "elevenlabs" },
+  openai: { slot: "voice", name: "OpenAI TTS", color: "#10a37f", pk: "openai" },
+  youtube: { slot: "publish", name: "YouTube", color: "#ff0000", fields: [{ k: "youtube_client_secret", label: "Nội dung file client_secret.json (OAuth client loại Desktop)", type: "area", ph: '{"installed": {…}}' }],
+    on: () => !!S.settings.youtube_client_secret_set, clear: ["youtube_client_secret"], state: () => "Mỗi kênh đăng nhập ở trang kênh" },
+  facebook: { slot: "publish", name: "Facebook", color: "#1877f2", fields: [flTxt("fb_app_id", "App ID"), flSec("fb_app_secret", "App Secret")],
+    on: () => !!(S.settings.fb_app_id || S.settings.fb_app_secret_set), clear: ["fb_app_id", "fb_app_secret"], state: () => "Đăng lên Trang" },
+};
+for (const p of Object.values(FLOW_PROVIDERS)) if (p.pk) Object.assign(p, { fields: [{ k: "pk-" + p.pk, label: "API key", type: "password" }], on: () => !!S.settings.provider_keys_set?.[p.pk], state: () => "Đã có API key" });
+const flowSet = (f) => f.k.startsWith("pk-") ? !!S.settings.provider_keys_set?.[f.k.slice(3)] : !!(S.settings[f.k + "_set"] || (f.type !== "password" && S.settings[f.k]));
+const flUsd = (n) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(+n || 0);
+const flHrs = (h) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(+h || 0) + " giờ";
+
 function renderConnections() {
-  const s = S.settings;
-  const P = S.api_providers || { image: [], voice: [], music: [] };
-  const conn = S.connections || {};
-  const keyNames = [...new Set((s.gpu_rent ? ["voice"] : ["image", "voice", "music", "sfx"]).flatMap((k) => P[k] || []).map((p) => p.key).filter(Boolean))];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
-  const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
-  const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
-  const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
-  const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${(P[kind] || []).map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
-  $("#tab-connect").innerHTML = `<div class="card">
-    <h2 style="margin-top:0">AI viết kịch bản</h2>
-    ${llmRow("claude_code")}${llmRow("codex")}${llmRow("anthropic")}
-    <div class="grid" style="margin-top:8px">
-      <div><label>Claude API key <span class="muted">(không cần nếu đã có Claude Code)</span> ${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-anthropic_api_key" type="password" placeholder="${s.anthropic_api_key_set ? "(để trống = giữ nguyên)" : "sk-ant-..."}" autocomplete="off"></div>
-    </div>
-    <h2 style="margin-top:16px">${s.gpu_rent ? "Giọng đọc qua API" : "Ảnh · giọng · nhạc qua API"}</h2>
-    <div class="grid">${keyNames.map(keyInput).join("")}</div>
-    <details style="margin-top:8px"><summary class="muted">Bảng giá</summary><div class="muted" style="margin-top:6px">${(s.gpu_rent ? [["voice", "Giọng"]] : [["image", "Ảnh"], ["voice", "Giọng"], ["music", "Nhạc"], ["sfx", "Tiếng động"]]).map(([k, l]) => priceRow(k, l)).join("")}</div></details>
-    <details style="margin-top:8px"><summary class="muted">Chi tiêu và ngân sách</summary><div style="margin-top:6px">${spendTable()}</div></details>
-    <div class="savebar" style="margin-top:12px"><button class="btn primary" id="k-save">Lưu kết nối</button><span class="muted">API key được lưu kín trên máy này.</span></div>
-  </div>`;
-  $("#k-save").onclick = () => act(async () => {
-    const patch = { provider_keys: {} };
-    document.querySelectorAll("#tab-connect [id^=s-]").forEach((e) => {
-      const k = e.id.slice(2);
-      if (k.startsWith("pk-")) { const v = e.value.trim(); if (v) patch.provider_keys[k.slice(3)] = v; return; }
-      if (e.value.trim()) patch[k] = e.value.trim();
+  const el = $("#tab-connect");
+  const logo = (id) => { const p = FLOW_PROVIDERS[id]; return `<span class="fl-logo" style="background:${p.color}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span>`; };
+  const chip = (id) => { const p = FLOW_PROVIDERS[id], on = p.on(); return `<button type="button" class="fl-chip${on ? " on" : ""}" draggable="${!on}" data-pick="${id}" aria-label="${esc(p.name)}: ${on ? "đã nối, bấm để cấu hình" : "nối vào " + esc(FLOW_SLOTS.find((s) => s.id === p.slot).title)}">${logo(id)}<span>${esc(p.name)}</span><small>${on ? "đã nối" : "+ Nối"}</small></button>`; };
+  const node = (id) => { const p = FLOW_PROVIDERS[id], need = (p.fields || []).some((f) => f.type === "password" && !f.label.includes("để trống") && !flowSet(f));
+    return `<div class="fl-node${need ? " need" : ""}" data-node="${id}"><button type="button" class="fl-open" data-open="${id}" aria-label="Cấu hình ${esc(p.name)}">${logo(id)}<span><b>${esc(p.name)}</b><small>${esc(p.state?.() || "")}</small></span></button>${p.slot === "ai" ? "" : `<button type="button" class="fl-x" data-leave="${id}" aria-label="Bỏ ${esc(p.name)}">×</button>`}</div>`; };
+  const slot = (s) => { const ids = Object.keys(FLOW_PROVIDERS).filter((id) => FLOW_PROVIDERS[id].slot === s.id && FLOW_PROVIDERS[id].on());
+    return `<section class="fl-slot" data-slot="${s.id}" aria-label="${esc(s.title)}"><h3>${esc(s.title)}</h3>${ids.map(node).join("") || `<div class="fl-empty">Kéo nhà cung cấp vào đây</div>`}</section>`; };
+  const groups = FLOW_SLOTS.map((s) => `<div class="fl-group"><span>${esc(s.title)}</span>${Object.keys(FLOW_PROVIDERS).filter((id) => FLOW_PROVIDERS[id].slot === s.id).map(chip).join("")}</div>`).join("");
+  el.innerHTML = `<div class="card fl-bar">${groups}</div>
+    <div class="card fl-canvas"><svg class="fl-wires" aria-hidden="true"></svg>
+      <div class="fl-col">${FLOW_SLOTS.filter((s) => s.side === "l").map(slot).join("")}</div>
+      <div class="fl-hub"><button type="button" class="fl-factory" data-open="_me" aria-label="Cấu hình máy này"><span class="fl-logo big" aria-hidden="true">✦</span><b>Xưởng</b><small>${S.settings.gpu_rent ? "Chạy model trên GPU thuê" : "Chạy model trên máy này"}</small></button><div id="fl-rent" class="fl-rent"></div></div>
+      <div class="fl-col">${FLOW_SLOTS.filter((s) => s.side === "r").map(slot).join("")}</div>
+    </div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog>`;
+  flowWires(); flowRent();
+  // drag a provider onto its slot; click or Enter does the same without a mouse
+  el.querySelectorAll("[data-pick]").forEach((b) => {
+    b.ondragstart = (e) => { e.dataTransfer.setData("text/plain", b.dataset.pick); el.querySelector(`[data-slot="${FLOW_PROVIDERS[b.dataset.pick].slot}"]`)?.classList.add("hot"); };
+    b.ondragend = () => el.querySelectorAll(".fl-slot.hot").forEach((x) => x.classList.remove("hot"));
+    b.onclick = () => (FLOW_PROVIDERS[b.dataset.pick].on() ? flowOpen(b.dataset.pick) : flowJoin(b.dataset.pick));
+  });
+  el.querySelectorAll("[data-slot]").forEach((z) => {
+    z.ondragover = (e) => { e.preventDefault(); z.classList.add("hot"); };
+    z.ondragleave = () => z.classList.remove("hot");
+    z.ondrop = (e) => { e.preventDefault(); z.classList.remove("hot"); const id = e.dataTransfer.getData("text/plain"); if (FLOW_PROVIDERS[id]?.slot === z.dataset.slot) flowJoin(id); else if (FLOW_PROVIDERS[id]) toast(`${FLOW_PROVIDERS[id].name} nối vào ô "${FLOW_SLOTS.find((s) => s.id === FLOW_PROVIDERS[id].slot).title}".`); };
+  });
+  el.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => flowOpen(b.dataset.open); });
+  el.querySelectorAll("[data-leave]").forEach((b) => { b.onclick = async () => { const p = FLOW_PROVIDERS[b.dataset.leave]; if (await sure(`Bỏ ${p.name}? Khoá đã lưu của nó sẽ bị xoá khỏi máy này.`, "Bỏ", true)) act(async () => {
+    const patch = p.leave ? { ...p.leave } : p.pk ? { provider_keys: { [p.pk]: "" }, _clear: [p.pk] } : { _clear: p.clear || [] };
+    await api("/api/settings", "POST", patch); await loadState(); renderConnections(); drawSide(); }, `Đã bỏ ${p.name}.`); }; });
+  clearInterval(window.flTimer); window.flTimer = setInterval(() => (tab === "connect" && !document.hidden ? flowRent() : null), 10000);
+  addEventListener("resize", flowWires, { once: true });
+}
+function flowJoin(id) {
+  const p = FLOW_PROVIDERS[id];
+  act(async () => { if (p.join) await api("/api/settings", "POST", p.join); await loadState(); renderConnections(); drawSide(); flowOpen(id); }, p.join ? `Đã nối ${p.name}.` : "");
+}
+// a curve from every provider in the diagram to the factory
+function flowWires() {
+  const c = $(".fl-canvas"), svg = c?.querySelector(".fl-wires"), hub = c?.querySelector(".fl-factory");
+  if (!svg || !hub) return;
+  const R = c.getBoundingClientRect(), H = hub.getBoundingClientRect();
+  svg.setAttribute("viewBox", `0 0 ${R.width} ${R.height}`);
+  svg.innerHTML = [...c.querySelectorAll(".fl-node, .fl-empty")].map((n) => {
+    const b = n.getBoundingClientRect(), left = b.left < H.left, x1 = (left ? b.right : b.left) - R.left, y1 = b.top + b.height / 2 - R.top;
+    const x2 = (left ? H.left : H.right) - R.left, y2 = H.top + H.height / 2 - R.top, mx = (x1 + x2) / 2;
+    return `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" class="${n.classList.contains("fl-empty") ? "off" : n.classList.contains("need") ? "need" : ""}"/>`;
+  }).join("");
+}
+// under the factory: what the rented GPU is doing, what it cost, the credit left, the hours so far
+async function flowRent() {
+  const box = $("#fl-rent"); if (!box) return;
+  if (!S.settings.gpu_rent) { box.innerHTML = ""; return; }
+  let r; try { r = await api("/api/rent"); } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small>`; return; }
+  if (!$("#fl-rent")) return;
+  const idleLeft = r.phase === "idle" && r.idle_since ? Math.max(0, Math.round((r.grace_s - (Date.now() / 1000 - r.idle_since)) / 60)) : null;
+  const now = r.phase === "off" ? (r.leftover ? `Còn máy ${esc(r.leftover.pod)} từ lần trước: sẽ nối lại và lấy nốt kết quả` : "Không thuê máy nào")
+    : r.phase === "boot" ? `Đang khởi động ${esc(r.gpu || "máy")}…` : r.phase === "work" ? r.doing.map((d) => esc(d.label)).join(" · ") : `Rảnh${idleLeft != null ? `, tự trả máy sau ~${idleLeft} phút` : ""}`;
+  box.innerHTML = `<div class="fl-pill ${r.phase}"><i aria-hidden="true"></i>${now}</div>
+    <dl class="fl-stats">${r.phase !== "off" ? `<div><dt>Lượt này</dt><dd>${flUsd(r.cost_so_far)} · ${esc(r.gpu || "")} ${flUsd(r.price)}/giờ</dd></div>` : ""}
+      <div><dt>Tháng này</dt><dd>${flHrs(r.totals?.month?.hours)} · ${flUsd(r.totals?.month?.cost)}</dd></div>
+      <div><dt>Tổng đã thuê</dt><dd>${flHrs(r.totals?.all?.hours)} · ${flUsd(r.totals?.all?.cost)}</dd></div>
+      <div><dt>Credit còn</dt><dd>${r.balance == null ? "chưa rõ" : flUsd(r.balance)}</dd></div></dl>
+    <small class="muted">Tự trả máy sau ${esc(r.idle_minutes)} phút không ai gọi (tối đa ${esc(r.max_hours)} giờ) · ${r.shutdown_when_done ? "tắt máy này khi xong video" : "máy này để chạy liên tục"} · mất điện giữa chừng thì làm tiếp từ bước dở</small>`;
+}
+// the side panel: one provider's settings (or this machine's own)
+function flowOpen(id) {
+  const d = $(".fl-drawer"); if (!d) return;
+  const s = S.settings, me = id === "_me", p = me ? { name: "Xưởng (máy này)", fields: [], adv: [] } : FLOW_PROVIDERS[id];
+  const field = (f) => {
+    const set = flowSet(f), name = f.k.startsWith("pk-") ? f.k : f.k;
+    const input = f.type === "area" ? `<textarea id="fl-${name}" rows="4" placeholder="${set ? "(để trống = giữ nguyên)" : esc(f.ph || "")}" spellcheck="false"></textarea>`
+      : `<input id="fl-${name}" type="${f.type}" ${f.type === "password" ? `placeholder="${set ? "(để trống = giữ nguyên)" : esc(f.ph || "")}"` : `value="${esc(s[f.k] ?? "")}"`} autocomplete="off" spellcheck="false">`;
+    return `<label class="fl-field"><span>${esc(f.label)} ${set && f.type !== "text" && f.type !== "number" ? '<b class="badge ok">đã lưu</b>' : ""}</span>${input}${f.help ? `<small class="muted">${f.help}</small>` : ""}</label>`;
+  };
+  const chk = (k, label) => `<label class="check"><input type="checkbox" id="fl-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
+  const body = me ? `${chk("shutdown_when_done", "Tắt máy này khi xong video")}${chk("autostart", "Tự chạy app khi bật Windows")}
+      <div class="fl-two">${field(flTxt("gpu_idle_minutes", "GPU thuê: tự trả máy khi rảnh (phút)", "number"))}${field(flTxt("gpu_max_hours", "Tối đa mỗi lượt (giờ)", "number"))}</div>`
+    : (p.fields || []).map(field).join("") + (p.adv?.length ? `<details><summary class="muted">Nâng cao</summary>${p.adv.map(field).join("")}</details>` : "")
+      + (p.rent ? `<div class="row" style="margin-top:8px"><button class="btn small" type="button" id="fl-prices">Xem giá</button><button class="btn small" type="button" id="fl-trial">Thử thuê (~$1)</button><button class="btn small" type="button" id="fl-stop">Trả máy ngay</button></div><div id="fl-msg" class="muted" aria-live="polite"></div>` : "");
+  d.innerHTML = `<form method="dialog"><header><h2>${me ? "" : FLOW_PROVIDERS[id] ? `<span class="fl-logo" style="background:${p.color}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span>` : ""}${esc(p.name)}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header>
+    <div class="fl-body">${body}</div><footer><button class="btn primary" type="button" id="fl-save">Lưu ${esc(p.name)}</button></footer></form>`;
+  d.showModal();
+  const msg = (t) => { const m = $("#fl-msg"); if (m) m.innerHTML = t; };
+  if ($("#fl-prices")) $("#fl-prices").onclick = () => act(async () => { const r = await api("/api/rent/prices"); msg(Object.entries(r).map(([k, v]) => `${esc(k)}: ${typeof v === "number" ? flUsd(v) + "/giờ" : esc(v ?? "không rõ")}`).join(" · ")); });
+  if ($("#fl-trial")) $("#fl-trial").onclick = () => act(async () => { await api("/api/rent/trial", "POST"); msg("Đang thử thuê… xem trạng thái dưới ô Xưởng."); });
+  if ($("#fl-stop")) $("#fl-stop").onclick = () => act(async () => { await api("/api/rent/stop", "POST"); flowRent(); }, "Đã trả máy.");
+  $("#fl-save").onclick = () => act(async () => {
+    const patch = {};
+    d.querySelectorAll("[id^=fl-]").forEach((e) => {
+      if (!["INPUT", "TEXTAREA"].includes(e.tagName)) return;
+      const k = e.id.slice(3);
+      if (e.type === "checkbox") { patch[k] = e.checked; return; }
+      const v = e.value.trim();
+      if (k.startsWith("pk-")) { if (v) (patch.provider_keys ||= {})[k.slice(3)] = v; return; }
+      if (e.type === "password" || e.tagName === "TEXTAREA") { if (v) patch[k] = v; return; }
+      patch[k] = e.type === "number" ? +v : v;
     });
-    if (!Object.keys(patch.provider_keys).length) delete patch.provider_keys;
-    patch.provider_budgets = Object.fromEntries([...document.querySelectorAll("#tab-connect [data-budget]")].map((e) => [e.dataset.budget, +e.value || 0]).filter(([, v]) => v > 0));
     await api("/api/settings", "POST", patch);
-    await loadState(); renderConnections();
-  }, "Đã lưu kết nối.");
-  document.querySelectorAll("#tab-connect [data-reset]").forEach((b) => { b.onclick = async () => { if (await sure(`Đếm lại chi tiêu của "${b.dataset.reset}" từ 0?`, "Đặt về 0", true)) act(async () => { await api("/api/spend/reset", "POST", { account: b.dataset.reset }); await loadState(); renderConnections(); }, "Đã đặt lại."); }; });
+    d.close(); await loadState(); renderConnections(); drawSide();
+  }, `Đã lưu ${p.name}.`);
 }
 // --------------------------------------------------------------- self-heal
 const HEAL_STATUS = {
@@ -2386,12 +2507,7 @@ function renderSettings() {
   const txt = (k, label, type = "text") => `<div><label>${label}</label><input id="s-${k}" type="${type}" value="${esc(s[k])}"></div>`;
   const chk = (k, label) => `<label class="check"><input type="checkbox" id="s-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
   const llmSel = (id, val, withSame) => `<select id="s-${id}">${withSame ? `<option value="same" ${val === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>` : ""}${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(l.split(" (")[0])}</option>`).join("")}</select>`;
-  $("#tab-settings").innerHTML = `<div class="card" style="margin-bottom:12px">
-    <h3 style="margin-top:0">Chạy model AI ở đâu</h3>
-    <div class="vf-mode" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px;margin-bottom:6px" role="radiogroup" aria-label="Chạy model AI ở đâu">
-      <button type="button" role="radio" aria-checked="${!s.gpu_rent}" data-mode="local" style="height:auto;padding:16px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:15px" class="btn ${s.gpu_rent ? "" : "primary"}"><b>Máy này</b><span style="opacity:.75;font-size:13px">Dùng card đồ hoạ của máy</span></button>
-      <button type="button" role="radio" aria-checked="${!!s.gpu_rent}" data-mode="rent" style="height:auto;padding:16px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:15px" class="btn ${s.gpu_rent ? "primary" : ""}"><b>GPU thuê</b><span style="opacity:.75;font-size:13px">Thuê theo giờ trên Vast.ai</span></button>
-    </div></div><div class="card vf-cfg">
+  $("#tab-settings").innerHTML = `<div class="card vf-cfg">
     <h3 style="margin-top:0">AI viết kịch bản</h3>
     <div class="grid">
       <div><label for="s-writer_ai">AI viết kịch bản (chọn kèm model)</label>${aiSelect("s-writer_ai", s.writer_ai || "anthropic/claude-opus-5-5")}</div>
@@ -2483,10 +2599,11 @@ function renderSettings() {
       if (n.matches("h3")) drop = local.test(n.textContent.trim());
       if (drop || n.matches("[data-only]")) n.remove();
     });
-  } else {
-    const card = $("#tab-settings > .vf-cfg");
+  }
+  {   // the providers (GPU, R2, YouTube, Facebook, AI sign-ins) are set up on Nhân sự, as a diagram
+    const card = $("#tab-settings > .vf-cfg"), there = /^(GPU thuê|Facebook|YouTube|Đăng nhập AI cho máy)/;
     let drop = false;
-    [...card.children].forEach((n) => { if (n.matches("h3")) drop = n.textContent.trim() === "GPU thuê"; if (drop) n.remove(); });
+    [...card.children].forEach((n) => { if (n.matches("h3")) drop = there.test(n.textContent.trim()); if (drop) n.remove(); });
   }
   VFStudio.organize($("#tab-settings > .vf-cfg"), "Cấu hình studio");
   VFStudio.dirtyStatus($("#tab-settings"));

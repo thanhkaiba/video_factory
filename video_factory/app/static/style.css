@@ -314,3 +314,58 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .mu-studio li { display:flex; justify-content:space-between; gap:12px; font-size:13.5px; padding:5px 8px; border-radius:8px; background:rgba(127,127,127,.08); }
 .mu-studio li b { text-align:right; }
 .mu-studio li:first-child { background:rgba(234,179,8,.16); }
+
+/* ---- Nhân sự: the providers as a diagram (app.js renderConnections) ---- */
+.fl-bar { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+.fl-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fl-group > span { flex-basis: 100%; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.fl-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px dashed var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text); cursor: grab; touch-action: manipulation; transition: border-color .15s, transform .15s; }
+.fl-chip:hover, .fl-chip:focus-visible { border-color: var(--primary); transform: translateY(-1px); }
+.fl-chip.on { border-style: solid; cursor: pointer; opacity: .7; }
+.fl-chip small { color: var(--text-2); font-size: 11px; }
+.fl-logo { width: 26px; height: 26px; border-radius: 8px; display: inline-grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; flex: 0 0 auto; }
+.fl-logo.big { width: 44px; height: 44px; border-radius: 14px; font-size: 22px; background: var(--primary); }
+.fl-canvas { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px) minmax(0, 1fr); gap: 56px; align-items: center; margin-top: 14px; min-height: 420px; }
+.fl-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.fl-wires path { fill: none; stroke: var(--primary); stroke-width: 2; opacity: .75; }
+.fl-wires path.need { stroke: var(--warning); stroke-dasharray: 6 5; }
+.fl-wires path.off { stroke: var(--border); stroke-dasharray: 3 6; opacity: .9; }
+.fl-col { display: flex; flex-direction: column; gap: 14px; position: relative; }
+.fl-slot { border: 1px solid var(--border); border-radius: var(--r); padding: 10px; background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+.fl-slot.hot { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.fl-slot h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.fl-empty { padding: 12px; border: 1px dashed var(--border); border-radius: var(--r-sm); color: var(--text-2); font-size: 13px; text-align: center; }
+.fl-node { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); margin-top: 6px; }
+.fl-node.need { border-color: var(--warning); }
+.fl-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; }
+.fl-open span { display: flex; flex-direction: column; min-width: 0; }
+.fl-open small { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-open:hover b, .fl-open:focus-visible b { color: var(--primary); }
+.fl-x { background: none; border: 0; color: var(--text-2); font-size: 18px; padding: 6px 10px; cursor: pointer; }
+.fl-x:hover, .fl-x:focus-visible { color: var(--danger); }
+.fl-hub { display: flex; flex-direction: column; gap: 12px; position: relative; z-index: 1; }
+.fl-factory { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; border: 2px solid var(--primary); border-radius: 18px; background: var(--surface); color: var(--text); cursor: pointer; box-shadow: var(--shadow); }
+.fl-factory b { font-size: 18px; }
+.fl-factory small { color: var(--text-2); }
+.fl-rent { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.fl-pill { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: var(--surface-2); font-weight: 600; }
+.fl-pill i { width: 9px; height: 9px; border-radius: 50%; background: var(--text-2); flex: 0 0 auto; }
+.fl-pill.work i { background: var(--success); box-shadow: 0 0 0 4px var(--success-soft); }
+.fl-pill.boot i { background: var(--warning); }
+.fl-pill.idle i { background: var(--primary); }
+.fl-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
+.fl-stats div { background: var(--surface-2); border-radius: var(--r-sm); padding: 6px 8px; }
+.fl-stats dt { font-size: 11px; color: var(--text-2); }
+.fl-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fl-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: 100dvh; width: min(460px, 100vw); border: 0; border-left: 1px solid var(--border); padding: 0; background: var(--surface); color: var(--text); overscroll-behavior: contain; }
+.fl-drawer::backdrop { background: rgb(0 0 0 / .45); }
+.fl-drawer form { display: flex; flex-direction: column; height: 100%; }
+.fl-drawer header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--border); }
+.fl-drawer h2 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.fl-body { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.fl-drawer footer { padding: 14px 18px; border-top: 1px solid var(--border); }
+.fl-field { display: flex; flex-direction: column; gap: 4px; }
+.fl-field > span { font-size: 13px; font-weight: 600; }
+.fl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 900px) { .fl-canvas { grid-template-columns: 1fr; gap: 16px; } .fl-wires { display: none; } }
+@media (prefers-reduced-motion: reduce) { .fl-chip, .fl-slot { transition: none; } }

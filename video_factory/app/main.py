@@ -283,7 +283,7 @@ def _ai_view() -> dict:
         label = "Máy AI: " + ", ".join(names) if names else "Máy AI (chưa có máy nào bật)"
         detail = "Việc AI được gửi sang máy AI" if names else "Không có máy AI nào đang bật và đã đăng nhập AI"
         return {role: {"label": label, "ready": bool(names), "detail": detail} for role in ("writer", "reviewer")}
-    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")}
+    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "provider": llm.provider_for(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")}
 
 
 @app.post("/api/queue/resume")
@@ -646,7 +646,8 @@ def rent_status():
         rows = [json.loads(x) for x in rent.HISTORY.read_text(encoding="utf-8").splitlines()[-10:] if x.strip()]
     except (OSError, ValueError):
         pass
-    return {**rent.status(), "history": rows[::-1]}
+    return {**rent.status(), "history": rows[::-1], "totals": rent.totals(), "balance": rent.balance(),
+            "idle_minutes": config.get("gpu_idle_minutes"), "max_hours": config.get("gpu_max_hours"), "shutdown_when_done": bool(config.get("shutdown_when_done"))}
 
 
 @app.post("/api/shutdown/cancel")
@@ -2550,3 +2551,21 @@ def index():
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+# The owner's theme library (the portal's "Kho hình theo theme", brought to this machine): media.json holds, for each
+# look (full = セクシー, calm = まったり, funny = おもしろ) and each place, the pictures and clips to show
+# ({theme: {slot: {items: [{src, kind, poster?}]}}, _gone: {..: src}}); the owner's own files sit beside it.
+(config.DATA / "media").mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/api/media")
+def media_library():
+    f = config.DATA / "media" / "media.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+app.mount("/media", StaticFiles(directory=config.DATA / "media"), name="media")

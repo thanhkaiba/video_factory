@@ -458,12 +458,14 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             saved = _rented_saved(workflow, kind)
             if saved is not None:
                 return saved
-            t0 = time.time()
-            got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
             from .. import rent
 
             classes = {str(n.get("class_type")) for n in workflow.values() if isinstance(n, dict)}
-            rent.note("clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image", time.time() - t0)
+            what = "clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image"
+            t0 = time.time()
+            with rent.doing(what):
+                got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+            rent.note(what, time.time() - t0)
             return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
