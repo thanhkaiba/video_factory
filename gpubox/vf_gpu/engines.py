@@ -187,12 +187,12 @@ class PullEngine(Engine):
     def run(self, spec: dict, ctx: Ctx) -> dict:
         from . import pull
 
-        rep = pull.run(self.s, set(spec["features"]))
+        rep = pull.run(self.s, set(spec["features"]), status_name="pull_more.json")   # the boot's pull.json stays as it was
         if rep.get("errors"):
             raise RuntimeError("; ".join(rep["errors"])[:1000])
         if self.on_done:
-            self.on_done(set(spec["features"]))
-        return {"seconds": rep.get("seconds"), "bytes": rep.get("bytes_done")}
+            self.on_done(set(spec["features"]) - set(rep.get("failed") or []))
+        return {"seconds": rep.get("seconds"), "bytes": rep.get("bytes_done"), "failed": rep.get("failed") or []}
 
 
 def real_engines(s: Settings, on_pulled=None) -> dict[str, Engine]:

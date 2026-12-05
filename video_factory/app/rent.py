@@ -483,6 +483,7 @@ def ensure(log=print, features: set[str] | None = None) -> None:
                     # a general "is it up?" (the pictures, the voice): Wan, pulled in the background since the boot, is
                     # not waited for here; the clip step asks for {"clips"} by name and waits for it then
                     missing -= set((_s.get("later") or {}).get("features") or [])
+                missing -= set(((h.get("pull") or {}).get("failed")) or [])   # tried at boot and failed (sounds): done without
                 if missing:
                     _pull_more(missing, log)
                 _s["idle_since"] = 0.0
@@ -598,6 +599,9 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
                     boot = _s["ready_at"] - _s["since"]
                     log(f"GPU thuê sẵn sàng: {_s['gpu'] or 'GPU'} ({prov.name}, ${float(_s['price'] or 0):.2f}/giờ) sau {boot / 60:.1f} phút; "
                         f"kéo {(p.get('bytes_done') or 0) / 1e9:.1f} GB model trong {float(p.get('seconds') or 0) / 60:.1f} phút ({p.get('mbps') or 0} Mbit/s).")
+                    if p.get("failed"):   # only optional ones (sounds): the machine works without them
+                        log(f"Máy thuê không tải được model cho {', '.join(p['failed'])} (đã thử lại): video làm tiếp, không có phần đó. "
+                            + "; ".join(p.get("warnings") or [])[:300])
                     if not h.get("self_destruct_ready"):
                         log(f"Lưu ý: máy thuê báo không tự xoá được ({h.get('self_destruct')}); app vẫn xoá máy khi xong việc.")
                     return

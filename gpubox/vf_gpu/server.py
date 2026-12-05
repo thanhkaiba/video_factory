@@ -143,6 +143,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
     async def health(request: Request):
         boot = _read_json(s.state_dir / "boot.json")
         pull = _read_json(s.state_dir / "pull.json")
+        more = _read_json(s.state_dir / "pull_more.json")   # a pull asked for later (Wan, beside the pictures)
         needs_comfy = bool(s.features & COMFY_FEATURES)
         up = await comfy_alive() if needs_comfy else False
         pull_ok = bool(pull.get("finished")) and not pull.get("errors")
@@ -151,8 +152,9 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         return {
             "ok": True, "version": __version__,
             "ready": pull_ok and (up or not needs_comfy),
-            "features": sorted(s.features | pulled), "comfy": up, "stage": boot.get("stage") or ("ready" if pull_ok else "pulling"),
-            "pull": {k: pull.get(k) for k in ("started", "finished", "seconds", "bytes_total", "bytes_done", "files", "errors", "mbps")},
+            "features": sorted((s.features | pulled) - (set(pull.get("failed") or []) - pulled)), "comfy": up, "stage": boot.get("stage") or ("ready" if pull_ok else "pulling"),
+            "pull": {k: pull.get(k) for k in ("started", "finished", "seconds", "bytes_total", "bytes_done", "files", "errors", "mbps", "warnings", "failed")},
+            "pull_more": {k: more.get(k) for k in ("features", "started", "finished", "bytes_total", "bytes_done", "errors", "failed", "mbps")} if more else {},
             "boot": boot, "gpu": gpu_cache.get("v") or {}, "jobs": jobs.counts(),
             "idle_left_s": round(watch.left()) if watch.limit > 0 else None, "idle_s": round(getattr(request.state, "idle_s", 0.0), 1),
             "self_destruct": watch.destroyer.describe(), "self_destruct_ready": bool(watch.destroyer.ready),
