@@ -383,8 +383,13 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
             continue
         status = hist.get("status", {})
         if status.get("status_str") == "error":
-            msgs = [m[1].get("exception_message", "") for m in status.get("messages", []) if m and m[0] == "execution_error"]
-            raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log"))
+            errs = [m[1] for m in status.get("messages", []) if m and m[0] == "execution_error"]
+            msgs = [e.get("exception_message", "") for e in errs]
+            where = ""
+            if errs:   # which node, and the last lines of its traceback: on a rented machine its log is gone with it
+                tb = "".join(errs[0].get("traceback") or [])[-600:].strip()
+                where = f" [node {errs[0].get('node_type') or errs[0].get('node_id') or '?'}]" + (" " + tb if tb else "")
+            raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log") + where)
         for node_out in hist.get("outputs", {}).values():
             items = node_out.get(kind) or []
             if not items:  # video/audio nodes vary (images|gifs|videos|audio); take any file output

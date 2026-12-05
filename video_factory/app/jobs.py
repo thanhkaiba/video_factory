@@ -2697,7 +2697,19 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
                 except Exception as e:  # noqa: BLE001
                     log(f"Đạo diễn âm nhạc chưa lên được kế hoạch ({str(e)[:160]}): một tâm trạng cho cả video.")
             log(f"Sinh nhạc nền ({len(stretches)} đoạn theo kế hoạch của đạo diễn âm nhạc)..." if stretches and len(stretches) > 1 else "Sinh nhạc nền bằng ACE-Step...")
-            music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
+            try:
+                music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception as e:  # noqa: BLE001 - once more after the card is cleared (Tập 3 lost its music to one CUDA error)
+                out.unlink(missing_ok=True)
+                log(f"Sinh nhạc lỗi ({str(e)[:700]}): dọn bộ nhớ card rồi thử lại một lần.")
+                try:
+                    comfy.free_memory()
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(10)
+                music.generate(sb.get("music_prompt") or f"{mood or 'calm'} cinematic background music", mood, seconds, out, stretches=stretches)
             if stretches:
                 plan_f.write_text(json.dumps(stretches, ensure_ascii=False, indent=1), encoding="utf-8")
                 hold(stretches)
@@ -2711,7 +2723,7 @@ def _music(vid: int, proj: Path, cfg: dict, sb: dict, seconds: float, log, timel
                 shutil.copyfile(kept[-1], out)
                 log(f"Không sinh được nhạc mới ({str(e)[:160]}): dùng lại bản nhạc trước của video này.")
                 return out
-            log(f"Không sinh được nhạc ({str(e)[:160]}). Dùng nhạc trong data/music nếu có.")
+            log(f"Không sinh được nhạc ({str(e)[:700]}). Dùng nhạc trong data/music nếu có.")
     track = music.from_library(mood, vid * 1000 + int(db.get_video(vid)["meta"].get("music_n", 0)))
     if not track:
         log("Không có nhạc nền: video chỉ có giọng đọc.")
