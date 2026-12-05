@@ -2635,7 +2635,6 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <details class="nv-more" id="nv-more"><summary>${type === "vietsub" ? "Dán link video nguồn" : "Tự nhập chủ đề, ghi chú cho AI"}</summary>
           <label for="nv-topics" style="margin-top:10px">${type === "vietsub" ? "Link video nguồn, mỗi dòng một video" : "Chủ đề, mỗi dòng một video"}</label>
           <textarea id="nv-topics" rows="6" style="min-height:150px;font-size:16px;line-height:1.5" placeholder="${e(ph)}"></textarea>
-          <div class="muted nv-fix" id="nv-fix" aria-live="polite" style="min-height:1.2em;font-size:13px;margin-top:4px"></div>
           <div id="nv-list" hidden></div>
           <label for="nv-notes" style="margin-top:10px">Ghi chú cho AI lần này</label><textarea id="nv-notes" rows="3" style="min-height:84px;font-size:16px;line-height:1.5" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></textarea>
           ${pillars.length ? `<div class="nv-pillars"><span class="muted">Tuyến chủ đề của kênh (AI chọn trong đây khi bạn không gõ):</span><ul>${pillars.map((t) => `<li>${e(t)}</li>`).join("")}</ul></div>` : ""}
@@ -2695,35 +2694,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       box.textContent = `Mỗi video mất khoảng ${each} với cài đặt hiện tại. ${count > 1 ? `${count} video` : "Video này"} xong khoảng ${atTxt(end)}${stop}, nếu không có video khác xếp trước.`;
     };
     q("#nv-auto").addEventListener("input", () => sync());
-    const P = { busy: null, done: {} };   // done: the text of each box as the AI last gave it back (not asked again)
-    const polish = (id, kind) => {
-      const box = q("#" + id), text = box?.value.trim() || "";
-      if (!text || P.done[id] === text || type === "vietsub") return P.busy || Promise.resolve();
-      const w = [...able, ...machines()].find((x) => live(x)), fix = q("#nv-fix");
-      if (!w) return Promise.resolve();
-      fix.textContent = "AI đang sửa chính tả, căn chỉnh câu chữ…";
-      return (P.busy = R().ask(w, "/api/text/polish", "POST", { channel: key, kind, text }, 90000).then((r) => {
-        P.busy = null;
-        if (!box.isConnected || box.value.trim() !== text) return;   // typed on meanwhile: what they typed wins
-        const out = (r?.lines || []).join(String.fromCharCode(10));
-        P.done[id] = out || text;
-        if (r?.same || !out) { fix.textContent = ""; return; }
-        fix._undo = { id, before: box.value };
-        box.value = out; sync();
-        fix.innerHTML = `✓ AI đã sửa chính tả và câu chữ ${kind === "notes" ? "phần ghi chú" : "các chủ đề"}. <button type="button" class="btn small" data-unfix>Hoàn tác</button>`;
-      }).catch(() => { P.busy = null; P.done[id] = text; fix.textContent = ""; }));   // a machine on an older app has no such step: left as typed
-    };
-    q("#nv-topics").addEventListener("change", () => polish("nv-topics", "topics"));
-    q("#nv-notes").addEventListener("change", () => polish("nv-notes", "notes"));
-    q("#nv-fix").onclick = (ev) => {
-      const u = q("#nv-fix")._undo; if (!ev.target.closest("[data-unfix]") || !u) return;
-      const box = q("#" + u.id); box.value = u.before; P.done[u.id] = u.before.trim(); q("#nv-fix").textContent = "Đã trả lại đúng chữ bạn gõ."; sync();
-    };
     // before anything goes in the queue: with no topic, the AI choosing is said and agreed; with topics, they are shown as they will be sent
     const nvConfirm = async () => {
-      await (P.busy || Promise.resolve());
-      if (lines().length) await polish("nv-topics", "topics");
-      if (q("#nv-notes").value.trim()) await polish("nv-notes", "notes");
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
       if (type === "vietsub") return true;
       if (!topics.length) {

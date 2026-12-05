@@ -289,41 +289,6 @@ def video_comments_scan(vid: int):
         _fail(e)
 
 
-POLISH_SCHEMA = {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}}}, "required": ["lines"], "additionalProperties": False}
-
-
-@app.post("/api/text/polish")
-def text_polish(body: dict):
-    """What the owner typed on the portal (video topics, one per line, or a note for the AI), with its spelling, accents,
-    punctuation and wording tidied by the AI: the same meaning, the same number of lines, nothing added."""
-    text = str(body.get("text") or "")[:4000]
-    lines = [t.strip() for t in text.split("\n") if t.strip()]
-    if not lines:
-        return {"lines": []}
-    key = str(body.get("channel") or "")
-    ch = next((c for c in db.list_channels() if c["config"].get("hub_key") == key or handover._key(c["name"]) == key), None)
-    cfg = (ch or {}).get("config") or {}
-    lang = cfg.get("language") or "vi"
-    what = "a note to the AI for one video" if body.get("kind") == "notes" else "video topics, one per line"
-    system = ("You are a careful copy editor. You fix what someone typed quickly on a phone: spelling, missing or wrong "
-              "accents (Vietnamese typed without diacritics gets them back), punctuation, capital letters, doubled words and "
-              "clumsy word order, so each line reads cleanly. You keep the meaning, every name, number and detail, and the "
-              "writer's own words wherever they are fine; you never add an idea, never shorten away a detail, never translate, "
-              "never merge or split lines.")
-    prompt = (f"Language: {lang}. These are {what} for the channel \"{(ch or {}).get('name', '')}\". Return `lines`: exactly "
-              f"{len(lines)} line(s), in the same order, each the corrected version of the line with the same number.\n\n"
-              + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(lines)))
-    try:
-        with llm.channel(cfg):
-            out = llm.ask(system, prompt, POLISH_SCHEMA, role="writer", max_tokens=4000)
-    except Exception as e:
-        _fail(e)
-    got = [re.sub(r"^\d+[.)]\s+", "", str(t).strip()) for t in out.get("lines") or []]   # (a numbered echo of the list)
-    if len(got) != len(lines) or not all(got):
-        return {"lines": lines, "same": True}   # not one for one: what was typed stays
-    return {"lines": got, "same": got == lines}
-
-
 @app.post("/api/comments/draft")
 def comment_draft(body: dict):
     """A reply written by the AI for one comment the portal shows (any video of a channel kept here): nothing is sent."""
