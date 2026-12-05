@@ -150,6 +150,8 @@ DEFAULTS: dict = {
     "clip_height": 480,  # 480 or 720
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "handoff_lan": True,       # a video handed to another machine goes over the local network first (Storage only if that fails)
+    "handoff_lan_port": 8766,  # the port this machine offers its handed-over videos on (only that folder, each file behind its own key)
     "google_login_client": "",  # JSON of the Google OAuth client used to sign in to the app (empty: the YouTube client)
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped

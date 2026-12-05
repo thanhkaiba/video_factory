@@ -329,6 +329,12 @@ def beat(cfg: dict) -> None:
             _sync_up()
         _sync(base)
         _keep_serving()
+        try:   # videos this machine handed over: offered on the local network, put in Storage if asked, dropped once taken
+            from . import handoff
+
+            handoff.tend()
+        except Exception:  # noqa: BLE001 - tried again next round
+            pass
         from . import remote
 
         if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
