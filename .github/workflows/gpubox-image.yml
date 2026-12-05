@@ -1,5 +1,5 @@
 # Builds the rented-GPU image (gpubox/Dockerfile) and pushes it to GHCR as ghcr.io/<owner>/vf-gpu.
-# Only by hand (Actions -> gpubox image -> Run workflow) or on a push that changes gpubox/**. It builds an image and
+# Only by hand (Actions -> gpubox image -> Run workflow) or on a push that changes gpubox/** or this file. It builds an image and
 # nothing else: no release, no app build. A change to video_factory/engine_workers/* needs a manual run.
 name: gpubox image
 
@@ -11,7 +11,7 @@ on:
         required: false
         default: ""
   push:
-    paths: ["gpubox/**"]
+    paths: ["gpubox/**", ".github/workflows/gpubox-image.yml"]
 
 permissions:
   contents: read
