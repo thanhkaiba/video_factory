@@ -241,7 +241,8 @@ class Vast(Provider):
                 raise
 
     def list(self) -> list[dict]:
-        d = self._req("GET", f"{VAST_API}/instances/", timeout=60)
+        # the list moved to v1 (v0 answers 410 "deprecated_endpoint"); the other calls are still served on v0
+        d = self._req("GET", f"{VAST_API.replace('/api/v0', '/api/v1')}/instances/", timeout=60)
         return [{"id": str(r.get("id")), "name": str(r.get("label") or ""), "price": r.get("dph_total"), "status": r.get("actual_status")} for r in d.get("instances") or []]
 
 
@@ -276,8 +277,76 @@ def live() -> bool:
     return bool(_s["pod"] and _s["base"] and _s["token"])
 
 
+# What the rented machine is doing right now, for the screen: one entry per piece of GPU work in flight.
+LABELS = {"image": "Vẽ ảnh", "clip": "Làm clip AI", "music": "Làm nhạc nền", "tts": "Đọc giọng", "sfx": "Làm tiếng động", "align": "Canh lời với giọng"}
+_doing: dict[int, dict] = {}
+
+
+class doing:
+    """with rent.doing("image"): ... - marks a piece of work as running on the rented machine while it runs."""
+
+    def __init__(self, kind: str):
+        self.kind = kind
+
+    def __enter__(self):
+        _doing[id(self)] = {"kind": self.kind, "label": LABELS.get(self.kind, self.kind), "since": time.time()}
+        return self
+
+    def __exit__(self, *exc):
+        _doing.pop(id(self), None)
+        return False
+
+
+def totals(now: float | None = None) -> dict:
+    """Hours and money of every rental so far (the log), this month and in all, the one running now included."""
+    now = now or time.time()
+    month = time.strftime("%Y-%m", time.localtime(now))
+    out = {"all": {"n": 0, "hours": 0.0, "cost": 0.0}, "month": {"n": 0, "hours": 0.0, "cost": 0.0}}
+    rows = []
+    try:
+        rows = [json.loads(x) for x in HISTORY.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        pass
+    if _s["pod"] and _s["since"]:
+        h = (now - _s["since"]) / 3600
+        rows.append({"since": _s["since"], "hours": h, "cost": h * float(_s["price"] or 0)})
+    for r in rows:
+        if not r.get("pod", True) or not r.get("since"):
+            continue
+        for k in ("all",) + (("month",) if time.strftime("%Y-%m", time.localtime(float(r["since"]))) == month else ()):
+            out[k]["n"] += 1
+            out[k]["hours"] += float(r.get("hours") or 0)
+            out[k]["cost"] += float(r.get("cost") or 0)
+    for v in out.values():
+        v["hours"], v["cost"] = round(v["hours"], 2), round(v["cost"], 2)
+    return out
+
+
+_bal: dict = {"at": 0.0, "v": None}
+
+
+def balance() -> float | None:
+    """The credit left on the Vast.ai account (asked at most every 2 minutes); None without a key or for RunPod."""
+    if time.time() - _bal["at"] < 120:
+        return _bal["v"]
+    _bal["at"] = time.time()
+    try:
+        key = config.get("gpu_vast_key")
+        if not key:
+            _bal["v"] = None
+        else:
+            d = json.loads(http.request(f"{VAST_API}/users/current/", headers={"Authorization": f"Bearer {key}"}, timeout=20) or "{}")
+            _bal["v"] = round(float(d.get("credit") if d.get("credit") is not None else d.get("balance")), 2)
+    except Exception:  # noqa: BLE001 - shown as unknown
+        _bal["v"] = None
+    return _bal["v"]
+
+
 def status() -> dict:
-    out = {k: _s[k] for k in ("pod", "provider", "base", "since", "ready_at", "price", "features", "gpu", "pull", "stats")}
+    out = {k: _s[k] for k in ("pod", "provider", "base", "since", "ready_at", "price", "features", "gpu", "pull", "stats", "idle_since")}
+    out["doing"] = sorted(_doing.values(), key=lambda d: d["since"])
+    out["phase"] = "off" if not _s["pod"] else "boot" if not live() or not _s["ready_at"] else "work" if _doing else "idle"
+    out["grace_s"] = GRACE
     out["enabled"] = enabled()
     out["live"] = live()
     out["cost_so_far"] = round((time.time() - _s["since"]) / 3600 * float(_s["price"] or 0), 3) if _s["pod"] and _s["price"] else 0
@@ -585,24 +654,26 @@ def cleanup(log=print) -> list[str]:
 # ---------------------------------------------------------------------------------------------------- the batch
 def features_for(cfg: dict) -> set[str]:
     """What a channel's video needs from the rented GPU."""
+    on = lambda step: config.step_rented(cfg, step)   # noqa: E731 - Xưởng: only the steps given to the rented GPU
     out: set[str] = set()
     if cfg.get("content_type") == "vietsub":
-        return {"align"}
+        return {"align"} if on("voice") else set()
     img = cfg.get("image_provider") or config.get("image_backend")
     if img == "comfyui":
-        out.add("images")
-        if int(cfg.get("ai_clips") or 0) > 0:
+        if on("image"):
+            out.add("images")
+        if int(cfg.get("ai_clips") or 0) > 0 and on("clip"):
             out.add("clips")
-    if (cfg.get("music_backend") or config.get("music_backend")) == "comfyui":
+    if (cfg.get("music_provider") or cfg.get("music_backend") or config.get("music_backend")) == "comfyui" and on("music"):
         out.add("music")
     try:
         from .pipeline import tts
 
-        if tts.engine_for(cfg) == "voxcpm":
+        if tts.engine_for(cfg) == "voxcpm" and on("voice"):
             out.add("tts")
     except Exception:  # noqa: BLE001
         pass
-    if cfg.get("sfx", True):
+    if cfg.get("sfx", True) and on("music"):
         out.add("sfx")
     return out
 

@@ -152,7 +152,7 @@ def direct(cid: int, log=print) -> dict:
     who = "\n".join(f"- {c['name']}: tone now {c.get('timbre') or 'unknown'}; looks: {str(c.get('look') or '')[:140]}; how they talk: {str(c.get('voice') or '')[:140]}"
                     + (f"; says lines like: {' / '.join(lines[cast.slug(c['name'])])}" if lines.get(cast.slug(c["name"])) else "") for c in people)
     about = f"Channel '{ch['name']}', {cfg.get('content_type')}, niche: {cfg.get('niche') or '-'}, audience: {cfg.get('audience') or '-'}, tone: {cfg.get('tone') or '-'}"
-    out = llm.ask(
+    out = llm.ask_as("sound", 
         f"You are the voice director (đạo diễn lồng tiếng) of a narrated {lang['name']} YouTube channel. Viewers have complained that the "
         "characters' voices do not sit with the narrator: they sound like different recordings, the wrong age or sex, or too similar to each "
         "other. Cast the whole channel again, carefully. Every voice was HEARD: its measured pitch tells its real sex and age better than its "

@@ -99,6 +99,8 @@ def download(url: str, dest: Path, log, headers: dict | None = None) -> None:
                     last = time.time()
                     pct = f"{100 * have / total:.0f}%" if total else ""
                     log(f"{dest.name}: {have / 1e6:.0f} MB {pct}", replace=True)
+    if total and have < total:   # the server closed the line early: an end of data is not the end of the file
+        raise RuntimeError(f"Tải {dest.name} bị ngắt ở {have / 1e6:.0f}/{total / 1e6:.0f} MB: bấm tải lại để tải tiếp phần còn thiếu.")
     _settle(part, dest)
 
 

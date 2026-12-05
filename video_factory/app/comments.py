@@ -304,6 +304,30 @@ def _complain(ch: dict, e: Exception) -> None:
         db.log(max(v["id"] for v in vs), f"Vòng đọc bình luận của kênh gặp lỗi: {type(e).__name__}: {str(e)[:200]}")
 
 
+def intro_comment(v: dict, ch: dict, mode: str, log=print) -> None:
+    """The channel's own comment under a new video: the owner's words ({title}, {link}), or a short one the AI writes
+    about the episode in the channel's language (a question that invites viewers to answer)."""
+    from .pipeline import youtube
+
+    cfg, link = ch["config"], f"https://youtu.be/{v['youtube_id']}"
+    title = v.get("title") or v.get("topic") or ""
+    if mode == "text":
+        text = str(cfg.get("video_comment_text") or "").replace("{title}", title).replace("{link}", link).strip()
+    else:
+        with llm.channel(cfg):
+            out = llm.ask("You write the channel's own first comment under its new YouTube video.",
+                          f"Language: {cfg.get('language') or 'vi'}. Video title: {title}. Topic: {v.get('topic') or ''}.\n"
+                          "Write ONE short, warm comment (at most 2 sentences, under 220 characters) in that language, as the channel: "
+                          "thank viewers and ask one concrete question about this episode they would want to answer. No hashtags, no links.",
+                          {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, max_tokens=400)
+        text = str(out.get("text") or "").strip()
+    if not text:
+        return
+    cid = youtube.post_comment(ch["id"], v["youtube_id"], text)
+    db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "intro_comment_id": cid or "posted"})
+    log("Đã đăng bình luận của kênh dưới video.")
+
+
 def _channel_round(ch: dict) -> None:
     """One channel's turn: its note under each public video that has none, then its viewers' comments."""
     cfg = ch["config"]
@@ -319,6 +343,18 @@ def _channel_round(ch: dict) -> None:
                 except Exception as e:  # noqa: BLE001 - said once, not tried every round
                     db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "ai_note_failed": str(e)[:200], "ai_note_failed_at": time.time()})
                     db.log(v["id"], f"Chưa đăng được bình luận giải thích: {str(e)[:200]}")
+    mode = cfg.get("video_comment") or "off"
+    if mode != "off" and ch.get("yt_connected"):   # the channel's own comment under each new video, once
+        for v in db.list_videos(ch["id"]):
+            m = v["meta"]
+            if v["status"] == "published" and v["youtube_id"] and not m.get("intro_comment_id") and time.time() - float(m.get("intro_comment_failed_at") or 0) > 6 * 3600:
+                try:
+                    intro_comment(v, ch, mode, lambda t, vid=v["id"]: db.log(vid, t))
+                except llm.QuotaError:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "intro_comment_failed_at": time.time()})
+                    db.log(v["id"], f"Chưa đăng được bình luận của kênh: {str(e)[:200]}")
     # (a channel kept on the server: every machine answers on the videos it made itself, which no other machine has)
     if (cfg.get("auto_reply") or "off") == "off" or not (ch.get("yt_connected") or facebook.info(ch["id"])["connected"]):
         return

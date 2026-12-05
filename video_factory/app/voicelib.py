@@ -153,7 +153,7 @@ def find(cid: int, log=print) -> dict:
     listing = "\n".join(f"- {c['id']}: {voicecast._heard(c)}, noise {c['hiss']} dB, {c['seconds']}s" + (f", labels {json.dumps(c['labels'], ensure_ascii=False)}" if c["labels"] else "")
                         + f", says: \"{c['text'][:80]}\"" for c in clips)
     lang = languages.get(cfg["language"])
-    out = llm.ask(
+    out = llm.ask_as("sound", 
         f"You are the voice director of a narrated {lang['name']} YouTube channel, choosing new voices from open speech recordings to "
         "be cloned. For the narrator and for each character pick the ONE recording that fits best: right sex (the measured pitch decides: "
         "men about 85-150 Hz, women 165-260 Hz) and age, then the cleanest (noise lowest, -55 dB or below is excellent), a steady and "

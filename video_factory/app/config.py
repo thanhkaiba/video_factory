@@ -150,9 +150,14 @@ DEFAULTS: dict = {
     "clip_height": 480,  # 480 or 720
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "handoff_lan": True,       # a video handed to another machine goes over the local network first (Storage only if that fails)
+    "handoff_lan_port": 8766,  # the port this machine offers its handed-over videos on (only that folder, each file behind its own key)
+    "google_login_client": "",  # JSON of the Google OAuth client used to sign in to the app (empty: the YouTube client)
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
-    "onboard_done": False,  # the first-run "import from an old install" card was used or dismissed
+    "onboard_done": False,
+    "local_image": None, "local_voice": None, "local_music": None,   # this machine's own models offered in Xưởng (None: unless machine_mode is "rent")
+    "machine_mode": "",  # chosen on first run: "local" (models on this machine's card) or "rent" (GPU rented by the hour: the machine pages are hidden)  # the first-run "import from an old install" card was used or dismissed
     # Self-healing (app/selfheal.py): watch video generation, apply safe workarounds, report or fix bugs
     "selfheal_enabled": True,  # watch failures and apply safe workarounds (retry, reinstall a tool, switch image source)
     "selfheal_ai": "claude_code/claude-sonnet-5-5",  # the AI that diagnoses failures ("provider/model")
@@ -230,16 +235,51 @@ _run = threading.local()
 QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
 
 
-def channel_overrides(cfg: dict) -> dict:
+# A channel's Xưởng says, step by step, where each step's machine work runs: this machine ("local") or the rented GPU
+# ("rent"); a step given to an API runs at that API whatever this says. "where" {step: "local"|"rent"} per step, else
+# the channel's "factory" for all, else the machine's own choice (""). A video's thread switches as it goes (use_step).
+STEPS = ("voice", "image", "clip", "music")
+STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "images": "image", "sheets": "image",
+                 "thumbnail": "image", "clips": "clip", "sound": "music"}
+
+
+def step_where(cfg: dict, step: str) -> str:
+    w = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
+    if w.get(step) in ("local", "rent"):
+        return w[step]
+    return cfg["factory"] if cfg.get("factory") in ("local", "rent") else ""
+
+
+def step_rented(cfg: dict, step: str) -> bool:
+    """Does this step of the channel's videos run on the rented GPU?"""
+    w = step_where(cfg, step)
+    if w:
+        return w == "rent"
+    s = load_settings()
+    return s.get("machine_mode") == "rent" if s.get("machine_mode") else bool(s.get("gpu_rent"))
+
+
+def channel_overrides(cfg: dict, step: str = "") -> dict:
     out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
     if cfg.get("image_workflow"):
         out["image_workflow"] = cfg["image_workflow"]
+    w = step_where(cfg, step or "image")   # outside a step (a portrait, a redrawn picture): where its pictures are drawn
+    if w:
+        out["gpu_rent"] = w == "rent"
+    if cfg.get("gpu_provider") in ("vast", "runpod"):
+        out["gpu_provider"] = cfg["gpu_provider"]
     return out
 
 
 def use_channel(cfg: dict | None) -> None:
     """This thread now works for that channel (None: for no channel)."""
     _run.vals = channel_overrides(cfg) if cfg else {}
+
+
+def use_step(cfg: dict | None, stage: str) -> None:
+    """A video's thread enters a stage: its step's place (this machine or the rented GPU) applies from now on (and to
+    the threads it starts, which copy these values)."""
+    _run.vals = channel_overrides(cfg, STEP_OF_STAGE.get(stage, "")) if cfg else {}
 
 
 @contextmanager
@@ -262,13 +302,14 @@ REMOTE: dict = {}
 
 
 def rented() -> bool:
-    """Is "GPU thuê" on?"""
-    return bool(load_settings().get("gpu_rent"))
+    """Is "GPU thuê" on? (for the channel this thread works for, when it chose; else for the machine)"""
+    vals = getattr(_run, "vals", None) or {}
+    return bool(vals["gpu_rent"] if "gpu_rent" in vals else load_settings().get("gpu_rent"))
 
 
 def get(key: str):
     settings = load_settings()
-    if settings.get("gpu_rent"):
+    if rented():
         if key in REMOTE:
             return REMOTE[key]
         if key in RENTED:

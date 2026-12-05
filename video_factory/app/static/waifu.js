@@ -643,6 +643,7 @@
     ['🌆 Neon đêm', 'neon-lit night scene, cyberpunk color palette, wet reflections, cinematic lighting, high contrast'],
     ['📷 Hoài cổ', 'vintage 1990s film photo, warm faded colors, soft grain, nostalgic mood'],
   ];
+  window.VFStylePicker = () => stylePicker();
   function stylePicker() {
     const ta = document.querySelector('#c-style_prompt');
     if (!ta || ta.dataset.picker) return;
@@ -756,7 +757,7 @@
   function pageBanner() {
     const view = document.getElementById('view'); if (!view) return;
     const info = R()?.uid?.() ? paPage() : null;
-    const show = !!info && !view.querySelector('.kv') && [...view.children].some((x) => x !== paBan);
+    const show = false && !!info && !view.querySelector('.kv') && [...view.children].some((x) => x !== paBan);   // the portal now looks like the local app: no manga strip over its pages
     document.documentElement.classList.toggle('pa-on', show);
     if (!show) { if (paBan?.parentNode) paBan.remove(); return; }
     if (!document.getElementById('pa-deco')) { const d = document.createElement('div'); d.id = 'pa-deco'; d.setAttribute('aria-hidden', 'true'); document.body.append(d); }  // fills the empty corner on wide screens
@@ -1002,8 +1003,7 @@
   // the credits live on their own page ("♡ Thanks to"), opened from the menu and from a small link at the bottom
   function credits() {
     let f = document.getElementById('wf-credits');
-    if (!f) { f = document.createElement('footer'); f.id = 'wf-credits'; document.getElementById('page')?.append(f); }
-    f.innerHTML = `<button type="button" class="wf-thanks-link" data-thanks>♡ Thanks to</button><span>Trang cá nhân, phi thương mại · ảnh nhân vật thuộc về tác giả và nhà phát hành</span>`;
+    f?.remove();   // no credits line at the bottom of the pages (a local app): the credits stay in the menu
 
   }
   function thanks() {

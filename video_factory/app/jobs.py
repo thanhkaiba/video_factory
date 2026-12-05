@@ -296,8 +296,11 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     def direct():
         script.direct_images(ch, sb, log, known_cast=cast.load(ch.get("id")))
         cast.merge(ch.get("id"), sb.get("cast") or [])
-        if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it
-            cast.save_facts(ch["id"], cast.facts(ch["id"]) + sb["facts"])
+        if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it, marked with its episode
+            m = re.search(r"Tập\s*(\d+)", f"{sb.get('title') or ''} {v.get('title') or ''} {v.get('topic') or ''}", re.I)
+            ep = (v.get("meta") or {}).get("episode") or (m.group(1) if m else "")
+            tag = f"Tập {ep}: " if ep else f"Video {vid}: "
+            cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
@@ -796,6 +799,35 @@ def make_body(ch: dict, who: dict, portrait: Path, sb: dict | None = None) -> Pa
               f"hair and age - {who['look']}{dressed}: standing straight, the WHOLE body from the top of the head to the shoes in frame, "
               "front view, arms relaxed at the sides, everyday clothes fully visible, plain light grey studio background, soft even light")
     images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 832, 1216, tmp, backend="comfyui", refs=[portrait])
+    Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
+    tmp.unlink(missing_ok=True)
+    return path
+
+
+TURN = {"left": "seen from the side, in profile, facing LEFT of the frame", "right": "seen from the side, in profile, facing RIGHT of the frame",
+        "back": "seen from BEHIND, back to the camera, the back of the head and clothes visible"}
+
+
+def make_angle(ch: dict, who: dict, view: str) -> Path:
+    """A turnaround view of a character (left, right, back), drawn from the full-length front picture: same person,
+    same clothes, the whole body on a plain background."""
+    from PIL import Image
+
+    cfg = ch["config"]
+    front = cast.body(ch["id"], who["name"])
+    if not front.exists():
+        portrait = cast.portrait(ch["id"], who["name"])
+        if not portrait.exists():
+            make_portrait(ch, who)
+        make_body(ch, who, portrait)
+    if view == "front":
+        return front
+    path = cast.angle(ch["id"], who["name"], view)
+    tmp = path.with_suffix(".tmp.png")
+    prompt = (f"The reference image shows {who['look'].split(',')[0]} from the front. Character turnaround sheet view of this SAME person - identical face, "
+              f"hair, age, body and the very same clothes - {TURN[view]}: standing straight, the WHOLE body from the top of the head to the shoes in frame, "
+              "plain light grey studio background, soft even light")
+    images.generate(_full_prompt(cfg, prompt), _negative(cfg, None), 832, 1216, tmp, backend="comfyui", refs=[front])
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
     return path
@@ -1803,6 +1835,7 @@ def run_pipeline(vid: int) -> None:
     def stage(name: str, base: float):
         _check(vid)
         costs.stage(name)
+        config.use_step(cfg, name)   # this step's place: this machine or the rented GPU (Xưởng, step by step)
         db.update_video(vid, stage=name, progress=base)
 
     if cfg.get("content_type") == "vietsub":
@@ -2967,12 +3000,17 @@ def teaser_comment(vid: int, log=print) -> bool:
     if not tid or not yid or meta.get("teaser_comment_id"):
         return False
     ch = db.get_channel(v["channel_id"])
+    if ch["config"].get("teaser_comment") is False:
+        return False
     lang = ch["config"].get("language") or "vi"
     link = f"https://youtu.be/{yid}"
     # in the channel's language, the way the channel speaks under its Shorts
     text = {"vi": f"Cảm ơn bạn đã xem! Tập đầy đủ ở đây nhé 👉 {link}",
             "en": f"Thanks for watching! The full episode is here 👉 {link}",
             "ja": f"ご視聴ありがとうございます！フルエピソードはこちら 👉 {link}"}.get(lang)         or f"{languages.text(lang, 'teaser_cta').rstrip(' »')}: {link}"
+    own = str(ch["config"].get("teaser_comment_text") or "").strip()
+    if own:
+        text = own.replace("{link}", link) if "{link}" in own else f"{own} {link}"
     try:
         cid = youtube.post_comment(ch["id"], tid, text)
     except Exception as e:  # noqa: BLE001 - the Short stands without it
@@ -3524,14 +3562,31 @@ def _work_once() -> None:
     started.wait(timeout=10)
 
 
+# the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
+_STEP_ORDER = ["voice", "image", "clip", "image", "music"]
+_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sound": 4}
+_STEP_FEATS = {"voice": {"tts", "align"}, "image": {"images"}, "clip": {"clips"}, "music": {"music", "sfx"}}
+
+
+def _rent_ahead(v: dict) -> bool:
+    """Is a step still ahead of this video (or the one it is in) to be done on the rented GPU?"""
+    from . import rent
+
+    ch = db.get_channel(v["channel_id"])
+    if not ch:
+        return False
+    feats = rent.features_for(ch["config"])
+    return any(_STEP_FEATS[s] & feats for s in _STEP_ORDER[_STAGE_AT.get(v.get("stage") or "", 5):])
+
+
 def _gpu_wanted() -> bool:
-    """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script), or one waiting
-    whose script is written (its GPU steps come next)."""
+    """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script) with a rented
+    step still ahead of it, or one waiting whose script is written and that has a rented step."""
     if _worker["vid"]:
         v = db.get_video(_worker["vid"]) or {}
-        if (v.get("stage") or "") not in ("", "research", "script"):
+        if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
             return True
-    return any(x["status"] == "queued" and load_storyboard(x["id"]) for x in db.list_videos())
+    return any(x["status"] == "queued" and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""}) for x in db.list_videos())
 
 
 _rent_seen = {"at": 0.0}
@@ -3560,7 +3615,10 @@ def _rent_turn() -> bool:
     queued = sorted((x for x in db.list_videos() if x["status"] == "queued"), key=lambda x: (1 if x["meta"].get("later") else 0, x["id"]))
     for x in queued:
         ch = db.get_channel(x["channel_id"])
-        if not ch or ch["config"].get("content_type") == "vietsub" or load_storyboard(x["id"]) or _ahead["failed"].get(x["id"], 0) > time.time():
+        sb = load_storyboard(x["id"])
+        # a script already written counts only once it passed its review: one stopped under the channel's minimum score
+        # (tried again) is fixed and reviewed here too, before any card is rented
+        if not ch or ch["config"].get("content_type") == "vietsub" or (sb and (sb.get("review") or {}).get("passed") is not False) or _ahead["failed"].get(x["id"], 0) > time.time():
             continue
         vid = x["id"]
         with _take_lock:
@@ -3579,7 +3637,8 @@ def _rent_ready(v: dict) -> bool:
     failing the video: it waits, with what it has)."""
     from . import rent
 
-    if rent.live() or not rent.needed_features([v]):
+    feats = rent.needed_features([v])
+    if rent.live() or not feats & _STEP_FEATS["voice"]:   # a later rented step rents the machine when it comes (comfy.ensure_running)
         return True
     try:
         rent.ensure(lambda m: db.log(v["id"], m))
@@ -3629,6 +3688,18 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {v['title'] or v['topic']}")
     except Exception as e:
+        from . import rent
+
+        cause = e
+        while cause is not None and not isinstance(cause, rent.RentError):
+            cause = cause.__cause__ or cause.__context__
+        if cause is not None:   # the rented GPU could not be had for a step: the video waits with what it has, the queue retries
+            reason = f"GPU thuê: {cause} Hàng đợi thử lại sau 15 phút."
+            _pause.update(until=time.time() + 15 * 60, reason=reason, known=False, manual=False, quota=False)
+            db.update_video(vid, status="queued", error="")
+            db.log(vid, reason)
+            db.notify(vid, "error", reason[:300])
+            return
         # (ElevenLabs says it with HTTP 401 and "quota_exceeded": the account's characters for the month are used up)
         if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required|quota_exceeded", str(e), re.I):
             # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.

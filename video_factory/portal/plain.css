@@ -1,0 +1,51 @@
+/* The portal's own last touches, after the local app's look (atlas.css): the same plain pages, so what only the old
+   manga portal had goes (its Japanese tags, the second row of channel tabs that the menu already holds, the
+   character picker and the stage art). */
+html body [lang="ja"][aria-hidden="true"], html body #side [lang="ja"], html body .side-out i { display: none !important; }
+html body .chf-tabs, html body #chf-muse, html body #pa-ban, html body #pa-deco, html body .mx-fig, html body .mg-host { display: none !important; }
+html body #view a.kpi { color: inherit; text-decoration: none; }
+html body #view a.kpi:hover { border-color: var(--primary); }
+html body .pt-table tr.click { cursor: pointer; }
+html body .pt-table .avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+html body .vsec-tag b[lang="ja"] { display: none !important; }
+html body .vsec-tag { all: unset; font: inherit; }
+/* a machine's load bars: they shrink with the space they have (on a phone the value went past the card's edge) */
+html body .ml { display: grid; gap: 3px; min-width: 0; width: 100%; max-width: 320px; }
+html body .ml-row { display: grid; grid-template-columns: 40px minmax(28px, 1fr) auto; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; min-width: 0; }
+html body .ml-row > :last-child { overflow: hidden; text-overflow: ellipsis; }
+html body .pt-table td { min-width: 0; overflow-wrap: anywhere; }
+/* a badge in a card's head keeps its own width (it stretched across the card on a phone) */
+html body .card .head .row > .badge { flex: 0 0 auto; width: auto; align-self: center; }
+/* the menu's scroll bar in the page's own colours */
+html body #side { scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
+html body #side::-webkit-scrollbar { width: 6px; }
+html body #side::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
+/* a video in a list: one plain row as in the local app (no picture behind it, no character, no speech bubble) */
+html body .vcards { display: grid; gap: 8px; }
+html body .vcard { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 12px 14px !important; border: 1px solid var(--border) !important; border-radius: var(--r) !important; background: var(--surface-2) !important; box-shadow: none !important; min-height: 0 !important; overflow: hidden; }
+html body .vcard .vc-art, html body .vcard .vc-bg, html body .vcard::before, html body .vcard::after { display: none !important; }
+html body .vcard .vc-body { min-width: 0; padding: 0 !important; background: none !important; }
+html body .vcard .vc-who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); flex-wrap: wrap; }
+html body .vcard .vc-title { font-size: 15px !important; margin: 4px 0 !important; color: var(--text) !important; text-shadow: none !important; overflow-wrap: anywhere; }
+html body .vcard .vc-bar { height: 4px; border-radius: 4px; background: var(--border); overflow: hidden; margin-top: 6px; }
+html body .vcard .vc-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 1%); background: var(--accent); }
+html body .vcard .vc-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; padding: 0 !important; background: none !important; }
+html body .vcard .vc-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) {
+  html body .vcard { grid-template-columns: minmax(0, 1fr); }
+  html body .vcard .vc-side { align-items: flex-start; }
+  html body .vcard .vc-acts { justify-content: flex-start; }
+}
+/* the admins page: no character card over the list */
+html body .boss-card { display: none !important; }
+/* a row's note (machine off, no machine can take it): plain, in the warning colour */
+html body .job-off { background: var(--warning-soft) !important; color: var(--warning) !important; border: 0 !important; border-radius: var(--r-sm) !important; padding: 6px 10px !important; font-size: 12px; box-shadow: none !important; text-shadow: none !important; filter: none !important; }
+html body .job-off::before, html body .job-off::after { display: none !important; }
+html body .cf-muse { display: none !important; }
+/* the services drawer of the portal: the key boxes stacked (the three-column row does not fit a drawer) */
+html body #k-dlg { width: min(560px, 94vw); padding: 18px 20px; }
+html body #k-dlg .fl-body > [data-krow] > div { grid-template-columns: 36px minmax(0, 1fr) !important; }
+html body #k-dlg .fl-body > [data-krow] > div > div:last-child { grid-column: 1 / -1; }
+html body #k-dlg .fl-body { overflow-x: hidden; }
+html body #k-dlg .badge { white-space: normal; max-width: 100%; }
+html body #k-dlg input, html body #k-dlg textarea { width: 100%; box-sizing: border-box; }

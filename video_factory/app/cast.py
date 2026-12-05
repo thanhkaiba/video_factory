@@ -73,7 +73,7 @@ def facts(cid: int | None) -> list[str]:
 
 
 def save_facts(cid: int, items: list[str]) -> None:
-    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-40:]  # newest 40
+    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-24:]  # the newest episodes' (3 each)
     (_dir(cid) / "facts.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -98,6 +98,14 @@ def body(cid: int, name: str) -> Path:
     return _dir(cid) / f"{slug(name)}_body.jpg"
 
 
+ANGLES = ("front", "left", "right", "back")
+
+
+def angle(cid: int, name: str, view: str) -> Path:
+    """One of the four turnaround views (front = the full-length picture, then left, right and back)."""
+    return body(cid, name) if view == "front" else _dir(cid) / f"{slug(name)}_{view}.jpg"
+
+
 def find(cid: int | None, name: str) -> dict | None:
     return next((c for c in load(cid) if slug(c["name"]) == slug(name)), None)
 
@@ -105,6 +113,28 @@ def find(cid: int | None, name: str) -> dict | None:
 def remove(cid: int, name: str) -> None:
     save(cid, [c for c in load(cid) if slug(c["name"]) != slug(name)])
     portrait(cid, name).unlink(missing_ok=True)
+
+
+def rename(cid: int, old: str, new: str) -> None:
+    """A character's new name; their pictures follow it (the portrait, the full-length picture, the turnaround views)."""
+    new = " ".join(str(new or "").split())[:60]
+    if not new:
+        raise ValueError("Cần tên mới.")
+    items = load(cid)
+    who = next((c for c in items if slug(c["name"]) == slug(old)), None)
+    if not who:
+        raise ValueError("Không thấy nhân vật này.")
+    if slug(new) != slug(old) and any(slug(c["name"]) == slug(new) for c in items):
+        raise ValueError(f"Đã có nhân vật tên {new}.")
+    a, b = slug(old), slug(new)
+    if a != b:
+        d = _dir(cid)
+        for tail in ["", "_body"] + [f"_{v}" for v in ANGLES if v != "front"]:
+            f = d / f"{a}{tail}.jpg"
+            if f.exists():
+                f.replace(d / f"{b}{tail}.jpg")
+    who["name"] = new
+    save(cid, items)
 
 
 def view(cid: int) -> list[dict]:

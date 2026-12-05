@@ -443,7 +443,7 @@
     api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut(),
     takeOpen: () => { const v = +localStorage.getItem("vf-open") || 0; localStorage.removeItem("vf-open"); return v; },
     // for the admin pages (hub.js)
-    rest, storagePut, storageDel, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
+    rest, storagePut, storageDel, db: (method, path, data, ms) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }, ms).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, now, banner, workersLite,
     // a picture of a machine's video for the admin pages: a link that works here (a small copy inline, or Storage)

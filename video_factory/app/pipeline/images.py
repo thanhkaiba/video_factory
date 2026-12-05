@@ -458,12 +458,14 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             saved = _rented_saved(workflow, kind)
             if saved is not None:
                 return saved
-            t0 = time.time()
-            got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
             from .. import rent
 
             classes = {str(n.get("class_type")) for n in workflow.values() if isinstance(n, dict)}
-            rent.note("clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image", time.time() - t0)
+            what = "clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image"
+            t0 = time.time()
+            with rent.doing(what):
+                got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+            rent.note(what, time.time() - t0)
             return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
@@ -786,7 +788,7 @@ def safer_prompt(prompt: str) -> str:
     from .. import llm
 
     try:
-        ans = llm.ask(
+        ans = llm.ask_as("visual", 
             "You rewrite prompts for an image generator whose automated safety filter wrongly refused a harmless scene.",
             "Rewrite this prompt so a strict content filter accepts it. Keep the same scene, place, period, mood, the "
             "characters' roles and the main action. Leave out close-ups and any detail of a child's body, skin or clothing "

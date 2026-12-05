@@ -13,9 +13,10 @@ OUT = HERE / "public"
 
 def main() -> None:
     (OUT / "static").mkdir(parents=True, exist_ok=True)
-    for name in ("app.js", "style.css", "studio.js", "waifu.js", "waifu.css"):
+    for name in ("app.js", "style.css", "studio.js", "waifu.js", "waifu.css", "atlas.css"):
         shutil.copy2(STATIC / name, OUT / "static" / name)
     shutil.copy2(HERE / "portal.js", OUT / "portal.js")
+    shutil.copy2(HERE / "plain.css", OUT / "static" / "plain.css")   # the portal's own last touches, after the app's look
     shutil.copy2(HERE / "hub.js", OUT / "hub.js")  # the admin pages: after app.js, whose form fields they reuse
     if (STATIC / "fonts").exists():
         shutil.copytree(STATIC / "fonts", OUT / "static" / "fonts", dirs_exist_ok=True)
@@ -26,6 +27,8 @@ def main() -> None:
            '<script src="/portal-config.js"></script>\n<script src="/portal.js"></script>\n')
     assert '<script src="/static/app.js"></script>' in html
     html = html.replace('<script src="/static/app.js"></script>', sdk + '<script src="/static/app.js"></script>\n<script src="/hub.js"></script>')
+    assert '<link rel="stylesheet" href="/static/atlas.css">' in html
+    html = html.replace('<link rel="stylesheet" href="/static/atlas.css">', '<link rel="stylesheet" href="/static/atlas.css">\n<link rel="stylesheet" href="/static/plain.css">', 1)
     html = re.sub(r"<title>[^<]*</title>", "<title>Video Factory · Portal</title>", html, count=1)
     # The portal can be installed as an app and push news to the phone (sw.js shows them; hub.js turns them on).
     # Added here, not in app/static/index.html, so the local desktop app stays as it is.
@@ -61,7 +64,7 @@ def main() -> None:
     for f in sorted(p for p in OUT.rglob("*") if p.suffix in (".js", ".css") and p.is_file() and "art" not in p.parts):
         h.update(f.read_bytes())
     build = h.hexdigest()[:12]
-    for src in ("/static/style.css", "/static/waifu.css", "/static/studio.js", "/static/waifu.js", "/static/app.js", "/portal.js", "/hub.js"):
+    for src in ("/static/style.css", "/static/waifu.css", "/static/atlas.css", "/static/plain.css", "/static/studio.js", "/static/waifu.js", "/static/app.js", "/portal.js", "/hub.js"):
         assert f'"{src}"' in html, src
         html = html.replace(f'"{src}"', f'"{src}?b={build}"')
     html = html.replace("</title>\n", f'</title>\n<meta name="vf-build" content="{build}">\n', 1)
