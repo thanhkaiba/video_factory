@@ -834,7 +834,7 @@
     const safe = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
     const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || ["hidden", "all"].includes(f0) ? f0 : "";
     if (p[0] !== "hub") return { page: "dash" };
-    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: chanTab(["overview", "videos", "settings", "machines", "stats", "comments", "form"].includes(p[3]) ? p[3] : "videos"), f };
+    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: chanTab(["overview", "videos", "staff", "factory", "settings", "machines", "stats", "comments", "form"].includes(p[3]) ? p[3] : "videos"), f };
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
@@ -978,7 +978,7 @@
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
   const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", voices: "Giọng của tôi", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
-  const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Số liệu", comments: "Bình luận", settings: "Cài đặt", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
+  const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Tổng quan", staff: "Nhân sự", factory: "Xưởng", comments: "Bình luận", settings: "Thiết lập kênh", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
   function pageHead() {
@@ -2185,7 +2185,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // On top of every tab: the channel (picture, name, where it posts), its numbers counting up, the buttons used every
   // day (numbers again, make videos, the AI's advice) and the tabs. Each tab is one job: the videos, the numbers, the
   // comments, the settings, the machines. The simple face has the same tabs; only its settings tab is the short one.
-  const CH_TABS = [["videos", "Video", "film"], ["stats", "Số liệu", "chart"], ["comments", "Bình luận", "comment"], ["settings", "Cài đặt", "sliders"], ["machines", "Máy", "cpu"]];
+  const CH_TABS = [["stats", "Tổng quan", "chart"], ["videos", "Video", "film"], ["staff", "Nhân sự", "users"], ["factory", "Xưởng", "box"], ["comments", "Bình luận", "comment"], ["settings", "Thiết lập kênh", "sliders"], ["machines", "Máy", "cpu"]];
   const chanTab = (t) => (t === "overview" || !t ? "videos" : t);
   function chanFrame(key, tab) {
     const v = $v(), c = H.channels[key]; if (!v || !c) return;
@@ -2212,7 +2212,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
   function drawChannel() {
     const r = H.route, key = r.key, tab = chanTab(r.tab), lite = simple();
-    const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), settings: (k) => (lite ? simpleChannel(k, "settings") : channelForm(k)), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
+    const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), staff: (k) => channelForm(k, false, ["review", "comments"], "Nhân sự"), factory: (k) => channelForm(k, false, ["gen", "voice", "look", "subs"], "Xưởng"),
+      settings: (k) => channelForm(k, false, ["basic", "content", "title", "youtube", "facebook", "source"], "Thiết lập kênh"), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
     const out = page(key);
     chanFrame(key, tab);
     pulseInto(key);
@@ -2898,8 +2899,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const SECTIONS = [
     ["basic", "Cơ bản", "Tên, ngôn ngữ, độ dài video, loại nội dung và chủ đề chính của kênh. Ô có dấu <b class=\"req\">*</b> là bắt buộc."],
     ["content", "Nội dung", "AI dựa vào đây để chọn chủ đề, tìm hiểu và viết."],
-    ["review", "Ai đạo diễn", "AI đạo diễn: video tự làm và tự đăng, không hỏi bạn. Người đạo diễn: bạn duyệt kịch bản, ảnh tham khảo và video trước khi đăng."],
-    ["gen", "Chất lượng & nguồn tạo ảnh, nhạc","Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
+    ["review", "Ai làm gì", "AI đạo diễn: video tự làm và tự đăng, không hỏi bạn. Người đạo diễn: bạn duyệt kịch bản, ảnh tham khảo và video trước khi đăng."],
+    ["gen", "Nguồn tạo ảnh, nhạc","Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
     ["voice", "Giọng đọc", "Engine, giọng và cách đọc."],
     ["look", "Hình ảnh & hiệu ứng", "Phong cách ảnh, chuyển cảnh, tông màu, thumbnail."],
     ["subs", "Phụ đề & âm thanh", "Phụ đề chèn vào video, nhạc nền, tiếng động."],
@@ -3049,7 +3050,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (saved.task?.wid && saved.task?.id) poll(saved.task.wid, saved.task.id);
     else if (saved.result) { draw(saved.result); state.innerHTML = '<span class="muted">Kết quả lần trước. Bấm Tìm ý tưởng để tìm lại.</span>'; }
   }
-  function channelForm(key, lite = false) {
+  function channelForm(key, lite = false, only = null, title = "") {
     const c = key ? H.channels[key] : { name: "" }, cat = H.cat || {};
     // a new channel is directed by the AI (made and published with nobody asked); only the expert face offers the other way
     const cfg = key ? cfgOf(c) : { ...cfgOf(c), director: "ai", script_review: false, ask_refs: false, auto_publish: true };
@@ -3086,6 +3087,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           ${sel("image_workflow", "Model ảnh (khi dùng ComfyUI)", [["", "Theo máy"], ...(cat.workflows || []).map((w) => [w, `${w}${(Object.values(cat.model_sets || {}).find((m) => m.workflow === w)?.title || "").replace(/^(.+)$/, " — $1")}`])])}
           ${sel("face_provider", "Giữ mặt nhân vật", [["", "Tắt"], ["comfyui", "ComfyUI (FLUX 3 Klein, card ≥ 20 GB)"], ...prov("image", true)])}
           ${sel("music_provider", "Nguồn nhạc", [["", "Theo máy"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music của máy"], ["none", "Không nhạc"], ...(cat.api_providers?.music || []).map((p) => [p.id, p.label])])}
+</div>`,
+      review: `<div class="grid">
           <div><label for="c-writer_ai">AI viết kịch bản</label><select id="c-writer_ai">${aiOptions(cfg.writer_ai)}</select></div>
           <div><label for="c-reviewer_ai">AI duyệt kịch bản</label><select id="c-reviewer_ai">${aiOptions(cfg.reviewer_ai)}</select></div></div>`,
       voice: `<div class="grid">
@@ -3120,6 +3123,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button>${lite ? '<button type="button" class="btn" id="c-all">Hiện tất cả thiết lập</button>' : ""}<a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
       </div></div>`;
     const view = $v();
+    // one of the channel's pages as in the local app (Nhân sự, Xưởng, Thiết lập kênh): the other groups stay in the
+    // form out of sight, so saving keeps their values as they are
+    if (only && key) {
+      const content = q(".vf-set")?.lastElementChild, park = document.createElement("div");
+      park.className = "vf-off"; park.hidden = true;
+      content?.querySelectorAll(":scope > section.card").forEach((s) => { if (!only.includes(s.id.slice(4))) park.append(s); });
+      content?.insertBefore(park, content.querySelector(".savebar"));
+      const h = content?.querySelector(":scope > .card h2"); if (h && title) h.textContent = `${title} · ${c.name}`;
+    }
     if (lite) {
       // the simple face: a few fields in one column; the rest is still there (and saved as it was) behind "Hiện tất cả thiết lập"
       const set = q(".vf-set"); set.classList.add("vf-lite"); set.style.gridTemplateColumns = "1fr";
@@ -3138,7 +3150,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     } else VFStudio.portalSettings(q(".vf-set"));
     // the rail: "Cơ bản" on top, every other group folded under "Nâng cao" (closed for a new channel, open when editing one)
     const rail = q(".vf-set .studio-config-list"), advBtns = rail ? [...rail.querySelectorAll("button[data-sec]")].filter((b) => b.dataset.sec !== "basic") : [];
-    if (advBtns.length) {
+    if (advBtns.length && !only) {
       const d = document.createElement("details");
       d.className = "vf-adv"; d.open = !!key;
       d.innerHTML = "<summary>Nâng cao</summary>";
@@ -5040,11 +5052,33 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div>${f.type === "area" ? `<textarea id="${id}" data-keyfield aria-label="Key ${who}" rows="3" placeholder="${ok ? "Dán để thay" : "Dán vào đây"}" style="font-family:monospace;font-size:12px"></textarea>` : `<input id="${id}" data-keyfield aria-label="Key ${who}" type="${f.type}" placeholder="${ok ? "Gõ để thay key đang có" : "Dán key vào đây"}" autocomplete="off">`}
           <div style="display:flex;gap:6px;margin-top:6px"><button class="btn small primary" data-save="${e(f.id)}" data-shelf="${f.shelf}" data-id="${id}" data-who="${who}" aria-label="Lưu key ${who}">Lưu</button>${ok ? `<button class="btn small" data-clear="${e(f.id)}" data-shelf="${f.shelf}" data-who="${who}" aria-label="Xoá key ${who}">Xoá</button>` : ""}</div></div></div>`;
     };
-    $v().innerHTML = `${noCat()}<div class="card"><div class="head"><h2>Tài khoản &amp; dịch vụ AI</h2><span class="badge ${set ? "ok" : ""}">${set}/${all.length} đã có</span></div>
-        <div class="muted">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi, không đọc lại được giá trị key.</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${groups.map((g) => `<a class="btn small" href="#" data-jump="${g.id}">${e(g.title)}</a>`).join("")}</div></div>
-      ${groups.map((g) => `<div class="card" id="kg-${g.id}"><h2>${e(g.title)}</h2>${g.note ? `<div class="muted" style="margin-bottom:4px">${g.note}</div>` : ""}${g.fields.map(row).join("")}</div>`).join("")}`;
+    // as on a machine's own page: one card, a row of services per group, "đã nối" or "+ Nối" on each; a tap opens the
+    // service's key boxes in a drawer (the boxes wait out of sight, so a key typed and not saved is kept)
+    const chipsOf = (g) => {
+      const by = new Map(); g.fields.forEach((f) => { const k = f.brand || f.id; if (!by.has(k)) by.set(k, []); by.get(k).push(f); });
+      return [...by].map(([brand, fs]) => { const B = BRAND[brand] || {}, on = fs.some((f) => has(f.id));
+        return `<span class="fl-chipwrap"><button type="button" class="fl-chip${on ? " on" : ""}" data-kopen="${e(fs.map((f) => f.id).join("|"))}" data-kname="${e(B.name || brand)}" data-kbrand="${e(brand)}" aria-label="${e(B.name || brand)}: ${on ? "đã nối, bấm để sửa" : "chưa nối, bấm để nối"}">${brandIcon(brand)}<span>${e((B.name || brand).split(" · ")[0])}</span><small>${on ? "đã nối" : "+ Nối"}</small></button></span>`; }).join("");
+    };
+    $v().innerHTML = `${noCat()}<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2><span class="badge ${set ? "ok" : ""}">${set}/${all.length} đã nối</span></div>
+        ${groups.map((g) => `<div class="fl-group"><span>${e(g.title)}</span>${chipsOf(g)}</div>`).join("")}
+        <div class="muted" style="margin-top:10px;font-size:12.5px">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi, không đọc lại được key.</div></div>
+      <div id="k-store" hidden>${all.map((f) => `<div data-krow="${e(f.id)}">${row(f)}</div>`).join("")}</div>
+      <dialog class="fl-drawer" id="k-dlg" aria-label="Key dịch vụ"><div class="k-dlg-in"><header style="display:flex;align-items:center;gap:10px;justify-content:space-between"><h2 style="display:flex;align-items:center;gap:10px;margin:0" id="k-dlg-t"></h2><button type="button" class="btn icon-only" id="k-dlg-x" aria-label="Đóng">×</button></header><div class="fl-body" id="k-dlg-b"></div></div></dialog>`;
     pageHead();
+    {
+      const dlg = q("#k-dlg"), store = q("#k-store"), body = q("#k-dlg-b");
+      const back = () => [...body.querySelectorAll("[data-krow]")].forEach((x) => store.append(x));
+      dlg.addEventListener("close", back);
+      q("#k-dlg-x").onclick = () => dlg.close();
+      qa("#view [data-kopen]").forEach((b) => { b.onclick = () => {
+        back();
+        q("#k-dlg-t").innerHTML = `${brandIcon(b.dataset.kbrand)} ${e(b.dataset.kname)}`;
+        b.dataset.kopen.split("|").forEach((id) => { const r = store.querySelector(`[data-krow="${CSS.escape(id)}"]`); if (r) body.append(r); });
+        body.firstElementChild?.firstElementChild?.style.setProperty("border-top", "0");
+        if (!dlg.open) dlg.showModal();
+        body.querySelector("[data-keyfield]")?.focus();
+      }; });
+    }
     for (const [id, val] of Object.entries(typed)) { const x = document.getElementById(id); if (x) x.value = val; }
     H.dirty = () => H.route.page === "keys" && qa("#view [data-keyfield]").some((x) => x.value.trim());  // a key typed and not saved: leaving asks first
     $v().onclick = (ev) => {

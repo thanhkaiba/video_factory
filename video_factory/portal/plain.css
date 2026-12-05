@@ -41,3 +41,11 @@ html body .boss-card { display: none !important; }
 /* a row's note (machine off, no machine can take it): plain, in the warning colour */
 html body .job-off { background: var(--warning-soft) !important; color: var(--warning) !important; border: 0 !important; border-radius: var(--r-sm) !important; padding: 6px 10px !important; font-size: 12px; box-shadow: none !important; text-shadow: none !important; filter: none !important; }
 html body .job-off::before, html body .job-off::after { display: none !important; }
+html body .cf-muse { display: none !important; }
+/* the services drawer of the portal: the key boxes stacked (the three-column row does not fit a drawer) */
+html body #k-dlg { width: min(560px, 94vw); padding: 18px 20px; }
+html body #k-dlg .fl-body > [data-krow] > div { grid-template-columns: 36px minmax(0, 1fr) !important; }
+html body #k-dlg .fl-body > [data-krow] > div > div:last-child { grid-column: 1 / -1; }
+html body #k-dlg .fl-body { overflow-x: hidden; }
+html body #k-dlg .badge { white-space: normal; max-width: 100%; }
+html body #k-dlg input, html body #k-dlg textarea { width: 100%; box-sizing: border-box; }
