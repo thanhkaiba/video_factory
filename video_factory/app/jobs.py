@@ -162,6 +162,10 @@ def hold(reason: str = "") -> None:
     """Pause the queue by hand (to update the app, to free the machine): the video being made stops at
     once and goes back to the queue with everything finished so far kept; nothing new starts until resume."""
     _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True, quota=False)
+    try:   # kept over a restart: a queue paused to update the app does not start by itself when the app comes back
+        HOLD.write_text(json.dumps({"reason": _pause["reason"], "at": time.time()}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
     for v in busy():
         _interrupt(v)
 
@@ -2198,6 +2202,8 @@ def run_pipeline(vid: int) -> None:
         (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
+        # on a rented card (paid by the hour) four pictures are checked at a time, so it waits less for the AI
+        ahead=int(config.get("image_qa_parallel") or (4 if config.rented() else 2)),
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
         over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
         rejected=learner.add if learner else None,
@@ -2306,33 +2312,70 @@ def run_pipeline(vid: int) -> None:
             return None
         if remote:
             log("Clip AI do máy phụ làm (máy này không có model clip).")
-        for k, i in enumerate(todo_clips):
-            _check(vid)
-            tmp = clip_file(vid, i).with_suffix(".tmp.mp4")
+        # the card never waits for the check: while the AI looks at one clip, the next is already being made; a
+        # rejected clip is made once more at the end of the list (the card goes on with the others meanwhile), and a
+        # clip wrong twice leaves its scene on its approved still with a camera move
+        from collections import deque
+        from concurrent.futures import Future, ThreadPoolExecutor
+
+        for i in todo_clips:   # tries left by a run that was stopped
+            for old in clip_file(vid, i).parent.glob(f"{clip_file(vid, i).stem}.try*.mp4"):
+                old.unlink(missing_ok=True)
+        work, pend, made = deque((i, 0) for i in todo_clips), None, {"n": 0}
+
+        def settle(p) -> None:
+            nonlocal passed, redone, dropped
+            i, attempt, f, fut = p
+            ok, problem = fut.result()
+            if ok:
+                f.replace(clip_file(vid, i))
+                passed += 1
+            elif attempt == 0:
+                redone += 1
+                f.unlink(missing_ok=True)
+                work.append((i, 1))
+                log(f"Cảnh {i + 1}: clip AI bị loại ({problem}), tạo lại sau.")
+                return
+            else:
+                f.unlink(missing_ok=True)
+                scenes[i]["video_prompt"] = ""
+                save_storyboard(vid, sb)
+                dropped += 1
+                log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
+            made["n"] += 1
+            db.update_video(vid, progress=0.65 + 0.05 * made["n"] / len(todo_clips), step=f"Làm clip: xong {made['n']}/{len(todo_clips)} clip")
+
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="clipqa") as pool:
             try:
-                for attempt in range(2 if clip_qa else 1):
-                    make_clip(i, tmp)
-                    ok, problem = _check_clip(tmp, scenes[i], log) if clip_qa else (True, "")
-                    if ok:
-                        tmp.replace(clip_file(vid, i))
-                        passed += 1
-                        break
-                    if attempt == 0:
-                        redone += 1
-                        log(f"Cảnh {i + 1}: clip AI bị loại ({problem}), tạo lại.")
+                while work or pend:
+                    _check(vid)
+                    if not work:
+                        settle(pend)
+                        pend = None
+                        continue
+                    i, attempt = work.popleft()
+                    f = clip_file(vid, i).with_suffix(f".try{attempt}.mp4")
+                    make_clip(i, f)   # the card works while the clip before is being checked
+                    if pend:
+                        settle(pend)
+                        pend = None
+                    if clip_qa:
+                        fut = pool.submit(_check_clip, f, scenes[i], log)
                     else:
-                        # twice wrong: the scene keeps its approved still with a camera move rather than a clip that
-                        # adds a stranger or slides a basket across the floor (and is not made again on a resume)
-                        tmp.unlink(missing_ok=True)
-                        scenes[i]["video_prompt"] = ""
-                        save_storyboard(vid, sb)
-                        dropped += 1
-                        log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
+                        fut = Future()
+                        fut.set_result((True, ""))
+                    pend = (i, attempt, f, fut)
             except images.ImageError as e:
-                tmp.unlink(missing_ok=True)
                 log(f"Không tạo được clip AI ({e}). Các cảnh này dùng zoom/pan trên ảnh tĩnh.")
-                break
-            db.update_video(vid, progress=0.65 + 0.05 * (k + 1) / len(todo_clips), step=f"Làm clip: xong {k + 1}/{len(todo_clips)} clip")
+                if pend:
+                    try:
+                        settle(pend)   # the last clip made is kept if its check passes
+                    except Exception:  # noqa: BLE001
+                        pass
+            finally:
+                for i in todo_clips:
+                    for old in clip_file(vid, i).parent.glob(f"{clip_file(vid, i).stem}.try*.mp4"):
+                        old.unlink(missing_ok=True)
         if clip_qa:
             log(f"Kiểm clip AI: {passed} clip đạt" + (f", {redone} clip phải tạo lại" if redone else "")
                 + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "") + ".")
@@ -3391,6 +3434,13 @@ def _loop() -> None:
 
 # When the AI account runs out of quota the queue waits instead of failing video after video.
 _pause = {"until": 0.0, "reason": ""}
+HOLD = config.DATA / "queue_hold.json"   # a pause by hand, kept over a restart (hold / resume_now)
+try:
+    if HOLD.exists():
+        _pause.update(until=time.time() + 10 * 365 * 86400, reason=json.loads(HOLD.read_text(encoding="utf-8")).get("reason") or "Bạn đã tạm dừng hàng đợi.",
+                      known=False, manual=True, quota=False)
+except (OSError, ValueError):
+    pass
 
 
 def pause_state() -> dict:
@@ -3405,6 +3455,7 @@ def pause_state() -> dict:
 def resume_now() -> None:
     llm._out.clear()  # try the chosen AI again
     _pause.update(until=0.0, reason="", manual=False, known=False)
+    HOLD.unlink(missing_ok=True)
     _wake.set()
 
 
@@ -3644,8 +3695,12 @@ def _rent_ready(v: dict) -> bool:
     feats = rent.needed_features([v])
     if rent.live() or not feats & _STEP_FEATS["voice"]:   # a later rented step rents the machine when it comes (comfy.ensure_running)
         return True
+    def log(m):
+        db.log(v["id"], m)
+    log.step = lambda t: db.update_video(v["id"], step=t)   # "GPU thuê: đang khởi động 6 phút · Retrying…" on the waiting video
     try:
-        rent.ensure(lambda m: db.log(v["id"], m))
+        rent.ensure(log)
+        db.update_video(v["id"], step="")
         return True
     except rent.RentError as e:
         reason = f"GPU thuê: {e}"

@@ -176,7 +176,8 @@ class Vast(Provider):
         out: list[dict] = []
         for gpu in gpu_types(gpu_type):
             d = self._req("POST", f"{VAST_API}/bundles/", self.query(self.gpu_name(gpu), max_price, disk_gb), timeout=60)
-            out += [o for o in d.get("offers") or [] if float(o.get("dph_total") or 99) <= max_price]
+            bad = _bad_hosts()
+            out += [o for o in d.get("offers") or [] if float(o.get("dph_total") or 99) <= max_price and str(o.get("machine_id")) not in bad]
         return sorted(out, key=lambda o: float(o.get("dph_total") or 99))
 
     def price(self, gpu_type: str) -> float | None:
@@ -200,7 +201,8 @@ class Vast(Provider):
                 last = e
                 continue
             if d.get("success") and d.get("new_contract"):
-                return {"id": str(d["new_contract"]), "price": float(o.get("dph_total") or 0) or None, "gpu": str(o.get("gpu_name") or "")}
+                return {"id": str(d["new_contract"]), "price": float(o.get("dph_total") or 0) or None, "gpu": str(o.get("gpu_name") or ""),
+                        "host": str(o.get("machine_id") or ""), "where": str(o.get("geolocation") or "")}
             last = d
         raise RentError(f"Vast.ai không tạo được máy: {str(last)[:300]}")
 
@@ -218,7 +220,8 @@ class Vast(Provider):
             return {"status": "gone"}
         st = str(inst.get("actual_status") or inst.get("cur_state") or "")
         return {"status": "running" if st == "running" else "exited" if st in ("exited", "offline") else "starting",
-                "price": float(inst.get("dph_total") or 0) or None, "name": inst.get("label")}
+                "price": float(inst.get("dph_total") or 0) or None, "name": inst.get("label"),
+                "msg": str(inst.get("status_msg") or "").strip()[:160], "phase": st}
 
     def url(self, pod_id: str) -> str | None:
         """The tunnel's address, from the instance's logs (None until boot.sh printed it)."""
@@ -268,6 +271,34 @@ def _order() -> list[str]:
 
 # ---------------------------------------------------------------------------------------------------- the rental
 _lock = threading.RLock()
+_stop = threading.Event()   # "Trả máy ngay" while a machine boots: the boot wait gives up at once (it holds _lock)
+BAD_HOSTS = config.DATA / "rent_bad_hosts.json"   # Vast machines whose boot stalled (the image pull kept retrying): not rented again
+
+
+class Stalled(RentError):
+    """The machine got no further for minutes (Vast: the image pull kept saying Retrying): another host is tried."""
+
+
+def _bad_hosts() -> dict:
+    try:
+        d = json.loads(BAD_HOSTS.read_text(encoding="utf-8"))
+        return {k: v for k, v in d.items() if time.time() - float(v) < 7 * 86400}   # forgiven after a week
+    except (OSError, ValueError):
+        return {}
+
+
+def _mark_bad(host: str) -> None:
+    if host:
+        d = _bad_hosts()
+        d[str(host)] = time.time()
+        try:
+            BAD_HOSTS.write_text(json.dumps(d), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def stop_now() -> None:
+    _stop.set()
 _s: dict = {"pod": "", "provider": "", "base": "", "token": "", "since": 0.0, "ready_at": 0.0, "price": None, "features": [],
             "idle_since": 0.0, "stats": {}, "gpu": "", "pull": {}}
 _box = None
@@ -441,7 +472,10 @@ def ensure(log=print, features: set[str] | None = None) -> None:
         last: Exception | None = None
         for name in _order():
             try:
-                _rent(name, feats, log)
+                try:
+                    _rent(name, feats, log)
+                except Stalled:
+                    _rent(name, feats, log)   # one more host on the same provider (the stalled one is left out)
                 return
             except NoOffer as e:
                 last = e
@@ -459,6 +493,7 @@ def _rent(name: str, feats: set[str], log) -> None:
           "R2_SECRET_ACCESS_KEY": _secret("gpu_r2_secret", "R2_SECRET_ACCESS_KEY")}
     if feats & (COMFY | {"tts", "sfx", "align"}) and not all(r2.values()):
         raise RentError("Chưa có địa chỉ và khoá R2 (chỉ đọc) để máy thuê tải model (Cài đặt → GPU thuê).")
+    _stop.clear()
     token = secrets.token_urlsafe(32)
     env = {"VF_GPU_TOKEN": token, "VF_FEATURES": ",".join(sorted(feats)), "VF_IDLE_MINUTES": str(int(config.get("gpu_idle_minutes") or 20)),
            "VF_MAX_HOURS": str(float(config.get("gpu_max_hours") or 8)), "VF_PROVIDER": name, "R2_BUCKET": "vf-models", **r2}
@@ -483,6 +518,11 @@ def _rent(name: str, feats: set[str], log) -> None:
         if made.get("price") and made["price"] > max_price + 1e-6:
             raise RentError(f"Máy {name} có giá ${made['price']:.2f}/giờ, quá mức tối đa ${max_price:.2f}/giờ.")
         _wait_ready(prov, made["id"], token, log)
+    except Stalled:
+        _mark_bad(made.get("host", ""))
+        log(f"Máy thuê {made['id']} ({made.get('where') or name}) đứng yên lúc khởi động: xoá máy, không thuê lại máy đó.")
+        destroy("khởi động bị kẹt", log)
+        raise
     except BaseException as e:
         log(f"Máy thuê không sẵn sàng ({str(e)[:200]}): xoá máy.")
         destroy("không sẵn sàng", log)
@@ -492,11 +532,25 @@ def _rent(name: str, feats: set[str], log) -> None:
 def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     from . import proc
 
-    limit = time.time() + 60 * float(config.get("gpu_boot_minutes") or 45)
+    start = time.time()
+    limit = start + 60 * float(config.get("gpu_boot_minutes") or 45)
+    stall = 60 * float(config.get("gpu_stall_minutes") or 12)   # no answer from the machine for this long: another host
     base, said, shown = None, 0.0, ""
+    step = getattr(log, "step", None) or (lambda t: None)   # the waiting video's row says how the boot goes
     while time.time() < limit:
         proc.check()
+        if _stop.is_set():
+            raise RentError("Đã bấm trả máy trong lúc máy khởi động.")
         info = prov.info(pod_id)
+        mins = (time.time() - start) / 60
+        msg = info.get("msg") or ""
+        if not base and time.time() - start > stall:
+            raise Stalled(f"Máy {pod_id} chưa trả lời sau {mins:.0f} phút ({msg or info.get('phase') or 'đang tải'}).")
+        if not shown:
+            try:
+                step(f"GPU thuê: đang khởi động {mins:.0f} phút" + (f" · {msg}" if msg else ""))
+            except Exception:  # noqa: BLE001
+                pass
         if info.get("status") in ("gone", "exited"):
             raise RentError(f"Máy {pod_id} đã dừng trên {prov.name} trước khi sẵn sàng.")
         if info.get("price"):
@@ -523,10 +577,14 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
                     if not h.get("self_destruct_ready"):
                         log(f"Lưu ý: máy thuê báo không tự xoá được ({h.get('self_destruct')}); app vẫn xoá máy khi xong việc.")
                     return
+                try:
+                    step(f"GPU thuê: tải model {stage} · {mins:.0f} phút")
+                except Exception:  # noqa: BLE001
+                    pass
                 if stage != shown and time.time() - said > 60:
                     log(f"Máy thuê đang khởi động ({stage}).")
                     said, shown = time.time(), stage
-        time.sleep(10)
+        _stop.wait(10)
     raise RentError(f"Máy thuê chưa sẵn sàng sau {config.get('gpu_boot_minutes') or 45} phút.")
 
 

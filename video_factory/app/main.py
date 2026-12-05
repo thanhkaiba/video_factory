@@ -759,6 +759,7 @@ def shutdown_state():
 def rent_stop():
     from . import rent
 
+    rent.stop_now()   # a machine still booting: its wait gives up first (it holds the lock destroy() needs)
     return {"ok": rent.destroy("bấm Trả máy ngay")}
 
 

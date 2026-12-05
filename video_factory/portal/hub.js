@@ -1424,7 +1424,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       return `<article class="vcard k-${kind}" style="${st}"${dp}><div class="vc-body">
         <div class="vc-who">${avatar(H.channels[j.channel] || {}, 28)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="${quotaWait(j) ? "muted" : "err"}" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
-        ${j.step && ["running", "uploading"].includes(j.status) ? `<div class="vstep" role="status">${e(j.step)}</div>` : ""}<div class="vc-bar" aria-hidden="true"><i></i></div></div>
+        ${j.step && !foreign(j) && GROUPS.active.includes(j.status) ? `<div class="vstep" role="status">${e(j.step)}</div>` : ""}<div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
     // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"
