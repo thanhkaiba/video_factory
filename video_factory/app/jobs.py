@@ -1832,6 +1832,7 @@ def run_pipeline(vid: int) -> None:
     def stage(name: str, base: float):
         _check(vid)
         costs.stage(name)
+        config.use_step(cfg, name)   # this step's place: this machine or the rented GPU (Xưởng, step by step)
         db.update_video(vid, stage=name, progress=base)
 
     if cfg.get("content_type") == "vietsub":
@@ -3558,14 +3559,31 @@ def _work_once() -> None:
     started.wait(timeout=10)
 
 
+# the steps in the order a video meets them, and from which of them each stage on (what is still ahead of it)
+_STEP_ORDER = ["voice", "image", "clip", "image", "music"]
+_STAGE_AT = {"": 0, "research": 0, "script": 0, "voice": 0, "refs": 1, "images": 1, "sheets": 1, "handoff": 2, "clips": 2, "thumbnail": 3, "sound": 4}
+_STEP_FEATS = {"voice": {"tts", "align"}, "image": {"images"}, "clip": {"clips"}, "music": {"music", "sfx"}}
+
+
+def _rent_ahead(v: dict) -> bool:
+    """Is a step still ahead of this video (or the one it is in) to be done on the rented GPU?"""
+    from . import rent
+
+    ch = db.get_channel(v["channel_id"])
+    if not ch:
+        return False
+    feats = rent.features_for(ch["config"])
+    return any(_STEP_FEATS[s] & feats for s in _STEP_ORDER[_STAGE_AT.get(v.get("stage") or "", 5):])
+
+
 def _gpu_wanted() -> bool:
-    """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script), or one waiting
-    whose script is written (its GPU steps come next)."""
+    """"GPU thuê": does a video want the rented GPU now or next? One in its GPU steps (past its script) with a rented
+    step still ahead of it, or one waiting whose script is written and that has a rented step."""
     if _worker["vid"]:
         v = db.get_video(_worker["vid"]) or {}
-        if (v.get("stage") or "") not in ("", "research", "script"):
+        if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
             return True
-    return any(x["status"] == "queued" and load_storyboard(x["id"]) for x in db.list_videos())
+    return any(x["status"] == "queued" and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""}) for x in db.list_videos())
 
 
 _rent_seen = {"at": 0.0}
@@ -3613,7 +3631,8 @@ def _rent_ready(v: dict) -> bool:
     failing the video: it waits, with what it has)."""
     from . import rent
 
-    if rent.live() or not rent.needed_features([v]):
+    feats = rent.needed_features([v])
+    if rent.live() or not feats & _STEP_FEATS["voice"]:   # a later rented step rents the machine when it comes (comfy.ensure_running)
         return True
     try:
         rent.ensure(lambda m: db.log(v["id"], m))
@@ -3663,6 +3682,18 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {v['title'] or v['topic']}")
     except Exception as e:
+        from . import rent
+
+        cause = e
+        while cause is not None and not isinstance(cause, rent.RentError):
+            cause = cause.__cause__ or cause.__context__
+        if cause is not None:   # the rented GPU could not be had for a step: the video waits with what it has, the queue retries
+            reason = f"GPU thuê: {cause} Hàng đợi thử lại sau 15 phút."
+            _pause.update(until=time.time() + 15 * 60, reason=reason, known=False, manual=False, quota=False)
+            db.update_video(vid, status="queued", error="")
+            db.log(vid, reason)
+            db.notify(vid, "error", reason[:300])
+            return
         # (ElevenLabs says it with HTTP 401 and "quota_exceeded": the account's characters for the month are used up)
         if re.search(r"HTTP 402|insufficient credit|requires credit|billing|payment required|quota_exceeded", str(e), re.I):
             # The image/voice/music account has no credit: not this video's fault, and the next ones would fail the same way.

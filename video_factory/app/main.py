@@ -863,9 +863,10 @@ def save_channel(body: ChannelIn, request: Request):
         if not body.id or body.id not in (u.get("channels") or []):
             raise HTTPException(403, "Chỉ admin tổng tạo kênh mới hoặc cấp kênh.")
         old = (db.get_channel(body.id) or {}).get("config") or {}
-        mode = body.config.get("factory") or old.get("factory") or "local"
-        if mode != (old.get("factory") or "local") and mode not in (u.get("modes") or []):
-            raise HTTPException(403, "Admin tổng chưa cho tài khoản này dùng chế độ xưởng đó.")
+        for step in config.STEPS:   # each step's place (Xưởng): only the modes this admin may use
+            mode = config.step_where(body.config, step) or "local"
+            if mode != (config.step_where(old, step) or "local") and mode not in (u.get("modes") or []):
+                raise HTTPException(403, "Admin tổng chưa cho tài khoản này dùng chế độ xưởng đó.")
     if not body.name.strip():
         _fail(ValueError("Tên kênh không được trống."))
     slot = str(body.config.get("publish_time") or "").strip()
@@ -886,7 +887,7 @@ def _sync_rent() -> None:
     if not config.get("machine_mode"):
         return
     own = config.load_settings().get("machine_mode") == "rent"
-    want = any((c["config"].get("factory") or ("rent" if own else "local")) == "rent" for c in db.list_channels())
+    want = any((config.step_where(c["config"], s) or ("rent" if own else "local")) == "rent" for c in db.list_channels() for s in config.STEPS)
     if bool(config.load_settings().get("gpu_rent")) != want:
         config.save_settings({"gpu_rent": want})
 

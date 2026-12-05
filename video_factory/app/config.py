@@ -234,12 +234,37 @@ _run = threading.local()
 QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
 
 
-def channel_overrides(cfg: dict) -> dict:
+# A channel's Xưởng says, step by step, where each step's machine work runs: this machine ("local") or the rented GPU
+# ("rent"); a step given to an API runs at that API whatever this says. "where" {step: "local"|"rent"} per step, else
+# the channel's "factory" for all, else the machine's own choice (""). A video's thread switches as it goes (use_step).
+STEPS = ("voice", "image", "clip", "music")
+STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "images": "image", "sheets": "image",
+                 "thumbnail": "image", "clips": "clip", "sound": "music"}
+
+
+def step_where(cfg: dict, step: str) -> str:
+    w = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
+    if w.get(step) in ("local", "rent"):
+        return w[step]
+    return cfg["factory"] if cfg.get("factory") in ("local", "rent") else ""
+
+
+def step_rented(cfg: dict, step: str) -> bool:
+    """Does this step of the channel's videos run on the rented GPU?"""
+    w = step_where(cfg, step)
+    if w:
+        return w == "rent"
+    s = load_settings()
+    return s.get("machine_mode") == "rent" if s.get("machine_mode") else bool(s.get("gpu_rent"))
+
+
+def channel_overrides(cfg: dict, step: str = "") -> dict:
     out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
     if cfg.get("image_workflow"):
         out["image_workflow"] = cfg["image_workflow"]
-    if cfg.get("factory") in ("local", "rent"):   # the channel's Xưởng: this machine or a rented GPU, and which provider
-        out["gpu_rent"] = cfg["factory"] == "rent"
+    w = step_where(cfg, step or "image")   # outside a step (a portrait, a redrawn picture): where its pictures are drawn
+    if w:
+        out["gpu_rent"] = w == "rent"
     if cfg.get("gpu_provider") in ("vast", "runpod"):
         out["gpu_provider"] = cfg["gpu_provider"]
     return out
@@ -248,6 +273,12 @@ def channel_overrides(cfg: dict) -> dict:
 def use_channel(cfg: dict | None) -> None:
     """This thread now works for that channel (None: for no channel)."""
     _run.vals = channel_overrides(cfg) if cfg else {}
+
+
+def use_step(cfg: dict | None, stage: str) -> None:
+    """A video's thread enters a stage: its step's place (this machine or the rented GPU) applies from now on (and to
+    the threads it starts, which copy these values)."""
+    _run.vals = channel_overrides(cfg, STEP_OF_STAGE.get(stage, "")) if cfg else {}
 
 
 @contextmanager

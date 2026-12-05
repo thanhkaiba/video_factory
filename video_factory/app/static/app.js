@@ -2850,34 +2850,46 @@ function staffOpen(role, ais, ch) {
 function renderFactory(ch) {
   flowApis();
   const el = $("#tab-factory"), s = S.settings, c = ch.config, P = S.api_providers || {};
-  const rent = (c.factory || (s.machine_mode === "rent" ? "rent" : "local")) === "rent";
+  const rent = (c.factory || (s.machine_mode === "rent" ? "rent" : "local")) === "rent";   // the channel's preset for every step
+  const whereOf = (kind) => ["local", "rent"].includes((c.where || {})[kind]) ? c.where[kind] : rent ? "rent" : "local";
+  const whereAll = () => Object.fromEntries(["voice", "image", "clip", "music"].map((k) => [k, whereOf(k)]));
+  const may = (mode) => !isAdmin() || (S.me.modes || []).includes(mode);
   const prov = (id) => FLOW_PROVIDERS[id];
   const pick = (id, label, on, dis = false, note = "") => `<button type="button" class="fl-pick${on ? " on" : ""}" data-pick="${id}" aria-pressed="${on}" ${dis ? "disabled" : ""}>${prov(id) ? flLogo(prov(id)) : ""}<span><b>${esc(label)}</b>${note ? `<small>${note}</small>` : ""}</span></button>`;
   const lang = S.languages?.[c.language] || { engines: [], default_engine: "" };
   const gpus = ["vast", "runpod"], gp = c.gpu_provider || s.gpu_provider || "vast";
-  // the steps a video goes through; each runs on the machine (this one or the rented GPU) or on a connected API
+  // the steps a video goes through; each runs on this machine, on the rented GPU, or at a connected API, step by step
+  const voiceHere = lang.engines.filter((k) => S.engines?.[k] && !(P.voice || []).some((p) => p.id === k && p.key)).map((k) => [k, S.engines[k].label]);
   const STEPS = [
-    { key: "image_provider", kind: "image", title: "Ảnh", ic: "image", local: [["comfyui", rent ? "FLUX Klein" : "ComfyUI"]], cur: c.image_provider || s.image_backend || "comfyui" },
-    { key: "ai_clips", kind: "clip", title: "Clip", ic: "film", local: [["local", "Wan trên máy"]], cur: "local" },
-    { key: "tts_engine", kind: "voice", title: "Giọng đọc", ic: "mic", local: lang.engines.filter((k) => S.engines?.[k] && !(P.voice || []).some((p) => p.id === k && p.key)).map((k) => [k, S.engines[k].label]), cur: c.tts_engine || lang.default_engine },
-    { key: "music_provider", kind: "music", title: "Nhạc", ic: "music", local: [["comfyui", "ACE-Step"], ["library", "Thư viện nhạc"], ["none", "Không nhạc"]], cur: c.music_provider || s.music_backend || "comfyui" },
+    { key: "tts_engine", kind: "voice", title: "Giọng đọc", ic: "mic", local: voiceHere, rent: voiceHere.filter(([k]) => k === "voxcpm"), cur: c.tts_engine || lang.default_engine },
+    { key: "image_provider", kind: "image", title: "Ảnh", ic: "image", local: [["comfyui", "ComfyUI"]], rent: [["comfyui", "FLUX Klein"]], cur: c.image_provider || s.image_backend || "comfyui" },
+    { key: "ai_clips", kind: "clip", title: "Clip", ic: "film", local: [["local", "Wan"]], rent: [["local", "Wan 2.2"]], cur: "local" },
+    { key: "music_provider", kind: "music", title: "Nhạc", ic: "music", local: [["comfyui", "ACE-Step"], ["library", "Thư viện nhạc"], ["none", "Không nhạc"]], rent: [["comfyui", "ACE-Step"]], cur: c.music_provider || s.music_backend || "comfyui" },
   ];
   const apisOf = (kind) => (P[kind] || []).filter((p) => p.key && apiReady(p));
-  const at = (st) => { const p = apisOf(st.kind).find((x) => x.id === st.cur); return p ? "pk-" + p.key : "local"; };
-  const NODES = ["local", ...new Set(["image", "voice", "music"].flatMap((k) => apisOf(k).map((p) => "pk-" + p.key)))];
-  const accepts = (node, st) => node === "local" ? st.local.length > 0 : st.kind !== "clip" && apisOf(st.kind).some((p) => "pk-" + p.key === node);
-  const nodeName = (id) => id === "local" ? (rent ? `GPU thuê · ${prov(gp)?.name || ""}` : "Máy này") : prov(id)?.name || id;
-  const nodeLogo = (id) => id === "local" ? (rent && prov(gp) ? flLogo(prov(gp)) : `<span class="fl-logo fx-here" aria-hidden="true">${icon("cpu")}</span>`) : flLogo(prov(id));
-  const label = (st) => { if (st.kind === "clip") return `${+c.ai_clips || 0} cảnh động mỗi video`;
-    const a = apisOf(st.kind).find((p) => p.id === st.cur); return a ? a.label : st.local.find(([v]) => v === st.cur)?.[1] || "chưa chọn"; };
+  const gpuOn = gpus.some((id) => prov(id).on());
+  // where a step is: its API, else the place its machine work runs (a step whose choice needs no GPU stays here)
+  const at = (st) => { const p = apisOf(st.kind).find((x) => x.id === st.cur); if (p) return "pk-" + p.key;
+    return whereOf(st.kind) === "rent" && st.rent.some(([v]) => v === st.cur) ? "rent" : "local"; };
+  const NODES = ["local", "rent", ...new Set(["image", "voice", "music"].flatMap((k) => apisOf(k).map((p) => "pk-" + p.key)))];
+  const optsAt = (node, st) => node === "local" ? st.local : node === "rent" ? st.rent : apisOf(st.kind).filter((p) => "pk-" + p.key === node).map((p) => [p.id, p.label]);
+  const accepts = (node, st) => node === "local" ? st.local.length > 0 && may("local") : node === "rent" ? gpuOn && st.rent.length > 0 && may("rent") : st.kind !== "clip" && optsAt(node, st).length > 0;
+  const nodeName = (id) => id === "local" ? "Máy này" : id === "rent" ? `GPU thuê${gpuOn ? " · " + (prov(gp)?.name || "") : ""}` : prov(id)?.name || id;
+  const nodeLogo = (id) => id === "local" ? `<span class="fl-logo fx-here" aria-hidden="true">${icon("cpu")}</span>` : id === "rent" ? (prov(gp) ? flLogo(prov(gp)) : `<span class="fl-logo fx-here" aria-hidden="true">${icon("cloud")}</span>`) : flLogo(prov(id));
+  const label = (st) => { const where = at(st);
+    if (st.kind === "clip") return `${+c.ai_clips || 0} cảnh động mỗi video · ${where === "rent" ? "Wan 2.2" : "Wan"}`;
+    return optsAt(where, st).find(([v]) => v === st.cur)?.[1] || "chưa chọn"; };
+  const anyRent = STEPS.some((st) => at(st) === "rent");
+  const preset = (mode) => STEPS.every((st) => at(st) === mode || at(st).startsWith("pk-") || (mode === "rent" && !st.rent.length));
   const out = (id, part, name, sub) => { const p = prov(id), on = p.on();
     return `<div class="fl-node${on ? "" : " off"}" data-out="${id}"><button type="button" class="fl-open" data-part="${part}">${flLogo(p)}<span><b>${esc(name)}</b><small>${sub}</small></span></button></div>`; };
   el.innerHTML = `<div class="card"><div class="head"><h2>Xưởng của ${esc(ch.name)} chạy ở đâu?</h2></div>
       <div class="fl-modes">
-        <button type="button" class="fl-mode${rent ? "" : " on"}" data-mode-set="local" aria-pressed="${!rent}"><b>Cây nhà lá vườn</b><small>Model chạy trên card của máy này</small></button>
-        <button type="button" class="fl-mode${rent ? " on" : ""}" data-mode-set="rent" aria-pressed="${rent}"><b>Thuê GPU</b><small>Máy này điều phối và dựng phim; việc nặng chạy trên GPU thuê theo giờ</small></button>
+        <button type="button" class="fl-mode${preset("local") ? " on" : ""}" data-mode-set="local" aria-pressed="${preset("local")}"><b>Cây nhà lá vườn</b><small>Mọi công đoạn chạy trên card của máy này</small></button>
+        <button type="button" class="fl-mode${preset("rent") ? " on" : ""}" data-mode-set="rent" aria-pressed="${preset("rent")}"><b>Thuê GPU</b><small>Mọi việc nặng chạy trên GPU thuê theo giờ; máy này điều phối và dựng phim</small></button>
       </div>
-      ${rent ? `<div class="fl-picks"><span class="fl-label">Dịch vụ GPU</span>${gpus.map((id) => pick(id, prov(id).name, prov(id).on() && gp === id, !prov(id).on(), prov(id).on() ? "" : "chưa nối · Cài đặt")).join("")}
+      ${!preset("local") && !preset("rent") ? `<p class="muted fx-mixed">Đang kết hợp: ${STEPS.map((st) => `${esc(st.title)} ở ${esc(nodeName(at(st)).split(" · ")[0])}`).join(" · ")}. Bấm một ô trên để đưa mọi công đoạn về một chỗ, hoặc kéo từng công đoạn ở dưới.</p>` : ""}
+      ${anyRent || preset("rent") ? `<div class="fl-picks"><span class="fl-label">Dịch vụ GPU</span>${gpus.map((id) => pick(id, prov(id).name, prov(id).on() && gp === id, !prov(id).on(), prov(id).on() ? "" : "chưa nối · Cài đặt")).join("")}
         <span class="fl-label">Kho model</span>${pick("r2", "Cloudflare R2", prov("r2").on(), !prov("r2").on(), prov("r2").on() ? esc(prov("r2").state()) : "chưa nối · Cài đặt")}
         <button type="button" class="btn small" id="fl-auto">Tự trả máy…</button></div><div id="fl-rent" class="fl-rent fl-rent-wide"></div>` : ""}
     </div>
@@ -2890,6 +2902,7 @@ function renderFactory(ch) {
         </div>
         <div class="fx-col"><h3 class="fl-coltitle">Làm ở đâu</h3>
           ${NODES.map((id) => { const mine = STEPS.filter((st) => at(st) === id);
+            if (id === "rent" && !gpuOn) return `<a class="fx-node off" data-node="rent" href="#/settings"><span class="fx-port" aria-hidden="true"></span>${nodeLogo(id)}<span><b>GPU thuê</b><small>chưa nối Vast.ai / RunPod · Cài đặt</small></span></a>`;
             return `<button type="button" class="fx-node" data-node="${id}" aria-label="${esc(nodeName(id))}: ${mine.length ? mine.map((x) => x.title).join(", ") : "chưa nối công đoạn nào"}. Bấm để chỉnh"><span class="fx-port" aria-hidden="true"></span>${nodeLogo(id)}<span><b>${esc(nodeName(id))}</b><small>${mine.length ? mine.map((x) => esc(x.title)).join(" · ") : "chưa nối công đoạn nào"}</small></span></button>`; }).join("")}
           <a class="fx-more" href="#/settings">+ Nối thêm API ở Cài đặt</a>
         </div>
@@ -2897,21 +2910,26 @@ function renderFactory(ch) {
       </div>
     </div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog><div class="fx-menu" role="menu" hidden></div>`;
   const map = $(".fx-map"), stepOf = (k) => STEPS.find((x) => x.key === k);
-  factoryWires(); if (rent) flowRent();
+  factoryWires(); if (anyRent || preset("rent")) flowRent();
   el.querySelectorAll("[data-mode-set]").forEach((b) => { if (isAdmin() && !(S.me.modes || []).includes(b.dataset.modeSet)) { b.disabled = true; b.title = "Admin tổng chưa cho tài khoản này dùng chế độ này"; } });
   el.querySelectorAll("[data-mode-set]").forEach((b) => { b.onclick = () => {
-    const r = b.dataset.modeSet === "rent";
-    if (r !== rent) chSave(ch, r ? { factory: "rent", gpu_provider: gpus.find((id) => prov(id).on() && id === gp) || gpus.find((id) => prov(id).on()) || gp } : { factory: "local" }, r ? "Xưởng: thuê GPU." : "Xưởng: cây nhà lá vườn.");
+    const r = b.dataset.modeSet === "rent", mode = r ? "rent" : "local";
+    if (preset(mode)) return;
+    chSave(ch, { factory: mode, where: { voice: mode, image: mode, clip: mode, music: mode }, ...(r ? { gpu_provider: gpus.find((id) => prov(id).on() && id === gp) || gpus.find((id) => prov(id).on()) || gp } : {}) },
+      r ? "Xưởng: mọi công đoạn trên GPU thuê." : "Xưởng: mọi công đoạn trên máy này.");
   }; });
   el.querySelectorAll("[data-pick=vast],[data-pick=runpod]").forEach((b) => { b.onclick = () => chSave(ch, { gpu_provider: b.dataset.pick }, `GPU thuê: ${prov(b.dataset.pick).name}.`); });
   if ($("[data-pick=r2]")) $("[data-pick=r2]").onclick = () => flowOpen("r2");
   if ($("#fl-auto")) $("#fl-auto").onclick = () => flowOpen("_me");
   el.querySelectorAll("[data-part]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); factoryChannel(b.dataset.part, ch); }; });
-  // a step moved to another place: the machine keeps the step's current choice if it has it, an API takes its first model
+  // a step moved to another place: it keeps its current choice if that place has it, else takes the place's first
   const connect = (st, node) => {
     if (!st || at(st) === node || !accepts(node, st)) return;
-    const v = node === "local" ? (st.local.some(([x]) => x === st.cur) ? st.cur : st.local[0][0]) : apisOf(st.kind).find((p) => "pk-" + p.key === node).id;
-    chSave(ch, { [st.key]: v, ...(st.kind === "voice" ? { tts_voice: "" } : {}) }, `${st.title}: ${nodeName(node)}.`);
+    const opts = optsAt(node, st), v = opts.some(([x]) => x === st.cur) ? st.cur : opts[0][0];
+    const patch = node === "local" || node === "rent" ? { where: { ...whereAll(), [st.kind]: node } } : {};
+    if (st.kind !== "clip" && v !== st.cur) { patch[st.key] = v; if (st.kind === "voice") patch.tts_voice = ""; }
+    if (node === "rent" && !c.gpu_provider) patch.gpu_provider = gpus.find((id) => prov(id).on()) || gp;
+    chSave(ch, patch, `${st.title}: ${nodeName(node)}.`);
   };
   // drag a wire from a step (its dot or the card) onto a place
   let drag = null;
@@ -2956,10 +2974,10 @@ function renderFactory(ch) {
     menu.onkeydown = (e) => { if (e.key === "Escape") { menu.hidden = true; row.querySelector("button")?.focus(); } };
   }
   // a place clicked: the settings of every step that runs there
-  map.querySelectorAll("[data-node]").forEach((n) => { n.onclick = () => placeDrawer(n.dataset.node); });
+  map.querySelectorAll("[data-node]:not(.off)").forEach((n) => { n.onclick = () => placeDrawer(n.dataset.node); });
   function placeDrawer(node) {
     const d = $(".fl-drawer"), mine = STEPS.filter((st) => at(st) === node);
-    const opts = (st) => node === "local" ? st.local : apisOf(st.kind).filter((p) => "pk-" + p.key === node).map((p) => [p.id, p.label]);
+    const opts = (st) => optsAt(node, st);
     const part = (st) => {
       if (st.kind === "clip") return `<section class="fx-part"><h3>${icon(st.ic)} Clip</h3><label class="fl-field"><span>Số cảnh động mỗi video (0 = chỉ ảnh tĩnh có chuyển động)</span><input type="number" min="0" max="200" id="fx-clips" value="${+c.ai_clips || 0}"></label></section>`;
       return `<section class="fx-part"><h3>${icon(st.ic)} ${esc(st.title)}</h3><label class="fl-field"><span>${st.kind === "voice" ? "Engine / model giọng" : "Model"}</span><select data-set="${st.key}">${opts(st).map(([v, t]) => `<option value="${esc(v)}" ${v === st.cur ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
@@ -2970,9 +2988,9 @@ function renderFactory(ch) {
       <div class="fl-body">${mine.length ? mine.map(part).join("") : `<p class="muted">Chưa có công đoạn nào làm ở đây. Kéo dây từ một công đoạn sang để nối.</p>`}
         ${/eleven/i.test(nodeName(node)) ? `<section class="fx-part"><h3>${icon("music")} Tiếng động</h3><label class="check"><input type="checkbox" id="fx-sfxapi" ${c.sfx_api ? "checked" : ""}> Tạo tiếng động bằng ElevenLabs theo mô tả thay vì tìm trong thư viện (40 credit mỗi giây)</label></section>` : ""}
         ${node !== "local" && prov(node) ? `<button type="button" class="btn small" id="fx-key">Khoá API của ${esc(nodeName(node))}…</button>` : ""}
-        ${node === "local" ? `<section class="fx-part"><h3>${icon("disk")} ${rent ? "Model trên R2 (máy thuê tải về)" : "Model có trên máy này"}</h3><div id="fx-models">${loading("Đang đọc danh sách model…")}</div></section>` : ""}</div></form>`;
+        ${node === "local" || node === "rent" ? `<section class="fx-part"><h3>${icon("disk")} ${node === "rent" ? "Model trên R2 (máy thuê tải về)" : "Model có trên máy này"}</h3><div id="fx-models">${loading("Đang đọc danh sách model…")}</div></section>` : ""}</div></form>`;
     d.showModal();
-    if (node === "local") api(`/api/models?where=${rent ? "rent" : "local"}`).then((m) => {
+    if (node === "local" || node === "rent") api(`/api/models?where=${node}`).then((m) => {
       const box = $("#fx-models"); if (!box) return;
       if (m.error) { box.innerHTML = `<p class="muted">${esc(m.error)}</p>`; return; }
       const gb = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`;

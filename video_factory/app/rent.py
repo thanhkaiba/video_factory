@@ -653,24 +653,26 @@ def cleanup(log=print) -> list[str]:
 # ---------------------------------------------------------------------------------------------------- the batch
 def features_for(cfg: dict) -> set[str]:
     """What a channel's video needs from the rented GPU."""
+    on = lambda step: config.step_rented(cfg, step)   # noqa: E731 - Xưởng: only the steps given to the rented GPU
     out: set[str] = set()
     if cfg.get("content_type") == "vietsub":
-        return {"align"}
+        return {"align"} if on("voice") else set()
     img = cfg.get("image_provider") or config.get("image_backend")
     if img == "comfyui":
-        out.add("images")
-        if int(cfg.get("ai_clips") or 0) > 0:
+        if on("image"):
+            out.add("images")
+        if int(cfg.get("ai_clips") or 0) > 0 and on("clip"):
             out.add("clips")
-    if (cfg.get("music_backend") or config.get("music_backend")) == "comfyui":
+    if (cfg.get("music_provider") or cfg.get("music_backend") or config.get("music_backend")) == "comfyui" and on("music"):
         out.add("music")
     try:
         from .pipeline import tts
 
-        if tts.engine_for(cfg) == "voxcpm":
+        if tts.engine_for(cfg) == "voxcpm" and on("voice"):
             out.add("tts")
     except Exception:  # noqa: BLE001
         pass
-    if cfg.get("sfx", True):
+    if cfg.get("sfx", True) and on("music"):
         out.add("sfx")
     return out
 

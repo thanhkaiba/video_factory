@@ -109,7 +109,8 @@ CHANNEL_DEFAULTS = {
     "sound_ai": "",     # Nhân sự: the sound director (voices of the cast, music, sound effects); "" = as the writer
     "visual_ai": "",    # the picture director (shots, picture prompts, picture checks); "" = as the writer
     "director_ai": "",  # the overall director (rhythm, teaser, on-screen marks); "human" = the owner directs; "" = as the writer
-    "factory": "",      # Xưởng: "local" (this machine's card) | "rent" (a rented GPU) | "" = the machine's own choice
+    "factory": "",
+    "where": {},        # Xưởng, step by step: {voice|image|clip|music: "local"|"rent"} (missing: as "factory")      # Xưởng: "local" (this machine's card) | "rent" (a rented GPU) | "" = the machine's own choice
     "gpu_provider": "", # Xưởng, rented: vast | runpod ("" = the machine's)
     "writer_provider": "",  # legacy (read as fallback)
     "reviewer_provider": "",  # legacy
