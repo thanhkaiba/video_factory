@@ -207,6 +207,7 @@ def view(cid: int) -> dict:
     out.update(gains(d), avatar=f"/api/channels/{cid}/yt/avatar.jpg" if d.get("avatar") else d.get("avatar_url", ""),
                banner=f"/api/channels/{cid}/yt/banner.jpg" if d.get("banner") else d.get("banner_url", ""),
                shorts=[i for i in items if i.get("short")], longs=[i for i in items if not i.get("short")],
+               all_shorts=[i for i in d.get("items") or [] if i.get("short")], all_longs=[i for i in d.get("items") or [] if not i.get("short")],   # the owner's list: private ones too
                month_uploads={"long": sum(1 for i in pub if not i.get("short")), "short": sum(1 for i in pub if i.get("short"))},
                top_long=best([i for i in pub if not i.get("short")]) or best([i for i in items if not i.get("short")]),
                top_short=best([i for i in pub if i.get("short")]) or best([i for i in items if i.get("short")]))

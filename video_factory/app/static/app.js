@@ -1012,6 +1012,42 @@ async function drawOverview(ch) {
   if ($("#ov-more")) $("#ov-more").onclick = (e) => { const g = $("#ov-vids .ov-grid"); g.innerHTML = y.longs.map((i) => card(i)).join(""); e.target.remove(); };
   if (!y.at || Date.now() / 1000 - y.at > 3 * 3600) api(`/api/channels/${ch.id}/yt/refresh`, "POST").then(() => { if (route.page === "channel" && route.sub === "overview" && curChannel()?.id === ch.id) drawOverview(ch); }).catch(() => {});
 }
+// "Video của kênh": what is on YouTube (Shorts in a row that scrolls sideways, videos in a list), what is on Facebook,
+// and what this machine is making (the list with its filters)
+let cvTab = "";
+function chVideosCard(ch) {
+  const here = vidsOf(ch.id), busy = here.some((v) => ["queued", "running", "review", "script_review", "refs", "music", "uploading"].includes(v.status));
+  const tab = cvTab || (busy ? "here" : "yt");
+  const t = (k, ic, label, n = "") => `<button type="button" role="tab" data-cv="${k}" aria-selected="${tab === k}" aria-pressed="${tab === k}">${ic}${label}${n !== "" ? ` <span class="badge">${n}</span>` : ""}</button>`;
+  return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2></div>
+    <div class="vf-tabs cv-tabs" role="tablist" aria-label="Video của kênh">${t("yt", `<span class="cv-ic yt" aria-hidden="true">${OVI.yt}</span>`, "YouTube")}${t("fb", `<span class="cv-ic fb" aria-hidden="true">${OVI.fb}</span>`, "Facebook", here.filter((v) => v.meta?.fb).length)}${t("here", icon("cpu"), "Làm trên máy này", here.length)}</div>
+    <div id="cv-yt" ${tab === "yt" ? "" : "hidden"}>${loading("Đang đọc video trên YouTube…")}</div>
+    <div id="cv-fb" ${tab === "fb" ? "" : "hidden"}></div>
+    <div id="cv-here" ${tab === "here" ? "" : "hidden"}>${filterBar()}<div id="vlist"></div></div></div>`;
+}
+function chVideosTabs(ch) {
+  const box = $("#cv-card"); if (!box) return;
+  box.querySelectorAll("[data-cv]").forEach((b) => { b.onclick = () => { cvTab = b.dataset.cv;
+    box.querySelectorAll("[data-cv]").forEach((x) => { x.setAttribute("aria-selected", x === b); x.setAttribute("aria-pressed", x === b); });
+    ["yt", "fb", "here"].forEach((k) => { $("#cv-" + k).hidden = k !== cvTab; }); }; });
+  const link = (i) => `https://www.youtube.com/${i.short ? "shorts/" : "watch?v="}${encodeURIComponent(i.id)}`;
+  const thumb = (i) => esc(i.thumb || `https://i.ytimg.com/vi/${i.id}/hqdefault.jpg`);
+  const date = (at) => at ? new Date(at).toLocaleDateString("vi-VN") : "";
+  api(`/api/channels/${ch.id}/overview`).then((d) => {
+    const y = d.yt || {}, el = $("#cv-yt"); if (!el) return;
+    const sh = y.all_shorts || y.shorts || [], lo = y.all_longs || y.longs || [];
+    const PRIV = { private: "Riêng tư", unlisted: "Không công khai" }, priv = (i) => PRIV[i.privacy] ? `<span class="cv-priv">${PRIV[i.privacy]}</span>` : "";
+    if (!sh.length && !lo.length) { el.innerHTML = `<p class="muted">Chưa đọc được video nào trên YouTube${ch.yt_connected ? "" : `: kết nối YouTube ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a>`}.</p>`; return; }
+    el.innerHTML = `${sh.length ? `<section class="cv-sec"><h3><span class="ov-hico sh" aria-hidden="true">${OVI.sh}</span>Short <span class="badge">${sh.length}</span></h3>
+        <div class="cv-shorts" tabindex="0" aria-label="Short, cuộn ngang">${sh.map((i) => `<a class="cv-short" href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="180" height="320">${priv(i)}<span class="t">${esc(i.title)}</span><span class="m">${ovNum(i.views)} lượt xem</span></a>`).join("")}</div></section>` : ""}
+      ${lo.length ? `<section class="cv-sec"><h3><span class="ov-hico yt" aria-hidden="true">${OVI.yt}</span>Video <span class="badge">${lo.length}</span></h3>
+        <ul class="cv-longs">${lo.map((i) => `<li><a href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="240" height="135"><span class="cv-l"><b>${esc(i.title)}</b>${priv(i)}<span class="muted">${ovNum(i.views)} lượt xem · ${date(i.at)}${i.likes != null ? ` · ${ovNum(i.likes)} thích` : ""}${i.comments != null ? ` · ${ovNum(i.comments)} bình luận` : ""}</span></span></a></li>`).join("")}</ul></section>` : ""}`;
+  }).catch((e) => { const el = $("#cv-yt"); if (el) el.innerHTML = note(esc(e.message), "warn"); });
+  const fbBox = $("#cv-fb"), onFb = vidsOf(ch.id).filter((v) => v.meta?.fb);
+  if (fbBox) fbBox.innerHTML = !ch.fb?.connected && !onFb.length ? `<p class="muted">Kênh chưa nối Trang Facebook. Nối ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a> để tự đăng video lên Trang.</p>`
+    : onFb.length ? `<ul class="cv-longs">${onFb.map((v) => `<li><a href="${esc(v.meta.fb.url || v.meta.fb.permalink || "#")}" target="_blank" rel="noopener">${v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg" alt="" loading="lazy" width="240" height="135">` : '<span class="cv-noimg"></span>'}<span class="cv-l"><b>${esc(v.title || v.topic)}</b><span class="muted">${v.meta.fb.stats?.views != null ? `${ovNum(v.meta.fb.stats.views)} lượt xem · ` : ""}${date(v.publish_at)}</span></span></a></li>`).join("")}</ul>`
+    : `<p class="muted">Trang ${esc(ch.fb.page_name || "")} đã nối, chưa có video nào máy này đăng lên Trang.</p>`;
+}
 // the channel's charts (after the portal's): each of the last 28 days as a column, one measure at a time; where the
 // views came from; the countries
 const CH_METRICS = [["views", "Lượt xem", (v) => ovNum(v)], ["min", "Giờ xem", (v) => `${ovNum(Math.round(v / 6) / 10)} giờ`], ["avd", "Xem TB / lượt", (v) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`], ["subs", "Người đăng ký mới", (v) => ovNum(v)]];
@@ -1562,9 +1598,9 @@ function renderVietsub(el, ch) {
       <textarea id="vs-links" rows="3" placeholder="https://rutube.ru/video/...&#10;https://www.bilibili.com/video/BV..."></textarea>
       <div class="row" style="margin-top:8px"><button class="btn fit" id="vs-add" ${c.rights_ok ? "" : "disabled"}>Làm phụ đề cho các link này</button><span></span></div>
       <div class="muted" style="margin-top:8px">Mỗi video: tải về → nhận dạng lời nói (${esc(S.vietsub?.langs?.[c.source_lang || ""] || "tự nhận dạng")}) → AI dịch sang ${esc(tgt)} → gắn phụ đề và dòng nguồn → chờ bạn duyệt rồi mới đăng. Link video gốc luôn nằm trong mô tả.</div></div>
-    <div class="card"><h2>Video của kênh</h2>${filterBar()}<div id="vlist"></div></div>`;
+    ${chVideosCard(ch)}`;
   listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" };
-  bindFilter();
+  bindFilter(); chVideosTabs(ch);
   if ($("#vs-install")) $("#vs-install").onclick = () => act(async () => { await api("/api/system/install/vietsub", "POST"); }, "Đang cài. Xem tiến độ ở trang Hệ thống.");
   $("#vs-crawl").onclick = () => act(async () => {
     $("#vs-msg").textContent = "Đang xem các nguồn...";
@@ -1620,8 +1656,8 @@ function renderVideos(el, ch) {
         </div>
       </div>
     </div>
-    <div class="card"><h2>Video của kênh</h2>${filterBar()}<div id="vlist"></div></div>`;
-  bindFilter();
+    ${chVideosCard(ch)}`;
+  bindFilter(); chVideosTabs(ch);
   const syncCount = () => {
     const n = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean).length;
     $("#nv-auto").disabled = n > 0;

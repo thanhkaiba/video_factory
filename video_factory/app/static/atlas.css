@@ -859,3 +859,24 @@ html body .ov-banner .ov-bn-btn, html body .ov-banner .ov-bn-btn:hover { backgro
 html body .ov-banner .ov-bn-btn svg { stroke: #111 !important; color: #111 !important; }
 html body .ov-banner .ov-bn-btn:hover { background: #f1f1f1 !important; }
 html body .ov-banner .ov-banner-acts { opacity: 1; }
+/* channel videos: YouTube (Shorts sideways, videos down), Facebook, this machine */
+.cv-tabs button { display: inline-flex; align-items: center; gap: 8px; }
+.cv-tabs button svg, .cv-ic svg { width: 20px; height: 20px; }
+.cv-ic { display: inline-grid; } .cv-ic.yt { color: #ff0033; } .cv-ic.fb { color: #0866ff; }
+.cv-sec { margin-top: 16px; }
+.cv-sec > h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 19px; }
+.cv-shorts { display: grid; grid-auto-flow: column; grid-auto-columns: 180px; gap: 12px; overflow-x: auto; padding-bottom: 10px; scroll-snap-type: x mandatory; }
+.cv-short { display: grid; gap: 4px; color: var(--text); text-decoration: none; scroll-snap-align: start; }
+.cv-short img { width: 180px; height: 320px; object-fit: cover; border-radius: 12px; background: var(--surface-2); }
+.cv-short .t { font-weight: 700; font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cv-short .m { font-size: 13.5px; color: var(--text-2); }
+.cv-longs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cv-longs a { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; color: var(--text); text-decoration: none; padding: 8px; border-radius: 12px; }
+.cv-longs a:hover, .cv-longs a:focus-visible { background: var(--surface-2); }
+.cv-longs img, .cv-noimg { width: 240px; height: 135px; object-fit: cover; border-radius: 10px; background: var(--surface-2); display: block; }
+.cv-l { display: grid; gap: 4px; } .cv-l b { font-size: 17px; line-height: 1.35; }
+@media (max-width: 640px) { .cv-longs a { grid-template-columns: 1fr; } .cv-longs img { width: 100%; height: auto; aspect-ratio: 16/9; } }
+.cv-short { position: relative; }
+.cv-short .cv-priv { position: absolute; top: 8px; left: 8px; }
+.cv-priv { justify-self: start; display: inline-block; padding: 2px 9px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 12.5px; font-weight: 700; }
+.cv-l .cv-priv { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
