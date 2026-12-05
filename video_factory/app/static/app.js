@@ -2868,12 +2868,12 @@ function chSaveTop(box) {
   if (!head) return;
   bar.classList.add("savebar-top", "savebar-auto"); bar.querySelectorAll("#c-cancel, #c-delete").forEach((b) => b.remove());   // deleting the channel stays on its settings page
   const close = head.querySelector("button[value=x]"); close ? head.insertBefore(bar, close) : head.append(bar);
-  chAutoSave(box);
+  chAutoSave(box, bar);   // the bar now sits in the header, outside the box
 }
 // a channel's settings saved by themselves: a moment after a change (a text while it rests), no save or cancel button;
 // a quiet word where the buttons were says how it went. A new channel still has its button (saving creates it).
-function chAutoSave(box) {
-  const bar = box.querySelector(".savebar"), btn = box.querySelector("#c-save"), id = editChannel?.id;
+function chAutoSave(box, bar0) {
+  const bar = bar0 || box.querySelector(".savebar"), btn = bar?.querySelector("#c-save"), id = editChannel?.id;
   if (!bar || !btn || !id || box.dataset.auto) return;
   box.dataset.auto = "1"; bar.classList.add("savebar-auto"); box.querySelector("#c-cancel")?.remove(); bar.querySelector(".studio-unsaved")?.remove();
   const say = document.createElement("span"); say.className = "muted save-say"; say.setAttribute("role", "status"); say.textContent = "Tự lưu khi sửa"; bar.prepend(say);
@@ -2887,7 +2887,7 @@ function chAutoSave(box) {
         const now = box._chRead(), changed = Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, base[k])));
         if (!Object.keys(changed).length) { say.textContent = "Không có gì thay đổi"; return; }
         const cur = S.channels.find((x) => x.id === id);
-        await api("/api/channels", "POST", { id, name: box.querySelector("#c-name")?.value || cur?.name, config: { ...(cur?.config || {}), ...changed } });
+        await api("/api/channels", "POST", { id, name: bar.querySelector("#c-name")?.value || box.querySelector("#c-name")?.value || cur?.name, config: { ...(cur?.config || {}), ...changed } });
         Object.assign(base, changed); dirty = false; say.textContent = "Đã lưu"; await loadState(); }
       catch (err) { say.textContent = "Chưa lưu được: " + err.message; } }, wait); };
   box.addEventListener("change", (e) => save(e, 400));
@@ -3366,10 +3366,10 @@ function renderFactory(ch) {
       const v = !e.target.checked ? "" : img === "comfyui" ? "comfyui" : refs.some((p) => p.id === img) ? img : refs[0]?.id || "comfyui";
       chSave(ch, { face_provider: v }, e.target.checked ? "Đã bật giữ mặt nhân vật." : "Đã tắt giữ mặt nhân vật.");
     };
-    if ($("#fx-voices")) $("#fx-voices").onclick = () => { d.close(); factoryChannel(["Giọng đọc", "Cách kể"], ch); };
-    d.querySelectorAll("[data-chpart]").forEach((b) => { b.onclick = () => { d.close(); factoryChannel(b.dataset.chpart, ch); }; });
+    if ($("#fx-voices")) $("#fx-voices").onclick = () => { d.close(); setTimeout(() => factoryChannel(["Giọng đọc", "Cách kể"], ch), 30); };   // after the click and the close event are done with this panel
+    d.querySelectorAll("[data-chpart]").forEach((b) => { b.onclick = () => { d.close(); setTimeout(() => factoryChannel(b.dataset.chpart, ch), 30); }; });
     if ($("#fx-sfxapi")) $("#fx-sfxapi").onchange = (e) => chSave(ch, { sfx_api: e.target.checked }, e.target.checked ? "Tiếng động: ElevenLabs tạo theo mô tả." : "Tiếng động: tìm trong thư viện.");
-    if ($("#fx-key")) $("#fx-key").onclick = () => { d.close(); flowOpen(node); };
+    if ($("#fx-key")) $("#fx-key").onclick = () => { d.close(); setTimeout(() => flowOpen(node), 30); };
   }
   clearInterval(window.flTimer); window.flTimer = setInterval(() => (route.sub === "factory" && !document.hidden ? flowRent() : null), 10000);
   addEventListener("resize", () => factoryWires(), { once: true });
