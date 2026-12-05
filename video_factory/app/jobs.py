@@ -2233,15 +2233,22 @@ def run_pipeline(vid: int) -> None:
         from . import helper
 
         # no clip model on this machine and "Dùng máy phụ → Clip AI" on: each clip is made by a free helper machine
-        # (waited for, up to 8 hours), and checked here like one made here
-        remote = helper.wanted("clips") and not images.clips_here()
+        # (waited for, up to 8 hours), and checked here like one made here. A helper on this network (comfy_helpers) is
+        # asked first, directly by its address (the picture goes to its ComfyUI, the clip comes back: no hub, no
+        # Storage); the owner's other machines through the hub after it
+        lan = bool(config.get("helpers_on")) and bool(config.get("help_clips")) and any(not u.startswith("hub:") for u in images.helpers())
+        remote = (helper.wanted("clips") or lan) and not images.clips_here()
 
         def make_clip(i: int, out: Path) -> None:
             if not remote:
                 return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out)
             for tries in range(3):
                 t0, said = time.time(), False
-                while not helper.machines("clips"):
+                while True:
+                    near = images.lan_clip_helpers() if lan else []
+                    far = helper.machines("clips") if helper.wanted("clips") else []
+                    if near or far:
+                        break
                     _check(vid)
                     if time.time() - t0 > 8 * 3600:
                         raise images.ImageError("không có máy phụ nào rảnh để làm clip trong 8 giờ")
@@ -2249,9 +2256,11 @@ def run_pipeline(vid: int) -> None:
                         log("Máy này không có model clip AI: chờ máy phụ rảnh để làm clip...")
                         said = True
                     time.sleep(30)
-                wid = helper.machines("clips")[0]
                 try:
-                    return images.animate_on_helper(wid, scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, check=lambda: _check(vid))
+                    if near:
+                        out.unlink(missing_ok=True)
+                        return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, base=near[0])
+                    return images.animate_on_helper(far[0], scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, check=lambda: _check(vid))
                 except images.ImageError as e:
                     if tries == 2 or "thiếu" in str(e):
                         raise
