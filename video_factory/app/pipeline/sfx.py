@@ -446,6 +446,8 @@ GEN_SECONDS = 47.0    # the longest sound kept for reuse is judged against this
 
 def _generators() -> list[dict]:
     """The sound models installed on this machine, best first."""
+    if config.rented():   # "GPU thuê": the rented machine makes sounds with MMAudio only (no Stable Audio there)
+        return []
     try:
         from ..setup import comfy
 
@@ -528,7 +530,10 @@ def mm_python() -> Path:
 
 
 def mm_ready() -> bool:
-    """MMAudio installed here with its weights (fetched when it was installed), and not failing in this run."""
+    """MMAudio installed here with its weights (fetched when it was installed), and not failing in this run (with "GPU
+    thuê": on the rented machine)."""
+    if config.rented():
+        return _GEN_FAILED.get("mmaudio", 0) < time.time()
     return (mm_python().exists() and (mm_home() / "weights" / f"mmaudio_{config.get('mmaudio_variant') or MM_VARIANT}.pth").exists()
             and _GEN_FAILED.get("mmaudio", 0) < time.time())
 
@@ -536,6 +541,13 @@ def mm_ready() -> bool:
 def mm_run(items: list[dict], log=print) -> dict:
     """items: [{key, prompt, negative, seconds, video, image, seed, out(.wav)}] -> {key: {ok} | {error}}: one MMAudio
     process for all of them (the model is loaded once). Raises SfxError when MMAudio itself does not run."""
+    if config.rented():   # "GPU thuê": the same sounds made on the rented GPU, each written to its "out"
+        from .. import gpu_remote
+
+        try:
+            return gpu_remote.sfx(items, config.get("mmaudio_variant") or MM_VARIANT)
+        except (gpu_remote.GpuError, http.HttpError) as e:
+            raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
     work = _store() / "mmaudio"
     work.mkdir(parents=True, exist_ok=True)
     result = work / "result.json"
@@ -1015,13 +1027,18 @@ def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Pa
     """cues: [{want, line, seconds, ambience, beat, out}] -> {cue number: file ready for the mix}.
     The sounds on this machine come first (the pack shipped with the app, and everything downloaded or made for
     earlier videos); the web is only asked for what is still missing; what is still missing after that is made on
-    this machine when it has the sound model. Never raises for a missing sound: a cue nothing fits simply gets no file."""
+    this machine when it has the sound model. Never raises for a missing sound: a cue nothing fits simply gets no file.
+
+    With "GPU thuê" the web is not searched: what the library on this machine has is used (chosen and listened to here,
+    as always), and only the sounds still missing go to MMAudio on the rented GPU, made from the scene's picture; each one
+    made is kept here with its words (keep), so a later video asking for the same sound finds it and the GPU makes only
+    what the library still lacks."""
     out: dict[int, Path] = {}
     heard = heard if heard is not None else {}
     _round(cues, list(range(len(cues))), local, out, log, heard)
     here = len(out)
     left = [k for k in range(len(cues)) if k not in out]
-    if left and enabled():
+    if left and enabled() and not config.rented():
         qs = queries([cues[k] for k in left])   # searched as a sound librarian would, not by the first words of the cue
         _round(cues, left, lambda text, amb: search(text, amb, phrases=qs.get(text)), out, log, heard)
         left = [k for k in range(len(cues)) if k not in out]
@@ -1035,8 +1052,10 @@ def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Pa
     left = [k for k in range(len(cues)) if k not in out]
     if left and can_make():
         _made(cues, left, out, log, heard)
-    elif left and mm_ready():   # a place's bed nothing fits, and no other maker here
-        _mm_made(cues, left, out, log, heard)
+    elif left and mm_ready():   # a place's bed nothing fits, and no other maker here (effects were tried just above)
+        beds = [k for k in left if cues[k].get("ambience")]
+        if beds:
+            _mm_made(cues, beds, out, log, heard)
     skipped = len(cues) - len(out)
     if cues:
         log(f"Biên tập âm thanh: {here} tiếng có sẵn trên máy, {got - here} tiếng tải mới (CC0)" + (f", {len(out) - got} tiếng tạo trên máy" if len(out) > got else "")

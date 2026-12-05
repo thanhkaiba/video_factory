@@ -11,13 +11,34 @@ class HttpError(RuntimeError):
     pass
 
 
+# Headers sent with every request to an address under one of these prefixes: the rented GPU (app/rent.py) wants its
+# token on each call, ComfyUI's included, so every caller of request() gets it without knowing about it.
+_AUTH: dict[str, dict] = {}
+
+
+def set_auth(prefix: str, headers: dict | None) -> None:
+    """Send `headers` with every request to `prefix`... (None: stop)."""
+    prefix = prefix.rstrip("/")
+    if headers:
+        _AUTH[prefix] = dict(headers)
+    else:
+        _AUTH.pop(prefix, None)
+
+
+def _auth_for(url: str) -> dict:
+    for prefix, h in list(_AUTH.items()):
+        if url == prefix or url.startswith(prefix + "/") or url.startswith(prefix + "?"):
+            return h
+    return {}
+
+
 def request(url: str, method: str = "GET", params: dict | None = None, body=None, headers: dict | None = None, timeout: float = 120) -> bytes:
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     data = None
     # Cloudflare in front of some APIs (Replicate) rejects Python's default "Python-urllib/x" agent on
     # authenticated GETs with 403 "error code: 1010" (model lookups, prediction polling).
-    hdrs = {"User-Agent": "VideoFactory", **(headers or {})}
+    hdrs = {"User-Agent": "VideoFactory", **_auth_for(url), **(headers or {})}
     if body is not None:
         if isinstance(body, (bytes, bytearray)):
             data = bytes(body)

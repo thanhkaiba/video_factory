@@ -167,6 +167,8 @@ def _base() -> str:
 def helpers() -> list[str]:
     """The helpers that may draw now: ComfyUIs on this network (comfy_helpers, by address) and the owner's other
     machines through the hub ("hub:<machine>": "Dùng máy phụ", app/helper.py)."""
+    if config.rented():   # "GPU thuê": the rented machine draws everything, no helper (and no hub)
+        return []
     own = config.get("comfy_url").rstrip("/")
     out = []
     for u in re.split(r"[\s,;]+", str(config.get("comfy_helpers") or "")):
@@ -333,8 +335,9 @@ def _missing_models(base: str, workflow: dict) -> list[str]:
     return _fits[key]
 
 
-def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, client_id: str | None = None) -> bytes:
-    """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
+def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, client_id: str | None = None, known_pid: str | None = None) -> bytes:
+    """Queue a workflow and return the bytes of its first output file (`kind`: images | audio). `known_pid`: the run is
+    already queued there (a rented machine that had it before this PC lost its answer): wait for it, send nothing."""
     base = _base()
     if base.startswith("hub:"):   # another machine of the owner's draws it (app/helper.py)
         from .. import helper
@@ -343,9 +346,11 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
             return helper.draw(base[4:], workflow, list(getattr(_tls, "refs", None) or []), _help_tag["v"])
         finally:
             _tls.refs = []
-    if not on_helper():
+    if not on_helper() and not known_pid:
         keep_cool(_log_hook)
     try:
+        if known_pid:
+            raise _Known(known_pid)
         helper = on_helper()
         if helper:
             lacks = _missing_models(base, workflow)
@@ -355,6 +360,8 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
         pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": cid}, timeout=60)["prompt_id"]
         if helper:
             _ours.add(pid)
+    except _Known as k:
+        pid = k.pid
     except http.HttpError as e:
         hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
         raise ImageError(f"ComfyUI từ chối workflow{hint}: {e}") from e
@@ -382,9 +389,72 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
     raise ImageError("ComfyUI chạy quá lâu chưa trả kết quả.")
 
 
+class _Known(Exception):
+    def __init__(self, pid: str):
+        super().__init__(pid)
+        self.pid = pid
+
+
+def _first_output(outputs: dict, kind: str) -> str | None:
+    """The file _comfy_run would have returned from these ComfyUI outputs, named as the rented machine saved it on R2
+    (<node>_<file>)."""
+    for node, node_out in outputs.items():
+        items = node_out.get(kind) or []
+        if not items:
+            for val in node_out.values():
+                if isinstance(val, list) and val and isinstance(val[0], dict) and "filename" in val[0]:
+                    items = val
+                    break
+        for item in items:
+            return f"{node}_{item['filename']}"
+    return None
+
+
+def _rented_saved(workflow: dict, kind: str) -> bytes | None:
+    """"GPU thuê": this very workflow was run on a rented machine before this PC lost its answer (a power cut, the
+    network): its output, from the work bucket on R2."""
+    from .. import r2
+
+    if not r2.enabled():
+        return None
+    key = r2.prompt_key(workflow)
+    raw = r2.get(f"comfy/{key}/outputs.json")
+    if raw is None:
+        return None
+    try:
+        name = _first_output(json.loads(raw), kind)
+    except ValueError:
+        return None
+    return r2.get(f"comfy/{key}/{name}") if name else None
+
+
+def _rented_running(workflow: dict) -> str | None:
+    """"GPU thuê": the prompt id of this very workflow when the rented machine has it queued, running or done already."""
+    from .. import r2
+
+    try:
+        row = http.get_json(_base().rsplit("/comfy", 1)[0] + "/keys/comfy/" + r2.prompt_key(workflow), timeout=20)
+    except http.HttpError:
+        return None
+    if row.get("error"):
+        return None
+    return str(row.get("prompt_id") or "") or None
+
+
 def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Run a workflow on ComfyUI. Every failure, including ComfyUI going away mid-run, is an ImageError."""
     try:
+        if config.rented():   # "GPU thuê": timed, for the rental's record (seconds per picture, per clip, per track)
+            saved = _rented_saved(workflow, kind)
+            if saved is not None:
+                return saved
+            t0 = time.time()
+            got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+            from .. import rent
+
+            classes = {str(n.get("class_type")) for n in workflow.values() if isinstance(n, dict)}
+            rent.note("clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image", time.time() - t0)
+            return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
         raise ImageError(f"Mất kết nối với ComfyUI tại {config.get('comfy_url')} ({e}). ComfyUI có thể đã tắt hoặc hết bộ nhớ.") from e
@@ -449,12 +519,20 @@ def _upload_refs(refs: list[Path]) -> list[str]:
     names = []
     for p in refs:
         name = "vf_ref_" + hashlib.md5(p.read_bytes()).hexdigest()[:12] + ".png"  # same portrait, same name: uploaded once
+        if (base, name) in _uploaded:   # sent to this ComfyUI already (a rented machine: once per rental, not per picture)
+            names.append(name)
+            continue
         try:
             up = http.upload_file(base + "/upload/image", "image", name, p.read_bytes(), {"overwrite": "true"})
         except http.HttpError as e:
             raise ImageError(f"Không gửi được ảnh chân dung sang ComfyUI: {e}") from e
         names.append(up.get("name", name))
+        if config.rented():
+            _uploaded.add((base, name))
     return names
+
+
+_uploaded: set = set()   # (ComfyUI address, picture name) sent already
 
 
 _STEPS: dict = {}   # {"n": steps} while a measurement run overrides the setting (golden.run)

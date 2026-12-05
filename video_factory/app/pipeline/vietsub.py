@@ -179,6 +179,13 @@ def transcribe(video: Path, lang: str, work: Path, tick=lambda n: None) -> dict:
     audio = work / "speech.wav"
     run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio)])
     try:
+        if config.rented():   # "GPU thuê": faster-whisper on the rented GPU, its biggest model (the card has room)
+            from .. import gpu_remote
+
+            try:
+                return gpu_remote.align(audio, lang or "", "large-v3" if (config.get("asr_model") or "small") == "small" else config.get("asr_model"), tick)
+            except gpu_remote.GpuError as e:
+                raise VietsubError(f"Nhận dạng lời nói trên GPU thuê lỗi: {e}") from e
         return _worker({"mode": "transcribe", "audio": str(audio), "lang": lang or "", "model": config.get("asr_model") or "small", "models": str(config.TOOLS / "engines" / ENGINE / "models")}, work, tick)
     finally:
         audio.unlink(missing_ok=True)

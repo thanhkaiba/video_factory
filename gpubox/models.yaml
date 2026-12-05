@@ -1,0 +1,63 @@
+# What the rented GPU pulls at boot, and for which feature.
+#
+# Features (the app passes the ones its batch needs in VF_FEATURES):
+#   images  scene pictures and thumbnails (FLUX 3 Klein bf16: workflows/flux3_klein.json)
+#   clips   AI clips (Wan 2.2 i2v 14B fp8_scaled + lightx2v 4-step LoRA: workflows/video_wan2_2_i2v.json)
+#   music   background music (ACE-Step 1.5 XL SFT bf16: workflows/music_ace_step_1_5_xl_sft.json)
+#   tts     VoxCPM2 with the owner's voices
+#   sfx     MMAudio sound effects
+#   align   faster-whisper speech recognition (Vietsub channels)
+#
+# ComfyUI files live in R2 at <bucket>/comfyui/models/<folder>/<name>, the same folders as ComfyUI's models/.
+# Sizes are checked against R2's own (HEAD) after every download; a file already on disk with the right size is kept.
+# For a 24 GB card the pictures use the bf16 pair, never the int8 one (that was only for the 16 GB laptop), and Wan
+# stays fp8_scaled (fp16 does not fit).
+
+bucket: vf-models
+comfy_prefix: comfyui/models/
+comfy_dir: /opt/ComfyUI/models
+
+comfy:
+  - {file: diffusion_models/flux3-image-klein-bf16.safetensors, features: [images]}
+  - {file: text_encoders/qwen3vl_4b_bf16.safetensors, features: [images]}
+  - {file: vae/flux2-vae.safetensors, features: [images]}
+
+  - {file: diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors, features: [clips]}
+  - {file: diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors, features: [clips]}
+  - {file: loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors, features: [clips]}
+  - {file: loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors, features: [clips]}
+  - {file: text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors, features: [clips]}
+  - {file: vae/wan_2.1_vae.safetensors, features: [clips]}
+
+  - {file: diffusion_models/acestep_v1.5_xl_sft_bf16.safetensors, features: [music]}
+  - {file: text_encoders/qwen_0.6b_ace15.safetensors, features: [music]}
+  - {file: text_encoders/qwen_4b_ace15.safetensors, features: [music]}
+  - {file: vae/ace_1.5_vae.safetensors, features: [music]}
+  # the 8-step Turbo model: only when asked for by name (VF_FEATURES=music_turbo); the app uses SFT on the pod
+  - {file: diffusion_models/acestep_v1.5_xl_turbo_bf16.safetensors, features: [music_turbo]}
+
+# Engines that are not ComfyUI: a whole folder each, from R2 (<bucket>/<prefix>) when seed_r2.py has put it there,
+# otherwise from Hugging Face exactly as the app's installer gets it (app/setup/system.py), and seed_r2.py copies it
+# to R2 so the next boots take it from there.
+engines:
+  voxcpm:
+    features: [tts]
+    prefix: engines/voxcpm/model/
+    dest: /opt/engines/voxcpm/model
+    check: config.json
+    hf: {repo: openbmb/VoxCPM2}
+    python: /opt/venvs/voxcpm/bin/python
+  mmaudio:
+    features: [sfx]
+    prefix: engines/mmaudio/
+    dest: /opt/engines/mmaudio
+    check: weights/mmaudio_large_44k_v2.pth
+    hf: {fetch: mmaudio, variant: large_44k_v2}
+    python: /opt/venvs/mmaudio/bin/python
+  whisper:
+    features: [align]
+    prefix: engines/whisper/
+    dest: /opt/engines/whisper
+    check: ""
+    hf: {fetch: whisper, models: [large-v3]}
+    python: /opt/venvs/whisper/bin/python

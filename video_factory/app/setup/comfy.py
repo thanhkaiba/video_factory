@@ -34,6 +34,8 @@ def models_dir() -> Path:
 
 def start() -> None:
     global _proc
+    if config.rented():   # "GPU thuê": ComfyUI runs on the rented machine, never here (it is rented by ensure_running only)
+        return
     if images.comfy_alive() or (_proc and _proc.poll() is None):
         return
     if not installed():
@@ -60,6 +62,14 @@ def free_memory() -> None:
 
 
 def ensure_running(log=print) -> None:
+    if config.rented():   # "GPU thuê": a rented machine up (rented now if there is none), its ComfyUI answering
+        from .. import rent
+
+        try:
+            rent.ensure(log)
+        except rent.RentError as e:
+            raise images.ImageError(str(e)) from e
+        return
     if images.comfy_alive():
         return
     if not installed():

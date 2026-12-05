@@ -316,6 +316,8 @@ SYNC_EVERY = 600
 
 
 def _cloud_base() -> str | None:
+    if config.rented():   # "GPU thuê" runs with the portal off: the voices on this machine are the ones read
+        return None
     from . import cloud
 
     try:
