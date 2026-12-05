@@ -53,13 +53,22 @@ def _hub_url(ch: dict) -> str | None:
     return f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}/hub/learn/{urllib.parse.quote(key, safe='')}"
 
 
-def clean(rules) -> list[dict]:
+# Rules the owner struck out (hub doc's "never": avoid phrases, e.g. "wall clocks"): never used and never learned
+# again. Video #81's check took the story's own wall clock for a fault and the channel learned "avoid wall clocks".
+_never: dict = {}   # hub url or local key -> [phrases]
+
+
+def _struck(avoid: str, never: list[str]) -> bool:
+    return any(named({"avoid": n}, avoid) or named({"avoid": avoid}, n) for n in never or [])
+
+
+def clean(rules, never: list[str] | None = None) -> list[dict]:
     out, seen = [], set()
     for r in rules if isinstance(rules, list) else []:
         if not isinstance(r, dict):
             continue
         avoid = " ".join(str(r.get("avoid") or "").split())[:80]
-        if not avoid or avoid.lower() in seen:
+        if not avoid or avoid.lower() in seen or _struck(avoid, never):
             continue
         seen.add(avoid.lower())
         where = [w.strip().lower()[:30] for w in (r.get("where") or []) if isinstance(w, str) and w.strip()][:12]
@@ -91,7 +100,9 @@ def load(ch: dict, fresh: bool = False) -> list[dict]:
 
         try:
             got = cloud._db("GET", url)
-            rules = clean((got or {}).get("rules") if isinstance(got, dict) else [])
+            got = got if isinstance(got, dict) else {}
+            _never[key] = [str(n) for n in got.get("never") or [] if isinstance(n, str) and n.strip()]
+            rules = clean(got.get("rules"), _never[key])
         except Exception:  # noqa: BLE001 - the server is not reachable: this machine's last copy
             rules = None
     if rules is None:
@@ -116,14 +127,15 @@ def _write_local(ch: dict, rules: list[dict]) -> None:
 
 
 def save(ch: dict, rules: list[dict]) -> None:
-    rules = clean(rules)
-    _write_local(ch, rules)
     url = _hub_url(ch)
+    never = _never.get(url or f"local:{ch['id']}") or []
+    rules = clean(rules, never)
+    _write_local(ch, rules)
     if url:
         from . import cloud
 
         try:
-            cloud._db("PUT", url, {"rules": rules, "at": cloud.now_ms(), "by": cloud.worker_id()})
+            cloud._db("PUT", url, {"rules": rules, "never": never, "at": cloud.now_ms(), "by": cloud.worker_id()})
         except Exception:  # noqa: BLE001 - kept here; sent with the next lesson
             pass
     with _cache_lock:
