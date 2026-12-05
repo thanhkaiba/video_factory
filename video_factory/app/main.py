@@ -2560,6 +2560,21 @@ def cast_make(cid: int, slug: str):
     return {"cast": cast.view(cid)}
 
 
+@app.get("/api/channels/{cid}/learned")
+def channel_learned(cid: int):
+    """The picture rules the agent learned from the reviews (this machine's copy: never read from the server here)."""
+    from . import learn
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    try:
+        rules = learn.clean(json.loads(learn._local_file(ch).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        rules = []
+    return {"rules": [{**r, "settled": learn.settled(r)} for r in rules]}
+
+
 @app.post("/api/channels/{cid}/cast/{slug}/rename")
 def cast_rename(cid: int, slug: str, body: dict):
     who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)

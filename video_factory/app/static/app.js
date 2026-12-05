@@ -848,7 +848,7 @@ function renderChannel(el) {
   if (route.sub === "videos") { listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" }; return renderVideos(el, ch); }
   if (route.sub === "comments") { el.innerHTML = `<div class="cm-cols"><div class="card" id="cm-card"><div class="head"><h2>Bình luận</h2></div>${loading("Đang tải bình luận…")}</div><div class="card cm-auto"><div class="head"><h2>Kênh tự bình luận</h2></div><div id="cm-auto"></div></div></div>`; chPartInline($("#cm-auto"), "Bình luận tự động", ch); return drawChannelComments(ch); }
   if (route.sub === "charts") { el.innerHTML = `<div class="card"><div class="head"><h2>Biểu đồ</h2><span class="muted">28 ngày qua, từ YouTube Analytics</span></div><div id="ch-box">${loading("Đang lấy số liệu từ YouTube Analytics…")}</div></div>`; return drawCharts(ch); }
-  if (route.sub === "content") { el.innerHTML = `<div class="card"><div class="head"><h2>Nội dung kênh</h2></div><p class="muted">AI đọc phần này để nghĩ chủ đề và viết mọi video của kênh.</p><div id="content-form"></div></div>`; return chPartInline($("#content-form"), "Nội dung kênh", ch); }
+  if (route.sub === "content") { el.innerHTML = `<div class="card"><div class="head"><h2>Nội dung kênh</h2></div><p class="muted">AI đọc phần này để nghĩ chủ đề và viết mọi video của kênh.</p><div id="content-form"></div></div>${ch.config.content_type === "story" ? '<div class="card" id="facts-card"></div>' : ""}<div class="card" id="learned-card"></div>`; chPartInline($("#content-form"), "Nội dung kênh", ch); return contentMemory(ch); }
   if (route.sub === "sources") { el.innerHTML = `<div class="card"><div class="head"><h2>Nguồn nội dung</h2></div><p class="muted">${ch.config.content_type === "book" ? "Cuốn sách kênh chuyển thể và số tập." : "Các kênh, danh sách phát hoặc video kênh lấy về để dịch phụ đề."}</p><div id="src-form"></div></div>`; return chPartInline($("#src-form"), "Nguồn nội dung", ch); }
   if (route.sub === "staff") { el.innerHTML = '<section id="tab-connect"></section>'; return renderConnections(ch); }
   if (route.sub === "factory") { el.innerHTML = '<section id="tab-factory"></section>'; return renderFactory(ch); }
@@ -1035,7 +1035,8 @@ function chVideosTabs(ch) {
   const date = (at) => at ? new Date(at).toLocaleDateString("vi-VN") : "";
   api(`/api/channels/${ch.id}/overview`).then((d) => {
     const y = d.yt || {}, el = $("#cv-yt"); if (!el) return;
-    const sh = y.all_shorts || y.shorts || [], lo = y.all_longs || y.longs || [];
+    const keep = (i) => (i.privacy || "public") === "public" || (i.at || "") >= "2025";   // private ones only from 2025 on
+    const sh = (y.all_shorts || y.shorts || []).filter(keep), lo = (y.all_longs || y.longs || []).filter(keep);
     const PRIV = { private: "Riêng tư", unlisted: "Không công khai" }, priv = (i) => PRIV[i.privacy] ? `<span class="cv-priv">${PRIV[i.privacy]}</span>` : "";
     if (!sh.length && !lo.length) { el.innerHTML = `<p class="muted">Chưa đọc được video nào trên YouTube${ch.yt_connected ? "" : `: kết nối YouTube ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a>`}.</p>`; return; }
     el.innerHTML = `${sh.length ? `<section class="cv-sec"><h3><span class="ov-hico sh" aria-hidden="true">${OVI.sh}</span>Short <span class="badge">${sh.length}</span></h3>
@@ -1047,6 +1048,27 @@ function chVideosTabs(ch) {
   if (fbBox) fbBox.innerHTML = !ch.fb?.connected && !onFb.length ? `<p class="muted">Kênh chưa nối Trang Facebook. Nối ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a> để tự đăng video lên Trang.</p>`
     : onFb.length ? `<ul class="cv-longs">${onFb.map((v) => `<li><a href="${esc(v.meta.fb.url || v.meta.fb.permalink || "#")}" target="_blank" rel="noopener">${v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg" alt="" loading="lazy" width="240" height="135">` : '<span class="cv-noimg"></span>'}<span class="cv-l"><b>${esc(v.title || v.topic)}</b><span class="muted">${v.meta.fb.stats?.views != null ? `${ovNum(v.meta.fb.stats.views)} lượt xem · ` : ""}${date(v.publish_at)}</span></span></a></li>`).join("")}</ul>`
     : `<p class="muted">Trang ${esc(ch.fb.page_name || "")} đã nối, chưa có video nào máy này đăng lên Trang.</p>`;
+}
+// what the channel remembers: the story so far (a few points per episode) and the faults the agent learned from the
+// picture reviews, which every later picture avoids (marked with a star: written by the agent, not by you)
+function contentMemory(ch) {
+  const fc = $("#facts-card");
+  if (fc) api(`/api/channels/${ch.id}/cast`).then((d) => {
+    const eps = {}; (d.facts || []).forEach((f) => { const m = f.match(/^(Tập \d+|Video \d+):\s*(.*)$/); (eps[m ? m[1] : "Chưa rõ tập"] ||= []).push(m ? m[2] : f); });
+    fc.innerHTML = `<div class="head"><h2>Mạch truyện đến giờ</h2></div><p class="muted">Vài ý chính của mỗi tập, người viết tự ghi sau mỗi kịch bản và đọc lại trước khi viết tập mới để không viết ngược.</p>
+      ${Object.keys(eps).length ? `<div class="facts">${Object.entries(eps).map(([k, xs]) => `<section><h4>${esc(k)}</h4><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>` : '<p class="muted">Chưa có gì. Sẽ tự có sau tập đầu tiên.</p>'}
+      <details class="facts-edit"><summary>Sửa mạch truyện</summary><p class="muted">Mỗi dòng một ý, bắt đầu bằng tập: "Tập 2: ...".</p><textarea id="facts-box" rows="${Math.min(10, Math.max(3, (d.facts || []).length + 1))}">${esc((d.facts || []).join("\n"))}</textarea>
+      <div class="row" style="margin-top:6px"><button class="btn small fit" id="facts-save" type="button">Lưu</button></div></details>`;
+    $("#facts-save").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/facts`, "POST", { facts: $("#facts-box").value.split("\n") }); contentMemory(ch); }, "Đã lưu mạch truyện.");
+  }).catch((e) => { fc.innerHTML = note(esc(e.message), "warn"); });
+  const lc = $("#learned-card");
+  if (lc) api(`/api/channels/${ch.id}/learned`).then((r) => {
+    lc.innerHTML = `<div class="head"><h2><span class="lr-star" aria-hidden="true">★</span> Agent tự học từ review</h2><span class="muted">${r.rules.length} điều</span></div>
+      <p class="muted">Lỗi mà khâu soát ảnh cứ bắt vẽ lại nhiều lần thì agent tự ghi thành luật của kênh: từ đó mỗi cảnh hợp ngữ cảnh được viết thêm cách vẽ đúng. Luật đã chắc (gặp ở 2 video, hoặc bị bắt nhiều lần) mới dùng cho mọi video sau.</p>
+      ${r.rules.length ? `<ul class="lr-list">${r.rules.map((x) => `<li class="lr${x.settled ? " on" : ""}"><span class="lr-star" title="Agent tự học" aria-label="Agent tự học">★</span><div><p><b>Tránh:</b> ${esc(x.avoid)}</p>${x.instead ? `<p><b>Vẽ thay bằng:</b> ${esc(x.instead)}</p>` : ""}
+        <small class="muted">${x.settled ? "Đang dùng cho mọi video" : "Mới thấy ở một video, chưa dùng chung"} · bị bắt ${x.hits || 0} lần${x.videos ? ` · ${x.videos} video` : ""}${(x.where || []).length ? ` · cảnh có: ${esc(x.where.join(", "))}` : " · mọi cảnh"}${x.period ? " · chỉ truyện xưa" : ""}</small></div></li>`).join("")}</ul>`
+        : '<p class="muted">Chưa học được điều gì. Sẽ có khi khâu soát ảnh bắt vẽ lại nhiều lần cùng một lỗi.</p>'}`;
+  }).catch((e) => { lc.innerHTML = note(esc(e.message), "warn"); });
 }
 // the channel's charts (after the portal's): each of the last 28 days as a column, one measure at a time; where the
 // views came from; the countries
@@ -1176,13 +1198,18 @@ async function loadCast(ch) {
   const extra = mainCast(ch, d);
   if (!card) return;
   const face = ch.config.face_provider;
-  card.innerHTML = `<h2>Nhân vật của kênh</h2>${extra}
+  card.innerHTML = `<div class="cast-top"><h2>Nhân vật của kênh</h2><button type="button" class="btn primary small" id="cast-new" aria-expanded="false" aria-controls="cast-addf">${icon("plus")} Thêm nhân vật</button></div>
+    <form class="cast-add" id="cast-addf" hidden><h3>Nhân vật mới</h3>
+      <label class="cast-f"><span>Tên nhân vật</span><input id="cast-name" placeholder="Vd: Bà Tư" required></label>
+      <label class="cast-f"><span>Ngoại hình (tiếng Anh: tuổi, tóc, quần áo)</span><textarea id="cast-look" rows="2" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse" required></textarea></label>
+      <label class="cast-f"><span>Cách nói chuyện <small class="muted">(không bắt buộc)</small></span><input id="cast-talk" placeholder="Câu ngắn hay dài, câu cửa miệng, hay né chuyện gì..."></label>
+      <div class="row"><button class="btn primary fit" id="cast-add" type="button">Thêm</button><button class="btn fit" type="button" id="cast-addx">Huỷ</button></div></form>${extra}
     <div class="vd-box" id="vd-box"><div class="row" style="align-items:center;gap:10px"><button class="btn primary fit" id="vd-run" title="AI nghe thử từng giọng rồi đề xuất giọng người kể và giọng từng nhân vật. Chưa đổi gì cho tới khi bạn bấm Áp dụng.">Chọn giọng cho nhân vật</button><button class="btn fit" id="vd-find" title="Tìm trong các kho giọng mở có giấy phép cho dùng lại, nghe và chọn giọng hay, nạp vào Fish">Tìm giọng trên kho mở</button></div><div id="vd-find-out"></div><div id="vd-out"></div></div>
     <p class="muted cast-note">Mỗi nhân vật giữ nguyên ngoại hình ở mọi video. Giữ mặt nhân vật: ${face ? '<b>đang bật</b>, cảnh được vẽ từ chân dung dưới đây.' : `tắt · <a href="${hashOf("channel", ch.id, "factory")}">bật ở Xưởng</a>`}</p>
     <label class="check big-opt cast-cv"><input type="checkbox" id="cast-cv" ${ch.config.character_voices !== false ? "checked" : ""}> Chọn giọng riêng cho từng nhân vật (câu thoại đọc bằng giọng của người nói; tắt thì người kể đọc hết)</label>
     <p class="muted cast-engine" id="cast-engine"></p>
     ${d.cast.length ? d.cast.map((c) => `<section class="cast-char">
-      <header>${c.has_portrait ? `<img class="cast-face" src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" width="56" height="56">` : '<span class="cast-face ph" aria-hidden="true"></span>'}<h3>${esc(c.name)}</h3><button type="button" class="btn icon-only small cast-ren" data-cast-ren="${c.slug}" aria-label="Đổi tên ${esc(c.name)}" title="Đổi tên">${icon("edit")}</button>
+      <header>${c.has_portrait ? `<img class="cast-face" src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" width="56" height="56">` : `<img class="cast-face body" src="/api/channels/${ch.id}/cast/${c.slug}/view/front.jpg?t=${Date.now()}" alt="" width="56" height="56" onerror="this.remove()">`}<h3>${esc(c.name)}</h3><button type="button" class="btn icon-only small cast-ren" data-cast-ren="${c.slug}" aria-label="Đổi tên ${esc(c.name)}" title="Đổi tên">${icon("edit")}</button>
         <span class="cast-acts"><button class="btn small" data-cast-save="${esc(c.name)}" hidden>Lưu</button><button class="btn small" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small danger" data-cast-del="${c.slug}">Xoá</button></span></header>
       <label class="cast-f"><span>Ngoại hình (tiếng Anh, cho model vẽ)</span><textarea rows="2" data-look="${esc(c.name)}">${esc(c.look)}</textarea></label>
       <div class="cast-angles" data-angles-for="${esc(c.slug)}"><div class="ch-views">${["Trước", "Trái", "Phải", "Sau"].map((l) => `<figure><div class="ch-empty" aria-hidden="true"></div><figcaption>${l}</figcaption></figure>`).join("")}</div></div>
@@ -1191,13 +1218,7 @@ async function loadCast(ch) {
         <label class="cast-f"><span>Giọng</span><select data-ttsvoice="${esc(c.name)}"><option value="${esc(c.voice_auto ? "" : c.tts_voice || "")}" selected>${c.tts_voice && !c.voice_auto ? esc(c.tts_voice) : "Đang đọc danh sách giọng…"}</option></select></label>
         <button class="btn small fit" data-cast-hear="${c.slug}" title="Nghe người kể giới thiệu rồi nhân vật nói một câu, đúng như trong video">▶ Nghe thử</button></div>
       <div class="muted cast-recent" data-recent="${c.slug}"></div><audio data-cast-audio="${c.slug}" controls hidden></audio></section>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
-    <div class="cast-add"><h3>Thêm nhân vật</h3><label class="cast-f"><span>Tên nhân vật</span><input id="cast-name" placeholder="Vd: Bà Tư"></label><label class="cast-f"><span>Ngoại hình (tiếng Anh: tuổi, tóc, quần áo)</span><input id="cast-look" placeholder="a 65-year-old Vietnamese woman, short gray permed hair, brown floral blouse"></label><button class="btn fit" id="cast-add">Thêm</button></div>
-    ${ch.config.content_type === "story" ? `<h3>Mạch truyện đến giờ</h3>
-    <p class="muted cast-note">Vài ý chính của mỗi tập, AI đọc trước khi viết tập mới để không viết ngược lại.</p>
-    ${(() => { const eps = {}; (d.facts || []).forEach((f) => { const m = f.match(/^(Tập \d+|Video \d+):\s*(.*)$/); (eps[m ? m[1] : "Chưa rõ tập"] ||= []).push(m ? m[2] : f); });
-      return Object.keys(eps).length ? `<div class="facts">${Object.entries(eps).map(([k, xs]) => `<section><h4>${esc(k)}</h4><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("")}</div>` : '<p class="muted">Chưa có gì. Sẽ tự có sau tập đầu tiên.</p>'; })()}
-    <details class="facts-edit"><summary>Sửa mạch truyện</summary><p class="muted">Mỗi dòng một ý, bắt đầu bằng tập: "Tập 2: ...".</p><textarea id="facts-box" rows="${Math.min(10, Math.max(3, (d.facts || []).length + 1))}">${esc((d.facts || []).join("\n"))}</textarea>
-    <div class="row" style="margin-top:6px"><button class="btn small fit" id="facts-save">Lưu</button><span></span></div></details>` : ""}`;
+`;
   const again = () => loadCast(ch);
   // the voice director's work: progress while it listens, then its proposal to hear and accept line by line
   const TONE = { child: "Trẻ em", young_woman: "Nữ trẻ", woman: "Phụ nữ", old_woman: "Bà cụ", young_man: "Nam trẻ", man: "Đàn ông", old_man: "Ông cụ" };
@@ -1298,8 +1319,9 @@ async function loadCast(ch) {
     }
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
     if (t.castDel && await sure("Xoá nhân vật này khỏi kênh?")) act(async () => { await api(`/api/channels/${ch.id}/cast/${t.castDel}/remove`, "POST"); await again(); });
-    if (e.target.id === "facts-save") act(async () => { await api(`/api/channels/${ch.id}/facts`, "POST", { facts: $("#facts-box").value.split("\n") }); await again(); }, "Đã lưu.");
-    if (e.target.id === "cast-add") act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: $("#cast-name").value, look: $("#cast-look").value }); await again(); }, "Đã thêm nhân vật.");
+    if (e.target.id === "cast-add") act(async () => { await api(`/api/channels/${ch.id}/cast`, "POST", { name: $("#cast-name").value.trim(), look: $("#cast-look").value.trim(), voice: $("#cast-talk").value.trim() }); await again(); }, "Đã thêm nhân vật.");
+    if (e.target.closest("#cast-new")) { const f = $("#cast-addf"); f.hidden = !f.hidden; $("#cast-new").setAttribute("aria-expanded", !f.hidden); if (!f.hidden) $("#cast-name").focus(); }
+    if (e.target.id === "cast-addx") { $("#cast-addf").hidden = true; $("#cast-new").setAttribute("aria-expanded", "false"); }
   };
   const perf = $("#perf-card");
   if (perf && d.performance.length) {
@@ -2488,6 +2510,7 @@ function renderChannelForm(el) {
   const read = () => {
     const out = { ...cfg };
     for (const k of ["language", "format", "tts_engine", "tts_voice", "tts_ref_text", "pronunciations", "writer_ai", "reviewer_ai", "image_provider", "music_provider", "face_provider"]) out[k] = $("#c-" + k) ? $("#c-" + k).value : cfg[k] ?? "";
+    if (S.settings.machine_mode) out.tts_engine = cfg.tts_engine;   // the engine is Xưởng's: never taken from this form
     for (const k of ["duration_min", "duration_sec", "tts_speed"]) out[k] = +$("#c-" + k).value;
     for (const [, fs] of CH_FIELDS) for (const f of fs) { const e = $("#c-" + f.key); out[f.key] = f.type === "check" ? e.checked : f.type === "number" ? +e.value : e.value; }
     return out;
@@ -2495,7 +2518,7 @@ function renderChannelForm(el) {
   const vprov = (id) => (S.api_providers?.voice || []).find((p) => p.id === id);
   const fillEngines = () => {
     const lang = $("#c-language").value;
-    const cur = (S.settings.machine_mode ? S.settings.voice_backend : cfg.tts_engine) || S.languages[lang].default_engine;   // the new app: Xưởng picks the engine
+    const cur = cfg.tts_engine || (S.settings.machine_mode ? S.settings.voice_backend : "") || S.languages[lang].default_engine;   // the channel's own engine (Xưởng sets it)
     const local = S.languages[lang].engines.filter((k) => S.engines[k]).map((k) => [k, S.engines[k].label]);
     const apiOpts = (S.api_providers?.voice || []).map((p) => [p.id, `${p.label} — API ${p.price != null ? "$" + p.price + "/" + p.unit : ""}`]);
     $("#c-tts_engine").innerHTML = [...local, ...apiOpts].map(([k, label]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(label)}</option>`).join("");
@@ -2765,10 +2788,18 @@ function chAutoSave(box) {
   if (!bar || !btn || !id || box.dataset.auto) return;
   box.dataset.auto = "1"; bar.classList.add("savebar-auto"); box.querySelector("#c-cancel")?.remove(); bar.querySelector(".studio-unsaved")?.remove();
   const say = document.createElement("span"); say.className = "muted save-say"; say.setAttribute("role", "status"); say.textContent = "Tự lưu khi sửa"; bar.prepend(say);
+  // only the fields the person changed are sent, over the channel's settings as they are now: a control that shows a
+  // default (an engine list without the channel's API voice) never writes that default back
+  const base = box._chRead(), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let t = 0;
   const save = (e, wait) => { if (e?.target?.closest?.(".studio-config-nav, #c-preview-text")) return; dirty = false; clearTimeout(t); say.textContent = "Có thay đổi…";
     t = setTimeout(async () => { say.textContent = "Đang lưu…";
-      try { await api("/api/channels", "POST", { id, name: box.querySelector("#c-name")?.value || curChannel()?.name, config: box._chRead() }); dirty = false; say.textContent = "Đã lưu"; await loadState(); }
+      try {
+        const now = box._chRead(), changed = Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, base[k])));
+        if (!Object.keys(changed).length) { say.textContent = "Không có gì thay đổi"; return; }
+        const cur = S.channels.find((x) => x.id === id);
+        await api("/api/channels", "POST", { id, name: box.querySelector("#c-name")?.value || cur?.name, config: { ...(cur?.config || {}), ...changed } });
+        Object.assign(base, changed); dirty = false; say.textContent = "Đã lưu"; await loadState(); }
       catch (err) { say.textContent = "Chưa lưu được: " + err.message; } }, wait); };
   box.addEventListener("change", (e) => save(e, 400));
   box.addEventListener("input", (e) => { if (e.target.matches("input[type=text], input:not([type]), textarea, input[type=number]")) save(e, 1500); });
@@ -2827,6 +2858,17 @@ const FLOW_PROVIDERS = {
 // this machine's own models, one switch per kind: off, Xưởng does not offer "Máy này" for that kind's steps
 // (never set: on unless the machine was set up to rent its GPU work)
 const localOn = (kind) => { const v = S.settings["local_" + (kind === "clip" ? "image" : kind)]; return v == null ? S.settings.machine_mode !== "rent" : !!v; };
+// what this machine has installed for a kind, from the System page's checks: {ok, have: [names], lack}
+async function localHas(kind) {
+  const rows = (await api("/api/system")).rows || [], on = (k) => rows.find((r) => (r.key || r.id) === k)?.ok === true;
+  const label = (k) => (rows.find((r) => (r.key || r.id) === k)?.title || k).replace(/^(Model|Engine giọng|Giọng)\s*/i, "");
+  if (kind === "image") { const models = rows.filter((r) => /^model_(qwen|flux|z_image|wan)/.test(r.key || r.id || "") && r.ok === true).map((r) => label(r.key || r.id));
+    return { ok: on("comfyui") && models.length > 0, have: [...(on("comfyui") ? ["ComfyUI"] : []), ...models], lack: !on("comfyui") ? "ComfyUI chưa cài" : "chưa có model ảnh nào (FLUX, Qwen, Z-Image)" }; }
+  if (kind === "voice") { const t = rows.filter((r) => /^tts_/.test(r.key || r.id || "") && !/voices$/.test(r.key || r.id) && r.ok === true).map((r) => label(r.key || r.id));
+    return { ok: t.length > 0, have: t, lack: "chưa cài engine giọng nào (VoxCPM, VieNeu, F5…)" }; }
+  const m = [...(on("comfyui") && on("model_ace_step") ? ["ACE-Step"] : []), ...(on("music_local") ? [label("music_local")] : []), ...rows.filter((r) => /mmaudio|sfx/.test(r.key || r.id || "") && r.ok === true).map((r) => label(r.key || r.id))];
+  return { ok: m.length > 0, have: m, lack: "chưa cài ACE-Step (cần ComfyUI) hay model tiếng động nào" };
+}
 const LOCAL_WHAT = { image: "ComfyUI: FLUX vẽ ảnh, Wan làm clip, trên card của máy này", voice: "Các engine giọng cài trên máy (VoxCPM, F5, Piper…)", music: "ACE-Step làm nhạc, MMAudio làm tiếng động, trên card của máy này" };
 for (const kind of ["image", "voice", "music"]) FLOW_PROVIDERS["local_" + kind] = { slot: kind, name: "Máy này (local)", color: "#334155", local: kind, fields: [],
   on: () => localOn(kind), state: () => LOCAL_WHAT[kind] };
@@ -2848,7 +2890,8 @@ const flUsd = (n) => new Intl.NumberFormat("vi-VN", { style: "currency", currenc
 const flHrs = (h) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(+h || 0) + " giờ";
 // the provider's own mark (Simple Icons, drawn white on its colour); its initial stays underneath when the mark cannot load
 const BRAND = { claude_code: "claude", anthropic: "claude", r2: "cloudflare", hf: "huggingface", youtube: "youtube", facebook: "facebook", "pk-elevenlabs": "elevenlabs", "pk-replicate": "replicate" };
-const flLogo = (p, big = "") => { const slug = BRAND[Object.keys(FLOW_PROVIDERS).find((k) => FLOW_PROVIDERS[k] === p)];
+const flLogo = (p, big = "") => { if (p.local) return `<span class="fl-logo fl-local${big}" style="background:${p.color}" aria-hidden="true">${icon("laptop")}</span>`;
+  const slug = BRAND[Object.keys(FLOW_PROVIDERS).find((k) => FLOW_PROVIDERS[k] === p)];
   return `<span class="fl-logo${big}" style="background:${p.color}" aria-hidden="true">${esc(p.name.slice(0, 1))}${slug ? `<img src="https://cdn.simpleicons.org/${slug}/ffffff" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`; };
 const flRerender = async () => { await loadState(); render(); };
 // one change to a channel's own settings (its staff, its factory), saved at once
@@ -2863,8 +2906,19 @@ function renderAccounts() {
   el.innerHTML = `<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2></div>${FLOW_SLOTS.map((s) => `<div class="fl-group"><span>${esc(s.title)}</span>${Object.keys(FLOW_PROVIDERS).filter((id) => (FLOW_PROVIDERS[id].slots || [FLOW_PROVIDERS[id].slot]).includes(s.id)).map(chip).join("")}</div>`).join("")}</div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog>`;
   el.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => { const p = FLOW_PROVIDERS[b.dataset.open];
     if (!p.local) return flowOpen(b.dataset.open);
-    if (p.on()) return toast(`${LOCAL_WHAT[p.local]}. Bấm × để thôi dùng máy này cho nhóm này.`);
-    act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: true }); await flRerender(); }, `Đã nối máy này: ${LOCAL_WHAT[p.local]}.`); }; });
+    act(async () => {
+      const h = await localHas(p.local), d = $(".fl-drawer"), what = { image: "Ảnh & clip", voice: "Giọng đọc", music: "Nhạc & tiếng động" }[p.local];
+      d.innerHTML = `<form method="dialog"><header><h2>${flLogo(p)} Máy này · ${what}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header><div class="fl-body">
+        ${h.ok ? `<p>Máy này đã cài: <b>${esc(h.have.join(", "))}</b>.</p><p class="muted">Nối thì ở Xưởng kéo được công đoạn ${what.toLowerCase()} vào "Máy này".</p>`
+          : note(`<b>Chưa nối được:</b> máy này ${esc(h.lack)}.${h.have.length ? ` Đang có: ${esc(h.have.join(", "))}.` : ""} Cài ở trang <a href="#/system">Hệ thống</a> rồi quay lại nối.`, "warn")}
+        <div class="row" style="margin-top:12px">${p.on() ? `<button type="button" class="btn fit" id="lc-off">Thôi dùng máy này</button>` : `<button type="button" class="btn primary fit" id="lc-on" ${h.ok ? "" : "disabled"}>Nối</button>`}</div></div></form>`;
+      d.showModal();
+      if ($("#lc-on")) $("#lc-on").onclick = () => act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: true }); d.close(); await flRerender(); }, `Đã nối máy này cho ${what.toLowerCase()}.`);
+      if ($("#lc-off")) $("#lc-off").onclick = () => act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: false }); d.close(); await flRerender(); }, "Đã thôi dùng máy này.");
+    }); }; });
+  // a local kind switched on but not installed: a warning on its chip
+  el.querySelectorAll('[data-open^="local_"]').forEach(async (b) => { const p = FLOW_PROVIDERS[b.dataset.open]; if (!p.on()) return;
+    try { const h = await localHas(p.local); if (!h.ok) { b.classList.add("warn"); const sm = b.querySelector("small"); if (sm) sm.textContent = "⚠ chưa cài"; b.title = "Máy này " + h.lack; } } catch {} });
   el.querySelectorAll("[data-leave]").forEach((b) => { b.onclick = async () => { const p = FLOW_PROVIDERS[b.dataset.leave];
     if (p.local) return act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: false }); await flRerender(); }, "Xưởng sẽ không làm nhóm này trên máy này nữa.");
     if (await sure(`Bỏ ${p.name}? Khoá đã lưu của nó sẽ bị xoá khỏi máy này.`, "Bỏ", true)) act(async () => {
@@ -2897,7 +2951,7 @@ async function renderUsers() {
     $("#us-client").onclick = pasteClient; return;
   }
   const head = `<div class="card"><div class="head"><h2>Người dùng & quyền</h2><button type="button" class="btn small" id="us-out">Đăng xuất</button></div>
-    <div class="us-me">${me.picture ? `<img src="${esc(me.picture)}" alt="" width="44" height="44" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((me.name || me.email).slice(0, 1))}</span>`}<div><b>${esc(me.name || me.email)}</b><small>${esc(me.email)} · ${me.role === "owner" ? "Admin tổng" : "Admin"}</small></div></div>`;
+    ${me.role === "owner" ? "" : `<div class="us-me">${me.picture ? `<img src="${esc(me.picture)}" alt="" width="44" height="44" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((me.name || me.email).slice(0, 1))}</span>`}<div><b>${esc(me.name || me.email)}</b><small>${esc(me.email)} · Admin</small></div></div>`}`;   // the owner is first in the list below: not shown twice
   if (me.role !== "owner") {
     const names = (me.channels || []).map((id) => S.channels.find((c) => c.id === id)?.name).filter(Boolean);
     el.innerHTML = head + `<div class="prefs">${row("Kênh được cấp", names.length ? esc(names.join(", ")) : "Chưa có kênh nào: hỏi admin tổng.", "")}</div></div>`;

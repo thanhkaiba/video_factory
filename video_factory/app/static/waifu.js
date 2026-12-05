@@ -1003,8 +1003,7 @@
   // the credits live on their own page ("♡ Thanks to"), opened from the menu and from a small link at the bottom
   function credits() {
     let f = document.getElementById('wf-credits');
-    if (!f) { f = document.createElement('footer'); f.id = 'wf-credits'; document.getElementById('page')?.append(f); }
-    f.innerHTML = `<button type="button" class="wf-thanks-link" data-thanks>♡ Thanks to</button><span>Trang cá nhân, phi thương mại · ảnh nhân vật thuộc về tác giả và nhà phát hành</span>`;
+    f?.remove();   // no credits line at the bottom of the pages (a local app): the credits stay in the menu
 
   }
   function thanks() {

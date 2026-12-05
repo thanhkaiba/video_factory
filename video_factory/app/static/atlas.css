@@ -845,7 +845,8 @@ html body .fx-map.dragging .fx-node.no { opacity: .35 !important; }
 html body .fx-map.dragging .fx-node.hot { outline: 3px solid var(--accent); box-shadow: 0 0 0 6px rgba(235, 16, 0, .15); transform: scale(1.01); }
 /* header buttons: the icon in the middle (the art theme's corner badge waited for a picture that is not there) */
 html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) > svg.icon { position: static !important; inset: auto !important; width: 20px !important; height: 20px !important; margin: auto !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; }
-html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) { display: inline-grid !important; place-items: center; }
+html body :is(#cmd-btn, #theme-btn, #bell-btn) { display: inline-grid !important; place-items: center; }
+html body #menu-btn { place-items: center; }   /* the sidebar button: shown only where the sidebar folds away (its own rules) */
 /* a place that is not connected: its name above its state, like the others */
 html body .fx-node > span:not(.fx-port):not(.fl-logo) { display: grid; min-width: 0; }
 /* sidebar: type and icons two sizes up */
@@ -880,3 +881,22 @@ html body .ov-banner .ov-banner-acts { opacity: 1; }
 .cv-short .cv-priv { position: absolute; top: 8px; left: 8px; }
 .cv-priv { justify-self: start; display: inline-block; padding: 2px 9px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 12.5px; font-weight: 700; }
 .cv-l .cv-priv { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+
+/* characters: the add button at the top left, the form on demand; the header picture from the full-length view */
+.cast-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.cast-top h2 { margin: 0; }
+.cast-top .btn svg { width: 16px; height: 16px; }
+html body .cast-add { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 6px 0 14px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 12px; }
+html body .cast-add[hidden] { display: none; }
+.cast-add .row { display: flex; gap: 8px; }
+.cast-face.body { object-fit: cover; object-position: 50% 8%; }
+/* what the agent learned: a star and a border */
+.lr-star { color: #f5b301; }
+.lr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lr { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; }
+.lr.on { border: 2px solid #f5b301; background: rgba(245, 179, 1, .06); }
+.lr > .lr-star { font-size: 20px; line-height: 1.2; }
+.lr:not(.on) > .lr-star { opacity: .45; }
+.lr p { margin: 0 0 2px; }
+#wf-credits { display: none !important; }
+.fl-local svg { width: 20px; height: 20px; stroke: #fff; } .fl-chip.warn small { color: #d97706 !important; font-weight: 700; }
