@@ -260,7 +260,12 @@ def state(vids: list[dict] | None = None) -> dict:
     u = updater.status()   # an update under way (or one that failed): the portal shows how far it got
     upd = {"step": str(u.get("step") or "")[:120], "percent": u.get("percent") or 0, "error": str(u.get("error") or "")[:200], "since": u.get("since") or 0} if u.get("running") or u.get("error") else None
     doing = {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None
-    out = {"state": st, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd, "doing": doing}
+    from .pipeline import images
+
+    helping = None if cur else images.serving()   # drawing pictures for another machine's video (images.helpers)
+    if helping and st == "available":
+        st = "busy"
+    out = {"state": st, "helping": helping, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd, "doing": doing}
     try:
         pace = jobs.stage_pace(vids)
         if doing:   # seconds left on the video being made, and where it stops (done, or waiting for the owner)
@@ -323,6 +328,7 @@ def beat(cfg: dict) -> None:
         if cloud.mode() == "sync":
             _sync_up()
         _sync(base)
+        _keep_serving()
         from . import remote
 
         if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
@@ -334,6 +340,23 @@ def beat(cfg: dict) -> None:
             logbundle.auto()
         except Exception:  # noqa: BLE001 - logs are a courtesy, never a reason to drop the link
             pass
+
+
+def _keep_serving() -> None:
+    """A machine whose ComfyUI is open to the network (--listen: it draws pictures for another machine, images.helpers)
+    keeps it running, also after the app restarts; otherwise it starts only when a video of its own needs it."""
+    if "--listen" not in str(config.get("comfy_extra_args") or "") or time.time() - _mem.get("serve_at", 0.0) < 120:
+        return
+    _mem["serve_at"] = time.time()
+    from . import jobs
+    from .pipeline import images
+    from .setup import comfy
+
+    try:
+        if not jobs.working() and not _setting_up() and comfy.installed() and not images.comfy_alive():
+            comfy.start()
+    except Exception:  # noqa: BLE001 - tried again in two minutes
+        pass
 
 
 def _sync_up() -> None:
@@ -627,6 +650,10 @@ def claim_next(only=None) -> bool:
     asks for them first, while the GPU is busy). Such a look keeps its own pace and stamp and says nothing about whether
     the server is empty, so the free machine's own look (which takes anything) is never skipped because of it."""
     if not cloud.status().get("connected"):
+        return False
+    from .pipeline import images
+
+    if images.serving():   # its ComfyUI is drawing another machine's video: no video of its own meanwhile
         return False
     at, qkey, fkey = ("ahead_at", "ahead_qrev", "ahead_full") if only else ("at", "qrev", "full")
     if time.time() - _claim.get(at, 0.0) < (60 if only else 20):  # ask the server at most every 20 s (60 s for a filtered look)

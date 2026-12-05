@@ -156,6 +156,10 @@ def _idle() -> bool:
         return False
     if any(t["status"] == "running" for t in tasks.all_tasks()):
         return False
+    from .pipeline import images
+
+    if images.serving():   # drawing pictures for another machine's video
+        return False
     return time.time() - _auto["touched"] > 600
 
 

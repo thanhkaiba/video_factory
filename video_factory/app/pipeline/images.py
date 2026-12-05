@@ -225,14 +225,99 @@ def on_helper() -> bool:
     return bool(getattr(_tls, "base", None))
 
 
+# Who a picture is drawn for, on a helper: sent as the prompt's client_id ("vfhelp|<worker>|<hub job>|<video>"), so that
+# the helper machine sees in its own ComfyUI that it is drawing for another machine (serving): it then takes no video of
+# its own, installs no update, and tells the portal what it does.
+_help_tag = {"v": ""}
+
+
+def help_as(worker: str, hub_job: str, vid: int) -> None:
+    _help_tag["v"] = f"{worker}|{hub_job}|{vid}"
+
+
+_serv: dict = {"at": 0.0, "v": None}
+
+
+def _cid(entry) -> str:
+    x = entry[3] if isinstance(entry, list) and len(entry) > 3 and isinstance(entry[3], dict) else {}
+    return str(x.get("client_id") or "")
+
+
+def serving(within: float = 300) -> dict | None:
+    """This machine's ComfyUI is drawing for another machine, or did within the last `within` seconds:
+    {"worker", "hub", "vid", "at"} (asked at most every 20 s), else None."""
+    if time.time() - _serv["at"] < 20:
+        return _serv["v"]
+    _serv["at"] = time.time()
+    out, now = None, time.time() * 1000
+    try:
+        base = config.get("comfy_url").rstrip("/")
+        seen = []
+        q = http.get_json(base + "/queue", timeout=3)
+        for x in (q.get("queue_running") or []) + (q.get("queue_pending") or []):
+            if _cid(x).startswith("vfhelp|"):
+                seen.append((now, _cid(x)))
+        h = http.get_json(base + "/history", params={"max_items": 8}, timeout=3) or {}
+        for e in h.values():
+            cid = _cid((e or {}).get("prompt"))
+            if cid.startswith("vfhelp|"):
+                msgs = ((e.get("status") or {}).get("messages") or [])
+                ts = max([int(m[1].get("timestamp") or 0) for m in msgs if isinstance(m, list) and len(m) > 1 and isinstance(m[1], dict)] or [0])
+                seen.append((ts or now, cid))
+        if seen:
+            ts, cid = max(seen)
+            if now - ts < within * 1000:
+                _, w, job, vid = (cid.split("|") + ["", "", ""])[:4]
+                out = {"worker": w, "hub": job, "vid": int(vid) if vid.isdigit() else 0, "at": int(ts)}
+    except Exception:  # noqa: BLE001 - no ComfyUI here, or it is starting: not drawing for anyone
+        out = None
+    _serv["v"] = out
+    return out
+
+
+_MODEL_FILE = re.compile(r"\.(safetensors|gguf|ckpt|pt|pth|bin|sft)$")
+_fits: dict = {}   # (helper, model files) -> list of the model files it lacks
+
+
+def _missing_models(base: str, workflow: dict) -> list[str]:
+    """The model files this workflow names that the helper's ComfyUI does not have (each node's choices, as its
+    /object_info lists them): drawn there without them, its picture would not be this machine's."""
+    files = sorted({(n.get("class_type"), k, v) for n in workflow.values() if isinstance(n, dict)
+                    for k, v in (n.get("inputs") or {}).items() if isinstance(v, str) and _MODEL_FILE.search(v)})
+    key = (base, json.dumps(files))
+    if key in _fits:
+        return _fits[key]
+    lacks, info = [], {}
+    for cls, k, v in files:
+        if cls not in info:
+            info[cls] = (http.get_json(f"{base}/object_info/{cls}", timeout=10) or {}).get(cls) or {}
+        spec = info[cls].get("input") or {}
+        entry = (spec.get("required") or {}).get(k) or (spec.get("optional") or {}).get(k) or [None]
+        choices = entry[0]
+        if choices == "COMBO" and len(entry) > 1 and isinstance(entry[1], dict):   # newer ComfyUI: ["COMBO", {"options": [...]}]
+            choices = entry[1].get("options")
+        if not info[cls]:
+            lacks.append(f"node {cls}")
+        elif isinstance(choices, list) and v not in choices:
+            lacks.append(v)
+    _fits[key] = sorted(set(lacks))
+    return _fits[key]
+
+
 def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
     base = _base()
     if not on_helper():
         keep_cool(_log_hook)
     try:
-        pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": uuid.uuid4().hex}, timeout=60)["prompt_id"]
-        if on_helper():
+        helper = on_helper()
+        if helper:
+            lacks = _missing_models(base, workflow)
+            if lacks:   # not drawn there: a picture made without this machine's model files would not match the others
+                raise ImageError("máy phụ thiếu " + ", ".join(lacks[:4]))
+        cid = f"vfhelp|{_help_tag['v']}" if helper and _help_tag["v"] else uuid.uuid4().hex
+        pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": cid}, timeout=60)["prompt_id"]
+        if helper:
             _ours.add(pid)
     except http.HttpError as e:
         hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
@@ -446,8 +531,12 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
                 _comfy_generate(prompt, negative, width, height, out, seed, refs)
                 return
             except Exception as e:  # noqa: BLE001 - the helper failed (gone, a model missing): drawn here instead
-                _helper_bad[_tls.base] = time.time() + 600
-                print(f"[helper] {_tls.base} failed, drawing here for 10 minutes: {str(e)[:200]}")
+                lacks = "thiếu" in str(e)
+                _helper_bad[_tls.base] = time.time() + (6 * 3600 if lacks else 600)
+                msg = f"Máy vẽ phụ {_tls.base.split('//')[-1]} " + (f"{str(e).split('máy phụ ', 1)[-1][:200]}: ảnh vẽ trên máy này." if lacks else f"lỗi ({str(e)[:160]}): 10 phút tới ảnh vẽ trên máy này.")
+                print("[helper] " + msg)
+                if _log_hook:
+                    _log_hook(msg)
                 _tls.base = None
         for attempt in range(3):
             try:

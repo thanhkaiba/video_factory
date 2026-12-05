@@ -1786,6 +1786,12 @@ def run_pipeline(vid: int) -> None:
     cfg = ch["config"]
     llm.use_channel(cfg)  # this channel's provider choices apply to every AI call in the pipeline
     config.use_channel(cfg)  # the channel's quality and image model, in this thread, for this video only
+    try:   # a helper machine drawing this video's pictures says on the portal whose video it draws (images.serving)
+        from . import cloud
+
+        images.help_as(cloud.worker_id(), str(v["meta"].get("hub") or ""), vid)
+    except Exception:  # noqa: BLE001
+        pass
     proj = project_dir(vid)
     # tasks.download reports progress with replace=True: skip those so the video log is not flooded
     log = lambda m, replace=False: None if replace else db.log(vid, m)  # noqa: E731
@@ -3310,6 +3316,10 @@ def _work_once() -> None:
         _pause.update(until=0.0, reason="", quota=False)
     if _pause["until"] > time.time():
         _wake.wait(timeout=5)
+        _wake.clear()
+        return
+    if not _tails and images.serving():   # its ComfyUI draws another machine's video (images.helpers): nothing of its own, no update
+        _wake.wait(timeout=10)
         _wake.clear()
         return
     try:  # a new build is installed between two videos, like a job of its own (updater.between_jobs) - never under a render

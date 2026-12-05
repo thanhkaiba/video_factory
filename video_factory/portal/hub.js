@@ -81,6 +81,14 @@
   const fitOf = (wid, key) => H.workers[wid]?.fit?.[key];
   const runners = (key) => { const c = H.channels[key]; if (c?.owner) return [c.owner]; return machines().filter((id) => (!c?.workers || c.workers[id]) && fitOf(id, key)?.ok); };
   const ownNote = (c) => (c?.owner ? note(`Kênh này do máy <b>${e(wname(c.owner))}</b> tự chạy và chỉ đồng bộ lên server: video thêm ở đây do máy đó làm; thiết lập kênh, nhân vật, sách sửa trên máy đó.`) : "");
+  // a machine whose ComfyUI draws the pictures of another machine's video (that machine's comfy_helpers): which video,
+  // for which machine; the machine making the video says who draws with it
+  const helpersOf = (id) => Object.keys(H.workers).filter((w) => w !== id && live(w) && H.workers[w]?.info?.helping?.worker === id && !H.workers[w]?.info?.doing);
+  function helpLabel(h) {
+    const j = H.jobs[h.hub], no = j?.local_id || h.vid;
+    const what = !boss() && !(j && !foreign(j)) ? "video của kênh khác" : `${no ? `#${no} ` : ""}${j ? `${H.channels[j.channel]?.name ? `${H.channels[j.channel].name} · ` : ""}${jobName(j)}` : "video"}`;
+    return `Đang vẽ ảnh giúp ${wname(h.worker)}: ${what}`;
+  }
   function stateOf(id) {
     if (H.reg[id]?.revoked) return ["Đã thu hồi", "bad"];
     const w = H.workers[id];
@@ -90,8 +98,10 @@
     if (i.state === "setup" && !i.doing) return [`Đang cài đặt${i.task ? ": " + i.task : ""}`, "warn"];
     if (i.update && !i.update.error || /^Đang cập nhật chương trình/.test(i.alert || "")) return [`Đang cập nhật${i.update?.percent ? ` · ${Math.round(i.update.percent)}%` : ""}`, "warn"];
     if (i.alert) return [`Tạm dừng: ${i.alert}`, "warn"];
+    if (i.helping && !i.doing) return [helpLabel(i.helping), "run"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
-    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    const hs = helpersOf(id);
+    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)${hs.length ? ` · ${hs.map(wname).join(", ")} vẽ ảnh cùng` : ""}` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
@@ -114,7 +124,7 @@
   function workerMood(id) {
     if (H.reg[id]?.revoked || !live(id)) return "offline";
     const info = H.workers[id]?.info || {};
-    return info.state === "setup" || (!info.alert && !!info.doing && ["busy", "running", "setup"].includes(info.state)) ? "running" : "online";
+    return info.state === "setup" || (!info.alert && !!(info.doing || info.helping) && ["busy", "running", "setup"].includes(info.state)) ? "running" : "online";
   }
   function workerPortrait(id) {
     const mood = workerMood(id);
@@ -765,8 +775,8 @@
     const ids = machines();
     $v().innerHTML = `<section class="mg-sec">${secHead("01", "Máy làm video", "マシン")}${ids.length ? `<div class="sp-chans">${ids.map((id) => {
       const w = H.workers[id] || {}, info = w.info || {}, on = live(id), doing = info.doing;
-      return `<div class="sp-mach"><div class="sp-mach-h"><b>${e(wname(id))}</b><span class="badge ${on ? (doing ? "run" : "ok") : ""}">${on ? (doing ? "Đang làm video" : "Rảnh") : "Tắt"}</span></div>
-        ${on && doing ? `<small class="worker-next">Đang làm: <b>${e(stateOf(id)[0].replace(/^Đang làm: /, ""))}</b></small>` : ""}
+      return `<div class="sp-mach"><div class="sp-mach-h"><b>${e(wname(id))}</b><span class="badge ${on ? (doing || info.helping ? "run" : "ok") : ""}">${on ? (doing ? "Đang làm video" : info.helping ? "Đang vẽ giúp" : "Rảnh") : "Tắt"}</span></div>
+        ${on && doing ? `<small class="worker-next">Đang làm: <b>${e(stateOf(id)[0].replace(/^Đang làm: /, ""))}</b></small>` : on && info.helping ? `<small class="worker-next">${e(helpLabel(info.helping))}</small>` : ""}
         ${on ? nextSlot(id) : ""}
         ${on ? miniLoad(info.m) : `<span class="muted">${info.at ? `Tắt từ ${ago(info.at)}` : "Chưa từng kết nối"}</span>`}</div>`;
     }).join("")}</div>` : emptyState("Chưa có máy nào làm video.", "", "noMachines")}</section>`;
@@ -1029,8 +1039,8 @@
     const pct = doing ? Math.max(0, Math.min(100, Math.round((Number(doing.progress) || 0) * 100))) : 0;
     // the art shows the state: is-run glows, is-hot (too warm, or stopped on a problem) gets a red rim, off is grey with a "đã về" tag
     const hot = on && (!!info.alert || info.m?.cpu_temp >= 90 || (info.m?.gpus || []).some((g) => g.temp >= 85));
-    return `<a class="mg-mach ${on ? (hot ? "is-hot" : doing ? "is-run" : "is-idle") : "off"}" href="${href("m", id)}" style="--i:${i}">${host("m" + id, true)}<span class="mg-chan-in">
-      <span class="mg-mach-h"><b>${e(wname(id))}</b><span class="badge ${cls}">${on ? (doing ? "Đang chạy" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span>${behind(id) ? `<span class="badge warn" title="Máy chạy bản ${e(verOf(id))}; bản mới nhất là ${e(H.latest.tag)}">Có bản mới</span>` : ""}</span>${moodLine(id)}
+    return `<a class="mg-mach ${on ? (hot ? "is-hot" : doing || info.helping ? "is-run" : "is-idle") : "off"}" href="${href("m", id)}" style="--i:${i}">${host("m" + id, true)}<span class="mg-chan-in">
+      <span class="mg-mach-h"><b>${e(wname(id))}</b><span class="badge ${cls}">${on ? (doing ? "Đang chạy" : info.helping ? "Đang vẽ giúp" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span>${behind(id) ? `<span class="badge warn" title="Máy chạy bản ${e(verOf(id))}; bản mới nhất là ${e(H.latest.tag)}">Có bản mới</span>` : ""}</span>${moodLine(id)}
       <small class="mg-mach-doing">${e(label)}</small>
       ${on && doing ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}
       ${on ? nextSlot(id) : ""}
@@ -3358,7 +3368,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   function statusView(id) {
     const i = H.workers[id]?.info || {}, on = live(id), [st, cls] = stateOf(id), d = i.doing, mood = workerMood(id);
     const pct = d ? Math.max(0, Math.min(100, Math.round((Number(d.progress) || 0) * 100))) : 0;
-    const big = H.reg[id]?.revoked ? "Đã thu hồi" : on ? (i.state === "setup" && !i.doing ? "Đang cài đặt" : i.alert ? "Tạm dừng · cần bạn xem" : mood === "running" ? "Đang làm video" : "Online · sẵn sàng") : i.at ? "Offline · đang ngủ" : "Chưa kết nối lần nào";
+    const big = H.reg[id]?.revoked ? "Đã thu hồi" : on ? (i.state === "setup" && !i.doing ? "Đang cài đặt" : i.alert ? "Tạm dừng · cần bạn xem" : mood === "running" ? (i.helping && !i.doing ? `Đang vẽ ảnh giúp ${wname(i.helping.worker)}` : "Đang làm video") : "Online · sẵn sàng") : i.at ? "Offline · đang ngủ" : "Chưa kết nối lần nào";
     const small = on ? st : i.at ? `Liên lạc cuối ${ago(i.at)}` : "Chờ dán mã ghép nối trên máy";
     return `<div class="md-status ${on ? cls || "ok" : "off"}"><span class="md-dot" aria-hidden="true"></span><div class="md-status-t"><b>${e(big)}</b><small>${e(small)}</small>${on && d ? `<span class="mg-bar"><i style="width:${pct}%"></i></span>` : ""}</div>${on ? `<span class="md-q"><b>${Number(i.queued) || 0}</b> video chờ</span>` : ""}</div>`;
   }
