@@ -900,3 +900,12 @@ html body .cast-add[hidden] { display: none; }
 .lr p { margin: 0 0 2px; }
 #wf-credits { display: none !important; }
 .fl-local svg { width: 20px; height: 20px; stroke: #fff; } .fl-chip.warn small { color: #d97706 !important; font-weight: 700; }
+/* chart colours after YouTube Studio: blue for videos, red-orange for Shorts; hover darkens, never white */
+.ch-svg .b, html body .ch-svg .b:not(.sh) { fill: #3ea6ff !important; }
+.ch-svg .b.sh { fill: #ff4e45 !important; }
+.ch-svg .ch-col:hover .b:not(.sh), .ch-svg .ch-col.on .b:not(.sh) { fill: #1a73e8 !important; }
+.ch-svg .ch-col:hover .b.sh, .ch-svg .ch-col.on .b.sh { fill: #d93025 !important; }
+.ch-svg .ch-col:hover .hit, .ch-svg .ch-col.on .hit { fill: rgba(62, 166, 255, .1) !important; }
+.ch-split .lg { background: #3ea6ff !important; } .ch-split .lg.sh { background: #ff4e45 !important; }
+.ch-svg text { font-family: var(--ui) !important; }
+html body .ch-geo-bar i { background: #3ea6ff !important; }
