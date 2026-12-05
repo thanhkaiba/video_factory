@@ -2802,28 +2802,57 @@ def retry_shorts() -> int:
     return n
 
 
-def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tuple[float, float, str]:
-    """(start, length, why) of the Short: the stretch the AI finds strongest (whole scenes, never more than `secs`), or
-    the opening when it cannot say or the channel asked for the opening."""
-    if cfg.get("teaser_pick") == "opening" or not (proj / "scenes_at.json").exists() or not script.has_key():
-        return 0.0, float(secs), ""
-    spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
-    sb = load_storyboard(vid) or {}
-    scenes = sb.get("scenes") or []
-    if len(scenes) != len(spans) or len(scenes) < 4:
-        return 0.0, float(secs), ""
-    items = [{"start": a, "dur": d, "text": sc.get("narration", "")} for (a, d), sc in zip(spans, scenes)]
+def _sentences(events: list) -> list[dict]:
+    """The episode's spoken lines as whole sentences [{start, dur, text}], from its timed captions (subs.json): a
+    caption ends a sentence at . ! ? ... (or where the voice pauses for more than a second)."""
+    out, cur = [], None
+    for a, b, x in events:
+        x = str(x or "").strip()
+        if not x:
+            continue
+        if cur and a - cur["end"] > 1.0:
+            out.append(cur)
+            cur = None
+        cur = {"start": a, "end": b, "text": x} if cur is None else {**cur, "end": b, "text": cur["text"] + " " + x}
+        if re.search(r"[.!?\u2026\u3002\uff01\uff1f][\"'\u201d\u2019)]*$", x):
+            out.append(cur)
+            cur = None
+    if cur:
+        out.append(cur)
+    return [{"start": c["start"], "dur": max(0.1, c["end"] - c["start"]), "text": c["text"]} for c in out]
+
+
+def _teaser_window(vid: int, proj: Path, cfg: dict, secs: int, title: str) -> tuple[float, float, str, str]:
+    """(start, length, why, hook) of the Short: the run of sentences (scenes, for a video made before sentences were
+    kept) the AI finds strongest, never more than `secs`, with a headline of its own; or the opening when it cannot say
+    or the channel asked for the opening."""
+    if cfg.get("teaser_pick") == "opening" or not script.has_key():
+        return 0.0, float(secs), "", ""
+    items = []
+    if (proj / "subs.json").exists():
+        items = _sentences(json.loads((proj / "subs.json").read_text(encoding="utf-8")))
+    if len(items) < 8 and (proj / "scenes_at.json").exists():
+        spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
+        scenes = (load_storyboard(vid) or {}).get("scenes") or []
+        if len(scenes) == len(spans):
+            items = [{"start": a, "dur": d, "text": sc.get("narration", "")} for (a, d), sc in zip(spans, scenes)]
+    if len(items) < 4:
+        return 0.0, float(secs), "", ""
+    lo = max(20.0, secs * 0.6)
     with llm.channel(cfg):
-        got = script.pick_teaser(items, max(15.0, secs * 0.55), float(secs), title)
+        got = script.pick_teaser(items, lo, float(secs), title, languages.get(cfg.get("language") or "vi")["name"])
     first, last = int(got.get("first", -1)), int(got.get("last", -1))
     if not (0 <= first <= last < len(items)):
-        return 0.0, float(secs), ""
-    while last > first and items[last]["start"] + items[last]["dur"] - items[first]["start"] > secs:
-        last -= 1   # longer than a Short may be: end a scene earlier
-    while last + 1 < len(items) and items[last + 1]["start"] + items[last + 1]["dur"] - items[first]["start"] <= secs * 0.55:
-        last += 1   # too short to carry anything: take the next scene too
-    t0 = max(0.0, items[first]["start"] - 0.1)
-    return t0, min(float(secs), items[last]["start"] + items[last]["dur"] - t0), str(got.get("why") or "")[:200]
+        return 0.0, float(secs), "", ""
+    end = lambda k: items[k]["start"] + items[k]["dur"]  # noqa: E731
+    while last > first and end(last) - items[first]["start"] > secs - 0.5:
+        last -= 1   # longer than a Short may be: end a line earlier
+    while last + 1 < len(items) and end(last + 1) - items[first]["start"] <= lo:
+        last += 1   # too short to carry anything: take the next line too
+    t0 = max(0.0, items[first]["start"] - 0.12)   # the hook from its first syllable: no silence before it
+    length = min(float(secs), end(last) + 0.35 - t0)   # and the last word whole, with a breath
+    hook = re.sub(r"\s+", " ", str(got.get("hook") or "")).strip().strip('"\u201c\u201d')[:70]
+    return t0, length, str(got.get("why") or "")[:200], hook
 
 
 # The Short's layout, in its 1080 x 1920 frame. YouTube lays its own controls over a Short - the channel, the description
@@ -2864,7 +2893,8 @@ def teaser_text(proj: Path, cfg: dict, title: str, cta: str, events: list, t0: f
         events, t0, length, proj / "teaser.ass", lang, body, cfg.get("subtitle_highlight") or accent,
         bottom=1920 - (TEASER["pic_y"] + TEASER["pic_h"] - 26), size=TEASER["cap_size"], left=70, right=150,
         title={"lines": lines, "family": head if head_font else body, "size": size, "x": 540, "y": TEASER["pic_y"] - 28, "hot": hot},
-        cta={"text": cta, "y": TEASER["pic_y"] + TEASER["pic_h"] + 30, "size": TEASER["cta_size"], "from": length - TEASER["cta_secs"]})
+        # the way to the full episode in the last fifth (practice: past 80 %, never at the start), at least its 4.5 s
+        cta={"text": cta, "y": TEASER["pic_y"] + TEASER["pic_h"] + 30, "size": TEASER["cta_size"], "from": length - max(TEASER["cta_secs"], min(9.0, length * 0.2))})
     return f",ass=teaser.ass:fontsdir={os.path.relpath(config.FONTS, proj).replace(os.sep, '/')}"
 
 
@@ -2926,10 +2956,11 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
         # which stretch: the strongest one the AI finds (or the opening)
         try:
-            t0, length, why = _teaser_window(vid, proj, cfg, secs, title)
+            t0, length, why, hook = _teaser_window(vid, proj, cfg, secs, title)
         except Exception as e:  # noqa: BLE001 - the opening is always there
             db.log(vid, f"Shorts: AI chưa chọn được đoạn ({e}); dùng đoạn mở đầu.")
-            t0, length, why = 0.0, float(secs), ""
+            t0, length, why, hook = 0.0, float(secs), "", ""
+        headline = hook or title   # the Short's own hook over the clip and as its title (the episode's title otherwise)
         # the whole width of the picture is kept (fitted into the band, never cut at the sides: the name tags and
         # words at its edges stay whole)
         # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
@@ -2938,16 +2969,16 @@ def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
         events = []
         if (proj / "subs.json").exists():
             events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
-        caps = teaser_text(proj, cfg, title, cta, events, t0, length)
+        caps = teaser_text(proj, cfg, headline, cta, events, t0, length)
         keep = "crop=iw:ih*0.78:0:0," if burned and events and caps else ""
         vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
               f"[b]{keep}scale=1080:{TEASER['pic_h']}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}+({TEASER['pic_h']}-h)/2{caps}[v]")
-        db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + "...")
+        db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
         db.log(vid, "Shorts: đã cắt xong, đang tải lên YouTube...")
-        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
-        tid = youtube.upload(ch["id"], out, f"{title} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
+        desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
+        tid = youtube.upload(ch["id"], out, f"{headline} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
                              lambda m: db.log(vid, f"Shorts: {m}"), lambda f: None)
         db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_id": tid})
         db.log(vid, f"Đã đăng Shorts dẫn về tập: https://youtube.com/shorts/{tid}")

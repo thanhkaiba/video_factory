@@ -169,25 +169,36 @@ def _ask(system: str, content: str, schema: dict, max_tokens: int = 32000, role:
     return llm.ask(system, content, schema, role=role, images=images, max_tokens=max_tokens)
 
 
-TEASER_SCHEMA = {"type": "object", "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}, "why": {"type": "string"}},
-                 "required": ["first", "last", "why"], "additionalProperties": False}
+TEASER_SCHEMA = {"type": "object", "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}, "hook": {"type": "string"}, "why": {"type": "string"}},
+                 "required": ["first", "last", "hook", "why"], "additionalProperties": False}
 
 
-def pick_teaser(scenes: list[dict], lo: float, hi: float, title: str = "") -> dict:
-    """scenes: [{start, dur, text}] of a finished long video. The run of scenes that makes the best Short pointing to it:
-    {first, last, why} (indexes, inclusive)."""
-    lines = "\n".join(f"[{i}] {s['start']:.0f}-{s['start'] + s['dur']:.0f}s: {s['text']}" for i, s in enumerate(scenes))
+def pick_teaser(lines: list[dict], lo: float, hi: float, title: str = "", lang: str = "") -> dict:
+    """lines: [{start, dur, text}] of a finished long video, sentence by sentence (or scene by scene). The run that makes
+    the best Short pointing to it: {first, last, hook, why} (indexes, inclusive; hook: its on-screen headline and title).
+
+    What a Short cut from a long video needs (2026 practice): the first second IS the hook (no scene-setting, no
+    context it needs, the most arresting line first); a hook of its own written for it, not the episode's title; one
+    small arc (grab, rise, a turn) that stands alone; an end left open that makes the full episode the answer and that
+    runs back into its first line when the Short replays; never the ending or the twist."""
+    rows = "\n".join(f"[{i}] {s['start']:.0f}-{s['start'] + s['dur']:.0f}s: {s['text']}" for i, s in enumerate(lines))
     system = (
-        "You cut a YouTube Shorts teaser out of a long narrated episode; its only job is to bring viewers to the full "
-        f"episode. Pick ONE run of consecutive scenes lasting between {lo:.0f} and {hi:.0f} seconds in total that works "
-        "for someone who has never seen the episode: its FIRST line grabs at once (a surprise, a conflict, a strange "
-        "detail, a question), it carries a feeling (funny, tense, moving), it is understandable without what came "
-        "before, and it ENDS on a turn or an open question that the full episode answers. Never the ending, never the "
-        "twist or the line that resolves the story. The episode's opening is a fine choice only when it truly is the "
-        "strongest stretch."
+        "You cut a YouTube Shorts clip out of a long narrated episode; its job is to stop the scroll and send viewers to "
+        f"the full episode. Pick ONE run of consecutive lines lasting between {lo:.0f} and {hi:.0f} seconds in total.\n"
+        "- Its FIRST line is the hook and must grab within the first second for someone who knows nothing: a conflict, "
+        "a danger, a strange detail, a sharp question, a line of dialogue in the middle of the action. Never a line that "
+        "sets the scene (dates, places, 'once upon a time'), introduces people or needs what came before to make sense.\n"
+        "- The run is one small arc that stands alone: grab, something rises or gets worse, a turn.\n"
+        "- It ENDS on a line that leaves the viewer wanting the answer (a question, a threat, a decision not yet taken), "
+        "ideally one that runs naturally back into the first line when the Short replays. Never the story's ending, "
+        "the twist or the line that resolves it.\n"
+        "- Prefer runs with feeling (tension, humour, something moving) and concrete pictures over summary or explanation.\n"
+        f"Then write HOOK: the headline shown big over the whole clip and used as its title, in {lang or 'the language of the narration'}, "
+        "at most 8 words, a curiosity gap about exactly what this clip shows (a number, a stake or a question works); "
+        "true to the clip, no spoiler, no clickbait it does not pay off, not the episode's title."
     )
-    return _ask(system, f"Episode: {title}\n\nScenes (index, time, narration):\n{lines}\n\nReturn the index of the first and of the last scene of the run, and in one short sentence why it works.",
-                TEASER_SCHEMA, max_tokens=1200)
+    return _ask(system, f"Episode: {title}\n\nLines (index, time, narration):\n{rows}\n\nReturn the first and last index of the run, the hook, and in one short sentence why it works.",
+                TEASER_SCHEMA, max_tokens=1500)
 
 
 def _system(ch: dict) -> str:
