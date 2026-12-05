@@ -7,6 +7,12 @@ service firebase.storage {
     match /vf/{uid}/{allPaths=**} {
       allow read, write: if request.auth != null && request.auth.token.owner == uid;
     }
+    // The owner's voices (Giọng của tôi): the owner puts the recordings here from the portal, the workers download
+    // them (the rule above). At most 30 MB a file, like the zip they come from.
+    match /vf/{uid}/voices/{allPaths=**} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && request.auth.uid == uid && (request.resource == null || request.resource.size < 30 * 1024 * 1024);
+    }
     match /{allPaths=**} {
       allow read, write: if false;
     }

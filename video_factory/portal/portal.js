@@ -43,6 +43,19 @@
     if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
     return d.result;
   }
+  // A file in Firebase Storage, as the signed-in owner (storage.rules: vf/<uid>/voices/...).
+  const stUrl = () => `https://firebasestorage.googleapis.com/v0/b/${C.firebase?.storageBucket}/o`;
+  async function storagePut(name, data, ctype) {
+    await tok();
+    const r = await fetch(`${stUrl()}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": ctype || "application/octet-stream", Authorization: `Firebase ${st.token}` }, body: data });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Storage từ chối (phiên đăng nhập hết hạn, hoặc luật Storage chưa cập nhật)." : `Không tải được file lên Storage (lỗi ${r.status}).`);
+    return r.json();
+  }
+  async function storageDel(name) {
+    await tok();
+    const r = await fetch(`${stUrl()}/${encodeURIComponent(name)}`, { method: "DELETE", headers: { Authorization: `Firebase ${st.token}` } });
+    if (!r.ok && r.status !== 404) throw new Error(`Không xoá được file trên Storage (lỗi ${r.status}).`);
+  }
   async function rest(method, p, data) {
     const r = await net(url(p), { method, body: data === undefined ? undefined : JSON.stringify(data) });
     if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Phiên đăng nhập hết hạn hoặc tài khoản này không có quyền." : `${method === "GET" ? "Không đọc được dữ liệu" : "Không ghi được yêu cầu"} (${r.status}).`);
@@ -430,7 +443,7 @@
     api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut(),
     takeOpen: () => { const v = +localStorage.getItem("vf-open") || 0; localStorage.removeItem("vf-open"); return v; },
     // for the admin pages (hub.js)
-    rest, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
+    rest, storagePut, storageDel, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, now, banner, workersLite,
     // a picture of a machine's video for the admin pages: a link that works here (a small copy inline, or Storage)

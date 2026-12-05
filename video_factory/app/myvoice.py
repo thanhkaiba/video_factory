@@ -9,12 +9,13 @@ of the matching feeling (DELIVERY_EMO), and the plain one stands in for a feelin
 On a machine a voice is the folder config.VOICES/<name>/: the recordings as given, a .wav copy of each for the
 model, and voice.json ({"files": {feeling: {"file", "wav", "text", "dur", "hash", ...}}, "hash", ...}).
 
-The portal keeps the voices of the owner in the database (vfv/<owner uid>/, never in Storage):
+The portal keeps the owner's voices as files in Storage and their small description in the database:
     vfv/<uid>/_i/<name>              {"hash", "at", "gender", "age", "emos"}   the small index every machine reads
-    vfv/<uid>/<name>/m               the manifest: the voice.json above, without local paths
-    vfv/<uid>/<name>/f/<feeling>     the recording, base64 in parts {"0": "...", "1": "...", ...}
+    vfv/<uid>/<name>/m               the manifest: the voice.json above, without local paths; each recording's
+                                     "path" is its file in Storage (vf/<uid>/voices/<name>/<feeling>-<hash>.<ext>)
+    (vfv/<uid>/<name>/f/<feeling>    a voice saved before: the recording base64 in parts - still read)
 A machine reads the index now and then, and downloads only a voice it does not have with that hash - and of it
-only the recordings whose hash it does not already hold. So each recording crosses the database once per machine.
+only the recordings whose hash it does not already hold, to its own disk. The database carries a few KB a voice.
 """
 from __future__ import annotations
 
@@ -349,9 +350,13 @@ def _fetch(base: str, name: str, entry: dict, log) -> None:
         if old and old.get("hash") == f["hash"] and have_dir and (have_dir / old["file"]).exists():
             shutil.copyfile(have_dir / old["file"], dst)  # the same recording is here already: not downloaded again
         else:
-            parts = cloud._db("GET", f"{base}/{q(name, safe='')}/f/{emo}", timeout=180)
-            seq = parts if isinstance(parts, list) else [parts[k] for k in sorted(parts, key=int)] if isinstance(parts, dict) else []
-            raw = b"".join(base64.b64decode(str(p or "")) for p in seq)  # each part is encoded on its own (with its padding)
+            if f.get("path"):   # the file in Storage, downloaded to this machine
+                cloud.get_file(str(f["path"]), dst)
+                raw = dst.read_bytes()
+            else:   # a voice saved before recordings went to Storage: base64 parts in the database
+                parts = cloud._db("GET", f"{base}/{q(name, safe='')}/f/{emo}", timeout=180)
+                seq = parts if isinstance(parts, list) else [parts[k] for k in sorted(parts, key=int)] if isinstance(parts, dict) else []
+                raw = b"".join(base64.b64decode(str(p or "")) for p in seq)  # each part is encoded on its own (with its padding)
             if hashlib.sha256(raw).hexdigest() != f["hash"]:
                 raise VoiceError(f"file {emo} tải về không khớp mã kiểm tra")
             dst.write_bytes(raw)

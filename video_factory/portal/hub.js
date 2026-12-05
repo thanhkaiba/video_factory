@@ -5755,25 +5755,34 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       return { ok: !problems.length, problems, skipped, files: rows };
     },
     b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
-    // written once: the recordings in parts, then the manifest, then the index entry the machines look at (last,
-    // so a machine never sees a voice half-written)
+    // the recording's file in Storage (the database keeps only the manifest and the index: a few KB a voice)
+    file: (name, r) => `vf/${R().uid()}/voices/${name}/${r.emotion}-${r.hash.slice(0, 16)}${r.ext}`,
+    TYPE: { ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac" },
+    // written once: the recordings to Storage, then the manifest, then the index entry the machines look at (last, so
+    // a machine never sees a voice half-written); the files of the voice's earlier version that are not used any more go
     async upload(name, gender, age, report, progress) {
       const rows = report.files.filter((r) => r.ok), files = {};
-      for (const r of rows) files[r.emotion] = { ext: r.ext, orig: r.file, text: r.text, dur: r.dur, peak: r.peak, size: r.size, hash: r.hash, n: Math.ceil(r.size / MV.PART) };
+      for (const r of rows) files[r.emotion] = { ext: r.ext, orig: r.file, text: r.text, dur: r.dur, peak: r.peak, size: r.size, hash: r.hash, path: MV.file(name, r) };
       const hash = await MV.voiceHash(files), total = rows.reduce((n, r) => n + r.size, 0);
+      const before = (await R().db("GET", MV.path(`${name}/m`)).catch(() => null))?.files || {};
       let sent = 0;
-      await R().db("DELETE", MV.path(name));
-      for (const r of rows) for (let i = 0, k = 0; i < r.data.length; i += MV.PART, k++) {
-        const piece = r.data.subarray(i, i + MV.PART);
-        await R().db("PUT", MV.path(`${name}/f/${r.emotion}/${k}`), MV.b64(piece));
-        sent += piece.length; progress?.(sent / total);
+      for (const r of rows) {
+        await R().storagePut(files[r.emotion].path, r.data, MV.TYPE[r.ext]);
+        sent += r.size; progress?.(sent / total);
       }
       const at = Date.now();
+      await R().db("DELETE", MV.path(name));   // (and the recordings of a voice saved before, kept in the database)
       await R().db("PUT", MV.path(`${name}/m`), { name, gender, age, hash, at, files });
       await R().db("PUT", MV.path(`_i/${name}`), { hash, at, gender, age, emos: Object.keys(files).join(","), size: total });
+      const keep = new Set(Object.values(files).map((f) => f.path));
+      for (const f of Object.values(before)) if (f.path && !keep.has(f.path)) await R().storageDel(f.path).catch(() => {});
       return hash;
     },
-    async remove(name) { await R().db("DELETE", MV.path(`_i/${name}`)); await R().db("DELETE", MV.path(name)); },
+    async remove(name) {
+      const m = await R().db("GET", MV.path(`${name}/m`)).catch(() => null);
+      await R().db("DELETE", MV.path(`_i/${name}`)); await R().db("DELETE", MV.path(name));
+      for (const f of Object.values(m?.files || {})) if (f.path) await R().storageDel(f.path).catch(() => {});
+    },
     // for the channel's voice list when the engine is VoxCPM2: straight from the index, no machine needed
     async list() { return Object.entries(await MV.index()).sort().map(([id, v]) => ({ id, name: `${id} (${String(v.emos || "").split(",").filter(Boolean).length} cảm xúc)` })); },
   };
