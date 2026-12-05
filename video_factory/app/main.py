@@ -2648,6 +2648,113 @@ def channel_banner_set(cid: int, body: dict):
     return {"ok": True, "youtube": True, "note": "Đã đặt ảnh bìa mới cho kênh trên YouTube (YouTube có thể mất vài phút mới hiện)."}
 
 
+# --- a video of the channel's YouTube (made here or elsewhere): privacy, delete, a new thumbnail
+def _yt_channel(cid: int) -> dict:
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    if not ch.get("yt_connected"):
+        _fail(ValueError("Kênh chưa đăng nhập YouTube."))
+    return ch
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/privacy")
+def yt_video_privacy(cid: int, yid: str, body: dict):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    try:
+        youtube.set_privacy(cid, yid, str(body.get("privacy") or ""))
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/delete")
+def yt_video_delete(cid: int, yid: str):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    try:
+        youtube.delete_video(cid, yid)
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa xoá: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/draw")
+def yt_thumb_draw(cid: int, yid: str, body: dict):
+    """A new thumbnail background: from the owner's wish, else from the title and the channel's look."""
+    from . import art, ytprofile
+
+    ch = _yt_channel(cid)
+    item = next((i for i in ytprofile.load(cid).get("items") or [] if i.get("id") == yid), {})
+    c, want = ch["config"], str(body.get("req") or "").strip()
+    idea = (f"Thumbnail picture for the video '{item.get('title') or ''}' of the channel '{ch['name']}'. "
+            + (f"The owner wants: {want}. " if want else "Show its most dramatic moment, one character's strong emotion. ")
+            + f"Visual style: {c.get('style_prompt') or 'its own'}.")
+    place = str(body.get("place") or "")
+    try:
+        return art.start({"kind": "thumb", "idea": idea, "cfg": c, "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/compose")
+def yt_thumb_compose(cid: int, yid: str, body: dict):
+    """The drawn background with the hook in big letters (the owner's words, else the AI's from the title); a preview."""
+    import base64
+
+    from . import art, ytprofile
+    from .pipeline import thumbnail as thumb
+
+    ch = _yt_channel(cid)
+    raw = art.full(str(body.get("art") or ""))
+    if not raw:
+        _fail(ValueError("Ảnh nền không còn (giữ một giờ): vẽ lại."))
+    item = next((i for i in ytprofile.load(cid).get("items") or [] if i.get("id") == yid), {})
+    words = str(body.get("text") or "").strip()
+    if words:
+        lines, hi = [x.strip() for x in words.split("/") if x.strip()][:3], ""
+    else:
+        try:
+            r = llm.ask("You write YouTube thumbnail text.", f"Video title: {item.get('title') or ''}\nLanguage: {ch['config'].get('language')}\n"
+                        + (f"The owner wants: {body.get('req')}\n" if body.get("req") else "")
+                        + "Write 2 or 3 very short lines (2-4 words each, at most 26 characters in all) in the video's language that make people click; "
+                        "and the one word to highlight. Never the whole title.",
+                        {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}}, "highlight": {"type": "string"}}, "required": ["lines", "highlight"]}, max_tokens=800)
+            lines, hi = [str(x) for x in r.get("lines") or []][:3], str(r.get("highlight") or "")
+        except Exception as e:  # noqa: BLE001
+            _fail(e)
+    d = config.DATA / "art"
+    d.mkdir(parents=True, exist_ok=True)
+    bg, out = d / f"thumbbg_{yid}.jpg", d / f"thumb_{yid}.jpg"
+    bg.write_bytes(raw)
+    try:
+        thumb.compose(bg, out, lines, hi, ch["config"].get("language") or "vi", "long")
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(out.read_bytes()).decode(), "lines": lines}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/set")
+def yt_thumb_set(cid: int, yid: str):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    out = config.DATA / "art" / f"thumb_{yid}.jpg"
+    if not out.exists():
+        _fail(ValueError("Chưa có thumbnail mới: vẽ trước."))
+    try:
+        youtube.set_thumbnail(cid, yid, out)
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận thumbnail: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
 # --- the reviewer's notes, read by an adviser: what to change so they stop coming back
 @app.post("/api/channels/{cid}/review/advise")
 def channel_review_advise(cid: int):

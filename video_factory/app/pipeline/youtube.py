@@ -558,3 +558,21 @@ def set_banner(channel_id: int, path) -> str:
     b.setdefault("image", {})["bannerExternalUrl"] = url
     yt.channels().update(part="brandingSettings", body={"id": me["id"], "brandingSettings": {k: v for k, v in b.items() if k in ("channel", "image")}}).execute()
     return url
+
+
+def set_privacy(channel_id: int, video_id: str, privacy: str) -> None:
+    """public | private | unlisted, now (a scheduled time is dropped: "đăng ngay" is public at once)."""
+    if privacy not in ("public", "private", "unlisted"):
+        raise ValueError("Chế độ không hợp lệ.")
+    yt = _service(channel_id)
+    items = yt.videos().list(part="status", id=video_id).execute().get("items", [])
+    if not items:
+        raise ValueError("Không thấy video này trên kênh.")
+    st = dict(items[0].get("status") or {})
+    new = {"privacyStatus": privacy, "selfDeclaredMadeForKids": bool(st.get("selfDeclaredMadeForKids")), "containsSyntheticMedia": bool(st.get("containsSyntheticMedia", True))}
+    yt.videos().update(part="status", body={"id": video_id, "status": new}).execute()
+
+
+def delete_video(channel_id: int, video_id: str) -> None:
+    """Off YouTube for good (its views and comments go with it)."""
+    _service(channel_id).videos().delete(id=video_id).execute()

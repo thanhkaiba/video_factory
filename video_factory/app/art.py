@@ -22,6 +22,8 @@ from . import config, llm
 KINDS = {
     "avatar": {"draw": (1024, 1024), "give": (800, 800),
                "tail": "square composition, one bold centred subject filling the frame, strong contrast, readable at very small size, no text, no letters"},
+    "thumb": {"draw": (1280, 720), "give": (1280, 720),
+              "tail": "YouTube thumbnail background, one strong emotional subject large on one side, empty calm area on the other side for big text, high contrast, vivid, no text, no letters"},
     "banner": {"draw": (1280, 720), "give": (2560, 1440),
                "tail": "wide panoramic composition, the main subject kept inside the horizontal middle band, calm edges, no text, no letters, no logo"},
 }
@@ -102,7 +104,7 @@ def _run(tid: str, p: dict) -> None:
 def start(body: dict) -> dict:
     kind = str(body.get("kind") or "")
     if kind not in KINDS:
-        raise ValueError("Chỉ vẽ được ảnh đại diện hoặc ảnh bìa.")
+        raise ValueError("Chỉ vẽ được ảnh đại diện, ảnh bìa hoặc nền thumbnail.")
     with _lock:
         now = time.time()
         for k in [k for k, v in _tasks.items() if v["status"] != "running" and now - v.get("ended", now) > KEEP]:

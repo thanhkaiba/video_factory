@@ -886,12 +886,12 @@ function renderChannel(el) {
     <div id="ov-vids"></div>
     <div class="two">
       ${todo.length ? "" : "<!--"}      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
-        <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>${todo.length ? "" : "-->"}
+        <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos" data-new="1">Tạo video mới</button><span></span></div></div>${todo.length ? "" : "-->"}
       ${ch.config.handed_over ? `<div class="card">${note('Kênh này đã được <b>chuyển sang máy khác</b>: máy này không tạo video mới, không tự trả lời bình luận hay boost cho kênh nữa. Muốn chạy lại ở đây: <a href="#/settings">Cài đặt</a> → Portal trên cloud → "Chạy lại ở máy này".')}</div>` : ""}
     </div>
     <div id="ov-made"></div>`;
   drawOverview(ch);
-  el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
+  el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) { if (d.new) nvNext = true; go("channel", ch.id, d.sub); } };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
   if ($("#fb-conn")) $("#fb-conn").onclick = () => act(async () => {
     const r = await api(`/api/facebook/connect/${ch.id}`);
@@ -956,7 +956,7 @@ async function drawOverview(ch) {
         <div class="ov-name"><h1>${esc(y.title || ch.name)}</h1><div class="muted">${[y.handle, y.subs != null ? `${ovNum(y.subs)} người đăng ký` : y.subs_text, fb ? `Trang ${fb.page_name}` : ""].filter(Boolean).map(esc).join(" · ")}</div></div>
         <div class="ov-actions">${y.channel_id ? `<a class="ov-plat yt" href="https://www.youtube.com/channel/${esc(y.channel_id)}" target="_blank" rel="noopener" aria-label="Mở kênh YouTube" title="Mở kênh YouTube">${SVG_YT}</a>` : ""}${fb ? `<a class="ov-plat fb" href="https://www.facebook.com/${esc(fb.page_id || "")}" target="_blank" rel="noopener" aria-label="Mở Trang Facebook" title="Mở Trang Facebook">${SVG_FB}</a>` : ""}
           <button class="ov-plat" id="ov-refresh" type="button" aria-label="Làm mới số liệu" title="Làm mới số liệu${y.at ? ` · cập nhật ${ago(y.at)}` : ""}">${SVG_RE}</button>
-          ${waiting ? `<button class="btn small" data-sub="videos" type="button">${waiting} chờ duyệt</button>` : ""}<button class="btn primary" data-sub="videos" type="button">Tạo video mới</button></div></div></section>`;
+          ${waiting ? `<button class="btn small" data-sub="videos" type="button">${waiting} chờ duyệt</button>` : ""}<button class="btn primary" data-sub="videos" data-new="1" type="button">Tạo video mới</button></div></div></section>`;
   // one number per line, its icon first; a rise in green
   const row = (ic, label, val, o = {}) => `<div class="ov-m${o.up ? " up" : ""}"><span class="ov-m-ic" aria-hidden="true">${ic}</span><span class="ov-m-l">${label}</span><b class="ov-m-v">${o.up && val !== "–" ? OVI.up : ""}${val}</b>${o.sub ? `<span class="ov-m-s${o.subUp ? " up" : ""}">${o.sub}</span>` : ""}</div>`;
   const mu = y.month_uploads || { long: ownMonth, short: 0 };
@@ -1014,12 +1014,12 @@ async function drawOverview(ch) {
 }
 // "Video của kênh": what is on YouTube (Shorts in a row that scrolls sideways, videos in a list), what is on Facebook,
 // and what this machine is making (the list with its filters)
-let cvTab = "";
+let cvTab = "", nvNext = false;   // nvNext: open "Tạo video mới" when the Video page shows
 function chVideosCard(ch) {
   const here = vidsOf(ch.id), busy = here.some((v) => ["queued", "running", "review", "script_review", "refs", "music", "uploading"].includes(v.status));
   const tab = cvTab || (busy ? "here" : "yt");
   const t = (k, ic, label, n = "") => `<button type="button" role="tab" data-cv="${k}" aria-selected="${tab === k}" aria-pressed="${tab === k}">${ic}${label}${n !== "" ? ` <span class="badge">${n}</span>` : ""}</button>`;
-  return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2></div>
+  return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2>${!["vietsub", "book"].includes(ch.config.content_type) ? `<button type="button" class="btn primary" id="nv-open">${icon("plus")} Tạo video mới</button>` : ""}</div>
     <div class="vf-tabs cv-tabs" role="tablist" aria-label="Video của kênh">${t("yt", `<span class="cv-ic yt" aria-hidden="true">${OVI.yt}</span>`, "YouTube")}${t("fb", `<span class="cv-ic fb" aria-hidden="true">${OVI.fb}</span>`, "Facebook", here.filter((v) => v.meta?.fb).length)}${t("here", icon("cpu"), "Làm trên máy này", here.length)}</div>
     <div id="cv-yt" ${tab === "yt" ? "" : "hidden"}>${loading("Đang đọc video trên YouTube…")}</div>
     <div id="cv-fb" ${tab === "fb" ? "" : "hidden"}></div>
@@ -1038,16 +1038,71 @@ function chVideosTabs(ch) {
     const keep = (i) => (i.privacy || "public") === "public" || (i.at || "") >= "2025";   // private ones only from 2025 on
     const sh = (y.all_shorts || y.shorts || []).filter(keep), lo = (y.all_longs || y.longs || []).filter(keep);
     const PRIV = { private: "Riêng tư", unlisted: "Không công khai" }, priv = (i) => PRIV[i.privacy] ? `<span class="cv-priv">${PRIV[i.privacy]}</span>` : "";
+    const stats = (i) => `<span class="cv-stats"><i>${icon("eye")}${ovNum(i.views || 0)}</i>${i.likes != null ? `<i>${icon("like")}${ovNum(i.likes)}</i>` : ""}${i.comments != null ? `<i>${icon("comment")}${ovNum(i.comments)}</i>` : ""}</span>`;
+    const ed = (i) => `<button type="button" class="cv-edit" data-ed="${esc(i.id)}" aria-label="Sửa video: ${esc(i.title)}" title="Sửa">${icon("pencil")}</button>`;
+    const card = (i, cls, w, h) => `<div class="${cls}"><a class="cv-pic" href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="${w}" height="${h}">${priv(i)}${stats(i)}</a>${ed(i)}
+      <a class="cv-t" href="${link(i)}" target="_blank" rel="noopener">${esc(i.title)}</a><span class="cv-d">${date(i.at)}</span></div>`;
     if (!sh.length && !lo.length) { el.innerHTML = `<p class="muted">Chưa đọc được video nào trên YouTube${ch.yt_connected ? "" : `: kết nối YouTube ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a>`}.</p>`; return; }
     el.innerHTML = `${sh.length ? `<section class="cv-sec"><h3><span class="ov-hico sh" aria-hidden="true">${OVI.sh}</span>Short <span class="badge">${sh.length}</span></h3>
-        <div class="cv-shorts" tabindex="0" aria-label="Short, cuộn ngang">${sh.map((i) => `<a class="cv-short" href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="180" height="320">${priv(i)}<span class="t">${esc(i.title)}</span><span class="m">${ovNum(i.views)} lượt xem</span></a>`).join("")}</div></section>` : ""}
+        <div class="cv-shorts" tabindex="0" aria-label="Short, cuộn ngang">${sh.map((i) => card(i, "cv-short", 180, 320)).join("")}</div></section>` : ""}
       ${lo.length ? `<section class="cv-sec"><h3><span class="ov-hico yt" aria-hidden="true">${OVI.yt}</span>Video <span class="badge">${lo.length}</span></h3>
-        <ul class="cv-longs">${lo.map((i) => `<li><a href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="240" height="135"><span class="cv-l"><b>${esc(i.title)}</b>${priv(i)}<span class="muted">${ovNum(i.views)} lượt xem · ${date(i.at)}${i.likes != null ? ` · ${ovNum(i.likes)} thích` : ""}${i.comments != null ? ` · ${ovNum(i.comments)} bình luận` : ""}</span></span></a></li>`).join("")}</ul></section>` : ""}`;
+        <div class="cv-grid">${lo.map((i) => card(i, "cv-long", 320, 180)).join("")}</div></section>` : ""}`;
+    el.querySelectorAll("[data-ed]").forEach((b) => { b.onclick = () => ytEdit(ch, [...sh, ...lo].find((i) => i.id === b.dataset.ed)); });
   }).catch((e) => { const el = $("#cv-yt"); if (el) el.innerHTML = note(esc(e.message), "warn"); });
   const fbBox = $("#cv-fb"), onFb = vidsOf(ch.id).filter((v) => v.meta?.fb);
   if (fbBox) fbBox.innerHTML = !ch.fb?.connected && !onFb.length ? `<p class="muted">Kênh chưa nối Trang Facebook. Nối ở <a href="${hashOf("channel", ch.id, "overview")}">Tổng quan</a> để tự đăng video lên Trang.</p>`
     : onFb.length ? `<ul class="cv-longs">${onFb.map((v) => `<li><a href="${esc(v.meta.fb.url || v.meta.fb.permalink || "#")}" target="_blank" rel="noopener">${v.has_thumb ? `<img src="/files/${v.id}/thumbnail.jpg" alt="" loading="lazy" width="240" height="135">` : '<span class="cv-noimg"></span>'}<span class="cv-l"><b>${esc(v.title || v.topic)}</b><span class="muted">${v.meta.fb.stats?.views != null ? `${ovNum(v.meta.fb.stats.views)} lượt xem · ` : ""}${date(v.publish_at)}</span></span></a></li>`).join("")}</ul>`
     : `<p class="muted">Trang ${esc(ch.fb.page_name || "")} đã nối, chưa có video nào máy này đăng lên Trang.</p>`;
+}
+// one video on the channel's YouTube: public / unlisted / private, post now, cut its Short, a new thumbnail, delete
+function ytEdit(ch, i) {
+  if (!i) return;
+  let d = $("#yt-ed"); if (!d) { d = document.createElement("dialog"); d.id = "yt-ed"; d.className = "fl-drawer yt-ed"; document.body.append(d); }
+  const mine = S.videos.find((v) => v.youtube_id === i.id), cid = ch.id, base = `/api/channels/${cid}/yt/${encodeURIComponent(i.id)}`;
+  const P = S.api_providers || {}, apis = (P.image || []).filter((p) => p.key && apiReady(p)), rentOn = ["vast", "runpod"].some((id) => FLOW_PROVIDERS[id]?.on());
+  const places = [...(S.settings.machine_mode === "rent" || !localOn("image") ? [] : [["local", "Máy này"]]), ...(rentOn ? [["rent", "GPU thuê"]] : []), ...apis.map((p) => [p.id, p.label])];
+  const PV = [["public", "Công khai"], ["unlisted", "Không công khai"], ["private", "Riêng tư"]], cur = i.privacy || "public";
+  const short = !mine ? "Video này không làm trên máy này: máy không có file để cắt Short." : mine.meta?.teaser_id ? "Video này đã có Short." : "";
+  const done = async (msg) => { toast(msg); d.close(); chVideosTabs(ch); };
+  d.innerHTML = `<div class="fl-wide"><header><h2>${esc(i.title)}</h2><button type="button" class="btn icon-only" id="ye-x" aria-label="Đóng">×</button></header><div class="fl-body">
+    ${ch.yt_connected ? "" : note(`Kênh chưa đăng nhập YouTube: đăng nhập ở <a href="${hashOf("channel", cid, "overview")}">Tổng quan</a> để sửa video.`, "warn")}
+    <section class="ye-sec"><h3>Ai xem được</h3><div class="ye-pv" role="radiogroup" aria-label="Ai xem được">${PV.map(([v, t]) => `<button type="button" data-pv="${v}" aria-pressed="${v === cur}" ${ch.yt_connected ? "" : "disabled"}>${t}</button>`).join("")}</div>
+      ${cur !== "public" ? `<button type="button" class="btn primary fit" id="ye-now" ${ch.yt_connected ? "" : "disabled"}>Đăng ngay (công khai)</button>` : ""}</section>
+    ${i.short ? "" : `<section class="ye-sec"><h3>Short</h3><div class="row"><button type="button" class="btn fit" id="ye-short" ${short || !ch.yt_connected ? "disabled" : ""}>${icon("shorts")} Cắt Short</button>${short ? `<span class="muted">${short}</span>` : ""}</div></section>
+    <section class="ye-sec"><h3>Thumbnail</h3>
+      <label class="cast-f"><span>Muốn thumbnail thế nào <small class="muted">(để trống: AI tự xem tiêu đề và chọn cảnh gây tò mò nhất)</small></span><textarea id="ye-req" rows="2" placeholder="Vd: mặt người vợ hoảng hốt cầm cuốn sổ, nền nhà kho tối"></textarea></label>
+      <label class="cast-f"><span>Chữ trên ảnh <small class="muted">(không bắt buộc · dùng / để xuống dòng · trống thì AI viết)</small></span><input id="ye-text" placeholder="Vd: 1.000 ĐIỂM / ĐI ĐÂU?"></label>
+      ${places.length ? `<div class="bn-places" role="radiogroup" aria-label="Máy vẽ">${places.map(([v, t], k) => `<label class="bn-place"><input type="radio" name="ye-place" value="${esc(v)}" ${k ? "" : "checked"}><b>${esc(t)}</b></label>`).join("")}</div>` : note('Chưa có máy nào vẽ được: nối API ảnh hoặc GPU thuê ở <a href="#/settings">Cài đặt</a>.', "warn")}
+      <div class="row"><button type="button" class="btn fit" id="ye-thumb" ${places.length && ch.yt_connected ? "" : "disabled"}>${icon("image")} Tạo lại thumbnail</button><span class="muted" id="ye-st"></span></div><div id="ye-out"></div></section>`}
+    <section class="ye-sec ye-danger"><h3>Xoá khỏi YouTube</h3><p class="muted">Mất luôn lượt xem và bình luận, không lấy lại được.</p><button type="button" class="btn danger fit" id="ye-del" ${ch.yt_connected ? "" : "disabled"}>Xoá video</button></section>
+  </div></div>`;
+  d.showModal();
+  $("#ye-x").onclick = () => d.close();
+  d.querySelectorAll("[data-pv]").forEach((b) => { b.onclick = () => { if (b.dataset.pv === cur) return;
+    act(async () => { await api(`${base}/privacy`, "POST", { privacy: b.dataset.pv }); await done(`Đã chuyển sang ${b.textContent.toLowerCase()}.`); }); }; });
+  if ($("#ye-now")) $("#ye-now").onclick = () => act(async () => { await api(`${base}/privacy`, "POST", { privacy: "public" }); await done("Video đã công khai."); });
+  if ($("#ye-short")) $("#ye-short").onclick = () => act(async () => { await api(`/api/videos/${mine.id}/teaser`, "POST", {}); await done("Đang cắt Short: xong sẽ tự đăng."); });
+  if ($("#ye-del")) $("#ye-del").onclick = () => act(async () => {
+    if (!(await sure(`Xoá hẳn "${i.title}" khỏi YouTube? Lượt xem và bình luận mất luôn, không lấy lại được.`, "Xoá video", true))) return;
+    await api(`${base}/delete`, "POST"); await done("Đã xoá video khỏi YouTube.");
+  });
+  if ($("#ye-thumb")) $("#ye-thumb").onclick = () => act(async () => {
+    const req = $("#ye-req").value.trim(), text = $("#ye-text").value.trim(), place = d.querySelector("[name=ye-place]:checked")?.value;
+    const { id: tid } = await api(`${base}/thumb/draw`, "POST", { req, place }); const t0 = Date.now();
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 3000)); if (!d.open) return;
+      const st = await api(`/api/channel/art/${tid}`);
+      $("#ye-st").textContent = st.status === "running" ? `Đang vẽ nền… ${Math.round((Date.now() - t0) / 1000)} giây` : "";
+      if (st.status === "running") continue;
+      if (st.status !== "done") throw new Error(st.error || "Không vẽ được.");
+      break;
+    }
+    $("#ye-st").textContent = "Đang ghép chữ…";
+    const c = await api(`${base}/thumb/compose`, "POST", { art: tid, text, req }); $("#ye-st").textContent = "";
+    $("#ye-out").innerHTML = `<img class="bn-prev" src="${c.image}" alt="Thumbnail mới"><div class="row"><button type="button" class="btn primary fit" id="ye-set">Đặt lên YouTube</button><span class="muted">Chưa ưng: sửa yêu cầu rồi bấm Tạo lại.</span></div>`;
+    $("#ye-thumb").innerHTML = `${icon("image")} Tạo lại`;
+    $("#ye-set").onclick = () => act(async () => { await api(`${base}/thumb/set`, "POST"); await done("Đã đổi thumbnail trên YouTube."); });
+  });
 }
 // what the channel remembers: the story so far (a few points per episode) and the faults the agent learned from the
 // picture reviews, which every later picture avoids (marked with a star: written by the agent, not by you)
@@ -1654,8 +1709,8 @@ function renderVideos(el, ch) {
   if (ch.config.content_type === "vietsub") return renderVietsub(el, ch);
   if (ch.config.content_type === "book") return renderBook(el, ch);
   el.innerHTML = `
-    <div class="card">
-      <h2>Tạo video mới</h2>
+    <dialog id="nv-dlg" class="fl-drawer nv-dlg" aria-label="Tạo video mới"><div class="fl-wide"><header><h2>Tạo video mới · ${esc(ch.name)}</h2><button type="button" class="btn icon-only" id="nv-x" aria-label="Đóng">×</button></header><div class="fl-body nv-body">
+    <div>
       <div class="nv-spec" aria-label="Video được tạo theo thiết lập của kênh">
         <span class="nv-chip"><b>${story ? "Truyện kể" : "Kiến thức"}</b></span><span class="nv-chip">${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}</span><span class="nv-chip">${esc(langLabel(ch.config.language))}</span>
         <a class="nv-edit" href="${hashOf("channel", ch.id, "settings")}">Sửa thiết lập</a>
@@ -1677,9 +1732,12 @@ function renderVideos(el, ch) {
           <button class="btn primary nv-go" type="button" id="nv-go">Tạo video</button>
         </div>
       </div>
-    </div>
+    </div></div></div></dialog>
     ${chVideosCard(ch)}`;
   bindFilter(); chVideosTabs(ch);
+  const nvd = $("#nv-dlg"); $("#nv-x").onclick = () => nvd.close();
+  if ($("#nv-open")) $("#nv-open").onclick = () => nvd.showModal();
+  if (nvNext) { nvNext = false; nvd.showModal(); }
   const syncCount = () => {
     const n = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean).length;
     $("#nv-auto").disabled = n > 0;
@@ -1698,7 +1756,7 @@ function renderVideos(el, ch) {
     if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
     await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title });
     $("#nv-topics").value = ""; $("#nv-title").value = ""; $("#nv-auto").value = 1; syncCount();
-    await pollVideos();
+    $("#nv-dlg")?.close(); cvTab = "here"; await pollVideos(); renderVideos(el, ch);
   }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
   $("#nv-suggest").onclick = () => act(async () => {
     if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
