@@ -757,7 +757,7 @@
   function pageBanner() {
     const view = document.getElementById('view'); if (!view) return;
     const info = R()?.uid?.() ? paPage() : null;
-    const show = !!info && !view.querySelector('.kv') && [...view.children].some((x) => x !== paBan);
+    const show = false && !!info && !view.querySelector('.kv') && [...view.children].some((x) => x !== paBan);   // the portal now looks like the local app: no manga strip over its pages
     document.documentElement.classList.toggle('pa-on', show);
     if (!show) { if (paBan?.parentNode) paBan.remove(); return; }
     if (!document.getElementById('pa-deco')) { const d = document.createElement('div'); d.id = 'pa-deco'; d.setAttribute('aria-hidden', 'true'); document.body.append(d); }  // fills the empty corner on wide screens
