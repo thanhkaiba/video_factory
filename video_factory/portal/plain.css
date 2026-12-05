@@ -49,3 +49,4 @@ html body #k-dlg .fl-body > [data-krow] > div > div:last-child { grid-column: 1 
 html body #k-dlg .fl-body { overflow-x: hidden; }
 html body #k-dlg .badge { white-space: normal; max-width: 100%; }
 html body #k-dlg input, html body #k-dlg textarea { width: 100%; box-sizing: border-box; }
+html body .vstep { font-size: 12.5px; color: var(--text-2); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }

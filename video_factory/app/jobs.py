@@ -1830,7 +1830,10 @@ def run_pipeline(vid: int) -> None:
         pass
     proj = project_dir(vid)
     # tasks.download reports progress with replace=True: skip those so the video log is not flooded
-    log = lambda m, replace=False: None if replace else db.log(vid, m)  # noqa: E731
+    def log(m, replace=False):
+        if not replace:
+            db.log(vid, m)
+    log.step = lambda t: db.update_video(vid, step=t)   # the running step's count, shown on the video's row (script.py: _step)
 
     def stage(name: str, base: float):
         _check(vid)
@@ -1900,6 +1903,7 @@ def run_pipeline(vid: int) -> None:
         raise RuntimeError("Chưa có AI viết kịch bản dùng được trên máy (Claude Code / Codex / Claude API): video chờ, không làm bản mẫu. "
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
     if not sb:
+        db.update_video(vid, step="Kịch bản: AI đang viết bản đầu")
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
         sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
@@ -1987,7 +1991,7 @@ def run_pipeline(vid: int) -> None:
 
         def tick(k: int):
             _check(vid)
-            db.update_video(vid, progress=0.10 + 0.20 * k / len(todo))
+            db.update_video(vid, progress=0.10 + 0.20 * k / len(todo), step=f"Đọc giọng: xong {k}/{len(todo)} cảnh")
 
         tts.ensure_engine(cfg, log)   # an engine the app installs by itself (Kokoro), the first time a channel needs it
         cast_voices(ch, sb, scenes, log)
@@ -2193,7 +2197,7 @@ def run_pipeline(vid: int) -> None:
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
-        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair,
+        lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n), step=f"Vẽ ảnh: xong {min(n, n - len(todo) + k)}/{n} cảnh"), lambda: _check(vid), repair=repair,
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
         over=lambda left: db.notify(vid, "warn", f"Vẽ ảnh chậm hơn dự tính: {left} cảnh còn lại không vẽ lại nữa để video kịp xong."),
         rejected=learner.add if learner else None,
@@ -2328,7 +2332,7 @@ def run_pipeline(vid: int) -> None:
                 tmp.unlink(missing_ok=True)
                 log(f"Không tạo được clip AI ({e}). Các cảnh này dùng zoom/pan trên ảnh tĩnh.")
                 break
-            db.update_video(vid, progress=0.65 + 0.05 * (k + 1) / len(todo_clips))
+            db.update_video(vid, progress=0.65 + 0.05 * (k + 1) / len(todo_clips), step=f"Làm clip: xong {k + 1}/{len(todo_clips)} clip")
         if clip_qa:
             log(f"Kiểm clip AI: {passed} clip đạt" + (f", {redone} clip phải tạo lại" if redone else "")
                 + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "") + ".")
@@ -2480,7 +2484,7 @@ def run_pipeline(vid: int) -> None:
     stage("render", 0.74)
     with _render_lock:
         _check(vid)
-        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f)), fx=rcfg)
+        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%")), fx=rcfg)
         problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
         if not problems:   # the file is sound: now what is in it, screened before it goes out
             seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
@@ -2715,7 +2719,7 @@ def publish(vid: int) -> None:
             srt = None if cfg.get("subtitle_enabled", True) else proj / "subs.srt"
             yid = youtube.upload(
                 ch["id"], proj / "final.mp4", v["title"], full_description(v["meta"]), v["meta"].get("tags", []), cfg, publish_at,
-                proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f),
+                proj / "thumbnail.jpg", srt, lambda m: db.log(vid, m), lambda f: db.update_video(vid, progress=f, step=f"Tải lên YouTube: {round(100 * f)}%"),
                 on_warn=lambda m: db.notify(vid, "error", f"Ảnh bìa: {v['title']}"),
             )
             uploaded = True

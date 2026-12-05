@@ -919,6 +919,16 @@ def min_score(cfg: dict) -> int:
         return 0
 
 
+def _step(log, text: str) -> None:
+    """The running step's count on the video's row (jobs.py gives the log a .step); a plain print has none."""
+    f = getattr(log, "step", None)
+    if f:
+        try:
+            f(text)
+        except Exception:  # noqa: BLE001 - a count that cannot be written never stops the work
+            pass
+
+
 def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
     """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"].
     A channel with a minimum score gets at least four rounds, and a script still under it raises LowScore."""
@@ -930,11 +940,13 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
         # tried again after it stopped under the minimum: the last round's notes are worked in first, not thrown away
         todo = [i for i in last["issues"] if i["severity"] != "low"] or last["issues"]
         todo = last["issues"]
+        _step(log, f"Kịch bản: sửa theo {len(todo)} góp ý lần trước ({last.get('score')}/10)")
         changed = revise(ch, sb, todo, small_too=True)
         log(f"Sửa theo {len(todo)} góp ý của lượt duyệt trước: {changed} cảnh.")
         before = last["issues"]
     for n in range(1, rounds + 1):
         log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
+        _step(log, f"Kịch bản lần {n}/{rounds}: AI đang chấm" + (f" (cần {need}/10)" if need else ""))
         result = review(ch, sb, topic, research_text, before)
         todo = [i for i in result["issues"] if i["severity"] != "low"]
         ok = result["score"] >= need
@@ -962,6 +974,7 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
                                "Bấm Thử lại để AI sửa và duyệt thêm, hoặc tạo video với chủ đề khác.")
         if not ok:
             todo = result["issues"]   # under the minimum: the small notes count in the score too, so they are fixed as well
+        _step(log, f"Kịch bản lần {n}/{rounds}: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
         changed = revise(ch, sb, todo, small_too=not ok)
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
         result["revised"] = True
@@ -1337,6 +1350,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                     out[key] = list(out.get(key) or []) + [x for x in part.get(key) or [] if isinstance(x, dict) and x.get("name") and str(x["name"]) not in have]
                 out["anachronisms"] = list(dict.fromkeys([*(out.get("anachronisms") or []), *(part.get("anachronisms") or [])]))
             log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
+            _step(log, f"Đạo diễn hình ảnh: xong {b}/{len(scenes)} cảnh")
     changed = 0
     for item in out.get("prompts") or []:
         try:

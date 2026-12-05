@@ -685,7 +685,7 @@ function renderWorkerHome(el) {
           <div style="font-size:30px;font-weight:800;line-height:1.15">${esc(C.worker || "Máy này")}</div></div>
         <div style="text-align:right"><div style="font-weight:800;letter-spacing:.1em;color:${tone[0]}">${tone[1]}</div><div style="font-size:13px;opacity:.7">${C.connected ? "đã kết nối server" : "đang thử kết nối lại"}</div></div>
       </div>
-      <div style="font-size:16px;margin-top:14px">${run ? `▶ <b>${esc(run.title || run.topic || "video")}</b> — ${esc(STAGE[run.stage] || run.stage || "bắt đầu")} ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div>
+      <div style="font-size:16px;margin-top:14px">${run ? `▶ <b>${esc(run.title || run.topic || "video")}</b> — ${esc(run.step || STAGE[run.stage] || run.stage || "bắt đầu")} · ${Math.round((run.progress || 0) * 100)}%` : count(all, "queued") ? `${count(all, "queued")} video đang chờ trên máy này.` : "Đang rảnh, chờ việc từ server."}</div>
       ${run ? `<div class="wk-bar" style="margin-top:8px;height:7px"><i style="width:${Math.round((run.progress || 0) * 100)}%;background:${tone[0]}"></i></div>` : ""}
       ${C.error && !C.connected ? `<div style="margin-top:8px;color:#fca5a5">${esc(C.error)}</div>` : ""}${C.round_error ? `<div style="margin-top:6px;font-size:13px;color:#fcd34d">${esc(C.round_error)}</div>` : ""}
       <div id="wk-tiles" class="wk-tiles"></div>
@@ -1821,6 +1821,7 @@ function drawVideoList() {
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${Math.round(v.meta.duration)}s` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
+        ${busy && v.step ? `<div class="vstep" role="status">${esc(v.step)}</div>` : ""}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">

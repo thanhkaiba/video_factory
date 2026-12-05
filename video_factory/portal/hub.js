@@ -101,7 +101,7 @@
     if (i.helping && !i.doing) return [helpLabel(i.helping), "run"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
     const hs = helpersOf(id);
-    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)${hs.length ? ` · ${hs.map(wname).join(", ")} vẽ ảnh cùng` : ""}` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${(boss() || (H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub]))) && i.doing.step ? i.doing.step : STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} · ${Math.round((i.doing.progress || 0) * 100)}%)${hs.length ? ` · ${hs.map(wname).join(", ")} vẽ ảnh cùng` : ""}` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
@@ -1424,7 +1424,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       return `<article class="vcard k-${kind}" style="${st}"${dp}><div class="vc-body">
         <div class="vc-who">${avatar(H.channels[j.channel] || {}, 28)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="${quotaWait(j) ? "muted" : "err"}" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
-        <div class="vc-bar" aria-hidden="true"><i></i></div></div>
+        ${j.step && ["running", "uploading"].includes(j.status) ? `<div class="vstep" role="status">${e(j.step)}</div>` : ""}<div class="vc-bar" aria-hidden="true"><i></i></div></div>
         <div class="vc-side">${jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
     // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"

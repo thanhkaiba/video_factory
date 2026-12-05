@@ -225,6 +225,9 @@ def init() -> None:
     with conn() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        # what the running step has done, in words ("Vẽ ảnh: xong 40/187 cảnh"); emptied when the step or status changes
+        if "step" not in {r[1] for r in c.execute("PRAGMA table_info(videos)")}:
+            c.execute("ALTER TABLE videos ADD COLUMN step TEXT DEFAULT ''")
 
 
 def directed(cfg: dict) -> dict:
@@ -332,6 +335,8 @@ def update_video(vid: int, **fields) -> None:
     if "meta" in fields:
         fields["meta"] = json.dumps(fields["meta"], ensure_ascii=False)
     fields["updated_at"] = time.time()
+    if ("stage" in fields or "status" in fields) and "step" not in fields:
+        fields["step"] = ""   # a new step starts with no count of its own
     cols = ", ".join(f"{k}=?" for k in fields)
     with conn() as c:
         if "stage" in fields or "status" in fields:   # when each step began and each status was reached (chstats.py)
