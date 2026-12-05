@@ -491,6 +491,36 @@ def clip_size(fmt: str) -> tuple[int, int]:
     return (h, w) if fmt == "short" else (w, h)
 
 
+def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> dict:
+    w, h = clip_size(fmt)
+    # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
+    # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
+    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
+              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
+              "the camera moves only slowly.")
+    return build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": image_name, "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
+
+
+def clips_here() -> bool:
+    """Does this machine's ComfyUI have every model file of the clip workflow? (No: clips only on a helper.)"""
+    try:
+        return not _missing_models(config.get("comfy_url").rstrip("/"), _clip_workflow("x.png", "x", "long", 1))
+    except Exception:  # noqa: BLE001 - ComfyUI not answering: try here as before
+        return True
+
+
+def animate_on_helper(wid: str, image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None, check=None) -> None:
+    """The clip made by helper machine `wid` (app/helper.py): the picture goes as its reference, the clip comes back."""
+    from .. import helper
+
+    name, path = helper.put_ref(image)
+    try:
+        raw = helper.draw(wid, _clip_workflow(name, prompt, fmt, seed), [(name, path)], _help_tag["v"], check=check, kind="clips", wait=2400)
+    except RuntimeError as e:
+        raise ImageError(f"máy phụ {helper.name_of(wid)}: {e}") from e
+    out.write_bytes(raw)
+
+
 def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None) -> None:
     """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default)."""
     base = config.get("comfy_url").rstrip("/")

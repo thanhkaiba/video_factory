@@ -104,14 +104,14 @@ def put_ref(p: Path) -> tuple[str, str]:
     return name, _refs[md5]
 
 
-def draw(wid: str, workflow: dict, refs: list[tuple[str, str]], tag: str, check=None) -> bytes:
+def draw(wid: str, workflow: dict, refs: list[tuple[str, str]], tag: str, check=None, kind: str = "images", wait: float = WAIT_DONE) -> bytes:
     """One picture drawn by helper `wid`: the bytes of its file. Raises RuntimeError when the helper does not take it,
     fails, or lacks a model file (the message says so)."""
     cfg = cloud._settings()
     base, rid = _help_base(cfg), f"{cloud.worker_id()}-{int(time.time() * 1000):x}-{uuid.uuid4().hex[:6]}"
     req, res = f"{base}/{_q(wid)}/req/{rid}", f"{base}/{_q(wid)}/res/{rid}"
     cloud._db("PUT", req, {"from": cloud.worker_id(), "at": cloud.now_ms(), "wf": json.dumps(workflow), "refs": [{"name": n, "path": p} for n, p in refs],
-                           "tag": tag, "wait": WAIT_DONE}, timeout=60)
+                           "tag": tag, "wait": wait, "kind": kind}, timeout=60)
     started, got, out = time.time(), None, None
     try:
         while True:
@@ -126,8 +126,8 @@ def draw(wid: str, workflow: dict, refs: list[tuple[str, str]], tag: str, check=
                 break
             if not got and time.time() - started > WAIT_TAKEN:
                 raise RuntimeError("không nhận ảnh (tắt máy hoặc mất mạng?)")
-            if time.time() - started > WAIT_DONE:
-                raise RuntimeError("vẽ quá lâu")
+            if time.time() - started > wait:
+                raise RuntimeError("vẽ quá lâu" if kind == "images" else "làm clip quá lâu")
         if got.get("error"):
             raise RuntimeError(str(got["error"])[:300])
         tmp = config.DATA / "help_in" / f"{rid}.png"
@@ -210,13 +210,14 @@ def _serve(cfg: dict, rid: str, job: dict) -> None:
                 local.parent.mkdir(parents=True, exist_ok=True)
                 cloud.get_file(r["path"], local)
             http.upload_file(own + "/upload/image", "image", r["name"], local.read_bytes(), {"overwrite": "true"})
-        raw = images._comfy_run(wf, "images", client_id=f"vfhelp|{tag}")
+        clip = job.get("kind") == "clips"
+        raw = images._comfy_run(wf, "images", timeout=float(job.get("wait") or WAIT_DONE), client_id=f"vfhelp|{tag}")
         _hint["v"] = {**(_hint["v"] or {}), "at": cloud.now_ms()}
         if cloud._db("GET", f"{base}/{_q(me)}/req/{rid}/at") is None:   # the main machine stopped waiting (drawn there)
             cloud._db("DELETE", res)
             return
-        path = f"vf/{cfg['uid']}/help/out/{rid}.png"
-        cloud.storage_put(path, raw, "image/png", timeout=300)
+        path = f"vf/{cfg['uid']}/help/out/{rid}{'.mp4' if clip else '.png'}"
+        cloud.storage_put(path, raw, "video/mp4" if clip else "image/png", timeout=600)
         out.update(path=path, sec=round(time.time() - t0, 1))
     except Exception as e:  # noqa: BLE001
         out["error"] = str(e)[:300]

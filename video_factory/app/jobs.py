@@ -2230,12 +2230,42 @@ def run_pipeline(vid: int) -> None:
         log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
         clip_qa = bool(qa)   # with the picture checks (off when the drawing ran over its time: no clip made twice then)
         passed, redone, dropped = 0, 0, 0
+        from . import helper
+
+        # no clip model on this machine and "Dùng máy phụ → Clip AI" on: each clip is made by a free helper machine
+        # (waited for, up to 8 hours), and checked here like one made here
+        remote = helper.wanted("clips") and not images.clips_here()
+
+        def make_clip(i: int, out: Path) -> None:
+            if not remote:
+                return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out)
+            for tries in range(3):
+                t0, said = time.time(), False
+                while not helper.machines("clips"):
+                    _check(vid)
+                    if time.time() - t0 > 8 * 3600:
+                        raise images.ImageError("không có máy phụ nào rảnh để làm clip trong 8 giờ")
+                    if not said:
+                        log("Máy này không có model clip AI: chờ máy phụ rảnh để làm clip...")
+                        said = True
+                    time.sleep(30)
+                wid = helper.machines("clips")[0]
+                try:
+                    return images.animate_on_helper(wid, scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, check=lambda: _check(vid))
+                except images.ImageError as e:
+                    if tries == 2 or "thiếu" in str(e):
+                        raise
+                    log(f"Cảnh {i + 1}: {e}; thử lại.")
+                    time.sleep(60)
+            return None
+        if remote:
+            log("Clip AI do máy phụ làm (máy này không có model clip).")
         for k, i in enumerate(todo_clips):
             _check(vid)
             tmp = clip_file(vid, i).with_suffix(".tmp.mp4")
             try:
                 for attempt in range(2 if clip_qa else 1):
-                    images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], tmp)
+                    make_clip(i, tmp)
                     ok, problem = _check_clip(tmp, scenes[i], log) if clip_qa else (True, "")
                     if ok:
                         tmp.replace(clip_file(vid, i))

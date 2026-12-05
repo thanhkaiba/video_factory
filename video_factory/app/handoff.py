@@ -29,6 +29,8 @@ KEEP_META = ("script_approved", "refs_done", "description", "tags", "pillar", "e
 
 def wanted(v: dict) -> str:
     """The machine this video is made for, when this machine only prepares it ("" = made here to the end)."""
+    if (v.get("meta") or {}).get("keep_here"):
+        return ""
     to = str((v.get("meta") or {}).get("prep_for") or "")
     return to if to and to != cloud.worker_id() else ""
 

@@ -1574,6 +1574,16 @@ def redo_thumbnail(vid: int, body: dict):
     return {"ok": True}
 
 
+@app.post("/api/videos/{vid}/keep_here")
+def video_keep_here(vid: int):
+    """A video this machine was only preparing for another one (handoff) is made here to the end instead: nothing is
+    packed or sent; its clips go to a helper machine when this one has no clip model ("Dùng máy phụ")."""
+    v = _video(vid)
+    db.update_video(vid, meta={**v["meta"], "keep_here": True})
+    db.log(vid, "Làm trọn trên máy này: không đóng gói giao máy khác.")
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/{action}")
 def video_action(vid: int, action: str, body: dict | None = None):
     v = _video(vid)
