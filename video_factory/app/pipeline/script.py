@@ -2523,12 +2523,12 @@ def check_image(image_path: Path, scene: dict) -> tuple[bool, str]:
     return bool(out["ok"]), out.get("problem", "")
 
 
-def period_note(sb: dict) -> str:
+def period_note(sb: dict, scene_text: str = "") -> str:
     """The era a video's pictures must stay in, for the image checks (empty for present-day stories), and the faults
-    this channel's image model was found to keep adding (learn.py)."""
+    this channel's image model was found to keep adding (learn.py) - less what this scene (`scene_text`) asks for."""
     from .. import learn
 
-    learned = learn.check_note(sb)
+    learned = learn.check_note(sb, scene_text)
     if not (sb.get("period_look") or sb.get("anachronisms")):
         return learned
     return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
@@ -2605,7 +2605,7 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
         "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
         "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
-        "merely not quite typical.\n"
+        "merely not quite typical, nor anything the intended image itself asks for (the story put it there).\n"
         "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
         "- `problem`: when any of the four is true, one sentence saying exactly what must change, written as an "

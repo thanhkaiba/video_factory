@@ -192,7 +192,7 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # prompt shows such a place - the only way to keep the fault out, since a negative prompt does nothing at CFG 1.
     # Also in a place's own reference picture (era=False): every scene there copies it, so a wall clock left in it was
     # in every scene of video #81's granary yard on its redraw.
-    taught = learn.fixes(sb, prompt)
+    taught = learn.fixes(sb, prompt, place_look)
     parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
@@ -838,11 +838,24 @@ def _usable(path: Path) -> bool:
         return True
 
 
+def _asks(sb: dict, sc: dict) -> str:
+    """What a scene's picture is asked to show: its prompt and its place's look (both go into what is drawn)."""
+    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+    return f"{sc.get('image_prompt') or ''} {here}"
+
+
+def _seen_as(sb: dict, sc: dict) -> dict:
+    """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
+    saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
+    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+    return {**sc, "image_prompt": f"{sc['image_prompt']} The place: {here}"} if here else sc
+
+
 def _sheet_brief(what: str, intended: str, sb: dict) -> dict:
     """What a reference picture is checked against. The faults the channel's model keeps adding are named as part of
     what it must show: a wall clock is small in a wide view of a yard and was let through as a small flaw (video #81's
     granary yard), and every scene drawn from that picture then had it and was rejected for it."""
-    bad = learn.avoids(sb)
+    bad = learn.avoids(sb, intended)   # (less what the place itself is described with)
     must = f" Every scene will copy this picture, so NOTHING of these may be anywhere in it, however small: {', '.join(bad)}." if bad else ""
     return {"image_prompt": intended.rstrip(". ") + "." + must, "narration": f"Reference sheet: {what}"}
 
@@ -854,7 +867,7 @@ def _master_ok(path: Path, what: str, intended: str, sb: dict, log) -> bool:
     if mark.exists() or path.with_suffix(f".kept{MASTER_RULES}").exists() or not (config.get("image_qa") and script.has_key()):
         return True   # approved, or already the best of its tries under these rules (not drawn again at every restart)
     try:
-        ok, problem, _ = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb))
+        ok, problem, _ = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb, intended))
     except llm.QuotaError:
         raise
     except script.ScriptError:
@@ -882,7 +895,7 @@ def _master(make, path: Path, what: str, intended: str, sb: dict, log, tries: in
         if not qa:
             return True
         try:
-            ok, problem, score = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb))
+            ok, problem, score = script.check_image_scored(path, _sheet_brief(what, intended, sb), script.period_note(sb, intended))
         except llm.QuotaError:
             raise
         except script.ScriptError:
@@ -2085,7 +2098,7 @@ def run_pipeline(vid: int) -> None:
                 accepted = True
                 break
             try:
-                ok, problem, score = script.check_image_scored(tmp, sc, script.period_note(sb))
+                ok, problem, score = script.check_image_scored(tmp, _seen_as(sb, sc), script.period_note(sb, _asks(sb, sc)))
             except llm.QuotaError:
                 raise
             except script.ScriptError as e:
@@ -2109,7 +2122,7 @@ def run_pipeline(vid: int) -> None:
     todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
-        (lambda i, f: script.check_image_scored(f, scenes[i], script.period_note(sb))) if qa else None,   # (with what was learned so far)
+        (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)
         1 + (int(config.get("image_qa_retries") or 0) if qa else 0), log,
         lambda k: db.update_video(vid, progress=0.30 + 0.35 * min(1.0, (n - len(todo) + k) / n)), lambda: _check(vid), repair=repair,
         budget=max(1800.0, len(todo) * float(config.get("image_sec_per_scene") or 110)),
@@ -2133,7 +2146,7 @@ def run_pipeline(vid: int) -> None:
         second = {i: {**scenes[i], "image_prompt": scenes[i]["alt_prompt"], "shot": "close" if scenes[i].get("shot") in ("wide", "aerial", "group_back") else "wide"} for i in alt}
         try:
             draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
-                           (lambda i, f: script.check_image_scored(f, second[i], script.period_note(sb))) if qa else None,
+                           (lambda i, f: script.check_image_scored(f, _seen_as(sb, second[i]), script.period_note(sb, _asks(sb, second[i])))) if qa else None,
                            1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid),
                            rejected=learner.add if learner else None)
         except (Cancelled, llm.QuotaError):

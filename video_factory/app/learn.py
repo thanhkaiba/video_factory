@@ -142,20 +142,46 @@ def _calls_for(rule: dict, prompt: str) -> bool:
     return any(re.search(r"\b" + re.escape(w), low) for w in rule.get("where") or [])
 
 
-def fixes(sb: dict | None, prompt: str) -> str:
+def _phrases(avoid: str) -> list[re.Pattern]:
+    """How a scene would name the thing a rule avoids: 'wall clocks and pendulum clocks' -> wall clock(s), pendulum
+    clock(s); 'curved barrel roof tiles' -> barrel roof tile(s); 'plastic buckets and basins' -> plastic bucket(s),
+    plastic basin(s). The last words of each part, so 'a glass-chimney lamp' does not name 'glass-paned windows'."""
+    parts = [p.split() for p in re.split(r"\s+(?:and|or)\s+|,\s*", avoid.lower()) if p.strip()]
+    out = []
+    for n, words in enumerate(parts):
+        if n and len(words) == 1 and len(parts[0]) > 1:
+            words = [parts[0][0], *words]
+        words = words[-3:]
+        last = re.escape(words[-1].rstrip("s"))
+        out.append(re.compile(r"\b" + r"[\s-]+".join([*map(re.escape, words[:-1]), last]) + r"(?:e?s)?\b"))
+    return out
+
+
+def named(rule: dict, text: str) -> bool:
+    """The scene itself asks for the thing the rule avoids (the story's wall clock that shows the hour, a place
+    described with one): then it is not a fault in that scene."""
+    low = (text or "").lower()
+    return bool(low) and any(p.search(low) for p in _phrases(rule.get("avoid") or ""))
+
+
+def fixes(sb: dict | None, prompt: str, also: str = "") -> str:
     """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
-    (`where`): words added to every picture would put baskets and walls into a close shot of a hand."""
-    out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt)]
+    (`where`): words added to every picture would put baskets and walls into a close shot of a hand. Not a rule whose
+    thing the scene itself names ('bare walls' would fight the wall clock it asks for)."""
+    out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
     return ", ".join(dict.fromkeys(out))
 
 
-def avoids(sb: dict | None) -> list[str]:
-    return [r["avoid"] for r in (sb or {}).get("learned") or []]
+def avoids(sb: dict | None, text: str = "") -> list[str]:
+    """The things the channel's model keeps adding; with `text` (a scene's own words), without those it asks for."""
+    return [r["avoid"] for r in (sb or {}).get("learned") or [] if not named(r, text)]
 
 
-def check_note(sb: dict | None) -> str:
-    """For the picture check: what this image model keeps adding here."""
-    a = avoids(sb)
+def check_note(sb: dict | None, text: str = "") -> str:
+    """For the picture check: what this image model keeps adding here - except what the scene (`text`: its prompt and
+    its place's look) asks for. Video #81's script hangs a wall clock in the granary yard to show the hour of the
+    deadline; the check, told clocks were a fault, rejected every scene there and had the clock painted out."""
+    a = avoids(sb, text)
     return f"The image model keeps adding these, wrong here (reject a picture that shows one): {', '.join(a)}\n" if a else ""
 
 
