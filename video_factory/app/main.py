@@ -2177,6 +2177,89 @@ def facts_save(cid: int, body: dict):
     return {"facts": cast.facts(cid)}
 
 
+# ------------------------------------------------------------------ a channel's overview: its YouTube face and how its videos get made
+@app.get("/api/channels/{cid}/overview")
+def channel_overview(cid: int):
+    from . import chstats, ytprofile
+
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    return {"yt": ytprofile.view(cid), "stats": chstats.channel(cid)}
+
+
+@app.post("/api/channels/{cid}/yt/refresh")
+def channel_yt_refresh(cid: int):
+    from . import ytprofile
+
+    try:
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"Chưa đọc được kênh YouTube: {e}"))
+    return ytprofile.view(cid)
+
+
+@app.get("/api/channels/{cid}/yt/{name}.jpg")
+def channel_yt_image(cid: int, name: str):
+    from . import ytprofile
+
+    if name not in ("avatar", "banner"):
+        raise HTTPException(404)
+    f = ytprofile.folder(cid) / f"{name}.jpg"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "max-age=3600"})
+
+
+# the four turnaround views of a character (front, left, right, back), drawn in the background on request
+_ANGLES: dict[str, dict] = {}
+
+
+@app.get("/api/channels/{cid}/cast/{slug}/view/{view}.jpg")
+def cast_view(cid: int, slug: str, view: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if not who or view not in cast.ANGLES:
+        raise HTTPException(404)
+    f = cast.angle(cid, who["name"], view)
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/channels/{cid}/cast/{slug}/angles")
+def cast_angles_state(cid: int, slug: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    have = {v: bool(who and cast.angle(cid, who["name"], v).exists()) for v in cast.ANGLES}
+    return {**(_ANGLES.get(f"{cid}/{slug}") or {"running": False, "error": ""}), "have": have}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/angles")
+def cast_angles(cid: int, slug: str, body: dict | None = None):
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None) or _fail(KeyError("Không có nhân vật này"), 404)
+    key, again = f"{cid}/{slug}", bool((body or {}).get("again"))
+    st = _ANGLES.get(key)
+    if st and st.get("running"):
+        return st
+    st = _ANGLES[key] = {"running": True, "error": "", "doing": ""}
+
+    def work():
+        try:
+            for v in cast.ANGLES:
+                f = cast.angle(cid, who["name"], v)
+                if f.exists() and not again:
+                    continue
+                if again and v != "front":
+                    f.unlink(missing_ok=True)
+                st["doing"] = v
+                jobs.make_angle(ch, who, v)
+        except Exception as e:  # noqa: BLE001
+            st["error"] = str(e)[:300]
+        finally:
+            st["running"], st["doing"] = False, ""
+
+    threading.Thread(target=work, daemon=True).start()
+    return st
+
+
 @app.get("/api/channels/{cid}/cast/{slug}.jpg")
 def cast_portrait(cid: int, slug: str):
     who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)

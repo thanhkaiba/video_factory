@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS logs (
     ts REAL,
     msg TEXT
 );
+CREATE TABLE IF NOT EXISTS stage_log (
+    video_id INTEGER,
+    what TEXT,
+    ts REAL
+);
+CREATE INDEX IF NOT EXISTS stage_log_vid ON stage_log(video_id);
 CREATE TABLE IF NOT EXISTS incidents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER,
@@ -312,6 +318,12 @@ def update_video(vid: int, **fields) -> None:
     fields["updated_at"] = time.time()
     cols = ", ".join(f"{k}=?" for k in fields)
     with conn() as c:
+        if "stage" in fields or "status" in fields:   # when each step began and each status was reached (chstats.py)
+            row = c.execute("SELECT stage, status FROM videos WHERE id=?", (vid,)).fetchone()
+            if row:
+                for col in ("stage", "status"):
+                    if col in fields and fields[col] and fields[col] != row[col]:
+                        c.execute("INSERT INTO stage_log (video_id, what, ts) VALUES (?,?,?)", (vid, f"{col}:{fields[col]}", fields["updated_at"]))
         c.execute(f"UPDATE videos SET {cols} WHERE id=?", (*fields.values(), vid))
 
 

@@ -98,6 +98,14 @@ def body(cid: int, name: str) -> Path:
     return _dir(cid) / f"{slug(name)}_body.jpg"
 
 
+ANGLES = ("front", "left", "right", "back")
+
+
+def angle(cid: int, name: str, view: str) -> Path:
+    """One of the four turnaround views (front = the full-length picture, then left, right and back)."""
+    return body(cid, name) if view == "front" else _dir(cid) / f"{slug(name)}_{view}.jpg"
+
+
 def find(cid: int | None, name: str) -> dict | None:
     return next((c for c in load(cid) if slug(c["name"]) == slug(name)), None)
 

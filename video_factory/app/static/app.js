@@ -229,7 +229,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
 const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", settings: "Cài đặt", selfheal: "Tự sửa lỗi" };
-const SUBS = { overview: "Tổng quan", videos: "Video", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
+const SUBS = { overview: "Tổng quan", videos: "Video", characters: "Nhân vật", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
 // machine's own screens show what it is doing (the videos it makes can still be opened to review them).
@@ -267,7 +267,7 @@ function parseHash() {
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
 const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal" };
-const SUB_ICONS = { overview: "chart", videos: "film", schedule: "calendar", settings: "sliders" };
+const SUB_ICONS = { overview: "chart", videos: "film", characters: "users", schedule: "calendar", settings: "sliders" };
 function drawSide() {
   const need = count(S.videos, "review", "script_review", "refs", "music"), busy = count(S.videos, "queued", "running");
   const item = (label, ic, href, on, badge = "") => `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
@@ -432,7 +432,7 @@ function render() {
   const el = $("#view");
   el.onclick = null;
   if (route.page === "home") renderHome(el);
-  else if (route.page === "queue") { listFilter = { cid: null, status: "" }; renderQueue(el); }
+  else if (route.page === "queue") { listFilter = { cid: null, status: "work" }; renderQueue(el); }
   else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }
   else if (route.page === "system") { el.innerHTML = '<section id="tab-system"><div class="skeleton" style="height:220px"></div><div class="skeleton"></div><div class="skeleton"></div></section>'; renderSystem(); }
   else if (route.page === "settings") { el.innerHTML = '<section id="tab-settings"></section>'; renderSettings(); }
@@ -757,8 +757,16 @@ const FILTERS = [["", "Tất cả"], ["active", "Đang chạy"], ["need", "Chờ
 function filterBar() { return `<div class="tabs" id="vfilter">${FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${listFilter.status === k}">${l}</button>`).join("")}</div>`; }
 function bindFilter() { $("#vfilter").onclick = (e) => { if (e.target.dataset.f !== undefined) { listFilter.status = e.target.dataset.f; document.querySelectorAll("#vfilter button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === listFilter.status)); drawVideoList(); } }; }
 function renderQueue(el) {
-  el.innerHTML = `<div class="card"><h2>Video của mọi kênh</h2><div class="muted" style="margin-bottom:8px">Máy xử lý lần lượt từng video. ${isWorker() ? "Thêm video mới ở portal; máy tự nhận." : "Tạo video mới trong trang của từng kênh."}</div>${filterBar()}<div id="vlist"></div></div>`;
-  bindFilter();
+  // two tabs: what is being made or waits for the owner, and what is scheduled to go public
+  const n = (st) => S.videos.filter((v) => st.includes(v.status)).length;
+  const work = n(["review", "script_review", "refs", "music", "running", "uploading", "queued", "error"]), sched = n(["scheduled"]);
+  if (!["work", "scheduled"].includes(listFilter.status)) listFilter.status = "work";
+  el.innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi</h2></div>
+    <div class="vf-tabs" id="vfilter" role="tablist" aria-label="Hàng đợi">
+      <button type="button" role="tab" data-f="work" aria-pressed="${listFilter.status === "work"}" aria-selected="${listFilter.status === "work"}">Đang làm <span class="badge">${work}</span></button>
+      <button type="button" role="tab" data-f="scheduled" aria-pressed="${listFilter.status === "scheduled"}" aria-selected="${listFilter.status === "scheduled"}">Hẹn giờ <span class="badge">${sched}</span></button>
+    </div><div id="vlist"></div></div>`;
+  $("#vfilter").onclick = (e) => { const b = e.target.closest("[data-f]"); if (!b) return; listFilter.status = b.dataset.f; document.querySelectorAll("#vfilter [data-f]").forEach((x) => { x.setAttribute("aria-pressed", x === b); x.setAttribute("aria-selected", x === b); }); drawVideoList(); };
   drawVideoList();
 }
 
@@ -784,6 +792,11 @@ function renderChannel(el) {
   const mine = vidsOf(ch.id);
   if (route.sub === "settings") { editChannel = structuredClone(ch); return renderChannelForm(el); }
   if (route.sub === "videos") { listFilter = { cid: ch.id, status: listFilter.cid === ch.id ? listFilter.status : "" }; return renderVideos(el, ch); }
+  if (route.sub === "characters") {
+    el.innerHTML = `<div class="card" id="angles-card"><h2>Nhân vật · ảnh 4 góc</h2><div class="muted">Đang tải…</div></div><div class="card" id="cast-card"><h2>Ngoại hình & giọng</h2><div class="muted">Đang tải…</div></div><div class="card" id="perf-card" hidden></div>`;
+    loadCast(ch); drawAngles(ch);
+    return;
+  }
   if (route.sub === "schedule") {
     const rows = mine.filter((v) => v.publish_at || ["scheduled", "published", "uploading"].includes(v.status)).sort((a, b) => (b.publish_at || "").localeCompare(a.publish_at || ""));
     el.innerHTML = `<div class="card"><h2>Lịch đăng</h2>
@@ -798,10 +811,10 @@ function renderChannel(el) {
   const todo = mine.filter((v) => ["script_review", "refs", "music", "review", "error"].includes(v.status));
   const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || (S.api_providers?.voice || []).find((p) => p.id === ch.config.tts_engine)?.label || ch.config.tts_engine || "";
   el.innerHTML = `
-    <div class="kpis">${kpi(mine.length, "Tổng video")}${kpi(count(mine, "review", "script_review", "refs", "music"), "Chờ bạn duyệt")}${kpi(count(mine, "published"), "Đã đăng")}${kpi(nf(views(mine)), "Lượt xem")}${kpi(nf(likes(mine)), "Lượt thích")}${kpi(nf(comments(mine)), "Bình luận")}</div>
+    <div id="ov-top"><div class="skeleton" style="height:220px"></div></div>
     <div class="two">
-      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
-        <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>
+      ${todo.length ? "" : "<!--"}      <div class="card"><h2>Cần bạn xử lý</h2>${todo.map((v) => `<div class="video"><div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div><div class="muted"><span class="badge ${(STATUS[v.status] || ["", ""])[1]}">${(STATUS[v.status] || [v.status])[0]}</span> ${esc((v.error || "").slice(0, 120))}</div></div><div class="acts"><button class="btn small primary" data-open="${v.id}">Mở</button></div></div>`).join("") || '<div class="muted">Không có gì đang chờ.</div>'}
+        <div class="row" style="margin-top:12px"><button class="btn primary fit" data-sub="videos">Tạo video mới</button><span></span></div></div>${todo.length ? "" : "-->"}
       ${ch.config.handed_over ? `<div class="card">${note('Kênh này đã được <b>chuyển sang máy khác</b>: máy này không tạo video mới, không tự trả lời bình luận hay boost cho kênh nữa. Muốn chạy lại ở đây: <a href="#/settings">Cài đặt</a> → Portal trên cloud → "Chạy lại ở máy này".')}</div>` : ""}
       <div class="card"><h2>Facebook</h2>
         ${ch.fb?.connected ? `<div>Đã kết nối Trang: <b>${esc(ch.fb.page_name)}</b></div>
@@ -825,9 +838,8 @@ function renderChannel(el) {
         <h3>Cấu hình hiện tại</h3><div class="muted">${esc(langLabel(ch.config.language))} · ${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}<br>Giọng: ${esc(engine)}${ch.config.tts_voice ? " · " + esc(ch.config.tts_voice) : ""}<br>Duyệt: ${[ch.config.ai_review !== false && "AI duyệt kịch bản", ch.config.script_review && "bạn duyệt kịch bản", ch.config.ask_refs && "hỏi ảnh tham khảo", !ch.config.auto_publish && "bạn duyệt video"].filter(Boolean).join(", ") || "tự động hoàn toàn"} · Clip AI: ${ch.config.ai_clips || 0} cảnh</div>
         <div class="row" style="margin-top:10px"><button class="btn fit" data-sub="settings">Sửa thiết lập</button><span></span></div></div>
     </div>
-    <div class="card" id="cast-card"><h2>Nhân vật của kênh</h2><div class="muted">Đang tải...</div></div>
-    <div class="card" id="perf-card" hidden></div>`;
-  loadCast(ch);
+    <div id="ov-made"></div>`;
+  drawOverview(ch);
   el.onclick = (e) => { const d = e.target.dataset; if (d.open) openDetail(+d.open); if (d.sub) go("channel", ch.id, d.sub); };
   if ($("#yt-conn")) $("#yt-conn").onclick = () => connectYouTube(ch.id);
   if ($("#fb-conn")) $("#fb-conn").onclick = () => act(async () => {
@@ -855,6 +867,76 @@ function renderChannel(el) {
       api(`/api/channels/${ch.id}/youtube/stats`, "POST").then(pollVideos).then(() => { if (route.page === "channel" && route.sub === "overview" && curChannel()?.id === ch.id) refreshLive(); }).catch(() => {});
     }
   }
+}
+
+// ---- a channel's overview: its YouTube face, this month's numbers, its videos and Shorts, how its videos get made
+const ovDur = (s) => { s = Math.round(+s || 0); if (s < 60) return `${s} giây`; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} giờ${m ? ` ${m} phút` : ""}` : `${m} phút`; };
+const ovNum = (n) => n == null ? "–" : new Intl.NumberFormat("vi-VN").format(+n);
+const ovPlus = (n) => n == null ? "–" : `+${ovNum(n)}`;
+async function drawOverview(ch) {
+  let d;
+  try { d = await api(`/api/channels/${ch.id}/overview`); } catch (e) { const t = $("#ov-top"); if (t) t.innerHTML = note(esc(e.message), "warn"); return; }
+  const top = $("#ov-top"), made = $("#ov-made");
+  if (!top || curChannel()?.id !== ch.id) return;
+  const y = d.yt || {}, st = d.stats || {}, mine = vidsOf(ch.id);
+  const month = new Date().toISOString().slice(0, 7);
+  const ownMonth = mine.filter((v) => ["published", "scheduled"].includes(v.status) && (v.publish_at || "").slice(0, 7) === month).length;
+  const ytLink = (i) => `https://www.youtube.com/${i.short ? "shorts/" : "watch?v="}${encodeURIComponent(i.id)}`;
+  const card = (i, wide) => `<a class="ov-vid${i.short ? " short" : ""}" href="${ytLink(i)}" target="_blank" rel="noopener"><img src="${esc(i.thumb || `https://i.ytimg.com/vi/${i.id}/hqdefault.jpg`)}" alt="" loading="lazy" width="${i.short ? 180 : 320}" height="${i.short ? 320 : 180}"><span class="t">${esc(i.title)}</span><span class="m">${ovNum(i.views)} lượt xem · ${i.at ? new Date(i.at).toLocaleDateString("vi-VN") : ""}</span></a>`;
+  const kpi = (n, l, sub = "") => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div>${sub ? `<div class="muted" style="font-size:12px">${sub}</div>` : ""}</div>`;
+  const hero = `<section class="ov-hero" style="${y.banner ? `--ov-banner:url('${esc(y.banner)}')` : ""}">
+      <div class="ov-id">${y.avatar ? `<img class="ov-ava" src="${esc(y.avatar)}" alt="" width="84" height="84">` : `<span class="ov-ava ph" aria-hidden="true">${esc(ch.name.slice(0, 1))}</span>`}
+        <div><h1>${esc(y.title || ch.name)}</h1><div class="muted">${esc(y.handle || "")}${y.subs != null ? ` · ${ovNum(y.subs)} người đăng ký` : y.subs_text ? ` · ${esc(y.subs_text)}` : ""}${y.at ? ` · cập nhật ${ago(y.at)}` : ""}</div></div></div>
+      <div class="row"><button class="btn small" id="ov-refresh" type="button">${icon("eye")}Làm mới từ YouTube</button>${y.channel_id ? `<a class="btn small" href="https://www.youtube.com/channel/${esc(y.channel_id)}" target="_blank" rel="noopener">Mở kênh</a>` : ""}<button class="btn small primary" data-sub="videos" type="button">Tạo video mới</button></div></section>`;
+  const kpis = `<div class="kpis">${kpi(ovNum((y.month_uploads?.long || 0) + (y.month_uploads?.short || 0) || ownMonth), "Đã đăng tháng này", y.month_uploads ? `${y.month_uploads.long} video · ${y.month_uploads.short} short` : "")}
+      ${kpi(ovPlus(y.today), "Lượt xem hôm nay")}${kpi(ovPlus(y.month), "Lượt xem tháng này")}${kpi(ovNum(y.views), "Tổng lượt xem")}${kpi(ovNum(y.subs), "Người đăng ký", y.subs_today ? `${y.subs_today > 0 ? "+" : ""}${ovNum(y.subs_today)} hôm nay` : "")}
+      ${kpi(count(mine, "review", "script_review", "refs", "music"), "Chờ bạn duyệt")}</div>`;
+  const best = (i, label) => i ? `<div class="ov-best"><span class="eyebrow">${label}</span>${card(i)}</div>` : "";
+  const bests = y.top_long || y.top_short ? `<div class="card"><h2>Tiêu biểu tháng này</h2><div class="ov-bests">${best(y.top_long, "Video")}${best(y.top_short, "Short")}</div></div>` : "";
+  const shorts = (y.shorts || []).length ? `<div class="card"><div class="head"><h2>Short</h2><span class="badge">${y.shorts.length}</span></div><div class="ov-shorts" tabindex="0" aria-label="Short, kéo ngang để xem thêm">${y.shorts.map((i) => card(i)).join("")}</div></div>` : "";
+  const longs = (y.longs || []).length ? `<div class="card"><div class="head"><h2>Video</h2><span class="badge">${y.longs.length}</span></div><div class="ov-grid">${y.longs.slice(0, 9).map((i) => card(i)).join("")}</div>${y.longs.length > 9 ? `<button class="btn small" id="ov-more" type="button" style="margin-top:10px">Xem thêm ${y.longs.length - 9} video</button>` : ""}</div>` : "";
+  const noYt = !y.channel_id ? note('Chưa biết kênh YouTube của kênh này. Kết nối YouTube ở khung bên dưới để thấy ảnh kênh, lượt xem và các video.') : "";
+  top.innerHTML = hero + kpis + noYt + bests + shorts + longs;
+  // how videos get made
+  const spread = (x) => x ? `<b>${ovDur(x.avg)}</b> <span class="muted">(nhanh nhất ${ovDur(x.min)}, lâu nhất ${ovDur(x.max)})</span>` : '<span class="muted">chưa đủ dữ liệu</span>';
+  const maxAvg = Math.max(1, ...(st.steps || []).map((x) => x.avg));
+  const steps = (st.steps || []).length ? `<table class="ov-steps"><thead><tr><th>Khâu</th><th class="num">Trung bình</th><th class="num">Nhanh nhất</th><th class="num">Lâu nhất</th><th aria-hidden="true"></th></tr></thead><tbody>${st.steps.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${ovDur(x.avg)}</td><td class="num">${ovDur(x.min)}</td><td class="num">${ovDur(x.max)}</td><td class="bar-cell"><span class="ov-bar" style="width:${Math.round((x.avg / maxAvg) * 100)}%"></span></td></tr>`).join("")}</tbody></table>` : '<div class="muted">Thời gian từng khâu được ghi từ video tiếp theo.</div>';
+  const list = (rows, empty) => rows.length ? `<ol class="ov-rank">${rows.map((r) => `<li><span>${esc(r.name || r.text)}</span><b>${ovNum(r.n)}</b></li>`).join("")}</ol>` : `<div class="muted">${empty}</div>`;
+  const sev = { high: "nặng", medium: "vừa", low: "nhẹ" };
+  made.innerHTML = `<div class="card"><h2>Sản xuất</h2>
+      <div class="ov-made-top"><div><span class="eyebrow">Một video mất</span><div>${spread(st.total)}</div><small class="muted">${ovNum(st.made)} video đã làm xong có ghi giờ</small></div></div>
+      ${steps}
+      <div class="ov-three">
+        <div><h3>Hay lỗi ở khâu</h3>${list(st.fails || [], "Chưa có video nào lỗi.")}</div>
+        <div><h3>Reviewer hay chê</h3>${list(st.review?.groups || [], "Chưa có nhận xét nào.")}</div>
+        <div><h3>Vấn đề hay gặp</h3>${list(st.problems || [], "Chưa gặp sự cố nào.")}</div>
+      </div>
+      ${(st.review?.latest || []).length ? `<details style="margin-top:10px"><summary>Nhận xét gần đây của reviewer</summary><ul class="ov-notes">${st.review.latest.map((n) => `<li><span class="badge ${n.severity === "high" ? "warn" : ""}">${sev[n.severity] || n.severity}</span> ${esc(n.problem)} <button type="button" class="ov-link" data-open="${n.video}">${esc(n.title)}</button></li>`).join("")}</ul></details>` : ""}
+    </div>`;
+  if ($("#ov-refresh")) $("#ov-refresh").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/yt/refresh`, "POST"); await drawOverview(ch); }, "Đã cập nhật từ YouTube.");
+  if ($("#ov-more")) $("#ov-more").onclick = (e) => { const g = top.querySelector(".ov-grid"); g.innerHTML = y.longs.map((i) => card(i)).join(""); e.target.remove(); };
+  if (!y.at || Date.now() / 1000 - y.at > 3 * 3600) api(`/api/channels/${ch.id}/yt/refresh`, "POST").then(() => { if (route.page === "channel" && route.sub === "overview" && curChannel()?.id === ch.id) drawOverview(ch); }).catch(() => {});
+}
+// the four turnaround views of each character (front, left, right, back)
+async function drawAngles(ch) {
+  let d; try { d = await api(`/api/channels/${ch.id}/cast`); } catch (e) { return; }
+  const box = $("#angles-card"); if (!box) return;
+  const VIEWS = [["front", "Trước"], ["left", "Trái"], ["right", "Phải"], ["back", "Sau"]];
+  const slug = (n) => (d.cast.find((c) => c.name === n) || {}).slug || encodeURIComponent(n);
+  const states = await Promise.all(d.cast.map((c) => api(`/api/channels/${ch.id}/cast/${c.slug}/angles`).catch(() => ({ have: {} }))));
+  const t = Date.now();
+  box.innerHTML = `<h2>Nhân vật · ảnh 4 góc</h2>${d.cast.length ? d.cast.map((c, i) => { const s = states[i], has = Object.values(s.have || {}).some(Boolean);
+    return `<section class="ch-char"><header><h3>${esc(c.name)}</h3><span class="muted">${esc((c.look || "").slice(0, 140))}</span>
+      <button class="btn small${has ? "" : " primary"}" type="button" data-angles="${esc(c.slug)}" ${s.running ? "disabled" : ""}>${s.running ? `Đang vẽ ${esc(VIEWS.find((v) => v[0] === s.doing)?.[1] || "")}…` : has ? "Vẽ lại 4 góc" : "Vẽ 4 góc"}</button></header>
+      ${s.error ? note(esc(s.error), "warn") : ""}
+      <div class="ch-views">${VIEWS.map(([v, l]) => `<figure>${s.have?.[v] ? `<img src="/api/channels/${ch.id}/cast/${esc(c.slug)}/view/${v}.jpg?t=${t}" alt="${esc(c.name)}, ${l.toLowerCase()}" width="208" height="304" loading="lazy">` : `<div class="ch-empty" aria-hidden="true"></div>`}<figcaption>${l}</figcaption></figure>`).join("")}</div></section>`; }).join("")
+    : '<div class="muted">Chưa có nhân vật nào. Nhân vật tự có sau video đầu tiên, hoặc thêm tay ở khung bên dưới.</div>'}`;
+  box.querySelectorAll("[data-angles]").forEach((b) => { b.onclick = () => act(async () => {
+    const again = b.textContent.includes("lại");
+    await api(`/api/channels/${ch.id}/cast/${b.dataset.angles}/angles`, "POST", { again });
+    drawAngles(ch);
+    const poll = setInterval(async () => { const s = await api(`/api/channels/${ch.id}/cast/${b.dataset.angles}/angles`).catch(() => null); if (!s || !s.running || route.sub !== "characters") { clearInterval(poll); if (route.sub === "characters") drawAngles(ch); } }, 8000);
+  }, "Đang vẽ 4 góc (dùng GPU)…"); });
 }
 
 // Fixed look + portrait of each recurring character, and the numbers the writer learns from.
@@ -1327,8 +1409,13 @@ function renderVideos(el, ch) {
 function drawVideoList() {
   const el = $("#vlist");
   if (!el) return;
-  const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs", "music"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"] };
-  const list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
+  const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs", "music"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"],
+    work: ["review", "script_review", "refs", "music", "running", "uploading", "queued", "error"] };
+  // the queue's "Đang làm": what waits for the owner first, then what runs, then what waits its turn, then what failed
+  const rank = { script_review: 0, refs: 0, music: 0, review: 0, running: 1, uploading: 1, queued: 2, error: 3 };
+  let list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
+  if (listFilter.status === "work") list = list.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.id - a.id);
+  if (listFilter.status === "scheduled") list = list.sort((a, b) => (a.publish_at || "").localeCompare(b.publish_at || ""));
   if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên."); return; }
   el.innerHTML = list.map((v) => {
     const [label, cls] = STATUS[v.status] || [v.status, ""];

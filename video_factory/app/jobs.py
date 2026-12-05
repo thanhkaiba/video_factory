@@ -801,6 +801,35 @@ def make_body(ch: dict, who: dict, portrait: Path, sb: dict | None = None) -> Pa
     return path
 
 
+TURN = {"left": "seen from the side, in profile, facing LEFT of the frame", "right": "seen from the side, in profile, facing RIGHT of the frame",
+        "back": "seen from BEHIND, back to the camera, the back of the head and clothes visible"}
+
+
+def make_angle(ch: dict, who: dict, view: str) -> Path:
+    """A turnaround view of a character (left, right, back), drawn from the full-length front picture: same person,
+    same clothes, the whole body on a plain background."""
+    from PIL import Image
+
+    cfg = ch["config"]
+    front = cast.body(ch["id"], who["name"])
+    if not front.exists():
+        portrait = cast.portrait(ch["id"], who["name"])
+        if not portrait.exists():
+            make_portrait(ch, who)
+        make_body(ch, who, portrait)
+    if view == "front":
+        return front
+    path = cast.angle(ch["id"], who["name"], view)
+    tmp = path.with_suffix(".tmp.png")
+    prompt = (f"The reference image shows {who['look'].split(',')[0]} from the front. Character turnaround sheet view of this SAME person - identical face, "
+              f"hair, age, body and the very same clothes - {TURN[view]}: standing straight, the WHOLE body from the top of the head to the shoes in frame, "
+              "plain light grey studio background, soft even light")
+    images.generate(_full_prompt(cfg, prompt), _negative(cfg, None), 832, 1216, tmp, backend="comfyui", refs=[front])
+    Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
+    tmp.unlink(missing_ok=True)
+    return path
+
+
 def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
     """Full-length pictures of the cast this video shows (made once per channel, from the portraits)."""
     out: dict[str, Path] = {}
