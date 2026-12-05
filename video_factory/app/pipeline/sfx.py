@@ -597,6 +597,8 @@ def _mm_made(cues: list[dict], keys: list[int], out: dict[int, Path], log, heard
     """Each cue's sound made by MMAudio from its scene's picture, listened to, and used where it is heard as the wanted
     sound MORE surely than what the libraries gave (or where they gave nothing)."""
     keys = keys[:GEN_MAX]
+    if not keys:   # every effect already heard as surely right: nothing to make (an empty list sent to the rented GPU
+        return     # was refused, and MMAudio then counted as broken for six hours, the places' beds too)
     work = _store() / "mmaudio"
     work.mkdir(parents=True, exist_ok=True)
     items = []
