@@ -1089,7 +1089,7 @@ function ytEdit(ch, i) {
     <section class="ye-sec"><h3>Tiêu đề</h3><div class="ye-title"><input id="ye-t" maxlength="100" value="${esc(i.title)}" aria-label="Tiêu đề" ${ch.yt_connected ? "" : "disabled"}><span class="muted" id="ye-tn"></span>
       <button type="button" class="btn primary fit" id="ye-tsave" disabled>Lưu tiêu đề</button></div><small class="muted">Chỉ đổi tiêu đề trên YouTube; mô tả và tag giữ nguyên. Nên hé mâu thuẫn, đừng kể kết; ý chính trong ~60 ký tự đầu.</small></section>
     <section class="ye-sec"><h3>Ai xem được</h3><div class="ye-pv" role="radiogroup" aria-label="Ai xem được">${PV.map(([v, t]) => `<button type="button" data-pv="${v}" aria-pressed="${v === cur}" ${ch.yt_connected ? "" : "disabled"}>${t}</button>`).join("")}</div>
-      ${cur !== "public" ? `<button type="button" class="btn primary fit" id="ye-now" ${ch.yt_connected ? "" : "disabled"}>Đăng ngay (công khai)</button>` : ""}</section>
+      <div class="row ye-pvrow"><button type="button" class="btn primary fit" id="ye-pvsave" hidden>Lưu</button><span class="muted" id="ye-pvnote"></span></div></section>
     ${i.short ? "" : `<section class="ye-sec"><h3>Short</h3><div class="row"><button type="button" class="btn fit" id="ye-short" ${short || !ch.yt_connected ? "disabled" : ""}>${icon("shorts")} Cắt Short</button>${short ? `<span class="muted">${short}</span>` : ""}</div></section>
     <section class="ye-sec"><h3>Thumbnail</h3>
       <label class="cast-f"><span>Muốn thumbnail thế nào <small class="muted">(để trống: AI tự xem tiêu đề và chọn cảnh gây tò mò nhất)</small></span><textarea id="ye-req" rows="2" placeholder="Vd: mặt người vợ hoảng hốt cầm cuốn sổ, nền nhà kho tối"></textarea></label>
@@ -1103,9 +1103,15 @@ function ytEdit(ch, i) {
   const tIn = $("#ye-t"), tSync = () => { const v = tIn.value.trim(); $("#ye-tn").textContent = `${v.length}/100`; $("#ye-tsave").disabled = !v || v === i.title || !ch.yt_connected; };
   tIn.oninput = tSync; tSync();
   $("#ye-tsave").onclick = () => act(async () => { await api(`${base}/title`, "POST", { title: tIn.value.trim() }); i.title = tIn.value.trim(); d.querySelector("header h2").textContent = i.title; tSync(); await pollVideos(); chVideosTabs(ch); }, "Đã đổi tiêu đề trên YouTube.");
-  d.querySelectorAll("[data-pv]").forEach((b) => { b.onclick = () => { if (b.dataset.pv === cur) return;
-    act(async () => { await api(`${base}/privacy`, "POST", { privacy: b.dataset.pv }); await done(`Đã chuyển sang ${b.textContent.toLowerCase()}.`); }); }; });
-  if ($("#ye-now")) $("#ye-now").onclick = () => act(async () => { await api(`${base}/privacy`, "POST", { privacy: "public" }); await done("Video đã công khai."); });
+  // picking a choice only marks it; "Lưu" sends it, and the window stays open
+  let pvNow = cur, pvPick = cur;
+  const pvDraw = () => { d.querySelectorAll("[data-pv]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.pv === pvPick));
+    const changed = pvPick !== pvNow, label = PV.find(([v]) => v === pvPick)[1];
+    $("#ye-pvsave").hidden = !changed; $("#ye-pvsave").textContent = pvPick === "public" ? "Đăng ngay (công khai)" : `Chuyển sang ${label.toLowerCase()}`;
+    $("#ye-pvnote").textContent = changed ? `Đang là ${PV.find(([v]) => v === pvNow)[1].toLowerCase()}.` : ""; };
+  d.querySelectorAll("[data-pv]").forEach((b) => { b.onclick = () => { pvPick = b.dataset.pv; pvDraw(); }; });
+  $("#ye-pvsave").onclick = () => act(async () => { await api(`${base}/privacy`, "POST", { privacy: pvPick }); pvNow = pvPick; i.privacy = pvPick; pvDraw(); chVideosTabs(ch); },
+    "Đã đổi trên YouTube.");
   if ($("#ye-short")) $("#ye-short").onclick = () => act(async () => { await api(`/api/videos/${mine.id}/teaser`, "POST", {}); await done("Đang cắt Short: xong sẽ tự đăng."); });
   if ($("#ye-del")) $("#ye-del").onclick = () => act(async () => {
     if (!(await sure(`Xoá hẳn "${i.title}" khỏi YouTube? Lượt xem và bình luận mất luôn, không lấy lại được.`, "Xoá video", true))) return;
