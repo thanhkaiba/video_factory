@@ -1732,8 +1732,16 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         except llm.QuotaError:
             raise
         except script.ScriptError as e:
-            log(f"Bỏ qua kiểm ảnh: {e}")
-            state["qa"], ok, problem, score = False, True, "", 10
+            # one failure (Claude Code updating itself, a network blip) skips this picture's check only; three in a row
+            # turn the checks off for the rest of the video
+            state["qa_fail"] = state.get("qa_fail", 0) + 1
+            off = state["qa_fail"] >= 3
+            log(f"Bỏ qua kiểm ảnh cảnh {i + 1}: {e}" + (" (lỗi 3 lần liền: tắt kiểm ảnh cho phần còn lại)" if off else ""))
+            if off:
+                state["qa"] = False
+            ok, problem, score = True, "", 10
+        else:
+            state["qa_fail"] = 0
         if ok:
             return finish(i, f)
         if rejected and problem:   # read for what the image model keeps getting wrong (learn.Learner)
@@ -2179,8 +2187,8 @@ def run_pipeline(vid: int) -> None:
             except llm.QuotaError:
                 raise
             except script.ScriptError as e:
-                log(f"Bỏ qua kiểm ảnh: {e}")
-                qa, accepted = False, True
+                log(f"Bỏ qua kiểm ảnh cảnh {i + 1}: {e}")   # this picture only; the next one is checked again
+                accepted = True
                 break
             if ok:
                 accepted = True
