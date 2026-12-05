@@ -952,3 +952,22 @@ html body .bn-place small { font-size: 13px; color: var(--text-2); }
 html body .bn-place:has(input:checked) { border-color: #e62117 !important; box-shadow: 0 0 0 1px #e62117 inset; }
 html body .bn-place:has(input:focus-visible) { outline: 2px solid #3ea6ff; outline-offset: 2px; }
 .yt-ed .ye-title { display: flex; gap: 10px; align-items: center; } .yt-ed .ye-title input { flex: 1; min-width: 0; font-size: 15px; } .yt-ed .ye-title .muted { font-size: 13px; white-space: nowrap; }
+/* stats on the overview's video pictures */
+html body .ov-pic { position: relative; display: block; border-radius: 12px; overflow: hidden; line-height: 0; }
+html body .ov-pic img { border-radius: 0 !important; margin: 0 !important; }
+html body .ov-pic .ov-kind { z-index: 1; }
+/* "Bật kiếm tiền": progress to YouTube's thresholds */
+html body .ypp { margin-top: 16px; }
+html body .ypp .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html body .ypp .head h2 { display: inline-flex; align-items: center; gap: 8px; }
+html body .ypp-st { font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: rgba(255, 78, 69, .15); color: #ff6b62; }
+html body .ypp-st.ok { background: rgba(46, 160, 67, .18); color: #3fb950; }
+html body .ypp-grid { display: grid; grid-template-columns: 1fr 1fr auto 1fr; gap: 16px 20px; align-items: start; }
+@media (max-width: 900px) { html body .ypp-grid { grid-template-columns: 1fr; } }
+html body .ypp-row { display: flex; flex-direction: column; gap: 6px; }
+html body .ypp-l { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+html body .ypp-l b { white-space: nowrap; }
+html body .ypp-bar { height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .25); overflow: hidden; }
+html body .ypp-bar i { display: block; height: 100%; background: #3ea6ff; border-radius: 999px; }
+html body .ypp-row.ok .ypp-bar i { background: #3fb950; }
+html body .ypp-or { align-self: center; color: var(--text-2); font-weight: 700; font-size: 13px; text-transform: uppercase; }

@@ -934,6 +934,26 @@ const OVI = {
 const ovDur = (s) => { s = Math.round(+s || 0); if (s < 60) return `${s} giây`; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} giờ${m ? ` ${m} phút` : ""}` : `${m} phút`; };
 const ovNum = (n) => n == null ? "–" : new Intl.NumberFormat("vi-VN").format(+n);
 const ovPlus = (n) => n == null ? "–" : `+${ovNum(n)}`;
+// views, likes and comments on a video's picture, like YouTube shows them
+const ytStats = (i) => `<span class="cv-stats"><i>${icon("eye")}${ovNum(i.views || 0)}</i>${i.likes != null ? `<i>${icon("like")}${ovNum(i.likes)}</i>` : ""}${i.comments != null ? `<i>${icon("comment")}${ovNum(i.comments)}</i>` : ""}</span>`;
+// how far the channel is from YouTube's money: 1.000 subscribers and 4.000 public watch hours in 12 months, or
+// 10 million Shorts views in 90 days (the first step, fan funding: 500 / 3.000 h / 3 million, 3 uploads in 90 days)
+function yppCard(y) {
+  if (y.subs == null) return "";
+  const d90 = new Date(Date.now() - 90 * 864e5).toISOString(), pub = (i) => (i.privacy || "public") === "public";
+  const shortViews = (y.all_shorts || y.shorts || []).filter((i) => pub(i) && (i.at || "") >= d90).reduce((a, i) => a + (+i.views || 0), 0);
+  const ups90 = [...(y.all_shorts || []), ...(y.all_longs || [])].filter((i) => pub(i) && (i.at || "") >= d90).length;
+  const wh = +y.watch_h365 || 0, subs = +y.subs || 0;
+  const bar = (label, v, goal, fmt, note = "") => { const pc = Math.min(100, (v / goal) * 100), ok = v >= goal;
+    return `<div class="ypp-row${ok ? " ok" : ""}"><div class="ypp-l"><span>${label}</span><b>${fmt(v)} / ${fmt(goal)}${ok ? " ✓" : ""}</b></div><div class="ypp-bar" role="progressbar" aria-label="${label}" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pc}%"></i></div>${note ? `<small class="muted">${note}</small>` : ""}</div>`; };
+  const h = (x) => ovNum(Math.round(x * 10) / 10);
+  const full = subs >= 1000 && (wh >= 4000 || shortViews >= 1e7), fan = subs >= 500 && ups90 >= 3 && (wh >= 3000 || shortViews >= 3e6);
+  return `<section class="card ypp"><div class="head"><h2>${icon("bulb")} Bật kiếm tiền</h2><span class="ypp-st${full ? " ok" : ""}">${full ? "Đủ điều kiện, nộp đơn trong YouTube Studio" : fan ? "Đủ mức đầu (fan funding), chưa đủ quảng cáo" : "Chưa đủ điều kiện"}</span></div>
+    <div class="ypp-grid">${bar("Người đăng ký", subs, 1000, ovNum)}
+      ${bar("Giờ xem công khai · 12 tháng", wh, 4000, h, "Chỉ tính video dài công khai; Short không tính giờ xem.")}
+      <div class="ypp-or">hoặc</div>
+      ${bar("Lượt xem Short · 90 ngày", shortViews, 1e7, ovNum, "Ước tính: lượt xem của các Short đăng trong 90 ngày.")}</div></section>`;
+}
 async function drawOverview(ch) {
   let d;
   try { d = await api(`/api/channels/${ch.id}/overview`); } catch (e) { const t = $("#ov-hero"); if (t) t.innerHTML = note(esc(e.message), "warn"); return; }
@@ -943,7 +963,7 @@ async function drawOverview(ch) {
   const month = new Date().toISOString().slice(0, 7);
   const ownMonth = mine.filter((v) => ["published", "scheduled"].includes(v.status) && (v.publish_at || "").slice(0, 7) === month).length;
   const ytLink = (i) => `https://www.youtube.com/${i.short ? "shorts/" : "watch?v="}${encodeURIComponent(i.id)}`;
-  const card = (i, wide) => `<a class="ov-vid${i.short ? " short" : ""}" href="${ytLink(i)}" target="_blank" rel="noopener"><img src="${esc(i.thumb || `https://i.ytimg.com/vi/${i.id}/hqdefault.jpg`)}" alt="" loading="lazy" width="${i.short ? 180 : 320}" height="${i.short ? 320 : 180}">${i.short ? `<span class="ov-kind sh" aria-label="Short">${OVI.sh}</span>` : ""}<span class="t">${esc(i.title)}</span><span class="m">${ovNum(i.views)} lượt xem · ${i.at ? new Date(i.at).toLocaleDateString("vi-VN") : ""}</span></a>`;
+  const card = (i, wide) => `<a class="ov-vid${i.short ? " short" : ""}" href="${ytLink(i)}" target="_blank" rel="noopener"><span class="ov-pic"><img src="${esc(i.thumb || `https://i.ytimg.com/vi/${i.id}/hqdefault.jpg`)}" alt="" loading="lazy" width="${i.short ? 180 : 320}" height="${i.short ? 320 : 180}">${i.short ? `<span class="ov-kind sh" aria-label="Short">${OVI.sh}</span>` : ""}${ytStats(i)}</span><span class="t">${esc(i.title)}</span><span class="m">${i.at ? new Date(i.at).toLocaleDateString("vi-VN") : ""}</span></a>`;
   const fb = ch.fb?.connected ? ch.fb : null, onFb = mine.filter((v) => v.meta?.fb);
   const SVG_YT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12 31 31 0 0 0 1 16.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.8 15.1V8.9l5.4 3.1-5.4 3.1Z"/></svg>';
   const SVG_FB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4h-3V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12Z"/></svg>';
@@ -977,7 +997,7 @@ async function drawOverview(ch) {
   const shorts = (y.shorts || []).length ? `<div class="card"><div class="head"><h2><span class="ov-hico sh" aria-hidden="true">${OVI.sh}</span>Short</h2><span class="badge">${y.shorts.length}</span></div><div class="ov-shorts" tabindex="0" aria-label="Short, kéo ngang để xem thêm">${y.shorts.map((i) => card(i)).join("")}</div></div>` : "";
   const longs = (y.longs || []).length ? `<div class="card"><div class="head"><h2><span class="ov-hico yt" aria-hidden="true">${OVI.yt}</span>Video</h2><span class="badge">${y.longs.length}</span></div><div class="ov-grid">${y.longs.slice(0, 9).map((i) => card(i)).join("")}</div>${y.longs.length > 9 ? `<button class="btn small" id="ov-more" type="button" style="margin-top:10px">Xem thêm ${y.longs.length - 9} video</button>` : ""}</div>` : "";
   const noYt = !y.channel_id ? note('Chưa biết kênh YouTube của kênh này. Đăng nhập YouTube ở <a href="' + hashOf("channel", ch.id, "factory") + '">Xưởng</a> của kênh để thấy ảnh kênh, lượt xem và các video.') : "";
-  top.innerHTML = hero + noYt;
+  top.innerHTML = hero + (y.channel_id ? yppCard(y) : "") + noYt;
   const yk = $("#ov-yt-kpis"); if (yk) yk.innerHTML = y.channel_id ? ytRows : '<p class="muted">Chưa có số liệu YouTube.</p>';
   const ya = $("#ov-yt-at"); if (ya && y.at) ya.textContent = `${ch.yt_connected ? "Đã kết nối · " : ""}cập nhật ${ago(y.at)}`;
   const fk = $("#ov-fb-kpis"); if (fk && fb) fk.innerHTML = fbRows;
@@ -1038,7 +1058,7 @@ function chVideosTabs(ch) {
     const keep = (i) => (i.privacy || "public") === "public" || (i.at || "") >= "2025";   // private ones only from 2025 on
     const sh = (y.all_shorts || y.shorts || []).filter(keep), lo = (y.all_longs || y.longs || []).filter(keep);
     const PRIV = { private: "Riêng tư", unlisted: "Không công khai" }, priv = (i) => PRIV[i.privacy] ? `<span class="cv-priv">${PRIV[i.privacy]}</span>` : "";
-    const stats = (i) => `<span class="cv-stats"><i>${icon("eye")}${ovNum(i.views || 0)}</i>${i.likes != null ? `<i>${icon("like")}${ovNum(i.likes)}</i>` : ""}${i.comments != null ? `<i>${icon("comment")}${ovNum(i.comments)}</i>` : ""}</span>`;
+    const stats = ytStats;
     const ed = (i) => `<button type="button" class="cv-edit" data-ed="${esc(i.id)}" aria-label="Sửa video: ${esc(i.title)}" title="Sửa">${icon("pencil")}</button>`;
     const card = (i, cls, w, h) => `<div class="${cls}"><a class="cv-pic" href="${link(i)}" target="_blank" rel="noopener"><img src="${thumb(i)}" alt="" loading="lazy" width="${w}" height="${h}">${priv(i)}${stats(i)}</a>${ed(i)}
       <a class="cv-t" href="${link(i)}" target="_blank" rel="noopener">${esc(i.title)}</a><span class="cv-d">${date(i.at)}</span></div>`;
