@@ -74,7 +74,9 @@ def _from_portal(request: Request) -> bool:
 
 
 def video_open(request: Request, vid: int) -> bool:
-    if not config.get("video_pin") or _from_portal(request):
+    # the PIN is shown only on the portal: a machine that is not paired with one has nowhere to read it, so its
+    # videos are not locked (they would never open: a video gets its PIN only when the portal asks for it)
+    if not config.get("video_pin") or not cloud.pairing() or _from_portal(request):
         return True
     raw = request.cookies.get(f"vfp{vid}") or ""
     exp, _, sig = raw.partition(".")
