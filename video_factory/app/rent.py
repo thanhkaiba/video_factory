@@ -1,15 +1,19 @@
-""""GPU thuê": the GPU work of a batch runs on a GPU rented by the hour (RunPod Community Cloud first, Vast.ai as the
-fallback), then the machine is destroyed. This machine keeps the scripts (Claude), the edit and render (ffmpeg) and the
+""""GPU thuê": the GPU work of a batch runs on a GPU rented by the hour (Vast.ai first, RunPod as the fallback), then
+the machine is destroyed (never only stopped: a stopped machine still bills its disk). This machine keeps the scripts (Claude), the edit and render (ffmpeg) and the
 uploads; the rented one runs gpubox (ComfyUI on 127.0.0.1 behind vf-gpu, port 8000) and keeps nothing.
 
   ensure()    a machine up and ready (rented if none): its models pulled from R2, ComfyUI answering. Every ComfyUI call
               then goes to <base>/comfy with the rental's token (http.set_auth), VoxCPM2 / MMAudio / Whisper to vf-gpu
   destroy()   the machine deleted (always, in finally blocks and when the queue has no more GPU work)
-  cleanup()   machines of ours (named vf-gpu-...) left over by a crash, deleted
+  reattach()  at start: the machine recorded in data/rent.json (base, token) is taken up again when it still answers
+              (this PC lost power or the app was closed mid-batch: the machine went on with its work)
+  cleanup()   machines of ours (named vf-gpu-...) that are not the recorded one, deleted
   idle_check  called by the queue: no video wants the GPU for a few minutes -> destroy
 
-A machine the app forgets deletes itself after gpu_idle_minutes without a request (vf-gpu's own watch). Nothing here
-reads or writes Firebase: the mode is refused while the portal (cloud) is on.
+The app closed while videos still wait leaves the machine running: it finishes what it was given, copies every result
+to R2 (app/r2.py) and deletes itself once it has nothing left to do and nobody asked anything for gpu_idle_minutes,
+or after gpu_max_hours whatever happens (vf-gpu's own watch). Nothing here reads or writes Firebase: the mode is
+refused while the portal (cloud) is on.
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ import time
 from . import config, http
 
 PREFIX = "vf-gpu-"
-STATE = config.DATA / "rent.json"        # the machine rented now (to delete it after a crash)
+STATE = config.DATA / "rent.json"        # the machine rented now: its address and token (to take it up again after a crash)
 HISTORY = config.DATA / "rent_log.jsonl"  # every rental: price, boot and pull time, seconds per picture / clip, RTF
 RUNPOD_REST = os.environ.get("VF_RUNPOD_REST") or "https://rest.runpod.io/v1"
 RUNPOD_GRAPHQL = os.environ.get("VF_RUNPOD_GRAPHQL") or "https://api.runpod.io/graphql"
@@ -93,11 +97,19 @@ class RunPod(Provider):
         except (http.HttpError, ValueError, KeyError, IndexError):
             return None   # unknown: the pod's own price is checked once it exists
 
+    @staticmethod
+    def type_id(gpu: str) -> str:
+        return gpu if gpu.upper().startswith("NVIDIA") else "NVIDIA GeForce " + re.sub(r"^(GeForce\s+)", "", gpu).strip()
+
     def create(self, *, name, image, env, gpu_type, max_price, disk_gb) -> dict:
-        p = self.price(gpu_type)
-        if p is not None and p > max_price:
-            raise NoOffer(f"RunPod: {gpu_type} đang ${p:.2f}/giờ, quá mức tối đa ${max_price:.2f}/giờ.")
-        body = {"name": name, "imageName": image, "gpuTypeIds": [gpu_type], "gpuCount": 1, "cloudType": "COMMUNITY",
+        ids = [self.type_id(g) for g in gpu_types(gpu_type)]
+        prices = {i: self.price(i) for i in ids}
+        ok = [i for i in ids if prices[i] is None or prices[i] <= max_price]
+        if not ok:
+            raise NoOffer(f"RunPod: {', '.join(f'{i} ${prices[i]:.2f}' for i in ids)}/giờ, quá mức tối đa ${max_price:.2f}/giờ.")
+        gpu_type = ok[0]
+        p = prices[gpu_type]
+        body = {"name": name, "imageName": image, "gpuTypeIds": ok, "gpuCount": 1, "cloudType": "COMMUNITY",
                 "containerDiskInGb": int(disk_gb), "volumeInGb": 0, "ports": ["8000/http"], "env": env, "interruptible": False}
         if config.get("gpu_registry_auth"):
             body["containerRegistryAuthId"] = str(config.get("gpu_registry_auth"))
@@ -148,12 +160,24 @@ class Vast(Provider):
     def gpu_name(gpu_type: str) -> str:
         return re.sub(r"^(NVIDIA\s+)?(GeForce\s+)?", "", gpu_type).strip()
 
+    @staticmethod
+    def query(gpu: str, max_price: float, disk_gb: int) -> dict:
+        """The offers searched: one card, on demand, a verified host with a good record, enough RAM (Wan 2.2 goes through
+        it), a fast line (the models come from R2 at every boot) and a driver for CUDA 12.8 (the image's torch)."""
+        return {"gpu_name": {"eq": gpu}, "num_gpus": {"eq": 1}, "rentable": {"eq": True}, "rented": {"eq": False},
+                "verified": {"eq": True}, "dph_total": {"lte": max_price}, "disk_space": {"gte": disk_gb},
+                "cpu_ram": {"gte": int(float(config.get("gpu_min_ram_gb") or 64) * 1000)},   # MB
+                "reliability2": {"gte": float(config.get("gpu_min_reliability") or 0.98)},
+                "inet_down": {"gte": float(config.get("gpu_min_inet_mbps") or 500)},
+                "cuda_max_good": {"gte": 12.8}, "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 20}
+
     def offers(self, gpu_type: str, max_price: float, disk_gb: int) -> list[dict]:
-        q = {"gpu_name": {"eq": self.gpu_name(gpu_type)}, "num_gpus": {"eq": 1}, "rentable": {"eq": True}, "rented": {"eq": False},
-             "verified": {"eq": True}, "dph_total": {"lte": max_price}, "disk_space": {"gte": disk_gb}, "inet_down": {"gte": 300},
-             "cuda_max_good": {"gte": 12.8}, "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 20}
-        d = self._req("POST", f"{VAST_API}/bundles/", q, timeout=60)
-        return [o for o in d.get("offers") or [] if float(o.get("dph_total") or 99) <= max_price]
+        """Offers for every card in `gpu_type` ("RTX 4090, RTX 5090"), cheapest first."""
+        out: list[dict] = []
+        for gpu in gpu_types(gpu_type):
+            d = self._req("POST", f"{VAST_API}/bundles/", self.query(self.gpu_name(gpu), max_price, disk_gb), timeout=60)
+            out += [o for o in d.get("offers") or [] if float(o.get("dph_total") or 99) <= max_price]
+        return sorted(out, key=lambda o: float(o.get("dph_total") or 99))
 
     def price(self, gpu_type: str) -> float | None:
         try:
@@ -165,7 +189,8 @@ class Vast(Provider):
     def create(self, *, name, image, env, gpu_type, max_price, disk_gb) -> dict:
         offers = self.offers(gpu_type, max_price, disk_gb)
         if not offers:
-            raise NoOffer(f"Vast.ai không có {self.gpu_name(gpu_type)} nào dưới ${max_price:.2f}/giờ lúc này.")
+            raise NoOffer(f"Vast.ai không có {', '.join(self.gpu_name(g) for g in gpu_types(gpu_type))} nào dưới ${max_price:.2f}/giờ "
+                          f"(RAM ≥{config.get('gpu_min_ram_gb') or 64} GB, mạng ≥{config.get('gpu_min_inet_mbps') or 500} Mbit/s) lúc này.")
         last = None
         for o in offers[:3]:   # the cheapest may be taken a second before us
             body = {"client_id": "me", "image": image, "env": {"-p 8000:8000": "1", **env}, "disk": int(disk_gb), "label": name, "runtype": "args"}
@@ -175,7 +200,7 @@ class Vast(Provider):
                 last = e
                 continue
             if d.get("success") and d.get("new_contract"):
-                return {"id": str(d["new_contract"]), "price": float(o.get("dph_total") or 0) or None}
+                return {"id": str(d["new_contract"]), "price": float(o.get("dph_total") or 0) or None, "gpu": str(o.get("gpu_name") or "")}
             last = d
         raise RentError(f"Vast.ai không tạo được máy: {str(last)[:300]}")
 
@@ -220,8 +245,12 @@ class Vast(Provider):
         return [{"id": str(r.get("id")), "name": str(r.get("label") or ""), "price": r.get("dph_total"), "status": r.get("actual_status")} for r in d.get("instances") or []]
 
 
+def gpu_types(raw: str) -> list[str]:
+    return [g.strip() for g in str(raw or "RTX 4090").replace(";", ",").split(",") if g.strip()]
+
+
 def provider(name: str | None = None) -> Provider:
-    name = name or str(config.get("gpu_provider") or "runpod")
+    name = name or str(config.get("gpu_provider") or "vast")
     if name == "vast":
         return Vast(_secret("gpu_vast_key", "VF_VAST_API_KEY"))
     if name == "runpod":
@@ -230,7 +259,7 @@ def provider(name: str | None = None) -> Provider:
 
 
 def _order() -> list[str]:
-    first = str(config.get("gpu_provider") or "runpod")
+    first = str(config.get("gpu_provider") or "vast")
     other = "vast" if first == "runpod" else "runpod"
     has_other = bool(_secret("gpu_vast_key", "VF_VAST_API_KEY") if other == "vast" else _secret("gpu_runpod_key", "VF_RUNPOD_API_KEY"))
     return [first] + ([other] if config.get("gpu_fallback") and has_other else [])
@@ -252,7 +281,8 @@ def status() -> dict:
     out["enabled"] = enabled()
     out["live"] = live()
     out["cost_so_far"] = round((time.time() - _s["since"]) / 3600 * float(_s["price"] or 0), 3) if _s["pod"] and _s["price"] else 0
-    out["leftover"] = _read_state() if not _s["pod"] else None
+    left = _read_state() if not _s["pod"] else None
+    out["leftover"] = {k: left.get(k) for k in ("pod", "provider", "since")} if left else None
     return out
 
 
@@ -265,7 +295,12 @@ def _read_state() -> dict | None:
 
 
 def _write_state() -> None:
-    STATE.write_text(json.dumps({"pod": _s["pod"], "provider": _s["provider"], "since": _s["since"]}), encoding="utf-8")
+    """The rental, all of it needed to take the machine up again after this PC lost power (written whole or not at
+    all: a cut mid-write never leaves half a file). Kept on this PC only: the token opens the machine."""
+    row = {k: _s[k] for k in ("pod", "provider", "base", "token", "since", "ready_at", "price", "features", "gpu")}
+    tmp = STATE.with_name(STATE.name + ".tmp")
+    tmp.write_text(json.dumps(row), encoding="utf-8")
+    tmp.replace(STATE)
 
 
 def _history(row: dict) -> None:
@@ -320,6 +355,8 @@ def ensure(log=print, features: set[str] | None = None) -> None:
     check_cloud_off()
     feats = set(features or needed_features() or ALL)
     with _lock:
+        if not live() and _read_state():
+            reattach(log)   # the machine of before the restart, still working for us
         if live():
             try:
                 h = _health(_s["base"], _s["token"], timeout=20)
@@ -355,19 +392,24 @@ def _rent(name: str, feats: set[str], log) -> None:
         raise RentError("Chưa có địa chỉ và khoá R2 (chỉ đọc) để máy thuê tải model (Cài đặt → GPU thuê).")
     token = secrets.token_urlsafe(32)
     env = {"VF_GPU_TOKEN": token, "VF_FEATURES": ",".join(sorted(feats)), "VF_IDLE_MINUTES": str(int(config.get("gpu_idle_minutes") or 20)),
-           "VF_PROVIDER": name, "R2_BUCKET": "vf-models", **r2}
+           "VF_MAX_HOURS": str(float(config.get("gpu_max_hours") or 8)), "VF_PROVIDER": name, "R2_BUCKET": "vf-models", **r2}
+    from . import r2 as work
+
+    env.update(work.pod_env(float(config.get("gpu_max_hours") or 8) + 2, log))
+    if not env.get("VF_WORK_KEY_ID"):
+        log("Chưa có khoá R2 cho bucket vf-work: kết quả không được sao lưu lên R2 (máy này mất điện giữa chừng thì phần đang làm phải làm lại).")
     destroy_key = _secret("gpu_destroy_key", "VF_DESTROY_KEY")
     if destroy_key:
         env["VF_DESTROY_KEY"] = destroy_key
     max_price = float(config.get("gpu_max_price") or 0.7)
-    gpu_type = str(config.get("gpu_type") or "NVIDIA GeForce RTX 4090")
+    gpu_type = str(config.get("gpu_type") or "RTX 4090")
     pod_name = f"{PREFIX}{time.strftime('%Y%m%d-%H%M%S')}"
     log(f"Thuê GPU {gpu_type} trên {name} (tối đa ${max_price:.2f}/giờ) cho: {', '.join(sorted(feats))}...")
     made = prov.create(name=pod_name, image=str(config.get("gpu_image")), env=env, gpu_type=gpu_type, max_price=max_price,
                        disk_gb=int(config.get("gpu_disk_gb") or 150))
     _s.update(pod=made["id"], provider=name, base="", token=token, since=time.time(), ready_at=0.0, price=made.get("price"),
-              features=sorted(feats), idle_since=0.0, stats={}, gpu="", pull={})
-    _write_state()   # from here, a crash leaves a trace: cleanup() deletes it at the next start
+              features=sorted(feats), idle_since=0.0, stats={}, gpu=str(made.get("gpu") or ""), pull={})
+    _write_state()   # from here, a crash leaves a trace: reattach() or cleanup() at the next start
     try:
         if made.get("price") and made["price"] > max_price + 1e-6:
             raise RentError(f"Máy {name} có giá ${made['price']:.2f}/giờ, quá mức tối đa ${max_price:.2f}/giờ.")
@@ -403,8 +445,9 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
                 if p.get("errors"):
                     raise RentError("Máy thuê không tải được model: " + "; ".join(p["errors"])[:400])
                 if h.get("ready"):
-                    _s.update(base=base, ready_at=time.time(), gpu=str((h.get("gpu") or {}).get("name") or ""), pull=p)
+                    _s.update(base=base, ready_at=time.time(), gpu=str((h.get("gpu") or {}).get("name") or _s["gpu"] or ""), pull=p)
                     _attach(base, token)
+                    _write_state()
                     boot = _s["ready_at"] - _s["since"]
                     log(f"GPU thuê sẵn sàng: {_s['gpu'] or 'GPU'} ({prov.name}, ${float(_s['price'] or 0):.2f}/giờ) sau {boot / 60:.1f} phút; "
                         f"kéo {(p.get('bytes_done') or 0) / 1e9:.1f} GB model trong {float(p.get('seconds') or 0) / 60:.1f} phút ({p.get('mbps') or 0} Mbit/s).")
@@ -467,9 +510,54 @@ def destroy(reason: str = "", log=print) -> bool:
         return ok
 
 
+def reattach(log=print) -> bool:
+    """At start: the machine recorded in STATE is taken up again when its provider still runs it and it answers with
+    the recorded token (this PC lost power, or the app was closed, mid-batch). One that is gone is forgotten; one that
+    runs but does not answer is deleted (it can no longer be used, it would only bill). True when it was taken up."""
+    rec = _read_state()
+    if not rec or not enabled():
+        return False
+    with _lock:
+        if _s["pod"]:
+            return _s["pod"] == rec.get("pod")
+        name, pod = str(rec.get("provider") or ""), str(rec.get("pod") or "")
+        try:
+            prov = provider(name)
+            info = prov.info(pod)
+        except Exception as e:  # noqa: BLE001 - cannot tell now: kept recorded, the machine deletes itself when idle
+            log(f"Không hỏi được {name} về máy thuê {pod}: {str(e)[:160]}")
+            return False
+        if info.get("status") == "gone":
+            log(f"Máy GPU thuê {pod} trên {name} đã tự xoá (xong việc hoặc hết giờ).")
+            STATE.unlink(missing_ok=True)
+            return False
+        base = str(rec.get("base") or "") or (prov.url(pod) or "")
+        h = None
+        if base and rec.get("token") and info.get("status") != "exited":
+            try:
+                h = _health(base, str(rec["token"]), timeout=20)
+            except Exception:  # noqa: BLE001
+                h = None
+        if not (h and h.get("ok")):
+            _s.update(pod=pod, provider=name, base="", token="", since=float(rec.get("since") or time.time()), price=rec.get("price"),
+                      features=list(rec.get("features") or []), gpu=str(rec.get("gpu") or ""))
+            destroy("không trả lời sau khi app khởi động lại", log)
+            return False
+        _s.update(pod=pod, provider=name, base=base, token=str(rec["token"]), since=float(rec.get("since") or time.time()),
+                  ready_at=float(rec.get("ready_at") or 0) or time.time(), price=rec.get("price") or info.get("price"),
+                  features=sorted(set(h.get("features") or rec.get("features") or [])), idle_since=0.0, stats={},
+                  gpu=str((h.get("gpu") or {}).get("name") or rec.get("gpu") or ""), pull=h.get("pull") or {})
+        _attach(base, _s["token"])
+        _write_state()
+        jobs = h.get("jobs") or {}
+        log(f"Nối lại máy GPU thuê {pod} ({name}, chạy từ {time.strftime('%H:%M %d/%m', time.localtime(_s['since']))}): "
+            f"{jobs.get('running', 0)} việc đang chạy, {jobs.get('done', 0)} việc xong chờ lấy về.")
+        return True
+
+
 def cleanup(log=print) -> list[str]:
-    """Delete machines of ours left over (a crash, a destroy that failed): every vf-gpu-... on each provider with a key,
-    and the one recorded in STATE. The machine in use now is kept."""
+    """Delete machines of ours left over (a crash, a destroy that failed): every vf-gpu-... on each provider with a key
+    that is neither the machine in use now nor the one recorded in STATE (reattach() decides about that one)."""
     gone: list[str] = []
     rec = _read_state()
     for name in ("runpod", "vast"):
@@ -483,16 +571,14 @@ def cleanup(log=print) -> list[str]:
             log(f"Không đọc được danh sách máy trên {name}: {str(e)[:160]}")
             continue
         for r in rows:
-            mine = r["name"].startswith(PREFIX) or (rec and rec.get("provider") == name and rec.get("pod") == r["id"])
-            if mine and r["id"] != _s["pod"]:
+            recorded = bool(rec and rec.get("provider") == name and str(rec.get("pod")) == r["id"])
+            if r["name"].startswith(PREFIX) and r["id"] != _s["pod"] and not recorded:
                 try:
                     prov.destroy(r["id"])
                     gone.append(f"{name}:{r['id']}")
                     log(f"Đã xoá máy còn sót {r['id']} ({r['name']}) trên {name}.")
                 except Exception as e:  # noqa: BLE001
                     log(f"Không xoá được {r['id']} trên {name}: {str(e)[:160]}")
-    if rec and rec.get("pod") != _s["pod"] and (f"{rec.get('provider')}:{rec.get('pod')}" in gone or not any(g.startswith(str(rec.get("provider"))) for g in gone)):
-        STATE.unlink(missing_ok=True)
     return gone
 
 
@@ -561,10 +647,27 @@ def idle_check(wanted: bool, log=print, now: float | None = None) -> bool:
     return True
 
 
+def batch_in_flight() -> bool:
+    """Videos still wait for the GPU or are being made: the machine is worth keeping across an app restart."""
+    try:
+        from . import db
+
+        return any(v["status"] in ("queued", "running") for v in db.list_videos())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def stop_all(log=print) -> None:
-    """At exit: the machine is given back."""
-    if _s["pod"]:
-        destroy("app tắt", log)
+    """At exit: the machine is given back, unless videos still wait for it. Then it stays (recorded in STATE): it
+    finishes what it was given, copies the results to R2, and is either taken up again at the next start or deletes
+    itself when it has nothing left to do (gpu_idle_minutes, at most gpu_max_hours)."""
+    if not _s["pod"]:
+        return
+    if batch_in_flight():
+        log(f"App tắt giữa chừng: máy GPU thuê {_s['pod']} chạy tiếp việc đang làm và tự xoá khi xong (hoặc được nối lại khi app mở).")
+        _write_state()
+        return
+    destroy("app tắt", log)
 
 
 # ---------------------------------------------------------------------------------------------------- trial

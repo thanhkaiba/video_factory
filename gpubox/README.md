@@ -33,9 +33,21 @@ app tạo một token ngẫu nhiên mới cho mỗi lần thuê.
 Mọi việc đều bất đồng bộ, vì proxy của RunPod cắt request sau khoảng 100 s. Việc GPU chạy lần lượt từng việc một, và
 trước mỗi việc vf-gpu gọi `/free` của ComfyUI để trả VRAM.
 
-**Tự xoá máy**: nếu không có request hợp lệ nào trong `VF_IDLE_MINUTES` phút (mặc định 20), máy tự xoá chính nó qua API
-của RunPod/Vast (khoá API theo pod: `RUNPOD_API_KEY` trên RunPod, `CONTAINER_API_KEY` trên Vast, hoặc `VF_DESTROY_KEY`
-nếu bạn đặt). Nếu xoá chưa được, nó thử lại mỗi phút. Đây là lớp bảo vệ thứ hai; app luôn tự trả máy sau mỗi lô.
+**Tự xoá máy**: máy tự xoá chính nó qua API của RunPod/Vast (khoá API theo pod: `RUNPOD_API_KEY` trên RunPod,
+`CONTAINER_API_KEY` trên Vast, hoặc `VF_DESTROY_KEY` nếu bạn đặt) khi **hết việc** (không việc nào đang chạy hay đang
+chờ, của vf-gpu lẫn ComfyUI, mọi kết quả đã lên R2) **và** không có request hợp lệ nào trong `VF_IDLE_MINUTES` phút
+(mặc định 20). Dù thế nào, sau `VF_MAX_HOURS` giờ (mặc định 8) máy cũng tự xoá. Nếu xoá chưa được, nó thử lại mỗi phút.
+Vì vậy máy của chủ (1660S) mất điện giữa lượt thì máy thuê vẫn làm nốt việc đã nhận rồi mới đi. Bình thường app tự trả
+máy sau mỗi lô.
+
+**Sao lưu lên R2** (`vf_gpu/backup.py`): mỗi kết quả được chép lên bucket `vf-work` (R2 tự xoá sau 7 ngày) ngay khi
+xong, theo mã mà app tính từ chính yêu cầu, nên app hỏi lại cùng yêu cầu thì tìm được:
+
+- `r/job/<key>/<file>` và `result.json` (ghi sau cùng): việc của vf-gpu (giọng, tiếng động, Whisper) có trường `key`
+- `r/comfy/<sha256 của prompt>/<node>_<file>` và `outputs.json`: mỗi prompt ComfyUI chạy xong (quét lịch sử mỗi 5 s)
+
+`GET /keys/job/<key>` và `GET /keys/comfy/<key>` cho app biết máy đang có việc đó chưa (app khởi động lại thì chờ việc
+đang chạy, không gửi lần hai).
 
 ## Khởi động (`boot.sh`)
 
@@ -60,7 +72,9 @@ App tự điền khi thuê; chỉ cần biết khi chạy tay.
 | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | có | R2, token chỉ đọc |
 | `R2_BUCKET` | | mặc định `vf-models` |
 | `VF_FEATURES` | | ví dụ `images,clips,music,tts,sfx,align` (mặc định là tất cả) |
-| `VF_IDLE_MINUTES` | | mặc định 20 |
+| `VF_IDLE_MINUTES` | | mặc định 20 (tính từ lúc hết việc) |
+| `VF_MAX_HOURS` | | mặc định 8: máy tự xoá sau chừng ấy giờ dù thế nào |
+| `VF_WORK_ENDPOINT`, `VF_WORK_BUCKET`, `VF_WORK_KEY_ID`, `VF_WORK_SECRET`, `VF_WORK_SESSION` | | R2 cho sao lưu kết quả (khoá tạm của lượt thuê, chỉ prefix `r/`); trống thì không sao lưu |
 | `VF_PROVIDER` | | `runpod` / `vast` (tự đoán từ `RUNPOD_POD_ID` / `CONTAINER_ID`) |
 | `VF_DESTROY_KEY` | | khoá để tự xoá, nếu không muốn dùng khoá theo pod |
 | `VF_TUNNEL` | | `auto` (mặc định: tunnel trên Vast, không tunnel trên RunPod), `cloudflared`, `off` |

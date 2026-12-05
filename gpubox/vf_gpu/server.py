@@ -9,11 +9,14 @@ refused with 401 before anything else happens; each accepted request resets the 
   POST /tts | /sfx | /align         a job (JSON) -> 202 {"id"}; POST /jobs/<kind> is the same
   GET  /jobs/<id>                   status, items done, result, files made
   GET  /jobs/<id>/files/<name>      one file the job made
+  GET  /keys/job/<key>              the job asked for under that key, if this pod has it (the app came back)
+  GET  /keys/comfy/<key>            the ComfyUI prompt with that key: its prompt_id, done, copied to R2
   DELETE /jobs/<id>                 the app has its files: the job's folder goes
   *    /comfy/<path>                ComfyUI on 127.0.0.1 (prompt, history, view, upload/image, system_stats, object_info...)
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import shutil
@@ -28,6 +31,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.background import BackgroundTask
 
 from . import __version__
+from .backup import Backup, ComfyWatch
 from .jobs import BlobStore, Engine, JobError, JobStore
 from .selfdestruct import Destroyer, IdleWatch, from_env
 from .settings import Settings
@@ -61,15 +65,19 @@ def _read_json(p: Path) -> dict:
 
 
 def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer: Destroyer | None = None,
-               clock=time.time, comfy_transport: httpx.AsyncBaseTransport | None = None, start_threads: bool = True) -> FastAPI:
+               clock=time.time, comfy_transport: httpx.AsyncBaseTransport | None = None, start_threads: bool = True,
+               backup: Backup | None = None, comfy_get=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         if start_threads:
             watch.start()
+            if s.features & COMFY_FEATURES:
+                cwatch.start()
         try:
             yield
         finally:
             watch.stop()
+            cwatch.stop()
             await comfy.aclose()
 
     app = FastAPI(title="vf-gpu", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -91,10 +99,25 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         if s.features & COMFY_FEATURES:
             httpx.post(s.comfy_url + "/free", json={"unload_models": True, "free_memory": True}, timeout=30)
 
-    jobs = JobStore(s.jobs_dir, engines, blobs, s.job_keep_hours, before_gpu=free_comfy)
-    watch = IdleWatch(s.idle_minutes, destroyer if destroyer is not None else from_env(), clock=clock)
+    backup = backup if backup is not None else Backup.from_env()
+    jobs = JobStore(s.jobs_dir, engines, blobs, s.job_keep_hours, before_gpu=free_comfy,
+                    on_done=lambda j: backup.job(str(j.spec.get("key") or ""), j.dir / "out", j.result))
+    cwatch = ComfyWatch(s.comfy_url, backup, get=comfy_get)
+
+    def busy() -> bool:
+        """Work under way or results not yet in R2: the pod does not delete itself (the owner's PC may be gone)."""
+        if jobs.busy() or backup.pending():
+            return True
+        if s.features & COMFY_FEATURES:
+            cwatch.scan()
+            uncopied = backup.enabled and any(r.get("done") and not r.get("copied") and not r.get("error") for r in cwatch.keys.values())
+            return cwatch.busy or uncopied
+        return False
+
+    watch = IdleWatch(s.idle_minutes, destroyer if destroyer is not None else from_env(), clock=clock, busy=busy, max_hours=s.max_hours)
     comfy = httpx.AsyncClient(base_url=s.comfy_url, timeout=httpx.Timeout(90.0, connect=5.0), transport=comfy_transport)
     app.state.jobs, app.state.watch, app.state.blobs, app.state.settings = jobs, watch, blobs, s
+    app.state.backup, app.state.cwatch = backup, cwatch
     gpu_cache: dict = {}
 
     @app.middleware("http")
@@ -134,6 +157,8 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
             "idle_left_s": round(watch.left()) if watch.limit > 0 else None, "idle_s": round(getattr(request.state, "idle_s", 0.0), 1),
             "self_destruct": watch.destroyer.describe(), "self_destruct_ready": bool(watch.destroyer.ready),
             "url": _read_json(s.state_dir / "url.json").get("url") or "",
+            "backup": {"on": backup.enabled, "pending": backup.pending(), "done": backup.done, "failed": backup.failed},
+            "max_hours": s.max_hours,
         }
 
     # ------------------------------------------------------------------ files, uploaded once
@@ -198,6 +223,21 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         if not p:
             return JSONResponse({"error": "no such file"}, status_code=404)
         return FileResponse(p, filename=name)
+
+    @app.get("/keys/job/{key}")
+    async def job_by_key(key: str):
+        job = jobs.find_key(key)
+        if not job:
+            return JSONResponse({"error": "no such key"}, status_code=404)
+        return job.view()
+
+    @app.get("/keys/comfy/{key}")
+    async def comfy_by_key(key: str):
+        await asyncio.to_thread(cwatch.scan)
+        row = cwatch.keys.get(key)
+        if not row:
+            return JSONResponse({"error": "no such key"}, status_code=404)
+        return {"key": key, **row}
 
     @app.delete("/jobs/{jid}")
     async def drop_job(jid: str):

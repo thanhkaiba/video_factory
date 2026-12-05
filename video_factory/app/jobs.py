@@ -3370,11 +3370,74 @@ def _where(vid: int) -> str:
     return f"Dừng ở video \"{name}\", bước {step} ({round(float(v.get('progress') or 0) * 100)}%)" + (f"; còn {waiting} video khác đang chờ." if waiting else ".")
 
 
+# "Tắt máy khi xong video": once every video this session took is made and uploaded, the queue is empty and no GPU is
+# rented any more, Windows is told to turn the PC off in SHUTDOWN_DELAY seconds (a notice says so; /api/shutdown/cancel
+# or turning the switch off stops it). Never at start with nothing done: a PC that starts with Windows does not turn
+# itself off again at once.
+SHUTDOWN_DELAY = 120
+_off = {"took": 0, "at": 0.0, "fired": False}
+
+
+def _shutdown_due() -> str:
+    """Why the PC may turn off now ("" when not)."""
+    if not config.get("shutdown_when_done") or not _off["took"] or _off["fired"] or _worker["vid"] or _tails:
+        return ""
+    if any(v["status"] in ("queued", "running", "uploading") for v in db.list_videos()):
+        return ""
+    if config.rented():
+        from . import rent
+
+        if rent._s["pod"]:
+            return ""   # the rented machine is given back first (idle_check)
+    return f"xong {_off['took']} video, không còn việc"
+
+
+def _shutdown_check() -> None:
+    why = _shutdown_due()
+    if not why:
+        return
+    _off.update(fired=True, at=time.time() + SHUTDOWN_DELAY)
+    msg = f"Tắt máy khi xong video: {why}. Máy tắt sau {SHUTDOWN_DELAY // 60} phút (bấm Huỷ tắt máy để giữ máy chạy)."
+    print(f"[shutdown] {msg}")
+    try:
+        db.notify(None, "info", msg)
+    except Exception:  # noqa: BLE001
+        pass
+    if config.IS_WINDOWS:
+        import subprocess
+
+        try:
+            subprocess.run(["shutdown", "/s", "/t", str(SHUTDOWN_DELAY), "/c", "Video Factory: xong video, máy sẽ tắt."],
+                           check=False, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            print(f"[shutdown] {e}")
+
+
+def shutdown_state() -> dict:
+    return {"on": bool(config.get("shutdown_when_done")), "took": _off["took"], "pending": _off["fired"] and _off["at"] > time.time(),
+            "at": _off["at"] if _off["fired"] else 0.0}
+
+
+def shutdown_cancel() -> bool:
+    """Stop a shutdown on its way; the next one waits for another video to be made."""
+    was = _off["fired"] and _off["at"] > time.time()
+    if _off["fired"] and config.IS_WINDOWS:
+        import subprocess
+
+        try:
+            subprocess.run(["shutdown", "/a"], check=False, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError:
+            pass
+    _off.update(took=0, at=0.0, fired=False)
+    return was
+
+
 def _work_once() -> None:
     from . import cloud
 
     if config.rented():   # "GPU thuê": the rented machine is given back when no video wants it (also while paused)
         _rent_idle()
+    _shutdown_check()
     # a video still in its GPU steps, or two at once already (one finishing its render, one waiting for the render): wait
     if _worker["vid"] or len(_tails) >= 2:
         _wake.wait(timeout=3)
@@ -3435,6 +3498,7 @@ def _work_once() -> None:
         return
     if config.rented() and not _rent_ready(v):
         return
+    _off["took"] += 1
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
     with _take_lock:   # the made-ahead thread may have taken it a moment ago: one video, one thread
         cur = db.get_video(vid) or {}

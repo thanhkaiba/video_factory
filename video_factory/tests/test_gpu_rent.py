@@ -48,13 +48,13 @@ _sleep = time.sleep
 class Pod:
     """The real vf-gpu (fake engines) over real HTTP on 127.0.0.1, as the image would run it."""
 
-    def __init__(self, env: dict, comfy_url: str, ready: bool = True):
+    def __init__(self, env: dict, comfy_url: str, ready: bool = True, backup=None):
         self.env = env
         s = Settings(token=env["VF_GPU_TOKEN"], data_dir=Path(tempfile.mkdtemp(prefix="pod_")), comfy_url=comfy_url, idle_minutes=0,
                      features=set(env.get("VF_FEATURES", "").split(",")))
         if ready:
             mark_ready(s)
-        self.app = create_app(s, fake_engines(), destroyer=Destroyer(), start_threads=False)
+        self.app = create_app(s, fake_engines(), destroyer=Destroyer(), start_threads=False, backup=backup)
         sock = socket.socket()
         sock.bind(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -87,6 +87,7 @@ class Providers:
         self.vast_offers = [{"id": 9001, "dph_total": 0.31, "gpu_name": "RTX 4090"}]
         self.extra = []          # other pods on the account
         self.ready = True
+        self.backup = None       # what the pods copy their results with (FakeR2 below)
         self.n = 0
         prov = self
 
@@ -117,7 +118,7 @@ class Providers:
     def start_pod(self, env: dict, name: str) -> str:
         self.n += 1
         pid = f"pod{self.n}"
-        self.pods[pid] = Pod(env, self.comfy_url, ready=self.ready)
+        self.pods[pid] = Pod(env, self.comfy_url, ready=self.ready, backup=self.backup)
         self.status[pid] = "RUNNING"
         self.names[pid] = name
         return pid
@@ -178,6 +179,21 @@ class Providers:
         for p in self.pods.values():
             p.stop()
         self.srv.shutdown()
+
+
+class FakeR2:
+    """The work bucket: the pods write to it (as boto3's put_object), the app reads it (r2.get)."""
+
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+        self.reads: list[str] = []
+
+    def put_object(self, Bucket, Key, Body):  # noqa: N803 - boto3's names
+        self.objects[Key] = bytes(Body)
+
+    def get(self, key: str):
+        self.reads.append(key)
+        return self.objects.get("r/" + key)
 
 
 BASE_SETTINGS = {"gpu_rent": True, "gpu_provider": "runpod", "gpu_fallback": True, "gpu_runpod_key": "rp-key", "gpu_vast_key": "vast-key",
@@ -328,6 +344,25 @@ class TestRentLifecycle(RentCase):
         self.assertTrue(rent.destroy("t", log=self.quiet))
         self.assertEqual([c[1] for c in self.prov.deletes()], ["/api/v0/instances/pod1/"])
 
+    def test_vast_is_first_by_default_and_asks_for_a_good_host_with_either_card(self):
+        self.assertEqual(config.DEFAULTS["gpu_provider"], "vast")
+        config.save_settings({"gpu_provider": "vast", "gpu_type": "RTX 4090, RTX 5090"})
+        self.prov.vast_offers = [{"id": 9001, "dph_total": 0.45, "gpu_name": "RTX 4090"}, {"id": 9002, "dph_total": 0.39, "gpu_name": "RTX 5090"}]
+        try:
+            rent.ensure(self.quiet, features={"images"})
+        finally:
+            config.save_settings({"gpu_provider": "runpod"})
+        searches = [c[3] for c in self.prov.calls if c[1] == "/api/v0/bundles/"]
+        self.assertEqual([q["gpu_name"]["eq"] for q in searches], ["RTX 4090", "RTX 5090"])
+        q = searches[0]
+        self.assertEqual(q["cpu_ram"], {"gte": 64000})
+        self.assertEqual(q["reliability2"], {"gte": 0.98})
+        self.assertEqual(q["inet_down"], {"gte": 500})
+        self.assertEqual(q["cuda_max_good"], {"gte": 12.8})
+        self.assertEqual((q["type"], q["num_gpus"], q["verified"]), ("on-demand", {"eq": 1}, {"eq": True}))
+        self.assertEqual(self.prov.creates()[0][1], "/api/v0/asks/9002/")   # the cheapest of the two kinds
+        self.assertEqual(rent.status()["provider"], "vast")
+
     def test_no_card_anywhere_at_the_price_is_said_and_nothing_is_rented(self):
         self.prov.runpod_price = 0.95
         self.prov.vast_offers = [{"id": 1, "dph_total": 0.9}]
@@ -403,18 +438,120 @@ class TestRentLifecycle(RentCase):
         self.assertFalse(any("keep1" in g for g in gone))   # not ours
         self.assertEqual(sorted(c[1] for c in self.prov.deletes() if c[1].startswith("/v1/")), ["/v1/pods/old7"])
 
-    def test_a_crash_leaves_a_record_that_the_next_start_cleans(self):
-        rent.ensure(self.quiet, features={"tts"})
-        pid = rent.status()["pod"]
-        rec = json.loads(rent.STATE.read_text())
-        self.assertEqual(rec["pod"], pid)
-        # the app "crashes": its memory is gone, the record and the machine are not
-        rent._s.update(pod="", base="", token="")
+    def _crash(self):
+        """The app "crashes" (power cut): its memory is gone, the record on disk and the machine are not."""
+        rent._s.update(pod="", base="", token="", since=0.0, price=None, features=[], gpu="")
         rent._detach()
-        self.prov.names[pid] = "renamed-by-hand"     # found by the record, not only by its name
-        gone = rent.cleanup(self.quiet)
-        self.assertIn(f"runpod:{pid}", gone)
+
+    def test_the_record_holds_all_it_takes_to_take_the_machine_up_again(self):
+        rent.ensure(self.quiet, features={"tts"})
+        rec = json.loads(rent.STATE.read_text())
+        self.assertEqual((rec["pod"], rec["provider"], rec["base"]), ("pod1", "runpod", self.prov.pods["pod1"].url))
+        self.assertGreaterEqual(len(rec["token"]), 32)
+        self.assertNotIn("token", json.dumps(rent.status()))   # the page never shows it
+        self.assertFalse(list(rent.STATE.parent.glob("rent.json.tmp")))
+
+    def test_after_a_power_cut_the_machine_still_working_is_taken_up_again(self):
+        rent.ensure(self.quiet, features={"tts"})
+        self._crash()
+        self.prov.names["pod1"] = "vf-gpu-20261205-080000"
+        logs = []
+        self.assertTrue(rent.reattach(logs.append))
+        self.assertTrue(rent.live())
+        self.assertEqual(config.get("comfy_url"), self.prov.pods["pod1"].url + "/comfy")
+        self.assertTrue(any("Nối lại" in m for m in logs))
+        self.assertEqual(rent.cleanup(self.quiet), [])          # the recorded machine is not a leftover
+        rent.ensure(self.quiet, features={"tts"})
+        self.assertEqual(len(self.prov.creates()), 1)           # nothing rented again
+        self.assertEqual(self.prov.deletes(), [])
+
+    def test_ensure_takes_the_recorded_machine_up_before_renting(self):
+        rent.ensure(self.quiet, features={"tts"})
+        self._crash()
+        rent.ensure(self.quiet, features={"tts"})
+        self.assertEqual(len(self.prov.creates()), 1)
+        self.assertEqual(rent.status()["pod"], "pod1")
+
+    def test_a_recorded_machine_that_no_longer_answers_is_deleted(self):
+        rent.ensure(self.quiet, features={"tts"})
+        self._crash()
+        self.prov.pods["pod1"].stop()                            # still billed by the provider, but deaf
+        self.assertFalse(rent.reattach(self.quiet))
+        self.assertEqual([c[1] for c in self.prov.deletes()], ["/v1/pods/pod1"])
         self.assertFalse(rent.STATE.exists())
+        self.assertFalse(rent.live())
+
+    def test_a_recorded_machine_that_deleted_itself_is_forgotten(self):
+        rent.ensure(self.quiet, features={"tts"})
+        self._crash()
+        self.prov.kill("pod1")                                   # its own idle watch, after its work was copied to R2
+        logs = []
+        self.assertFalse(rent.reattach(logs.append))
+        self.assertFalse(rent.STATE.exists())
+        self.assertEqual(self.prov.deletes(), [])
+        self.assertTrue(any("tự xoá" in m for m in logs))
+
+    def test_leftovers_that_are_not_the_recorded_machine_are_deleted(self):
+        rent.ensure(self.quiet, features={"tts"})
+        self._crash()
+        self.prov.status["old7"] = "RUNNING"
+        self.prov.names["old7"] = "vf-gpu-20261101-101010"
+        config.save_settings({"gpu_vast_key": ""})   # (the stand-in lists the same machines for both providers)
+        try:
+            self.assertEqual(rent.cleanup(self.quiet), ["runpod:old7"])
+        finally:
+            config.save_settings({"gpu_vast_key": "vast-key"})
+        self.assertTrue(rent.STATE.exists())
+
+    def test_closing_the_app_mid_batch_keeps_the_machine_and_after_it_gives_it_back(self):
+        rent.ensure(self.quiet, features={"tts"})
+        cid = db.save_channel(None, "kênh lượt", {"language": "vi"})
+        vid = db.create_video(cid, "a topic")
+        db.update_video(vid, status="queued")
+        try:
+            rent.stop_all(self.quiet)
+            self.assertEqual(self.prov.deletes(), [])
+            self.assertTrue(rent.STATE.exists())
+            self.assertTrue(self.prov.pods["pod1"].alive)
+        finally:
+            db.update_video(vid, status="done")
+        rent.stop_all(self.quiet)
+        self.assertEqual([c[1] for c in self.prov.deletes()], ["/v1/pods/pod1"])
+        self.assertFalse(rent.STATE.exists())
+
+    def test_the_pod_gets_its_hard_cap_and_the_work_bucket_keys(self):
+        config.save_settings({"gpu_r2_work_key_id": "work-id", "gpu_r2_work_secret": "work-secret", "gpu_max_hours": 6})
+        try:
+            rent.ensure(self.quiet, features={"tts"})
+        finally:
+            config.save_settings({"gpu_r2_work_key_id": "", "gpu_r2_work_secret": "", "gpu_max_hours": 8})
+        env = self.prov.creates()[0][3]["env"]
+        self.assertEqual(env["VF_MAX_HOURS"], "6.0")
+        self.assertEqual((env["VF_WORK_ENDPOINT"], env["VF_WORK_BUCKET"], env["VF_WORK_KEY_ID"], env["VF_WORK_SECRET"]),
+                         ("https://acct.r2.example", "vf-work", "work-id", "work-secret"))
+        self.assertNotIn("ro-secret", env["VF_WORK_SECRET"])
+
+    def test_temporary_r2_credentials_are_asked_for_when_a_cloudflare_token_is_set(self):
+        from app import r2
+
+        config.save_settings({"gpu_r2_work_key_id": "work-id", "gpu_r2_work_secret": "work-secret", "gpu_cf_api_token": "cf-token",
+                              "gpu_r2_work_endpoint": "https://" + "a" * 32 + ".r2.cloudflarestorage.com"})
+        asked = []
+
+        def fake_post(url, **kw):
+            asked.append((url, kw))
+            return {"success": True, "result": {"accessKeyId": "tmp-id", "secretAccessKey": "tmp-secret", "sessionToken": "tmp-session"}}
+
+        try:
+            with mock.patch.object(r2.http, "post_json", fake_post):
+                env = r2.pod_env(10, self.quiet)
+        finally:
+            config.save_settings({"gpu_r2_work_key_id": "", "gpu_r2_work_secret": "", "gpu_cf_api_token": "", "gpu_r2_work_endpoint": ""})
+        (url, kw), = asked
+        self.assertIn(f"/accounts/{'a' * 32}/r2/temp-access-credentials", url)
+        self.assertEqual(kw["headers"]["Authorization"], "Bearer cf-token")
+        self.assertEqual((kw["body"]["bucket"], kw["body"]["prefixes"], kw["body"]["ttlSeconds"]), ("vf-work", ["r/"], 36000))
+        self.assertEqual((env["VF_WORK_KEY_ID"], env["VF_WORK_SECRET"], env["VF_WORK_SESSION"]), ("tmp-id", "tmp-secret", "tmp-session"))
 
     def test_the_rental_does_not_start_while_the_portal_is_on(self):
         config.save_settings({"cloud_enabled": True})
@@ -513,6 +650,155 @@ class TestRemoteModeNeverTouchesFirebase(RentCase):
             config.save_settings({"cloud_db_url": "", "cloud_owner_uid": "", "cloud_bucket": ""})
         self.assertTrue(looked_up)                                     # the guard really was in the way
         self.assertTrue(all(h in ("127.0.0.1", "localhost", "::1") for h in looked_up))
+
+
+class TestSafetyNet(RentCase):
+    """The rented machine copies every result to R2; this PC, back after a power cut, finds each result there (or on
+    the machine itself, still running) by its key and goes on from where it stopped, never paying the GPU twice."""
+
+    def setUp(self):
+        super().setUp()
+        from app import r2
+        from vf_gpu.backup import Backup
+
+        self.r2 = FakeR2()
+        self.prov.backup = Backup(self.r2, "vf-work", log=lambda m: None)
+        self.r2_patches = [mock.patch.object(r2, "enabled", lambda: True), mock.patch.object(r2, "get", self.r2.get)]
+        for p in self.r2_patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.r2_patches:
+            p.stop()
+        super().tearDown()
+
+    def test_voice_read_before_the_power_cut_comes_from_r2_without_renting(self):
+        make_voice("me")
+        work = Path(tempfile.mkdtemp())
+        items = [(f"Câu số {k}.", work / f"{k:04d}.raw.wav") for k in range(3)]
+        tts._voxcpm_synth(items, {"tts_voice": "me"}, lambda n: None)
+        first = [out.read_bytes() for _, out in items]
+        self.assertTrue(self.prov.backup.wait(10))
+        self.assertTrue(any(k.endswith("/result.json") for k in self.r2.objects))
+        # the PC goes dark; the machine finishes, copies, deletes itself
+        rent.destroy("power cut", log=self.quiet)
+        for _, out in items:
+            out.unlink()
+        ticks = []
+        tts._voxcpm_synth(items, {"tts_voice": "me"}, ticks.append)
+        self.assertEqual(ticks, [1, 2, 3])
+        self.assertEqual([out.read_bytes() for _, out in items], first)
+        self.assertEqual(len(self.prov.creates()), 1)            # no machine rented to read it again
+        self.assertFalse(rent.live())
+
+    def test_a_job_the_machine_already_has_is_waited_for_not_sent_again(self):
+        rent.ensure(self.quiet, features={"sfx"})
+        self.prov.backup.client = None   # nothing on R2: only the machine has the job (the PC lost its answer)
+        work = Path(tempfile.mkdtemp())
+        item = [{"key": "1", "prompt": "a door knock", "negative": "", "seconds": 1, "seed": 5, "image": "", "video": "", "out": str(work / "1.wav")}]
+        real_submit = gpu_remote.Box.submit
+        sent = []
+
+        def submit(box, kind, spec):
+            sent.append(spec["key"])
+            return real_submit(box, kind, spec)
+
+        with mock.patch.object(gpu_remote.Box, "submit", submit), mock.patch.object(gpu_remote.Box, "drop", lambda box, jid: None):
+            sfx.mm_run(item)
+            work.joinpath("1.wav").unlink()
+            sfx.mm_run(item)                                      # the same request again, after "the restart"
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(work.joinpath("1.wav").exists())
+        self.assertIsNotNone(self.prov.pods["pod1"].app.state.jobs.find_key(sent[0]))
+
+    def test_a_picture_drawn_before_the_power_cut_comes_from_r2(self):
+        rent.ensure(self.quiet, features={"images"})
+        work = Path(tempfile.mkdtemp())
+        images.generate("a harbour at dawn", "", 1344, 768, work / "a.png", seed=11, backend="comfyui")
+        pod = self.prov.pods["pod1"]
+        pod.app.state.cwatch.scan()                               # (its watch thread, every few seconds on a real pod)
+        self.assertTrue(self.prov.backup.wait(10))
+        self.assertTrue(any(k.startswith("r/comfy/") and k.endswith(".png") for k in self.r2.objects))
+        drawn = len(self.comfy.prompts)
+        work.joinpath("a.png").unlink()
+        images.generate("a harbour at dawn", "", 1344, 768, work / "a.png", seed=11, backend="comfyui")
+        self.assertEqual(work.joinpath("a.png").read_bytes()[:4], b"\x89PNG")
+        self.assertEqual(len(self.comfy.prompts), drawn)          # not drawn again
+
+    def test_a_picture_the_machine_is_still_drawing_is_waited_for(self):
+        rent.ensure(self.quiet, features={"images"})
+        work = Path(tempfile.mkdtemp())
+        images.generate("a mill by the river", "", 1344, 768, work / "a.png", seed=3, backend="comfyui")
+        self.prov.backup.client = None   # nothing on R2: only the machine knows it
+        drawn = len(self.comfy.prompts)
+        self.r2.objects.clear()
+        work.joinpath("a.png").unlink()
+        images.generate("a mill by the river", "", 1344, 768, work / "a.png", seed=3, backend="comfyui")
+        self.assertEqual(len(self.comfy.prompts), drawn)          # the run the machine had, not a new one
+        self.assertTrue(work.joinpath("a.png").exists())
+
+
+class TestShutdownWhenDone(unittest.TestCase):
+    def setUp(self):
+        jobs._off.update(took=0, at=0.0, fired=False)
+        self.ran = []
+        self.p = mock.patch("subprocess.run", lambda args, **k: self.ran.append(args))
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        jobs._off.update(took=0, at=0.0, fired=False)
+        config.save_settings({"shutdown_when_done": False})
+
+    def test_never_at_start_with_nothing_done_and_never_when_off(self):
+        config.save_settings({"shutdown_when_done": True})
+        jobs._shutdown_check()
+        self.assertEqual(self.ran, [])
+        config.save_settings({"shutdown_when_done": False})
+        jobs._off["took"] = 2
+        jobs._shutdown_check()
+        self.assertEqual(self.ran, [])
+
+    def test_waits_for_every_video_and_the_rented_machine_then_once(self):
+        config.save_settings({"shutdown_when_done": True})
+        jobs._off["took"] = 1
+        cid = db.save_channel(None, "kênh tắt máy", {"language": "vi"})
+        vid = db.create_video(cid, "t")
+        for st in ("queued", "running", "uploading"):
+            db.update_video(vid, status=st)
+            self.assertEqual(jobs._shutdown_due(), "", st)
+        db.update_video(vid, status="done")
+        with mock.patch.object(config, "rented", lambda: True), mock.patch.dict(rent._s, {"pod": "pod9"}):
+            self.assertEqual(jobs._shutdown_due(), "")            # the rented machine is given back first
+        jobs._shutdown_check()
+        if config.IS_WINDOWS:
+            self.assertEqual(self.ran[0][:4], ["shutdown", "/s", "/t", str(jobs.SHUTDOWN_DELAY)])
+        self.assertTrue(jobs.shutdown_state()["pending"])
+        jobs._shutdown_check()                                    # said once
+        self.assertLessEqual(len(self.ran), 1)
+        self.assertTrue(jobs.shutdown_cancel())
+        if config.IS_WINDOWS:
+            self.assertEqual(self.ran[-1], ["shutdown", "/a"])
+        self.assertFalse(jobs.shutdown_state()["pending"])
+        self.assertEqual(jobs._shutdown_due(), "")                # the next one waits for another video
+
+
+class TestRentedSounds(unittest.TestCase):
+    def test_the_web_is_not_searched_and_missing_sounds_go_to_mmaudio(self):
+        cues = [{"want": "a wooden door creaks open", "line": "", "seconds": 2, "ambience": False, "beat": False, "out": "x.mp3"}]
+        made = []
+        with mock.patch.object(config, "rented", lambda: True), \
+                mock.patch.object(sfx, "local", lambda text, amb: []), \
+                mock.patch.object(sfx, "queries", side_effect=AssertionError("web searched")), \
+                mock.patch.object(sfx, "search", side_effect=AssertionError("web searched")), \
+                mock.patch.object(sfx, "_mm_made", lambda cues, keys, out, log, heard: made.extend(keys)):
+            sfx.find(cues, log=lambda m: None)
+        self.assertEqual(made, [0])                                # made once, not tried twice
+        made.clear()
+        bed = [{"want": "a quiet forest at night", "line": "", "seconds": 8, "ambience": True, "beat": False, "out": "y.mp3"}]
+        with mock.patch.object(config, "rented", lambda: True), mock.patch.object(sfx, "local", lambda text, amb: []),                 mock.patch.object(sfx, "_mm_made", lambda cues, keys, out, log, heard: made.extend(keys)):
+            sfx.find(bed, log=lambda m: None)
+        self.assertEqual(made, [0])                                # a place's bed too, from MMAudio
 
 
 class TestBatchQueue(RentCase):

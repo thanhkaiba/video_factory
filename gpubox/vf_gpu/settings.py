@@ -33,6 +33,7 @@ class Settings:
     whisper_models: Path = Path("/opt/engines/whisper")
     job_keep_hours: float = 6.0
     max_blob_mb: int = 2048
+    max_hours: float = 8.0          # hard cap on the pod's life, whatever happens
 
     @property
     def state_dir(self) -> Path:
@@ -64,4 +65,5 @@ class Settings:
             if e.get("VF_" + name.upper()):
                 setattr(s, name, str(e["VF_" + name.upper()]))
         s.job_keep_hours = float(e.get("VF_JOB_KEEP_HOURS") or s.job_keep_hours)
+        s.max_hours = float(e.get("VF_MAX_HOURS") or s.max_hours)
         return s

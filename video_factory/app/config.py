@@ -164,21 +164,33 @@ DEFAULTS: dict = {
     # by the hour for the batch, then the machine is destroyed. This machine keeps the script, the edit, the render and
     # the uploads. Off by default; only with the portal (cloud) off.
     "gpu_rent": False,
-    "gpu_provider": "runpod",       # runpod | vast
+    "gpu_provider": "vast",         # vast | runpod: the first one asked (Vast.ai: more cards, cheaper)
     "gpu_fallback": True,           # no card at the price on the first provider: try the other one (when it has a key)
     "gpu_runpod_key": "",           # RunPod API key (or env VF_RUNPOD_API_KEY)
     "gpu_vast_key": "",             # Vast.ai API key (or env VF_VAST_API_KEY)
-    "gpu_type": "NVIDIA GeForce RTX 4090",   # RunPod's name of the card (Vast.ai: "RTX 4090")
+    "gpu_type": "RTX 4090, RTX 5090",   # cards accepted, cheapest first (RunPod gets "NVIDIA GeForce ..." added)
     "gpu_max_price": 0.7,           # USD an hour at most; a dearer card is not rented
+    "gpu_min_ram_gb": 64,           # the host's RAM (Wan 2.2 14B is loaded through it)
+    "gpu_min_reliability": 0.98,    # Vast.ai: the host's record
+    "gpu_min_inet_mbps": 500,       # Vast.ai: ~75 GB of models come from R2 at every boot
     "gpu_image": "ghcr.io/thanhkaiba/vf-gpu:latest",
     "gpu_disk_gb": 150,             # the models of a full batch are ~75 GB, plus the image and the work
-    "gpu_idle_minutes": 20,         # the rented machine deletes itself after this long without a request
+    "gpu_idle_minutes": 20,         # the rented machine deletes itself after this long without a request AND with nothing left to do
+    "gpu_max_hours": 8,             # ...and after this long whatever happens
     "gpu_boot_minutes": 45,         # longest wait for it to be ready (models pulled, ComfyUI up)
     "gpu_registry_auth": "",        # RunPod: id of saved registry credentials, when the image on GHCR is private
     "gpu_r2_endpoint": "",          # Cloudflare R2 (S3 API) holding the models: https://<account>.r2.cloudflarestorage.com
-    "gpu_r2_key_id": "",            # a READ-ONLY R2 token (or env R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_ENDPOINT)
+    "gpu_r2_key_id": "",            # a READ-ONLY R2 token for the models bucket (or env R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_ENDPOINT)
     "gpu_r2_secret": "",
+    "gpu_r2_work_bucket": "vf-work",   # where the rented machine copies every result (the safety net, app/r2.py)
+    "gpu_r2_work_endpoint": "",     # (empty: the models' endpoint)
+    "gpu_r2_work_key_id": "",       # an R2 token limited to the work bucket (read and write)
+    "gpu_r2_work_secret": "",
+    "gpu_cf_api_token": "",         # optional: a Cloudflare API token that may make R2 temporary credentials (the rented
+                                    # machine then gets keys for its rental only, limited to r/, instead of the bucket's key)
     "gpu_destroy_key": "",          # optional: a key the machine uses to delete itself (else the provider's own pod key)
+    "shutdown_when_done": False,    # turn this PC off once every video is made and uploaded and no GPU is rented
+    "autostart": False,             # start with Windows, hidden (a portal worker always does)
     "port": 8765,
 }
 

@@ -97,13 +97,21 @@ def from_env(env: dict | None = None) -> Destroyer:
 
 
 class IdleWatch:
-    """No authenticated request for `minutes` -> destroy the pod (tried again every minute until the provider agrees)."""
+    """The pod deletes itself when it has nothing left to do and nobody has spoken to it for `minutes`: no job
+    running or waiting (vf-gpu's, ComfyUI's), every result copied to R2. The owner's PC going away mid-batch (power cut,
+    network) therefore costs only what was in flight: that work is finished and copied first. `max_hours` is a hard
+    cap whatever happens (a job stuck forever is never billed forever). Tried again every minute until the provider
+    agrees."""
 
-    def __init__(self, minutes: float, destroyer: Destroyer, clock: Callable[[], float] = time.time, log=print):
+    def __init__(self, minutes: float, destroyer: Destroyer, clock: Callable[[], float] = time.time, log=print,
+                 busy: Callable[[], bool] | None = None, max_hours: float = 0.0):
         self.limit = minutes * 60
         self.destroyer = destroyer
         self.clock = clock
         self.log = log
+        self.busy = busy or (lambda: False)
+        self.cap = max_hours * 3600
+        self.born = clock()
         self.last = clock()
         self.fired_at = 0.0
         self.gone = False
@@ -115,14 +123,32 @@ class IdleWatch:
     def left(self) -> float:
         return max(0.0, self.limit - (self.clock() - self.last)) if self.limit > 0 else float("inf")
 
+    def due(self) -> str:
+        """Why the pod should go now ("" when it should not)."""
+        now = self.clock()
+        if self.cap > 0 and now - self.born >= self.cap:
+            return f"running for {self.cap / 3600:.0f} h (the hard cap)"
+        if self.limit <= 0 or now - self.last < self.limit:
+            return ""
+        try:
+            if self.busy():
+                return ""
+        except Exception as e:  # noqa: BLE001 - cannot tell: keep it, the hard cap still holds
+            self.log(f"[selfdestruct] busy check failed: {e}")
+            return ""
+        return f"no request for {self.limit / 60:.0f} min and nothing left to do"
+
     def check(self) -> bool:
         """True once the pod has been asked to go (and the provider agreed)."""
-        if self.gone or self.limit <= 0 or self.clock() - self.last < self.limit:
-            return self.gone
+        if self.gone:
+            return True
+        why = self.due()
+        if not why:
+            return False
         if self.fired_at and self.clock() - self.fired_at < 60:
             return False
         self.fired_at = self.clock()
-        self.log(f"[selfdestruct] no request for {self.limit / 60:.0f} min: deleting {self.destroyer.describe()}")
+        self.log(f"[selfdestruct] {why}: deleting {self.destroyer.describe()}")
         try:
             self.gone = bool(self.destroyer.destroy())
         except Exception as e:  # noqa: BLE001 - tried again in a minute

@@ -38,8 +38,8 @@ def ensure_autostart() -> None:
     """A packaged worker starts with Windows, hidden: it takes its work from the portal, nobody needs its window."""
     import sys
 
-    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS and config.get("worker_locked")):  # (a sync-only machine is used by hand)
-        return
+    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS and (config.get("worker_locked") or config.get("autostart"))):
+        return   # (a sync-only machine is used by hand, unless the owner asked it to start with Windows: Cài đặt)
     try:
         import winreg
 
@@ -53,6 +53,26 @@ def ensure_autostart() -> None:
                 winreg.SetValueEx(k, "VideoFactory", 0, winreg.REG_SZ, want)
                 audit("task", "Đặt Video Factory tự chạy ngầm khi bật máy", "done")
     except Exception:  # noqa: BLE001
+        pass
+
+
+def set_autostart(on: bool) -> None:
+    """The owner's switch (Cài đặt → Tự chạy khi bật máy): on writes the Run entry, off removes it, except on a portal
+    worker, which always starts with Windows."""
+    import sys
+
+    if on:
+        ensure_autostart()
+        return
+    if not (getattr(sys, "frozen", False) and config.IS_WINDOWS) or config.get("worker_locked"):
+        return
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, "VideoFactory")
+            audit("task", "Bỏ tự chạy Video Factory khi bật máy", "done")
+    except OSError:
         pass
 
 

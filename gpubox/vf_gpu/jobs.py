@@ -180,13 +180,15 @@ class Job:
 
 class JobStore:
     def __init__(self, root: Path, engines: dict[str, Engine], blobs: BlobStore, keep_hours: float = 6.0,
-                 before_gpu: Callable[[], None] | None = None, log: Callable[[str], None] = print):
+                 before_gpu: Callable[[], None] | None = None, log: Callable[[str], None] = print,
+                 on_done: Callable[["Job"], None] | None = None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.engines = engines
         self.blobs = blobs
         self.keep = keep_hours * 3600
         self.before_gpu = before_gpu
+        self.on_done = on_done   # a finished job's files go to R2 (backup.py)
         self.log = log
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
@@ -235,6 +237,14 @@ class JobStore:
         if job.status in ("done", "error"):
             self._remove(job)
         return True
+
+    def find_key(self, key: str) -> Job | None:
+        """The job asked for under this key (the newest), if this pod has it: the app, back after losing its answer,
+        waits for it instead of asking twice."""
+        if not key:
+            return None
+        rows = [j for j in self.all() if str(j.spec.get("key") or "") == key and j.status != "error"]
+        return max(rows, key=lambda j: j.created) if rows else None
 
     def busy(self) -> bool:
         return any(j.status in ("queued", "running") for j in self.all())
@@ -287,6 +297,11 @@ class JobStore:
             job.result = result
             job.done = job.total
             self._finish(job, "done")
+            if self.on_done:
+                try:
+                    self.on_done(job)
+                except Exception as e:  # noqa: BLE001 - the copy to R2 is a safety net, never a reason to fail the job
+                    self.log(f"[jobs] backup of {job.id} failed: {e}")
         except Exception as e:  # noqa: BLE001 - one job failing never stops the lane
             self.log(f"[jobs] {job.kind} {job.id} failed: {e}\n{traceback.format_exc()[-1500:]}")
             self._finish(job, "error", f"{type(e).__name__}: {str(e)[:1500]}")

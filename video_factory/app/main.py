@@ -24,7 +24,7 @@ from .setup import comfy, faces, system, tasks
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
 SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
-           "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_destroy_key")
+           "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
 
 # ---------------------------------------------------------------- one PIN per video, for this machine's own page
@@ -141,14 +141,20 @@ def _startup() -> None:
 
 
 def _rent_start() -> None:
-    """"GPU thuê": a machine left rented by a crash is deleted at start, and the one rented now is given back at exit."""
+    """"GPU thuê": the machine recorded at the last exit (or before a power cut) is taken up again when it still
+    answers, other machines of ours are deleted; at exit the one rented now is given back unless videos still wait."""
     import atexit
 
     from . import rent
 
     atexit.register(rent.stop_all)
     if config.rented() and (rent._read_state() or config.get("gpu_runpod_key") or config.get("gpu_vast_key")):
-        threading.Thread(target=lambda: rent.cleanup(lambda m: print(f"[rent] {m}")), daemon=True).start()
+        def go():
+            say = lambda m: print(f"[rent] {m}")  # noqa: E731
+            rent.reattach(say)
+            rent.cleanup(say)
+
+        threading.Thread(target=go, daemon=True).start()
 
 
 def _jp_voices() -> None:
@@ -643,6 +649,17 @@ def rent_status():
     return {**rent.status(), "history": rows[::-1]}
 
 
+@app.post("/api/shutdown/cancel")
+def shutdown_cancel():
+    """The PC was about to turn off ("Tắt máy khi xong video"): it does not."""
+    return {"cancelled": jobs.shutdown_cancel()}
+
+
+@app.get("/api/shutdown")
+def shutdown_state():
+    return jobs.shutdown_state()
+
+
 @app.post("/api/rent/stop")
 def rent_stop():
     from . import rent
@@ -728,6 +745,12 @@ def save_settings(patch: dict):
                 merged.pop(name, None)
         patch["provider_keys"] = merged
     config.save_settings(patch)
+    if "autostart" in patch:   # start with Windows (hidden) or not: the machine left on to finish a batch, or not
+        from . import remote
+
+        remote.set_autostart(bool(patch["autostart"]))
+    if patch.get("shutdown_when_done") is False:
+        jobs.shutdown_cancel()
     try:
         from . import hub
 

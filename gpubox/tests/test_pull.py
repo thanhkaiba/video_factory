@@ -51,7 +51,7 @@ def test_pulls_only_the_features_asked_for(r2):
     assert (comfy / "vae/flux2-vae.safetensors").stat().st_size == 100
     assert not (comfy / "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors").exists()
     assert rep["bytes_total"] == 3100 and rep["bytes_done"] == 3100 and rep["finished"]
-    st = json.loads((s.state_dir / "pull.json").read_text())
+    st = json.loads((s.state_dir / "pull.json").read_text(encoding="utf-8"))
     assert st["finished"] and st["files"]["vae/flux2-vae.safetensors"]["done"] is True
 
 
@@ -116,7 +116,7 @@ def test_the_real_manifest_names_the_bf16_flux_pair_never_int8():
     # every model the pod's three workflows name is in the manifest
     wf_dir = Path(__file__).resolve().parents[2] / "video_factory" / "workflows"
     for wf in ("flux3_klein.json", "video_wan2_2_i2v.json", "music_ace_step_1_5_xl_sft.json"):
-        data = json.loads((wf_dir / wf).read_text())
+        data = json.loads((wf_dir / wf).read_text(encoding="utf-8"))
         for node in data.values():
             for v in (node.get("inputs") or {}).values():
                 if isinstance(v, str) and v.endswith(".safetensors"):

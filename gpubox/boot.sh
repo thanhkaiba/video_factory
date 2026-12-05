@@ -6,7 +6,8 @@
 #      VF_GPU_URL=https://....trycloudflare.com (the app reads it from the instance's logs)
 #   3. the models the batch needs come from R2 in parallel (VF_FEATURES), sizes checked
 #   4. ComfyUI starts on 127.0.0.1:8188 only (restarted if it dies)
-# The pod deletes itself after VF_IDLE_MINUTES without a request (vf-gpu's idle watch).
+# The pod deletes itself once it has nothing left to do (no job running or waiting, every result copied to R2) and
+# nobody asked anything for VF_IDLE_MINUTES, or after VF_MAX_HOURS whatever happens (vf-gpu's idle watch).
 set -uo pipefail
 
 : "${VF_GPU_TOKEN:?VF_GPU_TOKEN is required (the app makes a random one per rental)}"
