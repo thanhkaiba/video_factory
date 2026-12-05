@@ -329,8 +329,42 @@ def channel_comments(cid: int):
     for v in db.list_videos(cid):
         for c in comments.load(v["id"])["items"].values():
             out.append({**c, "video": v["id"], "video_title": v.get("title") or v.get("topic") or "", "youtube_id": v.get("youtube_id") or ""})
-    out.sort(key=lambda c: str(c.get("at") or ""), reverse=True)
-    return {"items": out[:600], "connected": bool(db.get_channel(cid).get("yt_connected"))}
+    seen = {v.get("youtube_id") for v in db.list_videos(cid) if v.get("youtube_id")}
+    other = _yt_comments_file(cid)   # the channel's videos made elsewhere (another machine): read straight from YouTube
+    try:
+        got = json.loads(other.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        got = {}
+    for yid, entry in (got.get("videos") or {}).items():
+        if yid in seen:
+            continue
+        for c in entry.get("items") or []:
+            out.append({**c, "status": c.get("status") or ("answered" if c.get("answered") else "new"), "video": None, "video_title": entry.get("title") or "", "youtube_id": yid, "elsewhere": True})
+    out.sort(key=lambda c: float(c.get("at") or 0) if str(c.get("at") or "").replace(".", "", 1).isdigit() else 0, reverse=True)
+    return {"items": out[:600], "connected": bool(db.get_channel(cid).get("yt_connected")), "scanned_at": got.get("at")}
+
+
+def _yt_comments_file(cid: int):
+    d = config.DATA / "comments"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"yt_channel_{cid}.json"
+
+
+def _scan_channel_youtube(cid: int, limit_videos: int = 40) -> int:
+    """Comments under the channel's public videos that were not made on this machine (read only: no AI reply here)."""
+    from . import ytprofile
+    from .pipeline import youtube
+
+    local = {v.get("youtube_id") for v in db.list_videos(cid) if v.get("youtube_id")}
+    vids = [i for i in (ytprofile.load(cid).get("items") or []) if i.get("id") and i["id"] not in local][:limit_videos]   # private ones too: the owner can read them
+    data = {"at": time.time(), "videos": {}}
+    for it in vids:
+        try:
+            data["videos"][it["id"]] = {"title": it.get("title") or "", "items": youtube.comment_threads(cid, it["id"], 100)}
+        except Exception:  # noqa: BLE001 - comments off, or a video gone: the others are still read
+            continue
+    _yt_comments_file(cid).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return len(vids)
 
 
 @app.post("/api/channels/{cid}/comments/scan")
@@ -349,6 +383,10 @@ def channel_comments_scan(cid: int):
                 done += 1
             except Exception as e:  # noqa: BLE001 - one video failing does not stop the rest
                 errs.append(str(e)[:160])
+    try:
+        done += _scan_channel_youtube(cid)
+    except Exception as e:  # noqa: BLE001 - shown on the page
+        errs.append(str(e)[:160])
     return {**channel_comments(cid), "scanned": done, "errors": errs[:3]}
 
 
@@ -2707,6 +2745,37 @@ def _me(request: Request) -> dict | None:
 def _mine(request: Request, cid: int) -> bool:
     u = getattr(request.state, "user", None)
     return not u or u.get("role") == "owner" or cid in (u.get("channels") or [])
+
+
+@app.get("/api/channels/{cid}/charts")
+def channel_charts(cid: int):
+    """The channel's last 28 days from YouTube Analytics (asked at most every 10 minutes)."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    hit = _CHARTS.get(cid)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    try:
+        data = youtube.charts(cid)
+    except Exception as e:  # noqa: BLE001 - said on the page
+        _fail(ValueError(str(e)))
+    _CHARTS[cid] = (time.time(), data)
+    return data
+
+
+_CHARTS: dict = {}
+
+
+@app.get("/api/usage")
+def usage_page():
+    """Everything the app has used: AI tokens per AI (Claude Code, Claude API, Codex), calls and money per API, hours
+    and money of rented GPUs, and the token/time summary by today, this month and in all."""
+    from . import rent
+    try:
+        gpu = rent.totals()
+    except Exception:  # noqa: BLE001 - no rentals yet
+        gpu = {"all": {"n": 0, "hours": 0, "cost": 0}, "month": {"n": 0, "hours": 0, "cost": 0}}
+    return {"summary": _usage_summary(), "spend": _spend_view(), "gpu": gpu}
 
 
 @app.get("/api/models")

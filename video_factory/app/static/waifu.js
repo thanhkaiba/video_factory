@@ -643,6 +643,7 @@
     ['🌆 Neon đêm', 'neon-lit night scene, cyberpunk color palette, wet reflections, cinematic lighting, high contrast'],
     ['📷 Hoài cổ', 'vintage 1990s film photo, warm faded colors, soft grain, nostalgic mood'],
   ];
+  window.VFStylePicker = () => stylePicker();
   function stylePicker() {
     const ta = document.querySelector('#c-style_prompt');
     if (!ta || ta.dataset.picker) return;

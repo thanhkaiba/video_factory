@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 import os
 from pathlib import Path
 
@@ -15,6 +16,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.readonly",
     "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
+ANALYTICS = "https://www.googleapis.com/auth/yt-analytics.readonly"   # asked at connect; uploads never need it
 _pending: dict[str, tuple[int, object]] = {}  # state -> (channel id, flow)
 
 
@@ -71,7 +73,7 @@ def _redirect() -> str:
 def auth_url(channel_id: int) -> str:
     from google_auth_oauthlib.flow import Flow
 
-    flow = Flow.from_client_config(_client_config(), scopes=SCOPES, redirect_uri=_redirect())
+    flow = Flow.from_client_config(_client_config(), scopes=SCOPES + [ANALYTICS], redirect_uri=_redirect())   # Analytics too, for the channel's charts
     url, state = flow.authorization_url(access_type="offline", prompt="consent", include_granted_scopes="true")
     _pending[state] = (channel_id, flow)
     return url
@@ -474,3 +476,67 @@ def add_to_named_playlist(channel_id: int, video_id: str, name: str) -> str:
     yt.playlistItems().insert(part="snippet", body={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
     return pid
 
+
+
+def charts(channel_id: int, days: int = 28) -> dict:
+    """The channel's last `days` days from YouTube Analytics (views, hours watched, new subscribers, average view
+    duration; long videos and Shorts apart), where the views came from and the countries: the portal's charts."""
+    import datetime as dt
+    import urllib.error
+    import urllib.request
+
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    token, _ = _own_token(channel_id)
+    if not token:
+        raise YouTubeError("Kênh này chưa kết nối YouTube.")
+    info = json.loads(token)
+    if ANALYTICS not in (info.get("scopes") or []):
+        raise YouTubeError("Đăng nhập YouTube của kênh chưa có quyền xem Analytics: ngắt kết nối rồi kết nối lại YouTube một lần để thấy biểu đồ.")
+    creds = Credentials.from_authorized_user_info(info)   # the token's own scopes
+    if not creds.valid:
+        creds.refresh(Request())
+    day = lambda t: t.strftime("%Y-%m-%d")  # noqa: E731
+    today = dt.date.today()
+    end, start = day(today), day(today - dt.timedelta(days=days - 1))
+
+    def rep(**params):
+        q = urllib.parse.urlencode({"ids": "channel==MINE", "endDate": end, "startDate": start, **params})
+        req = urllib.request.Request("https://youtubeanalytics.googleapis.com/v2/reports?" + q, headers={"Authorization": f"Bearer {creds.token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read()).get("rows") or []
+        except urllib.error.HTTPError as e:
+            raise YouTubeError(f"YouTube Analytics: {e.read().decode('utf-8', 'replace')[:200]}") from e
+
+    by_day = rep(dimensions="day", metrics="views,estimatedMinutesWatched,subscribersGained,averageViewDuration", sort="day")
+    try:
+        split = rep(dimensions="day,creatorContentType", metrics="views", sort="day")
+    except YouTubeError:
+        split = []
+    try:
+        sources = rep(dimensions="insightTrafficSourceType", metrics="views", sort="-views")
+    except YouTubeError:
+        sources = []
+    try:
+        start = day(today - dt.timedelta(days=89))
+        countries = rep(dimensions="country", metrics="views,estimatedMinutesWatched", sort="-views", maxResults="10")
+    except YouTubeError:
+        countries = []
+    got = {r[0]: r for r in by_day}
+    out = []
+    for i in range(days - 1, -1, -1):
+        d = day(today - dt.timedelta(days=i))
+        r = got.get(d) or [d, 0, 0, 0, 0]
+        out.append({"d": d, "views": int(r[1] or 0), "min": float(r[2] or 0), "subs": int(r[3] or 0), "avd": float(r[4] or 0)})
+    if split:
+        sh: dict = {}
+        for r in split:
+            if str(r[1]).upper() == "SHORTS":
+                sh[r[0]] = sh.get(r[0], 0) + int(r[2] or 0)
+        for x in out:
+            x["shorts"] = sh.get(x["d"], 0)
+            x["long"] = max(0, x["views"] - x["shorts"])
+    return {"days": out, "split": bool(split), "sources": [{"s": str(r[0]), "views": int(r[1] or 0)} for r in sources],
+            "countries": [{"c": str(r[0]), "views": int(r[1] or 0), "min": float(r[2] or 0)} for r in countries]}
