@@ -2270,6 +2270,13 @@ def run_pipeline(vid: int) -> None:
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
+        if config.rented():   # "GPU thuê": Wan was pulled in the background while the pictures were drawn; waited for here
+            from . import rent
+
+            try:
+                rent.ensure(log, {"clips"})
+            except rent.RentError as e:
+                raise images.ImageError(str(e)) from e
         log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
         clip_qa = bool(qa)   # with the picture checks (off when the drawing ran over its time: no clip made twice then)
         passed, redone, dropped = 0, 0, 0

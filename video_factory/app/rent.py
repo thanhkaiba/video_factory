@@ -479,6 +479,10 @@ def ensure(log=print, features: set[str] | None = None) -> None:
                 destroy("không trả lời", log)
             else:
                 missing = feats - set(h.get("features") or [])
+                if features is None:
+                    # a general "is it up?" (the pictures, the voice): Wan, pulled in the background since the boot, is
+                    # not waited for here; the clip step asks for {"clips"} by name and waits for it then
+                    missing -= set((_s.get("later") or {}).get("features") or [])
                 if missing:
                     _pull_more(missing, log)
                 _s["idle_since"] = 0.0
@@ -509,7 +513,11 @@ def _rent(name: str, feats: set[str], log) -> None:
         raise RentError("Chưa có địa chỉ và khoá R2 (chỉ đọc) để máy thuê tải model (Cài đặt → GPU thuê).")
     _stop.clear()
     token = secrets.token_urlsafe(32)
-    env = {"VF_GPU_TOKEN": token, "VF_FEATURES": ",".join(sorted(feats)), "VF_IDLE_MINUTES": str(int(config.get("gpu_idle_minutes") or 20)),
+    # Wan 2.2 (~30 GB, clips) is not waited for at boot: the machine is ready with the pictures', voice's and music's
+    # models, starts drawing, and pulls Wan beside the work (the clips come after the pictures anyway)
+    later = {"clips"} & feats if config.get("gpu_clips_later") is not False and feats - {"clips"} else set()
+    boot_feats = feats - later
+    env = {"VF_GPU_TOKEN": token, "VF_FEATURES": ",".join(sorted(boot_feats)), "VF_IDLE_MINUTES": str(int(config.get("gpu_idle_minutes") or 20)),
            "VF_MAX_HOURS": str(float(config.get("gpu_max_hours") or 8)), "VF_PROVIDER": name, "R2_BUCKET": "vf-models", **r2}
     from . import r2 as work
 
@@ -526,12 +534,14 @@ def _rent(name: str, feats: set[str], log) -> None:
     made = prov.create(name=pod_name, image=str(config.get("gpu_image")), env=env, gpu_type=gpu_type, max_price=max_price,
                        disk_gb=int(config.get("gpu_disk_gb") or 150))
     _s.update(pod=made["id"], provider=name, base="", token=token, since=time.time(), ready_at=0.0, price=made.get("price"),
-              features=sorted(feats), idle_since=0.0, stats={}, gpu=str(made.get("gpu") or ""), pull={})
+              features=sorted(boot_feats), later={}, idle_since=0.0, stats={}, gpu=str(made.get("gpu") or ""), pull={})
     _write_state()   # from here, a crash leaves a trace: reattach() or cleanup() at the next start
     try:
         if made.get("price") and made["price"] > max_price + 1e-6:
             raise RentError(f"Máy {name} có giá ${made['price']:.2f}/giờ, quá mức tối đa ${max_price:.2f}/giờ.")
         _wait_ready(prov, made["id"], token, log)
+        if later:
+            _pull_later(later, log)
     except Stalled:
         _mark_bad(made.get("host", ""))
         log(f"Máy thuê {made['id']} ({made.get('where') or name}) đứng yên lúc khởi động: xoá máy, không thuê lại máy đó.")
@@ -602,11 +612,36 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     raise RentError(f"Máy thuê chưa sẵn sàng sau {config.get('gpu_boot_minutes') or 45} phút.")
 
 
+def _pull_later(feats: set[str], log) -> None:
+    """Start pulling these features' models on the machine now, without waiting (its io lane, beside the GPU work)."""
+    from . import gpu_remote
+
+    try:
+        jid = gpu_remote.Box(_s["base"], _s["token"], poll=5).submit("pull", {"features": sorted(feats)})
+        _s["later"] = {"job": jid, "features": sorted(feats), "at": time.time()}
+        log(f"Máy thuê tải ngầm model cho: {', '.join(sorted(feats))} (trong lúc vẽ ảnh).")
+    except Exception as e:  # noqa: BLE001 - pulled when first needed instead (_pull_more)
+        log(f"Chưa tải ngầm được model {', '.join(sorted(feats))}: {str(e)[:160]}; sẽ tải khi cần.")
+
+
 def _pull_more(missing: set[str], log) -> None:
     from . import gpu_remote
 
-    log(f"Máy thuê tải thêm model cho: {', '.join(sorted(missing))}...")
     b = gpu_remote.Box(_s["base"], _s["token"], poll=5)
+    later = _s.get("later") or {}
+    if later.get("job") and missing <= set(later.get("features") or []):
+        # already being pulled in the background since the boot: waited for, not asked again
+        log(f"Chờ máy thuê tải xong model cho: {', '.join(sorted(missing))} (đã tải ngầm {(time.time() - later['at']) / 60:.0f} phút)...")
+        try:
+            b.wait(later["job"], timeout=3600)
+            _s["features"] = sorted(set(_s["features"]) | set(later["features"]))
+            _s["later"] = {}
+            if missing <= set(_s["features"]):
+                return
+        except Exception as e:  # noqa: BLE001 - that pull failed: asked again below
+            log(f"Tải ngầm không xong ({str(e)[:160]}): tải lại.")
+            _s["later"] = {}
+    log(f"Máy thuê tải thêm model cho: {', '.join(sorted(missing))}...")
     b.wait(b.submit("pull", {"features": sorted(missing)}), timeout=3600)
     _s["features"] = sorted(set(_s["features"]) | missing)
 
@@ -647,7 +682,7 @@ def destroy(reason: str = "", log=print) -> bool:
             except Exception:  # noqa: BLE001
                 pass
         # (a machine that could not be deleted stays recorded in STATE for cleanup(); this session stops using it)
-        _s.update(pod="", base="", token="", ready_at=0.0, idle_since=0.0, stats={})
+        _s.update(pod="", base="", token="", ready_at=0.0, idle_since=0.0, stats={}, later={})
         return ok
 
 

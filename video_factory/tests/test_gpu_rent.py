@@ -249,7 +249,8 @@ class TestRentLifecycle(RentCase):
         self.assertEqual(body["cloudType"], "COMMUNITY")
         self.assertEqual(body["ports"], ["8000/http"])
         self.assertGreaterEqual(len(env["VF_GPU_TOKEN"]), 32)
-        self.assertEqual(env["VF_FEATURES"], "align,clips,images,music,sfx,tts")
+        self.assertEqual(env["VF_FEATURES"], "align,images,music,sfx,tts")   # Wan (clips) is pulled after the boot, beside the work
+        self.assertEqual((rent._s.get("later") or {}).get("features"), ["clips"])
         self.assertEqual((env["R2_ACCESS_KEY_ID"], env["R2_SECRET_ACCESS_KEY"], env["R2_ENDPOINT"]), ("ro-id", "ro-secret", "https://acct.r2.example"))
         self.assertNotIn("rp-key", json.dumps(env))                       # the owner's provider key never goes to the pod
         pod = self.prov.pods["pod1"]
@@ -828,7 +829,7 @@ class TestBatchQueue(RentCase):
             self.assertTrue(jobs._gpu_wanted())
             self.assertTrue(jobs._rent_ready(db.get_video(vids[0])))
             self.assertEqual(len(self.prov.creates()), 1)
-            self.assertEqual(set(self.prov.creates()[0][3]["env"]["VF_FEATURES"].split(",")), {"images", "clips", "music", "tts", "sfx"})
+            self.assertEqual(set(self.prov.creates()[0][3]["env"]["VF_FEATURES"].split(",")), {"images", "music", "tts", "sfx"})   # clips: pulled in the background
         finally:
             for v in vids:
                 db.update_video(v, status="done")
