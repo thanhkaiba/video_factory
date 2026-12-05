@@ -1191,7 +1191,7 @@
   }
 
   // ---------------------------------------------------------------- the video list (everywhere: queue, a channel, the dashboard)
-  const FILTERS = [["now", "Đang làm & chờ"], ["all", "Tất cả"], ["active", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng / xong"], ["bad", "Lỗi / đã huỷ"], ["hidden", "Đã ẩn"]];
+  const FILTERS = [["now", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng"], ["bad", "Lỗi"], ["hidden", "Đã ẩn"]];   // the few tabs of the local app's queue
   // Hidden videos are not gone: the "Đã ẩn" list shows them, each with "Hiện lại".
   const hiddenOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && j.hidden && !gone(j) && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   // Hiding (or showing again) is seen at once and written at once, a few rows at a time: closing the tab loses nothing,
@@ -1383,7 +1383,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (j.teaser) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
       else if (j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
         acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
-      if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
+      if (!j.hidden) {   // the lean set of the local app's rows: YouTube, what the video waits for, and a way to take it away
         // fewer words, not fewer jobs: what the video waits for (approve, post by hand, try again, another machine,
         // pause) and its chart stay, so nothing has to be done on the expert face
         const keep = acts.filter((a) => /data-(go|mdone|retry|move|chart)=/.test(a) || (/data-open=/.test(a) && (isReview(j) || quotaWait(j))));
@@ -1406,7 +1406,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         : kind === "review" ? [voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id), "ask"]
         : j.status === "error" ? [voice("failed", d, id), "bad"]
         : j.status === "published" && now() - (j.updated || 0) < 86400000 ? [voice("published", d, id), "good"] : "";
-      const fuki = line && line[0] && !simple() ? V.balloon(line[0], line[1]) : "";   // the simple face: no speech bubbles
+      const fuki = line && false ? V.balloon(line[0], line[1]) : "";   // no speech bubbles: the plain rows of the local app   // the simple face: no speech bubbles
       // on air: its picture on YouTube, played right here with a tap (in a window over the page, so the list
       // redrawing as other videos move on never stops it)
       const tv = simple() && j.youtube_id && GROUPS.done.includes(j.status) ? `<button type="button" class="vc-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.remove()" onload="if (this.naturalWidth <= 120) this.parentNode.remove()"><span class="vc-play" aria-hidden="true">▶</span></button>` : "";
@@ -1421,11 +1421,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         return `<article class="vcard vdone k-${kind}"><div class="vd-l">${pic}<div class="vd-meta"><div class="vc-who vd-who">${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${jobLabel(j)}${when}</div>
           <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}</div></div><div class="vd-r">${acts.filter((a) => !a.includes("data-hide=")).map((a) => a.replace(">Xoá khỏi YouTube<", ">Xoá<").replace(">Ẩn khỏi danh sách<", ">Ẩn<")).join("")}</div></article>`;
       }
-      return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
-        <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
+      return `<article class="vcard k-${kind}" style="${st}"${dp}><div class="vc-body">
+        <div class="vc-who">${avatar(H.channels[j.channel] || {}, 28)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="${quotaWait(j) ? "muted" : "err"}" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
         <div class="vc-bar" aria-hidden="true"><i></i></div></div>
-        <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
+        <div class="vc-side">${jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
     // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"
     const fold = simple() && mode === "all" && !find && !hid ? list.filter(([, j]) => !["running", "uploading"].includes(j.status)) : [];
@@ -2108,11 +2108,12 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   function drawQueue() {
     // the factory is the owner's view; other admins and members get the full list of cards, open
     const yard = false;   // one plain list, as in the local app (the factory yard with its rails is gone)
-    $v().innerHTML = `${yard ? `<div class="fx-card"><div class="fx-top"><h2>Nhà máy video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-factory></div></div>` : ""}<details class="card pp-list" id="pp-list"${yard ? "" : " open"}><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
-      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
-      <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></details>`;
+    // one card as in the local app: a few tabs, a search, the rows (the factory yard and its long intro are gone; the
+    // two clean-up buttons stay in the head)
+    $v().innerHTML = `<div class="card" id="pp-list"><div class="head"><h2>Hàng đợi</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">${icon("plus")}Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã xong</button></div></div>
+      <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]")); if (yard) drawFactory(q("[data-factory]"));
-    { const d = q("#pp-list"); try { d.open = !yard || sessionStorage.getItem("vf-pp-list") === "1" || !!H.filter.q || (H.route.f && H.route.f !== "now"); } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-pp-list", d.open ? "1" : "0"); } catch {} }); }
+    // (the list is always open now: no folding to remember)
     if (/[?&]demo=turns\b/.test(location.search) && !DEMO["demo-1"]) chans().slice(0, 3).forEach(([k], c) => { for (let i = 0; i < (c ? 2 : 5); i++) DEMO[`demo-${c * 10 + i + 1}`] = { channel: k, status: "queued", topic: `Video thử ${"ABC"[c]}${i + 1} (không có thật)`, created: now() - 100000 + c * 1000 + i, kind: "video" }; });
     drawTurns();
     R().rest("GET", "hub/served").then((v) => { H.served = v || {}; drawTurns(); }).catch(() => {});  // which channel had its turn last
@@ -3660,14 +3661,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // the list's view of a machine's load: small bars, one per resource
   function miniLoad(m) {
     if (!m) return '<span class="muted">—</span>';
-    const g = (m.gpus || [])[0], one = (label, pct, text, hot) => `<div style="display:grid;grid-template-columns:42px 70px auto;gap:6px;align-items:center;font-size:12px;white-space:nowrap"><span class="muted">${label}</span><span style="height:6px;border-radius:99px;background:var(--border,#333);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot || pct >= 90 ? "var(--bad,#dc2626)" : pct >= 70 ? "var(--warn,#d97706)" : "var(--ok,#16a34a)"}"></span></span><span>${text}</span></div>`;
+    const g = (m.gpus || [])[0], one = (label, pct, text, hot) => `<div class="ml-row"><span class="muted">${label}</span><span style="height:6px;border-radius:99px;background:var(--border,#333);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot || pct >= 90 ? "var(--bad,#dc2626)" : pct >= 70 ? "var(--warn,#d97706)" : "var(--ok,#16a34a)"}"></span></span><span>${text}</span></div>`;
     const rows = [];
     if (m.cpu != null) rows.push(one("CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
     if (m.ram_total_gb) rows.push(one("RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb}/${m.ram_total_gb} GB`));
     if (g) rows.push(one("GPU", g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}`, g.temp >= 85));
     if (g?.mem_total_gb) rows.push(one("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb}/${g.mem_total_gb} GB`));
     if (m.disk_total_gb) rows.push(one("Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} GB`, m.disk_free_gb < 20));
-    return `<div style="display:grid;gap:3px">${rows.join("")}</div>`;
+    return `<div class="ml">${rows.join("")}</div>`;
   }
   function loadView(m) {
     if (!m) return '<div class="muted" style="margin-top:8px">Chưa có số liệu tải máy (máy tắt hoặc chạy bản cũ).</div>';
@@ -5945,12 +5946,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
-    const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
-    // the robot check at the door (the opening game): wins and losses per account, read by the owner only
-    const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
-    const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
-    const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
-    await loadAvatars();
+    // read side by side (one after another they added up past the wait on a phone); the list is the page, given 25 s,
+    // the rest only adds to it and a slow one is left out
+    const extra = (path) => (owner ? R().db("GET", path, undefined, 15000).catch(() => null) : Promise.resolve(null));
+    const [members, kick0, seen0, sess0] = await Promise.all([R().db("GET", `vfm/${uid}`, undefined, 25000), extra(`vfkick/${uid}`), extra(`vfseen/${uid}`), extra(`vfsess/${uid}`), loadAvatars()]);
+    const list = Object.entries(members || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+    const kicks = kick0 || {}, seens = seen0 || {}, sess = sess0 || {};
     H.ssOpen = H.ssOpen || {};
     const sessBox = (k) => {
       if (!owner) return "";
