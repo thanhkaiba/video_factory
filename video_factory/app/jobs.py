@@ -2215,6 +2215,13 @@ def run_pipeline(vid: int) -> None:
         sb["continuity_checked"] = True
         save_storyboard(vid, sb)
 
+    # made here only up to the pictures, for another machine (handoff: "Làm trước cho máy khác"): packed and handed over
+    from . import handoff
+
+    if handoff.wanted(db.get_video(vid)):
+        stage("handoff", 0.65)
+        return handoff.pack(vid, log)
+
     # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
     wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt")][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]

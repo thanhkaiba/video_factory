@@ -604,7 +604,8 @@ def _take(base: str, jid: str, abandoned: bool = False) -> dict | None:
         etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
     if not isinstance(cur, dict) or cur.get("moved"):
         return None
-    if cur.get("status") != "queued" or cur.get("worker"):
+    handed = cur.get("status") == "handoff" and cur.get("pin") == cloud.worker_id() and cur.get("pack")   # finished from another machine's pictures
+    if not handed and (cur.get("status") != "queued" or cur.get("worker")):
         if not (abandoned and _abandoned(base, cur)):
             return None
     new = {**cur, "status": "claimed", "worker": cloud.worker_id(), "claimed": _ms(), "updated": _ms()}
@@ -678,7 +679,7 @@ def claim_next(only=None) -> bool:
     me = cloud.worker_id()
     # Only the channels this machine may and can run are asked about: a long queue of another channel's
     # videos never hides the ones it could make. Waiting jobs carry q = their channel (cleared once taken).
-    todo, mine = [], {}
+    todo, mine, prep_only = [], {}, set()
     for key, e in chans.items():
         if not isinstance(e, dict) or not e.get("name"):
             continue
@@ -686,13 +687,26 @@ def claim_next(only=None) -> bool:
         run_by = e.get("owner") or ""  # a channel a machine runs itself and only syncs up: its videos are made there
         if (run_by and run_by != me) or (cloud.mode() == "sync" and run_by != me):
             continue
-        if (allowed and not allowed.get(me)) or missing(_cfg_of(e)):
+        if allowed and not allowed.get(me):
             continue
+        if missing(_cfg_of(e)):
+            if missing({**_cfg_of(e), "ai_clips": 0}):
+                continue
+            prep_only.add(key)   # it lacks only the AI-clip model: it may make such a video up to its pictures, for another machine
+
         if not _may_stand_in(base, e, me):
             continue
         mine[key] = e
         got = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"q"', "equalTo": json.dumps(key), "limitToFirst": 5}) or {}
         todo += [(jid, j, key, e, False) for jid, j in got.items() if isinstance(j, dict)]
+    if mine:
+        # Videos another machine made up to their pictures for this one (handoff): no q, found by their status
+        try:
+            handed = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"handoff"', "limitToFirst": 20}) or {}
+        except Exception:  # noqa: BLE001
+            handed = {}
+        todo += [(jid, j, j.get("channel"), mine[j.get("channel")], False) for jid, j in handed.items()
+                 if isinstance(j, dict) and j.get("pin") == me and j.get("pack") and j.get("channel") in mine and j.get("channel") not in prep_only]
     if mine:
         # Jobs a machine took and never started are no longer in the waiting list (no q). When that machine
         # went silent they would wait for somebody to press "Giao máy khác": this machine takes them instead.
@@ -718,6 +732,8 @@ def claim_next(only=None) -> bool:
         seen.add(jid)
         if j.get("pin") and j.get("pin") != me:   # put on another machine's rail on the portal: that one makes it
             continue
+        if key in prep_only and not (j.get("prep_for") and j.get("prep_for") != me and j.get("pin") == me and j.get("status") == "queued"):
+            continue   # a channel it can only prepare: only a video put on its rail to be prepared for another machine
         if only and (left or not only(key, e, j)):
             continue
         job = _take(base, jid, abandoned=left)
@@ -730,6 +746,9 @@ def claim_next(only=None) -> bool:
         try:
             return _start(base, jid, job, key, e)
         except Exception as ex:  # noqa: BLE001
+            if job.get("pack"):   # a packed video it could not unpack: it stays handed over (its zip is still in Storage), with why
+                cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "handoff", "worker": None, "claimed": None, "error": f"Máy {me} chưa nhận được gói: {str(ex)[:300]}", "updated": _ms()})
+                return False
             cloud._db("PATCH", f"{base}/hub/jobs/{jid}", {"status": "error", "error": f"Máy {me} không bắt đầu được: {str(ex)[:300]}", "updated": _ms()})
             return False
     if not only:
@@ -763,7 +782,7 @@ def server_empty(within: float = 90) -> bool:
 
 
 def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
-    from . import handover, jobs
+    from . import handoff, handover, jobs
 
     with _lock:  # the regular round (_sync) must not list the new video on its own before it is tied to this job
         local = next((c for c in db.list_channels() if c["config"].get("hub_key") == key), None)
@@ -782,7 +801,12 @@ def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
                                                              "error": "; ".join(found.get("errors") or [])[:500], "updated": _ms()})
                 return bool(found.get("ids"))
             meta: dict = {}
-            if job.get("source"):  # a source video given again ("Giao máy khác"): it was reserved when first taken
+            if job.get("prep_for") and job.get("prep_for") != cloud.worker_id() and not job.get("pack"):
+                meta["prep_for"] = str(job["prep_for"])   # made here up to its pictures, then handed over (handoff.py)
+            if job.get("pack"):   # taken as "handoff" (_take): the packed video goes on here
+                vid = db.create_video(cid, job.get("topic") or "", job.get("notes") or "")
+                db.update_video(vid, status="unpacking")   # (a new row is "queued": the queue must not start it from its script meanwhile)
+            elif job.get("source"):  # a source video given again ("Giao máy khác"): it was reserved when first taken
                 meta["source"] = dict(job["source"])
                 vid = db.create_video(cid, job.get("topic") or job["source"].get("title") or job["source"].get("url") or "", job.get("notes") or "")
             elif job.get("episode"):
@@ -794,6 +818,12 @@ def _start(base: str, jid: str, job: dict, key: str, entry: dict) -> bool:
                 vid = db.create_video(cid, job.get("topic") or "", job.get("notes") or "")
             v = db.get_video(vid)
             db.update_video(vid, meta={**v["meta"], **meta, "hub": jid})
+            if job.get("pack"):
+                try:
+                    handoff.unpack(vid, job, lambda m, _v=vid: db.log(_v, m))
+                except Exception:
+                    db.delete_video(vid)
+                    raise
         v = db.get_video(vid)
         _mem["synced"][jid] = _hash(_job_view(v, False) | {"updated": 0})
     jobs.enqueue(vid)

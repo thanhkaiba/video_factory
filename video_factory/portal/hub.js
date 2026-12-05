@@ -290,8 +290,8 @@
   }
 
   // ---------------------------------------------------------------- statuses
-  const JOB = { queued: ["Chờ máy nhận", ""], claimed: ["Máy vừa nhận", "run"], waiting: ["Trong hàng đợi của máy", "run"], done: ["Xong", "ok"] };
-  const GROUPS = { active: ["queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "music", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
+  const JOB = { handoff: ["Đã có kịch bản, giọng, ảnh: chờ máy làm tiếp", "run"], queued: ["Chờ máy nhận", ""], claimed: ["Máy vừa nhận", "run"], waiting: ["Trong hàng đợi của máy", "run"], done: ["Xong", "ok"] };
+  const GROUPS = { active: ["handoff", "queued", "claimed", "waiting", "running", "uploading"], review: ["script_review", "refs", "music", "review"], done: ["scheduled", "published", "done"], bad: ["error", "cancelled"] };
   GROUPS.now = [...GROUPS.active, ...GROUPS.review];   // the queue opens on what is still to do: being made, waiting for a machine, waiting for the owner
   // a finished video YouTube would not take today (its daily upload limit): the machine posts it again by itself at the
   // time it said, so it is not waiting for anybody
@@ -1560,7 +1560,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   };
   // A card's picture: she is in colour as far as the video has got and in black and white beyond (the edge is soft), with a sticker
   // for where the video is and, once it has started, a big number for how far. [html, kind, colour, how far now, how far last time]
-  const STK = { queued: ["待機", "CHỜ MÁY"], claimed: ["受付", "MÁY NHẬN"], waiting: ["順番", "ĐỢI LƯỢT"], running: ["作業中", "ĐANG LÀM"], uploading: ["送信", "ĐANG ĐĂNG"],
+  const STK = { handoff: ["引継", "CHỜ LÀM TIẾP"], queued: ["待機", "CHỜ MÁY"], claimed: ["受付", "MÁY NHẬN"], waiting: ["順番", "ĐỢI LƯỢT"], running: ["作業中", "ĐANG LÀM"], uploading: ["送信", "ĐANG ĐĂNG"],
     script_review: ["確認", "DUYỆT KỊCH BẢN"], refs: ["確認", "CHỌN ẢNH"], review: ["確認", "CHỜ DUYỆT"], scheduled: ["予約", "HẸN GIỜ"], published: ["放送", "ĐÃ ĐĂNG"],
     done: ["完成", "XONG"], error: ["エラー", "LỖI"], cancelled: ["中止", "ĐÃ HUỶ"] };
   const lastP = {};  // how far each video was the last time its card was drawn: the colour then glides to the new place
