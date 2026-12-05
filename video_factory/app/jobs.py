@@ -296,8 +296,11 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     def direct():
         script.direct_images(ch, sb, log, known_cast=cast.load(ch.get("id")))
         cast.merge(ch.get("id"), sb.get("cast") or [])
-        if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it
-            cast.save_facts(ch["id"], cast.facts(ch["id"]) + sb["facts"])
+        if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it, marked with its episode
+            m = re.search(r"Tập\s*(\d+)", f"{sb.get('title') or ''} {v.get('title') or ''} {v.get('topic') or ''}", re.I)
+            ep = (v.get("meta") or {}).get("episode") or (m.group(1) if m else "")
+            tag = f"Tập {ep}: " if ep else f"Video {vid}: "
+            cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words

@@ -325,10 +325,17 @@ def channel_comments(cid: int):
     """Every comment the machine has read under the channel's videos (viewers' and the channel's own), newest first."""
     if not db.get_channel(cid):
         _fail(KeyError("Không có kênh này"), 404)
+    from . import ytprofile
+
+    try:   # which of the channel's videos are Shorts (the page groups comments by video and by Short)
+        short = {i["id"]: bool(i.get("short")) for i in ytprofile.load(cid).get("items") or [] if i.get("id")}
+    except Exception:  # noqa: BLE001
+        short = {}
     out = []
     for v in db.list_videos(cid):
         for c in comments.load(v["id"])["items"].values():
-            out.append({**c, "video": v["id"], "video_title": v.get("title") or v.get("topic") or "", "youtube_id": v.get("youtube_id") or ""})
+            yid = v.get("youtube_id") or ""
+            out.append({**c, "video": v["id"], "video_title": v.get("title") or v.get("topic") or "", "youtube_id": yid, "short": short.get(yid, False)})
     seen = {v.get("youtube_id") for v in db.list_videos(cid) if v.get("youtube_id")}
     other = _yt_comments_file(cid)   # the channel's videos made elsewhere (another machine): read straight from YouTube
     try:
@@ -339,7 +346,7 @@ def channel_comments(cid: int):
         if yid in seen:
             continue
         for c in entry.get("items") or []:
-            out.append({**c, "status": c.get("status") or ("answered" if c.get("answered") else "new"), "video": None, "video_title": entry.get("title") or "", "youtube_id": yid, "elsewhere": True})
+            out.append({**c, "status": c.get("status") or ("answered" if c.get("answered") else "new"), "video": None, "video_title": entry.get("title") or "", "youtube_id": yid, "elsewhere": True, "short": short.get(yid, False)})
     out.sort(key=lambda c: float(c.get("at") or 0) if str(c.get("at") or "").replace(".", "", 1).isdigit() else 0, reverse=True)
     return {"items": out[:600], "connected": bool(db.get_channel(cid).get("yt_connected")), "scanned_at": got.get("at")}
 

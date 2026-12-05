@@ -73,7 +73,7 @@ def facts(cid: int | None) -> list[str]:
 
 
 def save_facts(cid: int, items: list[str]) -> None:
-    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-40:]  # newest 40
+    clean = list(dict.fromkeys(x.strip() for x in items if x and x.strip()))[-24:]  # the newest episodes' (3 each)
     (_dir(cid) / "facts.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

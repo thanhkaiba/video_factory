@@ -1228,7 +1228,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
         "`facts`: up to 3 LASTING things this episode established that later episodes must not contradict (a debt, "
         "a secret now known, a change in how two people stand with each other, a new habit or possession); nothing "
-        "that ends with the episode; an empty list for a video that is not a story.\n\n"
+        "that ends with the episode; an empty list for a video that is not a story. Each one short plain sentence (at most 25 words) of what happened in THIS script, in the script's language: the main turn of the plot, not small details, and nothing that is not in the script.\n\n"
         "SHOT PLAN - plan the pictures like a film, not a row of portraits. For each scene choose `shot`: "
         + "; ".join(f"{k} = {v}" for k, v in SHOTS.items())
         + ". Rules: (1) not every scene needs people - at least a third of the scenes are establishing, object, hands "

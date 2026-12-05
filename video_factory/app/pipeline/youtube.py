@@ -381,7 +381,11 @@ def comment_threads(channel_id: int, video_id: str, limit: int = 100) -> list[di
                 answered = bool(ours)
                 is_own = bool(mine) and author == mine
                 out.append({"id": top["id"], "author": sn.get("authorDisplayName", ""), "text": sn.get("textDisplay", ""), "likes": sn.get("likeCount", 0),
-                            "at": _epoch(sn.get("publishedAt", "")), "own": is_own, "answered": answered})
+                            "at": _epoch(sn.get("publishedAt", "")), "own": is_own, "answered": answered,
+                            # the whole conversation under it, oldest first (the page shows it as a thread)
+                            "replies": [{"id": r["id"], "author": r["snippet"].get("authorDisplayName", ""), "text": r["snippet"].get("textDisplay", ""),
+                                         "likes": r["snippet"].get("likeCount", 0), "at": _epoch(r["snippet"].get("publishedAt", "")),
+                                         "own": bool(mine) and who(r) == mine} for r in replies]})
                 # the conversation went on: a viewer has the last word under something the channel said. The channel
                 # answers at most THREAD_TURNS times in one thread, so two machines can never talk for ever.
                 last = replies[-1] if replies else None
