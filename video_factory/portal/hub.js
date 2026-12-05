@@ -366,7 +366,13 @@
   // (their channels, make videos, views, how busy the machines are), "Chuyên gia" for everything. Chosen on the first
   // visit, remembered by this browser, switched any time from the menu. Same theme, same pictures.
   const UI_KEY = () => `vf-ui-${R().uid()}-${myKey() || "owner"}`;
-  const uiMode = () => { try { return localStorage.getItem(UI_KEY()) || ""; } catch { return ""; } };
+  // What Admin tổng allows a channel manager (admins page): the themes they may use and the face of the portal, kept
+  // on their entry vfm/<owner>/<key> ({themes: {full: true, ...}, ui: "simple" | "pro"}). No entry, no limit; never the owner.
+  const myRules = () => (R().role() === "member" ? (H.members || {})[myKey()] || {} : {});
+  const lockedUi = () => (["simple", "pro"].includes(myRules().ui) ? myRules().ui : "");
+  const allowedThemes = () => { const t = myRules().themes || null, all = GATE_THEMES.map((x) => x.id), ok = t ? all.filter((id) => t[id]) : []; return ok.length ? ok : all; };
+  const themeOk = (id) => allowedThemes().includes(id);
+  const uiMode = () => { if (lockedUi()) return lockedUi(); try { return localStorage.getItem(UI_KEY()) || ""; } catch { return ""; } };
   const simple = () => uiMode() === "simple";
   // what a simple settings page shows; everything else stays as it is, under "Hiện tất cả thiết lập"
   const LITE_KEYS = new Set(["name", "language", "niche", "topics", "tts_engine", "tts_voice", "format", "duration_min", "duration_sec", "publish_days", "publish_time", "look", "style_prompt"]);
@@ -902,7 +908,7 @@
     const svc = (kind, label, link, onp) => `<a href="${link}" ${onp ? 'aria-current="page"' : ""}><span class="icon" style="display:inline-flex" aria-hidden="true">${SVC[kind]}</span><span class="label">${label}</span></a>`;
     // two plain choices, each in words: the one in use is lit, the other is pressed to change
     const seg = (label, attr, opts) => `<div class="side-seg" role="group" aria-label="${label}"><span class="seg-h">${label}</span><div class="seg-b">${opts.map(([v, t, on]) => `<button type="button" ${attr}="${v}" aria-pressed="${on}">${t}</button>`).join("")}</div></div>`;
-    const uiSwitch = `<div class="side-segs">${GC.on ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
+    const uiSwitch = `<div class="side-segs">${GC.on && themeOk("none") ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${lockedUi() ? "" : seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
       html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
@@ -4172,11 +4178,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // the one that ended is sealed for GC.cool hours. Any other theme can be taken from "Góc sáng tạo" meanwhile, except
   // the sealed one. "Tối giản" lays over every theme: no anime anywhere, the plain look, while the turns go on underneath.
   const MIN_KEY = () => `vf-minimal-${R().uid()}`;
-  const minimal = () => { try { return localStorage.getItem(MIN_KEY()) === "1"; } catch { return false; } };
+  const minimal = () => { if (!themeOk("none")) return false; try { return localStorage.getItem(MIN_KEY()) === "1"; } catch { return false; } };
+  addEventListener("vf-show", () => { const cur = document.documentElement.dataset.show; if (R().role() === "member" && cur && !themeOk(cur) && window.VFStudio?.show) window.VFStudio.show.set(allowedThemes()[0], true); });
   const themeRec = () => { try { return JSON.parse(localStorage.getItem(gateKey()) || "null"); } catch { return null; } };
   const themeOf = (id) => GATE_THEMES.find((t) => t.id === id);
   const nextTheme = (id, sealed = "") => { const i = GATE_THEMES.findIndex((t) => t.id === id); for (let k = 1; k <= GATE_THEMES.length; k++) { const t = GATE_THEMES[(i + k) % GATE_THEMES.length]; if (t.id !== sealed && t.id !== id) return t.id; } return GATE_THEMES[0].id; };
-  const showTheme = (id) => { if (id && id !== "skip") document.documentElement.dataset.vt = id; const want = minimal() ? "none" : id; if (window.VFStudio?.show && window.VFStudio.show.get() !== want) window.VFStudio.show.set(want); };
+  const showTheme = (id) => { if (id && id !== "skip" && !themeOk(id)) id = allowedThemes()[0]; if (id && id !== "skip") document.documentElement.dataset.vt = id; const want = minimal() ? "none" : id; if (window.VFStudio?.show && window.VFStudio.show.get() !== want) window.VFStudio.show.set(want); };
   function takeTheme(id, sealed) {   // a theme runs from now for GC.hold hours (sealed: {theme, open} carried along)
     const until = Date.now() + GC.hold * 3600000, rec = { theme: id, until, login: signInAt(), ...(sealed?.open > Date.now() ? { sealed } : {}) };
     try { localStorage.setItem(gateKey(), JSON.stringify(rec)); localStorage.setItem(gateKey() + "-last", JSON.stringify({ theme: id, day: dayOf(), until, ...(rec.sealed ? { sealed } : {}) })); } catch {}
@@ -4339,6 +4346,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       const art = t.pic && !minimal(), pic = art ? `background-image:url('${e(t.pic)}')` : "background:linear-gradient(135deg,#2a2440,#5b4f7d)";   // no anime under "Tối giản"
       const foot = on ? `<small class="vft-wait">▶ đang dùng</small>`   // the snail lives on the home page's strip only
         : sealed ? `<small class="vft-wait">🔑 mở lại sau <b>${clock(left)}</b></small>` : "";
+      if (!themeOk(t.id)) return `<div class="vft sealed" title="Admin tổng chưa cho tài khoản này dùng theme này"><span class="vft-pic" style="background:linear-gradient(135deg,#2a2440,#5b4f7d)"><span lang="ja" class="vft-pic-jp">${t.jp}</span><span class="vft-lock" aria-hidden="true">🔒</span></span><span class="vft-h"><span lang="ja">${t.jp}</span></span><small class="vft-wait">🔒 chưa được mở</small></div>`;
       const tag = on || sealed ? "div" : "button";
       return `<${tag} ${tag === "button" ? `type="button" data-take="${t.id}"` : ""} class="vft ${on ? "on" : ""} ${sealed ? "sealed" : ""}" aria-label="${nm}${on ? `: đang chạy, còn ${clock(left)}` : sealed ? `: đang khoá, mở lại sau ${clock(left)}` : ""}">
         <span class="vft-pic" style="${pic}">${art ? "" : `<span lang="ja" class="vft-pic-jp">${t.jp}</span>`}${sealed ? '<span class="vft-lock" aria-hidden="true">🔑</span>' : ""}</span>
@@ -4346,7 +4354,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     };
     box.innerHTML = `<h3 style="margin:18px 0 8px">Theme ảnh <small class="muted" style="font-weight:400">chọn theme nào cũng được, giữ tới khi bạn đổi</small></h3>
       <div class="vft-grid">${GATE_THEMES.map(card).join("")}</div>
-      <label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b></span></label>`;
+      ${themeOk("none") ? `<label class="vft-min"><input type="checkbox" ${minimal() ? "checked" : ""}><span><b>Tối giản</b></span></label>` : ""}`;
     clearInterval(themePicker.t);
     themePicker.t = setInterval(() => { if (!dialog.open || !dialog.isConnected) return clearInterval(themePicker.t); if (H.snailDrag) return; const keep = box.querySelector(".vft-min input")?.checked; themePicker(dialog).then(() => { const x = box.querySelector(".vft-min input"); if (x) x.checked = keep; }); }, 1000);
     box.onclick = (ev) => { const b = ev.target.closest("[data-take]"); if (!b) return; takeTheme(b.dataset.take, seal); themePicker(dialog); };
@@ -4577,7 +4585,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const lock = "", opensAt = 0;
     const left = () => { const ms = Math.max(0, opensAt - Date.now()), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), sec = Math.floor((ms % 60000) / 1000); return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`; };
     const seal = `<span class="gt-seal" aria-hidden="true"><svg viewBox="0 0 64 64" class="gt-key"><circle cx="20" cy="22" r="12" fill="none" stroke="currentColor" stroke-width="6"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="M29 30 L52 53 M44 45 L50 39 M49 50 L55 44" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M8 6 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z M54 10 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2z" fill="#fff"/></svg><b lang="ja">封印中</b><span>Hồi chiêu · mở sau <i data-cd>${left()}</i></span>${GC.unlock ? "<small>hoặc bấm để chơi, mở ngay</small>" : ""}</span>`;
-    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won && !(t.id === lock && !GC.unlock) ? "" : "disabled"} ${t.id === lock ? `title="Theme này vừa hết hạn: hồi ${GC.cool} giờ${GC.unlock ? ", hoặc chơi qua trò chơi để mở ngay" : ""}"` : ""}>${t.id === lock ? seal : ""}
+    const card = (t, i) => `<button type="button" class="gt-card t-${t.id} ${t.id === lock ? "gt-locked" : ""}" data-i="${i}" ${won && !(t.id === lock && !GC.unlock) && themeOk(t.id) ? "" : `disabled title="Admin tổng chưa cho tài khoản này dùng theme này"`} ${t.id === lock ? `title="Theme này vừa hết hạn: hồi ${GC.cool} giờ${GC.unlock ? ", hoặc chơi qua trò chơi để mở ngay" : ""}"` : ""}>${t.id === lock ? seal : ""}
       <span class="gt-face">${t.pic ? `<img src="${e(t.pic)}" alt="" decoding="async">` : '<span class="gt-enso" aria-hidden="true" lang="ja">集</span>'}<b lang="ja">${t.jp}</b><small lang="ja">${t.sub}</small><i>${e(t.vn)}</i></span>
       <span class="gt-back" aria-hidden="true"><b lang="ja">運</b></span></button>`;
     box.innerHTML = `<p class="gt-say ${won ? "win" : "lose"}">${pick ? (opt.note || (lock ? `Hôm nay bạn muốn portal trông thế nào? Theme <b lang="ja">${GATE_THEMES.find((x) => x.id === lock)?.jp || ""}</b> vừa hết hạn nên đang <b>hồi chiêu ${GC.cool} giờ</b> (mở lúc ${new Date(opensAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}).${GC.unlock ? " Muốn dùng ngay thì phải qua trò chơi." : " Chọn theme khác trong lúc chờ."}` : "Hôm nay bạn muốn portal trông thế nào?")) : won ? "Xác thực thành công! Chọn theme bạn thích" : "Xác thực thất bại… theme do may rủi chọn!"}</p>
@@ -4620,7 +4628,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         cards.forEach((x) => (x.disabled = true)); settle(i, opt.unlocked === GATE_THEMES[i].id ? "unlock" : "");
       }; });
       if (opt.pre != null) { cards.forEach((x) => (x.disabled = true)); settle(opt.pre, "unlock"); }
-      else { const was = themeRec()?.theme, i = Math.max(0, GATE_THEMES.findIndex((t) => t.id === (was && was !== "skip" ? was : "calm"))); cards[i]?.focus(); cards[i]?.classList.add("gt-last"); }
+      else { const was = themeRec()?.theme, pref = was && was !== "skip" && themeOk(was) ? was : themeOk("calm") ? "calm" : allowedThemes()[0], i = Math.max(0, GATE_THEMES.findIndex((t) => t.id === pref)); cards[i]?.focus(); cards[i]?.classList.add("gt-last"); }
       if (played && beat) setTimeout(() => { try { confetti(box.querySelector(".gt-say")); } catch {} }, 250);
       return;
     }
@@ -5896,6 +5904,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         ${owner ? `<article class="ad-card"><div class="ad-top">${avBtn("owner", R().email())}<div class="ad-id"><b data-raw>${nameOf(R().email())}</b><small class="muted">Admin tổng · mọi kênh</small><div class="ad-chips">${usesOf(seens.owner)}</div></div></div>${lastIn("owner")}${sessBox("owner")}</article>` : ""}
         ${list.map(([k, m]) => `<article class="ad-card"><div class="ad-top">${owner ? avBtn(k, m.email) : avatarImg(k, 48, m.email)}<div class="ad-id"><b data-raw title="${e(m.email)}">${nameOf(m.email)}</b><small class="muted">Quản trị kênh · thêm ${m.at ? new Date(m.at).toLocaleDateString("vi-VN") : ""}</small><div class="ad-chips">${owner ? usesOf(seens[k]) : ""}</div></div></div>
           ${lastIn(k)}${sessBox(k)}
+          ${owner ? `<div class="ad-sec">Theme được dùng</div>
+          <div class="ad-chans">${GATE_THEMES.map((t) => `<label class="ad-ch" title="${e(t.vn)}"><input type="checkbox" data-th="${e(k)}" data-id="${t.id}" ${!m.themes || m.themes[t.id] ? "checked" : ""}><span><b lang="ja">${t.jp}</b> ${e(t.vn.split(" · ")[0])}</span></label>`).join("")}</div>
+          <div class="ad-sec">Giao diện</div>
+          <div class="ad-chans">${[["", "Người đó tự chọn"], ["simple", "Luôn Đơn giản"], ["pro", "Luôn Chuyên gia"]].map(([v, l]) => `<label class="ad-ch"><input type="radio" name="ui-${e(k)}" data-uiof="${e(k)}" value="${v}" ${(m.ui || "") === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>` : ""}
           <div class="ad-sec">Kênh được giao</div>
           <div class="ad-chans">${chans().map(([ck, c]) => `<label class="ad-ch"><input type="checkbox" data-assign="${e(k)}" data-ch="${e(ck)}" ${c.managers?.[k] ? "checked" : ""}><span>${e(c.name)}</span></label>`).join("") || '<span class="muted">Chưa có kênh.</span>'}</div>
           ${owner ? `<div class="ad-acts"><button class="btn small" data-kick="${e(k)}" title="Đăng xuất người này khỏi mọi thiết bị ngay; họ đăng nhập lại được">Buộc đăng xuất</button><button class="btn small danger" data-rm="${e(k)}">Gỡ</button>${kicks[k] ? `<small class="muted">đã buộc đăng xuất ${ago(kicks[k])}</small>` : ""}</div>` : ""}</article>`).join("") || '<div class="muted">Chưa có ai ngoài Admin tổng.</div>'}
@@ -5913,6 +5925,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       await drawAdmins();
     }, "Đã thêm. Giao kênh cho họ ở bảng trên; họ đăng nhập portal bằng email này.");
     $v().onchange = (ev) => {  // hand a channel to a manager, or take it back
+      const th = ev.target.closest("[data-th]"), uo = ev.target.closest("[data-uiof]");
+      if (th) {   // the themes this manager may use: at least one
+        const k = th.dataset.th, boxes = [...$v().querySelectorAll(`[data-th="${CSS.escape(k)}"]`)], on = Object.fromEntries(boxes.filter((x) => x.checked).map((x) => [x.dataset.id, true]));
+        if (!Object.keys(on).length) { th.checked = true; return void say("Phải để ít nhất một theme.", true); }
+        const all = boxes.every((x) => x.checked);
+        return void run(async () => { await R().db(all ? "DELETE" : "PUT", `vfm/${uid}/${encodeURIComponent(k)}/themes`, all ? undefined : on); H.members = (await R().db("GET", `vfm/${uid}`).catch(() => null)) || H.members; }, "Đã lưu theme. Người đó thấy thay đổi khi mở lại portal.");
+      }
+      if (uo) return void run(async () => { const path = `vfm/${uid}/${encodeURIComponent(uo.dataset.uiof)}/ui`; await (uo.value ? R().db("PUT", path, uo.value) : R().db("DELETE", path)); H.members = (await R().db("GET", `vfm/${uid}`).catch(() => null)) || H.members; }, "Đã lưu giao diện. Người đó thấy thay đổi khi mở lại portal.");
       const b = ev.target.closest("[data-assign]"); if (!b) return;
       const path = `channels/${b.dataset.ch}/managers/${b.dataset.assign}`, on = b.checked;
       Promise.resolve(run(async () => { try { await (on ? R().rest("PUT", path, true) : R().rest("DELETE", path)); } catch (err) { b.checked = !on; throw err; }  /* not saved: the tick goes back to what the server has */ await loadChannels(); drawSide(); }, on ? "Đã giao kênh." : "Đã thu lại kênh."));
@@ -6119,7 +6139,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   async function boot() {
     busy(true);
     kicked().catch(() => {});   // signed out by the owner since this sign-in: back to the sign-in screen, whatever else fails
-    if (!H.gate) gate().catch(() => {});   // the day's theme: asked at once, before the first page
+    if (!H.gate) (R().role() === "member" && !H.members ? R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => {}) : Promise.resolve()).then(() => gate()).catch(() => {});   // the day's theme: asked at once, before the first page (a manager's allowed themes known first)
     try {
       await Promise.all([loadWorkers(), loadChannels(true), loadCatalog(), R().db("GET", `vfm/${encodeURIComponent(R().uid())}`).then((m) => { H.members = m || {}; }).catch(() => { H.members = H.members || {}; }), loadAvatars()]);
       if (H.workerReadError) throw new Error("Chưa đọc được danh sách máy. Kiểm tra mạng; nếu đang mở nhiều tab portal, hãy đóng bớt rồi thử lại.");
@@ -6133,6 +6153,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       failView(why, boot, "dữ liệu của portal", false); return;
     }
     if (!H.active) return;
+    { const cur = document.documentElement.dataset.show; if (R().role() === "member" && cur && !themeOk(cur)) window.VFStudio?.show?.set(allowedThemes()[0], true); }   // a theme Admin tổng has since taken away
     watchMachines();
     if (!H.started) {
       H.started = true;
