@@ -407,7 +407,7 @@ label.check.big-opt { grid-column: 1 / -1; padding: 14px 16px; font-size: 15px; 
 /* ===== Editorial look (after maximkorea.net): paper white or ink black, black type, one red, hairline rules, square
    corners; headlines in a Didone serif (Playfair Display), everything else in Noto Sans, small upper-case labels ===== */
 :root:root {
-  --display: "Playfair Display", "Times New Roman", serif !important; --ui: "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  --serif: "Playfair Display", "Times New Roman", serif; --ui: "Noto Sans", "Segoe UI", system-ui, sans-serif; --display: var(--ui) !important;
   --r-sm: 2px !important; --r: 2px !important; --r-lg: 3px !important; --red: #d0021b;
   --bg: #0a0a0a !important; --surface: #111111 !important; --surface-2: #171717 !important; --text: #f5f5f5 !important; --text-2: #9b9b9b !important;
   --border: rgba(255, 255, 255, .13) !important; --primary: #f5f5f5 !important; --on-primary: #0a0a0a !important; --primary-soft: rgba(255, 255, 255, .08) !important;
@@ -426,20 +426,20 @@ html:root body { background: var(--bg) !important; background-attachment: initia
 html body .card { border-radius: var(--r-lg) !important; backdrop-filter: none; box-shadow: none !important; }
 /* headlines: serif, sentence case, black; a hairline under the card title like a magazine section head */
 html body .card > h2, html body .card .head h2, html body h1, html body .mg-sec-h, html body .studio-config-nav h2 {
-  font-family: var(--display) !important; font-weight: 700 !important; text-transform: none !important; letter-spacing: -.01em !important; }
+  font-family: var(--serif) !important; font-weight: 700 !important; text-transform: none !important; letter-spacing: -.01em !important; }
 html body .card > h2, html body .card .head h2 { font-size: 26px !important; line-height: 1.15; }
 html body .card .head { padding-bottom: 10px; border-bottom: 1px solid var(--text); }
 html body .card > h2 { padding-bottom: 10px !important; border-bottom: 1px solid var(--text) !important; }
 html body h3 { font-family: var(--ui); font-weight: 700; letter-spacing: 0; }
 html body .card > h2 *, html body .card .head h2 * { text-decoration: none !important; box-shadow: none !important; background: none !important; }
 .eyebrow, html body .studio-eyebrow, html body #side .sec, .fl-coltitle, .fx-menu-h { font-family: var(--ui) !important; font-weight: 600 !important; letter-spacing: .14em !important; }
-.kpi .n, .ov-kpis .n { font-family: var(--display) !important; font-weight: 700 !important; }
+.kpi .n, .ov-kpis .n { font-family: var(--serif) !important; font-weight: 700 !important; }
 /* sidebar: the wordmark in the serif, items in small upper case, the current one underlined in red */
 html body #side { background: var(--bg) !important; backdrop-filter: none; }
 html body #side a { border-radius: 0 !important; font: 500 12.5px/1.2 var(--ui) !important; letter-spacing: .08em; text-transform: uppercase; }
 html body #side a:hover { background: none !important; color: var(--text) !important; }
 html body #side a[aria-current="page"] { background: none !important; color: var(--text) !important; box-shadow: inset 3px 0 0 var(--accent) !important; font-weight: 700 !important; }
-html body #side .brand b, html body #side .logo b, html body .brand-name { font-family: var(--display) !important; font-weight: 700 !important; letter-spacing: 0 !important; }
+html body #side .brand b, html body #side .logo b, html body .brand-name { font-family: var(--serif) !important; font-weight: 700 !important; letter-spacing: 0 !important; }
 /* buttons: square; the main one solid black (white in the dark), the rest outlined */
 html body .btn { border-radius: var(--r) !important; background: transparent !important; border-color: var(--text) !important; font-family: var(--ui) !important; font-weight: 600; letter-spacing: .02em; }
 html body .btn:hover { background: var(--primary-soft) !important; }
@@ -470,7 +470,7 @@ html body a:not(.btn):not([class]) { text-decoration-color: var(--accent); text-
 :root:root body #side { background: var(--bg) !important; }
 html body .card > h2, html body .card .head h2 { text-decoration: none !important; }
 html body .card > h2::after, html body .card .head h2::after, html body .card > h2::before { content: none !important; display: none !important; background: none !important; }
-html body .brand.wf-brand > div { font: 700 italic 22px/1 var(--display) !important; color: var(--text) !important; letter-spacing: -.01em; text-transform: none; }
+html body .brand.wf-brand > div { font: 700 italic 22px/1 var(--serif) !important; color: var(--text) !important; letter-spacing: -.01em; text-transform: none; }
 html body .brand.wf-brand small { display: block; margin-top: 4px; font: 600 9.5px/1 var(--ui) !important; letter-spacing: .22em !important; color: var(--accent) !important; font-style: normal; }
 html body .brand.wf-brand .logo { background: var(--text) !important; color: var(--bg) !important; border-radius: 0 !important; box-shadow: none !important; border: 0 !important; }
 html body #side .chan { border: 1px solid var(--text) !important; box-shadow: none !important; border-radius: 0 !important; background: none !important; }
@@ -494,7 +494,7 @@ html body #side .brand .logo { -webkit-text-fill-color: var(--bg) !important; te
 .us-tot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 4px 0 16px; }
 .us-tot > div { display: grid; gap: 6px; padding: 16px 18px; border-left: 1px solid var(--border); }
 .us-tot > div:first-child { border-left: 0; padding-left: 0; }
-.us-tot b { font: 700 30px/1 var(--display); font-variant-numeric: tabular-nums; }
+.us-tot b { font: 700 30px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .us-tot > div:last-child b { color: var(--accent); }
 .us-sum { display: grid; gap: 8px; margin: 0; }
 .us-sum > div { display: grid; grid-template-columns: 120px 1fr; gap: 12px; }
@@ -503,7 +503,7 @@ html body #side .brand .logo { -webkit-text-fill-color: var(--bg) !important; te
 @media (max-width: 800px) { .us-tot { grid-template-columns: repeat(2, 1fr); } }
 /* ---- charts */
 .ch-tabs { margin-bottom: 14px; }
-.ch-read { margin: 4px 0 10px; } .ch-read b { font: 700 32px/1 var(--display); margin-right: 6px; }
+.ch-read { margin: 4px 0 10px; } .ch-read b { font: 700 32px/1 var(--serif); margin-right: 6px; }
 .ch-split { display: flex; gap: 18px; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
 .ch-split .lg { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--text); vertical-align: -1px; } .ch-split .lg.sh { background: var(--accent); }
 .ch-plot { position: relative; padding-top: 18px; }
@@ -530,14 +530,14 @@ html body #side .brand .logo { -webkit-text-fill-color: var(--bg) !important; te
 .ov-conn-ico { grid-row: span 2; width: 64px; height: 64px; display: grid; place-items: center; }
 .ov-conn-ico svg { width: 64px; height: 64px; }
 .ov-conn:not(.on) .ov-conn-ico { filter: grayscale(1); opacity: .45; }
-.ov-conn b { font: 700 20px/1.1 var(--display); display: block; } .ov-conn small { color: var(--text-2); font-size: 13px; }
+.ov-conn b { font: 700 20px/1.1 var(--serif); display: block; } .ov-conn small { color: var(--text-2); font-size: 13px; }
 .ov-conn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ov-conn-more { grid-column: 1 / -1; font-size: 13px; color: var(--text-2); } .ov-conn-more textarea { margin: 8px 0; width: 100%; }
 @media (max-width: 800px) { .ov-conn-grid { grid-template-columns: 1fr; } .ov-conn + .ov-conn { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; } }
 .ov-made-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--border); margin-bottom: 18px; }
 .ov-made-kpis > div { display: grid; gap: 6px; padding: 4px 18px 18px; border-left: 1px solid var(--border); }
 .ov-made-kpis > div:first-child { border-left: 0; padding-left: 0; }
-.ov-made-kpis b { font: 700 26px/1.1 var(--display); }
+.ov-made-kpis b { font: 700 26px/1.1 var(--serif); }
 .pm-bars { display: grid; gap: 12px; margin-bottom: 26px; }
 .pm-bar { display: grid; grid-template-columns: 150px 1fr 150px; gap: 16px; align-items: center; font-size: 14px; }
 .pm-bar-t { position: relative; height: 10px; background: var(--primary-soft); }
@@ -559,3 +559,17 @@ html body .ov-kpis .kpi .n { font-size: 30px !important; }
 html body .ov-pstat > header { position: static !important; top: auto !important; z-index: auto !important; background: none !important; border: 0 !important; padding: 0 0 10px !important; height: auto !important; backdrop-filter: none !important; }
 html body table th:first-child, html body table tr:first-child th { border-left: 0 !important; box-shadow: none !important; }
 html body table th::before { content: none !important; display: none !important; }
+
+/* readable controls: everything but the big headlines in Noto Sans, at sizes that read */
+html body .vf-tabs button, html body .tabs button, html body .set-tabs button, html body .ch-tabs button { font: 600 14px/1.3 var(--ui) !important; letter-spacing: 0 !important; text-transform: none !important; font-style: normal !important; }
+html body .badge { font: 600 12px/1.4 var(--ui) !important; letter-spacing: 0 !important; text-transform: none !important; font-style: normal !important; padding: 1px 7px; }
+html body #side a { font: 500 14px/1.3 var(--ui) !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--text-2) !important; padding-top: 8px !important; padding-bottom: 8px !important; }
+html body #side a[aria-current="page"] { color: var(--text) !important; font-weight: 700 !important; }
+html body #side .sec { font: 600 11.5px/1 var(--ui) !important; letter-spacing: .08em !important; }
+html body .btn { font-family: var(--ui) !important; font-style: normal !important; }
+html body table th { font-size: 12px !important; letter-spacing: .04em !important; }
+html body .eyebrow, html body .studio-eyebrow { font-size: 12px !important; letter-spacing: .06em !important; }
+:root:root[data-theme="light"] { --text-2: #555555 !important; }
+html body .kpi .l { font: 500 13px/1.35 var(--ui) !important; color: var(--text-2) !important; letter-spacing: 0 !important; text-transform: none !important; }
+html body .kpi .s { font-size: 12px !important; color: var(--text-2) !important; }
+html body .ov-vid .t { font: 600 14px/1.35 var(--ui) !important; } html body .ov-vid .m { font-size: 12.5px !important; }
