@@ -998,8 +998,9 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
             prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
         # drawn again when what it is drawn from changed (a new description, real photographs found, or a picture
         # made before these rules): every scene there copies it
-        taught = learn.fixes(sb, prompt)   # (a picture made before the place took these is drawn again)
-        key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")] + ([taught] if taught else [])).encode()).hexdigest()
+        # (the learned words are not part of it: a rule learned halfway through a video would draw its place again, and
+        # the scenes still to come would show another yard than the ones already drawn)
+        key = hashlib.sha1(json.dumps([prompt, [p.name for p in pics[:2]], cfg.get("style_prompt")]).encode()).hexdigest()
         keyf = path.with_suffix(".key")
         if path.exists() and (not keyf.exists() or keyf.read_text(encoding="utf-8") != key or not _master_ok(path, f"bối cảnh {name}", prompt, sb, log)):
             path.unlink(missing_ok=True)
