@@ -2634,9 +2634,10 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="muted nv-eta" id="nv-eta" aria-live="polite"></div>
         <details class="nv-more" id="nv-more"><summary>${type === "vietsub" ? "Dán link video nguồn" : "Tự nhập chủ đề, ghi chú cho AI"}</summary>
           <label for="nv-topics" style="margin-top:10px">${type === "vietsub" ? "Link video nguồn, mỗi dòng một video" : "Chủ đề, mỗi dòng một video"}</label>
-          <textarea id="nv-topics" rows="3" placeholder="${e(ph)}"></textarea>
+          <textarea id="nv-topics" rows="6" style="min-height:150px;font-size:16px;line-height:1.5" placeholder="${e(ph)}"></textarea>
+          <div class="muted nv-fix" id="nv-fix" aria-live="polite" style="min-height:1.2em;font-size:13px;margin-top:4px"></div>
           <div id="nv-list" hidden></div>
-          <label for="nv-notes" style="margin-top:10px">Ghi chú cho AI lần này</label><input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}">
+          <label for="nv-notes" style="margin-top:10px">Ghi chú cho AI lần này</label><textarea id="nv-notes" rows="3" style="min-height:84px;font-size:16px;line-height:1.5" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay"}"></textarea>
           ${pillars.length ? `<div class="nv-pillars"><span class="muted">Tuyến chủ đề của kênh (AI chọn trong đây khi bạn không gõ):</span><ul>${pillars.map((t) => `<li>${e(t)}</li>`).join("")}</ul></div>` : ""}
           <div class="muted" style="margin-top:8px;font-size:12.5px">Ctrl+Enter trong ô chủ đề để tạo.</div></details>
         ${c.youtube?.title ? "" : `<div class="job-off" role="note" style="margin-top:10px">Kênh chưa kết nối YouTube: video làm xong sẽ chưa đăng được. <a href="${href("c", key, "overview")}">Kết nối</a></div>`}
@@ -2674,7 +2675,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       q("#nv-auto").disabled = n > 0; q("#nv-auto-box").hidden = n > 0;
       const go = q("#nv-go"), ta = q("#nv-topics"), list = q("#nv-list");
       go.textContent = n > 1 ? `Tạo ${n} video` : type === "vietsub" ? "Thêm video" : "Tạo video";
-      ta.rows = Math.max(3, Math.min(10, ta.value.split(String.fromCharCode(10)).length + 1));
+      ta.rows = Math.max(6, Math.min(16, ta.value.split(String.fromCharCode(10)).length + 2));
       list.hidden = n < 2;
       list.innerHTML = n < 2 ? "" : `<div class="nv-list-h">Sẽ tạo <b>${n} video riêng</b>, mỗi dòng một video:</div><ol>${lines().map((t, i) => `<li><span>${e(t)}</span><button type="button" class="nv-del" data-nv-del="${i}" aria-label="Bỏ video ${i + 1}: ${e(t.slice(0, 60))}" title="Bỏ video này khỏi danh sách">✕</button></li>`).join("")}</ol>`;
       q("#nv-hint").textContent = n ? (n > 1 ? "" : "Sẽ tạo 1 video theo dòng bạn gõ.") : type === "vietsub" ? "Chưa dán link: máy quét các nguồn của kênh." : type === "book" ? "Chưa gõ chủ đề: làm các tập tiếp theo." : `Chưa gõ chủ đề: AI tự ${story ? "nghĩ nội dung từng tập" : "chọn chủ đề"}.`;
@@ -2694,6 +2695,47 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       box.textContent = `Mỗi video mất khoảng ${each} với cài đặt hiện tại. ${count > 1 ? `${count} video` : "Video này"} xong khoảng ${atTxt(end)}${stop}, nếu không có video khác xếp trước.`;
     };
     q("#nv-auto").addEventListener("input", () => sync());
+    const P = { busy: null, done: {} };   // done: the text of each box as the AI last gave it back (not asked again)
+    const polish = (id, kind) => {
+      const box = q("#" + id), text = box?.value.trim() || "";
+      if (!text || P.done[id] === text || type === "vietsub") return P.busy || Promise.resolve();
+      const w = [...able, ...machines()].find((x) => live(x)), fix = q("#nv-fix");
+      if (!w) return Promise.resolve();
+      fix.textContent = "AI đang sửa chính tả, căn chỉnh câu chữ…";
+      return (P.busy = R().ask(w, "/api/text/polish", "POST", { channel: key, kind, text }, 90000).then((r) => {
+        P.busy = null;
+        if (!box.isConnected || box.value.trim() !== text) return;   // typed on meanwhile: what they typed wins
+        const out = (r?.lines || []).join(String.fromCharCode(10));
+        P.done[id] = out || text;
+        if (r?.same || !out) { fix.textContent = ""; return; }
+        fix._undo = { id, before: box.value };
+        box.value = out; sync();
+        fix.innerHTML = `✓ AI đã sửa chính tả và câu chữ ${kind === "notes" ? "phần ghi chú" : "các chủ đề"}. <button type="button" class="btn small" data-unfix>Hoàn tác</button>`;
+      }).catch(() => { P.busy = null; P.done[id] = text; fix.textContent = ""; }));   // a machine on an older app has no such step: left as typed
+    };
+    q("#nv-topics").addEventListener("change", () => polish("nv-topics", "topics"));
+    q("#nv-notes").addEventListener("change", () => polish("nv-notes", "notes"));
+    q("#nv-fix").onclick = (ev) => {
+      const u = q("#nv-fix")._undo; if (!ev.target.closest("[data-unfix]") || !u) return;
+      const box = q("#" + u.id); box.value = u.before; P.done[u.id] = u.before.trim(); q("#nv-fix").textContent = "Đã trả lại đúng chữ bạn gõ."; sync();
+    };
+    // before anything goes in the queue: with no topic, the AI choosing is said and agreed; with topics, they are shown as they will be sent
+    const nvConfirm = async () => {
+      await (P.busy || Promise.resolve());
+      if (lines().length) await polish("nv-topics", "topics");
+      if (q("#nv-notes").value.trim()) await polish("nv-notes", "notes");
+      const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
+      if (type === "vietsub") return true;
+      if (!topics.length) {
+        const what = type === "book" ? `làm ${n} tập tiếp theo trong kế hoạch chuyển thể` : `tự ${story ? "nghĩ nội dung" : "chọn chủ đề"} cho ${n} video${pillars.length ? " trong các tuyến chủ đề của kênh" : ""}`;
+        const ok = await dialog(`<p><b>Bạn chưa nhập chủ đề.</b></p><p>AI sẽ ${e(what)}.${notes ? `<br>Ghi chú cho AI: <i>${e(notes)}</i>` : ""}</p><p>Tiếp tục?</p>`, "Để AI tự làm", false, false, "", "Tôi sẽ nhập chủ đề");
+        if (!ok) { q("#nv-more").open = true; q("#nv-topics").focus(); }
+        return ok;
+      }
+      const ok = await dialog(`<p><b>Sẽ tạo ${topics.length} video:</b></p><ol style="margin:6px 0 10px 20px;max-height:46vh;overflow:auto">${topics.map((t) => `<li style="margin:4px 0">${e(t)}</li>`).join("")}</ol>${notes ? `<p>Ghi chú cho AI: <i>${e(notes)}</i></p>` : ""}`, `Tạo ${topics.length} video`, false, false, "", "Sửa lại");
+      if (!ok) { q("#nv-more").open = true; q("#nv-topics").focus(); }
+      return ok;
+    };
     try { const k = `vf-topics-${key}`, t = sessionStorage.getItem(k); if (t) { q("#nv-topics").value = t; q("#nv-more").open = true; sessionStorage.removeItem(k); } } catch {}
     q("#nv-topics").oninput = sync; sync();
     q("#nv-list").onclick = (ev) => {  // a video not wanted is taken out of the list (and out of the box above)
@@ -2705,7 +2747,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     H.dirty = () => H.route.page === "channel" && H.route.tab === "videos" && !!(q("#nv-topics")?.value.trim() || q("#nv-notes")?.value.trim());  // topics typed and not sent yet
     q("#nv-topics").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); q("#nv-go").click(); } });
     if (matchMedia("(hover:hover) and (pointer:fine)").matches) q("#nv-topics").focus({ preventScroll: true });  // a keyboard is there: type at once (a phone would pop its keyboard up)
-    q("#nv-go").onclick = () => { const spot = q("#nv-go").getBoundingClientRect(); return run(async () => {
+    q("#nv-go").onclick = async () => { const spot = q("#nv-go").getBoundingClientRect(), go = q("#nv-go");
+      go.disabled = true; let ok = false; try { ok = await nvConfirm(); } finally { go.disabled = false; }
+      if (!ok) return;
+      return run(async () => {
       const topics = lines(), n = Math.max(1, Math.min(20, +q("#nv-auto").value || 1)), notes = q("#nv-notes").value.trim();
       const add = (x) => R().rest("POST", "hub/jobs", { channel: key, q: key, notes, status: "queued", by: "portal", kind: "video", topic: "", created: now(), updated: now(), ...x }).then((r) => { qbump(); return r; });
       // a line leaves the box as soon as its video is in the queue: if one fails half way, pressing again sends only the rest
