@@ -687,8 +687,9 @@ def _script_text(sb: dict) -> str:
     return json.dumps(head, ensure_ascii=False, indent=1) + "\n\nSCENES\n" + scenes
 
 
-def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
-    """Independent second pass over a finished script, by the provider configured for the reviewer role."""
+def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list[dict] | None = None) -> dict:
+    """Independent second pass over a finished script, by the provider configured for the reviewer role. `before`: the
+    notes of the last round, which the writer has since worked in: each is checked, not raised again once fixed."""
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
     units, seconds = _budget(cfg)
@@ -738,7 +739,15 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "") -> dict:
         facts = f"\nEPISODE OUTLINE the writer was given:\n{research_text.strip()}\n"
     elif research_text.strip():
         facts = f"\nRESEARCH BRIEF the writer was given (claims in the script that go beyond or contradict it are accuracy issues):\n{research_text.strip()}\n"
-    out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n{facts}\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
+    prev = ""
+    if before:
+        prev = ("\nYOUR NOTES FROM THE LAST ROUND, which the writer has worked in since (scene numbers are unchanged):\n"
+                + "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem'][:400]} -> {i.get('fix', '')[:300]}" for i in before[:12])
+                + "\nFirst check each of them in the script below: one that is fixed is not raised again. Then look for problems "
+                "the revision brought in. The score is for the script as it is now: when the earlier high and medium notes are "
+                "fixed and no new high or medium problem appeared, it has earned the channel's minimum; do not hold it back "
+                "for small notes you did not raise before.\n")
+    out = _ask(system, f"Topic given to the writer: {topic}\n{extra}\n{facts}{prev}\nSCRIPT TO REVIEW\n{_script_text(sb)}", REVIEW_SCHEMA, max_tokens=8000, role="reviewer")
     # CLI providers are only loosely schema-checked, so normalise the shape here.
     issues = []
     for i in out.get("issues") or []:
@@ -766,7 +775,9 @@ def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
     notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if i["severity"] != "low")
     out = _ask(
         _system(ch),
-        "An editor reviewed your script and asked for the changes below. Apply them and nothing else.\n\n"
+        "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
+        "scenes as you can (the ones a note names, and any other only where it must change for the story to stay "
+        "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
         f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{_script_text(sb)}\n\n"
         "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
         "and in `scenes` ONLY the scenes you changed, each with its `index` (the number in brackets) and its full new "
@@ -878,13 +889,31 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
     A channel with a minimum score gets at least four rounds, and a script still under it raises LowScore."""
     need = min_score(ch["config"])
     rounds = max(1, int(config.get("review_rounds") or 1), 4 if need else 1)
-    result = None
+    result, before, best = None, None, None
+    last = sb.get("review") or {}
+    if need and last.get("passed") is False and last.get("issues"):
+        # tried again after it stopped under the minimum: the last round's notes are worked in first, not thrown away
+        todo = [i for i in last["issues"] if i["severity"] != "low"] or last["issues"]
+        changed = revise(ch, sb, todo)
+        log(f"Sửa theo {len(todo)} góp ý của lượt duyệt trước: {changed} cảnh.")
+        before = last["issues"]
     for n in range(1, rounds + 1):
         log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
-        result = review(ch, sb, topic, research_text)
+        result = review(ch, sb, topic, research_text, before)
         todo = [i for i in result["issues"] if i["severity"] != "low"]
         ok = result["score"] >= need
         log(f"Điểm {result['score']}/10{f' (kênh cần từ {need})' if need else ''}: {result['summary'][:200]}")
+        if need and not ok:
+            # the best version so far is kept: a revision scored lower goes back to it, and its notes are worked in again
+            if best and result["score"] < best[0]:
+                sb.clear()
+                sb.update(json.loads(best[1]))
+                result = best[2]
+                todo = [i for i in result["issues"] if i["severity"] != "low"] or result["issues"]
+                log(f"Bản sửa thấp điểm hơn: quay về bản {best[0]}/10 và sửa lại theo góp ý của bản đó.")
+            else:
+                best = (result["score"], json.dumps(sb, ensure_ascii=False), result)
+        before = result["issues"]
         if ok and (result["verdict"] == "approve" or not todo):
             break
         if not ok:
