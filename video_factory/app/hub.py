@@ -534,7 +534,9 @@ STALE_CLAIM = 15 * 60
 def _release_stale(base: str) -> None:
     """A job this machine claimed but never started (the app was closed, the copy of the channel failed) goes
     back to the shared queue, so another machine can take it."""
-    mine = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"worker"', "equalTo": json.dumps(cloud.worker_id())}) or {}
+    # only the jobs taken and not started (status claimed), not every job this machine ever made
+    mine = cloud._db("GET", f"{base}/hub/jobs", params={"orderBy": '"status"', "equalTo": '"claimed"', "limitToFirst": 50}) or {}
+    mine = {k: j for k, j in mine.items() if isinstance(j, dict) and j.get("worker") == cloud.worker_id()}
     here = {v["meta"].get("hub") for v in db.list_videos() if v["meta"].get("hub")}
     for jid, j in mine.items():
         if isinstance(j, dict) and j.get("status") == "claimed" and not j.get("moved") and jid not in here and _ms() - int(j.get("claimed") or 0) > STALE_CLAIM * 1000:

@@ -165,6 +165,39 @@ def _request(url: str, method: str = "GET", data: bytes | None = None, headers: 
 _conns = threading.local()
 
 
+# What this machine downloads from the database, by path (ids folded into *): written to workers/<id>/net every
+# 10 minutes, so the paths that cost the most are known without the database's profiler (which is billed too).
+_net: dict = {"since": time.time(), "by": {}, "at": 0.0}
+_net_lock = threading.Lock()
+
+
+def _net_key(url: str) -> str:
+    path = urllib.parse.urlsplit(url).path.removesuffix(".json")
+    parts = [p for p in path.split("/") if p]
+    if len(parts) >= 2 and parts[0] in ("vf", "vfs", "vfv", "vfm", "vfk"):
+        parts = [parts[0]] + parts[2:]   # the owner's uid
+    out = []
+    for p in parts[:5]:
+        p = urllib.parse.unquote(p)
+        out.append("*" if p.startswith("-") or sum(c.isdigit() for c in p) >= 6 or len(p) > 28 else p)
+    return "/".join(out) or "/"
+
+
+def count_net(url: str, n: int, stream: bool = False) -> None:
+    k = ("~" if stream else "") + _net_key(url)
+    with _net_lock:
+        c = _net["by"].setdefault(k, [0, 0])
+        c[0] += n
+        c[1] += 1
+
+
+def net_report() -> dict:
+    """The meter as it stands: {since, total, top: [[path, bytes, calls], ...]} (a ~ marks a stream)."""
+    with _net_lock:
+        rows = sorted(([k, v[0], v[1]] for k, v in _net["by"].items()), key=lambda r: -r[1])
+        return {"since": int(_net["since"] * 1000), "total": sum(r[1] for r in rows), "top": rows[:15]}
+
+
 def _send(req: urllib.request.Request, timeout: float):
     """(status, headers, body) over this thread's kept connection to that host (opened again once if it dropped)."""
     import http.client
@@ -185,7 +218,9 @@ def _send(req: urllib.request.Request, timeout: float):
                 c.sock.settimeout(timeout)
             c.request(req.get_method(), path, body=req.data, headers=dict(req.header_items()))
             r = c.getresponse()
-            return r.status, r.headers, r.read()
+            raw = r.read()
+            count_net(req.full_url, len(raw) + sum(len(k) + len(v) + 4 for k, v in r.headers.items()) + 17)
+            return r.status, r.headers, raw
         except (http.client.HTTPException, OSError):
             c.close()
             pool.pop(u.netloc, None)
@@ -528,8 +563,19 @@ def _heartbeat(cfg: dict) -> None:
         "roles": roles(), "mode": mode(), "ai_ready": bool("ai" in roles() and llm.available(llm.provider_for("writer"))[0]),
         "working": bool(jobs.working()), "queued": sum(1 for v in vids if v["status"] == "queued"), "review": sum(1 for v in vids if v["status"] in ("review", "script_review", "refs")),
         **hub.state(vids),  # setup / busy / available, and what it is doing
-    }, seen=seen, echo=True)   # the echo carries the server's time
+    }, seen=seen, echo=time.time() - _clock_echo["at"] > 600)   # the echo carries the server's time (every 10 min; the Date header else)
+    if isinstance(got, dict):
+        _clock_echo["at"] = time.time()
     _set_clock(got.get("at") if isinstance(got, dict) else None, seen.get("date", ""), sent, time.time())
+    if time.time() - _net["at"] > 600:   # the download meter, for the owner (nobody reads it on its own)
+        _net["at"] = time.time()
+        try:
+            _db("PUT", f"{cfg['base']}/net", {**net_report(), "at": SERVER_TIME})
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_clock_echo = {"at": 0.0}
 
 
 def _put_or_drop(url: str, data) -> None:
@@ -881,19 +927,19 @@ def drop_file(name: str) -> None:
 def _claim(cfg: dict, rid: str) -> bool:
     """Take a job so that two AI machines never do the same one (a write that only succeeds if nobody claimed it)."""
     url = f"{_llm_base(cfg)}/req/{rid}/claimed.json"
-    get = _request(url, headers={"X-Firebase-ETag": "true"})
-    with urllib.request.urlopen(get, timeout=30) as r:
-        etag, cur = r.headers.get("ETag", ""), json.loads(r.read() or b"null")
+    status, headers, raw = _send(_request(url, headers={"X-Firebase-ETag": "true"}), 30)
+    if status >= 400:
+        raise RuntimeError(f"claim: HTTP {status}")
+    etag, cur = headers.get("ETag", ""), json.loads(raw or b"null")
     if cur and cur.get("by") != worker_id() and now_ms() - float(cur.get("at") or 0) < (1800 + 600) * 1000:
         return False  # another machine is on it (a claim older than a full AI call is taken as abandoned)
-    put = _request(url, "PUT", json.dumps({"by": worker_id(), "at": now_ms()}).encode(), {"Content-Type": "application/json", "if-match": etag})
-    try:
-        urllib.request.urlopen(put, timeout=30).read()
-        return True
-    except urllib.error.HTTPError as e:
-        if e.code == 412:  # somebody else was faster
-            return False
-        raise
+    put = _request(url + "?print=silent", "PUT", json.dumps({"by": worker_id(), "at": now_ms()}).encode(), {"Content-Type": "application/json", "if-match": etag})
+    status, _h, _raw = _send(put, 30)
+    if status == 412:  # somebody else was faster
+        return False
+    if status >= 400:
+        raise RuntimeError(f"claim: HTTP {status}")
+    return True
 
 
 def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
@@ -908,7 +954,7 @@ def _serve_llm(cfg: dict, rid: str, job: dict) -> None:
         _db("DELETE", f"{_llm_base(cfg)}/req/{rid}")  # the asker gave up long ago
         return
     if not _claim(cfg, rid):
-        return
+        return False
     if job.get("kind") == "svc":
         return _serve_service(cfg, rid, job)
     tmp = Path(tempfile.mkdtemp(prefix="vf_llm_"))
@@ -962,13 +1008,16 @@ def _serve_service(cfg: dict, rid: str, job: dict) -> None:
 
 def _in_thread(cfg: dict, rid: str, job: dict) -> None:
     try:
-        _serve_llm(cfg, rid, job)
+        if _serve_llm(cfg, rid, job) is False:
+            _llm_later[rid] = time.time() + 60   # another machine has it
     finally:
         _busy.discard(rid)
 
 
 _llm_wake = threading.Event()
 _llm_watching = {"on": False}
+_llm_jobs: dict = {}    # the calls in the inbox as read once (a call does not change, but for its claim)
+_llm_later: dict = {}   # calls another machine is doing: looked at again after this time
 
 
 def _llm_watch() -> None:
@@ -983,7 +1032,19 @@ def _llm_watch() -> None:
                     if _stop.is_set() or time.time() - started > 3000 or "ai" not in roles():
                         break
                     line = raw.decode("utf-8", "replace")
+                    count_net(req.full_url, len(raw), stream=True)
                     if line.startswith("data:") and '"data":null' not in line and line.strip() != "data: null":
+                        try:
+                            ev = json.loads(line[5:])
+                            parts = [p for p in str(ev.get("path") or "").split("/") if p]
+                            if not parts and isinstance(ev.get("data"), dict):
+                                for rid, j in ev["data"].items():
+                                    if isinstance(j, dict) and "from" in j:
+                                        _llm_jobs[rid] = j
+                            elif len(parts) == 1 and isinstance(ev.get("data"), dict) and "from" in ev["data"]:
+                                _llm_jobs[parts[0]] = ev["data"]
+                        except Exception:  # noqa: BLE001 - only a copy: the loop reads what it lacks
+                            pass
                         _llm_wake.set()
         except Exception:  # noqa: BLE001 - the loop still looks every two minutes without it
             _stop.wait(20)
@@ -1003,18 +1064,37 @@ def _ai_loop() -> None:
                 _llm_watching["on"] = True
                 threading.Thread(target=_llm_watch, daemon=True, name="llm-watch").start()
             cfg = _settings()
-            jobs = _db("GET", f"{_llm_base(cfg)}/req") or {}
-            todo = sorted(((rid, j) for rid, j in jobs.items() if isinstance(j, dict) and j.get("from") != worker_id()), key=lambda x: x[1].get("at") or 0)
-            for rid, job in todo:
+            ids = _db("GET", f"{_llm_base(cfg)}/req", params={"shallow": "true"}) or {}
+            for gone in [k for k in list(_llm_jobs) if k not in ids]:
+                _llm_jobs.pop(gone, None)
+                _llm_later.pop(gone, None)
+            todo = []
+            for rid in ids:
+                if rid in _busy or _llm_later.get(rid, 0) > time.time():
+                    continue
+                job = _llm_jobs.get(rid)
+                if job is None:
+                    job = _db("GET", f"{_llm_base(cfg)}/req/{urllib.parse.quote(rid, safe='')}")
+                    if not isinstance(job, dict):
+                        continue
+                    _llm_jobs[rid] = job
+                if job.get("from") != worker_id():
+                    todo.append((rid, job))
+            did = False
+            for rid, job in sorted(todo, key=lambda x: x[1].get("at") or 0):
                 if _stop.is_set():
                     break
                 if job.get("kind") == "svc":  # uploads and comment calls run beside the writing, a few at a time
-                    if rid not in _busy and len(_busy) < 3:
+                    if len(_busy) < 3:
                         _busy.add(rid)
                         threading.Thread(target=_in_thread, args=(cfg, rid, job), daemon=True).start()
+                        did = True
                     continue
-                _serve_llm(cfg, rid, job)
-            if todo:
+                if _serve_llm(cfg, rid, job) is False:
+                    _llm_later[rid] = time.time() + 60   # another machine has it
+                else:
+                    did = True
+            if did:
                 _stop.wait(2)
             else:   # nothing to do: wait for the stream to say something came (or two minutes, in case it is down)
                 _llm_wake.wait(120)
