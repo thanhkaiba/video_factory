@@ -85,6 +85,7 @@ def install(url: str) -> dict:
         try:
             root = _fetch(url)
             _status["step"] = "Đã tải xong: đang tạm dừng hàng đợi để cài..."
+            _tell(_status["step"])
             jobs.hold("Đang cập nhật chương trình: hàng đợi tự chạy tiếp sau khi bản mới khởi động.")
             held = True
             for _ in range(90):  # the step in progress is killed, so this is normally a few seconds
@@ -94,6 +95,7 @@ def install(url: str) -> dict:
             _swap(root, _tag_of(url))
         except Exception as e:  # noqa: BLE001 - never leave the queue held by an update that is not happening
             _status.update(running=False, error=str(e)[:300])
+            _tell(f"Cập nhật lỗi: {str(e)[:200]}")
         if _status.get("error") and held:  # the update did not happen: do not leave the queue paused
             jobs.resume_now()
 
@@ -252,8 +254,12 @@ def _download(url: str, out: Path) -> None:
                 time.sleep(3)
         return part
 
-    with cf.ThreadPoolExecutor(8) as pool:
-        files = list(pool.map(piece, range(parts)))
+    with cf.ThreadPoolExecutor(4) as pool:   # four at a time: room is left for the machine's own traffic (heartbeat, checks)
+        futs = [pool.submit(piece, i) for i in range(parts)]
+        _, todo = cf.wait(futs, timeout=1200)
+        if todo:
+            raise RuntimeError("Tải bản mới quá 20 phút (mạng chậm?): thử lại sau.")
+        files = [f.result() for f in futs]
     with open(out, "wb") as f:
         for part in files:
             with open(part, "rb") as src:
@@ -286,7 +292,10 @@ def _fetch(url: str) -> Path:
     if not url or not trusted(url):
         raise RuntimeError("Không có địa chỉ tải bản mới hợp lệ.")
     work = config.DATA / "update"
-    shutil.rmtree(work, ignore_errors=True)
+    for old in ("new", "new.zip"):   # the last download; steps.log (what the last updates did) and the marks stay
+        shutil.rmtree(work / old, ignore_errors=True) if (work / old).is_dir() else (work / old).unlink(missing_ok=True)
+    for part in work.glob("new.part*"):
+        part.unlink(missing_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     zip_path = work / "new.zip"
     _download(url, zip_path)
@@ -301,8 +310,27 @@ def _fetch(url: str) -> Path:
     return root
 
 
+def _tell(step: str) -> None:
+    """Say an update's step on the portal at once (the regular heartbeat comes only every 30 s, and an install often
+    goes from download to restart between two of them). Also written to data/update/steps.log."""
+    try:
+        with open(config.DATA / "update" / "steps.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {step}\n")
+    except OSError:
+        pass
+    try:
+        from . import cloud
+
+        cfg = cloud._settings()
+        if cfg and cfg.get("base"):
+            cloud._db("PATCH", f"{cfg['base']}/info/update", {"step": step[:120], "percent": _status.get("percent") or 0}, timeout=10)
+    except Exception:  # noqa: BLE001 - only a courtesy
+        pass
+
+
 def _swap(root: Path, tag: str = "?") -> None:
     _status["step"] = "Đang cài và khởi động lại..."
+    _tell(f"Đang cài bản {tag} và khởi động lại (app tắt vài chục giây)...")
     _spawn_swapper(root, tag)
     _status.update(running=False, done=True, step="Đang khởi động lại — chờ vài giây rồi mở lại app.")
     try:  # ComfyUI was started by this app: stop it too so nothing is left running
@@ -392,6 +420,8 @@ def _spawn_swapper(new_root: Path, tag: str = "?") -> None:
     bat.write_text(
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
+        f'set log="{config.DATA / "update" / "steps.log"}"\r\n'
+        f">>%log% echo %date% %time% swap: waiting for the app (pid {pid}) to exit\r\n"
         "set n=0\r\n"
         ":wait\r\n"
         # The exe is locked while the old copy runs: appending nothing to it only succeeds once it has exited.
@@ -402,10 +432,13 @@ def _spawn_swapper(new_root: Path, tag: str = "?") -> None:
         "ping -n 2 127.0.0.1 >nul\r\n"
         "goto wait\r\n"
         ":copy\r\n"
+        ">>%log% echo %date% %time% swap: app exited after %n% s, keeping a copy of the running version\r\n"
         f'robocopy "{app_dir}" "{backup}" /MIR /XD data tools /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n'   # the version that ran
         f'del "{healthy}" 2>nul\r\n'
         f'>"{pending}" echo {tag}\r\n'
+        ">>%log% echo %date% %time% swap: copying the new version\r\n"
         f'robocopy "{new_root}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
+        ">>%log% echo %date% %time% swap: copied (robocopy %errorlevel%), starting the new version\r\n"
         + start +
         "set w=0\r\n"
         ":check\r\n"
@@ -415,12 +448,14 @@ def _spawn_swapper(new_root: Path, tag: str = "?") -> None:
         "ping -n 6 127.0.0.1 >nul\r\n"
         "goto check\r\n"
         ":back\r\n"   # it did not come up: the version that ran before goes back
+        ">>%log% echo %date% %time% swap: the new version did not say it works in 5 minutes, putting the old one back\r\n"
         "taskkill /IM VideoFactory.exe /F >nul 2>&1\r\n"
         "ping -n 5 127.0.0.1 >nul\r\n"
         f'robocopy "{backup}" "{app_dir}" /E /XD data tools /R:5 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n'
         f'>"{failed}" echo {tag}\r\n'
         + start +
         ":ok\r\n"
+        ">>%log% echo %date% %time% swap: the new version works\r\n"
         f'del "{pending}" 2>nul\r\n'
         f'del "{healthy}" 2>nul\r\n',
         encoding="utf-8",
