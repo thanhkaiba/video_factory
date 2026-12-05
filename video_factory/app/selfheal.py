@@ -282,9 +282,8 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
             add(f"music:{p['id']}", f"Nhạc nền của kênh → {p['label']}", "channel", "music_provider", p["id"])
     if any(config.MUSIC.glob("*.mp3")) or any(config.MUSIC.glob("*.wav")):
         add("music:library", "Nhạc nền lấy từ thư viện data/music", "channel", "music_provider", "library")
-    add("music:none", "Không dùng nhạc nền cho kênh", "channel", "music_provider", "none")
-    if ch and cfg.get("sfx", True):
-        add("sfx:off", "Tắt tiếng động (SFX) cho kênh", "channel", "sfx", False)
+    # never "no music" or "no sounds": the video already goes on without them when they fail once, and turning them off
+    # for the channel took the music out of every later video over one CUDA error on a rented machine (Rơm Vàng)
     # voice: another installed / reachable engine for the channel's language, or a voice API with a key
     if ch:
         lang = cfg.get("language") or "vi"
