@@ -261,6 +261,16 @@ def help_as(worker: str, hub_job: str, vid: int) -> None:
 _serv: dict = {"at": 0.0, "v": None}
 
 
+def _me() -> str:
+    """This machine's name, for a helper on the network (comfy_helpers) to see who it draws for (serving)."""
+    try:
+        from .. import cloud
+
+        return cloud.worker_id() or "lan"
+    except Exception:  # noqa: BLE001
+        return "lan"
+
+
 def _cid(entry) -> str:
     x = entry[3] if isinstance(entry, list) and len(entry) > 3 and isinstance(entry[3], dict) else {}
     return str(x.get("client_id") or "")
@@ -356,7 +366,7 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
             lacks = _missing_models(base, workflow)
             if lacks:   # not drawn there: a picture made without this machine's model files would not match the others
                 raise ImageError("máy phụ thiếu " + ", ".join(lacks[:4]))
-        cid = client_id or (f"vfhelp|{_help_tag['v']}" if helper and _help_tag["v"] else uuid.uuid4().hex)
+        cid = client_id or (f"vfhelp|{_help_tag['v'] or _me() + '||0'}" if helper else uuid.uuid4().hex)
         pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": cid}, timeout=60)["prompt_id"]
         if helper:
             _ours.add(pid)
@@ -599,9 +609,44 @@ def animate_on_helper(wid: str, image: Path, prompt: str, fmt: str, out: Path, s
     out.write_bytes(raw)
 
 
-def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None) -> None:
-    """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default)."""
-    base = config.get("comfy_url").rstrip("/")
+def lan_clip_helpers() -> list[str]:
+    """ComfyUIs on this network (comfy_helpers) that may make a clip now: free (nothing of their own queued) and with
+    every model file of the clip workflow. Reached directly by address: no hub, no Storage."""
+    out = []
+    for u in helpers():
+        if u.startswith("hub:") or u in _leased or not _helper_free(u):
+            continue
+        try:
+            if _missing_models(u, _clip_workflow("x.png", "x", "long", 1)):
+                continue
+        except Exception:  # noqa: BLE001 - not answering: left alone for ten minutes
+            _helper_bad[u] = time.time() + 600
+            continue
+        out.append(u)
+    return out
+
+
+def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None, base: str | None = None) -> None:
+    """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default). `base`: made by that ComfyUI on this
+    network (a helper, comfy_helpers) instead of this machine's: the picture goes there, the clip comes back."""
+    if base:
+        with _lease_lock:   # no picture is sent to it meanwhile
+            while base in _leased:
+                _lease_lock.wait(timeout=2)
+            _leased.add(base)
+        prev = getattr(_tls, "base", None)
+        _tls.base = base
+        try:
+            return animate(image, prompt, fmt, out, seed)
+        except http.HttpError as e:
+            _helper_bad[base] = time.time() + 600
+            raise ImageError(f"máy phụ {helper_name(base)}: {e}") from e
+        finally:
+            _tls.base = prev
+            with _lease_lock:
+                _leased.discard(base)
+                _lease_lock.notify_all()
+    base = _base()
     name = f"vf_{image.parent.parent.name}_{image.stem}.png"
     try:
         uploaded = http.upload_file(base + "/upload/image", "image", name, image.read_bytes(), {"overwrite": "true"})
