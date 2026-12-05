@@ -2671,6 +2671,26 @@ def yt_video_privacy(cid: int, yid: str, body: dict):
     return {"ok": True}
 
 
+@app.post("/api/channels/{cid}/yt/{yid}/title")
+def yt_video_title(cid: int, yid: str, body: dict):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    title = " ".join(str(body.get("title") or "").split())
+    try:
+        youtube.set_title(cid, yid, title)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận: {youtube._reason(e)}"))
+    mine = next((v for v in db.list_videos() if v.get("youtube_id") == yid), None)   # a video made here keeps the same title
+    if mine:
+        db.update_video(mine["id"], title=title)
+    try:
+        ytprofile.refresh(cid)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True}
+
+
 @app.post("/api/channels/{cid}/yt/{yid}/delete")
 def yt_video_delete(cid: int, yid: str):
     from . import ytprofile

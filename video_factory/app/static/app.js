@@ -1060,24 +1060,29 @@ function ytEdit(ch, i) {
   let d = $("#yt-ed"); if (!d) { d = document.createElement("dialog"); d.id = "yt-ed"; d.className = "fl-drawer yt-ed"; document.body.append(d); }
   const mine = S.videos.find((v) => v.youtube_id === i.id), cid = ch.id, base = `/api/channels/${cid}/yt/${encodeURIComponent(i.id)}`;
   const P = S.api_providers || {}, apis = (P.image || []).filter((p) => p.key && apiReady(p)), rentOn = ["vast", "runpod"].some((id) => FLOW_PROVIDERS[id]?.on());
-  const places = [...(S.settings.machine_mode === "rent" || !localOn("image") ? [] : [["local", "Máy này"]]), ...(rentOn ? [["rent", "GPU thuê"]] : []), ...apis.map((p) => [p.id, p.label])];
+  const dp = drawPlaces("ye-place"), places = { length: dp.n };
   const PV = [["public", "Công khai"], ["unlisted", "Không công khai"], ["private", "Riêng tư"]], cur = i.privacy || "public";
   const short = !mine ? "Video này không làm trên máy này: máy không có file để cắt Short." : mine.meta?.teaser_id ? "Video này đã có Short." : "";
   const done = async (msg) => { toast(msg); d.close(); chVideosTabs(ch); };
   d.innerHTML = `<div class="fl-wide"><header><h2>${esc(i.title)}</h2><button type="button" class="btn icon-only" id="ye-x" aria-label="Đóng">×</button></header><div class="fl-body">
     ${ch.yt_connected ? "" : note(`Kênh chưa đăng nhập YouTube: đăng nhập ở <a href="${hashOf("channel", cid, "overview")}">Tổng quan</a> để sửa video.`, "warn")}
+    <section class="ye-sec"><h3>Tiêu đề</h3><div class="ye-title"><input id="ye-t" maxlength="100" value="${esc(i.title)}" aria-label="Tiêu đề" ${ch.yt_connected ? "" : "disabled"}><span class="muted" id="ye-tn"></span>
+      <button type="button" class="btn primary fit" id="ye-tsave" disabled>Lưu tiêu đề</button></div><small class="muted">Chỉ đổi tiêu đề trên YouTube; mô tả và tag giữ nguyên. Nên hé mâu thuẫn, đừng kể kết; ý chính trong ~60 ký tự đầu.</small></section>
     <section class="ye-sec"><h3>Ai xem được</h3><div class="ye-pv" role="radiogroup" aria-label="Ai xem được">${PV.map(([v, t]) => `<button type="button" data-pv="${v}" aria-pressed="${v === cur}" ${ch.yt_connected ? "" : "disabled"}>${t}</button>`).join("")}</div>
       ${cur !== "public" ? `<button type="button" class="btn primary fit" id="ye-now" ${ch.yt_connected ? "" : "disabled"}>Đăng ngay (công khai)</button>` : ""}</section>
     ${i.short ? "" : `<section class="ye-sec"><h3>Short</h3><div class="row"><button type="button" class="btn fit" id="ye-short" ${short || !ch.yt_connected ? "disabled" : ""}>${icon("shorts")} Cắt Short</button>${short ? `<span class="muted">${short}</span>` : ""}</div></section>
     <section class="ye-sec"><h3>Thumbnail</h3>
       <label class="cast-f"><span>Muốn thumbnail thế nào <small class="muted">(để trống: AI tự xem tiêu đề và chọn cảnh gây tò mò nhất)</small></span><textarea id="ye-req" rows="2" placeholder="Vd: mặt người vợ hoảng hốt cầm cuốn sổ, nền nhà kho tối"></textarea></label>
       <label class="cast-f"><span>Chữ trên ảnh <small class="muted">(không bắt buộc · dùng / để xuống dòng · trống thì AI viết)</small></span><input id="ye-text" placeholder="Vd: 1.000 ĐIỂM / ĐI ĐÂU?"></label>
-      ${places.length ? `<div class="bn-places" role="radiogroup" aria-label="Máy vẽ">${places.map(([v, t], k) => `<label class="bn-place"><input type="radio" name="ye-place" value="${esc(v)}" ${k ? "" : "checked"}><b>${esc(t)}</b></label>`).join("")}</div>` : note('Chưa có máy nào vẽ được: nối API ảnh hoặc GPU thuê ở <a href="#/settings">Cài đặt</a>.', "warn")}
+      ${places.length ? `${dp.html}` : note('Chưa có máy nào vẽ được: nối API ảnh hoặc GPU thuê ở <a href="#/settings">Cài đặt</a>.', "warn")}
       <div class="row"><button type="button" class="btn fit" id="ye-thumb" ${places.length && ch.yt_connected ? "" : "disabled"}>${icon("image")} Tạo lại thumbnail</button><span class="muted" id="ye-st"></span></div><div id="ye-out"></div></section>`}
     <section class="ye-sec ye-danger"><h3>Xoá khỏi YouTube</h3><p class="muted">Mất luôn lượt xem và bình luận, không lấy lại được.</p><button type="button" class="btn danger fit" id="ye-del" ${ch.yt_connected ? "" : "disabled"}>Xoá video</button></section>
   </div></div>`;
   d.showModal();
   $("#ye-x").onclick = () => d.close();
+  const tIn = $("#ye-t"), tSync = () => { const v = tIn.value.trim(); $("#ye-tn").textContent = `${v.length}/100`; $("#ye-tsave").disabled = !v || v === i.title || !ch.yt_connected; };
+  tIn.oninput = tSync; tSync();
+  $("#ye-tsave").onclick = () => act(async () => { await api(`${base}/title`, "POST", { title: tIn.value.trim() }); i.title = tIn.value.trim(); d.querySelector("header h2").textContent = i.title; tSync(); await pollVideos(); chVideosTabs(ch); }, "Đã đổi tiêu đề trên YouTube.");
   d.querySelectorAll("[data-pv]").forEach((b) => { b.onclick = () => { if (b.dataset.pv === cur) return;
     act(async () => { await api(`${base}/privacy`, "POST", { privacy: b.dataset.pv }); await done(`Đã chuyển sang ${b.textContent.toLowerCase()}.`); }); }; });
   if ($("#ye-now")) $("#ye-now").onclick = () => act(async () => { await api(`${base}/privacy`, "POST", { privacy: "public" }); await done("Video đã công khai."); });
@@ -2964,13 +2969,17 @@ function renderAccounts() {
   el.innerHTML = `<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2></div>${FLOW_SLOTS.map((s) => `<div class="fl-group"><span>${esc(s.title)}</span>${Object.keys(FLOW_PROVIDERS).filter((id) => (FLOW_PROVIDERS[id].slots || [FLOW_PROVIDERS[id].slot]).includes(s.id)).map(chip).join("")}</div>`).join("")}</div><dialog class="fl-drawer" aria-label="Cấu hình"></dialog>`;
   el.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => { const p = FLOW_PROVIDERS[b.dataset.open];
     if (!p.local) return flowOpen(b.dataset.open);
+    const mine = ++flSeq, d0 = $(".fl-drawer");
+    d0.innerHTML = `<form method="dialog"><header><h2>${flLogo(p)} Máy này</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header><div class="fl-body">${loading("Đang xem máy đã cài gì…")}</div></form>`;
+    if (!d0.open) d0.showModal();
     act(async () => {
-      const h = await localHas(p.local), d = $(".fl-drawer"), what = { image: "Ảnh & clip", voice: "Giọng đọc", music: "Nhạc & tiếng động" }[p.local];
+      const h = await localHas(p.local); if (mine !== flSeq || !d0.open) return;
+      const d = d0, what = { image: "Ảnh & clip", voice: "Giọng đọc", music: "Nhạc & tiếng động" }[p.local];
       d.innerHTML = `<form method="dialog"><header><h2>${flLogo(p)} Máy này · ${what}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header><div class="fl-body">
         ${h.ok ? `<p>Máy này đã cài: <b>${esc(h.have.join(", "))}</b>.</p><p class="muted">Nối thì ở Xưởng kéo được công đoạn ${what.toLowerCase()} vào "Máy này".</p>`
           : note(`<b>Chưa nối được:</b> máy này ${esc(h.lack)}.${h.have.length ? ` Đang có: ${esc(h.have.join(", "))}.` : ""} Cài ở trang <a href="#/system">Hệ thống</a> rồi quay lại nối.`, "warn")}
         <div class="row" style="margin-top:12px">${p.on() ? `<button type="button" class="btn fit" id="lc-off">Thôi dùng máy này</button>` : `<button type="button" class="btn primary fit" id="lc-on" ${h.ok ? "" : "disabled"}>Nối</button>`}</div></div></form>`;
-      d.showModal();
+      if (!d.open) d.showModal();
       if ($("#lc-on")) $("#lc-on").onclick = () => act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: true }); d.close(); await flRerender(); }, `Đã nối máy này cho ${what.toLowerCase()}.`);
       if ($("#lc-off")) $("#lc-off").onclick = () => act(async () => { await api("/api/settings", "POST", { ["local_" + p.local]: false }); d.close(); await flRerender(); }, "Đã thôi dùng máy này.");
     }); }; });
@@ -3351,13 +3360,22 @@ function factoryRules(box, ch) {
   box.querySelectorAll("[data-rule]").forEach((x) => { x.onchange = () => chSave(ch, { [x.dataset.rule]: x.checked }, `${x.closest(".fx-rule").querySelector("b").textContent}: ${x.checked ? "bật" : "tắt"}.`); });
 }
 // the banner drawn by AI: which machine draws it (this one, the rented GPU, a connected image API), then a look, then use it
+// where a picture can be drawn (this machine, a rented GPU, each image API with a key), as cards with the provider's logo
+function drawPlaces(name) {
+  flowApis();
+  const apis = (S.api_providers?.image || []).filter((p) => p.key && apiReady(p)), gp = ["vast", "runpod"].find((id) => FLOW_PROVIDERS[id]?.on());
+  const L = [...(S.settings.machine_mode === "rent" || !localOn("image") ? [] : [["local", FLOW_PROVIDERS.local_image, "Máy này", "ComfyUI trên card của máy"]]),
+    ...(gp ? [["rent", FLOW_PROVIDERS[gp], "GPU thuê", `${FLOW_PROVIDERS[gp].name} · vài phút khởi động`]] : []),
+    ...apis.map((p) => { const [b, m] = p.label.split(" · "); return [p.id, FLOW_PROVIDERS["pk-" + p.key], m || b, `${m ? b + " · " : ""}${ptag(p)}`]; })];
+  return { n: L.length, html: L.length ? `<div class="bn-places" role="radiogroup" aria-label="Máy vẽ">${L.map(([v, fp, t, sub], i) => `<label class="bn-place"><input type="radio" name="${name}" value="${esc(v)}" ${i ? "" : "checked"}>${fp ? flLogo(fp) : ""}<span><b>${esc(t)}</b><small>${esc(sub)}</small></span></label>`).join("")}</div>` : "" };
+}
 function bannerDraw(ch) {
   const P = S.api_providers || {}, apis = (P.image || []).filter((p) => p.key && apiReady(p));
   const rentOn = ["vast", "runpod"].some((id) => FLOW_PROVIDERS[id]?.on());
-  const opts = [...(S.settings.machine_mode === "rent" ? [] : [["local", "Máy này", "ComfyUI trên card của máy"]]), ...(rentOn ? [["rent", "GPU thuê", "Thuê máy theo giờ (mất vài phút khởi động)"]] : []), ...apis.map((p) => [p.id, p.label, ptag(p)])];
+  const dp = drawPlaces("bn-place"), opts = { length: dp.n };
   let d = $("#bn-dlg"); if (!d) { d = document.createElement("dialog"); d.id = "bn-dlg"; d.className = "fl-drawer bn-dlg"; document.body.append(d); }
   d.innerHTML = `<form method="dialog" class="fl-wide"><header><h2>Vẽ ảnh bìa bằng AI · ${esc(ch.name)}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header><div class="fl-body">
-    ${opts.length ? `<span class="eyebrow">Máy vẽ</span><div class="bn-places" role="radiogroup" aria-label="Máy vẽ">${opts.map(([v, t, sub], i) => `<label class="bn-place"><input type="radio" name="bn-place" value="${esc(v)}" ${i ? "" : "checked"}><b>${esc(t)}</b><small>${esc(sub || "")}</small></label>`).join("")}</div>`
+    ${opts.length ? `<span class="eyebrow">Máy vẽ</span>${dp.html}`
       : note('Chưa có máy nào vẽ được: nối một API ảnh (Replicate...) hoặc GPU thuê ở <a href="#/settings">Cài đặt</a>.', "warn")}
     <label class="cast-f"><span>Muốn ảnh bìa thế nào <small class="muted">(không bắt buộc · để trống thì AI tự nghĩ theo chủ đề và phong cách kênh)</small></span><textarea id="bn-idea" rows="3" placeholder="Vd: làng quê Bắc Bộ thập niên 90, đồng lúa vàng, đống rơm, buổi chiều"></textarea></label>
     <div class="row"><button type="button" class="btn primary fit" id="bn-go" ${opts.length ? "" : "disabled"}>Vẽ</button><span id="bn-st" class="muted"></span></div>
@@ -3439,7 +3457,9 @@ async function flowRent() {
     <small class="muted">Tự trả máy sau ${esc(r.idle_minutes)} phút rảnh (tối đa ${esc(r.max_hours)} giờ) · ${r.shutdown_when_done ? "tắt máy này khi xong video" : "máy này chạy liên tục"} · mất điện giữa chừng thì làm tiếp từ bước dở</small>`;
 }
 // the side panel: one provider's settings (or the rented GPU's own: when to give it back)
+let flSeq = 0;   // which panel is wanted now: a slow check for an earlier one must not draw over it
 function flowOpen(id) {
+  flSeq++;
   const d = $(".fl-drawer"); if (!d) return;
   const s = S.settings, me = id === "_me", p = me ? { name: "Tự trả máy", fields: [], adv: [] } : FLOW_PROVIDERS[id];
   const field = (f) => {

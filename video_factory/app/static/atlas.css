@@ -941,3 +941,14 @@ html body .cv-short:hover .cv-edit, html body .cv-long:hover .cv-edit, html body
 html body .yt-ed .ye-pv button { color: inherit; }
 html body .yt-ed .ye-pv button[aria-pressed="true"] { background: #e62117 !important; color: #fff !important; }
 html body .yt-ed .ye-danger .btn.danger { background: #d93025 !important; color: #fff !important; border-color: #d93025 !important; }
+/* "Máy vẽ" cards: the provider's logo, the model in bold, the provider and price under it */
+html body .bn-places { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+html body .bn-place { display: flex !important; align-items: center; gap: 12px; padding: 12px 14px !important; flex-direction: row !important; cursor: pointer; }
+html body .bn-place input { position: absolute; opacity: 0; pointer-events: none; }
+html body .bn-place .fl-logo { width: 40px; height: 40px; flex: none; border-radius: 10px; }
+html body .bn-place > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html body .bn-place b { font-size: 15px; line-height: 1.3; }
+html body .bn-place small { font-size: 13px; color: var(--text-2); }
+html body .bn-place:has(input:checked) { border-color: #e62117 !important; box-shadow: 0 0 0 1px #e62117 inset; }
+html body .bn-place:has(input:focus-visible) { outline: 2px solid #3ea6ff; outline-offset: 2px; }
+.yt-ed .ye-title { display: flex; gap: 10px; align-items: center; } .yt-ed .ye-title input { flex: 1; min-width: 0; font-size: 15px; } .yt-ed .ye-title .muted { font-size: 13px; white-space: nowrap; }

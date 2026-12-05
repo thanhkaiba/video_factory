@@ -576,3 +576,17 @@ def set_privacy(channel_id: int, video_id: str, privacy: str) -> None:
 def delete_video(channel_id: int, video_id: str) -> None:
     """Off YouTube for good (its views and comments go with it)."""
     _service(channel_id).videos().delete(id=video_id).execute()
+
+
+def set_title(channel_id: int, video_id: str, title: str) -> None:
+    """Only the title: description, tags and the rest stay as they are on YouTube."""
+    title = " ".join(str(title or "").split())
+    if not title or len(title) > 100 or "<" in title or ">" in title:
+        raise ValueError("Tiêu đề phải có chữ, tối đa 100 ký tự, không có dấu < >.")
+    yt = _service(channel_id)
+    items = yt.videos().list(part="snippet", id=video_id).execute().get("items", [])
+    if not items:
+        raise ValueError("Không thấy video này trên kênh.")
+    snippet = items[0]["snippet"]
+    snippet["title"] = title
+    yt.videos().update(part="snippet", body={"id": video_id, "snippet": snippet}).execute()

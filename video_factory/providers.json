@@ -10,7 +10,7 @@
       "model": "black-forest-labs/flux-schnell",
       "key": "replicate",
       "price": 0.003,
-      "unit": "anh",
+      "unit": "ảnh",
       "pricing_url": "https://replicate.com/black-forest-labs/flux-schnell",
       "note": "Nhanh, re nhat. Chat luong tot cho video ke chuyen."
     },
@@ -22,7 +22,7 @@
       "model": "fal-ai/flux/schnell",
       "key": "fal",
       "price": 0.003,
-      "unit": "anh (~1MP)",
+      "unit": "ảnh (~1MP)",
       "pricing_url": "https://fal.ai/models/fal-ai/flux/schnell",
       "note": "Nhanh, re. Tinh theo megapixel."
     },
@@ -34,7 +34,7 @@
       "model": "black-forest-labs/flux-dev",
       "key": "replicate",
       "price": 0.025,
-      "unit": "anh",
+      "unit": "ảnh",
       "pricing_url": "https://replicate.com/black-forest-labs/flux-dev",
       "note": "Dep hon schnell, cham va dat hon."
     },
@@ -46,7 +46,7 @@
       "model": "fal-ai/flux/dev",
       "key": "fal",
       "price": 0.025,
-      "unit": "anh (~1MP)",
+      "unit": "ảnh (~1MP)",
       "pricing_url": "https://fal.ai/models/fal-ai/flux/dev",
       "note": "Chat luong cao."
     },
@@ -58,7 +58,7 @@
       "model": "flux-pro-1.1",
       "key": "bfl",
       "price": 0.04,
-      "unit": "anh",
+      "unit": "ảnh",
       "pricing_url": "https://docs.bfl.ai/quick_start/pricing",
       "note": "Nha lam ra FLUX. Chat luong cao nhat dong FLUX."
     },
@@ -70,7 +70,7 @@
       "model": "gpt-image-1",
       "key": "openai",
       "price": 0.04,
-      "unit": "anh (chat luong vua)",
+      "unit": "ảnh (chất lượng vừa)",
       "pricing_url": "https://platform.openai.com/docs/pricing",
       "note": "Hieu prompt tieng Viet tot. KIEM TRA ten model hien hanh (OpenAI doi model thuong xuyen)."
     },
@@ -93,7 +93,7 @@
         "sage"
       ],
       "price": 0.015,
-      "unit": "1K ky tu",
+      "unit": "1K ký tự",
       "pricing_url": "https://platform.openai.com/docs/pricing",
       "note": "Nhieu ngon ngu, re. Giong may hon ElevenLabs."
     },
@@ -124,7 +124,7 @@
         }
       ],
       "price": 0.15,
-      "unit": "1K ky tu (tuy goi)",
+      "unit": "1K ký tự (tuỳ gói)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Giong nguoi that, 29 ngon ngu (co tieng Nhat). KHONG doc tieng Viet: kenh tieng Viet dung ban v4, v3 hoac Flash."
     },
@@ -155,7 +155,7 @@
         }
       ],
       "price": 0.15,
-      "unit": "1K ky tu (tuy goi)",
+      "unit": "1K ký tự (tuỳ gói)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Doc truyen co cam xuc: thi tham, tho dai, cuoi, buon... theo chi dan cua dao dien. Can goi ElevenLabs co model nay.",
       "tags": true
@@ -187,7 +187,7 @@
         }
       ],
       "price": 0.15,
-      "unit": "1K ky tu (tuy goi)",
+      "unit": "1K ký tự (tuỳ gói)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Doc truyen co cam xuc: thi tham, tho dai, cuoi, buon... theo chi dan cua dao dien. Can goi ElevenLabs co model nay.",
       "tags": true
@@ -219,7 +219,7 @@
         }
       ],
       "price": 0.075,
-      "unit": "1K ky tu (tuy goi)",
+      "unit": "1K ký tự (tuỳ gói)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Nua gia so voi v4 (0,5 credit moi ky tu), doc duoc tieng Viet; it bieu cam hon v4."
     },
@@ -232,7 +232,7 @@
       "model": "facebook/musicgen-small",
       "key": "",
       "price": 0,
-      "unit": "bai",
+      "unit": "bài",
       "note": "Chay tren card NVIDIA cua may (hoac CPU, cham hon): khong ton tien, khong can API. Cai o trang He thong."
     },
     {
@@ -243,7 +243,7 @@
       "model": "meta/musicgen",
       "key": "replicate",
       "price": 0.03,
-      "unit": "bai (~uoc tinh theo GPU)",
+      "unit": "bài (~ước tính theo GPU)",
       "pricing_url": "https://replicate.com/meta/musicgen",
       "note": "Nhac nen khong loi. Gia thay doi theo do dai."
     },
@@ -255,35 +255,35 @@
       "key": "elevenlabs",
       "max_seconds": 300,
       "price": 0.75,
-      "unit": "bai (toi da 5 phut, lap lai neu video dai hon)",
+      "unit": "bài (tối đa 5 phút, lặp lại nếu video dài hơn)",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Nhac nen khong loi theo mo ta, duoc dung thuong mai tu goi Starter. Khoang 0,15 USD moi phut, tinh vao credit cua goi ElevenLabs."
     },
     {
       "id": "replicate_nano_banana",
       "kind": "image",
-      "label": "Replicate · Nano Banana (giu mat nhan vat)",
+      "label": "Replicate · Nano Banana (giữ mặt nhân vật)",
       "driver": "replicate",
       "model": "google/nano-banana",
       "key": "replicate",
       "ref": "image_input",
       "ref_list": true,
       "price": 0.039,
-      "unit": "anh",
+      "unit": "ảnh",
       "pricing_url": "https://replicate.com/google/nano-banana",
       "note": "Nhan nhieu anh tham chieu: giu khuon mat nhan vat giong nhau giua cac canh."
     },
     {
       "id": "replicate_flux_kontext",
       "kind": "image",
-      "label": "Replicate · FLUX Kontext Pro (giu mat nhan vat)",
+      "label": "Replicate · FLUX Kontext Pro (giữ mặt nhân vật)",
       "driver": "replicate",
       "model": "black-forest-labs/flux-kontext-pro",
       "key": "replicate",
       "ref": "input_image",
       "ref_list": false,
       "price": 0.04,
-      "unit": "anh",
+      "unit": "ảnh",
       "pricing_url": "https://replicate.com/black-forest-labs/flux-kontext-pro",
       "note": "Nhan mot anh tham chieu (nhieu nhan vat thi ghep canh nhau thanh mot anh)."
     },
@@ -295,7 +295,7 @@
       "model": "eleven_text_to_sound_v2",
       "key": "elevenlabs",
       "price": null,
-      "unit": "tieng dong",
+      "unit": "tiếng động",
       "pricing_url": "https://elevenlabs.io/pricing/api",
       "note": "Tieng dong theo mo ta (cua dong, nuoc chay...). Tinh theo credit cua goi ElevenLabs."
     },
@@ -306,7 +306,7 @@
       "driver": "freesound",
       "key": "freesound",
       "price": 0,
-      "unit": "luot tim",
+      "unit": "lượt tìm",
       "pricing_url": "https://freesound.org/apiv2/apply",
       "note": "Mien phi. Tim tieng dong va nen am co san (chi lay loai CC0), AI bien tap am thanh chon tung tieng. Dang ky tai khoan freesound.org roi xin API key (Client secret) o trang nay."
     }
