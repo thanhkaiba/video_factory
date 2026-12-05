@@ -221,7 +221,7 @@ class Vast(Provider):
         st = str(inst.get("actual_status") or inst.get("cur_state") or "")
         return {"status": "running" if st == "running" else "exited" if st in ("exited", "offline") else "starting",
                 "price": float(inst.get("dph_total") or 0) or None, "name": inst.get("label"),
-                "msg": str(inst.get("status_msg") or "").strip()[:160], "phase": st}
+                "msg": _boot_words(str(inst.get("status_msg") or "")), "phase": st}
 
     def url(self, pod_id: str) -> str | None:
         """The tunnel's address, from the instance's logs (None until boot.sh printed it)."""
@@ -273,6 +273,20 @@ def _order() -> list[str]:
 _lock = threading.RLock()
 _stop = threading.Event()   # "Trả máy ngay" while a machine boots: the boot wait gives up at once (it holds _lock)
 BAD_HOSTS = config.DATA / "rent_bad_hosts.json"   # Vast machines whose boot stalled (the image pull kept retrying): not rented again
+
+
+def _boot_words(msg: str) -> str:
+    """Vast's boot line in a few words: docker's last line, with its layer ids taken out ("Retrying in 2 seconds")."""
+    lines = [re.sub(r"^[0-9a-f]{12}:\s*", "", x).strip() for x in msg.splitlines()]
+    last = next((x for x in reversed(lines) if x), "")
+    words = {"Downloading": "đang tải bộ cài", "Verifying Checksum": "đang kiểm bộ cài", "Download complete": "đang tải bộ cài",
+             "Pull complete": "đang giải nén bộ cài", "Extracting": "đang giải nén bộ cài"}
+    for k, v in words.items():
+        if last.startswith(k):
+            return v
+    if last.startswith("Retrying"):
+        return "tải bộ cài lỗi, đang thử lại"
+    return last[:80]
 
 
 class Stalled(RentError):
