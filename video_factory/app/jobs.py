@@ -3615,7 +3615,10 @@ def _rent_turn() -> bool:
     queued = sorted((x for x in db.list_videos() if x["status"] == "queued"), key=lambda x: (1 if x["meta"].get("later") else 0, x["id"]))
     for x in queued:
         ch = db.get_channel(x["channel_id"])
-        if not ch or ch["config"].get("content_type") == "vietsub" or load_storyboard(x["id"]) or _ahead["failed"].get(x["id"], 0) > time.time():
+        sb = load_storyboard(x["id"])
+        # a script already written counts only once it passed its review: one stopped under the channel's minimum score
+        # (tried again) is fixed and reviewed here too, before any card is rented
+        if not ch or ch["config"].get("content_type") == "vietsub" or (sb and (sb.get("review") or {}).get("passed") is not False) or _ahead["failed"].get(x["id"], 0) > time.time():
             continue
         vid = x["id"]
         with _take_lock:

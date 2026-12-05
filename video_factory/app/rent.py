@@ -241,7 +241,8 @@ class Vast(Provider):
                 raise
 
     def list(self) -> list[dict]:
-        d = self._req("GET", f"{VAST_API}/instances/", timeout=60)
+        # the list moved to v1 (v0 answers 410 "deprecated_endpoint"); the other calls are still served on v0
+        d = self._req("GET", f"{VAST_API.replace('/api/v0', '/api/v1')}/instances/", timeout=60)
         return [{"id": str(r.get("id")), "name": str(r.get("label") or ""), "price": r.get("dph_total"), "status": r.get("actual_status")} for r in d.get("instances") or []]
 
 
