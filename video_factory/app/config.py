@@ -152,7 +152,8 @@ DEFAULTS: dict = {
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
-    "onboard_done": False,  # the first-run "import from an old install" card was used or dismissed
+    "onboard_done": False,
+    "machine_mode": "",  # chosen on first run: "local" (models on this machine's card) or "rent" (GPU rented by the hour: the machine pages are hidden)  # the first-run "import from an old install" card was used or dismissed
     # Self-healing (app/selfheal.py): watch video generation, apply safe workarounds, report or fix bugs
     "selfheal_enabled": True,  # watch failures and apply safe workarounds (retry, reinstall a tool, switch image source)
     "selfheal_ai": "claude_code/claude-sonnet-5-5",  # the AI that diagnoses failures ("provider/model")

@@ -221,9 +221,30 @@ def provider_for(role: str = "writer") -> str:
         return p if p in PROVIDERS else provider_for("writer")
     v = _ai_value("writer")
     if v and v.split("/", 1)[0] in PROVIDERS:
-        return v.split("/", 1)[0]
+        return _usable(v.split("/", 1)[0])
     p = c.get("writer_provider") or config.get("llm_provider")  # legacy
-    return p if p in PROVIDERS else "anthropic"
+    return _usable(p if p in PROVIDERS else "anthropic")
+
+
+def _usable(p: str) -> str:
+    """The Anthropic API without a key cannot write anything: a machine where Claude Code (or Codex) is installed and
+    signed in uses that instead, without being told (the owner signs in to Claude Code once, nothing to choose)."""
+    if p != "anthropic" or config.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"):
+        return p
+    if _exe("claude") and claude_signed_in():
+        return "claude_code"
+    if _exe("codex"):
+        return "codex"
+    return p
+
+
+def claude_signed_in() -> bool:
+    """Claude Code is signed in on this machine (its login file, ~/.claude/.credentials.json; or a token given in the
+    settings / the environment). Only whether it is there: it is never read."""
+    if config.get("claude_code_token") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
+        return True
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return (home / ".credentials.json").is_file() or sys.platform == "darwin"   # (macOS keeps it in the keychain)
 
 
 def model_for(role: str, provider: str) -> str:
@@ -286,7 +307,9 @@ def available(provider: str) -> tuple[bool, str]:
         return False, f"Lệnh {name} cài dở (thiếu file chương trình): bấm cài lại"
     if exe:
         given = bool(config.get("claude_code_token")) if name == "claude" else bool(config.get("codex_api_key") or config.get("codex_auth_json"))
-        return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else "")
+        if name == "claude" and not claude_signed_in():
+            return False, "Đã cài Claude Code nhưng chưa đăng nhập: mở cửa sổ lệnh, gõ `claude` và đăng nhập"
+        return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else " · đã đăng nhập trên máy" if name == "claude" else "")
     hint = "npm install -g @anthropic-ai/claude-code rồi chạy `claude` để đăng nhập" if name == "claude" else "npm install -g @openai/codex rồi chạy `codex` để đăng nhập"
     return False, f"Chưa có lệnh {name} trên máy ({hint})"
 

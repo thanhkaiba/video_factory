@@ -285,7 +285,8 @@ function drawSide() {
     else {
     html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
-    html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
+    if (S.settings.gpu_rent) html += '<div class="sec">Cài đặt</div>' + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
+    else html += '<div class="sec">Máy này</div>' + item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>') + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.connect, "sliders", "#/connect", route.page === "connect") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
     if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music"); return item(esc(c.name), "film", hashOf("channel", c.id), false, n ? `<span class="badge warn">${n}</span>` : ""); }).join("");
     }
   }
@@ -593,7 +594,13 @@ function renderHome(el) {
     <div class="muted">Nếu trước đây bạn đã dùng bản Python (hoặc một bản khác), nhập đường dẫn thư mục đó để chép <b>dữ liệu (kênh, cài đặt) và model</b> sang — khỏi tải lại vài GB. Nếu đây là máy mới hoàn toàn thì bấm "Bắt đầu mới".</div>
     <div class="row" style="margin-top:10px"><input id="ob-path" placeholder="Vd: D:\\video_factory" style="flex:1;min-width:240px"><button class="btn primary fit" id="ob-import">Chép sang</button><button class="btn fit" id="ob-skip">Bắt đầu mới</button></div>
     <div class="muted" id="ob-status" style="margin-top:6px"></div></div>` : "";
-  el.innerHTML = `${VFStudio.hero()}${onboard}${S.settings.setup_done ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  const modeCard = !S.settings.machine_mode && !S.settings.gpu_rent ? `<div class="card"><h2>Máy này chạy model AI thế nào?</h2>
+    <div class="muted">Chọn một lần, đổi lại được ở Cài đặt.</div>
+    <div class="grid" style="margin-top:10px">
+      <button class="btn" id="mode-local" style="text-align:left;padding:14px;height:auto"><b>Dùng card đồ hoạ của máy này</b><br><span class="muted">Ảnh, giọng, nhạc, clip chạy trên máy. Cần card mạnh (từ 12 GB VRAM), tải model vài chục GB.</span></button>
+      <button class="btn primary" id="mode-rent" style="text-align:left;padding:14px;height:auto"><b>Thuê GPU ngoài theo giờ</b><br><span>Máy này chỉ viết kịch bản, dựng và đăng video; mọi model chạy trên GPU thuê (Vast.ai). Không cài model gì, giao diện chỉ còn kênh và cài đặt.</span></button>
+    </div></div>` : "";
+  el.innerHTML = `${VFStudio.hero()}${modeCard}${onboard}${S.settings.setup_done || S.settings.gpu_rent ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -607,6 +614,8 @@ function renderHome(el) {
   el.querySelectorAll("[data-studio-review]").forEach(b => { b.onclick = () => openDetail(+b.dataset.studioReview); });
   if ($("#cleanup-pub")) $("#cleanup-pub").onclick = async () => { if (await sure("Xoá file nặng (video/ảnh/giọng) của các video ĐÃ ĐĂNG để nhẹ ổ? Video vẫn còn trên YouTube và vẫn hiện trong danh sách. Muốn tải lại file thì phải dựng lại.")) act(async () => { const r = await api("/api/cleanup/published", "POST"); await pollVideos(); toast(r.count ? `Đã dọn ${r.count} video, giải phóng ${r.freed_mb} MB.` : "Không có video đã đăng nào để dọn.", 5000); }); };
   if ($("#ob-skip")) $("#ob-skip").onclick = () => act(async () => { await api("/api/onboard/skip", "POST"); await loadState(); render(); });
+  if ($("#mode-local")) $("#mode-local").onclick = () => act(async () => { await api("/api/settings", "POST", { machine_mode: "local", gpu_rent: false }); await loadState(); go("setup"); });
+  if ($("#mode-rent")) $("#mode-rent").onclick = () => act(async () => { await api("/api/settings", "POST", { machine_mode: "rent", gpu_rent: true, local_faces_auto: false, setup_done: true }); await loadState(); go("settings"); }, "Đã chọn thuê GPU. Nhập API key Vast.ai và khoá R2 ở mục GPU thuê.");
   if ($("#ob-import")) $("#ob-import").onclick = () => act(async () => {
     const path = $("#ob-path").value.trim();
     if (!path) { toast("Nhập đường dẫn thư mục cũ, hoặc bấm 'Bắt đầu mới'."); return; }
@@ -1009,7 +1018,7 @@ async function loadState() {
   else if (S.ai_pause?.until) notes.push(`<b>Hàng đợi đang tạm dừng:</b> ${esc(S.ai_pause.reason)} ${S.ai_pause.known ? "AI báo hạn mức phục hồi lúc" : "AI không báo giờ phục hồi; chương trình tự thử lại lúc"} <b>${whenText(S.ai_pause.until)}</b>${S.ai_pause.known ? ", hàng đợi tự chạy tiếp lúc đó" : " (nếu vẫn chưa được thì cứ 30 phút thử lại một lần)"}; video đang làm dở được giữ nguyên phần đã xong. Muốn chạy ngay: xử lý xong (nạp tiền, hoặc đổi nhà cung cấp/AI ở <a href="#/settings">Cài đặt</a>) rồi bấm <button class="btn small" onclick="resumeQueue()">Chạy tiếp ngay</button>`);
   if (!isWorker()) {  // a worker gets its AI and keys from the server; what it lacks per channel is shown on the portal
   if (!S.ai.writer.ready) notes.push(`Chưa cấu hình AI viết kịch bản (${esc(S.ai.writer.detail)}): đang dùng kịch bản mẫu. Chọn cách dùng AI ở trang <a href="#/settings">Cài đặt</a>.`);
-  if (S.settings.image_backend === "comfyui" && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
+  if (S.settings.image_backend === "comfyui" && !S.settings.gpu_rent && !S.comfy_installed && S.settings.comfy_url.includes("127.0.0.1")) notes.push('Chưa có <b>nguồn ảnh</b> dùng được: đang chọn ComfyUI nhưng máy chưa cài. Máy card yếu thì vào <a href="#/connect">Kết nối</a> nhập API key rồi chọn "Nguồn ảnh" ở <a href="#/settings">Cài đặt</a>; muốn chạy trên máy thì cài ở trang <a href="#/system">Hệ thống</a>.');
   if (S.settings.image_backend === "placeholder") notes.push('Ảnh đang ở chế độ <b>giả lập</b> (không cần GPU). Đổi sang ComfyUI ở trang <b>Cài đặt</b> khi đã cài xong.');
   }
   $("#banner").innerHTML = notes.map((n) => note(n, "warn")).join("");
@@ -2252,25 +2261,21 @@ function renderConnections() {
   const s = S.settings;
   const P = S.api_providers || { image: [], voice: [], music: [] };
   const conn = S.connections || {};
-  const keyNames = [...new Set(["image", "voice", "music", "sfx"].flatMap((k) => P[k] || []).map((p) => p.key).filter(Boolean))];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
+  const keyNames = [...new Set((s.gpu_rent ? ["voice"] : ["image", "voice", "music", "sfx"]).flatMap((k) => P[k] || []).map((p) => p.key).filter(Boolean))];  // local engines need no key; freesound (free key) only raises the sound-effect search allowance
   const badge = (ok) => ok ? '<span class="badge ok">đã kết nối</span>' : '<span class="badge">chưa kết nối</span>';
   const llmRow = (k) => { const c = conn[k] || {}; return `<div class="video"><div class="info"><div class="title">${esc(c.label || k)} ${badge(c.ready)}</div><div class="muted">${esc(c.detail || "")}</div></div></div>`; };
   const keyInput = (name) => `<div><label>API key: <b>${esc(name)}</b> ${s.provider_keys_set?.[name] ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-pk-${esc(name)}" type="password" placeholder="${s.provider_keys_set?.[name] ? "(để trống = giữ nguyên)" : "nhập API key " + esc(name)}" autocomplete="off"></div>`;
   const priceRow = (kind, label) => `<div><b>${label}</b> (rẻ → đắt): ${(P[kind] || []).map((p) => `<a href="${p.pricing_url}" target="_blank" rel="noopener">${esc(p.label)}</a> ${esc(ptag(p))}`).join(" · ") || "chưa có"}</div>`;
   $("#tab-connect").innerHTML = `<div class="card">
-    <h2 style="margin-top:0">Kết nối AI viết / duyệt kịch bản</h2>
-    <div class="muted" style="margin-bottom:8px">Ba cách dùng AI. Claude API cần API key; Claude Code và Codex dùng tài khoản đã đăng nhập sẵn trong lệnh đó trên máy (cài ở tab <a href="#/system">Hệ thống</a>).</div>
-    ${llmRow("anthropic")}${llmRow("claude_code")}${llmRow("codex")}
+    <h2 style="margin-top:0">AI viết kịch bản</h2>
+    ${llmRow("claude_code")}${llmRow("codex")}${llmRow("anthropic")}
     <div class="grid" style="margin-top:8px">
-      <div><label>Claude API key ${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-anthropic_api_key" type="password" placeholder="${s.anthropic_api_key_set ? "(để trống = giữ nguyên)" : "sk-ant-..."}" autocomplete="off"></div>
+      <div><label>Claude API key <span class="muted">(không cần nếu đã có Claude Code)</span> ${s.anthropic_api_key_set ? '<span class="badge ok">đã lưu</span>' : ""}</label><input id="s-anthropic_api_key" type="password" placeholder="${s.anthropic_api_key_set ? "(để trống = giữ nguyên)" : "sk-ant-..."}" autocomplete="off"></div>
     </div>
-    <h2 style="margin-top:16px">Kết nối nhà cung cấp ảnh · giọng · nhạc (API)</h2>
-    <div class="muted" style="margin-bottom:8px">Nhập API key các bên để dùng gen qua API. Chọn dùng bên nào cho từng kênh ở <b>Thiết lập kênh</b>, hoặc đặt mặc định ở <a href="#/settings">Cài đặt</a>. Giá là tham khảo — bấm link xem giá thật.</div>
+    <h2 style="margin-top:16px">${s.gpu_rent ? "Giọng đọc qua API" : "Ảnh · giọng · nhạc qua API"}</h2>
     <div class="grid">${keyNames.map(keyInput).join("")}</div>
-    <div class="muted" style="margin-top:8px">${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}${priceRow("sfx", "Tiếng động")}</div>
-    <h2 style="margin-top:16px">Chi tiêu và ngân sách theo nhà cung cấp</h2>
-    <div class="muted" style="margin-bottom:8px">"Đã tiêu" là số chương trình tự cộng từ các lượt gọi (ước tính theo bảng giá), không phải số dư thật trên tài khoản — các bên này không cho xem số dư bằng API key. Nhập số tiền bạn đã nạp vào ô <b>Ngân sách</b> để thấy còn lại bao nhiêu; nạp thêm thì sửa ngân sách hoặc bấm "Đặt lại" để đếm lại từ 0.</div>
-    ${spendTable()}
+    <details style="margin-top:8px"><summary class="muted">Bảng giá</summary><div class="muted" style="margin-top:6px">${(s.gpu_rent ? [["voice", "Giọng"]] : [["image", "Ảnh"], ["voice", "Giọng"], ["music", "Nhạc"], ["sfx", "Tiếng động"]]).map(([k, l]) => priceRow(k, l)).join("")}</div></details>
+    <details style="margin-top:8px"><summary class="muted">Chi tiêu và ngân sách</summary><div style="margin-top:6px">${spendTable()}</div></details>
     <div class="savebar" style="margin-top:12px"><button class="btn primary" id="k-save">Lưu kết nối</button><span class="muted">API key được lưu kín trên máy này.</span></div>
   </div>`;
   $("#k-save").onclick = () => act(async () => {
@@ -2381,9 +2386,13 @@ function renderSettings() {
   const txt = (k, label, type = "text") => `<div><label>${label}</label><input id="s-${k}" type="${type}" value="${esc(s[k])}"></div>`;
   const chk = (k, label) => `<label class="check"><input type="checkbox" id="s-${k}" ${s[k] ? "checked" : ""}> ${label}</label>`;
   const llmSel = (id, val, withSame) => `<select id="s-${id}">${withSame ? `<option value="same" ${val === "same" ? "selected" : ""}>Giống AI viết kịch bản</option>` : ""}${Object.entries(S.providers).map(([k, l]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(l.split(" (")[0])}</option>`).join("")}</select>`;
-  $("#tab-settings").innerHTML = `<div class="card">
-    <h3 style="margin-top:0">AI viết & duyệt kịch bản (mặc định)</h3>
-    <div class="muted" style="margin-bottom:8px">Đây là <b>mặc định</b> — mỗi kênh có thể chọn riêng trong Thiết lập kênh. API key nhập ở trang <a href="#/connect">Kết nối</a>; Claude Code/Codex dùng tài khoản đã đăng nhập sẵn trên máy, không cần key.</div>
+  $("#tab-settings").innerHTML = `<div class="card" style="margin-bottom:12px">
+    <h3 style="margin-top:0">Chạy model AI ở đâu</h3>
+    <div class="vf-mode" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px;margin-bottom:6px" role="radiogroup" aria-label="Chạy model AI ở đâu">
+      <button type="button" role="radio" aria-checked="${!s.gpu_rent}" data-mode="local" style="height:auto;padding:16px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:15px" class="btn ${s.gpu_rent ? "" : "primary"}"><b>Máy này</b><span style="opacity:.75;font-size:13px">Dùng card đồ hoạ của máy</span></button>
+      <button type="button" role="radio" aria-checked="${!!s.gpu_rent}" data-mode="rent" style="height:auto;padding:16px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:15px" class="btn ${s.gpu_rent ? "primary" : ""}"><b>GPU thuê</b><span style="opacity:.75;font-size:13px">Thuê theo giờ trên Vast.ai</span></button>
+    </div></div><div class="card vf-cfg">
+    <h3 style="margin-top:0">AI viết kịch bản</h3>
     <div class="grid">
       <div><label for="s-writer_ai">AI viết kịch bản (chọn kèm model)</label>${aiSelect("s-writer_ai", s.writer_ai || "anthropic/claude-opus-5-5")}</div>
       <div><label for="s-reviewer_ai">AI duyệt kịch bản (agent thứ hai)</label>${aiSelect("s-reviewer_ai", s.reviewer_ai, [["", "Giống AI viết kịch bản"]])}</div>
@@ -2395,8 +2404,7 @@ function renderSettings() {
     </div>
     <h4 style="margin:12px 0 4px">Kiểm ảnh</h4>
     <div class="grid">${chk("image_qa", "Cho AI xem từng ảnh và sinh lại ảnh hỏng (tốn thêm lượt gọi AI)")}${txt("image_qa_retries", "Số lần sinh lại tối đa mỗi ảnh", "number")}</div>
-    <div class="muted" style="margin-top:8px">Trạng thái: viết bằng <b>${esc(S.ai.writer.label)}</b> (${esc(S.ai.writer.detail)}) · duyệt bằng <b>${esc(S.ai.reviewer.label)}</b> (${esc(S.ai.reviewer.detail)}).</div>
-    <div class="muted" style="margin:8px 0">Nguồn ảnh/giọng/nhạc dưới đây cũng là <b>mặc định</b>, kênh chọn riêng được. Giá tham khảo: ${priceRow("image", "Ảnh")}${priceRow("voice", "Giọng")}${priceRow("music", "Nhạc")}${priceRow("sfx", "Tiếng động")}</div>
+    <div class="muted" style="margin-top:8px">Đang dùng: <b>${esc(S.ai.writer.label)}</b>${S.ai.writer.ready ? "" : ` <span class="badge warn">${esc(S.ai.writer.detail)}</span>`}</div>
     <h3>Hình ảnh (mặc định)</h3><div class="grid">
       <div><label>Nguồn ảnh</label><select id="s-image_backend"><option value="comfyui" ${s.image_backend === "comfyui" ? "selected" : ""}>ComfyUI (model local, miễn phí)</option><option value="placeholder" ${s.image_backend === "placeholder" ? "selected" : ""}>Giả lập (chạy thử không cần GPU)</option>${(S.api_providers?.image || []).map((p) => `<option value="${p.id}" ${s.image_backend === p.id ? "selected" : ""}>${esc(p.label)} — ${esc(ptag(p))}</option>`).join("")}</select></div>
       <div data-only="img"><label>Workflow (file trong thư mục workflows/)</label><select id="s-image_workflow">${S.workflows.map((w) => `<option ${w === s.image_workflow ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>
@@ -2406,22 +2414,21 @@ function renderSettings() {
       ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
       ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div></div>
     <h3>GPU thuê</h3>
-    <div class="muted" style="margin-bottom:6px">Mọi việc cần card đồ hoạ (ảnh, clip AI, nhạc, giọng VoxCPM2, tiếng động MMAudio, nghe lời Whisper) chạy trên một GPU thuê theo giờ (Vast.ai, dự phòng RunPod). App viết kịch bản cho mọi video đang chờ trước, rồi mới thuê một máy cho cả lượt, làm xong các bước GPU, kéo kết quả về và <b>xoá máy</b>. Máy này vẫn duyệt mọi thứ như thường (ảnh, clip, tiếng động, bản cuối). Mỗi kết quả máy thuê làm ra được sao lưu lên R2 (bucket vf-work, tự xoá sau 7 ngày): máy này mất điện hay mất mạng giữa chừng thì máy thuê vẫn làm nốt việc đã nhận, rồi tự xoá khi hết việc và ${esc(s.gpu_idle_minutes)} phút không ai gọi (tối đa ${esc(s.gpu_max_hours)} giờ); mở lại app thì nối lại máy đó hoặc lấy kết quả từ R2 và làm tiếp từ bước đang dở. Tiếng động: lấy trong thư viện trên máy trước, thiếu thì MMAudio trên máy thuê làm (không tìm trên mạng), làm xong được lưu kèm nhãn để lần sau dùng lại. Chỉ chạy khi Portal trên cloud tắt.</div>
-    <div class="grid">${chk("gpu_rent", "Bật GPU thuê cho máy này")}${chk("gpu_fallback", "Hết máy hoặc quá giá thì thử nhà cung cấp còn lại")}</div>
     <div class="grid">
-      <div><label>Nhà cung cấp</label><select id="s-gpu_provider">${[["vast", "Vast.ai"], ["runpod", "RunPod (Community Cloud)"]].map(([v, t]) => `<option value="${v}" ${v === s.gpu_provider ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      ${secret("gpu_runpod_key", "API key RunPod", "rpa_...")}${secret("gpu_vast_key", "API key Vast.ai")}
-      ${txt("gpu_type", "Loại card, rẻ nhất trước (vd RTX 4090, RTX 5090)")}${txt("gpu_max_price", "Giá tối đa (USD/giờ)", "number")}
-      ${txt("gpu_image", "Image (ghcr.io/.../vf-gpu:tag)")}${txt("gpu_disk_gb", "Ổ đĩa máy thuê (GB)", "number")}${txt("gpu_idle_minutes", "Tự xoá sau (phút hết việc, không ai gọi)", "number")}${txt("gpu_max_hours", "Tự xoá sau tối đa (giờ, dù thế nào)", "number")}
-      ${txt("gpu_r2_endpoint", "R2 endpoint (https://&lt;account&gt;.r2.cloudflarestorage.com)")}${secret("gpu_r2_key_id", "R2 Access Key ID cho model (token CHỈ ĐỌC)")}${secret("gpu_r2_secret", "R2 Secret Access Key cho model")}
-      ${txt("gpu_r2_work_bucket", "Bucket sao lưu kết quả (vf-work)")}${secret("gpu_r2_work_key_id", "R2 Access Key ID cho vf-work (đọc + ghi, chỉ bucket đó)")}${secret("gpu_r2_work_secret", "R2 Secret Access Key cho vf-work")}
+      ${secret("gpu_vast_key", "API key Vast.ai")}${txt("gpu_max_price", "Giá tối đa (USD/giờ)", "number")}
+      ${txt("gpu_r2_endpoint", "R2 endpoint")}${secret("gpu_r2_key_id", "R2 key ID (vf-models, chỉ đọc)")}${secret("gpu_r2_secret", "R2 secret (vf-models)")}
+      ${secret("gpu_r2_work_key_id", "R2 key ID (vf-work)")}${secret("gpu_r2_work_secret", "R2 secret (vf-work)")}
     </div>
-    <div class="grid">${chk("shutdown_when_done", "Tắt máy này khi xong video (đã đăng hết, không còn video chờ, đã trả máy thuê)")}${chk("autostart", "Tự chạy app (ẩn) khi bật Windows")}</div>
+    <div class="grid">${chk("shutdown_when_done", "Tắt máy khi xong video")}${chk("autostart", "Tự chạy app khi bật Windows")}</div>
     <div id="shutdown-box" class="muted"></div>
     <details style="margin-top:6px"><summary class="muted">Nâng cao</summary><div class="grid">
-      ${txt("gpu_boot_minutes", "Chờ máy sẵn sàng tối đa (phút)", "number")}${txt("gpu_registry_auth", "RunPod: mã registry auth (khi image trên GHCR để riêng tư)")}${secret("gpu_destroy_key", "Khoá để máy thuê tự xoá (trống = khoá riêng của máy do nhà cung cấp cấp)")}
-      ${txt("gpu_min_ram_gb", "Vast.ai: RAM máy tối thiểu (GB)", "number")}${txt("gpu_min_reliability", "Vast.ai: độ tin cậy tối thiểu (0-1)", "number")}${txt("gpu_min_inet_mbps", "Vast.ai: mạng tải về tối thiểu (Mbit/s)", "number")}
-      ${txt("gpu_r2_work_endpoint", "R2 endpoint của vf-work (trống = như trên)")}${secret("gpu_cf_api_token", "Cloudflare API token tạo khoá R2 tạm (tuỳ chọn: máy thuê nhận khoá riêng cho lượt thuê)")}
+      <div><label>Nhà cung cấp</label><select id="s-gpu_provider">${[["vast", "Vast.ai"], ["runpod", "RunPod"]].map(([v, t]) => `<option value="${v}" ${v === s.gpu_provider ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      ${chk("gpu_fallback", "Hết máy thì thử nhà cung cấp còn lại")}${secret("gpu_runpod_key", "API key RunPod", "rpa_...")}
+      ${txt("gpu_type", "Loại card")}${txt("gpu_image", "Image")}${txt("gpu_disk_gb", "Ổ đĩa (GB)", "number")}
+      ${txt("gpu_idle_minutes", "Tự xoá sau khi rảnh (phút)", "number")}${txt("gpu_max_hours", "Tự xoá sau tối đa (giờ)", "number")}${txt("gpu_r2_work_bucket", "Bucket sao lưu")}
+      ${txt("gpu_boot_minutes", "Chờ máy sẵn sàng tối đa (phút)", "number")}${txt("gpu_registry_auth", "RunPod registry auth")}${secret("gpu_destroy_key", "Khoá tự xoá")}
+      ${txt("gpu_min_ram_gb", "RAM tối thiểu (GB)", "number")}${txt("gpu_min_reliability", "Độ tin cậy tối thiểu (0-1)", "number")}${txt("gpu_min_inet_mbps", "Mạng tối thiểu (Mbit/s)", "number")}
+      ${txt("gpu_r2_work_endpoint", "R2 endpoint vf-work (trống = như trên)")}${secret("gpu_cf_api_token", "Cloudflare API token (khoá R2 tạm)")}
     </div></details>
     <div class="row" style="margin-top:6px"><button class="btn small" id="rent-prices" type="button">Xem giá</button><button class="btn small" id="rent-trial" type="button">Thử thuê (đo tốc độ, ~$1)</button><button class="btn small" id="rent-stop" type="button">Trả máy ngay</button><button class="btn small" id="rent-cleanup" type="button">Dọn máy thuê còn sót</button></div>
     <div id="rent-status" class="muted" style="margin-top:6px"></div>
@@ -2469,7 +2476,19 @@ function renderSettings() {
       <textarea id="s-youtube_client_secret" rows="3" placeholder='${s.youtube_client_secret_set ? "(để trống = giữ nguyên)" : '{"installed": {...}}'}'></textarea>
       <div class="muted">Dùng một project Google Cloud duy nhất cho mọi kênh; mỗi kênh đăng nhập riêng ở tab Kênh. Hạn mức mặc định khoảng 100 lượt upload mỗi ngày cho cả project.</div></div>
     </div><div class="savebar"><button class="btn primary" id="s-save">Lưu cài đặt</button><span class="muted">Áp dụng cho các video tạo sau khi lưu.</span></div>`;
-  VFStudio.organize($("#tab-settings > .card"), "Cấu hình studio");
+  if (s.gpu_rent) {   // rented GPU: every model runs on the rented machine, nothing to set up about this one
+    const card = $("#tab-settings > .vf-cfg"), local = /^(Hình ảnh|ComfyUI|Máy phụ|Giọng đọc|Clip video AI|Portal trên cloud|Đăng nhập AI cho máy)/;
+    let drop = false;
+    [...card.children].forEach((n) => {
+      if (n.matches("h3")) drop = local.test(n.textContent.trim());
+      if (drop || n.matches("[data-only]")) n.remove();
+    });
+  } else {
+    const card = $("#tab-settings > .vf-cfg");
+    let drop = false;
+    [...card.children].forEach((n) => { if (n.matches("h3")) drop = n.textContent.trim() === "GPU thuê"; if (drop) n.remove(); });
+  }
+  VFStudio.organize($("#tab-settings > .vf-cfg"), "Cấu hình studio");
   VFStudio.dirtyStatus($("#tab-settings"));
   // Show ComfyUI-only fields only when something actually runs through ComfyUI.
   const syncSources = () => {
@@ -2478,7 +2497,8 @@ function renderSettings() {
     const show = { img: img === "comfyui", mus: mus === "comfyui", comfy: img === "comfyui" || mus === "comfyui", clip: img === "comfyui" || mus === "comfyui" || S.comfy_installed, api: !["comfyui", "placeholder"].includes(img) };
     document.querySelectorAll("[data-only]").forEach((e) => { e.style.display = show[e.dataset.only] ? "" : "none"; });
   };
-  $("#s-image_backend").onchange = $("#s-music_backend").onchange = syncSources;
+  if ($("#s-image_backend")) $("#s-image_backend").onchange = syncSources;
+  if ($("#s-music_backend")) $("#s-music_backend").onchange = syncSources;
   const rentShow = async () => {
     const box = $("#rent-status"); if (!box) return;
     let r; try { r = await api("/api/rent"); } catch (e) { box.textContent = e.message; return; }
@@ -2495,11 +2515,17 @@ function renderSettings() {
     const b = $("#shutdown-cancel"); if (b) b.onclick = () => act(async () => { await api("/api/shutdown/cancel", "POST"); await offShow(); }, "Đã huỷ tắt máy.");
   };
   offShow();
-  $("#rent-prices").onclick = () => act(async () => { const p = await api("/api/rent/prices"); $("#rent-status").innerHTML = Object.entries(p).map(([k, v]) => `${esc(k)}: ${typeof v === "number" ? "$" + v.toFixed(2) + "/giờ" : esc(v ?? "không rõ")}`).join(" · "); });
-  $("#rent-trial").onclick = () => act(async () => { await api("/api/rent/trial", "POST"); }, "Đã bắt đầu thử thuê: xem tiến trình ở tab Hệ thống (công việc nền).");
-  $("#rent-stop").onclick = () => act(async () => { await api("/api/rent/stop", "POST"); await rentShow(); }, "Đã trả máy.");
-  $("#rent-cleanup").onclick = () => act(async () => { await api("/api/rent/cleanup", "POST"); }, "Đang dọn máy thuê còn sót (xem tab Hệ thống).");
-  $("#helpers-scan").onclick = () => act(async () => {
+  if ($("#rent-prices")) $("#rent-prices").onclick = () => act(async () => { const p = await api("/api/rent/prices"); $("#rent-status").innerHTML = Object.entries(p).map(([k, v]) => `${esc(k)}: ${typeof v === "number" ? "$" + v.toFixed(2) + "/giờ" : esc(v ?? "không rõ")}`).join(" · "); });
+  if ($("#rent-trial")) $("#rent-trial").onclick = () => act(async () => { await api("/api/rent/trial", "POST"); }, "Đã bắt đầu thử thuê.");
+  if ($("#rent-stop")) $("#rent-stop").onclick = () => act(async () => { await api("/api/rent/stop", "POST"); await rentShow(); }, "Đã trả máy.");
+  if ($("#rent-cleanup")) $("#rent-cleanup").onclick = () => act(async () => { await api("/api/rent/cleanup", "POST"); }, "Đang dọn máy thuê còn sót (xem tab Hệ thống).");
+  document.querySelectorAll("#tab-settings [data-mode]").forEach((b) => { b.onclick = () => act(async () => {
+    const rent = b.dataset.mode === "rent";
+    if (rent === !!S.settings.gpu_rent) return;
+    await api("/api/settings", "POST", rent ? { machine_mode: "rent", gpu_rent: true, local_faces_auto: false, setup_done: true } : { machine_mode: "local", gpu_rent: false });
+    await loadState(); render();
+  }); });
+  if ($("#helpers-scan")) $("#helpers-scan").onclick = () => act(async () => {
     const r = await api("/api/helpers");
     $("#helpers-list").innerHTML = r.note ? esc(r.note) : r.machines.length ? r.machines.map((m) => `<b>${esc(m.name)}</b> (${esc(m.id)}): ${m.helping_me ? "đang vẽ cùng máy này" : m.free ? "rảnh, dùng được" : esc(m.why)}`).join(" · ") : "Không thấy máy nào khác của bạn.";
   });

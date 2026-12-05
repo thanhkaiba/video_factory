@@ -175,7 +175,14 @@ def _parse(raw: str) -> tuple[dt.date, str, bool] | None:
 
 
 def status() -> dict:
-    """{'limited','valid','until','days_left','trial','machine','reason'} — the whole app reads this."""
+    """{'limited','valid','until','days_left','trial','machine','reason'} — the whole app reads this.
+
+    No licence any more (the owner's decision): every machine runs without a time limit, no trial, no key to paste.
+    The old checks stay below (_status_old) only so that an old licence file is not an error."""
+    return {"limited": False, "machine": machine_id(), "valid": True, "until": "", "days_left": None, "trial": False, "reason": ""}
+
+
+def _status_old() -> dict:
     today = dt.date.today()
     me = machine_id()
     try:   # a worker of the portal (paired with it) runs without a licence: the portal is where access is given
