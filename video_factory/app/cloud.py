@@ -1082,6 +1082,9 @@ def start() -> None:
         return
     _stop.clear()
     threading.Thread(target=_loop, daemon=True).start()
+    from . import helper
+
+    helper.start()   # draws pictures for the owner's other machines when this one is free (lend_gpu)
 
 
 def restart() -> None:

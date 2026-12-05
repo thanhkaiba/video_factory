@@ -1734,7 +1734,9 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
     # Pictures are drawn on as many machines as are free (this one, and helpers on the network: images.helpers), each
     # try handed to the checks as soon as it is drawn. With no helper this is the same one-at-a-time drawing as before.
-    gpus = 1 + len(images.helpers())   # (a helper busy with its own video is not leased: images.drawing_on waits for one that is free)
+    # (a helper busy with its own video is not leased: images.drawing_on waits for one that is free; the list is looked at
+    # again every minute, so a machine that becomes free joins in)
+    gpus, gpus_at = 1 + len(images.helpers()), time.time()
     vals = dict(getattr(config._run, "vals", {}) or {})   # the channel's image model, for the drawing threads too
 
     def on_thread(fn, *a):
@@ -1743,11 +1745,13 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
     from concurrent.futures import FIRST_COMPLETED, wait
 
-    painter = ThreadPoolExecutor(max_workers=gpus, thread_name_prefix="paint")
+    painter = ThreadPoolExecutor(max_workers=8, thread_name_prefix="paint")
     painting: list = []   # (i, attempt, f, future)
     with ThreadPoolExecutor(max_workers=ahead, thread_name_prefix="qa") as pool:
         try:
             while work or waiting or painting:
+                if time.time() - gpus_at > 60:
+                    gpus, gpus_at = min(8, 1 + len(images.helpers())), time.time()
                 for item in [p for p in painting if p[3].done()]:
                     painting.remove(item)
                     i, attempt, f, fut = item

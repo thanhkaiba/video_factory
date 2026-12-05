@@ -157,6 +157,7 @@ _leased: set = set()
 _helper_bad: dict = {}    # url -> until
 _helper_idle: dict = {}   # url -> (when looked, idle)
 _ours: set = set()        # prompt ids this machine sent to a helper
+_drawn_by: dict = {}      # helper -> pictures it drew (since this app started)
 
 
 def _base() -> str:
@@ -164,19 +165,39 @@ def _base() -> str:
 
 
 def helpers() -> list[str]:
+    """The helpers that may draw now: ComfyUIs on this network (comfy_helpers, by address) and the owner's other
+    machines through the hub ("hub:<machine>": "Dùng máy phụ", app/helper.py)."""
     own = config.get("comfy_url").rstrip("/")
     out = []
     for u in re.split(r"[\s,;]+", str(config.get("comfy_helpers") or "")):
         u = u.strip().rstrip("/")
         if u and u != own:
             out.append(u if u.startswith("http") else "http://" + u)
+    try:
+        from .. import helper
+
+        out += [f"hub:{w}" for w in helper.machines("images")]
+    except Exception:  # noqa: BLE001 - the hub is out of reach: this machine draws
+        pass
     return out
+
+
+def helper_name(url: str) -> str:
+    if url.startswith("hub:"):
+        from .. import helper
+
+        return helper.name_of(url[4:])
+    return url.split("//")[-1]
 
 
 def _helper_free(url: str) -> bool:
     """Up, and its ComfyUI has nothing queued that this machine did not send (asked at most every 15 s)."""
     if _helper_bad.get(url, 0) > time.time():
         return False
+    if url.startswith("hub:"):   # the hub's list says which machines are free (helper.machines)
+        from .. import helper
+
+        return url[4:] in helper.machines("images")
     hit = _helper_idle.get(url)
     if hit and time.time() - hit[0] < 15:
         return hit[1]
@@ -246,6 +267,14 @@ def _cid(entry) -> str:
 def serving(within: float = 300) -> dict | None:
     """This machine's ComfyUI is drawing for another machine, or did within the last `within` seconds:
     {"worker", "hub", "vid", "at"} (asked at most every 20 s), else None."""
+    try:   # drawing through the hub (app/helper.py): known at once, also while its ComfyUI starts
+        from .. import helper
+
+        h = helper._hint["v"]
+        if h and time.time() * 1000 - h["at"] < within * 1000:
+            return h
+    except Exception:  # noqa: BLE001
+        pass
     if time.time() - _serv["at"] < 20:
         return _serv["v"]
     _serv["at"] = time.time()
@@ -304,9 +333,16 @@ def _missing_models(base: str, workflow: dict) -> list[str]:
     return _fits[key]
 
 
-def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
+def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, client_id: str | None = None) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio)."""
     base = _base()
+    if base.startswith("hub:"):   # another machine of the owner's draws it (app/helper.py)
+        from .. import helper
+
+        try:
+            return helper.draw(base[4:], workflow, list(getattr(_tls, "refs", None) or []), _help_tag["v"])
+        finally:
+            _tls.refs = []
     if not on_helper():
         keep_cool(_log_hook)
     try:
@@ -315,7 +351,7 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> b
             lacks = _missing_models(base, workflow)
             if lacks:   # not drawn there: a picture made without this machine's model files would not match the others
                 raise ImageError("máy phụ thiếu " + ", ".join(lacks[:4]))
-        cid = f"vfhelp|{_help_tag['v']}" if helper and _help_tag["v"] else uuid.uuid4().hex
+        cid = client_id or (f"vfhelp|{_help_tag['v']}" if helper and _help_tag["v"] else uuid.uuid4().hex)
         pid = http.post_json(base + "/prompt", body={"prompt": workflow, "client_id": cid}, timeout=60)["prompt_id"]
         if helper:
             _ours.add(pid)
@@ -405,6 +441,11 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
 
 def _upload_refs(refs: list[Path]) -> list[str]:
     base = _base()   # (a helper gets its own copies)
+    if base.startswith("hub:"):   # a machine drawing through the hub: the pictures go to Storage, once each
+        from .. import helper
+
+        _tls.refs = [helper.put_ref(p) for p in refs]
+        return [n for n, _ in _tls.refs]
     names = []
     for p in refs:
         name = "vf_ref_" + hashlib.md5(p.read_bytes()).hexdigest()[:12] + ".png"  # same portrait, same name: uploaded once
@@ -529,11 +570,16 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
         if on_helper():
             try:
                 _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                n = _drawn_by[_tls.base] = _drawn_by.get(_tls.base, 0) + 1
+                if n == 1 and _log_hook:
+                    _log_hook(f"Máy phụ {helper_name(_tls.base)} vẽ ảnh cùng máy này.")
                 return
             except Exception as e:  # noqa: BLE001 - the helper failed (gone, a model missing): drawn here instead
-                lacks = "thiếu" in str(e)
-                _helper_bad[_tls.base] = time.time() + (6 * 3600 if lacks else 600)
-                msg = f"Máy vẽ phụ {_tls.base.split('//')[-1]} " + (f"{str(e).split('máy phụ ', 1)[-1][:200]}: ảnh vẽ trên máy này." if lacks else f"lỗi ({str(e)[:160]}): 10 phút tới ảnh vẽ trên máy này.")
+                lacks, busy = "thiếu" in str(e), "đang làm video" in str(e)
+                _helper_bad[_tls.base] = time.time() + (6 * 3600 if lacks else 120 if busy else 600)
+                msg = f"Máy phụ {helper_name(_tls.base)} " + (f"{str(e).split('máy phụ ', 1)[-1][:200]}: ảnh vẽ trên máy này." if lacks
+                                                               else "bắt đầu làm video của nó: không vẽ cùng nữa." if busy
+                                                               else f"lỗi ({str(e)[:160]}): 10 phút tới ảnh vẽ trên máy này.")
                 print("[helper] " + msg)
                 if _log_hook:
                     _log_hook(msg)

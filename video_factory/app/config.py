@@ -93,6 +93,16 @@ DEFAULTS: dict = {
     # other machines on this network whose ComfyUI draws pictures and thumbnails too (images.helpers), e.g.
     # "http://192.168.1.20:8188"; their ComfyUI runs with --listen and the port open to the network
     "comfy_helpers": "",
+    # "Dùng máy phụ": the owner's other machines that are free draw this machine's pictures too, through the hub
+    # (app/helper.py); help_* says which work they may take (only the pictures and thumbnails so far)
+    "helpers_on": False,
+    "help_images": True,
+    "help_audio": False,
+    "help_clips": False,
+    "help_script": False,
+    "helper_machines": "",   # only these machines (ids, comma separated); empty = any free one
+    # this machine draws pictures for another of the owner's machines when it has nothing of its own to do
+    "lend_gpu": True,
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,
     "comfy_extra_args": "",

@@ -607,6 +607,16 @@ def clear_license():
     return license.remove_key()
 
 
+@app.get("/api/helpers")
+def api_helpers():
+    """"Dùng máy phụ": the owner's other machines and whether each may draw this machine's pictures now."""
+    from . import helper
+
+    if not cloud.pairing():
+        return {"machines": [], "note": "Máy này chưa ghép nối với portal nên không thấy máy nào khác."}
+    return {"machines": helper.scan(force=True), "on": helper.wanted("images")}
+
+
 @app.post("/api/settings")
 def save_settings(patch: dict):
     clear = set(patch.pop("_clear", []))

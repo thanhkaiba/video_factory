@@ -2405,6 +2405,12 @@ function renderSettings() {
     <div data-only="comfy"><h3>ComfyUI (chỉ dùng khi ảnh hoặc nhạc chạy trên máy)</h3><div class="grid">
       ${txt("comfy_url", "Địa chỉ ComfyUI")}${txt("comfy_dir", "Thư mục ComfyUI có sẵn (trống = tools/ComfyUI)")}${txt("comfy_extra_args", "Tham số thêm khi bật ComfyUI (vd --lowvram)")}
       ${chk("comfy_autostart", "Tự bật ComfyUI khi cần")}${txt("torch_index", "Bản PyTorch CUDA khi cài (cu128, cu126...)")}${secret("hf_token", "Hugging Face token (cho model cần đăng nhập)", "hf_...")}</div></div>
+    <h3>Máy phụ</h3>
+    <div class="muted" style="margin-bottom:6px">Các máy khác của bạn đang rảnh làm cùng video của máy này, qua portal (không cần chung mạng). Trong lúc làm giúp, máy phụ không nhận video khác; xong lại là máy bình thường.</div>
+    <div class="grid">${chk("helpers_on", "Dùng máy phụ cho video của máy này")}${chk("lend_gpu", "Cho máy khác mượn máy này khi nó rảnh")}</div>
+    <div class="grid">${chk("help_images", "Vẽ ảnh và thumbnail")}<label class="check muted"><input type="checkbox" disabled> Đọc giọng (sắp có)</label><label class="check muted"><input type="checkbox" disabled> Clip AI (sắp có)</label><label class="check muted"><input type="checkbox" disabled> Viết kịch bản (sắp có)</label></div>
+    <div class="grid">${txt("helper_machines", "Chỉ dùng các máy này (id, cách nhau dấu phẩy; trống = máy nào rảnh)")}${txt("comfy_helpers", "Hoặc ComfyUI trong cùng mạng LAN (vd http://192.168.1.20:8188)")}</div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="helpers-scan" type="button">Quét máy phụ</button><span id="helpers-list" class="muted"></span></div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("fish_url", "Máy chủ Fish Audio S2 Pro (WSL/Docker)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
     <h3>Dựng video</h3><div class="grid">
@@ -2453,6 +2459,10 @@ function renderSettings() {
     document.querySelectorAll("[data-only]").forEach((e) => { e.style.display = show[e.dataset.only] ? "" : "none"; });
   };
   $("#s-image_backend").onchange = $("#s-music_backend").onchange = syncSources;
+  $("#helpers-scan").onclick = () => act(async () => {
+    const r = await api("/api/helpers");
+    $("#helpers-list").innerHTML = r.note ? esc(r.note) : r.machines.length ? r.machines.map((m) => `<b>${esc(m.name)}</b> (${esc(m.id)}): ${m.helping_me ? "đang vẽ cùng máy này" : m.free ? "rảnh, dùng được" : esc(m.why)}`).join(" · ") : "Không thấy máy nào khác của bạn.";
+  });
   syncSources();
   drawHandover();
   $("#s-save").onclick = () => act(async () => {

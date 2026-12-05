@@ -265,7 +265,7 @@ def state(vids: list[dict] | None = None) -> dict:
     helping = None if cur else images.serving()   # drawing pictures for another machine's video (images.helpers)
     if helping and st == "available":
         st = "busy"
-    out = {"state": st, "helping": helping, "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd, "doing": doing}
+    out = {"state": st, "helping": helping, "lend": bool(config.get("lend_gpu")), "task": setup[0] if setup else "", "m": remote.metrics(), "alert": alert[:300], "round_error": str(cloud._state.get("round_error") or "")[:300], "update": upd, "doing": doing}
     try:
         pace = jobs.stage_pace(vids)
         if doing:   # seconds left on the video being made, and where it stops (done, or waiting for the owner)
