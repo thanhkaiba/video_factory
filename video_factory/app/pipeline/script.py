@@ -2810,7 +2810,14 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
         "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
-        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}",
+        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+        + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
+            + "; ".join(f'"{x}"' for x in scene["owner_faults"][:12])
+            + ". Look HARD for each of them on every person, in front AND in the background (faces, eyes, how many "
+            "arms, hands and legs, whether each body is whole, whether a pose is one a body can take): any of them you "
+            "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
+        + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
+           "again is a hard fault." if scene.get("image_fault") else ""),
         CHECK_SCHEMA,
         max_tokens=2000,
         images=[image_path],

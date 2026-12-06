@@ -43,6 +43,31 @@ def _local_file(ch: dict):
     return config.DATA / "learn" / f"images_{ch['id']}.json"
 
 
+def _owner_file(ch: dict):
+    return config.DATA / "learn" / f"owner_faults_{ch['id']}.json"
+
+
+def owner_faults(ch: dict) -> list[str]:
+    """What the owner rejected pictures of this channel for, in their words, newest first (the video page's ⚑)."""
+    try:
+        got = json.loads(_owner_file(ch).read_text(encoding="utf-8"))
+        return [str(x) for x in got if str(x).strip()][:16]
+    except (OSError, ValueError):
+        return []
+
+
+def add_owner_faults(ch: dict, notes: list[str]) -> list[str]:
+    """Remember the owner's new picture faults; every later picture check of the channel looks hard for them."""
+    new = [n.strip() for n in notes if n and n.strip()]
+    if not new:
+        return owner_faults(ch)
+    keep = (new + [x for x in owner_faults(ch) if x not in new])[:16]
+    f = _owner_file(ch)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return keep
+
+
 def _hub_url(ch: dict) -> str | None:
     from . import cloud
 

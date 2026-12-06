@@ -169,6 +169,7 @@ DEFAULTS: dict = {
     # by the hour for the batch, then the machine is destroyed. This machine keeps the script, the edit, the render and
     # the uploads. Off by default; only with the portal (cloud) off.
     "gpu_rent": False,
+    "gpu_image_model": "flux3",     # the pictures' model on the rented machine: flux3 (Klein) | qwen21 (Qwen-Image 2.1)
     "gpu_provider": "vast",         # vast | runpod: the first one asked (Vast.ai: more cards, cheaper)
     "gpu_fallback": True,           # no card at the price on the first provider: try the other one (when it has a key)
     "gpu_runpod_key": "",           # RunPod API key (or env VF_RUNPOD_API_KEY)
