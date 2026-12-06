@@ -2663,6 +2663,19 @@ def run_pipeline(vid: int) -> None:
     fps = int(config.get("fps") or 30)
     # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
     chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb) if cfg.get("sfx", True) else ({}, set())
+    full_f = proj / "storyboard.full.json"
+    if db.get_video(vid)["meta"].get("trial") and full_f.exists() and cfg.get("sfx", True):
+        # a trial of the first scenes (storyboard.json holds those, storyboard.full.json the whole script): the sounds of
+        # every scene are made now, while the machine that makes them is up; files are by scene number, so the full run
+        # finds them made
+        try:
+            whole = json.loads(full_f.read_text(encoding="utf-8"))
+            got, _ = _sound_effects(proj, whole["scenes"], log, bool(cfg.get("sfx_api")), whole)
+            log(f"Chạy thử: tiếng động cho cả kịch bản ({len(whole['scenes'])} cảnh) đã làm sẵn, {len(got)} cảnh có tiếng.")
+        except (Cancelled, llm.QuotaError):
+            raise
+        except Exception as e:  # noqa: BLE001 - made again in the full run
+            log(f"Chạy thử: chưa làm sẵn được tiếng động cho cả kịch bản ({e}).")
     counted_len: dict[int, float] = {}   # a counted sound (sfx.counted) is heard to its last hit, however long that is
     sfx_dur: dict[int, float] = {}       # (and any placed sound a little past its usual length: the room's echo dies out)
     for i, path in chosen.items():
@@ -2729,7 +2742,7 @@ def run_pipeline(vid: int) -> None:
     rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
     from . import brand
     rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
-    if cfg.get("music_review") and track and not vmeta.get("music_ok"):
+    if (cfg.get("music_review") or vmeta.get("trial")) and track and not vmeta.get("music_ok"):   # a trial never renders: its parts are looked at
         # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
         log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")
         render.preview_mix(proj, timeline, track, rcfg, proj / "music_check.mp3")
