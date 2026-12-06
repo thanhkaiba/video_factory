@@ -25,6 +25,33 @@ VOICE_LEAD = 0.15
 SCENE_GAP = 0.35
 _wake = threading.Event()
 _cancel: set[int] = set()
+# Clips the owner flags while they are still being made (the video page shows each clip as it is done): taken by the
+# clip step and made again on the same machine (a rented GPU is still up then). _clips_open: videos in that step now;
+# a flag that comes after it is over goes to the review of the finished video instead (the page keeps it).
+_flag_lock = threading.Lock()
+_clips_open: set[int] = set()
+_clip_flags: dict[int, dict[int, str]] = {}
+_clip_taken: dict[int, dict[int, str]] = {}   # flagged clips the step took and is making again (the page shows it)
+_clip_watch: dict[int, float] = {}   # when the page last looked at a video's clips: the owner is watching them now
+
+
+def flag_clip(vid: int, i: int, note: str, off: bool = False) -> bool:
+    """True = it will be made again in the clip step running now; False = that step is over (or not reached)."""
+    with _flag_lock:
+        if vid not in _clips_open:
+            return False
+        flags = _clip_flags.setdefault(vid, {})
+        if off:
+            flags.pop(i, None)
+        else:
+            flags[i] = note
+        return True
+
+
+def clip_flags(vid: int) -> tuple[dict[int, str], dict[int, str]]:
+    """(flags waiting for the clip step, flags it took and made / is making again)."""
+    with _flag_lock:
+        return dict(_clip_flags.get(vid, {})), dict(_clip_taken.get(vid, {}))
 
 
 Cancelled = proc.Cancelled  # raised inside the worker when a video is cancelled or the queue is put on hold
@@ -2437,12 +2464,59 @@ def run_pipeline(vid: int) -> None:
                 dropped += 1
                 log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
             made["n"] += 1
+            last_done["at"] = time.time()
             db.update_video(vid, progress=0.65 + 0.05 * made["n"] / len(todo_clips), step=f"Làm clip: xong {made['n']}/{len(todo_clips)} clip")
 
+        owner_redo, last_done = {"n": 0}, {"at": time.time()}
+
+        def take_flags() -> bool:
+            """The clips the owner flagged on the video page while this step runs: made again here, after their
+            motion is described anew from the owner's words. True = some were taken."""
+            with _flag_lock:
+                flags = _clip_flags.get(vid, {})
+                queued = {j for j, _ in work} | ({pend[0]} if pend else set())
+                mine = {j: flags.pop(j) for j in list(flags) if j in wanted and j not in queued and clip_file(vid, j).exists()}
+                _clip_taken.setdefault(vid, {}).update(mine)
+            if not mine:
+                return False
+            if script.has_key():
+                try:
+                    script.apply_owner_fixes(ch, sb, {j: {"clip": n_} for j, n_ in mine.items()}, log)
+                except (Cancelled, llm.QuotaError):
+                    raise
+                except Exception as e:  # noqa: BLE001 - made again from the same motion: still a new try
+                    log(f"Chưa viết lại được chuyển động theo góp ý ({e}).")
+            for j, n_ in mine.items():
+                if n_:
+                    scenes[j]["clip_fault"] = n_
+                clip_file(vid, j).unlink(missing_ok=True)
+                work.append((j, 0))
+            save_storyboard(vid, sb)
+            owner_redo["n"] += len(mine)
+            todo_clips.extend(j for j in mine if j not in todo_clips)
+            log("Bạn đánh dấu clip lỗi: làm lại " + ", ".join(f"cảnh {j + 1}" for j in sorted(mine)) + " ngay trên máy này.")
+            return True
+
+        with _flag_lock:
+            _clips_open.add(vid)
+            _clip_flags.pop(vid, None)
+            _clip_taken.pop(vid, None)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="clipqa") as pool:
             try:
-                while work or pend:
+                while True:
                     _check(vid)
+                    take_flags()
+                    if not work and not pend:
+                        # the owner has the clips open on the video page: a little time to look at the last ones (up
+                        # to 90 s from the last clip done; the rented machine is up anyway and costs little meanwhile)
+                        if time.time() - _clip_watch.get(vid, 0) < 45 and time.time() - last_done["at"] < 90:
+                            time.sleep(3)
+                            continue
+                        with _flag_lock:   # the last look: a flag sent from now on goes to the finished video's review
+                            if not any(j in wanted and clip_file(vid, j).exists() for j in _clip_flags.get(vid, {})):
+                                _clips_open.discard(vid)
+                                break
+                        continue
                     if not work:
                         settle(pend)
                         pend = None
@@ -2467,12 +2541,17 @@ def run_pipeline(vid: int) -> None:
                     except Exception:  # noqa: BLE001
                         pass
             finally:
+                with _flag_lock:
+                    _clips_open.discard(vid)
+                    _clip_flags.pop(vid, None)
+                    _clip_taken.pop(vid, None)
                 for i in todo_clips:
                     for old in clip_file(vid, i).parent.glob(f"{clip_file(vid, i).stem}.try*.mp4"):
                         old.unlink(missing_ok=True)
         if clip_qa:
             log(f"Kiểm clip AI: {passed} clip đạt" + (f", {redone} clip phải tạo lại" if redone else "")
-                + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "") + ".")
+                + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "")
+                + (f", {owner_redo['n']} clip làm lại theo đánh dấu của bạn" if owner_redo["n"] else "") + ".")
 
     # 4. thumbnail --------------------------------------------------------------
     stage("thumbnail", 0.70)

@@ -203,6 +203,21 @@ tr.click a.name:hover { text-decoration: underline; }
 .rv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); }
 .rv-bar .btn.primary { margin-left: auto; }
 .rv-rep { margin: 0; display: inline-flex; gap: 6px; align-items: center; }
+/* the AI clips as they are made */
+.cl video { max-height: 46vh; margin-top: var(--s2); }
+.cl-act { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0 var(--s3); }
+.cl-act b { flex: 1 1 100%; font-weight: 600; font-size: .92em; }
+.cl-act input { flex: 1 1 220px; min-width: 0; }
+.cl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s2); margin-top: var(--s2); }
+.cl-tile { position: relative; padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); background: var(--surface-2); overflow: hidden; cursor: pointer; text-align: left; }
+.cl-tile img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+.cl-tile.on { border-color: var(--accent, #e5484d); }
+.cl-tile:disabled { opacity: .55; cursor: default; }
+.cl-n { position: absolute; left: 4px; top: 4px; font-size: .75em; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.6); color: #fff; }
+.cl-tag { position: absolute; left: 4px; bottom: 4px; right: 4px; font-size: .72em; padding: 1px 5px; border-radius: 4px; color: #fff; background: rgba(0,0,0,.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-tag.bad { background: var(--danger, #e5484d); }
+.cl-tag.ok { background: #1f8a4c; }
+.cl-tag.busy { background: #6b5bd2; }
 @media (max-width: 640px) { .rv-main { grid-template-columns: 56px minmax(0, 1fr) auto; } .rv-t { display: none; } .rv-fix { padding-left: var(--s2); } }
 video, .thumb { width: 100%; border-radius: var(--r-sm); background: #000; max-height: 480px; }
 pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius: var(--r-sm); max-height: 260px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }

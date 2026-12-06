@@ -1813,6 +1813,39 @@ def video_keep_here(vid: int):
     return {"ok": True}
 
 
+@app.get("/api/videos/{vid}/clips")
+def video_clips(vid: int):
+    """The AI clips made so far (the page shows each one as it is done, to be flagged while the step still runs):
+    open = the clip step is running, so a flag is made again at once on the same machine."""
+    _video(vid)
+    jobs._clip_watch[vid] = time.time()
+    sb = jobs.load_storyboard(vid) or {"scenes": []}
+    flags, taken = jobs.clip_flags(vid)
+    out = []
+    for i, sc in enumerate(sb["scenes"]):
+        f = jobs.clip_file(vid, i)
+        if f.exists() and (sc.get("video_prompt") or i in taken):
+            out.append({"i": i, "narration": sc.get("narration", ""), "t": int(f.stat().st_mtime), "flag": flags.get(i), "remade": i in taken})
+        elif i in taken:   # flagged and being made again now
+            out.append({"i": i, "narration": sc.get("narration", ""), "t": 0, "flag": taken[i], "redo": True})
+    cfg = (db.get_channel(_video(vid)["channel_id"]) or {}).get("config", {})
+    return {"open": vid in jobs._clips_open, "clips": out,
+            "wanted": min(sum(1 for sc in sb["scenes"] if sc.get("video_prompt")), int(cfg.get("ai_clips") or 0))}
+
+
+@app.post("/api/videos/{vid}/clip_flag")
+def video_clip_flag(vid: int, body: dict):
+    """{"i": scene, "note": "...", "off": false}: a clip flagged while the clip step runs is made again at once on the
+    same machine (now: true); after that step the page keeps it for the finished video's review (now: false)."""
+    _video(vid)
+    i = int(body.get("i", -1))
+    note = " ".join(str(body.get("note") or "").split())[:300]
+    now = jobs.flag_clip(vid, i, note, bool(body.get("off")))
+    if now and not body.get("off"):
+        db.log(vid, f"Bạn đánh dấu clip cảnh {i + 1} lỗi" + (f" ({note})" if note else "") + ": sẽ làm lại ngay.")
+    return {"ok": True, "now": now}
+
+
 FIX_KINDS = ("clip", "image", "voice")
 
 

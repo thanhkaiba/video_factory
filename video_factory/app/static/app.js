@@ -2169,6 +2169,67 @@ function bindReview(v, sb) {
   }
   bar();
 }
+// --- the AI clips while the video is still being made: each shown as it is done, flagged at once ------------------
+// A clip flagged while the clip step runs is made again right away on the same machine (a rented GPU is still up); one
+// flagged later is kept here for the finished video's review ("Xem & báo lỗi").
+let clipsAt = 0, clipPick = null, clipPickVid = null;
+const CLIP_STAGES = ["clips", "thumbnail", "sound", "render"];
+function clipPanel(v) {
+  return `<div class="card cl" id="cl"><div class="head"><h2>Clip AI đã làm <span class="muted" id="cl-n"></span></h2></div>
+    <div class="muted" id="cl-hint"></div>
+    <div id="cl-view" hidden><video id="cl-video" controls loop muted playsinline preload="auto"></video>
+      <div class="cl-act"><b id="cl-title"></b><input id="cl-note" maxlength="300" placeholder="Lỗi gì? (vd: có người lạ đi qua, mặt khác đi)">
+        <button type="button" class="btn danger" id="cl-flag">⚑ Clip này lỗi</button><button type="button" class="btn" id="cl-unflag" hidden>Bỏ đánh dấu</button></div></div>
+    <div class="cl-grid" id="cl-grid"><div class="skeleton" style="height:70px"></div></div></div>`;
+}
+async function loadClips(id) {
+  clipsAt = Date.now();
+  let r;
+  try { r = await api(`/api/videos/${id}/clips`); } catch { return; }
+  if (openVideo !== id || !$("#cl")) return;
+  const late = loadFlags(id);
+  $("#cl-n").textContent = `(${r.clips.filter((c) => !c.redo).length}/${r.wanted})`;
+  $("#cl-hint").textContent = r.open
+    ? "Bấm vào clip để xem. Clip sai thì bấm ⚑: trong lúc còn đang làm clip, nó được làm lại ngay trên máy đang chạy (không phải thuê lại máy)."
+    : "Bước làm clip đã xong: clip đánh dấu bây giờ được ghi lại, làm lại sau khi video dựng xong (ở phần Xem & báo lỗi).";
+  $("#cl-grid").dataset.open = r.open ? "1" : "";
+  $("#cl-grid").innerHTML = r.clips.length ? r.clips.map((c) => {
+    const tag = c.redo ? '<span class="cl-tag busy">đang làm lại</span>' : c.flag != null ? '<span class="cl-tag bad">⚑ chờ làm lại</span>'
+      : late[c.i]?.what?.includes("clip") ? '<span class="cl-tag bad">⚑ sửa sau khi dựng</span>' : c.remade ? '<span class="cl-tag ok">đã làm lại</span>' : "";
+    return `<button type="button" class="cl-tile${clipPick === c.i ? " on" : ""}" data-ci="${c.i}" data-t="${c.t}" ${c.redo ? "disabled" : ""} title="${esc(c.narration)}">
+      <img loading="lazy" alt="" src="/files/${id}/images/${String(c.i).padStart(3, "0")}.png"><span class="cl-n">Cảnh ${c.i + 1}</span>${tag}</button>`;
+  }).join("") : '<div class="muted">Chưa có clip nào xong.</div>';
+  $("#cl-grid").onclick = (e) => { const b = e.target.closest(".cl-tile"); if (b && !b.disabled) pickClip(id, +b.dataset.ci, b.dataset.t, r.clips.find((c) => c.i === +b.dataset.ci)); };
+}
+function pickClip(id, i, t, c) {
+  clipPick = i; clipPickVid = id;
+  document.querySelectorAll(".cl-tile").forEach((b) => b.classList.toggle("on", +b.dataset.ci === i));
+  $("#cl-view").hidden = false;
+  const vEl = $("#cl-video");
+  vEl.src = `/files/${id}/motion/${String(i).padStart(3, "0")}.mp4?${t}`;
+  vEl.play().catch(() => {});
+  $("#cl-title").textContent = `Cảnh ${i + 1}: ${c?.narration || ""}`;
+  const late = loadFlags(id), flagged = c?.flag != null || late[i]?.what?.includes("clip");
+  $("#cl-note").value = c?.flag || late[i]?.note || "";
+  $("#cl-flag").textContent = flagged ? "Lưu ghi chú" : "⚑ Clip này lỗi";
+  $("#cl-unflag").hidden = !flagged;
+  const send = async (off) => {
+    const note = $("#cl-note").value.trim();
+    try {
+      const r = await api(`/api/videos/${id}/clip_flag`, "POST", { i, note, off });
+      const fl = loadFlags(id);
+      if (off) { if (fl[i]) { fl[i].what = fl[i].what.filter((w) => w !== "clip"); if (!fl[i].what.length) delete fl[i]; } }
+      else if (!r.now) fl[i] = { what: [...new Set([...(fl[i]?.what || []), "clip"])], note: note || fl[i]?.note || "" };
+      saveFlags(id, fl);
+      toast(off ? "Đã bỏ đánh dấu." : r.now ? `Cảnh ${i + 1}: sẽ làm lại ngay trên máy đang chạy.` : `Cảnh ${i + 1}: đã ghi lại, làm lại sau khi video dựng xong.`, 5000);
+      loadClips(id);
+      if (!off) { $("#cl-flag").textContent = "Lưu ghi chú"; $("#cl-unflag").hidden = false; }
+      else { $("#cl-flag").textContent = "⚑ Clip này lỗi"; $("#cl-unflag").hidden = true; }
+    } catch (e) { toast(e.message, 6000, true); }
+  };
+  $("#cl-flag").onclick = () => send(false);
+  $("#cl-unflag").onclick = () => send(true);
+}
 async function drawDetail() {
   if (!openVideo) return;  // the dialog was closed while an action was still running
   const v = await api(`/api/videos/${openVideo}`);
@@ -2184,6 +2245,8 @@ async function drawDetail() {
   // a rendered video: the window opens on watching it and flagging the scenes that are wrong; the full editor is folded
   const review = v.has_video && !!sb && !isSub && !scriptStage && !refsStage && !musicStage;
   const fold = onAir || review;
+  // being made, with its AI clips under way or done: they are shown as they come, to be flagged before the render
+  const clipStage = !review && !!sb && ["running", "queued"].includes(v.status) && CLIP_STAGES.includes(v.stage || "") && sb.scenes.some((s) => s.video_prompt);
   modalDirty = false;
   lastLog = v.logs.length ? v.logs[v.logs.length - 1].id : 0;
   const scenes = sb ? sb.scenes.map((s, i) => `
@@ -2212,6 +2275,7 @@ async function drawDetail() {
         <span class="muted">${v.status === "scheduled" ? `Đã hẹn giờ công khai${v.publish_at ? `: ${new Date(v.publish_at).toLocaleString()}` : ""}.` : "Video đã lên sóng."}${v.meta.stats ? ` ${nf(v.meta.stats.viewCount)} lượt xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận.` : ""}</span></div>
         ${v.youtube_id ? `<div class="muted" style="margin-top:8px;user-select:all">https://youtu.be/${esc(v.youtube_id)}</div>` : ""}</div>` : ""}
     ${review ? reviewPanel(v, sb) : ""}
+    ${clipStage ? clipPanel(v) : ""}
     ${fold ? `<details class="d-adv" id="d-adv" ${advOpen === v.id ? "open" : ""}><summary>Sửa chi tiết: kịch bản từng cảnh, tiêu đề và mô tả, ảnh bìa, nhạc, đăng lại, bình luận, nhật ký</summary>` : ""}
     ${scriptStage ? `<div class="card"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
       <div class="row" style="margin-top:8px"><button class="btn primary fit" id="d-approve">Duyệt kịch bản & chạy tiếp</button><button class="btn fit danger" id="d-rewrite2">Viết lại kịch bản khác</button><span></span></div>
@@ -2282,6 +2346,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>${fold ? "</details>" : ""}`;
   const id = v.id;
   if (review) bindReview(v, sb);
+  if (clipStage) { if (clipPickVid !== id) clipPick = null; loadClips(id); }
   if ($("#d-adv")) $("#d-adv").ontoggle = (e) => { advOpen = e.target.open ? v.id : advOpen === v.id ? null : advOpen; };  // stays as it was left when the window redraws
   if ($("#d-copy")) $("#d-copy").onclick = async (e) => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.link); toast("Đã chép link YouTube."); } catch { toast("Không chép được: hãy bôi đen dòng link bên dưới.", 0, true); } };
   $("#d-close").onclick = closeModal;
@@ -2413,6 +2478,7 @@ async function refreshDetail() {
     badge.textContent = label;  // keep what is being typed; the rest refreshes when the dialog is reopened
     toast("Trạng thái video vừa đổi. Lưu chỉnh sửa của bạn, rồi đóng và mở lại cửa sổ để thấy bản mới.", 8000);
   }
+  if ($("#cl") && Date.now() - clipsAt > (window.VF_REMOTE ? 30000 : 12000)) loadClips(openVideo);
   if (["running", "uploading", "queued"].includes(v.status)) {
     const r = await api(`/api/videos/${openVideo}?after=${lastLog}`);
     if (r.logs.length && $("#d-log")) { lastLog = r.logs[r.logs.length - 1].id; const el = $("#d-log"); el.textContent += "\n" + r.logs.map((l) => l.msg).join("\n"); el.scrollTop = el.scrollHeight; }
