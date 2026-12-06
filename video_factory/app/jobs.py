@@ -2400,14 +2400,20 @@ def run_pipeline(vid: int) -> None:
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
+        from .pipeline import lipsync
+
+        # a character's line: a speaking clip with the mouth on the words (InfiniteTalk), made first, all together, so
+        # the card loads that model once before Wan's
+        talk = {i for i in todo_clips if cfg.get("lip_sync") and lipsync.wanted(scenes[i])}
+        todo_clips.sort(key=lambda i: (i not in talk, i))
         if config.rented():   # "GPU thuê": Wan was pulled in the background while the pictures were drawn; waited for here
             from . import rent
 
             try:
-                rent.ensure(log, {"clips"})
+                rent.ensure(log, {"clips"} | ({"lipsync"} if talk else set()))
             except rent.RentError as e:
                 raise images.ImageError(str(e)) from e
-        log(f"Tạo {len(todo_clips)} clip video AI cho cảnh nhấn...")
+        log(f"Tạo {len(todo_clips)} clip video AI" + (f", trong đó {len(talk)} cảnh nhân vật nói nhép miệng theo lời..." if talk else " cho cảnh nhấn..."))
         clip_qa = bool(qa)   # with the picture checks (off when the drawing ran over its time: no clip made twice then)
         passed, redone, dropped = 0, 0, 0
         from . import helper
@@ -2420,6 +2426,13 @@ def run_pipeline(vid: int) -> None:
         remote = (helper.wanted("clips") or lan) and not images.clips_here()
 
         def make_clip(i: int, out: Path) -> None:
+            if i in talk and not remote:
+                try:
+                    return lipsync.make(scene_files(vid, i)[1], scene_files(vid, i)[0], scenes[i]["narration"], cfg["format"], out,
+                                        scenes[i].get("video_prompt") or "")
+                except images.ImageError as e:
+                    talk.discard(i)
+                    log(f"Cảnh {i + 1}: chưa nhép miệng được ({e}); làm clip thường.")
             if not remote:
                 return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out)
             for tries in range(3):

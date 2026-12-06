@@ -33,7 +33,7 @@ RUNPOD_REST = os.environ.get("VF_RUNPOD_REST") or "https://rest.runpod.io/v1"
 RUNPOD_GRAPHQL = os.environ.get("VF_RUNPOD_GRAPHQL") or "https://api.runpod.io/graphql"
 VAST_API = os.environ.get("VF_VAST_API") or "https://console.vast.ai/api/v0"
 GRACE = 180            # seconds without GPU work before the machine is given back
-COMFY = {"images", "clips", "music"}
+COMFY = {"images", "clips", "music", "lipsync"}
 ALL = ("images", "clips", "music", "tts", "sfx", "align")
 
 
@@ -645,7 +645,7 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
 # What a machine boots with, and what it pulls after, in the order the video needs it: the voice is read first (VoxCPM,
 # a few GB: the machine is ready in minutes instead of a quarter of an hour of 40 GB), the pictures' models come while
 # it reads, then the music's and the sounds', then Wan (~30 GB) while the pictures are drawn.
-LATER_ORDER = ({"images"}, {"music", "music_turbo", "sfx", "align"}, {"clips"})
+LATER_ORDER = ({"images"}, {"music", "music_turbo", "sfx", "align"}, {"clips"}, {"lipsync"})
 
 
 def boot_plan(feats: set[str]) -> tuple[set[str], list[set[str]]]:
@@ -840,6 +840,8 @@ def features_for(cfg: dict) -> set[str]:
             out.add("images")
         if int(cfg.get("ai_clips") or 0) > 0 and on("clip"):
             out.add("clips")
+            if cfg.get("lip_sync"):   # the characters' lines as speaking clips (InfiniteTalk)
+                out.add("lipsync")
     if (cfg.get("music_provider") or cfg.get("music_backend") or config.get("music_backend")) == "comfyui" and on("music"):
         out.add("music")
     try:

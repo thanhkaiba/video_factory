@@ -21,7 +21,7 @@ from pathlib import Path
 
 import yaml
 
-from .settings import ALL_FEATURES, Settings
+from .settings import KNOWN_FEATURES, Settings
 
 HERE = Path(__file__).resolve().parent
 _lock = threading.Lock()   # one pull at a time (the boot's, or one the app asks for later)
@@ -219,7 +219,7 @@ def run(s: Settings, features: set[str] | None = None, s3=None, log=print, statu
 
 def main(argv: list[str]) -> int:
     s = Settings.from_env()
-    feats = {a for a in argv if a in ALL_FEATURES or a == "music_turbo"} or None
+    feats = {a for a in argv if a in KNOWN_FEATURES or a == "music_turbo"} or None
     rep = run(s, feats)
     return 1 if rep["errors"] else 0
 

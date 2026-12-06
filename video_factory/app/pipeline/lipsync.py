@@ -1,0 +1,149 @@
+"""A character who speaks a line, with the mouth moving on the words: InfiniteTalk (Wan 2.1 I2V 14B 480p + its audio
+patch, ComfyUI's own nodes) makes the clip from the scene's picture and the scene's voice.
+
+Only the character's words move the mouth: the narrator's "Huệ nói:" before them is made silent in the audio the
+model hears (the clip itself plays under the scene's real voice, as every clip does). The model works in windows of
+81 frames at 25 fps; a longer line is made of more windows, each one continuing from all the frames before it.
+"""
+from __future__ import annotations
+
+import math
+import random
+import re
+import subprocess
+import wave
+from pathlib import Path
+
+from .. import config, http
+from .images import ImageError, _base, clip_size, comfy_run
+
+FPS = 25
+WINDOW, MOTION = 81, 9                  # frames per window, and the frames each window takes over from the one before
+MODEL = "Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors"
+LORA = "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors"
+PATCH = "wan2.1_infiniteTalk_single_fp16.safetensors"
+AUDIO_ENCODER = "wav2vec2-chinese-base_fp16.safetensors"
+TEXT_ENCODER = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+VAE = "wan_2.1_vae.safetensors"
+MAX_SECONDS = 12.0                       # a line longer than this is no longer one shot of one person speaking
+
+_SAYS = re.compile(r"^[^:“\"]{1,60}?\b(nói|hỏi|đáp|bảo|quát|gắt|thưa|kêu|cười|thở dài|chốt|buông|thều thào|lẩm bẩm|"
+                   r"gọi|than|rít|nhắc|cắt lời|ngắt lời|tiếp|dặn|hét|cãi|van)\b[^:“\"]{0,40}:\s*", re.I)
+_QUOTE = re.compile(r"[“\"]([^”\"]+)[”\"]")
+
+
+def speech(narration: str) -> tuple[float, float] | None:
+    """Where in the scene's narration a character speaks, as fractions of its length: the quoted words, or the words
+    after "X nói:". None when the scene is narration only."""
+    t = str(narration or "").strip()
+    if not t:
+        return None
+    q = list(_QUOTE.finditer(t))
+    if q:
+        return q[0].start() / len(t), 1.0 if q[-1].end() >= len(t) - 2 else q[-1].end() / len(t)
+    m = _SAYS.match(t)
+    if m and len(t) - m.end() >= 2:
+        return m.end() / len(t), 1.0
+    if t.startswith(("“", '"')):
+        return 0.0, 1.0
+    return None
+
+
+def wanted(sc: dict) -> bool:
+    """A scene for a speaking clip: a character speaks and is in the picture."""
+    return bool(sc.get("cast")) and speech(sc.get("narration", "")) is not None
+
+
+def _seconds(wav: Path) -> float:
+    with wave.open(str(wav), "rb") as w:
+        return w.getnframes() / float(w.getframerate())
+
+
+def _heard(audio: Path, span: tuple[float, float], out: Path) -> float:
+    """The scene's voice as the model hears it: 16 kHz mono, silent outside the character's words. Its length."""
+    try:
+        dur = _seconds(audio)
+    except (wave.Error, OSError):
+        dur = float(subprocess.run([config.find_tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(audio)],
+                                   capture_output=True, text=True, timeout=60).stdout.strip() or 0)
+    if dur <= 0:
+        raise ImageError("Không đọc được độ dài giọng của cảnh.")
+    s, e = max(0.0, span[0] * dur - 0.12), min(dur, span[1] * dur + 0.15)
+    vol = f"volume=enable='not(between(t,{s:.3f},{e:.3f}))':volume=0"
+    subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(audio), "-af", vol, "-ac", "1", "-ar", "16000", str(out)],
+                   check=True, timeout=120)
+    return dur
+
+
+def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: int, seconds: float, seed: int | None = None) -> dict:
+    """The API graph: loaders, the voice encoded once, then one InfiniteTalk window per 72 frames after the first 81,
+    each fed every frame made so far (the node reads its place in the audio from how many there are)."""
+    frames = int(math.ceil(seconds * FPS)) + 1
+    windows = 1 + max(0, math.ceil((frames - WINDOW) / (WINDOW - MOTION)))
+    seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    wf: dict = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": MODEL, "weight_dtype": "default"}},
+        "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": LORA, "strength_model": 1.0}},
+        "3": {"class_type": "ModelPatchLoader", "inputs": {"name": PATCH}},
+        "4": {"class_type": "CLIPLoader", "inputs": {"clip_name": TEXT_ENCODER, "type": "wan", "device": "default"}},
+        "5": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},
+        "6": {"class_type": "AudioEncoderLoader", "inputs": {"audio_encoder_name": AUDIO_ENCODER}},
+        "7": {"class_type": "LoadAudio", "inputs": {"audio": audio_name}},
+        "8": {"class_type": "AudioEncoderEncode", "inputs": {"audio_encoder": ["6", 0], "audio": ["7", 0]}},
+        "9": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["4", 0], "text": prompt}},
+        "10": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["9", 0]}},
+        "11": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "12": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+    }
+    acc = None
+    for k in range(windows):
+        b = 100 + 10 * k
+        a, sch, gd, nz, smp, dec = (str(b + j) for j in range(6))
+        talk = {"mode": "single_speaker", "model": ["2", 0], "model_patch": ["3", 0], "positive": ["9", 0], "negative": ["10", 0],
+                "vae": ["5", 0], "width": width, "height": height, "length": WINDOW, "start_image": ["11", 0],
+                "audio_encoder_output_1": ["8", 0], "motion_frame_count": MOTION, "audio_scale": 1.0}
+        if acc:
+            talk["previous_frames"] = acc
+        wf[a] = {"class_type": "WanInfiniteTalkToVideo", "inputs": talk}
+        wf[sch] = {"class_type": "BasicScheduler", "inputs": {"model": [a, 0], "scheduler": "normal", "steps": 6, "denoise": 1.0}}
+        wf[gd] = {"class_type": "CFGGuider", "inputs": {"model": [a, 0], "positive": [a, 1], "negative": [a, 2], "cfg": 1.0}}
+        wf[nz] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed + k}}
+        wf[smp] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": [nz, 0], "guider": [gd, 0], "sampler": ["12", 0], "sigmas": [sch, 0], "latent_image": [a, 3]}}
+        wf[dec] = {"class_type": "VAEDecode", "inputs": {"samples": [smp, 0], "vae": ["5", 0]}}
+        if acc is None:
+            acc = [dec, 0]
+        else:   # the new window without the frames it took over, after everything before it
+            cut, join = str(b + 6), str(b + 7)
+            wf[cut] = {"class_type": "ImageFromBatch", "inputs": {"image": [dec, 0], "batch_index": [a, 4], "length": 4096}}
+            wf[join] = {"class_type": "ImageBatch", "inputs": {"image1": acc, "image2": [cut, 0]}}
+            acc = [join, 0]
+    wf["900"] = {"class_type": "CreateVideo", "inputs": {"images": acc, "fps": float(FPS)}}
+    wf["901"] = {"class_type": "SaveVideo", "inputs": {"video": ["900", 0], "filename_prefix": "video/vf_talk", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: str = "", seed: int | None = None) -> None:
+    """The speaking clip of one scene, written to `out` (mp4, 25 fps, as long as the scene's voice)."""
+    span = speech(narration)
+    if span is None:
+        raise ImageError("Cảnh này không có lời nhân vật để nhép miệng.")
+    heard = out.with_suffix(".talk.wav")
+    try:
+        dur = _heard(audio, span, heard)
+        if dur > MAX_SECONDS:
+            raise ImageError(f"Lời thoại dài {dur:.0f} giây: quá dài cho một cảnh nhép miệng.")
+        base = _base()
+        stem = f"vf_{image.parent.parent.name}_{image.stem}"
+        try:
+            up_i = http.upload_file(base + "/upload/image", "image", stem + ".png", image.read_bytes(), {"overwrite": "true"})
+            up_a = http.upload_file(base + "/upload/image", "image", stem + "_talk.wav", heard.read_bytes(), {"overwrite": "true"})
+        except http.HttpError as e:
+            raise ImageError(f"Không gửi được ảnh/giọng sang ComfyUI: {e}") from e
+        w, h = clip_size(fmt)
+        prompt = ((motion.rstrip(". ") + ". ") if motion else "") + ("The person speaks to someone off camera, the mouth moving clearly with "
+                  "the words, small natural head movements and blinks; the face, hair, clothes and drawing style stay exactly as in "
+                  "the picture; the background stays still; nobody else appears; 2D hand-drawn animation.")
+        wf = workflow(up_i.get("name", stem + ".png"), up_a.get("name", stem + "_talk.wav"), prompt, w, h, dur, seed)
+        out.write_bytes(comfy_run(wf, "images", timeout=3600))
+    finally:
+        heard.unlink(missing_ok=True)

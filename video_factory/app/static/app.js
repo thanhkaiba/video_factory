@@ -2634,6 +2634,7 @@ const CH_FIELDS = [
     F("sfx", "Tiếng động và nền âm không gian: lấy từ thư viện trên máy (kể cả tiếng đã tải hoặc đã tạo cho video trước) và thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; tiếng nào không có thì máy tự tạo nếu đã cài model Stable Audio Open (trang Hệ thống)", "check"),
     F("sfx_api", "Tạo tiếng động bằng ElevenLabs theo mô tả thay vì tìm trong thư viện (cần API key ElevenLabs; tốn 40 credit cho mỗi giây tiếng động)", "check"),
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number"),
+    F("lip_sync", "Nhân vật nói thì nhép miệng theo lời (chỉ câu thoại, không phải lời dẫn; cần GPU thuê, tải thêm ~21 GB model)", "check"),
     F("close_framing", "Khung hình gần, ít người: hầu hết cảnh là cận mặt, cận tay, 1-2 người (hợp với kênh làm clip mọi cảnh; ít lỗi tay chân và người lạ)", "check"),
     F("watermark", "Đóng logo tròn của kênh (từ ảnh đại diện YouTube) ở góc trên bên trái video", "check")]],
   ["Facebook: đăng lên Trang và boost quảng cáo", [
