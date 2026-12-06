@@ -981,7 +981,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         save_storyboard(vid, sb)
         return "vẽ lại bộ ảnh " + ", ".join(notes)
 
-    gates.stop(vid, "cast", items, log, fix_cast, check=lambda: _check(vid), step_text=say)
+    gates.stop(vid, "cast", items, log, fix_cast, check=lambda: _check(vid), step_text=say, idle=_idle_work(vid, ch, sb, log, sounds=False))
     sets.approve(ch, sb, names=[x for x in new if x in gates.shown(vid, "cast")])
     plan = sb.get("sets") or {}
     lib = sets.library(cid)
@@ -1002,25 +1002,24 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         learn.add_owner_faults(ch, list(notes.values()))
         return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
 
-    gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say)
+    gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say, idle=_idle_work(vid, ch, sb, log, sounds=False))
     sets.approve(ch, sb, keys=gates.shown(vid, "places"))
     if not gates.done(vid, "pictures"):
         gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists()))
     db.update_video(vid, stage="images")
 
 
-def _pictures_gate(vid: int, ch: dict, sb: dict, log) -> None:
-    """The owner's third stop: every scene's picture with its voice. A note on a picture draws it again from a
-    description rewritten with it; a note on a voice reads the scene again with who speaks and how set anew."""
+def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:
+    """The owner's third stop: every scene's picture (the voices are not reviewed: the owner, 2026-12-06 - they are read
+    while the owner looks, `idle`). A note on a picture draws it again from a description rewritten with it."""
     scenes = sb["scenes"]
     items = []
     for i, sc in enumerate(scenes):
         audio, img = scene_files(vid, i)
         if img.exists():
             items.append({"id": str(i), "title": f"Cảnh {i + 1}" + (f" · {', '.join(sc.get('cast') or [])}" if sc.get("cast") else ""),
-                          "text": sc.get("narration", ""), "kinds": ["image", "voice"],
-                          "pics": [{"url": f"/files/{vid}/images/{img.name}?t={int(img.stat().st_mtime)}", "label": ""}],
-                          "audio": f"/files/{vid}/audio/{audio.name}?t={int(audio.stat().st_mtime)}" if audio.exists() else ""})
+                          "text": sc.get("narration", ""), "kinds": ["image"],
+                          "pics": [{"url": f"/files/{vid}/images/{img.name}?t={int(img.stat().st_mtime)}", "label": ""}]})
 
     def fix(notes: dict[str, str]) -> str:
         pics, voices = {}, {}
@@ -1049,7 +1048,7 @@ def _pictures_gate(vid: int, ch: dict, sb: dict, log) -> None:
         save_storyboard(vid, sb)
         return ", ".join([*(f"ảnh cảnh {i + 1}" for i in sorted(pics)), *(f"giọng cảnh {i + 1}" for i in sorted(voices))])
 
-    gates.stop(vid, "pictures", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t))
+    gates.stop(vid, "pictures", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t), idle=idle)
 
 
 def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) -> dict[str, Path]:
@@ -1901,16 +1900,78 @@ def _ambience(proj: Path, text: str, name: str, log, api_ok: bool = False) -> Pa
     return target if target.exists() else None
 
 
-def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb: dict | None = None) -> tuple[dict[int, Path], set[int]]:
+def _idle_work(vid: int, ch: dict, sb: dict, log, sounds: bool = True):
+    """Work for the rented card while the owner reviews (gates.ask's `idle`): the voices still to read, one scene at a
+    time, then (`sounds`) the sounds of the scenes that stay a still picture (a clip's sound is made from the clip, later).
+    Stops between pieces once the owner has answered; whatever is left is done at its usual place."""
+    cfg = ch["config"]
+    scenes = sb["scenes"]
+
+    def run(ev) -> None:
+        left = [i for i in range(len(scenes)) if not scene_files(vid, i)[0].exists()]
+        if left:
+            directing = cfg.get("voice_direction", True)
+            log(f"Tranh thủ lúc chờ duyệt: đọc giọng {len(left)} cảnh.")
+            tts.ensure_engine(cfg, log)
+            cast_voices(ch, sb, scenes, log)
+            save_storyboard(vid, sb)
+            done = 0
+            try:
+                for i in left:
+                    if ev.is_set():
+                        break
+                    sc = scenes[i]
+                    _voice_scenes(ch, scenes, [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0])], lambda k: None, sb)
+                    done += 1
+            finally:
+                if tts.engine_for(cfg) == "fish":
+                    tts.fish_release()
+                save_storyboard(vid, sb)
+            log(f"Tranh thủ lúc chờ duyệt: đã đọc {done}/{len(left)} cảnh.")
+        if not sounds or ev.is_set() or not cfg.get("sfx", True):
+            return
+        from . import rent
+
+        proj = project_dir(vid)
+        cache = _sfx_cache(proj)
+        still = [i for i, sc in enumerate(scenes) if sc.get("sfx") and sc.get("clip") == "still" and scene_files(vid, i)[1].exists()
+                 and (cache.get(str(i)) or {}).get("want") != sc["sfx"]]
+        if not still or not (rent.has_now("sfx") or bool(cfg.get("sfx_api"))):
+            return
+        log(f"Tranh thủ lúc chờ duyệt: làm tiếng động cho {len(still)} cảnh ảnh tĩnh.")
+        for k in range(0, len(still), 4):
+            if ev.is_set():
+                return
+            _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb, only=set(still[k:k + 4]))
+    return run
+
+
+def _sfx_cache(proj: Path) -> dict:
+    try:
+        return json.loads((proj / "sfx" / "found.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb: dict | None = None, only: set[int] | None = None) -> tuple[dict[int, Path], set[int]]:
     """A sound for each scene the director marked, and the scenes whose sound is sure enough to be heard alone (the
     narrator waits for it): generated by an API provider that has a key, else found by the sound editor among the
     sounds on this machine (the pack, the owner's data/sfx, earlier downloads) and the free library on the web, and
     LISTENED to before use. Scenes without a sound that is clearly right stay silent."""
     from . import providers
 
-    wanted = {i: sc["sfx"] for i, sc in enumerate(scenes) if sc.get("sfx")}
+    wanted = {i: sc["sfx"] for i, sc in enumerate(scenes) if sc.get("sfx") and (only is None or i in only)}
     if not wanted:
         return {}, set()
+    # what the sound editor found before for the same words from the same picture (made while the owner reviewed:
+    # _idle_work) is used as it is, found or not
+    cache = _sfx_cache(proj)
+
+    def source(i: int) -> str:
+        clip, img = proj / "motion" / f"{i:03d}.mp4", proj / "images" / f"{i:03d}.png"
+        if scenes[i].get("video_prompt") and clip.exists():
+            return f"clip:{int(clip.stat().st_mtime)}"
+        return f"img:{int(img.stat().st_mtime)}" if img.exists() else ""
     # a generator, not a library; it spends the account's credits, so only for a channel that asks for it (sfx_api)
     api = next((p["id"] for p in providers.catalog("sfx") if p.get("driver") == "elevenlabs_sfx" and providers.key_for(p)), None) if api_ok else None
     out: dict[int, Path] = {}
@@ -1939,6 +2000,14 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
             out[i] = target
             sure.add(i)   # made for exactly this description
         elif not api:
+            got = cache.get(str(i)) or {}
+            if got.get("want") == text and got.get("src") == source(i) and (not got.get("path") or Path(got["path"]).exists()):
+                if got.get("path"):
+                    out[i] = Path(got["path"])
+                    if float(got.get("p") or 0) >= sfx.P_ALONE:
+                        sure.add(i)
+                reused += 1
+                continue
             web.append(i)
     if web:  # the sounds on this machine first, then (when allowed) the free library on the web
         cues = []
@@ -1956,10 +2025,14 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
                          "picture": {"video": str(proj / "motion" / f"{i:03d}.mp4") if scenes[i].get("video_prompt") and (proj / "motion" / f"{i:03d}.mp4").exists() else "",
                                      "image": str(proj / "images" / f"{i:03d}.png")}})
         heard: dict = {}
-        for k, path in sfx.find(cues, log, heard).items():
+        found = sfx.find(cues, log, heard)
+        for k, path in found.items():
             out[web[k]] = path
             if (heard.get(k) or {}).get("p", 0) >= sfx.P_ALONE:
                 sure.add(web[k])
+        cache = {**_sfx_cache(proj), **{str(i): {"want": wanted[i], "src": source(i), "path": str(found[k]) if k in found else "",
+                                                  "p": float((heard.get(k) or {}).get("p") or 0)} for k, i in enumerate(web)}}
+        (folder / "found.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     if out:
         log(f"Thêm tiếng động cho {len(out)} cảnh" + (f" ({len(sure)} tiếng đủ chắc để vang một mình)" if sure else "")
             + (f"; {reused} tiếng lấy lại từ thư viện, không tạo lại." if reused else "."))
@@ -2329,60 +2402,72 @@ def run_pipeline(vid: int) -> None:
         prep = _sets_prep(ch, sb, log)
     new_sets = sum(1 for x in sets.cast_in(sb) if cast.find(ch.get("id"), x) and not (cast.find(ch.get("id"), x) or {}).get("sheet_ok"))
     if _sets_wanted(ch, cfg, sb, vid, n) and new_sets and not gates.done(vid, "cast"):
-        gates.expect(vid, "cast", 8 * sum(1 for i in range(n) if not scene_files(vid, i)[0].exists()) + 120 + PICTURE_S * len(sets.VIEWS) * new_sets)
-    stage("voice", 0.10)
-    directing = cfg.get("voice_direction", True)
-    todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
-    if todo:
-        log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
+        gates.expect(vid, "cast", 120 + PICTURE_S * len(sets.VIEWS) * new_sets)
+    # the voices: read here, or - with the owner's review stops - while the owner looks at the sets and the pictures (the
+    # rented card would stand idle then; a voice is rarely wrong and is not reviewed: the owner, 2026-12-06), the rest
+    # after the pictures' stop
+    def read_voices(late: bool = False) -> None:
+        if not late:
+            stage("voice", 0.10)
+        directing = cfg.get("voice_direction", True)
+        todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
+        if todo:
+            log(f"Đọc {len(todo)} cảnh bằng engine '{tts.engine_for(cfg)}'...")
 
-        def tick(k: int):
-            _check(vid)
-            db.update_video(vid, progress=0.10 + 0.20 * k / len(todo), step=f"Đọc giọng: xong {k}/{len(todo)} cảnh")
+            def tick(k: int):
+                _check(vid)
+                db.update_video(vid, **({} if late else {"progress": 0.10 + 0.20 * k / len(todo)}), step=f"Đọc giọng: xong {k}/{len(todo)} cảnh")
 
-        tts.ensure_engine(cfg, log)   # an engine the app installs by itself (Kokoro), the first time a channel needs it
-        cast_voices(ch, sb, scenes, log)
-        save_storyboard(vid, sb)  # the voices of this video, before the first line is read
-        try:
-            _voice_scenes(ch, scenes, todo, tick, sb)
-        finally:
-            if tts.engine_for(cfg) == "fish":
-                tts.fish_release()  # the model leaves the card before the pictures are made
-        save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
-    # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
-    # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;
-    # and the director's own slow/fast per scene comes on top.
-    base = 1.0 if tts.native_speed(cfg) else tts.pace_factor(cfg) * max(0.5, min(2.0, float(cfg.get("tts_speed") or 1.0)))
-    if "pace_guard" not in sb:
-        sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes)], base, log)
-        save_storyboard(vid, sb)
-    base *= sb["pace_guard"]
-    if True:
-        changed = False
-        for i, sc in enumerate(scenes):
-            tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
-            # loud and soft, frightened and funny: an engine that acts does it itself (it only gets the level);
-            # for the others the line is shaped here - volume, a little tempo, a touch of pitch
-            gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing and not sc.get("emoted") else (0.0, 1.0, 0.0)
-            if tts.acts(cfg):
-                gain, quick, semis = gain * 0.6, 1.0, 0.0
-            tempo *= quick
-            ratio = 2 ** (semis / 12)
-            filters = ([f"asetrate={round(48000 * ratio)}", "aresample=48000"] if semis else []) + ([f"atempo={max(0.8, min(1.25, tempo / ratio)):.4f}"] if abs(tempo / ratio - 1) >= 0.015 else [])
-            if gain:
-                filters += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
-            tempo = ",".join(filters)
-            wav = scene_files(vid, i)[0]
-            # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
-            # new one, and a run interrupted half-way leaves the rest to be done on the next pass
-            if tempo and wav.exists() and abs(wav.stat().st_mtime - float(sc.get("paced") or 0)) > 1:
-                tmp = wav.with_suffix(".pace.wav")
-                run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", "aresample=48000," + tempo, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
-                tmp.replace(wav)
-                sc["paced"] = wav.stat().st_mtime
-                changed = True
-        if changed:
+            tts.ensure_engine(cfg, log)   # an engine the app installs by itself (Kokoro), the first time a channel needs it
+            cast_voices(ch, sb, scenes, log)
+            save_storyboard(vid, sb)  # the voices of this video, before the first line is read
+            try:
+                _voice_scenes(ch, scenes, todo, tick, sb)
+            finally:
+                if tts.engine_for(cfg) == "fish":
+                    tts.fish_release()  # the model leaves the card before the pictures are made
+            save_storyboard(vid, sb)  # which scenes already carry their feelings line by line
+        # Reading pace. The channel's pace (calm for stories) is applied here for engines that cannot read slower
+        # themselves; a voice that still runs faster than a narrator's upper limit for the language is held back;
+        # and the director's own slow/fast per scene comes on top.
+        base = 1.0 if tts.native_speed(cfg) else tts.pace_factor(cfg) * max(0.5, min(2.0, float(cfg.get("tts_speed") or 1.0)))
+        if "pace_guard" not in sb:
+            sb["pace_guard"] = _pace_guard(cfg, [(sc.get("spoken") or sc["narration"], scene_files(vid, i)[0]) for i, sc in enumerate(scenes)], base, log)
             save_storyboard(vid, sb)
+        base *= sb["pace_guard"]
+        if True:
+            changed = False
+            for i, sc in enumerate(scenes):
+                tempo = base * ({"slow": 0.93, "fast": 1.06}.get(sc.get("pace"), 1.0) if directing else 1.0)
+                # loud and soft, frightened and funny: an engine that acts does it itself (it only gets the level);
+                # for the others the line is shaped here - volume, a little tempo, a touch of pitch
+                gain, quick, semis = script.EMOTE.get(sc.get("delivery") or "", (0.0, 1.0, 0.0)) if directing and not sc.get("emoted") else (0.0, 1.0, 0.0)
+                if tts.acts(cfg):
+                    gain, quick, semis = gain * 0.6, 1.0, 0.0
+                tempo *= quick
+                ratio = 2 ** (semis / 12)
+                filters = ([f"asetrate={round(48000 * ratio)}", "aresample=48000"] if semis else []) + ([f"atempo={max(0.8, min(1.25, tempo / ratio)):.4f}"] if abs(tempo / ratio - 1) >= 0.015 else [])
+                if gain:
+                    filters += [f"volume={gain}dB", "alimiter=limit=0.97:level=false"]
+                tempo = ",".join(filters)
+                wav = scene_files(vid, i)[0]
+                # "paced" holds the time stamp of the file the pace was applied to: a freshly read scene has a
+                # new one, and a run interrupted half-way leaves the rest to be done on the next pass
+                if tempo and wav.exists() and abs(wav.stat().st_mtime - float(sc.get("paced") or 0)) > 1:
+                    tmp = wav.with_suffix(".pace.wav")
+                    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(wav), "-af", "aresample=48000," + tempo, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)])
+                    tmp.replace(wav)
+                    sc["paced"] = wav.stat().st_mtime
+                    changed = True
+            if changed:
+                save_storyboard(vid, sb)
+
+    defer_voice = gates.on(cfg) and not _ahead_only() and _sets_wanted(ch, cfg, sb, vid, n)         and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui"
+    if defer_voice and any(not scene_files(vid, i)[0].exists() for i in range(n)):
+        log("Giọng đọc làm trong lúc chờ bạn duyệt (máy GPU rảnh lúc đó); phần còn lại đọc sau bước duyệt ảnh.")
+    else:
+        defer_voice = False
+        read_voices()
 
     if _ahead_only():   # the pictures need the GPU: this video waits for it, first in line
         return _ahead_stop(vid, log, "kịch bản và giọng đọc")
@@ -2634,8 +2719,10 @@ def run_pipeline(vid: int) -> None:
         sb["continuity_checked"] = True
         save_storyboard(vid, sb)
 
-    if gates.on(cfg):   # the owner's third stop: the pictures with their voices
-        _pictures_gate(vid, ch, sb, log)
+    if gates.on(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
+        _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
+    if defer_voice:   # what the waits left of the voices
+        read_voices(late=True)
         if not gates.done(vid, "clips") and int(cfg.get("ai_clips") or 0) > 0 and any(sc.get("clip") != "still" and sc.get("video_prompt") for sc in scenes):
             gates.expect(vid, "clips", 400)
 
@@ -2809,7 +2896,7 @@ def run_pipeline(vid: int) -> None:
                 save_storyboard(vid, sb)
                 return "làm lại clip " + ", ".join(f"cảnh {j + 1}" for j in sorted(got))
 
-            gates.stop(vid, "clips", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t))
+            gates.stop(vid, "clips", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t), idle=_idle_work(vid, ch, sb, log))
 
         with _flag_lock:
             _clips_open.add(vid)

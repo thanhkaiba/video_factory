@@ -506,6 +506,17 @@ def _detach() -> None:
     _box = None
 
 
+def has_now(feature: str) -> bool:
+    """True when what `feature` needs is on the rented machine already (no wait for a pull), or no machine is rented
+    (this machine's own card). Work done ahead (while the owner reviews) asks this instead of waiting."""
+    if not live():
+        return True
+    try:
+        return feature in set(_health(_s["base"], _s["token"], timeout=15).get("features") or [])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def ensure(log=print, features: set[str] | None = None) -> None:
     """A rented machine up, ready and able to do `features` (default: what the waiting videos need)."""
     if not enabled():

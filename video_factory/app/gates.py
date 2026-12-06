@@ -87,10 +87,20 @@ def expect(vid: int, step: str, seconds: float) -> None:
     _save(vid, next_gate={"step": step, "title": STEPS.get(step, step), "at": time.time() + max(0.0, seconds)})
 
 
-def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_text=lambda t: None) -> dict:
+def _idle_run(idle, ev: threading.Event, log) -> None:
+    try:
+        idle(ev)
+    except Exception as e:  # noqa: BLE001 - work done while waiting is a head start, done again later if it failed
+        log(f"Việc làm tranh thủ lúc chờ duyệt chưa xong ({str(e)[:200]}): làm tiếp sau.")
+
+
+def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_text=lambda t: None, idle=None) -> dict:
     """Open the gate and wait for the owner. Returns {"notes": {id: text}, "ids": [...]} once they press "Duyệt và đi
     tiếp" (notes may be empty). Raises GateStop on "Dừng" or after minutes() without an answer. An answer given while
-    the video was stopped at this gate is taken at once. `check` is called while waiting (a cancel ends the wait)."""
+    the video was stopped at this gate is taken at once. `check` is called while waiting (a cancel ends the wait).
+    `idle(ev)` is work for the rented card while the owner looks (the voices, the sounds): run beside the wait, it must
+    stop between its pieces once `ev` is set; the answer is acted on only after it has (nothing else touches the
+    storyboard meanwhile)."""
     m = _meta(vid)
     prev = (m.get("gates_done") or {}).get(step)
     if prev:   # answered before (the fixes not acted on yet: the caller does it now)
@@ -110,6 +120,19 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
                              f"tự dừng sau {wait:g} phút nếu chưa duyệt.")
     log(f"Chờ bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục) - máy GPU giữ lại tối đa {wait:g} phút.")
     deadline = now + 60 * wait
+    ev, worker = threading.Event(), None
+    if idle:
+        worker = threading.Thread(target=_idle_run, args=(idle, ev, log), daemon=True, name=f"gate-idle-{vid}")
+        worker.start()
+    try:
+        return _wait(vid, step, wait, deadline, check, step_text)
+    finally:
+        ev.set()
+        if worker:
+            worker.join()
+
+
+def _wait(vid: int, step: str, wait: float, deadline: float, check, step_text) -> dict:
     while True:
         check()
         with _lock:
@@ -130,7 +153,7 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
         time.sleep(POLL)
 
 
-def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, step_text=lambda t: None) -> None:
+def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, step_text=lambda t: None, idle=None) -> None:
     """One review stop: nothing to show = no stop. Approved as it is = go on. Notes = `fix(notes)` drops and notes the
     parts they are about (returns a short text for the log), the gate counts as done (the remade parts are not shown
     again: the owner's rule) and Again is raised so the run makes them anew and goes on by itself."""
@@ -146,7 +169,7 @@ def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, s
                 d = dict(_meta(vid).get("gates_done") or {})
                 d.pop(step, None)
                 _save(vid, gates_done=d)
-    g = ask(vid, step, items, log, check, step_text)
+    g = ask(vid, step, items, log, check, step_text, idle)
     if g.get("applied"):
         return
     notes = g.get("notes") or {}
