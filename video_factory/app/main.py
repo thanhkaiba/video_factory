@@ -1984,6 +1984,35 @@ def video_action(vid: int, action: str, body: dict | None = None):
         db.update_video(vid, meta=meta)
         db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên." + (" Khi đăng bản mới xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
         jobs.enqueue(vid)
+    elif action in ("rebuild", "rebuild_replace"):
+        # The whole picture side made again in the channel's look as it is now (style, close framing, a clip for every
+        # scene, the badge): the script, the voices, the sound effects and the music are kept. Every scene is framed
+        # again (reframe), then all pictures, clips and the thumbnail are drawn anew.
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản để dựng lại hình."))
+        sb["_todo"] = ["reframe", "shots"]
+        for k in ("visual_refs", "continuity_checked", "_prompts_before"):
+            sb.pop(k, None)
+        for sc in sb.get("scenes") or []:
+            sc.pop("image_fault", None)
+            sc.pop("owner_fix", None)
+        jobs.save_storyboard(vid, sb)
+        proj = jobs.project_dir(vid)
+        for i in range(len(sb.get("scenes") or [])):
+            for f in (*jobs.scene_files(vid, i)[1:], jobs.alt_file(vid, i), jobs.clip_file(vid, i)):
+                f.unlink(missing_ok=True)
+        for name in ("final.mp4", "final.key", "thumbnail.jpg", "scenes_at.json"):
+            _unlink_soon(proj / name)
+        meta = dict(v["meta"])
+        if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["delete_old"] = action == "rebuild_replace" and bool(meta.get("youtube_before"))
+        meta.pop("teaser_cut", None)
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Dựng lại toàn bộ hình theo phong cách hiện tại của kênh: giữ kịch bản, giọng, tiếng động và nhạc; khuôn lại "
+                    "mọi cảnh, vẽ lại ảnh, làm clip, thumbnail rồi dựng lại" + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
+        jobs.enqueue(vid)
     elif action in ("restyle", "restyle_replace"):
         # The pictures brought up to the period rules and the video made again, keeping the script, the voices, the music
         # and the sounds: the image prompts are corrected (each side's dress and arms, weapons, the land), real reference

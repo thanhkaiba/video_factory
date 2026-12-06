@@ -417,6 +417,8 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     step("direct", True, direct, "Bỏ qua bước đạo diễn hình ảnh")
     # a story in another time: the arms, dress and land of that time looked up, with real pictures to draw from
     # a video already made, its pictures brought up to the period rules (only the image prompts change): see "restyle"
+    # a video made again in the channel's new look (the "rebuild" action): every scene framed again, each one a clip
+    step("reframe", True, lambda: script.reframe_all(ch, sb, log), "Bỏ qua bước khuôn lại hình")
     step("period", bool(sb.get("period_look")), lambda: script.period_pass(ch, sb, log), "Bỏ qua bước chỉnh mô tả ảnh theo thời đại")
     step("visref", visref.needed(sb), lambda: visref.research(sb, log), "Bỏ qua bước tra cứu hình ảnh thời đó")
     # the shot plan checked before anything is drawn: the scenes that break it are framed again
@@ -2701,6 +2703,8 @@ def run_pipeline(vid: int) -> None:
     # the music's level: the channel's, or what the owner chose for this video when hearing it (music_db, in dB)
     vmeta = db.get_video(vid)["meta"]
     rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
+    from . import brand
+    rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
     if cfg.get("music_review") and track and not vmeta.get("music_ok"):
         # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
         log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")

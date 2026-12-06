@@ -2383,6 +2383,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           <button class="btn fit" id="d-rerender" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
           ${v.youtube_id || v.meta.fb || v.meta.youtube_before?.length || v.meta.fb_before?.length ? `<button class="btn fit" id="d-reup" ${["review", "published", "scheduled"].includes(v.status) && v.has_video ? "" : "disabled"} title="Tải bản dựng hiện tại lên thành video mới; có thể xoá bản cũ">Đăng lại</button>` : ""}
           <button class="btn fit" id="d-revoice" ${isSub || !sb ? "hidden" : ""} ${["review", "error", "cancelled", "published", "scheduled"].includes(v.status) ? "" : "disabled"} title="Đọc lại toàn bộ lời bằng engine và giọng đang đặt cho kênh; ảnh, nhạc, kịch bản giữ nguyên">Đọc lại giọng</button>
+          <button class="btn fit" id="d-rebuild" ${isSub || !sb ? "hidden" : ""} ${["review", "error", "cancelled", "published", "scheduled"].includes(v.status) ? "" : "disabled"} title="Vẽ lại toàn bộ ảnh, clip và ảnh bìa theo phong cách hiện tại của kênh (khung gần, clip mọi cảnh, logo); kịch bản, giọng, tiếng động, nhạc giữ nguyên">Dựng lại hình</button>
           <button class="btn fit" id="d-music" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Đổi nhạc nền</button>
           <button class="btn fit danger" id="d-rewrite" ${isSub ? "hidden" : ""} ${editable ? "" : "disabled"}>Viết lại từ đầu</button>
           ${v.has_video && !["running", "uploading", "queued"].includes(v.status) ? `<button class="btn fit" id="d-purge" title="Xoá file nặng để nhẹ ổ, giữ video trong danh sách">Dọn file</button>` : ""}<span></span></div>
@@ -2466,6 +2467,15 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     if (wipe === null) return;
     if (wipe && !(await sure("Xác nhận lần cuối: xoá vĩnh viễn bản cũ sau khi đăng lại?", "Xoá vĩnh viễn", true))) return;
     act(async () => { if (editable) await saveAll(); await api(`/api/videos/${id}/${wipe ? "republish_replace" : "republish"}`, "POST"); await pollVideos(); await drawDetail(); }, wipe ? "Đang đăng lại; bản cũ sẽ bị xoá khi bản mới lên xong." : "Đang đăng lại; bản cũ được giữ.");
+  };
+  if ($("#d-rebuild")) $("#d-rebuild").onclick = async () => {
+    const was = v.youtube_id || v.meta.fb;
+    if (!(await sure("Dựng lại TOÀN BỘ hình của video này theo phong cách hiện tại của kênh?\nMọi cảnh được khuôn lại, vẽ lại ảnh, làm clip AI và ảnh bìa mới (thuê GPU vài giờ). Kịch bản, giọng, tiếng động, nhạc giữ nguyên."
+      + (was ? "\n\nVideo này đã đăng: bản mới sẽ là MỘT VIDEO MỚI." : "")))) return;
+    const had = was || v.meta.youtube_before?.length;
+    const wipe = had ? await sure("Khi bản mới đăng xong, có XOÁ bản cũ không?\n\nXoá bản cũ: lượt xem, bình luận và link của bản cũ mất vĩnh viễn.\nGiữ bản cũ: bản mới đăng thêm bên cạnh.", "Xoá bản cũ", true, "Giữ bản cũ", true) : false;
+    if (wipe === null) return;
+    act(async () => { document.querySelectorAll("video").forEach((m) => { try { m.pause(); m.removeAttribute("src"); m.load(); } catch {} }); await new Promise((ok) => setTimeout(ok, 400)); await api(`/api/videos/${id}/${wipe ? "rebuild_replace" : "rebuild"}`, "POST"); await pollVideos(); await drawDetail(); }, "Đã đưa vào hàng đợi: dựng lại toàn bộ hình.");
   };
   if ($("#d-revoice")) $("#d-revoice").onclick = async () => {
     const was = v.youtube_id || v.meta.fb;
@@ -2623,7 +2633,9 @@ const CH_FIELDS = [
     F("voice_master", "Xử lý giọng kiểu phòng thu: lọc ù, làm rõ tiếng, giữ âm lượng đều trên nền nhạc", "check"),
     F("sfx", "Tiếng động và nền âm không gian: lấy từ thư viện trên máy (kể cả tiếng đã tải hoặc đã tạo cho video trước) và thư viện miễn phí (CC0) trên mạng, AI biên tập âm thanh duyệt từng tiếng; tiếng nào không có thì máy tự tạo nếu đã cài model Stable Audio Open (trang Hệ thống)", "check"),
     F("sfx_api", "Tạo tiếng động bằng ElevenLabs theo mô tả thay vì tìm trong thư viện (cần API key ElevenLabs; tốn 40 credit cho mỗi giây tiếng động)", "check"),
-    F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number")]],
+    F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number"),
+    F("close_framing", "Khung hình gần, ít người: hầu hết cảnh là cận mặt, cận tay, 1-2 người (hợp với kênh làm clip mọi cảnh; ít lỗi tay chân và người lạ)", "check"),
+    F("watermark", "Đóng logo tròn của kênh (từ ảnh đại diện YouTube) ở góc trên bên trái video", "check")]],
   ["Facebook: đăng lên Trang và boost quảng cáo", [
     F("fb_publish", "Đăng mỗi video lên Trang Facebook đã kết nối (cùng lúc với YouTube)", "check"),
     F("fb_boost", "Tự boost bằng Facebook Ads", "select", "off:Tắt (tôi tự bấm Boost ở từng video)|auto:Tự boost video đang tốt (đạt ngưỡng lượt xem bên dưới)"),

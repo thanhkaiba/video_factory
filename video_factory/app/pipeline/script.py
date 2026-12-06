@@ -249,7 +249,7 @@ def _system(ch: dict) -> str:
         "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
         "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. Do not mention art "
         "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
-        "`motion` between scenes. " + PEOPLE_RULE,
+        "`motion` between scenes. " + PEOPLE_RULE + (" " + CLOSE_FRAMING if ch["config"].get("close_framing") else ""),
         "YouTube metadata, written for search and click-through but always honest about the content: "
         "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
         "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
@@ -1607,6 +1607,76 @@ def revise_shots(ch: dict, sb: dict, log=print) -> int:
     left = len(shot_problems(scenes, openers))
     log(f"Duyệt kế hoạch góc máy: {len(probs)} cảnh phạm luật (trùng khung liền nhau, quá nhiều cảnh xa, cùng nơi cùng góc), "
         f"đã khuôn lại {changed} cảnh" + (f"; còn {left} cảnh chưa ổn." if left else "."))
+    return changed
+
+
+REFRAME_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "shot": {"type": "string", "enum": list(SHOTS)}, "cast": {"type": "array", "items": {"type": "string"}},
+    "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
+    "required": ["index", "shot", "cast", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+    "required": ["scenes"], "additionalProperties": False}
+
+# The close, simple framing of the channels that animate every scene: one or two people near the camera, faces and
+# hands, the object the moment turns on. Few bodies in a picture is also what keeps the image model from breaking
+# them and the video model from walking strangers in.
+CLOSE_FRAMING = ("FRAMING: this channel animates EVERY scene and frames it close and simple, like a hand-drawn animated "
+                 "film: most scenes are `close` (one face and shoulders, the emotion), `medium` (one or two people from the "
+                 "waist up), `hands` (hands doing the action) or `object` (the thing the moment turns on); an "
+                 "`establishing` or `wide` view only to open a new place or time, at most one scene in ten. One person in "
+                 "the picture is best, two when they face each other; three only when the story cannot be told otherwise. "
+                 "The person who speaks a line is the one in the picture, facing the camera or three-quarter, close enough "
+                 "to see the mouth. Never a crowd: a gathering is two people near the camera with the rest out of the frame.")
+
+
+@llm.acting("visual")
+def reframe_all(ch: dict, sb: dict, log=print) -> int:
+    """Every scene framed again for a channel that now animates every scene in a close, simple style: a new shot, its
+    picture described for it (few people, whole, simple poses) and the AI motion of the clip. The narration, the
+    voices and the timing do not change. Returns how many scenes were rewritten."""
+    scenes = sb["scenes"]
+    cast_looks = "".join(f"- {c.get('name')}: {c.get('look', '')}\n" for c in sb.get("cast") or [] if isinstance(c, dict))
+    changed = 0
+    for start in range(0, len(scenes), 30):
+        part = range(start, min(len(scenes), start + 30))
+        listing = "\n".join(
+            f"[{i}] narration: {scenes[i]['narration']}\n    people in it now: {', '.join(scenes[i].get('cast') or []) or '-'}"
+            f" | place: {scenes[i].get('place', '')} | shot now: {scenes[i].get('shot', '')}\n    picture now: {scenes[i]['image_prompt']}"
+            for i in part)
+        before = scenes[start - 1]["image_prompt"] if start else ""
+        out = _ask(
+            _system(ch),
+            "The narration and voices of this video are final. Its pictures are being made again in the channel's new "
+            "look, and EVERY scene becomes a short AI clip. For each listed scene return:\n"
+            f"- `shot` (one of: " + "; ".join(f"{k} = {v}" for k, v in SHOTS.items()) + "). " + CLOSE_FRAMING + " Two "
+            "scenes in a row never have the same shot and the same person.\n"
+            "- `cast`: the names (from 'people in it now') of the characters actually seen in the NEW picture.\n"
+            "- `image_prompt`: 45-90 words of English for the new framing. It starts with the subject and the action, "
+            "spells out every person in it with their full look as the cast list gives it (age, hair, clothes), the place "
+            "and the 1990 village objects, and puts framing and light near the end. Keep the literal moment of the "
+            "narration. " + PEOPLE_RULE + "\n"
+            "- `video_prompt`: one English sentence of small, gentle motion of what is ALREADY in the picture and a steady "
+            "camera or a slow push in (a person who speaks a line: 'she speaks, her lips moving, small nods'; otherwise "
+            "breathing, a blink, hands at work, leaves or smoke moving). Never anyone arriving, entering, passing or "
+            "appearing, never an object moving by itself, never a pan.\n\n"
+            f"CAST\n{cast_looks or '(none)'}\nSetting: {sb.get('setting', '')}\n"
+            + (f"The scene before these: {before}\n" if before else "")
+            + f"\nSCENES\n{listing}\n\nReturn every listed index.",
+            REFRAME_SCHEMA, max_tokens=16000)
+        for row in out.get("scenes") or []:
+            try:
+                i = int(row["index"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            text = str(row.get("image_prompt") or "").strip()
+            if i not in part or len(text) < 40 or row.get("shot") not in SHOTS:
+                continue
+            sc = scenes[i]
+            sc["shot"], sc["image_prompt"] = row["shot"], text
+            sc["video_prompt"] = str(row.get("video_prompt") or "").strip() or "slow push in, she breathes softly"
+            had = set(sc.get("cast") or [])
+            sc["cast"] = [x for x in row.get("cast") or [] if x in had]
+            changed += 1
+    log(f"Khuôn lại hình cho phong cách mới: {changed}/{len(scenes)} cảnh có góc máy, mô tả ảnh và chuyển động clip mới.")
     return changed
 
 

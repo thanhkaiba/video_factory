@@ -161,6 +161,8 @@ CHANNEL_DEFAULTS = {
     "negative_prompt": "text, watermark, logo, blurry, deformed hands, extra fingers, extra arms, bad anatomy",
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
+    "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
+    "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
     "transition": "mix",  # mix | fade | slide | zoom | cut
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
     "history_marks": False,
