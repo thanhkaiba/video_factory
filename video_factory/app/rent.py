@@ -541,7 +541,11 @@ def ensure(log=print, features: set[str] | None = None) -> None:
                     missing -= {f for j in _later() for f in j["features"]}
                 # tried and failed (sounds are optional): done without
                 missing -= set(((h.get("pull") or {}).get("failed")) or []) | set(((h.get("pull_more") or {}).get("failed")) or [])
-                if missing:
+                if missing and not features:
+                    # a general "is it up?" (a machine taken up again after a restart lost its background list): the
+                    # rest is pulled in the background, never waited for here (each step waits for its own by name)
+                    _pull_later([missing], log)
+                elif missing:
                     _pull_more(missing, log)
                 _s["idle_since"] = 0.0
                 return
