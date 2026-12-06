@@ -179,8 +179,8 @@ class SetsTest(unittest.TestCase):
         self.assertEqual(len(refs), 4)
         self.assertIn("Cường", refs[0][0])          # who speaks comes first
         self.assertIn("Thảo", refs[1][0])
-        self.assertTrue(all("Huệ" not in t for t, _ in refs))   # a third face is never given
-        self.assertIn("from the gate", refs[2][0])
+        self.assertIn("Huệ", refs[2][0])            # a third face: drawn from words alone, she came out as a copy of another
+        self.assertIn("from the gate", refs[3][0])  # the place; no room left for the object (four pictures at most)
         self.assertIn("each appear exactly once", lead)
         self.assertNotIn("never", lead.lower())
         refs, _ = sets.scene_refs(self.ch, {}, {**sc, "shot": "close"})   # a close shot: no place behind
