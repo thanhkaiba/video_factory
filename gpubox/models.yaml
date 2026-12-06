@@ -5,7 +5,7 @@
 #           flux3 = FLUX 3 Klein bf16 (workflows/flux3_klein.json, the default), qwen21 = Qwen-Image 2.1 bf16
 #           (workflows/qwen_image_2_1_bf16.json, ~32 GB)
 #   clips   AI clips (Wan 2.2 i2v 14B fp8_scaled + lightx2v 4-step LoRA: workflows/video_wan2_2_i2v.json)
-#   lipsync speaking clips (InfiniteTalk single on Wan 2.1 I2V 14B 480p fp8, wav2vec2 chinese base: app/pipeline/lipsync.py)
+#   lipsync speaking clips (InfiniteTalk single + multi patches on Wan 2.1 I2V 14B 480p fp8, wav2vec2 chinese base: app/pipeline/lipsync.py)
 #   music   background music (ACE-Step 1.5 XL SFT bf16: workflows/music_ace_step_1_5_xl_sft.json)
 #   tts     VoxCPM2 with the owner's voices
 #   sfx     MMAudio sound effects
@@ -39,6 +39,8 @@ comfy:
   - {file: diffusion_models/Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors, features: [lipsync]}
   - {file: loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors, features: [lipsync]}
   - {file: model_patches/wan2.1_infiniteTalk_single_fp16.safetensors, features: [lipsync]}
+  # two-speaker mode (only the speaker's mouth moves when others' faces show): the multi patch (in R2 since 2026-12-07)
+  - {file: model_patches/wan2.1_infiniteTalk_multi_fp16.safetensors, features: [lipsync]}
   - {file: audio_encoders/wav2vec2-chinese-base_fp16.safetensors, features: [lipsync]}
 
   - {file: diffusion_models/acestep_v1.5_xl_sft_bf16.safetensors, features: [music]}
