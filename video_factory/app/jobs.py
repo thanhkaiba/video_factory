@@ -441,6 +441,9 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
     # the facts worth reading on screen, the journeys worth a map (long videos; a channel setting)
     step("rhythm", cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short", lambda: script.rhythm_pass(ch, sb, log), "Bỏ qua bước lên nhịp dựng")
     step("recheck", True, lambda: _recheck_pictures(vid, sb, log), "Bỏ qua bước soát lại ảnh cũ")   # a history channel: when and where, on screen
+    # the owner's review stops (gates.py): the director's looks, places, objects and shot choices are made here with the
+    # script, never on a rented machine waiting for them (the owner, 2026-12-06)
+    step("sets", gates.on(cfg), lambda: _sets_ready(ch, sb, vid, log), "Bỏ qua bước đạo diễn chọn bộ ảnh mẫu")
     sb.pop("_todo", None)
     save_storyboard(vid, sb)
 
@@ -911,6 +914,16 @@ def _new_looks(sb: dict, looks: dict[str, tuple[str, str]], log) -> None:
                     sc["image_prompt"] = sc["image_prompt"].replace(old, new)
                     k += 1
             log(f"Mô tả mới của {name} thay vào {k} cảnh.")
+
+
+def _sets_ready(ch: dict, sb: dict, vid: int, log) -> bool:
+    """The director's part of the sets done now, on this machine (no GPU): after the script, or before a rental for a
+    script written earlier. False when there was nothing to do or it did not work (the run tries again with the voices)."""
+    cfg = ch["config"]
+    n = len(sb.get("scenes") or [])
+    if not _sets_wanted(ch, cfg, sb, vid, n) or sb.get("sets_key") == sets.key(sb):
+        return False
+    return _sets_take(_sets_prep(ch, sb, log), sb, vid, log)
 
 
 def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
@@ -2228,7 +2241,7 @@ def run_pipeline(vid: int) -> None:
         ch, cfg = _with_length(ch, sb)
         if len(sb.get("parts") or []) > 1:
             ch = _start_serial(ch, vid, v, sb, research_text, log)
-        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
+        sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm", "sets"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
         log(f"Kịch bản xong: {len(sb['scenes'])} cảnh.")
@@ -4234,6 +4247,20 @@ def _rent_turn() -> bool:
     for x in queued:
         ch = db.get_channel(x["channel_id"])
         sb = load_storyboard(x["id"])
+        # a script written before the review stops were on: the director's part of the sets is made now, before a card
+        # is rented (a rented machine never waits for it)
+        if ch and sb and gates.on(ch["config"]) and sb.get("sets_key") != sets.key(sb) and (sb.get("review") or {}).get("passed") is not False                 and _ahead["failed"].get(x["id"], 0) <= time.time() and _sets_wanted(ch, ch["config"], sb, x["id"], len(sb.get("scenes") or [])):
+            def note(m, v=x["id"]):
+                db.log(v, m)
+            note("GPU thuê: đạo diễn chọn bộ ảnh mẫu trước khi thuê card đồ hoạ.")
+            try:
+                _sets_ready(ch, sb, x["id"], note)
+            except llm.QuotaError as e:   # the AI is out for now: the video is not held for it (made with the voices)
+                _ahead["failed"][x["id"]] = e.retry_at or time.time() + 30 * 60
+            except Exception as e:  # noqa: BLE001 - made with the voices instead, as before
+                _ahead["failed"][x["id"]] = time.time() + 30 * 60
+                note(f"Chưa lập được bộ ảnh mẫu trước khi thuê máy ({str(e)[:200]}); làm lúc đọc giọng.")
+            return True
         # a script already written counts only once it passed its review: one stopped under the channel's minimum score
         # (tried again) is fixed and reviewed here too, before any card is rented
         if not ch or ch["config"].get("content_type") == "vietsub" or (sb and (sb.get("review") or {}).get("passed") is not False) or _ahead["failed"].get(x["id"], 0) > time.time():
