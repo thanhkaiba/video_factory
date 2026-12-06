@@ -190,3 +190,29 @@ def describe(layout, items=None, horizon=None) -> str:
     if hz is not None:
         parts.append("the thin grey line is the horizon, the eye level of the camera")
     return "the layout of this picture, drawn on black: " + "; ".join(parts)
+
+
+def regions(layout, width: int, height: int, folder: Path, margin: float = 0.18) -> list[tuple[dict, Path]]:
+    """One mask per person (white where they are, black elsewhere) at the picture's size: the box their figure fills,
+    a little larger. For regional conditioning: each person's own words and face only inside their box."""
+    from PIL import Image, ImageDraw
+
+    out = []
+    for f in people(layout):
+        h = f["size"] * height
+        pts = [(f["x"] * width + x * h, f["feet"] * height - y * h) for x, y in _turn(_pose(f["pose"]), f["facing"]).values()]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+        # a figure is thin: its box is at least half as wide as it is tall (shoulders, sleeves, a skirt)
+        cx, half = (max(xs) + min(xs)) / 2, max(bw, bh * .5) / 2
+        box = [max(0, cx - half * (1 + margin)), max(0, min(ys) - bh * margin), min(width, cx + half * (1 + margin)),
+               min(height, max(ys) + bh * margin * .5)]
+        key = hashlib.sha1(json.dumps([f, width, height, margin], sort_keys=True).encode()).hexdigest()[:16]
+        p = folder / f"region_{key}.png"
+        if not p.exists():
+            img = Image.new("L", (width, height), 0)
+            ImageDraw.Draw(img).rectangle(box, fill=255)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            img.save(p)
+        out.append((f, p))
+    return out

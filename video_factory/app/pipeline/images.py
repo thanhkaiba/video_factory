@@ -540,6 +540,48 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
     return wf
 
 
+def add_regions(wf: dict, regions: list[dict], base_strength: float = 0.5) -> dict:
+    """Regional conditioning with ComfyUI's own nodes (any model whose prompt is a CLIPTextEncode, the FLUX family):
+    each region {"text", "mask" (an uploaded white-on-black picture), "refs" (uploaded pictures)} gets its own
+    encoding of its own words, its own reference pictures only (ReferenceLatent) and is held to its mask
+    (ConditioningSetMask); the whole picture's prompt stays over everything at `base_strength`. One face per region:
+    the model has no other face there to copy onto that person (Tập 4: one face given, everyone wore it)."""
+    sampler = next((n for n in wf.values() if "Sampler" in n.get("class_type", "") and isinstance(n.get("inputs", {}).get("positive"), list)), None)
+    if sampler is None:
+        raise ImageError("Workflow ảnh không có sampler để gắn vùng riêng.")
+    pos = wf.get(str(sampler["inputs"]["positive"][0])) or {}
+    clip = pos.get("inputs", {}).get("clip") if pos.get("class_type") == "CLIPTextEncode" else None
+    if clip is None:   # the base may already be a reference chain: walk back to its text encoder
+        node = pos
+        while node and node.get("class_type") != "CLIPTextEncode" and isinstance(node.get("inputs", {}).get("conditioning"), list):
+            node = wf.get(str(node["inputs"]["conditioning"][0]))
+        clip = (node or {}).get("inputs", {}).get("clip")
+    vae = next((n["inputs"]["vae"] for n in wf.values() if n.get("class_type") == "VAEDecode" and isinstance(n.get("inputs", {}).get("vae"), list)), None)
+    if clip is None or vae is None:
+        raise ImageError("Workflow ảnh không có bộ mã hoá chữ CLIPTextEncode / VAE: không gắn được vùng riêng.")
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+
+    def new(cls: str, **inputs) -> list:
+        nonlocal nxt
+        wf[str(nxt)] = {"class_type": cls, "inputs": inputs}
+        nxt += 1
+        return [str(nxt - 1), 0]
+
+    whole = new("ConditioningSetAreaStrength", conditioning=sampler["inputs"]["positive"], strength=float(base_strength))
+    out = whole
+    for r in regions:
+        cond = new("CLIPTextEncode", clip=clip, text=str(r.get("text") or ""))
+        for name in r.get("refs") or []:
+            img = new("LoadImage", image=name)
+            small = new("ImageScaleToTotalPixels", image=img, upscale_method="lanczos", megapixels=0.5, resolution_steps=16)
+            cond = new("ReferenceLatent", conditioning=cond, latent=new("VAEEncode", pixels=small, vae=vae))
+        mask = new("ImageToMask", image=new("LoadImage", image=r["mask"]), channel="red")
+        cond = new("ConditioningSetMask", conditioning=cond, mask=mask, strength=1.0, set_cond_area="default")
+        out = new("ConditioningCombine", conditioning_1=out, conditioning_2=cond)
+    sampler["inputs"]["positive"] = out
+    return wf
+
+
 def _qwen_references(wf: dict, enc: dict, image_names: list[str]) -> dict:
     """Qwen-Image 2.1: each picture loaded and given to its text encoder as images.image_<k>; the prompt's "(k)" /
     "The reference image" become the <imagek> the model is trained to read. The picture keeps its own size (the
@@ -587,7 +629,8 @@ _uploaded: set = set()   # (ComfyUI address, picture name) sent already
 _STEPS: dict = {}   # {"n": steps} while a measurement run overrides the setting (golden.run)
 
 
-def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None,
+                    regions: list[dict] | None = None) -> None:
     negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}, {OBJECT_NEG}" if negative.strip() else f"{ANATOMY_NEG}, {OBJECT_NEG}"
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
     # the number of sampling steps is where a picture's time goes (measured: 16 steps x 2.7 s without a reference,
@@ -598,10 +641,19 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
         for node in wf.values():
             if "Sampler" in str(node.get("class_type")) and isinstance(node.get("inputs", {}).get("steps"), int):
                 node["inputs"]["steps"] = steps
-    if refs:
+    regions = [r for r in regions or [] if r.get("mask")] if not any(n.get("class_type") == "TextEncodeQwenImage21" for n in wf.values()) else []
+    if refs or regions:
         if not comfy_takes_refs():
             raise ImageError(f"Workflow {config.get('image_workflow')} không đọc được ảnh chân dung; chọn FLUX 3 Klein để giữ mặt nhân vật trên máy.")
-        wf = add_references(wf, _upload_refs(refs))
+        # every picture of this drawing uploaded in one go (a helper reads them all from one list)
+        paths = list(refs or []) + [p for r in regions for p in [r["mask"], *(r.get("refs") or [])]]
+        names = iter(_upload_refs(paths))
+        base = [next(names) for _ in refs or []]
+        mapped = [{"text": r.get("text", ""), "mask": next(names), "refs": [next(names) for _ in r.get("refs") or []]} for r in regions]
+        if base:
+            wf = add_references(wf, base)
+        if mapped:
+            wf = add_regions(wf, mapped, float(config.get("region_base_strength") or 0.5))
     tmp = out.with_name(out.stem + ".part.png")
     tmp.write_bytes(comfy_run(wf, "images"))
     try:
@@ -779,7 +831,9 @@ def positive(prompt: str) -> str:
     return re.sub(r"(?:\s*" + re.escape(_EMPTY) + r"\.){2,}", " " + _EMPTY + ".", out).replace(",,", ",").strip()
 
 
-def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None) -> None:
+def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None,
+             regions: list[dict] | None = None) -> None:
+    """`regions` (ComfyUI only, FLUX-family workflows): [{"text", "mask": Path, "refs": [Path]}] - see add_regions."""
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
     prompt = positive(prompt)
     backend = backend or config.get("image_backend")
@@ -789,7 +843,7 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
     if backend == "comfyui":
         if on_helper():
             try:
-                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                _comfy_generate(prompt, negative, width, height, out, seed, refs, regions)
                 n = _drawn_by[_tls.base] = _drawn_by.get(_tls.base, 0) + 1
                 if n == 1 and _log_hook:
                     _log_hook(f"Máy phụ {helper_name(_tls.base)} vẽ ảnh cùng máy này.")
@@ -806,7 +860,7 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
                 _tls.base = None
         for attempt in range(3):
             try:
-                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                _comfy_generate(prompt, negative, width, height, out, seed, refs, regions)
                 return
             except http.HttpError as e:
                 raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e

@@ -627,6 +627,56 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     return refs, lead + "The scene:"
 
 
+POSE_WORDS = {"stand": "standing", "walk": "walking", "sit": "sitting on the ground", "kneel": "kneeling", "crouch": "crouching", "lie": "lying down"}
+FACING_WORDS = {"front": "facing the viewer", "back": "seen from behind, back to the viewer", "left": "seen from the side, turned to the left",
+                "right": "seen from the side, turned to the right"}
+
+
+def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[list[tuple[str, Path]], str, list[dict]]:
+    """The scene drawn region by region (the channel's "regions"): (the whole picture's references - the place and the
+    object, no face -, the lead text, the regions). Each person of the director's blocking gets a region: their box,
+    their own words (look, pose, facing, expression) and only their own face. ([], "", []) when the scene is not
+    blocked: it is drawn as before (scene_refs)."""
+    figs = layout.people(sc.get("layout"))
+    if not figs or (sc.get("shot") or "") in ("hands", "object"):
+        return [], "", []
+    cid, w, h = ch["id"], size[0], size[1]
+    as_ = sc.get("cast_as") or {}
+    acting = sc.get("acting") or {}
+    regs = []
+    for f, mask in layout.regions(figs, w, h, config.DATA / "tmp" / "layouts"):
+        name = as_.get(f["who"], f["who"])
+        who = cast.find(cid, name) if f["who"] != "extra" else None
+        face = pic(cid, name, "portrait") if who else None
+        look = (who or {}).get("look") or "a villager of the story's time and place, in plain everyday clothes"
+        feel = acting.get(f["who"]) or acting.get(name) or ""
+        text = f"{look}, {POSE_WORDS[f['pose']]}, {FACING_WORDS[f['facing']]}" + (f", {feel}" if feel else "")
+        if face is not None and face.exists() and f["facing"] != "back":
+            text = "The person in the reference image, " + text
+            regs.append({"text": text, "mask": mask, "refs": [face], "who": f["who"]})
+        else:
+            regs.append({"text": text, "mask": mask, "refs": [], "who": f["who"]})
+    base: list[tuple[str, Path]] = []
+    setup = sc.get("setup") or ""
+    if setup and (sc.get("shot") or "") != "close":
+        place, angle = setup.split("|", 1)
+        f = plate(cid, place, angle)
+        if f.exists():
+            base.append((f"{place}, the place where this scene happens", f))
+    for name in sc.get("props") or []:
+        f = thing(cid, name)
+        if f.exists():
+            base.append((f"the {name}", f))
+            break
+    where = lambda x: "on the left" if x < .38 else ("on the right" if x > .62 else "in the middle")   # noqa: E731
+    n = len(figs)
+    lead = (("The reference images show " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(base)) + ". ") if base else "") + (
+        f"Paint ONE single full-frame illustration of the scene below, one continuous view filling the whole frame, with exactly "
+        f"{n} {'people' if n > 1 else 'person'}: " + ", ".join(f"{'a villager' if f['who'] == 'extra' else f['who']} {where(f['x'])}"
+                                                           for f in sorted(figs, key=lambda f: f["x"])) + ". The scene:")
+    return base, lead, regs
+
+
 def described(cid: int, sb: dict, prompt: str) -> list[str]:
     """The episode's characters a picture's words describe by age ("a 26-year-old Vietnamese woman" is Huệ), an age
     only one of them has."""
