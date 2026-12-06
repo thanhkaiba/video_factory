@@ -532,8 +532,13 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     as_ = sc.get("cast_as") or {}
     acting = sc.get("acting") or {}
     speak = [w for w in sc.get("speakers") or [] if w in (sc.get("cast") or [])]
+    # a character the picture's words describe though the scene does not list them (Huệ standing behind Thảo in Tập 4's
+    # scene 6) gets their face too: drawn from words alone she came out as a second Thảo
+    prompt = sc.get("image_prompt") or ""
+    seen = [c["name"] for c in cast.load(cid) if c.get("look") and c["name"] not in (sc.get("cast") or [])
+            and any(len(t) >= 40 and t in prompt for t in (c["look"][:60], (c.get("face") or "")[:60]))]
     feel = []
-    for base in list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]:
+    for base in list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]:
         name = as_.get(base, base)
         who = cast.find(cid, name)
         f = pic(cid, name, "portrait")
@@ -558,7 +563,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
         return [], ""
     # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
     # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
-    names = list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]
+    names = list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
     lead = ("The reference images show, in order, " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". "
             "Paint ONE single full-frame illustration of the scene below, one continuous view filling the whole frame. "
             + (f"{' and '.join(names)} {'each appear' if len(names) > 1 else 'appears'} exactly once, with the face, features "
