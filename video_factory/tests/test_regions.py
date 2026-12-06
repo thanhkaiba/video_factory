@@ -132,12 +132,23 @@ class RegionsTest(unittest.TestCase):
                          {"what": "split-bamboo stake", "x": .6, "y": .85, "w": .3, "h": .05},
                          {"what": "veranda", "x": 0, "y": .1, "w": .5, "h": .3}]}
         rows = {r["id"]: r["desc"] for r in json.loads(sets.scene_boxes(self.ch, {}, sc, (1344, 768))[2])}
-        self.assertIn("under Cường", rows["straw_mat_1"])                    # a mat: they sit on it
+        self.assertIn("with Cường on it", rows["straw_mat_1"])               # a mat: they sit on it
         self.assertIn("in front of Cường", rows["brass_tray_on_mat_2"])       # a tray "on mat" is still a tray
         self.assertNotIn("under", rows["brass_tray_on_mat_2"])
         self.assertIn("in front of Huệ", rows["split_bamboo_stake_3"])        # the scene's prop on her body: before her
         self.assertIn("the thing this picture is about", rows["split_bamboo_stake_3"])
         self.assertEqual(rows["veranda_4"], "the veranda")                     # behind everyone: nothing said
+        # a hedge is not the stake because both are bamboo; a pen the woman stands before (feet in frame) is not in front
+        sc2 = {"shot": "medium", "props": ["the bamboo stake", "the duck pen"],
+               "layout": [{"who": "Cường", "x": .5, "feet": .9, "size": .6, "pose": "stand", "facing": "back"}],
+               "things": [{"what": "bamboo hedge with gate", "x": 0, "y": .1, "w": 1, "h": .3},
+                          {"what": "long duck pen full of ducks", "x": .2, "y": .4, "w": .7, "h": .35},
+                          {"what": "bamboo stake on the bricks", "x": .4, "y": .87, "w": .2, "h": .06}]}
+        r2 = {r["id"]: r["desc"] for r in json.loads(sets.scene_boxes(self.ch, {}, sc2, (1344, 768))[2])}
+        self.assertEqual(r2["bamboo_hedge_with_gate_1"], "the bamboo hedge with gate")
+        self.assertNotIn("in front", r2["long_duck_pen_full_of_ducks_2"])
+        self.assertIn("the thing this picture is about", r2["long_duck_pen_full_of_ducks_2"])
+        self.assertIn("in front of Cường", r2["bamboo_stake_on_the_bricks_3"])
 
     def test_the_workflow_holds_each_region_to_its_mask(self):
         wf = images.add_references(json.loads(json.dumps(WF)), ["place.png"])

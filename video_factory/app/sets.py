@@ -753,26 +753,36 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {facing}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")
-    props = {x for p in sc.get("props") or [] for x in re.findall(r"[a-z]{3,}", str(p).lower())} - {"the", "and", "with"}
+    # the scene's own props by their head noun ("the bamboo stake": stake) - by any word, "bamboo hedge with gate" was
+    # taken for the stake and told to stand in front of Thảo (Tập 4 scene 1)
+    props = {w_[-1] for p in sc.get("props") or [] if (w_ := re.findall(r"[a-z]{3,}", str(p).lower()))}
+    heads = {}
     for n, t in enumerate(objs, 1):
         rid = _slug(t["what"], n)
-        key = bool(props & set(re.findall(r"[a-z]{3,}", t["what"].lower())))   # one of the scene's own props
         near = [f for f in figs if _overlap(t, layout.box(f, w, h, 0.08), w, h)]
-        head = re.split(r"\s(?:on|in|with|by|near|of|behind|under|at)\s", t["what"].lower())[0]   # "brass tray on mat": a tray
-        spread = bool(re.search(r"\b(?:mat|mats|rug|carpet|bed|cot|blanket|cloth|sheet|floor|platform|bench|hammock)\b", head))
-        under = [f for f in near if spread and t["y"] < f["feet"] < t["y"] + t["h"]]   # a mat, a bed: they sit or lie on it
-        before = [f for f in near if f not in under and (key or t["y"] + t["h"] >= f["feet"] - 0.005)]   # before their feet, or what the scene is about
+        head = re.split(r"\s(?:on|in|with|by|near|of|behind|under|at|held|holding)\s", t["what"].lower())[0]   # "brass tray on mat": a tray
+        heads[id(t)] = head
+        key = bool(props & set(re.findall(r"[a-z]{3,}", head)))   # one of the scene's own props
+        spread = bool(re.search(r"\b(?:mat|mats|rug|carpet|bed|cot|blanket|cloth|sheet|floor|platform|bench|hammock|veranda|porch|"
+                                r"terrace|steps?|stairs)\b", head))
+        under = [f for f in near if spread and t["y"] < f["feet"] < t["y"] + t["h"]]   # a mat, a bed, a veranda: they are on it
+        # in front of someone: it reaches lower in the frame than their feet (nearer to the camera); or the scene's own
+        # prop on someone the frame cuts at the waist, where nothing can be lower than their feet (Tập 4 scene 1). Not
+        # the prop alone: a duck pen the woman faces was put in front of her (scene 5)
+        before = [f for f in near if f not in under and (t["y"] + t["h"] >= f["feet"] - 0.005 or (key and f["feet"] > 1.0))]
         where = ((f", in front of {' and '.join(_who(f, as_) for f in before)}, nearer to the viewer than "
                   f"{'them' if len(before) > 1 else 'that person'}, nothing covering it") if before else "") + (
-                 f", on the ground under {' and '.join(_who(f, as_) for f in under)}" if under else "")
+                 f", with {' and '.join(_who(f, as_) for f in under)} on it" if under else "")
+        if (sc.get("shot") or "") == "hands" and re.search(r"\bhands?\b", head):   # the director boxed the hand itself
+            where += ", a correct left or right hand with five fingers"
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
                      "desc": f"the {t['what']}{where}" + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
-    if (sc.get("shot") or "") == "hands":
+    if (sc.get("shot") or "") == "hands" and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
         # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
         # from the top, mirrored (Tập 4 scene 18)
-        held = next((t for t in objs if re.search(r"\b(?:held|holding|hands?|grip\w*)\b", t["what"].lower())), None) or next(
-            (t for t in objs if props & set(re.findall(r"[a-z]{3,}", t["what"].lower()))), None)
+        held = next((t for t in objs if re.search(r"\b(?:held|holding|grip\w*)\b", t["what"].lower())), None) or next(
+            (t for t in objs if props & set(re.findall(r"[a-z]{3,}", heads[id(t)]))), None)
         box = ([max(0.0, held["x"] - .15) * w, (held["y"] + held["h"] * .3) * h, min(1.0, held["x"] + held["w"] + .15) * w, h]
                if held else [.25 * w, .45 * h, .75 * w, h])
         owner = cast.find(cid, as_.get(c, c)) if (c := next(iter(sc.get("cast") or []), None)) else None
