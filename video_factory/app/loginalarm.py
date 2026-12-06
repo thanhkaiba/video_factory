@@ -1,6 +1,6 @@
 """Says out loud, on this machine's speakers, that Claude Code is signed out here, so whoever sits near it signs in
 again. The people named are the managers of the owner's channels on the portal (the part of their email before
-the @). Said at most every 15 minutes, only while Claude Code is installed and has no sign-in: none handed out by
+the @). Said every 10 minutes, only while Claude Code is installed and has no sign-in: none handed out by
 the server, no login saved on this machine, or the last call refused for want of one.
 """
 from __future__ import annotations
@@ -15,8 +15,8 @@ from pathlib import Path
 
 from . import config
 
-EVERY = 15 * 60          # between two warnings
-LOOK = 5 * 60            # how often the sign-in is looked at
+EVERY = 10 * 60          # between two warnings (the owner: every 10 minutes)
+LOOK = 2 * 60            # how often the sign-in is looked at
 _state = {"said": 0.0, "refused": 0.0, "names": ("", 0.0)}
 _lock = threading.Lock()
 
