@@ -4971,6 +4971,46 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     }
   }
 
+  // ---------------------------------------------------------------- warnings the owner posts (hub/notices)
+  // {title, body, kind: "warn", channels: {key: true} (none = every manager), link, at, until}: e.g. "Claude must be
+  // signed in again on the machines". A red bar on every admin page until the reader taps "Đã hiểu" (remembered on this
+  // device), one line in the bell, and pushed to their phones by the server (pushOnNotice in functions/push.js).
+  const OKKEY = () => `vf-notice-ok-${R().uid()}-${myKey() || "owner"}`;
+  const noticeFor = (n) => boss() || !n.channels || Object.keys(n.channels).some((k) => H.channels?.[k]?.managers?.[myKey()]);
+  async function loadNotices() {
+    const all = (await R().rest("GET", "hub/notices").catch(() => null)) || {};
+    const t = now(), live = {};
+    for (const [id, n] of Object.entries(all)) {
+      if (!n || typeof n !== "object" || !n.title) continue;
+      const gone = (n.until || (n.at || 0) + 14 * 86400000) < t;
+      if (gone) { if (boss()) R().rest("DELETE", `hub/notices/${encodeURIComponent(id)}`).catch(() => {}); continue; }  // old ones leave by themselves
+      if (noticeFor(n)) live[id] = n;
+    }
+    H.notices = live;
+    for (const [id, n] of Object.entries(live)) notify(`n:${id}`, `${n.title}${n.body ? " — " + n.body : ""}`, n.kind === "info" ? "done" : "warn", n.link || "", "", n.body || "");
+    drawNotices();
+  }
+  function drawNotices() {
+    let ok = {}; try { ok = JSON.parse(localStorage.getItem(OKKEY()) || "{}"); } catch {}
+    const show = Object.entries(H.notices || {}).filter(([id]) => !ok[id]).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+    let bar = q("#vf-notice");
+    if (!show.length || !H.active) { bar?.remove(); return; }
+    if (!bar) {
+      bar = document.createElement("div"); bar.id = "vf-notice"; bar.setAttribute("role", "alert");
+      bar.style.cssText = "position:sticky;top:0;z-index:9990;background:#b91c1c;color:#fff;padding:10px 14px;margin:0 0 8px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:14px;line-height:1.45";
+      const v = q("#view"); if (v?.parentElement) v.parentElement.insertBefore(bar, v); else document.body.prepend(bar);  // above the page, under its header
+      bar.addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-notice-ok],[data-notice-del]"); if (!b) return;
+        const id = b.dataset.noticeOk || b.dataset.noticeDel;
+        if (b.dataset.noticeOk) { let o = {}; try { o = JSON.parse(localStorage.getItem(OKKEY()) || "{}"); } catch {} o[id] = now(); try { localStorage.setItem(OKKEY(), JSON.stringify(o)); } catch {} drawNotices(); return; }
+        sure("Gỡ thông báo này cho mọi người?", "Gỡ").then((y) => y && run(async () => { await R().rest("DELETE", `hub/notices/${encodeURIComponent(id)}`); delete H.notices[id]; drawNotices(); }, "Đã gỡ thông báo."));
+      });
+    }
+    bar.innerHTML = show.map(([id, n]) => `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;max-width:1100px;margin:0 auto${show.length > 1 ? ";padding:4px 0" : ""}">`
+      + `<span aria-hidden="true" style="font-size:20px;line-height:1">⚠</span><div style="flex:1;min-width:220px"><b style="font-size:15px">${e(n.title)}</b>${n.body ? `<div style="white-space:pre-line;opacity:.95">${e(n.body)}</div>` : ""}</div>`
+      + `<span style="display:flex;gap:6px;flex:0 0 auto">${n.link ? `<a class="btn small" style="background:#fff;color:#b91c1c;border-color:#fff" href="${e(n.link)}">Xem</a>` : ""}<button type="button" class="btn small" style="background:#fff;color:#b91c1c;border-color:#fff" data-notice-ok="${e(id)}">Đã hiểu</button>${boss() ? `<button type="button" class="btn small" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.7)" data-notice-del="${e(id)}" title="Gỡ thông báo khỏi portal của mọi người">Gỡ</button>` : ""}</span></div>`).join("");
+  }
+
   // ---------------------------------------------------------------- keys, by what they are for and who provides them
   const BRAND = {
     anthropic: { name: "Anthropic · Claude API", domain: "anthropic.com", color: "#d97757", get: "https://console.anthropic.com/settings/keys" },
@@ -6223,13 +6263,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // the whole machine list (abilities, channel fit, a new machine) only every 10 minutes, or on a machine's own page every 2
     const every = H.route.page === "machine" ? 120000 : 600000;
     if (Date.now() - (H.workersAt || 0) > every) { H.workersAt = Date.now(); await loadWorkers().catch(() => {}); watchBeats(); }
+    if (Date.now() - (H.noticesAt || 0) > 600000) { H.noticesAt = Date.now(); loadNotices().catch(() => {}); }
     if (!H.active) return;
     watchMachines();
     drawSide();
     if (H.route.page === "machines") { refreshMachineOverview(); viewOnly(); }
     if (H.route.page === "dash") drawDashLive();
   }
-  function leave() { H.active = false; H.dirty = false; stopJobs(); $v()?.removeAttribute("aria-busy"); document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }
+  function leave() { H.active = false; H.dirty = false; stopJobs(); q("#vf-notice")?.remove(); $v()?.removeAttribute("aria-busy"); document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }
   async function open() {
     H.active = true;
     document.body.classList.add("vf-hub");
@@ -6268,6 +6309,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!H.active) return;
     { const cur = document.documentElement.dataset.show; if (R().role() === "member" && cur && !themeOk(cur)) window.VFStudio?.show?.set(allowedThemes()[0], true); }   // a theme Admin tổng has since taken away
     watchMachines();
+    H.noticesAt = Date.now(); loadNotices().catch(() => {});
     if (!H.started) {
       H.started = true;
       kicked().catch(() => {}); seen();
