@@ -114,10 +114,14 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
         raise GateStop(f"Bạn bấm Dừng ở bước duyệt {STEPS.get(step, step)}.")
     now = time.time()
     wait = minutes()
-    _save(vid, gate={"step": step, "title": STEPS.get(step, step), "items": items, "opened": now,
-                     "deadline": now + 60 * wait, "stopped": False}, gate_answer=None, next_gate=None)
-    db.notify(vid, "review", f"Đến lượt bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục). Máy GPU đang chờ, "
-                             f"tự dừng sau {wait:g} phút nếu chưa duyệt.")
+    # the same stop still open (the app restarted while the owner looked): kept as the page shows it, with a fresh
+    # wait, so an answer typed on that page still counts
+    same = g.get("step") == step and not g.get("stopped") and g.get("opened")
+    _save(vid, gate={"step": step, "title": STEPS.get(step, step), "items": items, "opened": g["opened"] if same else now,
+                     "deadline": now + 60 * wait, "stopped": False}, **({} if same else {"gate_answer": None}), next_gate=None)
+    if not same:
+        db.notify(vid, "review", f"Đến lượt bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục). Máy GPU đang chờ, "
+                                 f"tự dừng sau {wait:g} phút nếu chưa duyệt.")
     log(f"Chờ bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục) - máy GPU giữ lại tối đa {wait:g} phút.")
     deadline = now + 60 * wait
     ev, worker = threading.Event(), None
