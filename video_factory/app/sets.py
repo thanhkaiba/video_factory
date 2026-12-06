@@ -796,6 +796,11 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         f = plate(cid, place, angle)
         if f.exists():
             refs.append((f"{place}, the place where this scene happens", f))
+    for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
+        f = thing(cid, name)
+        if f.exists() and len(refs) < 4:
+            refs.append((f"the {name}, how it looks", f))
+            break
     n = len(figs)
     count = (f"with exactly {n} {'people' if n > 1 else 'person'}, each in their own box" if n
              else "of the hands and objects below, each object in its own box")

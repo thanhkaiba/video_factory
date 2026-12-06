@@ -2558,6 +2558,10 @@ def run_pipeline(vid: int) -> None:
             use_sets = False
     if use_sets:
         _sets_gates(vid, ch, sb, log, qa)
+    # FLUX 3 Klein draws the blocked scenes from its own layout boxes (sets.scene_boxes): on the rented 4090 it gave the
+    # right number of people, where and how big the director put them, where words alone added people (Tập 4 trial,
+    # 2026-12-07). Other models keep the references and words (scene_refs)
+    boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
     faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
@@ -2603,6 +2607,10 @@ def run_pipeline(vid: int) -> None:
         if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
             here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
             prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here)
+            if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
+                got, head, table = sets.scene_boxes(ch, sb, sc, (w, h))
+                if table:
+                    return f"{head} {prompt} {table}", [f for _, f in got]
             got, lead = sets.scene_refs(ch, sb, sc, (w, h))
             return (f"{lead} {prompt}" if lead else prompt), [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
