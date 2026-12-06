@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
+from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -127,6 +127,7 @@ def _startup() -> None:
     ads.start()
     myvoice.start()   # the owner's own voices (Giọng của tôi), fetched from the portal once per machine
     _rent_start()
+    loginalarm.start()  # Claude Code signed out here: said out loud on this machine's speakers every 10 minutes
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     threading.Timer(10, updater.confirm_started).start()   # right after an update: the new version says it works
     try:  # Windows: shutting down while a video is being made shows why first, with "Shut down anyway"
