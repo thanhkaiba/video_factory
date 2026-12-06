@@ -763,6 +763,61 @@ def rent_stop():
     return {"ok": rent.destroy("bấm Trả máy ngay")}
 
 
+@app.post("/api/lipsync/try")
+def lipsync_try(body: dict):
+    """A trial of speaking clips before a channel turns them on: the listed scenes of a video (their picture and voice)
+    made on the rented GPU into <project>/talk_try/NNN.mp4, to be watched. Nothing of the video changes."""
+    from . import rent
+    from .pipeline import lipsync
+
+    vid, picked = int(body["vid"]), [int(i) for i in body.get("scenes") or []]
+    v, sb = _video(vid), jobs.load_storyboard(vid)
+    if not sb or not picked:
+        _fail(ValueError("Cần video có kịch bản và danh sách cảnh."))
+    fmt = (db.get_channel(v["channel_id"]) or {}).get("config", {}).get("format") or "long"
+    out_dir = jobs.project_dir(vid) / "talk_try"
+    out_dir.mkdir(exist_ok=True)
+
+    # pictures of another video drawn in the channel's look as it is now (style, close framing), to be looked at first
+    sample_vid, samples = int(body.get("style_vid") or 0), [int(i) for i in body.get("style_scenes") or []]
+
+    def draw_samples(log):
+        import copy
+
+        from .pipeline import images as imgs, script as scr
+
+        ch = dict(db.get_channel(db.get_video(sample_vid)["channel_id"]))
+        # a look being tried: the channel's settings with the trial's style, nothing saved
+        ch["config"] = {**ch["config"], "close_framing": True, **({"style_prompt": body["style_prompt"]} if body.get("style_prompt") else {})}
+        ssb = copy.deepcopy(jobs.load_storyboard(sample_vid))
+        ssb["scenes"] = [ssb["scenes"][i] for i in samples]
+        scr.reframe_all(ch, ssb, log)
+        w, h = imgs.size_for(ch["config"]["format"])
+        for k, i in enumerate(samples):
+            sc = ssb["scenes"][k]
+            f = out_dir / f"style_{sample_vid}_{i:03d}.png"
+            imgs.generate(jobs._full_prompt(ch["config"], sc["image_prompt"], ssb), jobs._negative(ch["config"], ssb), w, h, f, backend="comfyui")
+            (out_dir / f"style_{sample_vid}_{i:03d}.txt").write_text(f"{sc['shot']} | {sc['narration']}\n{sc['image_prompt']}\n{sc['video_prompt']}", encoding="utf-8")
+            log(f"Ảnh mẫu cảnh {i + 1}: xong")
+
+    def run(log):
+        rent.ensure(log, {"lipsync"} | ({"images"} if samples else set()))
+        if samples:
+            try:
+                draw_samples(log)
+            except Exception as e:  # noqa: BLE001 - the speaking clips are still tried
+                log(f"Ảnh mẫu: lỗi {e}")
+        for i in picked:
+            sc = sb["scenes"][i]
+            t0 = time.time()
+            try:
+                lipsync.make(jobs.scene_files(vid, i)[1], jobs.scene_files(vid, i)[0], sc["narration"], fmt, out_dir / f"{i:03d}.mp4", sc.get("video_prompt") or "")
+                log(f"Cảnh {i + 1}: xong trong {time.time() - t0:.0f} giây ({sc['narration']})")
+            except Exception as e:  # noqa: BLE001 - the next scene is still tried
+                log(f"Cảnh {i + 1}: lỗi {e}")
+    return tasks.start(f"lipsync_try_{vid}", "Thử nhép miệng", run)
+
+
 @app.post("/api/rent/cleanup")
 def rent_cleanup():
     from . import rent
@@ -2002,7 +2057,8 @@ def video_action(vid: int, action: str, body: dict | None = None):
         for i in range(len(sb.get("scenes") or [])):
             for f in (*jobs.scene_files(vid, i)[1:], jobs.alt_file(vid, i), jobs.clip_file(vid, i)):
                 f.unlink(missing_ok=True)
-        for name in ("final.mp4", "final.key", "thumbnail.jpg", "scenes_at.json"):
+        # the sound mixed again too: a video whose music failed the first time gets its music now
+        for name in ("final.mp4", "final.key", "thumbnail.jpg", "scenes_at.json", "mix.wav"):
             _unlink_soon(proj / name)
         meta = dict(v["meta"])
         if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
