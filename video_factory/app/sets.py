@@ -615,7 +615,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
             refs.append((f"the {name}", f))
             break
     if not refs:
-        return [], ""
+        return [], (HANDS_VIEW + " The scene:" if shot == "hands" else "")
     # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
     # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
     names = [] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
@@ -627,7 +627,17 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
             + ("The setting and the object look as in their references. " if len(refs) > len(feel) else ""))
     if feel:
         lead += "Expressions in this picture: " + "; ".join(feel) + ". "
+    if shot == "hands":
+        lead += HANDS_VIEW + " "
     return refs, lead + "The scene:"
+
+
+# A hands-only view, seen as their owner sees them. Left to itself the model put the arms in from the top edge, as if
+# the woman stood across the fence among the ducks, with hands drawn as she would see them: mirrored, thumbs outward
+# (Tập 4 scene 18, Klein, 2026-12-07)
+HANDS_VIEW = ("The hands are seen the way their owner sees them, from just behind and above: the forearms reach into the "
+              "picture from its bottom edge, the backs of the hands towards the viewer, the left hand on the left and the "
+              "right hand on the right, each with five fingers and its thumb on the inner side.")
 
 
 POSE_WORDS = {"stand": "standing", "walk": "walking", "sit": "sitting on the ground", "kneel": "kneeling", "crouch": "crouching", "lie": "lying down"}
@@ -741,8 +751,20 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
                      "desc": f"the {t['what']}{where}" + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
+    if (sc.get("shot") or "") == "hands":
+        # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
+        # from the top, mirrored (Tập 4 scene 18)
+        held = next((t for t in objs if re.search(r"\b(?:held|holding|hands?|grip\w*)\b", t["what"].lower())), None) or next(
+            (t for t in objs if props & set(re.findall(r"[a-z]{3,}", t["what"].lower()))), None)
+        box = ([max(0.0, held["x"] - .15) * w, (held["y"] + held["h"] * .3) * h, min(1.0, held["x"] + held["w"] + .15) * w, h]
+               if held else [.25 * w, .45 * h, .75 * w, h])
+        owner = cast.find(cid, as_.get(c, c)) if (c := next(iter(sc.get("cast") or []), None)) else None
+        whose = ((owner or {}).get("look") or "").split(",")[0].strip()
+        rows.append({"id": "hands_1", "bbox": layout.grid(box, w, h),
+                     "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
+        cites.insert(0, "the two hands <hands_1>" + (f" holding the {held['what']}" if held and "held" not in held["what"] else ""))
     setup = sc.get("setup") or ""
-    if setup and (sc.get("shot") or "") != "close" and len(refs) < 4:
+    if setup and (sc.get("shot") or "") not in ("close", "hands", "object") and len(refs) < 4:   # as scene_refs: no wide place for a close view
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():

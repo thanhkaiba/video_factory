@@ -1037,7 +1037,8 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
 SHOTS = {
     "establishing": "a wide view of the place, people tiny in it or the place empty and quiet",
     "object": "a close view of the object or detail the moment turns on, filling the frame",
-    "hands": "hands doing the action, faces out of frame",
+    "hands": "hands doing the action, faces out of frame, seen as their owner sees them: the forearms reach in from the "
+             "bottom edge, left hand on the left",
     "group_back": "several people seen from behind, from above or out of focus, their faces turned away",
     "wide": "a character small in the frame, recognisable by build and clothes",
     "medium": "one to three characters from the knees or waist up",

@@ -2604,7 +2604,7 @@ def run_pipeline(vid: int) -> None:
             here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
             prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here)
             got, lead = sets.scene_refs(ch, sb, sc, (w, h))
-            return (f"{lead} {prompt}" if got else prompt), [f for _, f in got]
+            return (f"{lead} {prompt}" if lead else prompt), [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
         # prompt may lose), and its costume reference when there is room among the references

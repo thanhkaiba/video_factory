@@ -70,9 +70,25 @@ class RegionsTest(unittest.TestCase):
         self.assertIn("exactly 3 people", head)
         # a close shot of hands: only the objects
         _, head, table = sets.scene_boxes(self.ch, {}, {**sc, "shot": "hands"}, (1344, 768))
-        self.assertEqual([r["id"] for r in json.loads(table)], ["brass_tray_1"])
+        self.assertEqual([r["id"] for r in json.loads(table)], ["brass_tray_1", "hands_1"])
         self.assertNotIn("people", head)
         self.assertEqual(sets.scene_boxes(self.ch, {}, {**sc, "layout": [], "things": []}, (1344, 768)), ([], "", ""))
+
+    def test_hands_come_in_from_the_bottom(self):
+        sc = {"shot": "hands", "cast": ["Huệ"], "props": ["the bamboo stake"], "layout": [],
+              "things": [{"what": "row of bamboo stakes", "x": 0, "y": .15, "w": 1, "h": .7},
+                         {"what": "stake held in two hands", "x": .45, "y": .1, "w": .1, "h": .75}]}
+        _, head, table = sets.scene_boxes(self.ch, {}, sc, (1344, 768))
+        hands = next(r for r in json.loads(table) if r["id"] == "hands_1")
+        t, l, b, r = hands["bbox"]
+        self.assertEqual(b, 1000)                       # from the bottom edge
+        self.assertTrue(l < 450 and r > 550 and t > 100, hands["bbox"])   # up to the stake, around it
+        self.assertIn("bottom edge", hands["desc"])
+        self.assertIn("of a 26-year-old Vietnamese woman", hands["desc"])
+        self.assertIn("<hands_1>", head)
+        # the picture without boxes says it too
+        refs, lead = sets.scene_refs(self.ch, {}, {**sc, "image_prompt": "hands"}, (1344, 768))
+        self.assertIn("bottom edge", lead)
 
     def test_objects_in_front_of_or_under_people(self):
         sc = {"shot": "medium", "props": ["the bamboo stake"], "cast": ["Cường"],
