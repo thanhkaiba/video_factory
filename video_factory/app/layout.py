@@ -3,6 +3,13 @@ model as one more reference picture: how many people the picture holds, where ea
 pose. Words alone left that to the model, and it added people, put a tray on a man's lap and a hand through a fence
 (Tập 4, 2026-12-07). Drawn here with Pillow: no GPU, no model.
 
+Tried 2026-12-07 on the rented Qwen-Image 2.1 (Tập 4, 5 scenes): given as a plain reference picture the sketch is
+NOT followed reliably - one scene of five came out right (two people where they belong), the others pasted the stick
+figures in (a "statue" of them, a woman dressed in the limb colours, a three-panel collage) or drew a third person.
+The channel setting layout_sketch stays off; the blocking needs a real pose control (a ControlNet), which Qwen-Image
+2.1 has none of. The director's blocking itself still names everyone a picture shows (sets.scene_refs gives each
+named one a face).
+
 A scene's layout (sc["layout"], from the director, sets.plan) is a list of
   {"who": name or "extra", "x": 0-1 centre across, "feet": 0-1 where the feet are, from the top,
    "size": 0-1 a standing figure's height in the frame, "pose": stand|walk|sit|kneel|crouch|lie,
@@ -91,15 +98,52 @@ def people(layout) -> list[dict]:
     return out
 
 
-def draw(layout, width: int, height: int, out: Path) -> Path | None:
-    """The stick figures on black at the picture's size, or None when the layout holds nobody."""
+# the objects of the blocking as flat blocks, in colours no limb has (named in the lead, never written on the picture:
+# the model copies letters)
+THING_COLOURS = [((150, 105, 60), "brown"), ((120, 120, 120), "grey"), ((70, 110, 170), "steel blue"),
+                 ((200, 190, 150), "beige"), ((60, 130, 100), "dark green"), ((170, 80, 110), "plum")]
+
+
+def things(items) -> list[dict]:
+    """The blocking's objects (a tray, the fence, a stake): where each lies in the frame, as a box (0-1, from the top
+    left), checked and clamped; at most six."""
+    out = []
+    for t in items or []:
+        try:
+            x, y, w, h = (float(t.get(k)) for k in ("x", "y", "w", "h"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        what = " ".join(str(t.get("what") or "").split())[:60]
+        if not what or w <= 0 or h <= 0:
+            continue
+        x, y = min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
+        out.append({"what": what, "x": x, "y": y, "w": min(1.0 - x, w), "h": min(1.0 - y, h)})
+    return out[:6]
+
+
+def _horizon(v) -> float | None:
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if 0.02 < v < 0.98 else None
+
+
+def draw(layout, width: int, height: int, out: Path, items=None, horizon=None) -> Path | None:
+    """The blocking at the picture's size: the horizon as a thin line, the objects as flat blocks, the people as
+    stick figures over them. None when it holds nothing."""
     from PIL import Image, ImageDraw
 
-    figs = people(layout)
-    if not figs:
+    figs, objs, hz = people(layout), things(items), _horizon(horizon)
+    if not figs and not objs:
         return None
     img = Image.new("RGB", (width, height), (0, 0, 0))
     d = ImageDraw.Draw(img)
+    if hz is not None:
+        d.line([(0, hz * height), (width, hz * height)], fill=(90, 90, 90), width=max(2, height // 200))
+    for n, t in enumerate(objs):
+        box = [t["x"] * width, t["y"] * height, (t["x"] + t["w"]) * width, (t["y"] + t["h"]) * height]
+        d.rectangle(box, fill=THING_COLOURS[n][0], outline=(230, 230, 230), width=max(2, height // 300))
     for f in sorted(figs, key=lambda f: f["feet"]):   # the farther ones first, the nearer over them
         h = f["size"] * height
         pts = {k: (f["x"] * width + x * h, f["feet"] * height - y * h) for k, (x, y) in _turn(_pose(f["pose"]), f["facing"]).items()}
@@ -115,24 +159,34 @@ def draw(layout, width: int, height: int, out: Path) -> Path | None:
     return out
 
 
-def file_for(layout, width: int, height: int, folder: Path) -> Path | None:
-    """The drawing of this layout at this size, made once (named by its content)."""
-    figs = people(layout)
-    if not figs:
+def file_for(layout, width: int, height: int, folder: Path, items=None, horizon=None) -> Path | None:
+    """The drawing of this blocking at this size, made once (named by its content)."""
+    figs, objs, hz = people(layout), things(items), _horizon(horizon)
+    if not figs and not objs:
         return None
-    key = hashlib.sha1(json.dumps([figs, width, height], sort_keys=True).encode()).hexdigest()[:16]
+    key = hashlib.sha1(json.dumps([figs, objs, hz, width, height], sort_keys=True).encode()).hexdigest()[:16]
     f = folder / f"layout_{key}.png"
-    return f if f.exists() else draw(figs, width, height, f)
+    return f if f.exists() else draw(figs, width, height, f, objs, hz)
 
 
-def describe(layout) -> str:
-    """The lead's words for the layout picture: how many people, who is where."""
-    figs = people(layout)
-    if not figs:
+def describe(layout, items=None, horizon=None) -> str:
+    """The lead's words for the blocking picture: how many people and who is where, which block is which object."""
+    figs, objs, hz = people(layout), things(items), _horizon(horizon)
+    if not figs and not objs:
         return ""
-    n = len(figs)
     where = lambda x: "on the left" if x < .38 else ("on the right" if x > .62 else "in the middle")   # noqa: E731
-    named = [f"{f['who'] if f['who'] != 'extra' else 'a villager'} {where(f['x'])}" for f in sorted(figs, key=lambda f: f["x"])]
-    return (f"the layout of this picture: {n} coloured stick figure{'s' if n > 1 else ''} on black give the place, size and "
-            f"pose of each of the {n} {'people' if n > 1 else 'person'} in it ({', '.join(named)}); the picture shows exactly "
-            f"these {n}, drawn as real people in the scene's own style, each one where their figure is, in its pose")
+    parts = []
+    if figs:
+        n = len(figs)
+        named = [f"{f['who'] if f['who'] != 'extra' else 'a villager'} {where(f['x'])}" for f in sorted(figs, key=lambda f: f["x"])]
+        parts.append(f"{n} coloured stick figure{'s' if n > 1 else ''} give the place, size and pose of each of the {n} "
+                     f"{'people' if n > 1 else 'person'} in it ({', '.join(named)}); the picture shows exactly these {n}, drawn "
+                     f"as real people in the scene's own style, each one where their figure is, in its pose")
+    else:
+        parts.append("the picture shows the place and its objects, empty and quiet")
+    if objs:
+        parts.append("the flat blocks mark where the objects are: " + ", ".join(
+            f"the {THING_COLOURS[k][1]} block is the {t['what']}" for k, t in enumerate(objs)))
+    if hz is not None:
+        parts.append("the thin grey line is the horizon, the eye level of the camera")
+    return "the layout of this picture, drawn on black: " + "; ".join(parts)

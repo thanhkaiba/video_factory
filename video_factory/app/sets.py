@@ -152,8 +152,12 @@ SETS_SCHEMA = {"type": "object", "properties": {
             "who": {"type": "string"}, "x": {"type": "number"}, "feet": {"type": "number"}, "size": {"type": "number"},
             "pose": {"type": "string", "enum": ["stand", "walk", "sit", "kneel", "crouch", "lie"]},
             "facing": {"type": "string", "enum": ["front", "back", "left", "right"]}},
-            "required": ["who", "x", "feet", "size", "pose", "facing"], "additionalProperties": False}}},
-        "required": ["index", "clip", "camera", "video_prompt", "acting", "people"], "additionalProperties": False}}},
+            "required": ["who", "x", "feet", "size", "pose", "facing"], "additionalProperties": False}},
+        "things": {"type": "array", "items": {"type": "object", "properties": {
+            "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
+            "required": ["what", "x", "y", "w", "h"], "additionalProperties": False}},
+        "horizon": {"type": "number"}},
+        "required": ["index", "clip", "camera", "video_prompt", "acting", "people", "things", "horizon"], "additionalProperties": False}}},
     "required": ["places", "objects", "fixes", "variants", "shots"], "additionalProperties": False}
 
 # how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
@@ -185,7 +189,12 @@ SHOT_RULES = (
     "1.4 for a waist-up close view, 0.3 for someone far away), `pose` and `facing` (front = towards the camera, back = "
     "their back to the camera, left / right = seen from the side, looking to that side of the picture). Every named "
     "character the picture's words describe is in it, by name. An empty list for a picture of a place or an object "
-    "with nobody, and for hands-only views.")
+    "with nobody, and for hands-only views.\n"
+    "`things`: the objects the action is about and the big things that shape the picture (the food tray, the mat, the "
+    "fence, the stake, a bed), at most 6: `what` (a few English words) and the box it fills in the frame (`x`, `y` = its "
+    "top-left corner, `w`, `h`, all 0-1 of the frame). A tray in front of a sitting man lies on the ground before his "
+    "knees; an object held is in the hands. `horizon`: where the eye level / horizon line crosses the frame (0-1 from "
+    "the top), or -1 when no horizon shows (a close view, a wall behind).")
 
 # a character seen at another time of life (young, old) is drawn as a look of its own, approved once and kept
 VARIANT_RULES = (
@@ -293,7 +302,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 variant_of.setdefault(i, {})[base] = vname
     shots = {int(x.get("index", -1)): x for x in out.get("shots") or []}
     for i, sc in enumerate(scenes):
-        for k_ in ("clip", "acting", "cast_as", "layout"):
+        for k_ in ("clip", "acting", "cast_as", "layout", "things", "horizon"):
             sc.pop(k_, None)
         x = shots.get(i)
         if x:
@@ -308,6 +317,11 @@ def plan(ch: dict, sb: dict, log) -> dict:
             figs = layout.people(x.get("people"))
             if figs:
                 sc["layout"] = figs
+            objs = layout.things(x.get("things"))
+            if objs:
+                sc["things"] = objs
+            if layout._horizon(x.get("horizon")) is not None:
+                sc["horizon"] = float(x["horizon"])
         if i in variant_of:
             sc["cast_as"] = variant_of[i]
     if shots:
@@ -580,13 +594,11 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
                 feel.append(f"{base}: {now}")
     # the blocking as stick figures (the channel's "layout_sketch"): how many people and where, before the place and the
     # object, which give way when four pictures are already given
-    sketch = ""
-    if not faceless and figs and ch.get("config", {}).get("layout_sketch") and len(refs) < 4:
+    if (figs or sc.get("things")) and shot != "object" and ch.get("config", {}).get("layout_sketch") and len(refs) < 4:
         w, h = size or (1344, 768)
-        f = layout.file_for(figs, w, h, config.DATA / "tmp" / "layouts")
+        f = layout.file_for(figs, w, h, config.DATA / "tmp" / "layouts", sc.get("things"), sc.get("horizon"))
         if f:
-            sketch = layout.describe(figs)
-            refs.append((sketch, f))
+            refs.append((layout.describe(figs, sc.get("things"), sc.get("horizon")), f))
     setup = sc.get("setup") or ""
     if setup and shot not in ("close", "hands", "object") and len(refs) < 4:
         place, angle = setup.split("|", 1)
