@@ -1124,7 +1124,11 @@ def _video_out(v: dict, detail: bool = False) -> dict:
             for i, sc in enumerate(sb["scenes"]):
                 audio, img = jobs.scene_files(v["id"], i)
                 sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
-                sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
+                rec = spans[i][2] if i < len(spans) and len(spans[i]) > 2 and v["has_video"] else None   # what the render used
+                sc["clip_file"] = jobs.clip_file(v["id"], i).exists()
+                sc["has_clip"] = sc["clip_file"] if rec is None else bool(rec)
+                # a video rendered before that was written down, its clips cleaned away: planned as a clip, maybe a still
+                sc["clip_maybe"] = rec is None and not sc["has_clip"] and bool(sc.get("video_prompt")) and v["has_video"]
                 if i < len(spans) and v["has_video"]:
                     sc["at"], sc["dur"] = spans[i][0], spans[i][1]
         v["storyboard"] = sb

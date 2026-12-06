@@ -2728,7 +2728,9 @@ def run_pipeline(vid: int) -> None:
     # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
     try:
         (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
-        (proj / "scenes_at.json").write_text(json.dumps([[round(tl["start"], 2), round(tl["dur"], 2)] for tl in timeline]), encoding="utf-8")
+        # [start, length, 1 when the viewer sees an AI clip there]: the review page says clip or still from this
+        # (the clip files themselves may be cleaned away later)
+        (proj / "scenes_at.json").write_text(json.dumps([[round(tl["start"], 2), round(tl["dur"], 2), 1 if tl.get("clip") else 0] for tl in timeline]), encoding="utf-8")
     except OSError:
         pass
 

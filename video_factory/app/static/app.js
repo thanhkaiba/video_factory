@@ -2089,10 +2089,11 @@ function fixKinds(sc) { return [...(sc.has_clip || sc.video_prompt ? ["clip"] : 
 function reviewRow(v, sc, i, fl) {
   const f = fl[i];
   // what the viewer sees in this scene: an AI clip (the file is there) or the still picture with a camera move
-  return `<div class="rv-row${f ? " flagged" : ""}${sc.has_clip ? " is-clip" : ""}" data-i="${i}">
-    <div class="rv-main">${sc.has_image ? `<button type="button" class="rv-zoom" data-zoom="${i}" title="Phóng to ${sc.has_clip ? "clip" : "ảnh"} cảnh ${i + 1}"><img loading="lazy" alt="" src="/files/${v.id}/images/${String(i).padStart(3, "0")}.png?${v.stamp}">${sc.has_clip ? '<i aria-hidden="true">▶</i>' : ""}</button>` : '<span class="rv-ph"></span>'}
+  const clip = sc.has_clip || sc.clip_maybe;
+  return `<div class="rv-row${f ? " flagged" : ""}${clip ? " is-clip" : ""}" data-i="${i}">
+    <div class="rv-main">${sc.has_image ? `<button type="button" class="rv-zoom" data-zoom="${i}" title="Phóng to ${clip ? "clip" : "ảnh"} cảnh ${i + 1}"><img loading="lazy" alt="" src="/files/${v.id}/images/${String(i).padStart(3, "0")}.png?${v.stamp}">${clip ? '<i aria-hidden="true">▶</i>' : ""}</button>` : '<span class="rv-ph"></span>'}
       <span class="rv-t">${sc.at != null ? mmss(sc.at) : ""}</span>
-      <span class="rv-txt">${sc.has_clip ? '<span class="rv-kind clip">🎞 Clip AI</span>' : '<span class="rv-kind">🖼 Ảnh</span>'}<b>Cảnh ${i + 1}</b> ${esc(sc.narration || "")}</span>
+      <span class="rv-txt">${sc.has_clip ? '<span class="rv-kind clip">🎞 Clip AI</span>' : sc.clip_maybe ? '<span class="rv-kind clip" title="Video này dựng từ bản cũ, không ghi lại cảnh nào dùng clip và file clip đã bị dọn: cảnh này được lên kế hoạch làm clip AI, nhưng có thể đã thành ảnh tĩnh">🎞 Clip AI?</span>' : '<span class="rv-kind">🖼 Ảnh</span>'}<b>Cảnh ${i + 1}</b> ${esc(sc.narration || "")}</span>
       <button type="button" class="btn small rv-flag" data-flag="${i}" aria-pressed="${!!f}" title="${f ? "Bỏ đánh dấu" : "Đánh dấu cảnh này có lỗi"}">${f ? "Bỏ" : "⚑ Lỗi"}</button></div>
     ${f ? `<div class="rv-fix"><span class="muted">Làm lại:</span>${fixKinds(sc).map((k) => `<label><input type="checkbox" data-what="${k}" ${f.what.includes(k) ? "checked" : ""}> ${FIX_LABEL[k]}</label>`).join("")}
       <label class="rv-ask"><b>Yêu cầu sửa</b><textarea class="rv-note" data-note="${i}" rows="2" maxlength="500" placeholder="Sai gì và muốn sửa thế nào? (vd: có người lạ đi qua, bỏ người đó; mặt bé Na khác các cảnh trước; Thảo phải cầm bát cháo)">${esc(f.note || "")}</textarea></label></div>` : ""}
@@ -2104,16 +2105,21 @@ function zoomScene(v, sb, i) {
   const box = document.createElement("div");
   box.id = "rv-zoom"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
   const only = document.querySelector("#rv-list")?.classList.contains("only-clips");
-  const ok = (k) => sb.scenes[k]?.has_image && (!only || sb.scenes[k].has_clip);
+  const ok = (k) => sb.scenes[k]?.has_image && (!only || sb.scenes[k].has_clip || sb.scenes[k].clip_maybe);
   const step = (d) => { let k = i + d; while (k >= 0 && k < sb.scenes.length && !ok(k)) k += d; return k >= 0 && k < sb.scenes.length ? k : -1; };
   const draw = () => {
     const sc = sb.scenes[i], n = String(i).padStart(3, "0");
-    box.innerHTML = `<div class="rz-in"><div class="rz-media">${sc.has_clip ? `<video src="/files/${v.id}/motion/${n}.mp4?${v.stamp}" autoplay loop muted playsinline controls></video>` : `<img alt="Ảnh cảnh ${i + 1}" src="/files/${v.id}/images/${n}.png?${v.stamp}">`}</div>
-      <div class="rz-cap"><button type="button" class="btn small" data-rz="-1" ${step(-1) < 0 ? "disabled" : ""}>←</button><span><b>Cảnh ${i + 1}</b> · ${sc.has_clip ? "clip AI" : "ảnh"}${sc.at != null ? ` · ${mmss(sc.at)}` : ""} — ${esc(sc.narration || "")}</span>
+    const clip = sc.has_clip || sc.clip_maybe;
+    // the clip's own file while it is kept; else the scene's stretch of the finished video (what the viewer sees)
+    const media = clip && sc.clip_file ? `<video src="/files/${v.id}/motion/${n}.mp4?${v.stamp}" autoplay loop muted playsinline controls></video>`
+      : clip && sc.at != null ? `<video data-from="${sc.at}" data-to="${sc.at + sc.dur}" src="/files/${v.id}/final.mp4?${v.stamp}#t=${sc.at.toFixed(2)},${(sc.at + sc.dur).toFixed(2)}" autoplay playsinline controls></video>`
+      : `<img alt="Ảnh cảnh ${i + 1}" src="/files/${v.id}/images/${n}.png?${v.stamp}">`;
+    box.innerHTML = `<div class="rz-in"><div class="rz-media">${media}</div>
+      <div class="rz-cap"><button type="button" class="btn small" data-rz="-1" ${step(-1) < 0 ? "disabled" : ""}>←</button><span><b>Cảnh ${i + 1}</b> · ${sc.has_clip ? "clip AI" : sc.clip_maybe ? "clip AI?" : "ảnh"}${sc.at != null ? ` · ${mmss(sc.at)}` : ""} — ${esc(sc.narration || "")}</span>
       <button type="button" class="btn small" data-rz="1" ${step(1) < 0 ? "disabled" : ""}>→</button><button type="button" class="btn small" data-rz="flag">⚑ Lỗi cảnh này</button><button type="button" class="btn small" data-rz="x" aria-label="Đóng">✕</button></div></div>`;
   };
   const close = () => { box.remove(); document.removeEventListener("keydown", key, true); };
-  const go = (d) => { const k = step(d); if (k >= 0) { i = k; draw(); } };
+  const go = (d) => { const k = step(d); if (k >= 0) { i = k; draw(); seg(); } };
   const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); };
   box.onclick = (e) => {
     const b = e.target.closest("[data-rz]");
@@ -2124,17 +2130,24 @@ function zoomScene(v, sb, i) {
     go(+a);
   };
   document.addEventListener("keydown", key, true);
-  draw(); document.body.appendChild(box); box.querySelector("[data-rz='x']").focus();
+  const seg = () => {   // a stretch of the finished video: played to its end and stopped
+    const vd = box.querySelector("video[data-from]");
+    if (!vd) return;
+    const to = +vd.dataset.to;
+    vd.ontimeupdate = () => { if (vd.currentTime >= to - 0.05) vd.pause(); };
+    vd.onplay = () => { if (vd.currentTime >= to - 0.1 || vd.currentTime < +vd.dataset.from - 0.5) vd.currentTime = +vd.dataset.from; };
+  };
+  draw(); seg(); document.body.appendChild(box); box.querySelector("[data-rz='x']").focus();
 }
 function reviewPanel(v, sb) {
-  const fl = loadFlags(v.id), timed = sb.scenes.some((s) => s.at != null), clips = sb.scenes.filter((s) => s.has_clip).length;
+  const fl = loadFlags(v.id), timed = sb.scenes.some((s) => s.at != null), clips = sb.scenes.filter((s) => s.has_clip || s.clip_maybe).length;
   const only = clips > 0 && localStorage.getItem("vf-rv-only") !== "all";   // the owner reviews the clips first
   return `<div class="card rv" id="rv">
     <video id="rv-video" controls preload="metadata" src="/files/${v.id}/final.mp4?${v.stamp}"></video>
     <div class="rv-tools">${timed ? `<span class="muted" id="rv-now"></span>` : '<span class="muted">Video này dựng từ bản cũ nên chưa có mốc giờ của từng cảnh: đánh dấu theo số cảnh bên dưới.</span>'}
       ${clips ? `<div class="seg" id="rv-only" role="group" aria-label="Lọc cảnh"><button type="button" data-only="clip" aria-pressed="${only}">🎞 Chỉ clip AI (${clips})</button><button type="button" data-only="all" aria-pressed="${!only}">Tất cả (${sb.scenes.length})</button></div>` : ""}
       ${timed ? `<button type="button" class="btn small" id="rv-flag-now">⚑ Cảnh đang phát có lỗi</button>` : ""}</div>
-    ${clips && timed ? `<div class="muted rv-hint" id="rv-hint" ${only ? "" : "hidden"}>Đang lọc chỉ clip AI: bấm phát, video tự nhảy từ clip này sang clip kế tiếp.</div>` : ""}
+    ${timed ? `<div class="muted rv-hint">Bấm một dòng: video phát đúng đoạn của cảnh đó rồi dừng. Bấm ảnh nhỏ để phóng to.</div>` : ""}
     <div class="rv-list${only ? " only-clips" : ""}" id="rv-list">${sb.scenes.map((s, i) => reviewRow(v, s, i, fl)).join("")}</div>
     <div class="rv-bar" id="rv-bar"></div>
     ${chOf(v)?.config.shorts_teaser && chOf(v)?.config.format !== "short" && v.status === "review" ? `<div class="rv-short"><div class="rv-short-head"><b>Shorts của tập</b><span class="muted">${v.has_short ? `Cắt sẵn để bạn xem trước; đăng cùng video${v.meta.teaser_cut?.headline ? ` · hook: “${esc(v.meta.teaser_cut.headline)}”` : ""}` : "Đang cắt hoặc chưa cắt: bấm “Cắt Shorts” (AI chọn đoạn hay nhất)."}</span>
@@ -2165,42 +2178,48 @@ function bindReview(v, sb) {
     if (fl[i]) list.querySelector(`.rv-note[data-note="${i}"]`)?.focus();
   };
   const at = (t) => sb.scenes.findIndex((s) => s.at != null && t >= s.at && t < s.at + s.dur);
-  const onlyClips = () => list.classList.contains("only-clips");
   if ($("#rv-only")) $("#rv-only").onclick = (e) => {
     const o = e.target.closest("[data-only]")?.dataset.only;
     if (!o) return;
     localStorage.setItem("vf-rv-only", o);
     list.classList.toggle("only-clips", o === "clip");
     $("#rv-only").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.only === o));
-    if ($("#rv-hint")) $("#rv-hint").hidden = o !== "clip";
   };
+  // a row pressed plays that scene's stretch alone and stops at its end (watched closely: a frame loop, not timeupdate)
+  let stopAt = null;
+  const watchEnd = () => {
+    if (stopAt == null) return;
+    if (video.paused) { stopAt = null; return; }
+    if (video.currentTime >= stopAt) { video.pause(); video.currentTime = stopAt; stopAt = null; return; }
+    requestAnimationFrame(watchEnd);
+  };
+  const playScene = (k) => {
+    const sc = sb.scenes[k];
+    if (sc?.at == null) return;
+    stopAt = sc.at + Math.max(0.3, sc.dur - 0.06);
+    video.currentTime = sc.at + 0.02;
+    video.play().then(() => requestAnimationFrame(watchEnd)).catch(() => { stopAt = null; });
+  };
+  video.onseeking = () => { if (stopAt != null && (video.currentTime < stopAt - 30 || video.currentTime > stopAt + 1)) stopAt = null; };   // the owner moved the bar: free play again
   video.ontimeupdate = () => {
     const i = at(video.currentTime);
-    // only the clips: playing on past the end of a clip goes straight to the next clip (the stills are skipped)
-    if (onlyClips() && !video.paused && !video.seeking && i >= 0 && !sb.scenes[i].has_clip) {
-      const next = sb.scenes.findIndex((s, k) => k > i && s.has_clip && s.at != null);
-      if (next >= 0) { video.currentTime = sb.scenes[next].at + 0.05; return; }
-      video.pause();
-      toast("Đã xem hết các clip AI.");
-    }
     if (i === cur) return;
     list.querySelector(".rv-row.now")?.classList.remove("now");
     cur = i;
     if (i < 0) { if ($("#rv-now")) $("#rv-now").textContent = ""; return; }
     const row = list.querySelector(`.rv-row[data-i="${i}"]`);
-    row.classList.add("now");
-    if (row.offsetParent) list.scrollTop = row.offsetTop - list.clientHeight / 3;   // the list follows, the page does not jump
-    $("#rv-now").textContent = `Đang phát: cảnh ${i + 1} · ${sb.scenes[i].has_clip ? "clip AI" : "ảnh"}`;
+    row.classList.add("now");   // marked where it is; the list is not scrolled under the owner's eyes
+    $("#rv-now").textContent = `Đang phát: cảnh ${i + 1} · ${sb.scenes[i].has_clip ? "clip AI" : sb.scenes[i].clip_maybe ? "clip AI?" : "ảnh"}`;
   };
-  if ($("#rv-flag-now")) $("#rv-flag-now").onclick = () => { const i = at(video.currentTime); if (i < 0) return toast("Chưa tới cảnh nào: bấm phát video trước."); if (!fl[i]) toggle(i); video.pause(); list.querySelector(`.rv-note[data-note="${i}"]`)?.focus(); };
+  if ($("#rv-flag-now")) $("#rv-flag-now").onclick = () => { stopAt = null; const i = at(video.currentTime); if (i < 0) return toast("Chưa tới cảnh nào: bấm phát video trước."); if (!fl[i]) toggle(i); video.pause(); list.querySelector(`.rv-note[data-note="${i}"]`)?.focus(); };
   if ($("#rv-short-cut")) $("#rv-short-cut").onclick = () => act(async () => { await api(`/api/videos/${id}/short/cut`, "POST"); }, "Đang cắt Shorts: khoảng 1 phút, trang tự hiện khi xong.");
   list.onclick = (e) => {
     const z = e.target.closest("[data-zoom]");
     if (z) { video.pause(); return zoomScene(v, sb, +z.dataset.zoom); }
     if (e.target.dataset.flag !== undefined) return toggle(+e.target.dataset.flag);
     if (e.target.closest(".rv-fix")) return;
-    const row = e.target.closest(".rv-row"), sc = row && sb.scenes[+row.dataset.i];
-    if (sc?.at != null) { video.currentTime = sc.at + 0.05; video.play().catch(() => {}); }
+    const row = e.target.closest(".rv-row");
+    if (row) playScene(+row.dataset.i);
   };
   list.onchange = (e) => {
     const row = e.target.closest(".rv-row"), i = row && +row.dataset.i;
