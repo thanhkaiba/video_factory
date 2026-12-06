@@ -74,6 +74,22 @@ class RegionsTest(unittest.TestCase):
         self.assertNotIn("people", head)
         self.assertEqual(sets.scene_boxes(self.ch, {}, {**sc, "layout": [], "things": []}, (1344, 768)), ([], "", ""))
 
+    def test_objects_in_front_of_or_under_people(self):
+        sc = {"shot": "medium", "props": ["the bamboo stake"], "cast": ["Cường"],
+              "layout": [{"who": "Cường", "x": .3, "feet": .8, "size": .5, "pose": "sit", "facing": "front"},
+                         {"who": "Huệ", "x": .7, "feet": 1.1, "size": 1.1, "pose": "stand", "facing": "front"}],
+              "things": [{"what": "straw mat", "x": .1, "y": .7, "w": .45, "h": .2},
+                         {"what": "brass tray on mat", "x": .25, "y": .75, "w": .12, "h": .08},
+                         {"what": "split-bamboo stake", "x": .6, "y": .85, "w": .3, "h": .05},
+                         {"what": "veranda", "x": 0, "y": .1, "w": .5, "h": .3}]}
+        rows = {r["id"]: r["desc"] for r in json.loads(sets.scene_boxes(self.ch, {}, sc, (1344, 768))[2])}
+        self.assertIn("under Cường", rows["straw_mat_1"])                    # a mat: they sit on it
+        self.assertIn("in front of Cường", rows["brass_tray_on_mat_2"])       # a tray "on mat" is still a tray
+        self.assertNotIn("under", rows["brass_tray_on_mat_2"])
+        self.assertIn("in front of Huệ", rows["split_bamboo_stake_3"])        # the scene's prop on her body: before her
+        self.assertIn("the thing this picture is about", rows["split_bamboo_stake_3"])
+        self.assertEqual(rows["veranda_4"], "the veranda")                     # behind everyone: nothing said
+
     def test_the_workflow_holds_each_region_to_its_mask(self):
         wf = images.add_references(json.loads(json.dumps(WF)), ["place.png"])
         wf = images.add_regions(wf, [{"text": "Cường", "mask": "m1.png", "refs": ["cuong.png"]},

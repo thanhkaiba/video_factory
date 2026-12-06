@@ -193,7 +193,10 @@ SHOT_RULES = (
     "`things`: the objects the action is about and the big things that shape the picture (the food tray, the mat, the "
     "fence, the stake, a bed), at most 6: `what` (a few English words) and the box it fills in the frame (`x`, `y` = its "
     "top-left corner, `w`, `h`, all 0-1 of the frame). A tray in front of a sitting man lies on the ground before his "
-    "knees; an object held is in the hands. `horizon`: where the eye level / horizon line crosses the frame (0-1 from "
+    "knees; an object held is in the hands. The object the scene is about is always seen whole: its box never sits on "
+    "a person's body unless it is held or lies in front of them, nearer to the camera (lower in the frame than their "
+    "feet); an object lying on the ground by someone's feet needs their feet in the frame (`feet` at most 0.95, a "
+    "full-figure or wider shot). `horizon`: where the eye level / horizon line crosses the frame (0-1 from "
     "the top), or -1 when no horizon shows (a close view, a wall behind).")
 
 # a character seen at another time of life (young, old) is drawn as a look of its own, approved once and kept
@@ -683,6 +686,15 @@ def _slug(name: str, n: int) -> str:
     return (re.sub(r"[^a-z0-9]+", "_", plain.lower()).strip("_") or "person") + f"_{n}"
 
 
+def _who(f: dict, as_: dict) -> str:
+    return "a villager" if f["who"] == "extra" else as_.get(f["who"], f["who"])
+
+
+def _overlap(t: dict, b: list[float], w: int, h: int) -> bool:
+    """Does an object's box (0-1) overlap a person's pixel box [left, top, right, bottom]?"""
+    return t["x"] * w < b[2] and (t["x"] + t["w"]) * w > b[0] and t["y"] * h < b[3] and (t["y"] + t["h"]) * h > b[1]
+
+
 def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[list[tuple[str, Path]], str, str]:
     """The scene laid out with FLUX 3 Image's own boxes (layout.layout_table): (the references - each blocked person's
     face, then the place -, the caption's head citing every element as <id>, the table to append after the whole
@@ -714,11 +726,21 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {FACING_WORDS[f['facing']]}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")
+    props = {x for p in sc.get("props") or [] for x in re.findall(r"[a-z]{3,}", str(p).lower())} - {"the", "and", "with"}
     for n, t in enumerate(objs, 1):
         rid = _slug(t["what"], n)
+        key = bool(props & set(re.findall(r"[a-z]{3,}", t["what"].lower())))   # one of the scene's own props
+        near = [f for f in figs if _overlap(t, layout.box(f, w, h, 0.08), w, h)]
+        head = re.split(r"\s(?:on|in|with|by|near|of|behind|under|at)\s", t["what"].lower())[0]   # "brass tray on mat": a tray
+        spread = bool(re.search(r"\b(?:mat|mats|rug|carpet|bed|cot|blanket|cloth|sheet|floor|platform|bench|hammock)\b", head))
+        under = [f for f in near if spread and t["y"] < f["feet"] < t["y"] + t["h"]]   # a mat, a bed: they sit or lie on it
+        before = [f for f in near if f not in under and (key or t["y"] + t["h"] >= f["feet"] - 0.005)]   # before their feet, or what the scene is about
+        where = ((f", in front of {' and '.join(_who(f, as_) for f in before)}, nearer to the viewer than "
+                  f"{'them' if len(before) > 1 else 'that person'}, nothing covering it") if before else "") + (
+                 f", on the ground under {' and '.join(_who(f, as_) for f in under)}" if under else "")
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
-                     "desc": f"the {t['what']}"})
-        cites.append(f"the {t['what']} <{rid}>")
+                     "desc": f"the {t['what']}{where}" + (", fully visible, the thing this picture is about" if key else "")})
+        cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
     setup = sc.get("setup") or ""
     if setup and (sc.get("shot") or "") != "close" and len(refs) < 4:
         place, angle = setup.split("|", 1)
