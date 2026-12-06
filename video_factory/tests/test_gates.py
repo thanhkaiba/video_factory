@@ -184,6 +184,42 @@ class SetsTest(unittest.TestCase):
         sb2 = {"scenes": [{"cast": ["Huệ"]}, {"cast": ["Lành"]}, {"cast": ["Thảo"]}]}
         self.assertEqual(sets.described(self.cid, sb2, sc["image_prompt"]), ["Thảo"])
 
+    def test_the_blocking_sketch_and_the_blocked_peoples_faces(self):
+        # the director's blocking (sc["layout"]) names everyone the picture shows: each named one gets a face, and with
+        # the channel's layout_sketch on, the stick figures come as one more picture, before the place and the object
+        for n in ("Thảo", "Huệ", "Cường"):
+            sets.pic(self.cid, n, "portrait").write_bytes(b"x")
+        sb = {"scenes": [{"cast": ["Cường"]}]}
+        sc = {"cast": ["Cường"], "shot": "medium", "image_prompt": "A man sits on a mat; a young woman stands beside him.",
+              "layout": [{"who": "Cường", "x": .3, "feet": .9, "size": .8, "pose": "sit", "facing": "right"},
+                         {"who": "Huệ", "x": .6, "feet": .85, "size": .8, "pose": "stand", "facing": "left"},
+                         {"who": "extra", "x": .9, "feet": .6, "size": .3, "pose": "walk", "facing": "back"}]}
+        refs, lead = sets.scene_refs(self.ch, sb, sc, (672, 384))
+        self.assertEqual([p.name for _, p in refs][:2], [sets.pic(self.cid, "Cường", "portrait").name, sets.pic(self.cid, "Huệ", "portrait").name])
+        self.assertEqual(len(refs), 2)   # the sketch only when the channel asks for it
+        ch = {"id": self.cid, "config": {"layout_sketch": True}}
+        refs, lead = sets.scene_refs(ch, sb, sc, (672, 384))
+        self.assertEqual(len(refs), 3)
+        self.assertTrue(refs[2][1].name.startswith("layout_") and refs[2][1].exists())
+        self.assertIn("3 coloured stick figures", lead)
+        self.assertIn("Cường and Huệ each appear exactly once", lead)
+        from PIL import Image
+        self.assertEqual(Image.open(refs[2][1]).size, (672, 384))
+        # nobody blocked (a place, hands): no sketch
+        refs, _ = sets.scene_refs(ch, sb, {**sc, "layout": [], "shot": "hands"}, (672, 384))
+        self.assertFalse(any(p.name.startswith("layout_") for _, p in refs))
+
+    def test_the_director_blocks_each_scene(self):
+        sb = {"scenes": [{"narration": "s0", "image_prompt": "a man and a woman", "shot": "medium", "cast": ["Cường"]}], "places": []}
+        out = {"places": [], "objects": [], "fixes": [], "variants": [], "shots": [{"index": 0, "clip": "still", "camera": list(sets.CAMERA)[0],
+               "video_prompt": "", "acting": [], "people": [{"who": "Cường", "x": 2, "feet": .9, "size": .8, "pose": "fly", "facing": "front"},
+                                                             {"who": "Huệ", "x": .6, "feet": .9, "size": .8, "pose": "stand", "facing": "back"}]}]}
+        with mock.patch("app.pipeline.script._ask", return_value=out), mock.patch("app.pipeline.script._system", return_value=""):
+            sets.plan(self.ch, sb, lambda m: None)
+        lay = sb["scenes"][0]["layout"]
+        self.assertEqual([f["who"] for f in lay], ["Cường", "Huệ"])
+        self.assertEqual((lay[0]["x"], lay[0]["pose"]), (.97, "stand"))   # clamped, an unknown pose made standing
+
     def test_a_scene_takes_two_faces_the_place_and_one_object(self):
         for name in ("Thảo", "Huệ", "Cường"):
             sets.pic(self.cid, name, "portrait").write_bytes(b"x")

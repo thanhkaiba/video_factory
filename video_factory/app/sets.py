@@ -20,7 +20,7 @@ import re
 import time
 from pathlib import Path
 
-from . import cast, config, llm
+from . import cast, config, layout, llm
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
@@ -147,8 +147,13 @@ SETS_SCHEMA = {"type": "object", "properties": {
         "index": {"type": "integer"}, "clip": {"type": "string", "enum": ["lipsync", "motion", "still"]},
         "camera": {"type": "string", "enum": list(CAMERA)}, "video_prompt": {"type": "string"},
         "acting": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "face": {"type": "string"}},
-                                              "required": ["who", "face"], "additionalProperties": False}}},
-        "required": ["index", "clip", "camera", "video_prompt", "acting"], "additionalProperties": False}}},
+                                              "required": ["who", "face"], "additionalProperties": False}},
+        "people": {"type": "array", "items": {"type": "object", "properties": {
+            "who": {"type": "string"}, "x": {"type": "number"}, "feet": {"type": "number"}, "size": {"type": "number"},
+            "pose": {"type": "string", "enum": ["stand", "walk", "sit", "kneel", "crouch", "lie"]},
+            "facing": {"type": "string", "enum": ["front", "back", "left", "right"]}},
+            "required": ["who", "x", "feet", "size", "pose", "facing"], "additionalProperties": False}}},
+        "required": ["index", "clip", "camera", "video_prompt", "acting", "people"], "additionalProperties": False}}},
     "required": ["places", "objects", "fixes", "variants", "shots"], "additionalProperties": False}
 
 # how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
@@ -171,7 +176,16 @@ SHOT_RULES = (
     "lipsync.\n"
     "`acting`: for each character in the picture whose face must show something (crying, furious, scared, laughing, "
     "ashamed), `who` (their name as in the scene) and `face`: English words for the expression and body language "
-    "('crying, tears on her cheeks, mouth trembling, shoulders hunched'). Leave it empty for calm faces.")
+    "('crying, tears on her cheeks, mouth trembling, shoulders hunched'). Leave it empty for calm faces.\n"
+    "`people`: the blocking of the picture as a film director draws it on a storyboard - one entry for EVERY person the "
+    "picture shows, so their number is exact: `who` (the character's name exactly as in the cast list, or 'extra' for a "
+    "person with no name), `x` (0 = left edge, 1 = right edge: the centre of the person), `feet` (0 = top, 1 = bottom "
+    "edge: where their feet or seat touch the ground; above 1 when the frame cuts them at the waist or chest), `size` "
+    "(how tall they would be standing, as a part of the frame's height: about 0.9 for a full figure filling the frame, "
+    "1.4 for a waist-up close view, 0.3 for someone far away), `pose` and `facing` (front = towards the camera, back = "
+    "their back to the camera, left / right = seen from the side, looking to that side of the picture). Every named "
+    "character the picture's words describe is in it, by name. An empty list for a picture of a place or an object "
+    "with nobody, and for hands-only views.")
 
 # a character seen at another time of life (young, old) is drawn as a look of its own, approved once and kept
 VARIANT_RULES = (
@@ -279,7 +293,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 variant_of.setdefault(i, {})[base] = vname
     shots = {int(x.get("index", -1)): x for x in out.get("shots") or []}
     for i, sc in enumerate(scenes):
-        for k_ in ("clip", "acting", "cast_as"):
+        for k_ in ("clip", "acting", "cast_as", "layout"):
             sc.pop(k_, None)
         x = shots.get(i)
         if x:
@@ -291,6 +305,9 @@ def plan(ch: dict, sb: dict, log) -> dict:
             acting = {str(a.get("who")): " ".join(str(a.get("face") or "").split())[:200] for a in x.get("acting") or [] if a.get("who") and a.get("face")}
             if acting:
                 sc["acting"] = acting
+            figs = layout.people(x.get("people"))
+            if figs:
+                sc["layout"] = figs
         if i in variant_of:
             sc["cast_as"] = variant_of[i]
     if shots:
@@ -525,7 +542,7 @@ def note_place(ch: dict, kind: str, key: str, note: str) -> None:
 
 
 # --- the scenes, drawn from them -----------------------------------------------------------------------------------
-def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], str]:
+def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None) -> tuple[list[tuple[str, Path]], str]:
     """(labelled references, lead text) for one scene: at most two characters' faces (who speaks first), the place
     from this scene's camera position, one main object; never more than four pictures."""
     cid = ch["id"]
@@ -543,6 +560,9 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     # their face the drawing model gave them the one face it had (Tập 4: a second Thảo, Bà Nhung three times, Cường
     # with another face)
     seen += [n for n in described(cid, sb, prompt) if n not in seen and n not in (sc.get("cast") or [])]
+    # the director's blocking names everyone the picture shows: each named one gets their face too
+    figs = layout.people(sc.get("layout"))
+    seen += [f["who"] for f in figs if f["who"] not in seen and f["who"] not in (sc.get("cast") or []) and cast.find(cid, f["who"])]
     feel = []
     # a view with no face in it (hands at work, an object up close): no portrait and no wide view of the place - given
     # a face and a whole garden for "only the hands", the picture came out as those references pasted together (Tập 4
@@ -558,8 +578,17 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
             refs.append((f"who {who['look'].split(',')[0]} ({base}) is - their face shape, features and hair" + (f"; in THIS scene {base} is {now}" if now else ""), f))
             if now:
                 feel.append(f"{base}: {now}")
+    # the blocking as stick figures (the channel's "layout_sketch"): how many people and where, before the place and the
+    # object, which give way when four pictures are already given
+    sketch = ""
+    if not faceless and figs and ch.get("config", {}).get("layout_sketch") and len(refs) < 4:
+        w, h = size or (1344, 768)
+        f = layout.file_for(figs, w, h, config.DATA / "tmp" / "layouts")
+        if f:
+            sketch = layout.describe(figs)
+            refs.append((sketch, f))
     setup = sc.get("setup") or ""
-    if setup and shot not in ("close", "hands", "object"):
+    if setup and shot not in ("close", "hands", "object") and len(refs) < 4:
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")

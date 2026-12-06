@@ -2708,6 +2708,7 @@ const CH_FIELDS = [
     F("dialogue_drama", "Nhân vật tự nói: thoại khoảng một nửa thời lượng, mỗi nhân vật đọc bằng giọng riêng, không dùng “X nói:”, người kể chỉ dẫn chuyện (dùng cùng “Giọng riêng cho nhân vật”)", "check"),
     F("lip_sync", "Nhân vật nói thì nhép miệng theo lời (chỉ câu thoại, không phải lời dẫn; cần GPU thuê, tải thêm ~21 GB model)", "check"),
     F("image_qa", "AI duyệt từng ảnh và clip, cái hỏng thì làm lại (tốn thêm giờ GPU; tắt thì ảnh và clip đầu tiên được dùng luôn)", "select", ":Theo cài đặt của máy|on:Bật|off:Tắt"),
+    F("layout_sketch", "Đạo diễn phác bố cục từng cảnh (người que: bao nhiêu người, đứng đâu, tư thế) gửi kèm cho máy vẽ - đang thử nghiệm", "check"),
     F("close_framing", "Khung hình gần, ít người: hầu hết cảnh là cận mặt, cận tay, 1-2 người (hợp với kênh làm clip mọi cảnh; ít lỗi tay chân và người lạ)", "check"),
     F("watermark", "Đóng logo tròn của kênh (từ ảnh đại diện YouTube) ở góc trên bên trái video", "check")]],
   ["Facebook: đăng lên Trang và boost quảng cáo", [
