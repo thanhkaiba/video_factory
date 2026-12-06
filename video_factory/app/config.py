@@ -269,6 +269,8 @@ def channel_overrides(cfg: dict, step: str = "") -> dict:
         out["gpu_rent"] = w == "rent"
     if cfg.get("gpu_provider") in ("vast", "runpod"):
         out["gpu_provider"] = cfg["gpu_provider"]
+    if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)
+        out["image_qa"] = cfg["image_qa"] == "on"
     return out
 
 

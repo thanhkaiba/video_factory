@@ -853,3 +853,22 @@ class TestBatchQueue(RentCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+
+class ReviewAndClipChoiceTest(unittest.TestCase):
+    def test_a_channel_can_switch_the_picture_and_clip_review_off_or_on(self):
+        from app import config
+
+        self.assertIs(config.channel_overrides({"image_qa": "off"})["image_qa"], False)
+        self.assertIs(config.channel_overrides({"image_qa": "on"})["image_qa"], True)
+        self.assertNotIn("image_qa", config.channel_overrides({"image_qa": ""}))   # the machine's setting
+
+    def test_wan_clips_only_where_people_fill_the_picture(self):
+        from app.jobs import wan_fits
+
+        self.assertTrue(wan_fits({"cast": ["Thảo"], "shot": "medium"}))
+        self.assertTrue(wan_fits({"cast": ["Thảo"], "shot": "hands"}))
+        self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "wide"}))          # strangers walk into the empty lane
+        self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "establishing"}))
+        self.assertFalse(wan_fits({"cast": [], "shot": "close"}))               # a picture with nobody: somebody comes

@@ -107,6 +107,16 @@ def clip_file(vid: int, i: int) -> Path:
     return d / f"{i:03d}.mp4"
 
 
+# Wan invents what a picture leaves room for: on a wide or establishing shot, or a picture with nobody in it, people walk
+# into the empty lanes, yards and doorways (Tập 3 of Rơm Vàng: 50 of 66 clips rejected, nearly all for strangers who
+# came in). Those scenes keep their still with a camera move; a clip is made where people already fill the picture.
+WAN_SKIP_SHOTS = ("wide", "establishing")
+
+
+def wan_fits(sc: dict) -> bool:
+    return bool(sc.get("cast")) and str(sc.get("shot") or "") not in WAN_SKIP_SHOTS
+
+
 def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     p = project_dir(vid)
     (p / "audio").mkdir(exist_ok=True)
@@ -2396,11 +2406,12 @@ def run_pipeline(vid: int) -> None:
         return handoff.pack(vid, log)
 
     # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
-    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt")][: int(cfg.get("ai_clips") or 0)]
+    from .pipeline import lipsync
+
+    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt") and (cfg.get("lip_sync") and lipsync.wanted(sc) or wan_fits(sc))][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
-        from .pipeline import lipsync
 
         # a character's line: a speaking clip with the mouth on the words (InfiniteTalk), made first, all together, so
         # the card loads that model once before Wan's
