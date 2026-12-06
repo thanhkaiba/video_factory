@@ -2794,7 +2794,8 @@ def run_pipeline(vid: int) -> None:
             if i in talk and not remote:
                 try:
                     return lipsync.make(scene_files(vid, i)[1], scene_files(vid, i)[0], scenes[i]["narration"], cfg["format"], out,
-                                        scenes[i].get("video_prompt") or "")
+                                        scenes[i].get("video_prompt") or "", people=scenes[i].get("layout"),
+                                        speaker=next(iter(scenes[i].get("speakers") or []), ""))
                 except images.ImageError as e:
                     talk.discard(i)
                     log(f"Cảnh {i + 1}: chưa nhép miệng được ({e}); làm clip thường.")

@@ -80,9 +80,47 @@ def _heard(audio: Path, span: tuple[float, float], out: Path) -> float:
     return dur
 
 
-def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: int, seconds: float, seed: int | None = None) -> dict:
+def masks(people: list[dict] | None, speaker: str, width: int, height: int, folder: Path) -> tuple[Path, Path] | None:
+    """Where the speaker is and where everyone else whose face shows is, as two mask pictures (white = there), from
+    the director's blocking. In single-speaker mode InfiniteTalk moves every mouth it sees: Huệ spoke and Bà Nhung, by
+    her side, spoke with her (Tập 4 scene 13). None when nobody else's face shows or the speaker is not blocked."""
+    from PIL import Image, ImageDraw
+
+    from .. import layout
+
+    figs = layout.people(people)
+    me = [f for f in figs if f["who"] == speaker]
+    rest = [f for f in figs if f["who"] != speaker and f["facing"] != "back"]
+    if not me or not rest:
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name, group in (("speaker", me[:1]), ("others", rest)):
+        m = Image.new("L", (width, height), 0)
+        d = ImageDraw.Draw(m)
+        for f in group:
+            d.rectangle(layout.box(f, width, height, 0.1), fill=255)
+        if name == "others":   # the speaker's own box wins where they overlap
+            d.rectangle(layout.box(me[0], width, height, 0.1), fill=0)
+        p = folder / f"{name}_mask.png"
+        m.convert("RGB").save(p)
+        out.append(p)
+    return out[0], out[1]
+
+
+def _silence(out: Path, seconds: float = 0.4) -> Path:
+    """A short silence: the voice of the ones who do not speak (their mouths given nothing to say)."""
+    subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+                    "-t", f"{seconds:.2f}", str(out)], check=True, timeout=60)
+    return out
+
+
+def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: int, seconds: float, seed: int | None = None,
+             two: tuple[str, str, str] | None = None) -> dict:
     """The API graph: loaders, the voice encoded once, then one InfiniteTalk window per 72 frames after the first 81,
-    each fed every frame made so far (the node reads its place in the audio from how many there are)."""
+    each fed every frame made so far (the node reads its place in the audio from how many there are). With `two` (the
+    speaker's mask, the others' mask, a silence: uploaded names) the node runs in two-speaker mode: the voice moves
+    only the speaker's mouth, the silence holds everyone else's (ComfyUI: mask_1 goes with audio 1, mask_2 with 2)."""
     frames = int(math.ceil(seconds * FPS)) + 1
     windows = 1 + max(0, math.ceil((frames - WINDOW) / (WINDOW - MOTION)))
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
@@ -100,6 +138,12 @@ def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: 
         "11": {"class_type": "LoadImage", "inputs": {"image": image_name}},
         "12": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
     }
+    if two:
+        wf["13"] = {"class_type": "LoadAudio", "inputs": {"audio": two[2]}}
+        wf["14"] = {"class_type": "AudioEncoderEncode", "inputs": {"audio_encoder": ["6", 0], "audio": ["13", 0]}}
+        for k, name in (("15", two[0]), ("17", two[1])):
+            wf[k] = {"class_type": "LoadImage", "inputs": {"image": name}}
+            wf[str(int(k) + 1)] = {"class_type": "ImageToMask", "inputs": {"image": [k, 0], "channel": "red"}}
     acc = None
     for k in range(windows):
         b = 100 + 10 * k
@@ -107,6 +151,8 @@ def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: 
         talk = {"mode": "single_speaker", "model": ["2", 0], "model_patch": ["3", 0], "positive": ["9", 0], "negative": ["10", 0],
                 "vae": ["5", 0], "width": width, "height": height, "length": WINDOW, "start_image": ["11", 0],
                 "audio_encoder_output_1": ["8", 0], "motion_frame_count": MOTION, "audio_scale": 1.0}
+        if two:   # a DynamicCombo: its option's own inputs are named "<combo>.<input>" in the API prompt
+            talk.update({"mode": "two_speakers", "mode.audio_encoder_output_2": ["14", 0], "mode.mask_1": ["16", 0], "mode.mask_2": ["18", 0]})
         if acc:
             talk["previous_frames"] = acc
         wf[a] = {"class_type": "WanInfiniteTalkToVideo", "inputs": talk}
@@ -127,8 +173,10 @@ def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: 
     return wf
 
 
-def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: str = "", seed: int | None = None) -> None:
-    """The speaking clip of one scene, written to `out` (mp4, 25 fps, as long as the scene's voice)."""
+def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: str = "", seed: int | None = None,
+         people: list[dict] | None = None, speaker: str = "") -> None:
+    """The speaking clip of one scene, written to `out` (mp4, 25 fps, as long as the scene's voice). With the scene's
+    blocking (`people`) and who speaks, only the speaker's mouth moves when others' faces show (masks)."""
     span = speech(narration)
     if span is None:
         raise ImageError("Cảnh này không có lời nhân vật để nhép miệng.")
@@ -150,7 +198,24 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
         prompt = ((positive(motion).rstrip(". ") + ". ") if motion else "") + ("The person speaks, the mouth moving clearly with the words, the eyes "
                   "and head turned where they are in the picture (towards the one they talk to), small natural head movements and blinks; the face, hair, clothes and drawing style stay exactly as in "
                   "the picture; the background and everyone else in it stay still exactly as in the first frame; 2D hand-drawn animation.")
-        wf = workflow(up_i.get("name", stem + ".png"), up_a.get("name", stem + "_talk.wav"), prompt, w, h, dur, seed)
-        out.write_bytes(comfy_run(wf, "images", timeout=3600))
+        two = None
+        mk = masks(people, speaker, w, h, config.DATA / "tmp" / "talk_masks" / stem) if people and speaker else None
+        if mk:
+            try:
+                quiet = _silence(out.with_suffix(".quiet.wav"))
+                names = [http.upload_file(base + "/upload/image", "image", f"{stem}_{p.name}", p.read_bytes(), {"overwrite": "true"}).get("name", f"{stem}_{p.name}")
+                         for p in (*mk, quiet)]
+                two = (names[0], names[1], names[2])
+            except (http.HttpError, OSError, subprocess.SubprocessError):
+                two = None
+        wf = workflow(up_i.get("name", stem + ".png"), up_a.get("name", stem + "_talk.wav"), prompt, w, h, dur, seed, two)
+        try:
+            out.write_bytes(comfy_run(wf, "images", timeout=3600))
+        except ImageError:
+            if not two:
+                raise
+            # the two-speaker graph not taken (an older ComfyUI): the clip as before, every mouth moving
+            out.write_bytes(comfy_run(workflow(up_i.get("name", stem + ".png"), up_a.get("name", stem + "_talk.wav"), prompt, w, h, dur, seed), "images", timeout=3600))
     finally:
         heard.unlink(missing_ok=True)
+        out.with_suffix(".quiet.wav").unlink(missing_ok=True)

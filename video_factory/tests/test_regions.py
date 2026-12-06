@@ -82,6 +82,30 @@ class RegionsTest(unittest.TestCase):
         alone = {**sc, "layout": sc["layout"][:1]}   # alone in the picture: facing the camera stays
         self.assertIn("facing the viewer", json.loads(sets.scene_boxes(self.ch, {}, alone, (1344, 768))[2])[0]["desc"])
 
+    def test_only_the_speaker_mouth_moves(self):
+        from PIL import Image
+
+        from app.pipeline import lipsync
+        folder = Path(os.environ["VF_DATA_DIR"]) / "talk"
+        got = lipsync.masks(self.sc["layout"], "Huệ", 832, 480, folder)
+        me, rest = Image.open(got[0]).convert("L"), Image.open(got[1]).convert("L")
+        self.assertEqual(me.getpixel((int(.65 * 832), int(.5 * 480))), 255)    # Huệ
+        self.assertEqual(me.getpixel((int(.3 * 832), int(.7 * 480))), 0)
+        self.assertEqual(rest.getpixel((int(.3 * 832), int(.7 * 480))), 255)   # Cường
+        self.assertEqual(rest.getpixel((int(.65 * 832), int(.5 * 480))), 0)
+        self.assertIsNone(lipsync.masks(self.sc["layout"][:1], "Cường", 832, 480, folder))   # alone
+        self.assertIsNone(lipsync.masks(self.sc["layout"], "Bà Nhung", 832, 480, folder))   # speaker not blocked
+        wf = lipsync.workflow("p.png", "a.wav", "x", 832, 480, 6.0, 1, ("m1.png", "m2.png", "q.wav"))
+        talks = [n["inputs"] for n in wf.values() if n["class_type"] == "WanInfiniteTalkToVideo"]
+        self.assertEqual(len(talks), 2)
+        for t in talks:
+            self.assertEqual(t["mode"], "two_speakers")
+            self.assertEqual(wf[t["mode.mask_1"][0]]["class_type"], "ImageToMask")
+            self.assertEqual(wf[wf[t["mode.mask_1"][0]]["inputs"]["image"][0]]["inputs"]["image"], "m1.png")
+            self.assertEqual(wf[wf[t["mode.audio_encoder_output_2"][0]]["inputs"]["audio"][0]]["inputs"]["audio"], "q.wav")
+        single = lipsync.workflow("p.png", "a.wav", "x", 832, 480, 6.0, 1)
+        self.assertTrue(all(n["inputs"]["mode"] == "single_speaker" for n in single.values() if n["class_type"] == "WanInfiniteTalkToVideo"))
+
     def test_hands_come_in_from_the_bottom(self):
         sc = {"shot": "hands", "cast": ["Huệ"], "props": ["the bamboo stake"], "layout": [],
               "things": [{"what": "row of bamboo stakes", "x": 0, "y": .15, "w": 1, "h": .7},

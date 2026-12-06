@@ -812,7 +812,8 @@ def lipsync_try(body: dict):
             sc = sb["scenes"][i]
             t0 = time.time()
             try:
-                lipsync.make(jobs.scene_files(vid, i)[1], jobs.scene_files(vid, i)[0], sc["narration"], fmt, out_dir / f"{i:03d}.mp4", sc.get("video_prompt") or "")
+                lipsync.make(jobs.scene_files(vid, i)[1], jobs.scene_files(vid, i)[0], sc["narration"], fmt, out_dir / f"{i:03d}.mp4", sc.get("video_prompt") or "",
+                             people=sc.get("layout"), speaker=next(iter(sc.get("speakers") or []), ""))
                 log(f"Cảnh {i + 1}: xong trong {time.time() - t0:.0f} giây ({sc['narration']})")
             except Exception as e:  # noqa: BLE001 - the next scene is still tried
                 log(f"Cảnh {i + 1}: lỗi {e}")
