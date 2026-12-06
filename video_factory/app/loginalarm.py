@@ -1,7 +1,7 @@
 """Says out loud, on this machine's speakers, that Claude Code is signed out here, so whoever sits near it signs in
-again. The people named are the managers of the owner's channels on the portal (the part of their email before
-the @). Said every 10 minutes, only while Claude Code is installed and has no sign-in: none handed out by
-the server, no login saved on this machine, or the last call refused for want of one.
+again: a warning recorded once in Vietnamese ("Ối anh Hùng ơi! Máy 4090 oẳng rồi! Login lại Claude đi anh ơi!"), every
+10 minutes, only while Claude Code is installed and has no sign-in: none handed out by the server, no login saved
+on this machine, or the last call refused for want of one.
 """
 from __future__ import annotations
 
@@ -10,14 +10,13 @@ import os
 import subprocess
 import threading
 import time
-import urllib.parse
 from pathlib import Path
 
 from . import config
 
 EVERY = 10 * 60          # between two warnings (the owner: every 10 minutes)
 LOOK = 2 * 60            # how often the sign-in is looked at
-_state = {"said": 0.0, "refused": 0.0, "names": ("", 0.0)}
+_state = {"said": 0.0, "refused": 0.0}
 _lock = threading.Lock()
 
 
@@ -40,48 +39,37 @@ def refused() -> None:
     threading.Thread(target=_maybe_say, daemon=True).start()
 
 
-def _names() -> str:
-    """The managers of the channels on the portal, by the part of their email before the @ (looked up hourly)."""
-    names, at = _state["names"]
-    if time.time() - at < 3600:
-        return names
-    found: list[str] = []
-    try:
-        from . import cloud
-        cfg = cloud._settings()
-        base = f"{cfg['url']}/vf/{urllib.parse.quote(cfg['uid'], safe='')}"
-        keys = cloud._db("GET", f"{base}/channels", params={"shallow": "true"}) or {}
-        for k in list(keys)[:30]:
-            for who in (cloud._db("GET", f"{base}/channels/{urllib.parse.quote(k, safe='')}/managers", params={"shallow": "true"}) or {}):
-                local = str(who).split("@")[0].strip()
-                if local and local not in found:
-                    found.append(local)
-    except Exception:  # noqa: BLE001 - not paired, offline: the warning is said without names
-        pass
-    names = ", ".join(found[:4])
-    _state["names"] = (names, time.time())
-    return names
+SOUNDS = Path(__file__).parent / "static" / "sounds"  # made once with Rơm Vàng's ElevenLabs narrator
 
 
-def _machine() -> str:
+def _sound() -> Path | None:
+    """This machine's warning: "Ối anh Hùng ơi! Máy 4090 oẳng rồi! Login lại Claude đi anh ơi! Toang rồi!" (4090,
+    5070, else "máy này"), chosen by the machine's name or its graphics card."""
+    seen = str(config.get("cloud_worker_name") or "") + " " + os.environ.get("COMPUTERNAME", "")
     try:
-        from . import cloud
-        return str(config.get("cloud_worker_name") or cloud.worker_id())
+        seen += " " + subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
+                                     timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     except Exception:  # noqa: BLE001
-        return os.environ.get("COMPUTERNAME", "này")
+        pass
+    for k in ("4090", "5070"):
+        if k in seen and (SOUNDS / f"claude_out_{k}.wav").is_file():
+            return SOUNDS / f"claude_out_{k}.wav"
+    f = SOUNDS / "claude_out_any.wav"
+    return f if f.is_file() else None
 
 
-def say(vi: str, en: str) -> None:
-    """Three warning chimes, then the sentence: in a Vietnamese voice when Windows has one, else in English."""
+def say() -> None:
+    """Three warning chimes, then this machine's warning twice (Windows' English voice only if the file is missing)."""
     if os.name != "nt":
         return
-    esc = lambda s: s.replace("'", "''")  # noqa: E731
-    ps = ("Add-Type -AssemblyName System.Speech;"
-          "1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 700 };"
-          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100; $s.Rate = -1;"
-          "$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'vi-VN' } | Select-Object -First 1;"
-          f"if ($v) {{ $s.SelectVoice($v.VoiceInfo.Name); $t = '{esc(vi)}' }} else {{ $t = '{esc(en)}' }};"
-          "$s.Speak($t); Start-Sleep -Milliseconds 800; $s.Speak($t)")
+    wav = _sound()
+    ps = "1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 600 };"
+    if wav:
+        w = str(wav).replace("'", "''")
+        ps += f"$p = New-Object System.Media.SoundPlayer('{w}'); $p.PlaySync(); Start-Sleep -Milliseconds 700; $p.PlaySync()"
+    else:
+        ps += ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100;"
+               "$s.Speak('Help! Claude is signed out on this machine! Open a terminal, type claude, and sign in again!')")
     enc = base64.b64encode(ps.encode("utf-16-le")).decode()
     try:
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],
@@ -101,10 +89,7 @@ def _maybe_say() -> None:
         if time.time() - _state["said"] < EVERY:
             return
         _state["said"] = time.time()
-    who, m = _names(), _machine()
-    vi = f"{who + ' ơi. ' if who else ''}Máy {m} đã bị đăng xuất Claude. Hãy mở cửa sổ lệnh, gõ claude, rồi đăng nhập lại bằng tài khoản Claude của máy này."
-    en = f"{who + '. ' if who else ''}Claude is signed out on machine {m}. Please open a terminal, type claude, and sign in again."
-    say(vi, en)
+    say()
 
 
 def _loop() -> None:
