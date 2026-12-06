@@ -872,3 +872,13 @@ class ReviewAndClipChoiceTest(unittest.TestCase):
         self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "wide"}))          # strangers walk into the empty lane
         self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "establishing"}))
         self.assertFalse(wan_fits({"cast": [], "shot": "close"}))               # a picture with nobody: somebody comes
+
+    def test_a_line_is_lip_synced_only_where_the_mouth_is_seen(self):
+        from app.pipeline import lipsync
+
+        line = "Thảo nói: “Chị không lấy của ai cái gì.”"
+        self.assertTrue(lipsync.wanted({"cast": ["Thảo"], "shot": "close", "narration": line}))
+        self.assertTrue(lipsync.wanted({"cast": ["Thảo"], "shot": "over_shoulder", "narration": line}))
+        for shot in ("hands", "group_back", "pov", "wide", "aerial"):
+            self.assertFalse(lipsync.wanted({"cast": ["Thảo"], "shot": shot, "narration": line}), shot)
+

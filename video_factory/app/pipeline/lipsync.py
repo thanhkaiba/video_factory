@@ -49,9 +49,14 @@ def speech(narration: str) -> tuple[float, float] | None:
     return None
 
 
+# Framings where the speaker's mouth is not seen (hands, backs, the speaker's own view) or too small to read (wide, from
+# above): a speaking clip there costs ~3 GPU minutes for nothing; the scene gets a plain clip or its still instead
+NO_MOUTH_SHOTS = ("hands", "group_back", "pov", "wide", "aerial", "establishing", "object")
+
+
 def wanted(sc: dict) -> bool:
-    """A scene for a speaking clip: a character speaks and is in the picture."""
-    return bool(sc.get("cast")) and speech(sc.get("narration", "")) is not None
+    """A scene for a speaking clip: a character speaks, is in the picture, and their mouth can be seen."""
+    return bool(sc.get("cast")) and str(sc.get("shot") or "") not in NO_MOUTH_SHOTS and speech(sc.get("narration", "")) is not None
 
 
 def _seconds(wav: Path) -> float:
