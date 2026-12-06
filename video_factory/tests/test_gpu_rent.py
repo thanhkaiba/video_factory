@@ -905,3 +905,22 @@ class VastLogsWaitTest(unittest.TestCase):
                 mock.patch.object(rent.http, "request", side_effect=fake_request), mock.patch.object(rent.time, "sleep"):
             self.assertEqual(v.url("123"), "https://abc-def.trycloudflare.com")
         self.assertEqual(calls["n"], 4)
+
+
+class OfferByWholeCostTest(unittest.TestCase):
+    """A host a little dearer by the hour but with cheap bandwidth wins when the whole rental costs less."""
+
+    def test_offers_are_ranked_by_the_whole_rental(self):
+        from app import rent
+
+        cheap_hour = {"dph_total": 0.402, "inet_down_cost": 0.02, "inet_up_cost": 0.02}
+        cheap_line = {"dph_total": 0.418, "inet_down_cost": 0.0013, "inet_up_cost": 0.0013}
+        need = {"hours": 6.5, "down_gb": 145, "up_gb": 3}
+        self.assertLess(rent.rental_cost(cheap_line, need), rent.rental_cost(cheap_hour, need))
+        self.assertEqual(sorted([cheap_hour, cheap_line], key=lambda o: rent.rental_cost(o, need))[0], cheap_line)
+
+    def test_need_counts_the_models_of_the_features(self):
+        from app import rent
+
+        n = rent.rental_need({"tts", "images"})
+        self.assertEqual(n["down_gb"], rent.IMAGE_GB + 45)

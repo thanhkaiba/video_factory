@@ -74,7 +74,7 @@ class Provider:
 
     # interface
     def price(self, gpu_type: str) -> float | None: ...
-    def create(self, *, name: str, image: str, env: dict, gpu_type: str, max_price: float, disk_gb: int) -> dict: ...
+    def create(self, *, name: str, image: str, env: dict, gpu_type: str, max_price: float, disk_gb: int, need: dict | None = None) -> dict: ...
     def info(self, pod_id: str) -> dict: ...
     def url(self, pod_id: str) -> str | None: ...
     def destroy(self, pod_id: str) -> None: ...
@@ -101,7 +101,7 @@ class RunPod(Provider):
     def type_id(gpu: str) -> str:
         return gpu if gpu.upper().startswith("NVIDIA") else "NVIDIA GeForce " + re.sub(r"^(GeForce\s+)", "", gpu).strip()
 
-    def create(self, *, name, image, env, gpu_type, max_price, disk_gb) -> dict:
+    def create(self, *, name, image, env, gpu_type, max_price, disk_gb, need: dict | None = None) -> dict:
         ids = [self.type_id(g) for g in gpu_types(gpu_type)]
         prices = {i: self.price(i) for i in ids}
         ok = [i for i in ids if prices[i] is None or prices[i] <= max_price]
@@ -175,13 +175,16 @@ class Vast(Provider):
                 "inet_up_cost": {"lte": float(config.get("gpu_max_gb_price_up") or 0.02)},   # pictures and clips come back up
                 "cuda_max_good": {"gte": 12.8}, "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 20}
 
-    def offers(self, gpu_type: str, max_price: float, disk_gb: int) -> list[dict]:
-        """Offers for every card in `gpu_type` ("RTX 4090, RTX 5090"), cheapest first."""
+    def offers(self, gpu_type: str, max_price: float, disk_gb: int, need: dict | None = None) -> list[dict]:
+        """Offers for every card in `gpu_type` ("RTX 4090, RTX 5090"), cheapest first: by what the whole rental would
+        cost (`need`: hours, GB down, GB up - see rental_cost) when given, else by the hourly price."""
         out: list[dict] = []
         for gpu in gpu_types(gpu_type):
             d = self._req("POST", f"{VAST_API}/bundles/", self.query(self.gpu_name(gpu), max_price, disk_gb), timeout=60)
             bad = _bad_hosts()
             out += [o for o in d.get("offers") or [] if float(o.get("dph_total") or 99) <= max_price and str(o.get("machine_id")) not in bad]
+        if need:
+            return sorted(out, key=lambda o: rental_cost(o, need))
         return sorted(out, key=lambda o: float(o.get("dph_total") or 99))
 
     def price(self, gpu_type: str) -> float | None:
@@ -191,8 +194,8 @@ class Vast(Provider):
         except (http.HttpError, ValueError, KeyError):
             return None
 
-    def create(self, *, name, image, env, gpu_type, max_price, disk_gb) -> dict:
-        offers = self.offers(gpu_type, max_price, disk_gb)
+    def create(self, *, name, image, env, gpu_type, max_price, disk_gb, need: dict | None = None) -> dict:
+        offers = self.offers(gpu_type, max_price, disk_gb, need)
         if not offers:
             raise NoOffer(f"Vast.ai không có {', '.join(self.gpu_name(g) for g in gpu_types(gpu_type))} nào dưới ${max_price:.2f}/giờ "
                           f"(RAM ≥{config.get('gpu_min_ram_gb') or 64} GB, mạng ≥{config.get('gpu_min_inet_mbps') or 500} Mbit/s) lúc này.")
@@ -206,7 +209,9 @@ class Vast(Provider):
                 continue
             if d.get("success") and d.get("new_contract"):
                 return {"id": str(d["new_contract"]), "price": float(o.get("dph_total") or 0) or None, "gpu": str(o.get("gpu_name") or ""),
-                        "host": str(o.get("machine_id") or ""), "where": str(o.get("geolocation") or "")}
+                        "host": str(o.get("machine_id") or ""), "where": str(o.get("geolocation") or ""),
+                        "gb_down": float(o.get("inet_down_cost") or 0), "gb_up": float(o.get("inet_up_cost") or 0),
+                        "est": rental_cost(o, need) if need else None}
             last = d
         raise RentError(f"Vast.ai không tạo được máy: {str(last)[:300]}")
 
@@ -310,6 +315,26 @@ def _boot_words(msg: str) -> str:
 
 class Stalled(RentError):
     """The machine got no further for minutes (Vast: the image pull kept saying Retrying): another host is tried."""
+
+
+# What the models of each feature weigh as they come down from R2 at every boot (GB, rounded up), and the image itself:
+# a host that bills bandwidth adds GB x its price to the hours.
+FEATURE_GB = {"images": 40, "clips": 35, "lipsync": 25, "music": 10, "music_turbo": 6, "sfx": 8, "tts": 5, "align": 2}
+IMAGE_GB = 20
+
+
+def rental_need(feats: set[str]) -> dict:
+    """What a rental is expected to use, to compare offers by their whole cost: hours (setting gpu_rank_hours, ~a
+    full episode), GB down (the image + every feature's models) and GB up (pictures, clips and voices coming back)."""
+    return {"hours": float(config.get("gpu_rank_hours") or 6.5),
+            "down_gb": IMAGE_GB + sum(FEATURE_GB.get(f, 5) for f in feats),
+            "up_gb": float(config.get("gpu_rank_up_gb") or 3)}
+
+
+def rental_cost(offer: dict, need: dict) -> float:
+    """An offer's whole cost for that use: hourly price x hours + bandwidth both ways."""
+    return (float(offer.get("dph_total") or 99) * need["hours"] + float(offer.get("inet_down_cost") or 0) * need["down_gb"]
+            + float(offer.get("inet_up_cost") or 0) * need["up_gb"])
 
 
 def _bad_hosts() -> dict:
@@ -577,7 +602,10 @@ def _rent(name: str, feats: set[str], log) -> None:
     pod_name = f"{PREFIX}{time.strftime('%Y%m%d-%H%M%S')}"
     log(f"Thuê GPU {gpu_type} trên {name} (tối đa ${max_price:.2f}/giờ) cho: {', '.join(sorted(feats))}...")
     made = prov.create(name=pod_name, image=str(config.get("gpu_image")), env=env, gpu_type=gpu_type, max_price=max_price,
-                       disk_gb=int(config.get("gpu_disk_gb") or 150))
+                       disk_gb=int(config.get("gpu_disk_gb") or 150), need=rental_need(feats))
+    if made.get("est") is not None:
+        log(f"Chọn máy rẻ nhất tính cả băng thông: ${float(made.get('price') or 0):.3f}/giờ, tải xuống ${made['gb_down']:.4f}/GB, "
+            f"tải lên ${made['gb_up']:.4f}/GB · ước tính ~${made['est']:.2f} cho {rental_need(feats)['hours']:g} giờ ({made.get('where') or ''}).")
     _s.update(pod=made["id"], provider=name, base="", token=token, since=time.time(), ready_at=0.0, price=made.get("price"),
               features=sorted(boot_feats), later=[], idle_since=0.0, stats={}, gpu=str(made.get("gpu") or ""), pull={})
     _write_state()   # from here, a crash leaves a trace: reattach() or cleanup() at the next start
