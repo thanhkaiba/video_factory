@@ -670,15 +670,21 @@ def clip_size(fmt: str) -> tuple[int, int]:
     return (h, w) if fmt == "short" else (w, h)
 
 
+# What every clip prompt ends with. The 4-step Wan LoRA samples at CFG 1: its negative prompt does nothing, so what
+# holds still is said positively. The movement the words name is asked for in full: "small natural movements" here
+# shrank a flinch and a step back to a breath and Tập 4's clips stood still (owner, 2026-12-07)
+CLIP_TAIL = ("The movement described is clear and full, as an animator would draw it; only the people already in the "
+             "picture move; every object stays where it is unless the words move it; the same faces and the same number of "
+             "people from the first frame to the last; the paths, doorways, fields and background stay quiet and empty as "
+             "in the first frame; the camera moves only slowly.")
+
+
 def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> dict:
     w, h = clip_size(fmt)
     prompt = positive(prompt)
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
-    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; the "
-              "paths, doorways, fields and background stay quiet, empty and still exactly as in the first frame; the camera "
-              "moves only slowly.")
+    prompt = prompt.rstrip(". ") + ". " + CLIP_TAIL
     return build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": image_name, "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
 
 
@@ -749,10 +755,7 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     w, h = clip_size(fmt)
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
-    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; the "
-              "paths, doorways, fields and background stay quiet, empty and still exactly as in the first frame; the camera "
-              "moves only slowly.")
+    prompt = prompt.rstrip(". ") + ". " + CLIP_TAIL
     wf = build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": uploaded.get("name", name), "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
     out.write_bytes(comfy_run(wf, "images", timeout=3600))
 

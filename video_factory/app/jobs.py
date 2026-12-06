@@ -2800,7 +2800,7 @@ def run_pipeline(vid: int) -> None:
                     talk.discard(i)
                     log(f"Cảnh {i + 1}: chưa nhép miệng được ({e}); làm clip thường.")
             if not remote:
-                return images.animate(scene_files(vid, i)[1], scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady.", cfg["format"], out)
+                return images.animate(scene_files(vid, i)[1], scenes[i].get("video_prompt") or "The people breathe and blink; the camera steady.", cfg["format"], out)
             for tries in range(3):
                 t0, said = time.time(), False
                 while True:
@@ -2818,8 +2818,8 @@ def run_pipeline(vid: int) -> None:
                 try:
                     if near:
                         out.unlink(missing_ok=True)
-                        return images.animate(scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady."), cfg["format"], out, base=near[0])
-                    return images.animate_on_helper(far[0], scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady."), cfg["format"], out, check=lambda: _check(vid))
+                        return images.animate(scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink; the camera steady."), cfg["format"], out, base=near[0])
+                    return images.animate_on_helper(far[0], scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink; the camera steady."), cfg["format"], out, check=lambda: _check(vid))
                 except images.ImageError as e:
                     if tries == 2 or "thiếu" in str(e):
                         raise
