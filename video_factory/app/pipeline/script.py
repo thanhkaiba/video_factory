@@ -594,16 +594,29 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         log(f"Đang viết kịch bản ({llm.describe('writer')})...")
         sb = _ask(system, f"{brief}\nWrite a complete {kind} of about {int(seconds)} seconds: roughly {units} {lang['unit']} of narration in total.", SHORT_SCHEMA)
     else:
-        n_chapters = max(3, round(seconds / 100))
+        # a channel with a range (duration_min..duration_max): the writer picks the length this story needs
+        lo, hi = int(cfg["duration_min"]), int(cfg.get("duration_max") or 0)
+        choose = hi > lo
+        n_chapters = max(3, round((hi * 60 if choose else seconds) / 100))
         log(f"Đang lập dàn ý ({llm.describe('writer')})...")
         sb = _ask(
             system,
-            f"{brief}\nPlan a {cfg['duration_min']}-minute video. Give the metadata and an outline of {n_chapters} chapters. "
+            f"{brief}\n"
+            + (f"Plan a video of {lo} to {hi} minutes: choose the length THIS story needs (a lean story is shorter, never "
+               f"padded to fill time) and give it in `minutes`. " if choose else f"Plan a {cfg['duration_min']}-minute video. ")
+            + f"Give the metadata and an outline of {n_chapters} chapters. "
             "A chapter `heading` is a short name only - no times, time ranges or numbering (real time stamps are added automatically). "
             "The first chapter opens with the hook; the last one closes with a payoff and a natural call to action.",
-            OUTLINE_SCHEMA,
+            {**OUTLINE_SCHEMA, "properties": {**OUTLINE_SCHEMA["properties"], "minutes": {"type": "integer"}},
+             "required": [*OUTLINE_SCHEMA["required"], "minutes"]} if choose else OUTLINE_SCHEMA,
             max_tokens=8000,
         )
+        asked = sb.pop("minutes", None)
+        if choose:
+            minutes = max(lo, min(hi, int(asked or hi)))
+            sb["minutes"] = minutes
+            units, seconds = _budget({**cfg, "duration_min": minutes})
+            log(f"Biên kịch chọn độ dài {minutes} phút (kênh cho {lo}–{hi} phút).")
         chapters = [c for c in sb.pop("chapters", None) or [] if isinstance(c, dict) and c.get("heading")]
         if not chapters:
             raise ScriptError("AI không trả về dàn ý. Hãy thử lại.")

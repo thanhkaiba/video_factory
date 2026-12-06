@@ -208,6 +208,16 @@ def _negative(cfg: dict, sb: dict | None = None) -> str:
     return ", ".join(dict.fromkeys(p for p in parts if p))
 
 
+def _with_length(ch: dict, sb: dict) -> tuple[dict, dict]:
+    """A channel that gives a range of minutes (duration_min..duration_max): the length the writer chose for this
+    video (sb["minutes"]) is its length from then on - the review, the fit and the estimates go by it."""
+    minutes = int(sb.get("minutes") or 0)
+    if not minutes or minutes == int(ch["config"].get("duration_min") or 0):
+        return ch, ch["config"]
+    ch = {**ch, "config": {**ch["config"], "duration_min": minutes}}
+    return ch, ch["config"]
+
+
 def episode_number(ch: dict, vid: int, v: dict) -> int:
     """The video's number in its series: the book plan's episode, else the one given before, else the next one
     after the channel's numbered videos (or its place among the channel's videos). Kept in v["meta"]."""
@@ -303,6 +313,9 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
         if ch.get("id") and sb.get("facts"):  # what this episode established, for the episodes after it, marked with its episode
             m = re.search(r"Tập\s*(\d+)", f"{sb.get('title') or ''} {v.get('title') or ''} {v.get('topic') or ''}", re.I)
             ep = (v.get("meta") or {}).get("episode") or (m.group(1) if m else "")
+            if not ep:   # a series without "Tập N" in its titles still counts its episodes (the facts say which one)
+                ep = episode_number(ch, vid, v)
+                db.update_video(vid, meta={**db.get_video(vid)["meta"], "episode": ep})
             tag = f"Tập {ep}: " if ep else f"Video {vid}: "
             cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
         if ch.get("id") and sb.get("devices"):   # the machinery this episode used: the next episodes are told not to use it again
@@ -1918,9 +1931,12 @@ def run_pipeline(vid: int) -> None:
         # a real channel waits for it instead of becoming a sample with a sample script, which would then be published.
         raise RuntimeError("Chưa có AI viết kịch bản dùng được trên máy (Claude Code / Codex / Claude API): video chờ, không làm bản mẫu. "
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
+    if sb:
+        ch, cfg = _with_length(ch, sb)
     if not sb:
         db.update_video(vid, step="Kịch bản: AI đang viết bản đầu")
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
+        ch, cfg = _with_length(ch, sb)
         sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
