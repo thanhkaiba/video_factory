@@ -36,8 +36,13 @@ def main() -> None:
     def cache(key: str):
         if key not in caches:
             ref = job["refs"][key]
-            # the recording both as the voice to clone (reference) and as the start the speech continues from
-            caches[key] = tts.build_prompt_cache(prompt_text=ref["text"], prompt_wav_path=ref["wav"], reference_wav_path=ref["wav"])
+            if not str(ref.get("text") or "").strip():
+                # no words for the recording: the voice alone (reference mode), so a "(sad, crying)" instruction at the
+                # start of the text can set how it is said - used to make a voice's nine feelings from one recording
+                caches[key] = tts.build_prompt_cache(reference_wav_path=ref["wav"])
+            else:
+                # the recording both as the voice to clone (reference) and as the start the speech continues from
+                caches[key] = tts.build_prompt_cache(prompt_text=ref["text"], prompt_wav_path=ref["wav"], reference_wav_path=ref["wav"])
         return caches[key]
 
     gap = np.zeros(int(rate * 0.12), dtype=np.float32)  # a short breath between the parts of one line

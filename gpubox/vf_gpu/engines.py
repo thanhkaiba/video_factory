@@ -71,7 +71,9 @@ def _name(n) -> str:
 
 class TtsEngine(Engine):
     """spec = {"refs": {"<voice>/<feeling>": {"blob", "ext", "text"}}, "cfg_value": 2.0, "steps": 10,
-               "items": [{"name": "0001.wav", "ref": "<voice>/<feeling>", "parts": ["..."]}]}"""
+               "items": [{"name": "0001.wav", "ref": "<voice>/<feeling>", "parts": ["..."]}]}
+    A ref with no text is cloned from its sound alone, and then an instruction in brackets at the start of a part,
+    "(sad, crying)...", sets how the line is said: a voice's nine feelings made from one recording."""
 
     kind = "tts"
 
