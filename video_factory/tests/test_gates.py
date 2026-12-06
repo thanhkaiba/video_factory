@@ -107,6 +107,34 @@ class SetsTest(unittest.TestCase):
         self.assertNotIn("setup", sb["scenes"][4])
         self.assertEqual(got["objects"][0]["scenes"], [0, 3])   # an index past the end is dropped
 
+    def test_the_director_chooses_stills_clips_ages_and_faces(self):
+        sb = {"scenes": [{"narration": "Khoát sang nhà Lân chơi, hai người bàn kế.", "image_prompt": "", "shot": "medium", "cast": ["Khoát", "Lân"]},
+                         {"narration": "“Tao không tha!”", "image_prompt": "", "shot": "close", "cast": ["Khoát"], "speakers": ["Khoát"]},
+                         {"narration": "Năm ấy Khoát mới hai mươi.", "image_prompt": "", "shot": "wide", "cast": ["Khoát"], "video_prompt": "old"}]}
+        out = {"places": [], "objects": [], "fixes": [],
+               "variants": [{"name": "Khoát", "label_vi": "lúc trẻ", "look": "a lean man of 20, thick black hair", "scenes": [2]}],
+               "shots": [{"index": 0, "clip": "still", "camera": "pan_up", "video_prompt": "", "acting": []},
+                         {"index": 1, "clip": "lipsync", "camera": "zoom_in", "video_prompt": "", "acting": [{"who": "Khoát", "face": "furious, jaw clenched"}]},
+                         {"index": 2, "clip": "motion", "camera": "zoom_in", "video_prompt": "He swings a hoe into the dry earth.", "acting": []}]}
+        with mock.patch("app.pipeline.script._ask", return_value=out), mock.patch("app.pipeline.script._system", return_value=""):
+            got = sets.plan(self.ch, sb, lambda m: None)
+        a, b, c = sb["scenes"]
+        self.assertEqual((a["clip"], a["motion"]), ("still", "pan_up"))   # two people talking: a still with a pan to the sky
+        self.assertEqual(b["acting"], {"Khoát": "furious, jaw clenched"})
+        self.assertEqual(c["video_prompt"], "He swings a hoe into the dry earth.")
+        self.assertEqual(c["cast_as"], {"Khoát": "Khoát (lúc trẻ)"})
+        self.assertEqual(got["variants"][0]["name"], "Khoát (lúc trẻ)")
+        self.assertIn("Khoát (lúc trẻ)", sets.cast_in(sb))
+        # the young one is drawn from his own portrait; a face in the scene follows the scene, not the calm portrait
+        cast.save(self.cid, cast.load(self.cid) + [{"name": "Khoát", "look": "a man of 58"}, {"name": "Khoát (lúc trẻ)", "look": "a lean man of 20"}])
+        sets.pic(self.cid, "Khoát (lúc trẻ)", "portrait").write_bytes(b"x")
+        sets.pic(self.cid, "Khoát", "portrait").write_bytes(b"x")
+        refs, _ = sets.scene_refs(self.ch, sb, c)
+        self.assertEqual(refs[0][1].name, sets.pic(self.cid, "Khoát (lúc trẻ)", "portrait").name)
+        refs, lead = sets.scene_refs(self.ch, sb, b)
+        self.assertIn("furious", refs[0][0])
+        self.assertIn("calm expression is not theirs", lead)
+
     def test_a_scene_takes_two_faces_the_place_and_one_object(self):
         for name in ("Thảo", "Huệ", "Cường"):
             sets.pic(self.cid, name, "portrait").write_bytes(b"x")

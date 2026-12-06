@@ -859,9 +859,9 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
             changed = sets.give_marks(ch, work, names, log)
             box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
             sets.plan(ch, work, log)
+            _variants(ch, work, log)
             box["sets"] = work["sets"]
-            box["scenes"] = [(sc.get("setup"), sc.get("props")) for sc in work["scenes"]]
-            box["prompts"] = [sc.get("image_prompt", "") for sc in work["scenes"]]
+            box["fields"] = [{k_: sc.get(k_) for k_ in SET_FIELDS} for sc in work["scenes"]]
         except llm.QuotaError as e:
             box["quota"] = e
         except Exception as e:  # noqa: BLE001
@@ -870,6 +870,31 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
     box["thread"] = threading.Thread(target=run, daemon=True, name="sets-prep")
     box["thread"].start()
     return box
+
+
+# what the director's sets step writes into each scene (sets.plan)
+SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as")
+
+
+def _variants(ch: dict, sb: dict, log) -> None:
+    """A character at another time of life (sets.plan's variants) becomes a cast member of its own - "Khoát (lúc trẻ)" -
+    drawn and approved once like any other, then kept for the channel."""
+    people = cast.load(ch["id"])
+    have = {c["name"] for c in people}
+    new = []
+    for v in (sb.get("sets") or {}).get("variants") or []:
+        if v["name"] not in have:
+            base = next((c for c in people if c["name"] == v["base"]), {})
+            people.append({"name": v["name"], "look": v["look"], "voice": base.get("voice", ""), "timbre": base.get("timbre", ""), "variant_of": v["base"]})
+            have.add(v["name"])
+            new.append(v)
+    if not new:
+        return
+    cast.save(ch["id"], people)
+    log("Nhân vật ở thời điểm khác cần bộ ảnh riêng: " + ", ".join(v["name"] for v in new) + ".")
+    sets.give_marks(ch, sb, [v["name"] for v in new], log, notes={
+        v["name"]: (f"This is {v['base']} at another time of life ({v['label_vi']}): the same person, their own face features kept "
+                    f"recognisable, only the age, hair and clothes of that time changed: {v['look']}") for v in new})
 
 
 def _new_looks(sb: dict, looks: dict[str, tuple[str, str]], log) -> None:
@@ -891,17 +916,14 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
     if "error" in box:
         log(f"Chưa lập được bộ ảnh mẫu theo đạo diễn ({box['error']}); vẽ theo cách cũ.")
         return False
-    for sc, text in zip(sb["scenes"], box.get("prompts") or []):   # the director's corrections (sets.SCENE_RULES)
-        if text:
-            sc["image_prompt"] = text
-    _new_looks(sb, box.get("looks") or {}, log)
-    sb["sets"] = box["sets"]
-    for sc, (setup, props) in zip(sb["scenes"], box["scenes"]):
-        for k_, v_ in (("setup", setup), ("props", props)):
+    for sc, got in zip(sb["scenes"], box["fields"]):   # the director's choices and corrections, scene by scene
+        for k_, v_ in got.items():
             if v_:
                 sc[k_] = v_
-            else:
+            elif k_ not in ("image_prompt", "motion", "video_prompt"):
                 sc.pop(k_, None)
+    _new_looks(sb, box.get("looks") or {}, log)
+    sb["sets"] = box["sets"]
     sb["sets_key"] = sets.key(sb)
     save_storyboard(vid, sb)
     return True
@@ -2604,14 +2626,20 @@ def run_pipeline(vid: int) -> None:
     # 3b. AI clips for highlighted scenes (falls back to camera motion on a still when unavailable) --------
     from .pipeline import lipsync
 
-    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt") and (cfg.get("lip_sync") and lipsync.wanted(sc) or wan_fits(sc))][: int(cfg.get("ai_clips") or 0)]
+    # the director's choice (sets.plan, "clip"): a still with a camera move is often better than a clip, even with
+    # people in it - "still" makes none, "motion" a moving clip without lip sync, "lipsync" a talking one
+    def talks(sc: dict) -> bool:
+        return bool(cfg.get("lip_sync")) and lipsync.wanted(sc) and sc.get("clip") != "motion"
+
+    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt") and sc.get("clip") != "still"
+              and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
 
         # a character's line: a speaking clip with the mouth on the words (InfiniteTalk), made first, all together, so
         # the card loads that model once before Wan's
-        talk = {i for i in todo_clips if cfg.get("lip_sync") and lipsync.wanted(scenes[i])}
+        talk = {i for i in todo_clips if talks(scenes[i])}
         todo_clips.sort(key=lambda i: (i not in talk, i))
         if config.rented():   # "GPU thuê": Wan was pulled in the background while the pictures were drawn; waited for here
             from . import rent

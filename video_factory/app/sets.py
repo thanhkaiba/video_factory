@@ -125,6 +125,9 @@ def give_marks(ch: dict, sb: dict, names: list[str], log, notes: dict[str, str] 
     return changed
 
 
+# the camera moves a still picture can have (render's motions)
+CAMERA = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in")
+
 SETS_SCHEMA = {"type": "object", "properties": {
     "places": {"type": "array", "items": {"type": "object", "properties": {
         "name": {"type": "string"}, "look": {"type": "string"},
@@ -136,8 +139,46 @@ SETS_SCHEMA = {"type": "object", "properties": {
         "name": {"type": "string"}, "name_vi": {"type": "string"}, "look": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "integer"}}},
         "required": ["name", "name_vi", "look", "scenes"], "additionalProperties": False}},
     "fixes": {"type": "array", "items": {"type": "object", "properties": {"index": {"type": "integer"}, "image_prompt": {"type": "string"}},
-                                         "required": ["index", "image_prompt"], "additionalProperties": False}}},
-    "required": ["places", "objects", "fixes"], "additionalProperties": False}
+                                         "required": ["index", "image_prompt"], "additionalProperties": False}},
+    "variants": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "label_vi": {"type": "string"}, "look": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "integer"}}},
+        "required": ["name", "label_vi", "look", "scenes"], "additionalProperties": False}},
+    "shots": {"type": "array", "items": {"type": "object", "properties": {
+        "index": {"type": "integer"}, "clip": {"type": "string", "enum": ["lipsync", "motion", "still"]},
+        "camera": {"type": "string", "enum": list(CAMERA)}, "video_prompt": {"type": "string"},
+        "acting": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "face": {"type": "string"}},
+                                              "required": ["who", "face"], "additionalProperties": False}}},
+        "required": ["index", "clip", "camera", "video_prompt", "acting"], "additionalProperties": False}}},
+    "required": ["places", "objects", "fixes", "variants", "shots"], "additionalProperties": False}
+
+# how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
+# "not every scene needs a clip, even with characters in it - make it good, not forced")
+SHOT_RULES = (
+    "For EVERY scene choose how it is shown, as the best film director would, for the story and its rhythm - never a "
+    "clip just because people are in the picture:\n"
+    "- `lipsync`: the face of the one speaking is large in frame and the line matters (a confession, a threat, the "
+    "turn of the story, a strong feeling). Most lines are NOT this: a line heard over a picture of the two people, or "
+    "over the place, is often better.\n"
+    "- `motion`: something must visibly happen that a still cannot carry (a stake thrown over the fence, someone "
+    "running, rain starting, a door slammed). `video_prompt`: one plain sentence - who moves and how, nobody arriving "
+    "or passing, the camera steady or slowly pushing in.\n"
+    "- `still`: everything else - a picture with a camera move (`camera`): a slow zoom on two people looking at each "
+    "other while they talk, a pan up to the sky as a day ends, a pan across the yard. Talk heard over a still is "
+    "normal and good.\n"
+    "A good episode mixes them: a run of stills, a few motion clips where the action is, lipsync for the few lines "
+    "that carry the story. Neighbouring stills never repeat the same camera move. `video_prompt` is '' for still and "
+    "lipsync.\n"
+    "`acting`: for each character in the picture whose face must show something (crying, furious, scared, laughing, "
+    "ashamed), `who` (their name as in the scene) and `face`: English words for the expression and body language "
+    "('crying, tears on her cheeks, mouth trembling, shoulders hunched'). Leave it empty for calm faces.")
+
+# a character seen at another time of life (young, old) is drawn as a look of its own, approved once and kept
+VARIANT_RULES = (
+    "`variants`: a character shown at a clearly different time of life in some scenes (as a young man, as a child, "
+    "grown old): `name` exactly as in the cast, `label_vi` (short Vietnamese: 'lúc trẻ', 'lúc nhỏ', 'lúc già'), `look` "
+    "(45-80 words of English: their age then, the same face features, hair colour and style of that time, the clothes "
+    "of that time) and the `scenes`. Write those scenes' picture descriptions in `fixes` with that look. None when "
+    "every scene shows the character at the same age.")
 
 # what the owner found wrong in the pictures of Rơm Vàng Tập 4 (2026-12-06), for the director to correct in the scenes
 SCENE_RULES = (
@@ -162,12 +203,14 @@ def plan(ch: dict, sb: dict, log) -> dict:
 
     lib = library(ch["id"])
     scenes = sb["scenes"]
-    rows = "\n".join(f"{i}: [{sc.get('shot', '')}] place={sc.get('place', '')} | {sc.get('narration', '')[:220]} | picture: {sc.get('image_prompt', '')[:260]}"
+    rows = "\n".join(f"{i}: [{sc.get('shot', '')}] place={sc.get('place', '')} cast={sc.get('cast') or []} speaks={sc.get('speakers') or []} "
+                     f"| {sc.get('narration', '')[:240]} | picture: {sc.get('image_prompt', '')[:300]}"
                      for i, sc in enumerate(scenes))
     known = "\n".join(f"- place '{n}': {p.get('look', '')[:200]} | angles: " + "; ".join(f"{a}: {x.get('view', '')}" for a, x in (p.get("angles") or {}).items())
                       for n, p in (lib.get("places") or {}).items())
     known += "\n" + "\n".join(f"- object '{n}': {o.get('look', '')[:160]}" for n, o in (lib.get("objects") or {}).items())
     places = "\n".join(f"- {p['name']}: {p.get('look', '')}" for p in sb.get("places") or [])
+    cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')}" for c in cast.load(ch["id"]) if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
     out = script._ask(
         script._system(ch),
         "You are the director preparing the reference pictures for this episode before any scene is drawn. Read every "
@@ -186,9 +229,12 @@ def plan(ch: dict, sb: dict, log) -> dict:
         "its angles that fit, and add only the angles still missing.\n"
         "3) `fixes`: the scenes whose picture description breaks one of these rules, each with its description "
         f"rewritten (the same style and length; every character's look words kept exactly as written): {SCENE_RULES} "
-        "Leave out the scenes that are fine.\n\n"
-        f"The episode's places as written: \n{places}\n\nThe channel's library:\n{known.strip() or '(empty)'}\n\nScenes:\n{rows}",
-        SETS_SCHEMA, max_tokens=8000, role="director")
+        "Leave out the scenes that are fine.\n"
+        f"4) {VARIANT_RULES}\n"
+        f"5) `shots`: one entry per scene, every scene. {SHOT_RULES}\n\n"
+        f"The episode's places as written: \n{places}\n\nThe channel's library:\n{known.strip() or '(empty)'}\n\n"
+        f"The cast:\n{cast_rows}\n\nScenes:\n{rows}",
+        SETS_SCHEMA, max_tokens=32000, role="director")
     sets = {"places": [], "objects": []}
     setup: dict[int, str] = {}
     props: dict[int, list[str]] = {}
@@ -219,6 +265,36 @@ def plan(ch: dict, sb: dict, log) -> dict:
             fixed += 1
     if fixed:
         log(f"Đạo diễn sửa mô tả ảnh của {fixed} cảnh (người được nói tới phải có mặt, đồ vật theo tình huống, phong tục...).")
+    names = {x for sc in scenes for x in sc.get("cast") or []}
+    sets["variants"] = []
+    variant_of: dict[int, dict[str, str]] = {}
+    for v in out.get("variants") or []:
+        base = str(v.get("name") or "")
+        idx = [int(i) for i in v.get("scenes") or [] if 0 <= int(i) < len(scenes)]
+        if base in names and idx and v.get("look"):
+            vname = f"{base} ({str(v.get('label_vi') or 'thời khác').strip()[:30]})"
+            sets["variants"].append({"base": base, "name": vname, "label_vi": str(v.get("label_vi") or ""), "look": " ".join(str(v["look"]).split())[:900], "scenes": idx})
+            for i in idx:
+                variant_of.setdefault(i, {})[base] = vname
+    shots = {int(x.get("index", -1)): x for x in out.get("shots") or []}
+    for i, sc in enumerate(scenes):
+        for k_ in ("clip", "acting", "cast_as"):
+            sc.pop(k_, None)
+        x = shots.get(i)
+        if x:
+            sc["clip"] = x.get("clip") or "still"
+            if x.get("camera") in CAMERA and sc["clip"] == "still":
+                sc["motion"] = x["camera"]
+            if sc["clip"] == "motion" and len(str(x.get("video_prompt") or "")) > 10:
+                sc["video_prompt"] = " ".join(str(x["video_prompt"]).split())
+            acting = {str(a.get("who")): " ".join(str(a.get("face") or "").split())[:200] for a in x.get("acting") or [] if a.get("who") and a.get("face")}
+            if acting:
+                sc["acting"] = acting
+        if i in variant_of:
+            sc["cast_as"] = variant_of[i]
+    if shots:
+        n_ = {k_: sum(1 for sc in scenes if sc.get("clip") == k_) for k_ in ("lipsync", "motion", "still")}
+        log(f"Đạo diễn chọn cách quay: {n_['lipsync']} cảnh nhép miệng, {n_['motion']} cảnh clip chuyển động, {n_['still']} cảnh ảnh tĩnh có máy quay chuyển động.")
     for i, sc in enumerate(scenes):
         sc.pop("setup", None)
         sc.pop("props", None)
@@ -446,12 +522,19 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     from this scene's camera position, one main object; never more than four pictures."""
     cid = ch["id"]
     refs: list[tuple[str, Path]] = []
+    as_ = sc.get("cast_as") or {}
+    acting = sc.get("acting") or {}
     speak = [w for w in sc.get("speakers") or [] if w in (sc.get("cast") or [])]
-    for name in list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]:
+    feel = []
+    for base in list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]:
+        name = as_.get(base, base)
         who = cast.find(cid, name)
         f = pic(cid, name, "portrait")
         if who and f.exists():
-            refs.append((f"the face and hair of {who['look'].split(',')[0]} ({name})", f))
+            now = acting.get(base) or acting.get(name) or ""
+            refs.append((f"who {who['look'].split(',')[0]} ({base}) is - their face shape, features and hair" + (f"; in THIS scene {base} is {now}" if now else ""), f))
+            if now:
+                feel.append(f"{base}: {now}")
     setup = sc.get("setup") or ""
     if setup and sc.get("shot") != "close":
         place, angle = setup.split("|", 1)
@@ -467,10 +550,14 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     if not refs:
         return [], ""
     lead = ("The reference images show, in order, " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". "
-            "Draw the scene below with these same faces and hair, in that same place and with that same object where the "
-            "scene has them. Take ONLY the faces and hair from the portraits: how many people there are, where they are, "
-            "what they do, their poses and their clothes are as THIS scene says. Never copy a portrait's pose, framing or "
-            "plain background, and never add anyone who is not in the scene:")
+            "Draw the scene below with these same people, in that same place and with that same object where the "
+            "scene has them. The portraits are only to recognise WHO each person is (face shape, features, hair): their "
+            "calm expression is not theirs here - the expression, tears, open mouth, gaze and body language are as THIS "
+            "scene says. How many people there are, where they are, what they do, their poses and their clothes are as "
+            "the scene says too. Never copy a portrait's expression, pose, framing or plain background, and never add "
+            "anyone who is not in the scene:")
+    if feel:
+        lead += " (Expressions in this picture - " + "; ".join(feel) + ".)"
     return refs, lead
 
 
@@ -480,7 +567,8 @@ def key(sb: dict) -> str:
 
 
 def cast_in(sb: dict) -> list[str]:
-    return list(dict.fromkeys(x for sc in sb.get("scenes") or [] for x in sc.get("cast") or []))
+    """The characters the pictures show, a character at another time of life under its own name ("Khoát (lúc trẻ)")."""
+    return list(dict.fromkeys((sc.get("cast_as") or {}).get(x, x) for sc in sb.get("scenes") or [] for x in sc.get("cast") or []))
 
 
 def safe(text: str) -> str:
