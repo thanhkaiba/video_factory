@@ -167,6 +167,23 @@ class SetsTest(unittest.TestCase):
         self.assertIn("Khoát appears exactly once", lead)
         self.assertIn("Expressions in this picture: Khoát: furious", lead)
 
+    def test_a_person_described_by_age_gets_their_face(self):
+        # Tập 4 scene 6: the scene listed Thảo only and described Huệ in other words; with one face given, the model drew
+        # a second Thảo. The age in a look is unique in the episode: that person gets their face too.
+        cast.save(self.cid, [{"name": "Thảo", "look": "A 32-year-old Vietnamese woman, short and thin"},
+                             {"name": "Huệ", "look": "A 26-year-old Vietnamese woman, tall"},
+                             {"name": "Lành", "look": "A 26-year-old woman from another episode"}])
+        for n in ("Thảo", "Huệ"):
+            sets.pic(self.cid, n, "portrait").write_bytes(b"x")
+        sb = {"scenes": [{"cast": ["Thảo"]}, {"cast": ["Huệ"]}]}
+        sc = {"cast": ["Thảo"], "shot": "close", "image_prompt": "Exactly two women. A 32-year-old woman in front; behind her a 26-year-old Vietnamese woman, tall and thin."}
+        refs, lead = sets.scene_refs(self.ch, sb, sc)
+        self.assertEqual([p.name for _, p in refs], [sets.pic(self.cid, "Thảo", "portrait").name, sets.pic(self.cid, "Huệ", "portrait").name])
+        self.assertIn("Thảo and Huệ each appear exactly once", lead)
+        # an age two of the episode's people share says nobody for sure
+        sb2 = {"scenes": [{"cast": ["Huệ"]}, {"cast": ["Lành"]}, {"cast": ["Thảo"]}]}
+        self.assertEqual(sets.described(self.cid, sb2, sc["image_prompt"]), ["Thảo"])
+
     def test_a_scene_takes_two_faces_the_place_and_one_object(self):
         for name in ("Thảo", "Huệ", "Cường"):
             sets.pic(self.cid, name, "portrait").write_bytes(b"x")

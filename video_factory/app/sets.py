@@ -538,6 +538,11 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     prompt = sc.get("image_prompt") or ""
     seen = [c["name"] for c in cast.load(cid) if c.get("look") and c["name"] not in (sc.get("cast") or [])
             and any(len(t) >= 40 and t in prompt for t in (c["look"][:60], (c.get("face") or "")[:60]))]
+    # the director rarely copies a look word for word ("a burly, thick-necked 50-year-old man" for Cường): a character
+    # of this episode is also known by the age their look gives, when no one else in the episode has that age. Without
+    # their face the drawing model gave them the one face it had (Tập 4: a second Thảo, Bà Nhung three times, Cường
+    # with another face)
+    seen += [n for n in described(cid, sb, prompt) if n not in seen and n not in (sc.get("cast") or [])]
     feel = []
     # a view with no face in it (hands at work, an object up close): no portrait and no wide view of the place - given
     # a face and a whole garden for "only the hands", the picture came out as those references pasted together (Tập 4
@@ -579,6 +584,18 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     if feel:
         lead += "Expressions in this picture: " + "; ".join(feel) + ". "
     return refs, lead + "The scene:"
+
+
+def described(cid: int, sb: dict, prompt: str) -> list[str]:
+    """The episode's characters a picture's words describe by age ("a 26-year-old Vietnamese woman" is Huệ), an age
+    only one of them has."""
+    names = set(cast_in(sb))
+    by_age: dict[str, list[str]] = {}
+    for c in cast.load(cid):
+        m = re.search(r"\b(\d{1,3})-year-old", c.get("look") or "") if c.get("name") in names else None
+        if m:
+            by_age.setdefault(m.group(1), []).append(c["name"])
+    return [who[0] for age, who in by_age.items() if len(who) == 1 and re.search(rf"\b{age}-year-old", prompt or "")]
 
 
 def key(sb: dict) -> str:
