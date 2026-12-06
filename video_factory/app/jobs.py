@@ -1555,7 +1555,9 @@ def _voice_scenes(ch: dict, scenes: list[dict], todo: list[tuple[str, Path]], ti
                 continue
             speech = sc.get("speech") or [{"who": w, "delivery": ""} for w in sc["speakers"]]
             segs = split_lines(by_out[str(wav)], speech)
-            if len(segs) < 2 or not any(people.get(cast.slug(who)) for who, *_ in segs if who):
+            # a scene that is one character's line and nothing else ('"Vườn của tôi."') is theirs too: with "< 2" here
+            # it went to the narrator - 12 of Tập 4's first 20 scenes were read by the narrator's voice (2026-12-06)
+            if not segs or not any(people.get(cast.slug(who)) for who, *_ in segs if who):
                 continue
             plan[str(wav)] = [{"text": t, "who": people.get(cast.slug(who)) if who else None, "wav": wav.with_name(f"{wav.stem}_s{k}.wav"),
                                "delivery": (d if q else sc.get("delivery") or "") if directing else "", "quote": q} for k, (who, t, d, q) in enumerate(segs)]
