@@ -765,7 +765,11 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         key = bool(props & set(re.findall(r"[a-z]{3,}", head)))   # one of the scene's own props
         spread = bool(re.search(r"\b(?:mat|mats|rug|carpet|bed|cot|blanket|cloth|sheet|floor|platform|bench|hammock|veranda|porch|"
                                 r"terrace|steps?|stairs)\b", head))
-        under = [f for f in near if spread and t["y"] < f["feet"] < t["y"] + t["h"]]   # a mat, a bed, a veranda: they are on it
+        # a mat, a bed: the ones sitting or lying on it; a veranda, steps: anyone on it (a woman standing by the meal was
+        # put on the mat, Tập 4 scene 10)
+        low = not re.search(r"\b(?:veranda|porch|terrace|steps?|stairs|floor|platform)\b", head)
+        under = [f for f in near if spread and t["y"] < f["feet"] < t["y"] + t["h"]
+                 and not (low and f["pose"] in ("stand", "walk"))]
         # in front of someone: it reaches lower in the frame than their feet (nearer to the camera); or the scene's own
         # prop on someone the frame cuts at the waist, where nothing can be lower than their feet (Tập 4 scene 1). Not
         # the prop alone: a duck pen the woman faces was put in front of her (scene 5)
@@ -799,7 +803,8 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
-            refs.append((f"the {name}, how it looks", f))
+            bare = re.sub(r"^(?i:the)\s+", "", name)
+            refs.append((f"the {bare}, how it looks", f))
             break
     n = len(figs)
     count = (f"with exactly {n} {'people' if n > 1 else 'person'}, each in their own box" if n
