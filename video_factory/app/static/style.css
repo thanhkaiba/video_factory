@@ -466,3 +466,9 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .rv-short-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .rv-short-head .muted{flex:1;min-width:200px}
 .rv-short-v{display:block;max-height:560px;max-width:100%;aspect-ratio:9/16;background:#000;border-radius:8px}
+
+/* the approve bar under the review player */
+.rv-approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--ok, #2e9d5b) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok, #2e9d5b) 40%, transparent); }
+.rv-approve .btn { margin-left: auto; }
+.rv-approve select { min-height: 36px; }

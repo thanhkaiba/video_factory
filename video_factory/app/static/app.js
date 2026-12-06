@@ -2145,6 +2145,9 @@ function reviewPanel(v, sb) {
   const only = clips > 0 && localStorage.getItem("vf-rv-only") !== "all";   // the owner reviews the clips first
   return `<div class="card rv" id="rv">
     <video id="rv-video" controls preload="metadata" src="/files/${v.id}/final.mp4?${v.stamp}"></video>
+    ${v.status === "review" && v.has_video ? `<div class="rv-approve"><span class="muted">Xem xong, không còn cảnh lỗi?</span>
+      ${chOf(v)?.yt_connected ? `<select id="rv-privacy" aria-label="Chế độ khi đăng">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, t]) => `<option value="${k}" ${(v.meta.privacy || chOf(v)?.config.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
+      <button type="button" class="btn primary" id="rv-approve">✓ Duyệt & đăng</button></div>` : ""}
     <div class="rv-tools">${timed ? `<span class="muted" id="rv-now"></span>` : '<span class="muted">Video này dựng từ bản cũ nên chưa có mốc giờ của từng cảnh: đánh dấu theo số cảnh bên dưới.</span>'}
       ${clips ? `<div class="seg" id="rv-only" role="group" aria-label="Lọc cảnh"><button type="button" data-only="clip" aria-pressed="${only}">🎞 Chỉ clip AI (${clips})</button><button type="button" data-only="all" aria-pressed="${!only}">Tất cả (${sb.scenes.length})</button></div>` : ""}
       ${timed ? `<button type="button" class="btn small" id="rv-flag-now">⚑ Cảnh đang phát có lỗi</button>` : ""}</div>
@@ -2157,6 +2160,12 @@ function reviewPanel(v, sb) {
 }
 function bindReview(v, sb) {
   const id = v.id, video = $("#rv-video"), list = $("#rv-list");
+  // the approve button at the top (the page's own one is below the whole scene list, far down on a phone)
+  if ($("#rv-approve")) $("#rv-approve").onclick = () => {
+    const pv = $("#rv-privacy"), dp = $("#d-privacy");
+    if (pv && dp) dp.value = pv.value;
+    $("#d-publish")?.click();
+  };
   let fl = loadFlags(id), cur = -1, musicToo = !!localStorage.getItem(`vf-music-${id}`);
   const ok = ["review", "error", "cancelled", "published", "scheduled"].includes(v.status);
   const bar = () => {
