@@ -999,7 +999,10 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         for k_, t in notes.items():
             kind, _, key_ = k_.partition(":")
             sets.note_place(ch, kind, key_, t)
-        learn.add_owner_faults(ch, list(notes.values()))
+        # kept for the channel's picture checks with what they were about: "no hand, no background" said of the
+        # stake's own picture is no rule for a scene where someone holds it (Tập 4, 2026-12-06)
+        learn.add_owner_faults(ch, [f"Chỉ về ẢNH MẪU {'địa điểm' if k_.startswith('place:') else 'đồ vật'} "
+                                    f"'{k_.partition(':')[2].split('|')[0]}' vẽ riêng (ảnh cảnh vẫn theo kịch bản): {t}" for k_, t in notes.items()])
         return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
 
     gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say, idle=_idle_work(vid, ch, sb, log, sounds=False))
