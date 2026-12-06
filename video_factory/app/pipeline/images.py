@@ -620,6 +620,7 @@ def clip_size(fmt: str) -> tuple[int, int]:
 
 def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> dict:
     w, h = clip_size(fmt)
+    prompt = positive(prompt)
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
     prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
@@ -667,6 +668,7 @@ def lan_clip_helpers() -> list[str]:
 
 
 def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None, base: str | None = None) -> None:
+    prompt = positive(prompt)
     """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default). `base`: made by that ComfyUI on this
     network (a helper, comfy_helpers) instead of this machine's: the picture goes there, the clip comes back."""
     if base:
@@ -754,8 +756,32 @@ def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> 
     img.save(out, "PNG")
 
 
+# The drawing and clip models sample at CFG 1 and draw whatever a prompt names, "no" or not: "No people." brought people
+# into empty views and "nobody walks in" brought walkers (Tập 3 and 4, 2026-12-06). Whatever the director or a rule
+# wrote, the last step before a model says it positively.
+_EMPTY = "The place stands empty, quiet and deserted"
+_NEG_RULES = [
+    # "No people." / "No faces." / "No face in the picture." / "There are no people." / "Nobody is there." / "no one around"
+    (re.compile(r"(?:(?<=^)|(?<=[.;]\s))(?:there (?:are|is) )?(?:no|without)\s+(?:people|persons?|one|faces?|figures?|humans?|villagers?|characters?|crowds?)\b[^.;]*[.;]?", re.I), _EMPTY + "."),
+    (re.compile(r"(?:(?<=^)|(?<=[.;]\s))(?:nobody|no one)\b[^.;]*[.;]?", re.I), _EMPTY + "."),
+    (re.compile(r",?\s*(?:with\s+)?(?:no|without)\s+(?:people|persons?|faces?|figures?|humans?|anyone|one)\b(?:\s+(?:in|around|about|nearby)\b[^,.;]*)?", re.I), ", empty and deserted"),
+    (re.compile(r"\b(?:without|not)\s+looking\s+up\b", re.I), "with eyes lowered"),
+    (re.compile(r"\bwithout\s+stopping\b", re.I), "steadily"),
+    (re.compile(r"\s+with no [a-z]+(?: [a-z]+)?(?=[,.;])", re.I), ""),
+]
+
+
+def positive(prompt: str) -> str:
+    """The prompt with its common negative phrases about people turned into what the picture shows instead."""
+    out = prompt or ""
+    for rx, to in _NEG_RULES:
+        out = rx.sub(to, out)
+    return re.sub(r"(?:\s*" + re.escape(_EMPTY) + r"\.){2,}", " " + _EMPTY + ".", out).replace(",,", ",").strip()
+
+
 def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None) -> None:
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    prompt = positive(prompt)
     backend = backend or config.get("image_backend")
     if backend == "placeholder":
         _placeholder(prompt, width, height, out, seed)

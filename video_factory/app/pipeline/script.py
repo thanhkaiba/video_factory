@@ -1035,10 +1035,10 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
 # Shot types the art director plans per scene. Only `close` pictures of recurring characters are drawn from
 # their reference portraits (the costly model); everything else stays on the cheap model.
 SHOTS = {
-    "establishing": "a wide view of the place, people tiny or absent",
-    "object": "a close view of the object or detail the moment turns on, no faces",
+    "establishing": "a wide view of the place, people tiny in it or the place empty and quiet",
+    "object": "a close view of the object or detail the moment turns on, filling the frame",
     "hands": "hands doing the action, faces out of frame",
-    "group_back": "several people seen from behind, from above or out of focus - no faces to get wrong",
+    "group_back": "several people seen from behind, from above or out of focus, their faces turned away",
     "wide": "a character small in the frame, recognisable by build and clothes",
     "medium": "one to three characters from the knees or waist up",
     "close": "one character's face and shoulders, for the moments that carry emotion",
@@ -1246,7 +1246,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "the story is in that place ('Teo's family kitchen', 'the village pond'); an empty string when the place does "
         "not show (a close object, hands, a face filling the frame). `places`: every place named in two or more scenes, "
         "once, with `look`: 30-60 words of English a painter could follow to draw that same place again and again - "
-        "its layout, building materials, colours, light and the fixed objects in it; no people.\n\n"
+        "its layout, building materials, colours, light and the fixed objects in it, an empty and quiet place.\n\n"
         "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
         "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
         "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "

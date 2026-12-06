@@ -1359,7 +1359,7 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
     (proj / "places").mkdir(exist_ok=True)
     for name in [n for n, c in sorted(count.items(), key=lambda x: -x[1]) if c >= 2][:4]:
         path = proj / "places" / f"{cast.slug(name)}.png"
-        prompt = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
+        prompt = f"Wide view of {name}: {looks[name]}. A deserted, quiet, empty place, eye-level, clear daylight unless the description says otherwise"
         pics = (photos or {}).get(name.lower()) or []
         if pics:   # photographs of the real place: its land and light, drawn in the video's style
             prompt = f"The reference photographs show the real {name}. Draw this place as it was in the story's time, with the same land, water and light: {prompt}"
@@ -1374,7 +1374,7 @@ def _place_refs(sb: dict, scenes: list[dict], proj: Path, cfg: dict, log, photos
         if not path.exists():
             try:
                 # the place's own look only: the story's general look would carry another country's land into it
-                plain = f"Wide view of {name}: {looks[name]}. Nobody in the picture, an empty place, eye-level, clear daylight unless the description says otherwise"
+                plain = f"Wide view of {name}: {looks[name]}. A deserted, quiet, empty place, eye-level, clear daylight unless the description says otherwise"
                 _master(lambda note, prompt=prompt, pics=pics, path=path: images.generate(_full_prompt(cfg, prompt + note, sb, era=False), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui", refs=pics[:2] or None),
                         path, f"bối cảnh {name}", prompt, sb, log,
                         bare=(lambda note, plain=plain, path=path: images.generate(_full_prompt(cfg, plain + note, sb, era=False), _negative(cfg, sb) + ", people, person, figure", 1216, 832, path, backend="comfyui")) if pics else None)
