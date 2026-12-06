@@ -51,6 +51,29 @@ class RegionsTest(unittest.TestCase):
         # an unblocked scene: drawn as before
         self.assertEqual(sets.scene_regions(self.ch, {}, {**self.sc, "layout": []}, (672, 384)), ([], "", []))
 
+    def test_flux3_boxes_place_each_person_and_object(self):
+        sc = {**self.sc, "things": [{"what": "brass tray", "x": .4, "y": .7, "w": .2, "h": .15}]}
+        refs, head, table = sets.scene_boxes(self.ch, {"scenes": [sc]}, sc, (1344, 768))
+        rows = json.loads(table)
+        self.assertEqual([r["id"] for r in rows], ["cuong_1", "hue_1", "a_villager_1", "brass_tray_1"])
+        for r in rows:   # [top, left, bottom, right] on 0-1000, inside the frame
+            t, l, b, rr = r["bbox"]
+            self.assertTrue(0 <= t < b <= 1000 and 0 <= l < rr <= 1000, r)
+            self.assertIn(f"<{r['id']}>", head)
+        self.assertLess(rows[0]["bbox"][3], rows[1]["bbox"][3])   # Cường left of Huệ
+        self.assertEqual(rows[3]["bbox"], [700, 400, 850, 600])
+        # faces in the box order, each row naming its own reference image; the one seen from behind gets none
+        self.assertEqual([t for t, _ in refs], ["Cường's face", "Huệ's face"])
+        self.assertIn("reference image 1", rows[0]["desc"])
+        self.assertIn("reference image 2", rows[1]["desc"])
+        self.assertNotIn("reference image", rows[2]["desc"])
+        self.assertIn("exactly 3 people", head)
+        # a close shot of hands: only the objects
+        _, head, table = sets.scene_boxes(self.ch, {}, {**sc, "shot": "hands"}, (1344, 768))
+        self.assertEqual([r["id"] for r in json.loads(table)], ["brass_tray_1"])
+        self.assertNotIn("people", head)
+        self.assertEqual(sets.scene_boxes(self.ch, {}, {**sc, "layout": [], "things": []}, (1344, 768)), ([], "", ""))
+
     def test_the_workflow_holds_each_region_to_its_mask(self):
         wf = images.add_references(json.loads(json.dumps(WF)), ["place.png"])
         wf = images.add_regions(wf, [{"text": "Cường", "mask": "m1.png", "refs": ["cuong.png"]},

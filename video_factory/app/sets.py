@@ -677,6 +677,62 @@ def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[
     return base, lead, regs
 
 
+def _slug(name: str, n: int) -> str:
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", name.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode()
+    return (re.sub(r"[^a-z0-9]+", "_", plain.lower()).strip("_") or "person") + f"_{n}"
+
+
+def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[list[tuple[str, Path]], str, str]:
+    """The scene laid out with FLUX 3 Image's own boxes (layout.layout_table): (the references - each blocked person's
+    face, then the place -, the caption's head citing every element as <id>, the table to append after the whole
+    prompt). Each person's box row carries their look, pose and facing, and which reference image is their face; each
+    object of the blocking gets its own box. ([], "", "") when the scene is not blocked."""
+    figs, objs = layout.people(sc.get("layout")), layout.things(sc.get("things"))
+    if (sc.get("shot") or "") in ("hands", "object"):
+        figs = []   # a close shot of hands or a thing: only the objects are placed
+    if not figs and not objs:
+        return [], "", ""
+    cid, w, h = ch["id"], size[0], size[1]
+    as_ = sc.get("cast_as") or {}
+    acting = sc.get("acting") or {}
+    refs: list[tuple[str, Path]] = []
+    rows, cites, seen = [], [], {}
+    for f in sorted(figs, key=lambda f: f["x"]):
+        name = as_.get(f["who"], f["who"])
+        who = cast.find(cid, name) if f["who"] != "extra" else None
+        label = name if who else "a villager"
+        seen[label] = seen.get(label, 0) + 1
+        rid = _slug(label, seen[label])
+        look = (who or {}).get("look") or "a villager of the story's time and place, in plain everyday clothes"
+        feel = acting.get(f["who"]) or acting.get(name) or ""
+        face = pic(cid, name, "portrait") if who else None
+        tie = ""
+        if face is not None and face.exists() and f["facing"] != "back" and len(refs) < 3:
+            refs.append((f"{name}'s face", face))
+            tie = f"{name}, the person of reference image {len(refs)}: "
+        desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {FACING_WORDS[f['facing']]}" + (f", {feel}" if feel else "")
+        rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
+        cites.append(f"{label} <{rid}>")
+    for n, t in enumerate(objs, 1):
+        rid = _slug(t["what"], n)
+        rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
+                     "desc": f"the {t['what']}"})
+        cites.append(f"the {t['what']} <{rid}>")
+    setup = sc.get("setup") or ""
+    if setup and (sc.get("shot") or "") != "close" and len(refs) < 4:
+        place, angle = setup.split("|", 1)
+        f = plate(cid, place, angle)
+        if f.exists():
+            refs.append((f"{place}, the place where this scene happens", f))
+    n = len(figs)
+    count = (f"with exactly {n} {'people' if n > 1 else 'person'}, each in their own box" if n
+             else "of the hands and objects below, each object in its own box")
+    head = (("The reference images show " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". ") if refs else "") + (
+        f"One single full-frame illustration {count}: " + ", ".join(cites) + ". The scene:")
+    return refs, head, layout.layout_table(rows)
+
+
 def described(cid: int, sb: dict, prompt: str) -> list[str]:
     """The episode's characters a picture's words describe by age ("a 26-year-old Vietnamese woman" is Huệ), an age
     only one of them has."""
