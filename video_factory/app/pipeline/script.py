@@ -1497,6 +1497,59 @@ SHOT_REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "arra
     "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
 
 
+OWNER_FIX_SCHEMA = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
+        "required": ["index", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+    "required": ["scenes"],
+    "additionalProperties": False,
+}
+
+
+@llm.acting("visual")
+def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> int:
+    """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
+    flagged scene's picture description and/or AI motion is rewritten so the fault cannot come back. The narration is
+    never touched. Returns how many scenes changed."""
+    scenes = sb["scenes"]
+    rows = []
+    for i, n in sorted(notes.items()):
+        if 0 <= i < len(scenes):
+            sc = scenes[i]
+            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')}\n"
+                        f"  motion: {sc.get('video_prompt', '')}\n"
+                        + (f"  OWNER SAYS THE PICTURE IS WRONG: {n['image']}\n" if n.get("image") is not None else "")
+                        + (f"  OWNER SAYS THE AI CLIP IS WRONG: {n['clip']}\n" if n.get("clip") is not None else ""))
+    if not rows:
+        return 0
+    out = _ask(
+        _system(ch),
+        "The channel owner watched the finished video and flagged these scenes. For each one, rewrite only what was "
+        "flagged so the same fault cannot happen again when it is made anew: the picture description (English, the same "
+        "style and length as before) when the picture is wrong, the AI motion (one plain sentence: who moves and how, "
+        "never anyone arriving or passing, the camera steady or a slow push in) when the clip is wrong. An empty note "
+        "means 'make it again, it looked wrong'. Return every flagged scene with both fields; a field that was not "
+        "flagged comes back exactly as it was.\n\n" + "\n".join(rows),
+        OWNER_FIX_SCHEMA,
+        max_tokens=4000,
+    )
+    changed = 0
+    for row in out.get("scenes") or []:
+        i = int(row.get("index", -1))
+        if i not in notes or not 0 <= i < len(scenes):
+            continue
+        sc = scenes[i]
+        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
+            sc["image_prompt"] = str(row["image_prompt"]).strip()
+            changed += 1
+        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
+            sc["video_prompt"] = str(row["video_prompt"]).strip()
+            changed += 1
+    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
+    return changed
+
+
 @llm.acting("visual")
 def revise_shots(ch: dict, sb: dict, log=print) -> int:
     """Before anything is drawn: the scenes whose shot plan breaks the rules are framed again by the director (a new
@@ -2801,7 +2854,9 @@ def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
         "`seen`: one sentence on what happens across the four frames. `problem`: when any is true, one sentence saying "
         "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault - except a person who was "
         "not in the first frame: that is always a fault.",
-        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}",
+        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}"
+        + (f"\nThe channel owner rejected an earlier clip of this scene for: \"{scene['clip_fault']}\". The same fault "
+           "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else ""),
         CLIP_SCHEMA,
         max_tokens=1500,
         images=[strip],

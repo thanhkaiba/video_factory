@@ -1114,10 +1114,16 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     if detail:
         sb = jobs.load_storyboard(v["id"])
         if sb:
+            try:   # where each scene starts and how long it lasts in the rendered video (the review list seeks there)
+                spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                spans = []
             for i, sc in enumerate(sb["scenes"]):
                 audio, img = jobs.scene_files(v["id"], i)
                 sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
                 sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
+                if i < len(spans) and v["has_video"]:
+                    sc["at"], sc["dur"] = spans[i][0], spans[i][1]
         v["storyboard"] = sb
         v["refs"] = [p.name for p in jobs.ref_images(v["id"])]
         rf = proj / "research.txt"
@@ -1805,6 +1811,69 @@ def video_keep_here(vid: int):
     db.update_video(vid, meta={**v["meta"], "keep_here": True})
     db.log(vid, "Làm trọn trên máy này: không đóng gói giao máy khác.")
     return {"ok": True}
+
+
+FIX_KINDS = ("clip", "image", "voice")
+
+
+@app.post("/api/videos/{vid}/fix")
+def video_fix(vid: int, body: dict):
+    """The owner watched the video and flagged scenes: {"items": [{"i": scene, "what": ["clip"|"image"|"voice"],
+    "note": "..."}], "replace": true}. Only those parts are made again (a flagged picture takes its clip with it; the
+    note rewrites the picture / motion description first), then the video is rendered again; on YouTube the new
+    render goes up as a new video and, with "replace", the old one is deleted once it is up (YouTube cannot swap
+    the file of a video)."""
+    v = _video(vid)
+    _idle(v, "làm lại cảnh")
+    if v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+        _fail(ValueError("Video này chưa dựng xong."))
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    items = [it for it in (body.get("items") or []) if isinstance(it, dict)]
+    picked: list[str] = []
+    voice = False
+    for it in items:
+        i = int(it.get("i", -1))
+        what = {w for w in (it.get("what") or []) if w in FIX_KINDS}
+        if not 0 <= i < len(sb["scenes"]) or not what:
+            continue
+        note = " ".join(str(it.get("note") or "").split())[:300]
+        sc = sb["scenes"][i]
+        audio, img = jobs.scene_files(vid, i)
+        if "voice" in what:
+            audio.unlink(missing_ok=True)
+            sc.pop("paced", None)
+            sc.pop("emoted", None)
+            voice = True
+        if "image" in what:
+            img.unlink(missing_ok=True)
+            jobs.alt_file(vid, i).unlink(missing_ok=True)
+            sc.pop("alt_prompt", None)
+            jobs.clip_file(vid, i).unlink(missing_ok=True)   # the clip is made from the picture
+        if "clip" in what:
+            jobs.clip_file(vid, i).unlink(missing_ok=True)
+            if note:
+                sc["clip_fault"] = note
+        if {"image", "clip"} & what:
+            sc["owner_fix"] = {k: note for k in ("image", "clip") if k in what}
+        picked.append(f"cảnh {i + 1} ({', '.join({'clip': 'clip', 'image': 'ảnh', 'voice': 'giọng'}[w] for w in sorted(what))})")
+    if not picked:
+        _fail(ValueError("Chưa đánh dấu cảnh nào."))
+    jobs.save_storyboard(vid, sb)
+    proj = jobs.project_dir(vid)
+    for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ())):
+        (proj / name).unlink(missing_ok=True)
+    meta = dict(v["meta"])
+    if meta.get("fb"):
+        meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+    if v["youtube_id"]:
+        meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+    meta["delete_old"] = bool(body.get("replace", True)) and bool(meta.get("youtube_before") or meta.get("fb_before"))
+    meta["owner_fixes"] = [*meta.get("owner_fixes", []), {"at": time.time(), "items": items}][-10:]
+    db.update_video(vid, meta=meta)
+    db.log(vid, "Làm lại theo đánh dấu của bạn: " + "; ".join(picked) + "."
+           + (" Khi bản mới lên YouTube xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
+    jobs.enqueue(vid)
+    return {"ok": True, "scenes": len(picked)}
 
 
 @app.post("/api/videos/{vid}/{action}")

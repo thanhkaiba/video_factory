@@ -2079,6 +2079,96 @@ async function unlockVideo(id) {
 }
 function localToIso(v) { return v ? new Date(v).toISOString().replace(/\.\d+Z$/, "Z") : null; }
 function isoToLocal(v) { if (!v) return ""; const d = new Date(v); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+// --- watching a rendered video and flagging the scenes that are wrong ("Xem & báo lỗi") ---------------------------
+// The flags live in this browser (localStorage) until they are sent, so closing the window or a redraw loses none.
+const FIX_LABEL = { clip: "Clip AI", image: "Ảnh", voice: "Giọng đọc" };
+const mmss = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function loadFlags(id) { try { return JSON.parse(localStorage.getItem(`vf-flags-${id}`) || "{}"); } catch { return {}; } }
+function saveFlags(id, f) { Object.keys(f).length ? localStorage.setItem(`vf-flags-${id}`, JSON.stringify(f)) : localStorage.removeItem(`vf-flags-${id}`); }
+function fixKinds(sc) { return [...(sc.video_prompt ? ["clip"] : []), "image", "voice"]; }
+function reviewRow(v, sc, i, fl) {
+  const f = fl[i];
+  return `<div class="rv-row${f ? " flagged" : ""}" data-i="${i}">
+    <div class="rv-main">${sc.has_image ? `<img loading="lazy" alt="" src="/files/${v.id}/images/${String(i).padStart(3, "0")}.png?${v.stamp}">` : '<span class="rv-ph"></span>'}
+      <span class="rv-t">${sc.at != null ? mmss(sc.at) : ""}</span>
+      <span class="rv-txt"><b>Cảnh ${i + 1}</b>${sc.video_prompt ? ' <span class="rv-tag">clip AI</span>' : ""} ${esc(sc.narration || "")}</span>
+      <button type="button" class="btn small rv-flag" data-flag="${i}" aria-pressed="${!!f}" title="${f ? "Bỏ đánh dấu" : "Đánh dấu cảnh này có lỗi"}">${f ? "Bỏ" : "⚑ Lỗi"}</button></div>
+    ${f ? `<div class="rv-fix"><span class="muted">Làm lại:</span>${fixKinds(sc).map((k) => `<label><input type="checkbox" data-what="${k}" ${f.what.includes(k) ? "checked" : ""}> ${FIX_LABEL[k]}</label>`).join("")}
+      <input class="rv-note" data-note="${i}" maxlength="300" placeholder="Lỗi gì? (vd: có người lạ đi qua, mặt bé Na khác, mất chữ cuối câu)" value="${esc(f.note || "")}"></div>` : ""}
+  </div>`;
+}
+function reviewPanel(v, sb) {
+  const fl = loadFlags(v.id), timed = sb.scenes.some((s) => s.at != null);
+  return `<div class="card rv" id="rv">
+    <video id="rv-video" controls preload="metadata" src="/files/${v.id}/final.mp4?${v.stamp}"></video>
+    <div class="rv-tools">${timed ? `<span class="muted" id="rv-now"></span><button type="button" class="btn small" id="rv-flag-now">⚑ Cảnh đang phát có lỗi</button>` : '<span class="muted">Video này dựng từ bản cũ nên chưa có mốc giờ của từng cảnh: đánh dấu theo số cảnh bên dưới.</span>'}</div>
+    <div class="rv-list" id="rv-list">${sb.scenes.map((s, i) => reviewRow(v, s, i, fl)).join("")}</div>
+    <div class="rv-bar" id="rv-bar"></div></div>`;
+}
+function bindReview(v, sb) {
+  const id = v.id, video = $("#rv-video"), list = $("#rv-list");
+  let fl = loadFlags(id), cur = -1;
+  const ok = ["review", "error", "cancelled", "published", "scheduled"].includes(v.status);
+  const bar = () => {
+    const items = Object.entries(fl).filter(([, f]) => f.what.length);
+    const n = (k) => items.filter(([, f]) => f.what.includes(k)).length;
+    const parts = ["clip", "image", "voice"].map((k) => n(k) ? `${n(k)} ${FIX_LABEL[k].toLowerCase()}` : "").filter(Boolean);
+    $("#rv-bar").innerHTML = items.length ? `<span><b>${items.length} cảnh đã đánh dấu</b>${parts.length ? ` · làm lại ${parts.join(", ")}` : ""}</span>
+      ${v.youtube_id ? `<label class="rv-rep"><input type="checkbox" id="rv-replace" checked> Xoá bản cũ trên YouTube khi bản mới lên xong</label>` : ""}
+      <button type="button" class="btn primary" id="rv-go" ${ok ? "" : "disabled"}>Làm lại các cảnh này</button>${ok ? "" : '<span class="muted">Chờ video chạy xong.</span>'}`
+      : '<span class="muted">Xem video; cảnh nào sai thì bấm "⚑ Lỗi" ở cảnh đó (hoặc "Cảnh đang phát có lỗi" khi đang xem). Chỉ những cảnh đánh dấu được làm lại.</span>';
+    if ($("#rv-go")) $("#rv-go").onclick = send;
+  };
+  const redraw = (i) => { const row = list.querySelector(`.rv-row[data-i="${i}"]`); row.outerHTML = reviewRow(v, sb.scenes[i], i, fl); if (i === cur) list.querySelector(`.rv-row[data-i="${i}"]`).classList.add("now"); saveFlags(id, fl); bar(); };
+  const toggle = (i) => {
+    if (fl[i]) delete fl[i];
+    else fl[i] = { what: [sb.scenes[i].video_prompt ? "clip" : "image"], note: "" };
+    redraw(i);
+    if (fl[i]) list.querySelector(`.rv-note[data-note="${i}"]`)?.focus();
+  };
+  const at = (t) => sb.scenes.findIndex((s) => s.at != null && t >= s.at && t < s.at + s.dur);
+  video.ontimeupdate = () => {
+    const i = at(video.currentTime);
+    if (i === cur) return;
+    list.querySelector(".rv-row.now")?.classList.remove("now");
+    cur = i;
+    if (i < 0) { if ($("#rv-now")) $("#rv-now").textContent = ""; return; }
+    const row = list.querySelector(`.rv-row[data-i="${i}"]`);
+    row.classList.add("now");
+    list.scrollTop = row.offsetTop - list.offsetTop - list.clientHeight / 3;   // the list follows, the page does not jump
+    $("#rv-now").textContent = `Đang phát: cảnh ${i + 1}`;
+  };
+  if ($("#rv-flag-now")) $("#rv-flag-now").onclick = () => { const i = at(video.currentTime); if (i < 0) return toast("Chưa tới cảnh nào: bấm phát video trước."); if (!fl[i]) toggle(i); video.pause(); list.querySelector(`.rv-note[data-note="${i}"]`)?.focus(); };
+  list.onclick = (e) => {
+    if (e.target.dataset.flag !== undefined) return toggle(+e.target.dataset.flag);
+    if (e.target.closest(".rv-fix")) return;
+    const row = e.target.closest(".rv-row"), sc = row && sb.scenes[+row.dataset.i];
+    if (sc?.at != null) { video.currentTime = sc.at + 0.05; video.play().catch(() => {}); }
+  };
+  list.onchange = (e) => {
+    const row = e.target.closest(".rv-row"), i = row && +row.dataset.i;
+    if (!fl[i]) return;
+    if (e.target.dataset.what) { const w = new Set(fl[i].what); e.target.checked ? w.add(e.target.dataset.what) : w.delete(e.target.dataset.what); fl[i].what = [...w]; saveFlags(id, fl); bar(); }
+  };
+  list.oninput = (e) => { const i = e.target.dataset.note; if (i !== undefined && fl[i]) { fl[i].note = e.target.value; saveFlags(id, fl); } };
+  async function send() {
+    const items = Object.entries(fl).filter(([, f]) => f.what.length).map(([i, f]) => ({ i: +i, what: f.what, note: f.note || "" }));
+    if (!items.length) return;
+    const replace = !!$("#rv-replace")?.checked, ch = chOf(v);
+    const rented = Object.values(ch?.config?.where || {}).includes("rent");
+    if (!(await sure(`Làm lại ${items.length} cảnh đã đánh dấu rồi dựng lại video?\n\n`
+      + "• Chỉ những phần bạn tích được làm lại; cảnh có ghi chú thì AI viết lại mô tả theo ghi chú trước.\n"
+      + (rented ? "• Kênh dùng máy GPU thuê: sẽ thuê máy cho các clip/ảnh/giọng này (khoảng 10 phút khởi động + vài phút mỗi clip).\n" : "")
+      + (v.youtube_id ? `• YouTube không cho thay file của video đã đăng: bản mới được đăng thành video mới${replace ? ", bản cũ bị XOÁ sau khi bản mới lên xong (mất lượt xem và bình luận của bản cũ)" : ", bản cũ được giữ"}.` : "• Dựng xong video quay về chờ bạn xem lại."),
+      "Làm lại", replace && !!v.youtube_id))) return;
+    act(async () => {
+      await api(`/api/videos/${id}/fix`, "POST", { items, replace });
+      fl = {}; saveFlags(id, fl);
+      await pollVideos(); await drawDetail();
+    }, "Đã đưa vào hàng đợi: làm lại các cảnh đã đánh dấu.");
+  }
+  bar();
+}
 async function drawDetail() {
   if (!openVideo) return;  // the dialog was closed while an action was still running
   const v = await api(`/api/videos/${openVideo}`);
@@ -2091,6 +2181,9 @@ async function drawDetail() {
   const scriptStage = v.status === "script_review", refsStage = v.status === "refs", musicStage = v.status === "music";
   // a video already on air (or set to go on air): the window is its link; the rest is one click away, under "Nâng cao"
   const onAir = ["published", "scheduled"].includes(v.status) && !!(v.youtube_id || v.meta.fb);
+  // a rendered video: the window opens on watching it and flagging the scenes that are wrong; the full editor is folded
+  const review = v.has_video && !!sb && !isSub && !scriptStage && !refsStage && !musicStage;
+  const fold = onAir || review;
   modalDirty = false;
   lastLog = v.logs.length ? v.logs[v.logs.length - 1].id : 0;
   const scenes = sb ? sb.scenes.map((s, i) => `
@@ -2117,8 +2210,9 @@ async function drawDetail() {
         ${v.meta.fb?.url || v.meta.fb?.permalink ? `<a class="btn" href="${esc(v.meta.fb.url || v.meta.fb.permalink)}" target="_blank" rel="noopener">Xem trên Facebook</a>` : ""}
         ${v.youtube_id ? `<button type="button" class="btn" id="d-copy" data-link="https://youtu.be/${esc(v.youtube_id)}">Chép link</button>` : ""}
         <span class="muted">${v.status === "scheduled" ? `Đã hẹn giờ công khai${v.publish_at ? `: ${new Date(v.publish_at).toLocaleString()}` : ""}.` : "Video đã lên sóng."}${v.meta.stats ? ` ${nf(v.meta.stats.viewCount)} lượt xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận.` : ""}</span></div>
-        ${v.youtube_id ? `<div class="muted" style="margin-top:8px;user-select:all">https://youtu.be/${esc(v.youtube_id)}</div>` : ""}</div>
-      <details class="d-adv" id="d-adv" ${advOpen === v.id ? "open" : ""}><summary>Nâng cao: xem lại video, kịch bản và cảnh, thumbnail, bình luận, đăng lại, nhật ký</summary>` : ""}
+        ${v.youtube_id ? `<div class="muted" style="margin-top:8px;user-select:all">https://youtu.be/${esc(v.youtube_id)}</div>` : ""}</div>` : ""}
+    ${review ? reviewPanel(v, sb) : ""}
+    ${fold ? `<details class="d-adv" id="d-adv" ${advOpen === v.id ? "open" : ""}><summary>Sửa chi tiết: kịch bản từng cảnh, tiêu đề và mô tả, ảnh bìa, nhạc, đăng lại, bình luận, nhật ký</summary>` : ""}
     ${scriptStage ? `<div class="card"><b>Kịch bản đang chờ duyệt.</b> Đọc và sửa các cảnh bên dưới (nhớ bấm "Lưu cảnh"), rồi cho chạy tiếp. Chưa có giọng đọc hay ảnh nào được tạo.
       <div class="row" style="margin-top:8px"><button class="btn primary fit" id="d-approve">Duyệt kịch bản & chạy tiếp</button><button class="btn fit danger" id="d-rewrite2">Viết lại kịch bản khác</button><span></span></div>
 ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý bạn</h3>
@@ -2137,7 +2231,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <label for="r-files" style="margin-top:8px">Thêm ảnh tham khảo (tối đa 6)</label><input id="r-files" type="file" accept="image/*" multiple>
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="r-go">${(v.refs || []).length ? "Dùng các ảnh này và sinh ảnh" : "Không cần, sinh ảnh luôn"}</button><span class="muted">Muốn bỏ qua bước hỏi này cho mọi video: tắt trong Thiết lập kênh.</span></div></div>` : ""}
     <div class="two">
-      <div class="card">${v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : v.meta.files_purged ? '<div class="muted">Đã dọn file để nhẹ ổ (video vẫn còn trên YouTube). Muốn có lại file thì bấm "Dựng lại".</div>' : '<div class="muted">Video chưa dựng xong.</div>'}
+      <div class="card">${review ? "" : v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : v.meta.files_purged ? '<div class="muted">Đã dọn file để nhẹ ổ (video vẫn còn trên YouTube). Muốn có lại file thì bấm "Dựng lại".</div>' : '<div class="muted">Video chưa dựng xong.</div>'}
         ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${v.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${Math.round((v.progress || 0) * 100)}%</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
@@ -2185,8 +2279,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       : `<div class="card"><h2>Kịch bản & cảnh ${sb ? `(${sb.scenes.length})` : ""}</h2><div class="muted">Sửa cảnh rồi bấm "Dựng lại": chỉ phần thay đổi được làm lại.</div><div id="d-scenes">${scenes}</div></div>`}
     ${ch?.fb?.connected && (v.has_video || v.meta.fb) ? `<div class="card" id="d-fb"><div class="head"><h2>Facebook</h2></div><div id="d-fb-body"><div class="skeleton" style="height:50px"></div></div></div>` : ""}
     ${v.youtube_id || v.meta.fb ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
-    <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>${onAir ? "</details>" : ""}`;
+    <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>${fold ? "</details>" : ""}`;
   const id = v.id;
+  if (review) bindReview(v, sb);
   if ($("#d-adv")) $("#d-adv").ontoggle = (e) => { advOpen = e.target.open ? v.id : advOpen === v.id ? null : advOpen; };  // stays as it was left when the window redraws
   if ($("#d-copy")) $("#d-copy").onclick = async (e) => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.link); toast("Đã chép link YouTube."); } catch { toast("Không chép được: hãy bôi đen dòng link bên dưới.", 0, true); } };
   $("#d-close").onclick = closeModal;

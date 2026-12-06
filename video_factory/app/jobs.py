@@ -2138,6 +2138,21 @@ def run_pipeline(vid: int) -> None:
         except script.ScriptError as e:
             log(f"Không đọc được ảnh tham khảo ({e}); sinh ảnh theo phong cách của kênh.")
 
+    # the scenes the owner flagged after watching (the video page's "Báo lỗi"): their picture / motion described anew
+    # from the owner's words before they are made again
+    owner = {i: sc.pop("owner_fix") for i, sc in enumerate(scenes) if isinstance(sc.get("owner_fix"), dict)}
+    if owner:
+        if script.has_key():
+            try:
+                script.apply_owner_fixes(ch, sb, owner, log)
+            except (Cancelled, llm.QuotaError):
+                for i, n_ in owner.items():
+                    scenes[i]["owner_fix"] = n_
+                raise
+            except Exception as e:  # noqa: BLE001 - made again from the same description: still a new try
+                log(f"Chưa viết lại được mô tả theo góp ý ({e}); các cảnh được làm lại theo mô tả cũ.")
+        save_storyboard(vid, sb)
+
     # 3. images -----------------------------------------------------------------
     stage("images", 0.30 + 0.35 * sum(1 for i in range(n) if scene_files(vid, i)[1].exists()) / max(1, n))
     w, h = images.size_for(cfg["format"])
