@@ -227,15 +227,26 @@ class Vast(Provider):
                 "price": float(inst.get("dph_total") or 0) or None, "name": inst.get("label"),
                 "msg": _boot_words(str(inst.get("status_msg") or "")), "phase": st}
 
-    def url(self, pod_id: str) -> str | None:
-        """The tunnel's address, from the instance's logs (None until boot.sh printed it)."""
+    def logs(self, pod_id: str, tail: int = 400) -> str:
+        """The last lines the instance printed ("" when Vast has none yet)."""
         try:
-            d = self._req("PUT", f"{VAST_API}/instances/request_logs/{pod_id}/", {"tail": "400"}, timeout=30)
+            d = self._req("PUT", f"{VAST_API}/instances/request_logs/{pod_id}/", {"tail": str(tail)}, timeout=30)
             link = d.get("result_url")
             if not link:
-                return None
-            text = http.request(link, timeout=30).decode("utf-8", "replace")
+                return ""
+            for _ in range(5):   # the log file is written a moment after the link is given
+                try:
+                    return http.request(link, timeout=30).decode("utf-8", "replace")
+                except http.HttpError:
+                    time.sleep(2)
         except http.HttpError:
+            pass
+        return ""
+
+    def url(self, pod_id: str) -> str | None:
+        """The tunnel's address, from the instance's logs (None until boot.sh printed it)."""
+        text = self.logs(pod_id)
+        if not text:
             return None
         m = re.findall(r"VF_GPU_URL=(https://[A-Za-z0-9.-]+|http://127\.0\.0\.1:\d+)", text)   # (plain http only for a local test)
         return m[-1] if m else None
@@ -573,6 +584,7 @@ def _rent(name: str, feats: set[str], log) -> None:
         if groups:
             _pull_later(groups, log)
     except Stalled:
+        _keep_logs(prov, made["id"], log)
         _mark_bad(made.get("host", ""))
         log(f"Máy thuê {made['id']} ({made.get('where') or name}) đứng yên lúc khởi động: xoá máy, không thuê lại máy đó.")
         destroy("khởi động bị kẹt", log)
@@ -581,6 +593,23 @@ def _rent(name: str, feats: set[str], log) -> None:
         log(f"Máy thuê không sẵn sàng ({str(e)[:200]}): xoá máy.")
         destroy("không sẵn sàng", log)
         raise
+
+
+def _keep_logs(prov: Provider, pod_id: str, log) -> None:
+    """A machine that stalled at boot: what it printed, kept before it is deleted (data/rent_stalled/<id>.log), and
+    its last lines in the video's log - the reason is gone with the machine otherwise."""
+    try:
+        text = prov.logs(pod_id) if hasattr(prov, "logs") else ""
+    except Exception:  # noqa: BLE001
+        text = ""
+    if not text:
+        log(f"Máy {pod_id}: không lấy được log khởi động.")
+        return
+    folder = config.DATA / "rent_stalled"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{pod_id}.log").write_text(text, encoding="utf-8")
+    last = [ln for ln in text.splitlines() if ln.strip()][-6:]
+    log(f"Máy {pod_id} in ra lúc kẹt: " + " | ".join(x.strip()[:160] for x in last))
 
 
 def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
