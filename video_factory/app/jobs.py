@@ -2621,7 +2621,10 @@ def run_pipeline(vid: int) -> None:
                 problems = seen
     _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
     shutil.rmtree(proj / "clips", ignore_errors=True)
-    shutil.rmtree(proj / "motion", ignore_errors=True)   # the motion graphics' frames (hundreds of MB): drawn again if ever needed
+    # the motion graphics' frames (hundreds of MB, in folders of their own): drawn again if ever needed. The AI clips
+    # beside them (motion/NNN.mp4) stay: the owner watches the video and has only the faulty clips made again
+    for sub in (proj / "motion").glob("*/"):
+        shutil.rmtree(sub, ignore_errors=True)
     # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
     try:
         (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
