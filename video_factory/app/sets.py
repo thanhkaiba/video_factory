@@ -163,8 +163,12 @@ SETS_SCHEMA = {"type": "object", "properties": {
 # how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
 # "not every scene needs a clip, even with characters in it - make it good, not forced")
 SHOT_RULES = (
-    "For EVERY scene choose how it is shown, as the best film director would, for the story and its rhythm - never a "
-    "clip just because people are in the picture:\n"
+    "For EVERY scene choose how it is shown, as the best film director would, for the story and its rhythm. Ask one "
+    "question: can a still picture, with your craft (what it frames, the moment it catches, the camera move towards "
+    "what matters), make the viewer see what happens? Then a still. If what happens is only understood when it moves "
+    "(a throw, a fall, a slap, a turn away, rain beginning, a face breaking as she speaks), a clip - and then the clip "
+    "must truly show that movement. Never a clip just because people are in the picture, never a still that hides "
+    "what happens:\n"
     "- `lipsync`: the face of the one speaking is large in frame and the line matters (a confession, a threat, the "
     "turn of the story, a strong feeling). Most lines are NOT this: a line heard over a picture of the two people, or "
     "over the place, is often better.\n"
