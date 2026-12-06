@@ -894,7 +894,7 @@ def stop_all(log=print) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- trial
-def benchmark(log=print) -> dict:
+def benchmark(log=print, only: str = "") -> dict:
     """The first trial rental (Cài đặt → GPU thuê → Thử thuê): rent, draw three pictures, make one clip, one track of
     music, read a few sentences with the owner's first voice, make one sound, recognise that speech; time each step;
     give the machine back. Every number goes to data/rent_log.jsonl."""
@@ -905,6 +905,18 @@ def benchmark(log=print) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     try:
+        if only == "music":   # one engine tried alone (its models only): what fails and where, for little money
+            ensure(log, {"music"})
+            out["boot_s"] = round(_s["ready_at"] - _s["since"], 1)
+            t = time.time()
+            try:
+                music.generate("calm cinematic background music, soft piano and strings", "calm", 60, work / "music.mp3", seed=1)
+                out["music_60s_s"] = round(time.time() - t, 1)
+                log(f"Nhạc 60 giây: {out['music_60s_s']:.0f} s")
+            except Exception as e:  # noqa: BLE001 - the whole message (node and traceback) is what this trial is for
+                out["music_error"] = str(e)
+                log(f"Thử nhạc lỗi: {e}")
+            return out
         ensure(log, set(ALL))
         out["boot_s"] = round(_s["ready_at"] - _s["since"], 1)
         out["pull"] = dict(_s["pull"])

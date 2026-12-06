@@ -2107,17 +2107,19 @@ function reviewPanel(v, sb) {
 }
 function bindReview(v, sb) {
   const id = v.id, video = $("#rv-video"), list = $("#rv-list");
-  let fl = loadFlags(id), cur = -1;
+  let fl = loadFlags(id), cur = -1, musicToo = !!localStorage.getItem(`vf-music-${id}`);
   const ok = ["review", "error", "cancelled", "published", "scheduled"].includes(v.status);
   const bar = () => {
     const items = Object.entries(fl).filter(([, f]) => f.what.length);
     const n = (k) => items.filter(([, f]) => f.what.includes(k)).length;
     const parts = ["clip", "image", "voice"].map((k) => n(k) ? `${n(k)} ${FIX_LABEL[k].toLowerCase()}` : "").filter(Boolean);
-    $("#rv-bar").innerHTML = items.length ? `<span><b>${items.length} cảnh đã đánh dấu</b>${parts.length ? ` · làm lại ${parts.join(", ")}` : ""}</span>
+    const mus = `<label class="rv-rep"><input type="checkbox" id="rv-music" ${musicToo ? "checked" : ""}> Làm lại cả nhạc nền</label>`;
+    $("#rv-bar").innerHTML = items.length || musicToo ? `<span><b>${items.length} cảnh đã đánh dấu</b>${parts.length ? ` · làm lại ${parts.join(", ")}` : ""}</span>${mus}
       ${v.youtube_id ? `<label class="rv-rep"><input type="checkbox" id="rv-replace" checked> Xoá bản cũ trên YouTube khi bản mới lên xong</label>` : ""}
       <button type="button" class="btn primary" id="rv-go" ${ok ? "" : "disabled"}>Làm lại các cảnh này</button>${ok ? "" : '<span class="muted">Chờ video chạy xong.</span>'}`
-      : '<span class="muted">Xem video; cảnh nào sai thì bấm "⚑ Lỗi" ở cảnh đó (hoặc "Cảnh đang phát có lỗi" khi đang xem). Chỉ những cảnh đánh dấu được làm lại.</span>';
+      : `<span class="muted">Xem video; cảnh nào sai thì bấm "⚑ Lỗi" ở cảnh đó (hoặc "Cảnh đang phát có lỗi" khi đang xem). Chỉ những cảnh đánh dấu được làm lại.</span>${mus}`;
     if ($("#rv-go")) $("#rv-go").onclick = send;
+    $("#rv-music").onchange = (e) => { musicToo = e.target.checked; localStorage.setItem(`vf-music-${id}`, musicToo ? "1" : ""); bar(); };
   };
   const redraw = (i) => { const row = list.querySelector(`.rv-row[data-i="${i}"]`); row.outerHTML = reviewRow(v, sb.scenes[i], i, fl); if (i === cur) list.querySelector(`.rv-row[data-i="${i}"]`).classList.add("now"); saveFlags(id, fl); bar(); };
   const toggle = (i) => {
@@ -2153,17 +2155,17 @@ function bindReview(v, sb) {
   list.oninput = (e) => { const i = e.target.dataset.note; if (i !== undefined && fl[i]) { fl[i].note = e.target.value; saveFlags(id, fl); } };
   async function send() {
     const items = Object.entries(fl).filter(([, f]) => f.what.length).map(([i, f]) => ({ i: +i, what: f.what, note: f.note || "" }));
-    if (!items.length) return;
+    if (!items.length && !musicToo) return;
     const replace = !!$("#rv-replace")?.checked, ch = chOf(v);
     const rented = Object.values(ch?.config?.where || {}).includes("rent");
-    if (!(await sure(`Làm lại ${items.length} cảnh đã đánh dấu rồi dựng lại video?\n\n`
+    if (!(await sure(`Làm lại ${[items.length ? `${items.length} cảnh đã đánh dấu` : "", musicToo ? "nhạc nền" : ""].filter(Boolean).join(" và ")} rồi dựng lại video?\n\n`
       + "• Chỉ những phần bạn tích được làm lại; cảnh có ghi chú thì AI viết lại mô tả theo ghi chú trước.\n"
       + (rented ? "• Kênh dùng máy GPU thuê: sẽ thuê máy cho các clip/ảnh/giọng này (khoảng 10 phút khởi động + vài phút mỗi clip).\n" : "")
       + (v.youtube_id ? `• YouTube không cho thay file của video đã đăng: bản mới được đăng thành video mới${replace ? ", bản cũ bị XOÁ sau khi bản mới lên xong (mất lượt xem và bình luận của bản cũ)" : ", bản cũ được giữ"}.` : "• Dựng xong video quay về chờ bạn xem lại."),
       "Làm lại", replace && !!v.youtube_id))) return;
     act(async () => {
-      await api(`/api/videos/${id}/fix`, "POST", { items, replace });
-      fl = {}; saveFlags(id, fl);
+      await api(`/api/videos/${id}/fix`, "POST", { items, replace, music: musicToo });
+      fl = {}; saveFlags(id, fl); localStorage.removeItem(`vf-music-${id}`);
       await pollVideos(); await drawDetail();
     }, "Đã đưa vào hàng đợi: làm lại các cảnh đã đánh dấu.");
   }

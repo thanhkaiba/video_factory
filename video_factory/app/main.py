@@ -771,7 +771,7 @@ def rent_cleanup():
 
 
 @app.post("/api/rent/trial")
-def rent_trial():
+def rent_trial(only: str = ""):
     """The first trial rental: rent, time a few pictures, a clip, music, a voice, a sound; give the machine back."""
     from . import rent
 
@@ -781,6 +781,8 @@ def rent_trial():
         rent.check_cloud_off()
     except rent.RentError as e:
         _fail(ValueError(str(e)))
+    if only == "music":
+        return tasks.start("rent_trial", "Thử nhạc trên GPU thuê", lambda log: rent.benchmark(log, "music"))
     return tasks.start("rent_trial", "Thử thuê GPU (đo tốc độ)", rent.benchmark)
 
 
@@ -1889,10 +1891,14 @@ def video_fix(vid: int, body: dict):
         if {"image", "clip"} & what:
             sc["owner_fix"] = {k: note for k in ("image", "clip") if k in what}
         picked.append(f"cảnh {i + 1} ({', '.join({'clip': 'clip', 'image': 'ảnh', 'voice': 'giọng'}[w] for w in sorted(what))})")
-    if not picked:
+    music = bool(body.get("music"))
+    if not picked and not music:
         _fail(ValueError("Chưa đánh dấu cảnh nào."))
     jobs.save_storyboard(vid, sb)
     proj = jobs.project_dir(vid)
+    if music:   # a new background track with the same pass (one rental for both)
+        (proj / "music.mp3").unlink(missing_ok=True)
+        picked.append("nhạc nền mới")
     for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ())):
         (proj / name).unlink(missing_ok=True)
     meta = dict(v["meta"])
@@ -1901,12 +1907,14 @@ def video_fix(vid: int, body: dict):
     if v["youtube_id"]:
         meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
     meta["delete_old"] = bool(body.get("replace", True)) and bool(meta.get("youtube_before") or meta.get("fb_before"))
-    meta["owner_fixes"] = [*meta.get("owner_fixes", []), {"at": time.time(), "items": items}][-10:]
+    meta["owner_fixes"] = [*meta.get("owner_fixes", []), {"at": time.time(), "items": items, "music": music}][-10:]
+    if music:
+        meta["music_n"] = int(meta.get("music_n", 0)) + 1
     db.update_video(vid, meta=meta)
     db.log(vid, "Làm lại theo đánh dấu của bạn: " + "; ".join(picked) + "."
            + (" Khi bản mới lên YouTube xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
     jobs.enqueue(vid)
-    return {"ok": True, "scenes": len(picked)}
+    return {"ok": True, "scenes": len(picked) - music}
 
 
 @app.post("/api/videos/{vid}/{action}")
