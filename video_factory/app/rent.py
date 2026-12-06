@@ -169,6 +169,10 @@ class Vast(Provider):
                 "cpu_ram": {"gte": int(float(config.get("gpu_min_ram_gb") or 64) * 1000)},   # MB
                 "reliability2": {"gte": float(config.get("gpu_min_reliability") or 0.98)},
                 "inet_down": {"gte": float(config.get("gpu_min_inet_mbps") or 500)},
+                # the models (30-50 GB) and the image come down at every boot, and some hosts bill $0.03-0.05 a GB for it:
+                # $1-2 a rental on top of the hourly price, more than the GPU hours of a short job
+                "inet_down_cost": {"lte": float(config.get("gpu_max_gb_price") or 0.005)},
+                "inet_up_cost": {"lte": float(config.get("gpu_max_gb_price_up") or 0.02)},   # pictures and clips come back up
                 "cuda_max_good": {"gte": 12.8}, "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 20}
 
     def offers(self, gpu_type: str, max_price: float, disk_gb: int) -> list[dict]:
