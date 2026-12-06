@@ -2239,6 +2239,9 @@ function bindReview(v, sb) {
       + (v.youtube_id ? `• YouTube không cho thay file của video đã đăng: bản mới được đăng thành video mới${replace ? ", bản cũ bị XOÁ sau khi bản mới lên xong (mất lượt xem và bình luận của bản cũ)" : ", bản cũ được giữ"}.` : "• Dựng xong video quay về chờ bạn xem lại."),
       "Làm lại", replace && !!v.youtube_id))) return;
     act(async () => {
+      // the player lets go of final.mp4 first: Windows does not let it be deleted while it is being read
+      try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
+      await new Promise((ok) => setTimeout(ok, 400));
       await api(`/api/videos/${id}/fix`, "POST", { items, replace, music: musicToo });
       fl = {}; saveFlags(id, fl); localStorage.removeItem(`vf-music-${id}`);
       await pollVideos(); await drawDetail();

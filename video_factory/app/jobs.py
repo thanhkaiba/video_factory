@@ -209,6 +209,11 @@ def ref_images(vid: int, kind: str = "refs") -> list[Path]:
     return sorted(p for p in d.glob("*.png")) if d.is_dir() else []
 
 
+BODY_WORDS = "every person drawn whole with natural anatomy: a clear well-shaped face, two arms, two hands, two legs, a relaxed natural pose"
+_PEOPLE = re.compile(r"\b(man|men|woman|women|person|people|boy|girl|child|children|kid|mother|father|elder|villager|farmer|"
+                     r"lady|gentleman|grandmother|grandfather|wife|husband|son|daughter|soldier|monk|crowd|figure|she|he|they)\b", re.I)
+
+
 def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
@@ -224,7 +229,10 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # Also in a place's own reference picture (era=False): every scene there copies it, so a wall clock left in it was
     # in every scene of video #81's granary yard on its redraw.
     taught = learn.fixes(sb, prompt, place_look)
-    parts = [cfg.get("style_prompt"), prompt, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
+    # bodies said right after the scene, in positive words (a negative prompt does nothing at CFG 1): the owner's most
+    # common rejection is a face, a hand or a leg drawn wrong
+    body = BODY_WORDS if _PEOPLE.search(prompt or "") else ""
+    parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 

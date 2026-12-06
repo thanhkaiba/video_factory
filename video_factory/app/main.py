@@ -1856,6 +1856,18 @@ def video_clip_flag(vid: int, body: dict):
 FIX_KINDS = ("clip", "image", "voice")
 
 
+def _unlink_soon(f: Path, tries: int = 12) -> None:
+    """Delete a file that a player may still be reading (Windows refuses while it is open): tried for a few seconds."""
+    for k in range(tries):
+        try:
+            f.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if k == tries - 1:
+                raise ValueError(f"File {f.name} đang được mở (trình phát video trên trang?). Đóng video rồi bấm lại.") from None
+            time.sleep(0.5)
+
+
 @app.post("/api/videos/{vid}/fix")
 def video_fix(vid: int, body: dict):
     """The owner watched the video and flagged scenes: {"items": [{"i": scene, "what": ["clip"|"image"|"voice"],
@@ -1905,7 +1917,7 @@ def video_fix(vid: int, body: dict):
         (proj / "music.mp3").unlink(missing_ok=True)
         picked.append("nhạc nền mới")
     for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ())):
-        (proj / name).unlink(missing_ok=True)
+        _unlink_soon(proj / name)
     meta = dict(v["meta"])
     if meta.get("fb"):
         meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]

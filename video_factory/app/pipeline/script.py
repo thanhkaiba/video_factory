@@ -249,7 +249,7 @@ def _system(ch: dict) -> str:
         "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
         "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. Do not mention art "
         "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
-        "`motion` between scenes.",
+        "`motion` between scenes. " + PEOPLE_RULE,
         "YouTube metadata, written for search and click-through but always honest about the content: "
         "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
         "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
@@ -1497,6 +1497,18 @@ SHOT_REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "arra
     "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
 
 
+# What makes the image model break bodies (the owner's rejections: a melted face, a missing arm, a background person
+# with no torso, a lying woman in an impossible pose): too many people, people half hidden behind others, hard poses.
+# Kept out of the picture description from the start, so fewer pictures fail and get drawn again.
+PEOPLE_RULE = ("People in `image_prompt`: at most THREE people in clear view (the fewer the better: one or two is best); "
+               "each one whole and apart from the others, never half hidden behind another person or cut by the frame "
+               "edge at the waist or neck; a simple everyday pose - standing, walking, sitting upright, bending a "
+               "little, one hand doing the action - never lying down, kneeling with tangled limbs, hugging, fighting "
+               "bodies or a crowd of overlapping people unless the story cannot be told without it (then fewer people, "
+               "seen from further away, each still whole). Hands hold at most one thing each. A group or a feast is "
+               "shown through two or three people near the camera, the rest far away as small whole figures or left out.")
+
+
 OWNER_FIX_SCHEMA = {
     "type": "object",
     "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
@@ -1530,7 +1542,9 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
         "style and length as before) when the picture is wrong, the AI motion (one plain sentence: who moves and how, "
         "never anyone arriving or passing, the camera steady or a slow push in) when the clip is wrong. An empty note "
         "means 'make it again, it looked wrong'. Return every flagged scene with both fields; a field that was not "
-        "flagged comes back exactly as it was.\n\n" + "\n".join(rows),
+        "flagged comes back exactly as it was. A picture that was wrong about a person's body (a face, hands, arms, legs, "
+        "a pose, someone in the background) is usually wrong because the picture held too much: rewrite it with fewer "
+        "people and a simpler pose. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
         OWNER_FIX_SCHEMA,
         max_tokens=4000,
     )
@@ -2784,8 +2798,39 @@ def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list
     return out.get("rules") or []
 
 
+def _halves(image_path: Path) -> list[Path]:
+    """The picture's left and right halves, enlarged: small people in the background are looked at as closely as the
+    ones in front (a body missing behind the main figure was let through at the whole picture's size)."""
+    out: list[Path] = []
+    try:
+        from PIL import Image
+        with Image.open(image_path) as im:
+            w, h = im.size
+            for k, box in enumerate(((0, 0, w * 6 // 10, h), (w * 4 // 10, 0, w, h))):
+                part = im.crop(box)
+                part = part.resize((part.width * 3 // 2, part.height * 3 // 2), Image.LANCZOS)
+                f = image_path.with_name(f"{image_path.stem}.half{k}.jpg")
+                part.convert("RGB").save(f, quality=90)
+                out.append(f)
+    except Exception:  # noqa: BLE001 - the whole picture alone, as before
+        for f in out:
+            f.unlink(missing_ok=True)
+        return []
+    return out
+
+
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
-    """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails)."""
+    """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails). People are looked
+    at closely: the whole picture, then its two halves enlarged."""
+    halves = _halves(image_path)
+    try:
+        return _check_image_scored(image_path, scene, period, halves)
+    finally:
+        for f in halves:
+            f.unlink(missing_ok=True)
+
+
+def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list[Path]) -> tuple[bool, str, int]:
     out = _ask(
         "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
@@ -2796,10 +2841,12 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "main figure absent), a person of clearly the wrong gender or age group. NOT story_wrong: one or two people "
         "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
         "details the brief did not ask for, an unusual but correct way of showing it.\n"
-        "- `anatomy_broken`: a fault a viewer sees at a glance - an extra or missing arm, leg or head, bodies or a "
-        "rider and horse fused together, a badly distorted face, an object passing through a body, a person holding "
-        "more things than hands. NOT anatomy_broken: a finger count that is hard to make out, a slightly odd hand in "
-        "the background, small faces in a crowd.\n"
+        "- `anatomy_broken`: on ANY person, in front or in the background, however small: an extra or missing arm, "
+        "hand, leg or head, a body that is not whole (a head or arms with no torso, a person cut off by nothing), "
+        "bodies or a rider and horse fused together, a distorted or melted face, eyes of different sizes or out of "
+        "place, a leg or arm bent where no joint is, feet turned the wrong way, a pose no body can take, an object "
+        "passing through a body, a person holding more things than hands. Look at every person one by one. NOT "
+        "anatomy_broken: only a finger count that is hard to make out.\n"
         "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
         "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
         "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
@@ -2817,10 +2864,12 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
             "arms, hands and legs, whether each body is whole, whether a pose is one a body can take): any of them you "
             "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
-           "again is a hard fault." if scene.get("image_fault") else ""),
+           "again is a hard fault." if scene.get("image_fault") else "")
+        + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "
+           "every person closely (judge the picture, not where the halves are cut)." if halves else ""),
         CHECK_SCHEMA,
         max_tokens=2000,
-        images=[image_path],
+        images=[image_path, *halves],
     )
     try:
         score = max(0, min(10, int(out.get("score", 0))))
