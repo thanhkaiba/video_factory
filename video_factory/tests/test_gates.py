@@ -65,6 +65,37 @@ class GateTest(unittest.TestCase):
                 gates.stop(self.vid, "clips", [{"id": "1"}], lambda m: None, lambda n: "")
         self.assertIn("phút", db.get_video(self.vid)["meta"]["gate"]["why"])
 
+    def test_a_stale_page_cannot_answer_the_next_stop(self):
+        gates._save(self.vid, gate={"step": "places", "title": "x", "items": [{"id": "a"}], "opened": 200.0, "deadline": 9e9, "stopped": False})
+        with self.assertRaises(LookupError):   # the page still showed the cast stop
+            gates.answer(self.vid, "go", {"Khoát": "tóc bạc"}, "cast", 100.0)
+        self.assertIsNone(db.get_video(self.vid)["meta"].get("gate_answer"))
+        gates.answer(self.vid, "go", {}, "places", 200.0)
+
+    def test_only_new_items_are_asked_after_a_stop_was_passed(self):
+        asked = []
+        self.answer_soon("go")
+        with mock.patch.object(gates, "POLL", 0.05):
+            gates.stop(self.vid, "cast", [{"id": "Thảo"}], lambda m: None, lambda n: "")
+        self.assertEqual(gates.shown(self.vid, "cast"), {"Thảo"})
+
+        def answer_new():
+            while not (db.get_video(self.vid)["meta"].get("gate") or {}).get("items"):
+                time.sleep(0.02)
+            asked.append([it["id"] for it in db.get_video(self.vid)["meta"]["gate"]["items"]])
+            gates.answer(self.vid, "go", {})
+        threading.Thread(target=answer_new, daemon=True).start()
+        with mock.patch.object(gates, "POLL", 0.05):
+            gates.stop(self.vid, "cast", [{"id": "Thảo"}, {"id": "Khoát"}], lambda m: None, lambda n: "")
+        self.assertEqual(asked, [["Khoát"]])
+        self.assertEqual(gates.shown(self.vid, "cast"), {"Thảo", "Khoát"})
+
+    def test_a_stop_pressed_while_the_app_restarted_is_kept(self):
+        gates._save(self.vid, gate={"step": "pictures", "title": "x", "items": [{"id": "0"}], "opened": 1.0, "deadline": 9e9, "stopped": False})
+        gates.answer(self.vid, "stop", {})
+        with self.assertRaises(gates.GateStop):
+            gates.stop(self.vid, "pictures", [{"id": "0"}], lambda m: None, lambda n: "")
+
     def test_nothing_to_show_is_no_stop(self):
         gates.stop(self.vid, "places", [], lambda m: None, lambda n: self.fail("no items"))
         self.assertIsNone(db.get_video(self.vid)["meta"].get("gate"))

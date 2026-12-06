@@ -1904,7 +1904,10 @@ def video_gate(vid: int, body: dict):
     v = _video(vid)
     notes = {str(k): str(t) for k, t in (body.get("notes") or {}).items() if str(t or "").strip()}
     try:
-        got = gates.answer(vid, str(body.get("action") or ""), notes)
+        got = gates.answer(vid, str(body.get("action") or ""), notes, str(body.get("step") or ""),
+                           float(body["opened"]) if body.get("opened") is not None else None)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
     except ValueError as e:
         _fail(e)
     step = gates.STEPS.get(got["step"], got["step"])
@@ -1912,8 +1915,8 @@ def video_gate(vid: int, body: dict):
         db.log(vid, f"Bạn bấm Dừng ở bước duyệt {step}: video dừng, trả máy GPU.")
     else:
         db.log(vid, f"Bạn duyệt {step}" + (f" với {len(notes)} góp ý: app sửa rồi tự đi tiếp." if notes else ": đi tiếp."))
-    if got["resume"] and v["status"] == "gate":
-        jobs.enqueue(vid)
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)   # (stopped but not yet marked "gate": the run's stop handler sees the answer and queues it)
     return {"ok": True, **got}
 
 

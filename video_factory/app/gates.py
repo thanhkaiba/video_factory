@@ -14,6 +14,7 @@ State, in the video's meta:
 """
 from __future__ import annotations
 
+import threading
 import time
 
 from . import config, db
@@ -36,7 +37,14 @@ def on(cfg: dict) -> bool:
 
 
 def minutes() -> float:
-    return float(config.get("gate_minutes") or 10)
+    """How long a stop holds the rented GPU: the owner's 10 minutes, kept under the rented box's own idle timer
+    (gpu_idle_minutes, the box deletes itself when nothing asks it anything for that long)."""
+    want = float(config.get("gate_minutes") or 10)
+    box = float(config.get("gpu_idle_minutes") or 20)
+    return max(1.0, min(want, box - 3))
+
+
+_lock = threading.RLock()   # the page's answer and the waiting run both write the video's meta
 
 
 def _meta(vid: int) -> dict:
@@ -44,13 +52,14 @@ def _meta(vid: int) -> dict:
 
 
 def _save(vid: int, **kw) -> None:
-    m = _meta(vid)
-    for k, v in kw.items():
-        if v is None:
-            m.pop(k, None)
-        else:
-            m[k] = v
-    db.update_video(vid, meta=m)
+    with _lock:
+        m = _meta(vid)
+        for k, v in kw.items():
+            if v is None:
+                m.pop(k, None)
+            else:
+                m[k] = v
+        db.update_video(vid, meta=m)
 
 
 def done(vid: int, step: str) -> dict | None:
@@ -59,12 +68,18 @@ def done(vid: int, step: str) -> dict | None:
     return g if g and g.get("applied") else None
 
 
+def shown(vid: int, step: str) -> set[str]:
+    """The ids of every item the owner was shown and approved at this gate, in any run of the video (only those are
+    kept as approved; a new item - a scene added when a trial becomes the whole episode - is asked about)."""
+    return set((_meta(vid).get("gates_seen") or {}).get(step) or [])
+
+
 def applied(vid: int, step: str) -> None:
-    m = _meta(vid)
-    gd = dict(m.get("gates_done") or {})
-    if step in gd:
-        gd[step] = {**gd[step], "applied": True}
-        _save(vid, gates_done=gd)
+    with _lock:
+        gd = dict(_meta(vid).get("gates_done") or {})
+        if step in gd:
+            gd[step] = {**gd[step], "applied": True}
+            _save(vid, gates_done=gd)
 
 
 def expect(vid: int, step: str, seconds: float) -> None:
@@ -73,35 +88,41 @@ def expect(vid: int, step: str, seconds: float) -> None:
 
 
 def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_text=lambda t: None) -> dict:
-    """Open the gate and wait for the owner. Returns {"notes": {id: text}} once they press "Duyệt và đi tiep" (notes may
-    be empty). Raises GateStop on "Dừng" or after gate_minutes without an answer. An answer given while the video was
-    stopped at this gate is taken at once. `check` is called while waiting (a cancel ends the wait)."""
+    """Open the gate and wait for the owner. Returns {"notes": {id: text}, "ids": [...]} once they press "Duyệt và đi
+    tiếp" (notes may be empty). Raises GateStop on "Dừng" or after minutes() without an answer. An answer given while
+    the video was stopped at this gate is taken at once. `check` is called while waiting (a cancel ends the wait)."""
     m = _meta(vid)
     prev = (m.get("gates_done") or {}).get(step)
     if prev:   # answered before (the fixes not acted on yet: the caller does it now)
         return prev
     ans = m.get("gate_answer") or {}
-    if ans.get("step") == step and ans.get("action") == "go":
-        return _accept(vid, step, ans)
+    g = m.get("gate") or {}
+    if ans.get("step") == step and g.get("step") == step:   # answered while the video was stopped (or the app restarted)
+        if ans.get("action") == "go":
+            return _accept(vid, step, ans)
+        _stopped(vid, step, "bạn bấm Dừng")
+        raise GateStop(f"Bạn bấm Dừng ở bước duyệt {STEPS.get(step, step)}.")
     now = time.time()
+    wait = minutes()
     _save(vid, gate={"step": step, "title": STEPS.get(step, step), "items": items, "opened": now,
-                     "deadline": now + 60 * minutes(), "stopped": False}, gate_answer=None, next_gate=None)
+                     "deadline": now + 60 * wait, "stopped": False}, gate_answer=None, next_gate=None)
     db.notify(vid, "review", f"Đến lượt bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục). Máy GPU đang chờ, "
-                             f"tự dừng sau {minutes():g} phút nếu chưa duyệt.")
-    log(f"Chờ bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục) - máy GPU giữ lại tối đa {minutes():g} phút.")
-    deadline = now + 60 * minutes()
+                             f"tự dừng sau {wait:g} phút nếu chưa duyệt.")
+    log(f"Chờ bạn duyệt: {STEPS.get(step, step)} ({len(items)} mục) - máy GPU giữ lại tối đa {wait:g} phút.")
+    deadline = now + 60 * wait
     while True:
         check()
-        ans = _meta(vid).get("gate_answer") or {}
-        if ans.get("step") == step and ans.get("action") == "go":
-            return _accept(vid, step, ans)
-        if ans.get("step") == step and ans.get("action") == "stop":
-            _stopped(vid, step, "bạn bấm Dừng")
-            raise GateStop(f"Bạn bấm Dừng ở bước duyệt {STEPS.get(step, step)}.")
-        left = deadline - time.time()
-        if left <= 0:
-            _stopped(vid, step, f"quá {minutes():g} phút chưa duyệt")
-            raise GateStop(f"Quá {minutes():g} phút chưa duyệt {STEPS.get(step, step)}: video dừng ở đây, trả máy GPU.")
+        with _lock:
+            ans = _meta(vid).get("gate_answer") or {}
+            if ans.get("step") == step and ans.get("action") == "go":
+                return _accept(vid, step, ans)
+            if ans.get("step") == step and ans.get("action") == "stop":
+                _stopped(vid, step, "bạn bấm Dừng")
+                raise GateStop(f"Bạn bấm Dừng ở bước duyệt {STEPS.get(step, step)}.")
+            left = deadline - time.time()
+            if left <= 0:   # under the lock: an answer that comes now finds the gate stopped and queues the video
+                _stopped(vid, step, f"quá {wait:g} phút chưa duyệt")
+                raise GateStop(f"Quá {wait:g} phút chưa duyệt {STEPS.get(step, step)}: video dừng ở đây, trả máy GPU.")
         try:
             step_text(f"Chờ bạn duyệt: {STEPS.get(step, step)} · tự dừng sau {int(left // 60)}:{int(left % 60):02d}")
         except Exception:  # noqa: BLE001
@@ -113,8 +134,18 @@ def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, s
     """One review stop: nothing to show = no stop. Approved as it is = go on. Notes = `fix(notes)` drops and notes the
     parts they are about (returns a short text for the log), the gate counts as done (the remade parts are not shown
     again: the owner's rule) and Again is raised so the run makes them anew and goes on by itself."""
-    if not items:
-        return
+    m = _meta(vid)
+    gd = (m.get("gates_done") or {}).get(step)
+    if not (gd and not gd.get("applied")):   # (answered, notes not acted on yet: act on them now, below)
+        seen = shown(vid, step)
+        items = [it for it in items if str(it.get("id")) not in seen]
+        if not items:
+            return
+        if gd:   # passed before, now with items never shown: asked again, about those only
+            with _lock:
+                d = dict(_meta(vid).get("gates_done") or {})
+                d.pop(step, None)
+                _save(vid, gates_done=d)
     g = ask(vid, step, items, log, check, step_text)
     if g.get("applied"):
         return
@@ -126,34 +157,49 @@ def stop(vid: int, step: str, items: list[dict], log, fix, check=lambda: None, s
 
 
 def _accept(vid: int, step: str, ans: dict) -> dict:
-    notes = {str(k): " ".join(str(v or "").split())[:500] for k, v in (ans.get("notes") or {}).items() if str(v or "").strip()}
-    m = _meta(vid)
-    gd = dict(m.get("gates_done") or {})
-    gd[step] = {"notes": notes, "applied": False, "at": time.time()}
-    _save(vid, gates_done=gd, gate=None, gate_answer=None)
-    return gd[step]
+    with _lock:
+        m = _meta(vid)
+        ids = [str(it.get("id")) for it in (m.get("gate") or {}).get("items") or []]
+        notes = {str(k): " ".join(str(v or "").split())[:500] for k, v in (ans.get("notes") or {}).items() if str(v or "").strip()}
+        gd = dict(m.get("gates_done") or {})
+        gd[step] = {"notes": notes, "ids": ids, "applied": False, "at": time.time()}
+        seen = dict(m.get("gates_seen") or {})
+        seen[step] = sorted(set(seen.get(step) or []) | set(ids))
+        _save(vid, gates_done=gd, gates_seen=seen, gate=None, gate_answer=None)
+        return gd[step]
 
 
 def _stopped(vid: int, step: str, why: str) -> None:
-    m = _meta(vid)
-    g = dict(m.get("gate") or {})
-    g.update(stopped=True, why=why)
-    _save(vid, gate=g, gate_answer=None)
+    with _lock:
+        g = dict(_meta(vid).get("gate") or {})
+        g.update(stopped=True, why=why)
+        _save(vid, gate=g, gate_answer=None)
 
 
-def answer(vid: int, action: str, notes: dict) -> dict:
-    """The page's answer to the open (or stopped) gate. Returns {"step", "resume": bool}: resume = the video was
-    stopped at this gate and must be queued again."""
-    m = _meta(vid)
-    g = m.get("gate") or {}
-    if not g:
-        raise ValueError("Video này không có bước nào đang chờ duyệt.")
+def answer(vid: int, action: str, notes: dict, step: str = "", opened: float | None = None) -> dict:
+    """The page's answer to the open (or stopped) gate. `step` and `opened` say which gate the page showed: an answer
+    to a gate that has since closed is refused (a stale page must not approve the next one unseen). Returns {"step",
+    "resume": bool}: resume = the video was stopped at this gate and must be queued again."""
     if action not in ("go", "stop"):
         raise ValueError("action phải là go hoặc stop")
-    _save(vid, gate_answer={"step": g["step"], "action": action, "notes": notes or {}, "at": time.time()})
-    return {"step": g["step"], "resume": bool(g.get("stopped")) and action == "go"}
+    with _lock:
+        g = _meta(vid).get("gate") or {}
+        if not g:
+            raise ValueError("Video này không có bước nào đang chờ duyệt.")
+        if (step and step != g.get("step")) or (opened is not None and abs(float(opened) - float(g.get("opened") or 0)) > 0.01):
+            raise LookupError("Trang đang hiện một bước duyệt đã qua: tải lại để thấy bước hiện tại.")
+        _save(vid, gate_answer={"step": g["step"], "action": action, "notes": notes or {}, "at": time.time()})
+        return {"step": g["step"], "resume": bool(g.get("stopped")) and action == "go"}
+
+
+def clear(vid: int) -> None:
+    """The video stopped for another reason (cancelled, an error, the AI quota): no gate is left open on the page."""
+    with _lock:
+        g = _meta(vid).get("gate") or {}
+        if g and not g.get("stopped"):
+            _save(vid, gate=None, gate_answer=None)
 
 
 def reset(vid: int) -> None:
     """A video made again from its start: every gate is asked again."""
-    _save(vid, gate=None, gate_answer=None, gates_done=None, next_gate=None)
+    _save(vid, gate=None, gate_answer=None, gates_done=None, gates_seen=None, next_gate=None)

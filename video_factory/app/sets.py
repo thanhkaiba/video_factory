@@ -464,7 +464,7 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     return new
 
 
-def approve(ch: dict, sb: dict, names: list[str] | None = None) -> None:
+def approve(ch: dict, sb: dict, names: list[str] | None = None, keys: set[str] | None = None) -> None:
     """The owner approved: the characters' sets (names) or the episode's places and objects (names None) are kept for
     the channel and reused by later episodes."""
     cid = ch["id"]
@@ -479,11 +479,13 @@ def approve(ch: dict, sb: dict, names: list[str] | None = None) -> None:
     for p in (sb.get("sets") or {}).get("places") or []:
         e = lib["places"].get(p["name"]) or {}
         for a in p["angles"]:
+            if keys is not None and f"place:{p['name']}|{a['id']}" not in keys:   # only what the owner was shown
+                continue
             if a["id"] in (e.get("angles") or {}) and plate(cid, p["name"], a["id"]).exists():
                 e["angles"][a["id"]].update(ok=True)
                 e["ok_any"] = True
     for o in (sb.get("sets") or {}).get("objects") or []:
-        if o["name"] in lib["objects"] and thing(cid, o["name"]).exists():
+        if (keys is None or f"object:{o['name']}" in keys) and o["name"] in lib["objects"] and thing(cid, o["name"]).exists():
             lib["objects"][o["name"]]["ok"] = True
     save_library(cid, lib)
 

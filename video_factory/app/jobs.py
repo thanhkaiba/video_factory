@@ -172,6 +172,7 @@ def cancel(vid: int) -> None:
     # nothing runs that could be interrupted, and leaving it waiting kept it on the portal as if nothing happened
     if v and v["status"] in ("queued", "script_review", "refs", "music", "gate", "review", "error"):
         db.update_video(vid, status="cancelled")
+        gates.reset(vid)
     elif vid in busy():
         _interrupt(vid)
 
@@ -841,7 +842,9 @@ def _fresh_stats(ch: dict, log) -> None:
 
 def _sets_wanted(ch: dict, cfg: dict, sb: dict, vid: int, n: int) -> bool:
     """The owner's review stops are on and pictures are still to be drawn: the sets (sets.py) are made first."""
-    return gates.on(cfg) and bool(ch.get("id")) and any(not scene_files(vid, i)[1].exists() for i in range(n))
+    backend = cfg.get("image_provider") or config.get("image_backend")
+    return (gates.on(cfg) and bool(ch.get("id")) and backend == "comfyui"   # the sets are drawn and read on ComfyUI only
+            and any(not scene_files(vid, i)[1].exists() for i in range(n)))
 
 
 def _sets_prep(ch: dict, sb: dict, log) -> dict:
@@ -851,6 +854,7 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
 
     box: dict = {}
     work = copy.deepcopy(sb)
+    box["before"] = [{k_: copy.deepcopy(sc.get(k_)) for k_ in SET_FIELDS} for sc in work["scenes"]]
 
     def run() -> None:
         try:
@@ -916,8 +920,14 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
     if "error" in box:
         log(f"Chưa lập được bộ ảnh mẫu theo đạo diễn ({box['error']}); vẽ theo cách cũ.")
         return False
-    for sc, got in zip(sb["scenes"], box["fields"]):   # the director's choices and corrections, scene by scene
+    # the director's choices and corrections, scene by scene: only what the director changed (an owner's fix written
+    # since the copy was made stays), and only in scenes not drawn yet (a picture keeps the words it was drawn from)
+    for i, (sc, got, was) in enumerate(zip(sb["scenes"], box["fields"], box["before"])):
+        if scene_files(vid, i)[1].exists():
+            continue
         for k_, v_ in got.items():
+            if v_ == was.get(k_):
+                continue
             if v_:
                 sc[k_] = v_
             elif k_ not in ("image_prompt", "motion", "video_prompt"):
@@ -959,7 +969,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         return "vẽ lại bộ ảnh " + ", ".join(notes)
 
     gates.stop(vid, "cast", items, log, fix_cast, check=lambda: _check(vid), step_text=say)
-    sets.approve(ch, sb, names=new)
+    sets.approve(ch, sb, names=[x for x in new if x in gates.shown(vid, "cast")])
     plan = sb.get("sets") or {}
     lib = sets.library(cid)
     todo = sum(1 for p in plan.get("places") or [] for a in p["angles"] if not ((lib["places"].get(p["name"]) or {}).get("angles", {}).get(a["id"]) or {}).get("ok"))
@@ -980,7 +990,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
         return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
 
     gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say)
-    sets.approve(ch, sb)
+    sets.approve(ch, sb, keys=gates.shown(vid, "places"))
     if not gates.done(vid, "pictures"):
         gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists()))
     db.update_video(vid, stage="images")
@@ -2304,9 +2314,9 @@ def run_pipeline(vid: int) -> None:
     prep = None
     if _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
         prep = _sets_prep(ch, sb, log)
-    if gates.on(cfg) and not gates.done(vid, "cast"):
-        gates.expect(vid, "cast", 8 * sum(1 for i in range(n) if not scene_files(vid, i)[0].exists()) + 120
-                     + 50 * len(sets.VIEWS) * sum(1 for x in sets.cast_in(sb) if not (cast.find(ch.get("id"), x) or {}).get("sheet_ok")))
+    new_sets = sum(1 for x in sets.cast_in(sb) if cast.find(ch.get("id"), x) and not (cast.find(ch.get("id"), x) or {}).get("sheet_ok"))
+    if _sets_wanted(ch, cfg, sb, vid, n) and new_sets and not gates.done(vid, "cast"):
+        gates.expect(vid, "cast", 8 * sum(1 for i in range(n) if not scene_files(vid, i)[0].exists()) + 120 + PICTURE_S * len(sets.VIEWS) * new_sets)
     stage("voice", 0.10)
     directing = cfg.get("voice_direction", True)
     todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
@@ -2613,7 +2623,7 @@ def run_pipeline(vid: int) -> None:
 
     if gates.on(cfg):   # the owner's third stop: the pictures with their voices
         _pictures_gate(vid, ch, sb, log)
-        if not gates.done(vid, "clips"):
+        if not gates.done(vid, "clips") and int(cfg.get("ai_clips") or 0) > 0 and any(sc.get("clip") != "still" and sc.get("video_prompt") for sc in scenes):
             gates.expect(vid, "clips", 400)
 
     # made here only up to the pictures, for another machine (handoff: "Làm trước cho máy khác"): packed and handed over
@@ -2631,8 +2641,9 @@ def run_pipeline(vid: int) -> None:
     def talks(sc: dict) -> bool:
         return bool(cfg.get("lip_sync")) and lipsync.wanted(sc) and sc.get("clip") != "motion"
 
-    wanted = [i for i, sc in enumerate(scenes) if sc.get("video_prompt") and sc.get("clip") != "still"
-              and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")][: int(cfg.get("ai_clips") or 0)]
+    wanted = [i for i, sc in enumerate(scenes) if sc.get("clip") != "still"
+              and (sc.get("video_prompt") and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")
+                   or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         stage("clips", 0.65)
@@ -2669,7 +2680,7 @@ def run_pipeline(vid: int) -> None:
                     talk.discard(i)
                     log(f"Cảnh {i + 1}: chưa nhép miệng được ({e}); làm clip thường.")
             if not remote:
-                return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out)
+                return images.animate(scene_files(vid, i)[1], scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady.", cfg["format"], out)
             for tries in range(3):
                 t0, said = time.time(), False
                 while True:
@@ -2687,8 +2698,8 @@ def run_pipeline(vid: int) -> None:
                 try:
                     if near:
                         out.unlink(missing_ok=True)
-                        return images.animate(scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, base=near[0])
-                    return images.animate_on_helper(far[0], scene_files(vid, i)[1], scenes[i]["video_prompt"], cfg["format"], out, check=lambda: _check(vid))
+                        return images.animate(scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady."), cfg["format"], out, base=near[0])
+                    return images.animate_on_helper(far[0], scene_files(vid, i)[1], (scenes[i].get("video_prompt") or "The people breathe and blink, small natural movements; the camera steady."), cfg["format"], out, check=lambda: _check(vid))
                 except images.ImageError as e:
                     if tries == 2 or "thiếu" in str(e):
                         raise
@@ -2724,6 +2735,7 @@ def run_pipeline(vid: int) -> None:
             else:
                 f.unlink(missing_ok=True)
                 scenes[i]["video_prompt"] = ""
+                scenes[i]["clip"] = "still"   # not tried again by a later run
                 save_storyboard(vid, sb)
                 dropped += 1
                 log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
@@ -4274,6 +4286,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     seg_start = time.time()
     WORKING_SINCE[vid] = seg_start   # the portal shows the time worked so far (hub._job_view)
     images._log_hook = lambda m, v=vid: db.log(v, m)   # "giữ mát" says its rests in this video's log
+    gated = False
     try:
         for _turn in range(6):   # an owner's notes at a review stop: the noted parts were dropped, the run goes over the video again
             try:
@@ -4286,6 +4299,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         # is given back now (the owner's rule: a stop never keeps the machine billing); an answer later starts it again
         db.update_video(vid, status="gate", error="")
         db.log(vid, f"{e} Khi bạn duyệt, video chạy tiếp từ bước này.")
+        gated = True
         try:
             from . import rent
 
@@ -4344,6 +4358,12 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
     finally:
+        if gated:   # the owner answered "go" in the moment the stop was being made: it is taken now
+            ans = ((db.get_video(vid) or {}).get("meta") or {}).get("gate_answer") or {}
+            if ans.get("action") == "go":
+                enqueue(vid)
+        else:   # stopped for another reason (cancel, error, quota, the queue held): no review left open on the page
+            gates.clear(vid)
         if _worker["vid"] == vid:
             _worker.update(vid=0, ident=0)
         _tails.pop(vid, None)

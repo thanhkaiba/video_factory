@@ -176,14 +176,14 @@ const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_
 const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function gateLine(v) {
   const g = v.meta?.gate, nx = v.meta?.next_gate;
-  if (g && !g.stopped && v.status === "running") return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
-  if (g && g.stopped) return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
+  if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
+  if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
   if (nx && ["running", "queued"].includes(v.status) && nx.at > Date.now() / 1000 - 600) return `<div class="vstep muted" role="status">Lượt duyệt tới: ${esc(nx.title)} · khoảng <span data-count-to="${nx.at}">${mmssLeft(nx.at)}</span> nữa (ước tính)</div>`;
   return "";
 }
 function gateCard(v) {
   const g = v.meta?.gate;
-  if (!g) return "";
+  if (!g || !["running", "queued", "gate"].includes(v.status)) return "";
   const items = (g.items || []).map((it) => {
     const pics = (it.pics || []).map((p) => `<figure class="gpic"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" alt="${esc(p.label || it.title)}"></a>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ""}</figure>`).join("");
     const media = pics + (it.video ? `<video src="${it.video}" controls preload="metadata" class="gvid"></video>` : "") + (it.audio ? `<audio src="${it.audio}" controls preload="none"></audio>` : "");
@@ -192,15 +192,20 @@ function gateCard(v) {
   }).join("");
   const head = g.stopped ? `Video dừng ở bước duyệt: ${esc(g.title)} (${esc(g.why || "")}). Máy GPU đã trả; duyệt bây giờ thì app thuê máy lại và chạy tiếp.`
     : `Đến lượt bạn duyệt: ${esc(g.title)} · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span>`;
-  return `<div class="card gate"><b>${head}</b><p class="muted">Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp, không hỏi lại. Góp ý cũng được ghi để lần sau tránh.</p>
+  return `<div class="card gate" data-step="${esc(g.step)}" data-opened="${g.opened}"><b>${head}</b><p class="muted">Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp, không hỏi lại. Góp ý cũng được ghi để lần sau tránh.</p>
     <div class="gitems">${items}</div>
     <div class="row"><button class="btn primary" id="g-go">Duyệt và đi tiếp</button>${g.stopped ? "" : '<button class="btn danger" id="g-stop">Dừng (trả GPU)</button>'}</div></div>`;
 }
 async function gateSend(id, action) {
-  const notes = {};
+  const notes = {}, card = document.querySelector(".card.gate");
   document.querySelectorAll(".gnote").forEach((el) => { if (el.value.trim()) notes[el.dataset.gk] = el.value.trim(); });
-  await api(`/api/videos/${id}/gate`, "POST", { action, notes });
-  gateShown = "";
+  try {   // the stop the page showed: an answer to one that has since closed is refused (409), never given to the next one
+    await api(`/api/videos/${id}/gate`, "POST", { action, notes, step: card?.dataset.step || "", opened: card ? +card.dataset.opened : null });
+  } finally {
+    modalDirty = false;   // the notes were typed in this card: they must not stop the page showing the next stop
+    gateShown = "";
+    if (openVideo === id) await drawDetail();
+  }
   toast(action === "stop" ? "Đã dừng: video chờ ở bước này, máy GPU được trả." : Object.keys(notes).length ? `Đã gửi ${Object.keys(notes).length} góp ý: app sửa rồi tự đi tiếp.` : "Đã duyệt: app đi tiếp.");
 }
 let gateShown = "";
@@ -2073,7 +2078,7 @@ async function loadSubs(id) {
 // -------------------------------------------------------------- video detail
 let advOpen = null;  // the video whose "Nâng cao" part is open
 let modalOpener = null, modalDirty = false;  // modalDirty: something was typed in the dialog and not saved yet
-$("#modal-box").addEventListener("input", (e) => { if (!e.target.matches("[type=file], #f-text")) modalDirty = true; });
+$("#modal-box").addEventListener("input", (e) => { if (!e.target.matches("[type=file], #f-text, .gnote")) modalDirty = true; });   // a review stop's notes: kept by refreshDetail itself
 let closing = false;  // one question about unsaved edits at a time (the list refreshes every few seconds and would ask again)
 async function closeModal() { if (closing) return; closing = true; try { await closeModalNow(); } finally { closing = false; } }
 async function closeModalNow() { if ((modalDirty || $("#f-text")?.value.trim()) && !(await sure("Bạn có chỉnh sửa chưa lưu trong cửa sổ này. Đóng và bỏ chúng?", "Đóng và bỏ", true, "Sửa tiếp"))) return; modalDirty = false; $("#modal").hidden = true; openVideo = null; modalOpener?.focus?.(); modalOpener = null; }
