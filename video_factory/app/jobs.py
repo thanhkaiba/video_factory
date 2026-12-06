@@ -110,7 +110,7 @@ def clip_file(vid: int, i: int) -> Path:
 # Wan invents what a picture leaves room for: on a wide or establishing shot, or a picture with nobody in it, people walk
 # into the empty lanes, yards and doorways (Tập 3 of Rơm Vàng: 50 of 66 clips rejected, nearly all for strangers who
 # came in). Those scenes keep their still with a camera move; a clip is made where people already fill the picture.
-WAN_SKIP_SHOTS = ("wide", "establishing")
+WAN_SKIP_SHOTS = ("wide", "establishing", "aerial")
 
 
 def wan_fits(sc: dict) -> bool:
