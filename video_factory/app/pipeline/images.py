@@ -494,7 +494,10 @@ OBJECT_NEG = "eyes on objects, face on an object, cartoon eyes on a thing, googl
 
 # Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
 # family): with them the characters' portraits keep faces the same on this machine, at no cost.
-REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.json")
+REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.json",
+                 # Qwen-Image 2.1 is one checkpoint for drawing and for drawing from pictures: its text encoder
+                 # (TextEncodeQwenImage21) reads the references itself, as <image1>, <image2>... in the prompt
+                 "qwen_image_2_1.json", "qwen_image_2_1_bf16.json", "qwen_image_2_1_turbo.json")
 
 
 def comfy_takes_refs(name: str | None = None) -> bool:
@@ -504,6 +507,9 @@ def comfy_takes_refs(name: str | None = None) -> bool:
 def add_references(wf: dict, image_names: list[str]) -> dict:
     """Chain each uploaded picture into the positive conditioning: LoadImage -> ~1 MP -> VAEEncode ->
     ReferenceLatent. Works on the sampler (KSampler...) or guider (CFGGuider / BasicGuider) of the workflow."""
+    qwen = next((n for n in wf.values() if n.get("class_type") == "TextEncodeQwenImage21"), None)
+    if qwen is not None:
+        return _qwen_references(wf, qwen, image_names)
     target, key = None, None
     for node in wf.values():
         inputs = node.get("inputs", {})
@@ -531,6 +537,24 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
         wf[ref] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [enc, 0]}}
         cond, nxt = [ref, 0], nxt + 4
     target[key] = cond
+    return wf
+
+
+def _qwen_references(wf: dict, enc: dict, image_names: list[str]) -> dict:
+    """Qwen-Image 2.1: each picture loaded and given to its text encoder as images.image_<k>; the prompt's "(k)" /
+    "The reference image" become the <imagek> the model is trained to read. The picture keeps its own size (the
+    scene's EmptyLatentImage), not the portrait's."""
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+    for k, name in enumerate(image_names[:4], 1):
+        wf[str(nxt)] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        enc["inputs"][f"images.image_{k}"] = [str(nxt), 0]
+        nxt += 1
+    p = str(enc["inputs"].get("prompt") or "")
+    p = re.sub(r"\((\d)\) ", lambda m: f"<image{m.group(1)}> ", p)
+    p = p.replace("The reference images show, in order,", "The reference images show").replace("The reference image shows", "<image1> shows")
+    enc["inputs"]["prompt"] = p
+    # each reference read at ~1 MP shared between them (more of them, each a little smaller)
+    enc["inputs"]["resolution"] = 1024 if len(image_names) <= 1 else 768
     return wf
 
 
