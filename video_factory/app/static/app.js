@@ -1931,7 +1931,18 @@ async function pollVideos(full = false) {
 // toast, a desktop notification (if allowed) and a short chime; the bell keeps the recent history.
 let notes = [], lastNote = null;
 const NOTE_ICON = { done: ["ok", "ok"], review: ["info", ""], published: ["ok", "ok"], error: ["bad", "bad"] };
-function chime() {
+// a cute voice says what happened (static/sounds/notify_<kind>.m4a, chosen by the owner, 2026-12-06); the two-note chime
+// when there is none for that kind or the browser will not play it
+const VOICE_KIND = { review: "review", warn: "review", done: "done", published: "published", error: "error" };
+function chime(kind) {
+  const k = VOICE_KIND[kind] || "review";
+  try {
+    const a = new Audio(`/static/sounds/notify_${k}.m4a`);
+    a.volume = 0.9;
+    a.play().catch(() => beep());
+  } catch { beep(); }
+}
+function beep() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     [880, 1175].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.16); g.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + i * 0.16 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.3); o.start(ctx.currentTime + i * 0.16); o.stop(ctx.currentTime + i * 0.16 + 0.32); });
@@ -1953,7 +1964,9 @@ function onNotifications(list) {
         d.onclick = () => { window.focus(); if (n.video_id) openDetail(n.video_id); d.close(); };
       }
     });
-    if (localStorage.getItem("vf-sound") !== "off") chime();
+    // one sound for the lot: the one that matters most
+    const rank = ["error", "review", "warn", "published", "done"], top = fresh.map((n) => n.kind).sort((a, b) => (rank.indexOf(a) + 1 || 9) - (rank.indexOf(b) + 1 || 9))[0];
+    if (localStorage.getItem("vf-sound") !== "off") chime(top);
   }
   drawBell();
 }
@@ -1969,7 +1982,7 @@ function drawBell() {
       <button class="btn small" id="bell-sound" aria-pressed="${sound}">${sound ? "Âm báo: bật" : "Âm báo: tắt"}</button></span></div>
     ${notes.map((n) => `<button class="item ${n.read ? "" : "unread"}" data-vid="${n.video_id || ""}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span><span>${esc(n.text)}</span><br><span class="muted">${ago(n.ts)}</span></span></button>`).join("") || emptyState("Chưa có thông báo nào. Khi một video dựng xong, cần duyệt, bị lỗi hoặc được đăng, bạn sẽ thấy ở đây.")}`;
   if ($("#bell-allow")) $("#bell-allow").onclick = async () => { await Notification.requestPermission(); drawBell(); };
-  $("#bell-sound").onclick = () => { localStorage.setItem("vf-sound", sound ? "off" : "on"); if (!sound) chime(); drawBell(); };
+  $("#bell-sound").onclick = () => { localStorage.setItem("vf-sound", sound ? "off" : "on"); if (!sound) chime("done"); drawBell(); };
 }
 function toggleBell(open) {
   $("#bell-panel").hidden = !open;
