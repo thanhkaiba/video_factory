@@ -318,7 +318,7 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
     cfg = ch["config"]
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
-    images.generate(jobs._full_prompt(cfg, prompt, sb, era=False), neg, w, h, tmp, backend="comfyui", refs=refs or None)
+    images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
     if out.suffix.lower() == ".jpg":
         Image.open(tmp).convert("RGB").save(out, "JPEG", quality=92)
         tmp.unlink(missing_ok=True)
@@ -436,10 +436,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 fix = f" Important: {have['fix']}." if have.get("fix") else ""
                 if first:
                     prompt = (f"The reference image shows {p['name']}. Draw this SAME place - same layout, buildings, materials, colours "
-                              f"and objects - from another camera position: {a['view']}. {entry['look']} Nobody in the picture, an "
+                              f"and objects - from another camera position: {a['view']}. {entry['look']} A deserted, quiet, "
                               f"empty place, clear daylight.{fix}")
                 else:
-                    prompt = f"{p['name']}, {a['view']}: {entry['look']} Nobody in the picture, an empty place, eye-level, clear daylight.{fix}"
+                    prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
                 _gen(ch, sb, prompt, 1216, 832, f, refs=[first] if first else None, people=False)
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
             first = first or f
@@ -455,8 +455,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
         if not f.exists():
             check()
             fix = f" Important: {have['fix']}." if have.get("fix") else ""
-            _gen(ch, sb, f"Reference picture of one object: {o['look']}. The whole object in the middle of the frame, nothing else, "
-                         f"plain light grey background, soft even light, no people, no hands.{fix}", 1024, 1024, f, people=False)
+            # positive words only: the drawing models sample at CFG 1 and draw what is named, "no hands" included (a
+            # stake was drawn held in a hand twice, the second time from "remove the hand", 2026-12-06)
+            _gen(ch, sb, f"Catalogue illustration of a single object lying alone on a plain light grey studio background: "
+                         f"{o['look']}. The whole object, centred, isolated, soft even light, a still life.{fix}", 1024, 1024, f, people=False)
             log(f"Vẽ đồ vật chính: {o['name_vi']}.")
         lib["objects"][o["name"]] = {**have, "look": o["look"], "name_vi": o["name_vi"], "ok": False, "at": time.time()}
         new.append({"kind": "object", "name": o["name"], "file": f, "title": o["name_vi"], "scenes": o["scenes"]})
@@ -497,7 +499,10 @@ def note_place(ch: dict, kind: str, key: str, note: str) -> None:
         from .pipeline import script
 
         try:
-            note = str(script._ask("You translate an owner's correction of a reference picture into one short English instruction for an image model.",
+            note = str(script._ask("You translate an owner's correction of a reference picture into one short English instruction for an image "
+                                   "model. The model draws every thing a sentence names, even after 'no' or 'without' or 'remove': describe "
+                                   "only what the picture SHOULD show, in positive words, and never name what must go (not 'remove the "
+                                   "hand' but 'the stake alone, lying on a plain background').",
                                    note, {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
                                    max_tokens=300).get("text") or note)
         except llm.QuotaError:
@@ -551,16 +556,18 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
             break
     if not refs:
         return [], ""
+    # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
+    # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
+    names = list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]
     lead = ("The reference images show, in order, " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". "
-            "Draw the scene below with these same people, in that same place and with that same object where the "
-            "scene has them. The portraits are only to recognise WHO each person is (face shape, features, hair): their "
-            "calm expression is not theirs here - the expression, tears, open mouth, gaze and body language are as THIS "
-            "scene says. How many people there are, where they are, what they do, their poses and their clothes are as "
-            "the scene says too. Never copy a portrait's expression, pose, framing or plain background, and never add "
-            "anyone who is not in the scene:")
+            "Paint ONE single full-frame illustration of the scene below, one continuous view filling the whole frame. "
+            + (f"{' and '.join(names)} {'each appear' if len(names) > 1 else 'appears'} exactly once, with the face, features "
+               "and hair of their reference and with the expression, gaze, pose, body language and clothes this scene gives "
+               "them. " if names else "")
+            + ("The setting and the object look as in their references. " if len(refs) > len(feel) else ""))
     if feel:
-        lead += " (Expressions in this picture - " + "; ".join(feel) + ".)"
-    return refs, lead
+        lead += "Expressions in this picture: " + "; ".join(feel) + ". "
+    return refs, lead + "The scene:"
 
 
 def key(sb: dict) -> str:

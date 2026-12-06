@@ -164,7 +164,8 @@ class SetsTest(unittest.TestCase):
         self.assertEqual(refs[0][1].name, sets.pic(self.cid, "Khoát (lúc trẻ)", "portrait").name)
         refs, lead = sets.scene_refs(self.ch, sb, b)
         self.assertIn("furious", refs[0][0])
-        self.assertIn("calm expression is not theirs", lead)
+        self.assertIn("Khoát appears exactly once", lead)
+        self.assertIn("Expressions in this picture: Khoát: furious", lead)
 
     def test_a_scene_takes_two_faces_the_place_and_one_object(self):
         for name in ("Thảo", "Huệ", "Cường"):
@@ -180,7 +181,8 @@ class SetsTest(unittest.TestCase):
         self.assertIn("Thảo", refs[1][0])
         self.assertTrue(all("Huệ" not in t for t, _ in refs))   # a third face is never given
         self.assertIn("from the gate", refs[2][0])
-        self.assertIn("never add anyone", lead)
+        self.assertIn("each appear exactly once", lead)
+        self.assertNotIn("never", lead.lower())
         refs, _ = sets.scene_refs(self.ch, {}, {**sc, "shot": "close"})   # a close shot: no place behind
         self.assertTrue(all("place" not in t for t, _ in refs))
 

@@ -225,7 +225,21 @@ _PEOPLE = re.compile(r"\b(man|men|woman|women|person|people|boy|girl|child|child
                      r"lady|gentleman|grandmother|grandfather|wife|husband|son|daughter|soldier|monk|crowd|figure|she|he|they)\b", re.I)
 
 
-def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True) -> str:
+_BODY = re.compile(r"\b(people|person|persons|human|figures?|faces?|facial|hands?(?!-)|fingers?|thumbs?|wrists?|arms?|forearms?|limbs?|legs?|"
+                   r"feet|foot|anatomy|proportions|expressions?|expressive|characters?|eyes)\b", re.I)
+_BODY_SIZE = re.compile(r",?\s*(?:about\s+)?as (thick|long|wide|big|tall|high) as (?:an?|one'?s?|a man'?s?) (wrist|arm|forearm|thumb|finger|hand|leg|man|child|person)\b", re.I)
+
+
+def _no_bodies(text: str) -> str:
+    """A text for a picture with nobody in it (a place, an object): every clause naming people or bodies taken out,
+    since the drawing models draw what is named, "no hands" and "softly blurred behind the people" included - a stake
+    "as thick as a wrist" was drawn held in a hand twice (2026-12-06). Sizes said by a body part become plain sizes."""
+    text = _BODY_SIZE.sub(lambda m: {"thick": ", about 5 cm thick", "wide": ", about 10 cm wide"}.get(m.group(1).lower(), ""), text or "")
+    keep = [c for c in re.split(r"(?<=[,.;])\s+", text) if not _BODY.search(c)]
+    return " ".join(keep).strip(" ,;")
+
+
+def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
     The style leads because image models weigh the start of a prompt most and cut a long one off at the
@@ -242,8 +256,10 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     taught = learn.fixes(sb, prompt, place_look)
     # bodies said right after the scene, in positive words (a negative prompt does nothing at CFG 1): the owner's most
     # common rejection is a face, a hand or a leg drawn wrong
-    body = BODY_WORDS if _PEOPLE.search(prompt or "") else ""
+    body = BODY_WORDS if people and _PEOPLE.search(prompt or "") else ""
     parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
+    if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
+        parts = [_no_bodies(str(p)) if p else p for p in parts]
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
