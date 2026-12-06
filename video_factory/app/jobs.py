@@ -226,7 +226,7 @@ _PEOPLE = re.compile(r"\b(man|men|woman|women|person|people|boy|girl|child|child
 
 
 _BODY = re.compile(r"\b(people|person|persons|human|figures?|faces?|facial|hands?(?!-)|fingers?|thumbs?|wrists?|arms?|forearms?|limbs?|legs?|"
-                   r"feet|foot|anatomy|proportions|expressions?|expressive|characters?|eyes)\b", re.I)
+                   r"feet|foot|anatomy|proportions|expressions?|expressive|characters?|eyes|nobody|anyone|someone|no one)\b", re.I)
 _BODY_SIZE = re.compile(r",?\s*(?:about\s+)?as (thick|long|wide|big|tall|high) as (?:an?|one'?s?|a man'?s?) (wrist|arm|forearm|thumb|finger|hand|leg|man|child|person)\b", re.I)
 
 

@@ -147,7 +147,7 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
         w, h = clip_size(fmt)
         prompt = ((motion.rstrip(". ") + ". ") if motion else "") + ("The person speaks to someone off camera, the mouth moving clearly with "
                   "the words, small natural head movements and blinks; the face, hair, clothes and drawing style stay exactly as in "
-                  "the picture; the background stays still; nobody else appears; 2D hand-drawn animation.")
+                  "the picture; the background and everyone else in it stay still exactly as in the first frame; 2D hand-drawn animation.")
         wf = workflow(up_i.get("name", stem + ".png"), up_a.get("name", stem + "_talk.wav"), prompt, w, h, dur, seed)
         out.write_bytes(comfy_run(wf, "images", timeout=3600))
     finally:
