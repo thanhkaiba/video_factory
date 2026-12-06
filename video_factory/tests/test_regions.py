@@ -96,6 +96,7 @@ class RegionsTest(unittest.TestCase):
         self.assertIsNone(lipsync.masks(self.sc["layout"][:1], "Cường", 832, 480, folder))   # alone
         self.assertIsNone(lipsync.masks(self.sc["layout"], "Bà Nhung", 832, 480, folder))   # speaker not blocked
         wf = lipsync.workflow("p.png", "a.wav", "x", 832, 480, 6.0, 1, ("m1.png", "m2.png", "q.wav"))
+        self.assertEqual(wf["3"]["inputs"]["name"], lipsync.PATCH_MULTI)
         talks = [n["inputs"] for n in wf.values() if n["class_type"] == "WanInfiniteTalkToVideo"]
         self.assertEqual(len(talks), 2)
         for t in talks:

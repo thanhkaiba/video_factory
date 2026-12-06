@@ -22,6 +22,7 @@ WINDOW, MOTION = 81, 9                  # frames per window, and the frames each
 MODEL = "Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors"
 LORA = "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors"
 PATCH = "wan2.1_infiniteTalk_single_fp16.safetensors"
+PATCH_MULTI = "wan2.1_infiniteTalk_multi_fp16.safetensors"   # the two-speaker mode's own patch (ComfyUI's InfiniteTalk tutorial)
 AUDIO_ENCODER = "wav2vec2-chinese-base_fp16.safetensors"
 TEXT_ENCODER = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
 VAE = "wan_2.1_vae.safetensors"
@@ -139,6 +140,7 @@ def workflow(image_name: str, audio_name: str, prompt: str, width: int, height: 
         "12": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
     }
     if two:
+        wf["3"]["inputs"]["name"] = PATCH_MULTI
         wf["13"] = {"class_type": "LoadAudio", "inputs": {"audio": two[2]}}
         wf["14"] = {"class_type": "AudioEncoderEncode", "inputs": {"audio_encoder": ["6", 0], "audio": ["13", 0]}}
         for k, name in (("15", two[0]), ("17", two[1])):
