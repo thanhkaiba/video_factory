@@ -519,7 +519,8 @@ def _rent(name: str, feats: set[str], log) -> None:
     boot_feats, groups = boot_plan(feats)
     later = {f for g in groups for f in g}
     env = {"VF_GPU_TOKEN": token, "VF_FEATURES": ",".join(sorted(boot_feats)), "VF_LATER_FEATURES": ",".join(sorted(later)), "VF_IDLE_MINUTES": str(int(config.get("gpu_idle_minutes") or 20)),
-           "VF_MAX_HOURS": str(float(config.get("gpu_max_hours") or 8)), "VF_PROVIDER": name, "R2_BUCKET": "vf-models", **r2}
+           "VF_MAX_HOURS": str(float(config.get("gpu_max_hours") or 8)), "VF_PROVIDER": name, "R2_BUCKET": "vf-models",
+           "VF_IMAGE_MODEL": config.rented_image_model(), **r2}
     from . import r2 as work
 
     env.update(work.pod_env(float(config.get("gpu_max_hours") or 8) + 2, log))

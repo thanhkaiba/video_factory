@@ -157,3 +157,21 @@ def test_the_real_manifest_names_the_bf16_flux_pair_never_int8():
             for v in (node.get("inputs") or {}).values():
                 if isinstance(v, str) and v.endswith(".safetensors"):
                     assert any(n.endswith("/" + v) for n in names), f"{wf} needs {v}"
+
+
+def test_the_machine_pulls_only_the_picture_model_the_app_named():
+    m = {"comfy": [
+        {"file": "diffusion_models/flux.safetensors", "features": ["images"], "image_model": "flux3"},
+        {"file": "diffusion_models/qwen.safetensors", "features": ["images"], "image_model": "qwen21"},
+        {"file": "vae/wan.safetensors", "features": ["clips"]},
+    ]}
+    names = lambda files: sorted(f["file"] for f in files)  # noqa: E731
+    assert names(pull.plan(m, {"images", "clips"})[0]) == ["diffusion_models/flux.safetensors", "vae/wan.safetensors"]
+    assert names(pull.plan(m, {"images"}, "qwen21")[0]) == ["diffusion_models/qwen.safetensors"]
+
+
+def test_the_picture_model_comes_from_the_rental():
+    from vf_gpu.settings import Settings
+
+    assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30}).image_model == "flux3"
+    assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30, "VF_IMAGE_MODEL": "qwen21"}).image_model == "qwen21"

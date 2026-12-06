@@ -1,7 +1,9 @@
 # What the rented GPU pulls at boot, and for which feature.
 #
 # Features (the app passes the ones its batch needs in VF_FEATURES):
-#   images  scene pictures and thumbnails (FLUX 3 Klein bf16: workflows/flux3_klein.json)
+#   images  scene pictures and thumbnails, with the model the app names in VF_IMAGE_MODEL (an entry's image_model):
+#           flux3 = FLUX 3 Klein bf16 (workflows/flux3_klein.json, the default), qwen21 = Qwen-Image 2.1 bf16
+#           (workflows/qwen_image_2_1_bf16.json, ~32 GB)
 #   clips   AI clips (Wan 2.2 i2v 14B fp8_scaled + lightx2v 4-step LoRA: workflows/video_wan2_2_i2v.json)
 #   music   background music (ACE-Step 1.5 XL SFT bf16: workflows/music_ace_step_1_5_xl_sft.json)
 #   tts     VoxCPM2 with the owner's voices
@@ -18,9 +20,12 @@ comfy_prefix: comfyui/models/
 comfy_dir: /opt/ComfyUI/models
 
 comfy:
-  - {file: diffusion_models/flux3-image-klein-bf16.safetensors, features: [images]}
-  - {file: text_encoders/qwen3vl_4b_bf16.safetensors, features: [images]}
-  - {file: vae/flux2-vae.safetensors, features: [images]}
+  - {file: diffusion_models/flux3-image-klein-bf16.safetensors, features: [images], image_model: flux3}
+  - {file: text_encoders/qwen3vl_4b_bf16.safetensors, features: [images], image_model: flux3}
+  - {file: vae/flux2-vae.safetensors, features: [images], image_model: flux3}
+  - {file: diffusion_models/qwen_image_2.1_bf16.safetensors, features: [images], image_model: qwen21}
+  - {file: text_encoders/qwen3vl_8b_bf16.safetensors, features: [images], image_model: qwen21}
+  - {file: vae/qwen_image_2.1_vae_bf16.safetensors, features: [images], image_model: qwen21}
 
   - {file: diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors, features: [clips]}
   - {file: diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors, features: [clips]}

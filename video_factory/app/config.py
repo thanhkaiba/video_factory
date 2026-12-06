@@ -299,6 +299,13 @@ def for_channel(cfg: dict | None):
 RENTED = {"image_workflow": "flux3_klein.json", "video_workflow": "video_wan2_2_i2v.json", "music_workflow": "music_ace_step_1_5_xl_sft.json",
           "comfy_helpers": "", "helpers_on": False, "lend_gpu": False, "comfy_autostart": False}
 REMOTE: dict = {}
+# "gpu_image_model": the pictures' model on the rented machine (it pulls only that one: VF_IMAGE_MODEL)
+RENTED_IMAGE = {"flux3": "flux3_klein.json", "qwen21": "qwen_image_2_1_bf16.json"}
+
+
+def rented_image_model() -> str:
+    m = str(load_settings().get("gpu_image_model") or "flux3")
+    return m if m in RENTED_IMAGE else "flux3"
 
 
 def rented() -> bool:
@@ -312,6 +319,8 @@ def get(key: str):
     if rented():
         if key in REMOTE:
             return REMOTE[key]
+        if key == "image_workflow":
+            return RENTED_IMAGE[rented_image_model()]
         if key in RENTED:
             return RENTED[key]
     vals = getattr(_run, "vals", None)

@@ -591,7 +591,8 @@ def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> 
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
     prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
+              "object stays where it is; the same faces and the same number of people from the first frame to the last; nobody "
+              "walks into or through the picture, and the empty paths, doorways, fields and background stay empty; "
               "the camera moves only slowly.")
     return build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": image_name, "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
 
@@ -663,7 +664,8 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
     prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
+              "object stays where it is; the same faces and the same number of people from the first frame to the last; nobody "
+              "walks into or through the picture, and the empty paths, doorways, fields and background stay empty; "
               "the camera moves only slowly.")
     wf = build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": uploaded.get("name", name), "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
     out.write_bytes(comfy_run(wf, "images", timeout=3600))

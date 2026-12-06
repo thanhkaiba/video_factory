@@ -2749,15 +2749,16 @@ CLIP_SCHEMA = {
 
 
 def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
-    """An AI clip (image-to-video) looked at as four frames from its start to its end, left to right. The video model
+    """An AI clip (image-to-video) looked at as six frames from its start to its end, left to right. The video model
     invents: a person walks in who was not in the picture, a basket or a pot slides across the floor by itself, a face
     turns into another one. The picture itself was already checked: only what the motion did wrong is judged here."""
     out = _ask(
         "You check a 5-second AI-animated clip of a narrated video, made from a still picture that was already approved. "
-        "You see FOUR frames of it side by side, left to right in time: the first is the approved picture, the last is "
+        "You see SIX frames of it side by side, about a second apart, left to right in time: the first is the approved picture, the last is "
         "the end of the clip. Judge only what the animation changed:\n"
         "- `new_people`: a person (or a head, a body, a hand) is there in a later frame who was not in the first one - "
-        "someone walked in, appeared from nothing or split off from another person. NOT new_people: a person already in "
+        "someone walked in or through, a passer-by crossing the background, a figure that appeared from nothing or split off "
+        "from another person - even small, far away or in only one middle frame. NOT new_people: a person already in "
         "the first frame who moved or turned.\n"
         "- `things_move`: an object that should stay put moved, slid, floated, appeared or vanished by itself (a basket, a "
         "pot, a table, a house, a tree, a tool nobody is holding); a building or the ground warps. NOT things_move: wind "
@@ -2765,7 +2766,8 @@ def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
         "camera moving slowly.\n"
         "- `melts`: a face changes into another face, a body or a limb melts, bends wrongly or doubles, two people merge.\n"
         "`seen`: one sentence on what happens across the four frames. `problem`: when any is true, one sentence saying "
-        "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault.",
+        "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault - except a person who was "
+        "not in the first frame: that is always a fault.",
         f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}",
         CLIP_SCHEMA,
         max_tokens=1500,

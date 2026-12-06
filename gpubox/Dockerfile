@@ -9,7 +9,9 @@
 # a layer in that time starts it again forever (the old single 6.9 GB layer never came down on two Vast machines).
 FROM ubuntu:24.04
 
-ARG COMFY_REF=master
+# ComfyUI at the release the 4090 runs (0.46.0), not master: Wan clips made on a newer master had strangers walking
+# through them, the 4090's with the same models and workflow never did
+ARG COMFY_REF=v0.46.0
 # MMAudio at the commit its worker was written against (system.MMAUDIO_ZIP)
 ARG MMAUDIO_REF=974010a026c731054592d8f777218bd9d85a6c24
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128

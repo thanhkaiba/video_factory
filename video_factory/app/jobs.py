@@ -1656,7 +1656,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
 
 
 def _check_clip(clip: Path, scene: dict, log) -> tuple[bool, str]:
-    """An AI clip judged from four of its frames, first to last, side by side (script.check_clip). A check that cannot
+    """An AI clip judged from six of its frames, first to last, side by side (script.check_clip). A check that cannot
     be made keeps the clip: it is no worse than before the check existed."""
     strip = clip.with_suffix(".strip.jpg")
     try:
@@ -1665,8 +1665,10 @@ def _check_clip(clip: Path, scene: dict, log) -> tuple[bool, str]:
             n = max(4, int(round(media_duration(clip) * 16)))
         except Exception:  # noqa: BLE001 - Wan's usual 81 frames
             pass
-        picks = "+".join(f"eq(n\\,{round(k * (n - 1) / 3)})" for k in range(4))
-        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=480:-2,tile=4x1:padding=6",
+        # six frames about a second apart: a stranger who walks through the picture in the middle of the clip is
+        # caught (four frames missed the ones who crossed between them)
+        picks = "+".join(f"eq(n\\,{round(k * (n - 1) / 5)})" for k in range(6))
+        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=400:-2,tile=6x1:padding=6",
              "-frames:v", "1", "-q:v", "3", str(strip)])
         return script.check_clip(strip, scene)
     except llm.QuotaError:

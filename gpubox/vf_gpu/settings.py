@@ -24,6 +24,7 @@ class Settings:
     idle_minutes: float = 20.0
     features: set = field(default_factory=lambda: set(ALL_FEATURES))
     later: set = field(default_factory=set)   # pulled after the boot, beside the work (the app asks for them): ComfyUI still starts for them
+    image_model: str = "flux3"   # the pictures' model (models.yaml image_model): flux3 = FLUX 3 Klein bf16, qwen21 = Qwen-Image 2.1 bf16
     workers_dir: Path = HERE.parent / "engine_workers"
     models_file: Path = HERE.parent / "models.yaml"
     voxcpm_python: str = "/opt/venvs/voxcpm/bin/python"
@@ -60,6 +61,7 @@ class Settings:
         s.idle_minutes = float(e.get("VF_IDLE_MINUTES") or s.idle_minutes)
         s.features = _features(str(e.get("VF_FEATURES") or ""))
         s.later = {f for f in str(e.get("VF_LATER_FEATURES") or "").replace(" ", "").split(",") if f in ALL_FEATURES} - s.features
+        s.image_model = str(e.get("VF_IMAGE_MODEL") or s.image_model).strip().lower() or "flux3"
         for name in ("workers_dir", "models_file", "voxcpm_model", "mmaudio_home", "whisper_models"):
             if e.get("VF_" + name.upper()):
                 setattr(s, name, Path(e["VF_" + name.upper()]))

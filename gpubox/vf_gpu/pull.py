@@ -31,9 +31,11 @@ def load_manifest(path: Path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
 
 
-def plan(manifest: dict, features: set[str]) -> tuple[list[dict], list[tuple[str, dict]]]:
-    """The ComfyUI files and the engines those features need."""
-    files = [f for f in manifest.get("comfy") or [] if set(f.get("features") or []) & features]
+def plan(manifest: dict, features: set[str], image_model: str = "flux3") -> tuple[list[dict], list[tuple[str, dict]]]:
+    """The ComfyUI files and the engines those features need. A file marked with an image_model is the pictures'
+    model of that name only: the machine pulls the one the app asked for (VF_IMAGE_MODEL), never both."""
+    files = [f for f in manifest.get("comfy") or [] if set(f.get("features") or []) & features
+             and f.get("image_model", image_model) == image_model]
     engines = [(name, e) for name, e in (manifest.get("engines") or {}).items() if set(e.get("features") or []) & features]
     return files, engines
 
@@ -134,7 +136,7 @@ def run(s: Settings, features: set[str] | None = None, s3=None, log=print, statu
     bucket = os.environ.get("R2_BUCKET") or manifest.get("bucket") or "vf-models"
     comfy_dir = Path(os.environ.get("VF_COMFY_MODELS") or manifest.get("comfy_dir") or "/opt/ComfyUI/models")
     prefix = manifest.get("comfy_prefix") or "comfyui/models/"
-    files, engines = plan(manifest, features)
+    files, engines = plan(manifest, features, s.image_model)
     optional = {f.strip() for f in (os.environ.get("VF_OPTIONAL_FEATURES") or "sfx").split(",") if f.strip()}
     feats_of: dict[str, set] = {f["file"]: set(f.get("features") or []) & features for f in files}
     for name, e in engines:
