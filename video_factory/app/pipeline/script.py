@@ -241,7 +241,8 @@ def _system(ch: dict) -> str:
         "watching fast pictures does not take in numbers): put the numbers, years and names in the calmer scenes "
         "before or after. "
         + lang["spoken_rule"]
-        + " `narration` and `spoken` must say exactly the same thing.",
+        + " `narration` and `spoken` must say exactly the same thing."
+        + (" " + DIALOGUE_DRAMA if ch["config"].get("dialogue_drama") else ""),
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
         "composition, lighting. The image model reads ONLY that one prompt: it knows nothing about the story, the "
         "other scenes or who the characters are. So never refer to a person by name, role or pronoun alone "
@@ -1619,6 +1620,23 @@ REFRAME_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "
 # The close, simple framing of the channels that animate every scene: one or two people near the camera, faces and
 # hands, the object the moment turns on. Few bodies in a picture is also what keeps the image model from breaking
 # them and the video model from walking strangers in.
+# A channel whose characters speak their own lines in their own voices (and move their mouths on them): the story is
+# carried by what people say to each other; the narrator only links (owner 2026-12-06, after the 199x Porch channel).
+DIALOGUE_DRAMA = (
+    "THE CHARACTERS SPEAK FOR THEMSELVES: on this channel every quoted line is read in that character's own voice and the "
+    "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about HALF the running time is "
+    "dialogue - the conflict, the secrets and who each person is come out in what they say to each other, in quarrels, "
+    "hints, lies and silences, not in the narrator's explanations; (2) every spoken line is in quotation marks “...”, "
+    "one or two short sentences (under about 10 seconds aloud), alone in its scene: a dialogue scene holds the quoted "
+    "line and nothing else; (3) NEVER introduce a line with a speech tag (no 'Huệ nói:', 'bà hỏi:', 'Thảo đáp:', "
+    "'chị gắt:') - the voice and the picture tell who speaks; `speakers` names the speaker of each quoted line; (4) "
+    "the narrator only does what pictures and dialogue cannot: the time and place, what nobody saw, what happened "
+    "before, a thought someone keeps to themselves, a jump in time, and the hook that ends a stretch; the narrator "
+    "never describes what the picture already shows (faces, clothes, the yard, a gesture, a look) and never repeats "
+    "what a line just said; narrator scenes stay short; (5) people speak like real villagers of the time: plain words, "
+    "short, with the forms of address of the family (chị, em, thím, u, bố, bà, cháu), interruptions and answers "
+    "that dodge the question.")
+
 CLOSE_FRAMING = ("FRAMING: this channel animates EVERY scene and frames it close and simple, like a hand-drawn animated "
                  "film: most scenes are `close` (one face and shoulders, the emotion), `medium` (one or two people from the "
                  "waist up), `hands` (hands doing the action) or `object` (the thing the moment turns on); an "

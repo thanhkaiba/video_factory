@@ -162,6 +162,7 @@ CHANNEL_DEFAULTS = {
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
     "lip_sync": False,  # a character's line is a speaking clip, the mouth on the words (InfiniteTalk on the rented GPU)
+    "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links
     "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
     "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
     "transition": "mix",  # mix | fade | slide | zoom | cut
