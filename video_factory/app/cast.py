@@ -93,15 +93,38 @@ def save_devices(cid: int, items: list[str]) -> None:
     (_dir(cid) / "devices.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def bible(cid: int | None) -> str:
+SERIAL = re.compile(r"^\[S:([\w-]+)\]\s*")
+
+
+def serial_tag(story: str) -> str:
+    """The mark in front of a fact or a device of one story told in several parts (videos)."""
+    return f"[S:{story}] " if story else ""
+
+
+def _split(items: list[str], story: str) -> tuple[list[str], list[str]]:
+    """(this story's own entries, every other entry), the marks taken off."""
+    mine, others = [], []
+    for x in items:
+        m = SERIAL.match(x)
+        (mine if story and m and m.group(1) == story else others).append(SERIAL.sub("", x))
+    return mine, others
+
+
+def bible(cid: int | None, story: str = "") -> str:
     """The series bible for the writer: how each character talks, what is already true in this world, and the story
-    machinery already used (not to be used again)."""
+    machinery already used (not to be used again). `story`: this video is a later part of a story told in several
+    videos - what the earlier parts set up is the story so far, carried on, not machinery to avoid."""
     voices = [f"- {c['name']}: {c['voice']}" for c in load(cid) if c.get("voice")]
-    known = [f"- {x}" for x in facts(cid)]
-    used = [f"- {x}" for x in devices(cid)]
+    so_far, known = _split(facts(cid), story)
+    same, used = _split(devices(cid), story)
+    known, used = [f"- {x}" for x in known], [f"- {x}" for x in used]
     parts = []
     if voices:
         parts.append("HOW EACH RECURRING CHARACTER TALKS (keep it the same in every episode):\n" + "\n".join(voices))
+    if so_far or same:
+        parts.append("THE STORY SO FAR - this video continues a story whose earlier parts are already made. Carry their "
+                     "threads, objects and evidence on and pay them off; do not retell them, and do not contradict them:\n"
+                     + "\n".join(f"- {x}" for x in [*so_far, *same]))
     if known:
         parts.append("ESTABLISHED IN EARLIER EPISODES (do not contradict it). Mention it only where this story needs it, "
                      "in passing: an object, record or detail from an earlier episode is never again what the plot turns "

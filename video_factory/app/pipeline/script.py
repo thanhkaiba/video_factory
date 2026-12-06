@@ -330,7 +330,7 @@ def _system(ch: dict) -> str:
             "and plain verbs carry it: the cracked rim of the bowl, not 'an old sad thing'; cut adverbs and any "
             "sentence the story survives without."
         )
-        bible = castlib.bible(ch.get("id"))
+        bible = castlib.bible(ch.get("id"), ch.get("serial", ""))
         if bible:
             parts.append(bible)
     for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
@@ -537,7 +537,7 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
         + (f"Outline this episode: {topic}\n" if topic else "Invent the next episode. Pick one of the channel's content pillars and find a new situation inside it.\n")
         + (f"Notes from the channel owner: {notes}\n" if notes else "")
-        + (castlib.bible(ch.get("id")) + "\n" if castlib.bible(ch.get("id")) else "")
+        + (castlib.bible(ch.get("id"), ch.get("serial", "")) + "\n" if castlib.bible(ch.get("id"), ch.get("serial", "")) else "")
         + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; every other field is one or two sentences.",
         PREMISE_SCHEMA,
         max_tokens=4000,
@@ -578,8 +578,9 @@ def _research_block(research_text: str) -> str:
     )
 
 
-def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "") -> dict:
-    """Return a storyboard dict: metadata + scenes."""
+def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "", split: bool = False) -> dict:
+    """Return a storyboard dict: metadata + scenes. `split`: the director may make it the first part of a serial
+    (sb["parts"]: one line per video, when it chose more than one)."""
     if not has_key():
         log("Chưa cấu hình AI viết kịch bản: dùng kịch bản mẫu (chế độ chạy thử).")
         return demo_storyboard(ch, topic)
@@ -598,19 +599,38 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         lo, hi = int(cfg["duration_min"]), int(cfg.get("duration_max") or 0)
         choose = hi > lo
         n_chapters = max(3, round((hi * 60 if choose else seconds) / 100))
+        # a story channel that allows serials (max_parts): the director may tell a big story over several videos
+        most = min(5, int(cfg.get("max_parts") or 1)) if split and cfg.get("content_type") in STORY_KINDS else 1
+        schema = dict(OUTLINE_SCHEMA, properties=dict(OUTLINE_SCHEMA["properties"]), required=list(OUTLINE_SCHEMA["required"]))
+        if choose:
+            schema["properties"]["minutes"] = {"type": "integer"}
+            schema["required"].append("minutes")
+        if most > 1:
+            schema["properties"]["parts"] = {"type": "array", "items": {"type": "string"}}
+            schema["required"].append("parts")
         log(f"Đang lập dàn ý ({llm.describe('writer')})...")
         sb = _ask(
             system,
             f"{brief}\n"
+            + (f"You direct this story: decide whether it is told in ONE video or as a serial of 2 to {most} videos. Most "
+               "stories fit one video - split only when the story truly holds that much (several turns, a conflict that "
+               "grows over time), never to stretch a small one. `parts`: one line per video saying what that video covers "
+               "and how it ends (a single line when it is one video). Each part is a whole episode with its own rise and "
+               "turn; every part but the last ends on a question that makes the viewer want the next; the last one "
+               "resolves everything. Everything below (length, metadata, chapters) is for the FIRST video only. "
+               if most > 1 else "")
             + (f"Plan a video of {lo} to {hi} minutes: choose the length THIS story needs (a lean story is shorter, never "
                f"padded to fill time) and give it in `minutes`. " if choose else f"Plan a {cfg['duration_min']}-minute video. ")
             + f"Give the metadata and an outline of {n_chapters} chapters. "
             "A chapter `heading` is a short name only - no times, time ranges or numbering (real time stamps are added automatically). "
             "The first chapter opens with the hook; the last one closes with a payoff and a natural call to action.",
-            {**OUTLINE_SCHEMA, "properties": {**OUTLINE_SCHEMA["properties"], "minutes": {"type": "integer"}},
-             "required": [*OUTLINE_SCHEMA["required"], "minutes"]} if choose else OUTLINE_SCHEMA,
+            schema,
             max_tokens=8000,
         )
+        plan = [str(x).strip() for x in sb.pop("parts", None) or [] if str(x).strip()][:most]
+        if len(plan) > 1:
+            sb["parts"] = plan
+            log(f"Đạo diễn chia câu chuyện thành {len(plan)} phần.")
         asked = sb.pop("minutes", None)
         if choose:
             minutes = max(lo, min(hi, int(asked or hi)))
@@ -752,8 +772,8 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            if min_score(cfg) else "")
     )
     extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Channel rules", "script_rules")) if cfg.get(key))
-    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id")):
-        extra += "\n\n" + castlib.bible(ch.get("id"))
+    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id"), ch.get("serial", "")):
+        extra += "\n\n" + castlib.bible(ch.get("id"), ch.get("serial", ""))
     facts = ""
     if research_text.startswith("CHUYỂN THỂ SÁCH"):
         facts = ("\nADAPTATION BRIEF AND SOURCE TEXT the writer worked from. Besides the story checks, flag anything that "

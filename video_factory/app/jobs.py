@@ -208,6 +208,42 @@ def _negative(cfg: dict, sb: dict | None = None) -> str:
     return ", ".join(dict.fromkeys(p for p in parts if p))
 
 
+def part_title(title: str, part: int) -> str:
+    """'Name (Phần 2) | Chuyện Làng Quê': the part's number at the end of the name, before a ' | series' tail."""
+    title = re.sub(r"\s*\(Phần \d+\)", "", str(title or "")).strip()
+    name, bar, tail = title.partition(" | ")
+    return f"{name} (Phần {part})" + (f" | {tail}" if bar else "")
+
+
+def _start_serial(ch: dict, vid: int, v: dict, sb: dict, research_text: str, log) -> dict:
+    """The director told this story over several videos: this one is part 1, and parts 2..n go in the queue now, each
+    with the whole plan, written in turn after the part before (so it carries that part's facts), and each waiting
+    for the owner to approve its script before the GPU is spent on it."""
+    plan = list(sb["parts"])
+    n, key = len(plan), f"v{vid}"
+    v["meta"] = {**db.get_video(vid)["meta"], "serial": key, "part": 1, "parts": n, "serial_plan": plan}
+    db.update_video(vid, meta=v["meta"])
+    whole = "\n".join(f"Part {k}: {x}" for k, x in enumerate(plan, 1))
+    base = re.sub(r"\s*\(Phần \d+\)\s*$", "", v["topic"] or sb.get("title") or "").strip()
+    made = []
+    for k in range(2, n + 1):
+        nid = db.create_video(ch["id"], f"{base} (Phần {k})", v.get("notes") or "")
+        db.update_video(nid, meta={"serial": key, "part": k, "parts": n, "serial_plan": plan, "review_script": True})
+        brief = (f"SERIAL: this video is part {k} of {n} of one story told over {n} videos. The whole story, part by part:\n"
+                 f"{whole}\n\nWrite ONLY part {k}. It picks up where part {k - 1} ended (what the earlier parts set up is in "
+                 "THE STORY SO FAR), is a whole episode of its own that a new viewer can follow (a few words recall what "
+                 "matters, never a recap), and "
+                 + ("resolves everything." if k == n else "ends on a question that makes the viewer want the next part."))
+        if research_text.strip():
+            brief += "\n\nTHE STORY'S PREMISE (planned for part 1):\n" + research_text.strip()
+        (project_dir(nid) / "research.txt").write_text(brief, encoding="utf-8")
+        made.append(nid)
+    log(f"Đạo diễn kể câu chuyện này trong {n} video: video này là Phần 1; Phần 2–{n} đã vào hàng đợi "
+        f"(video {', '.join(map(str, made))}), mỗi phần viết kịch bản xong sẽ chờ bạn duyệt.")
+    db.notify(vid, "review", f"Câu chuyện được chia {n} phần: Phần 2–{n} đã vào hàng đợi, chờ duyệt kịch bản")
+    return {**ch, "serial": key}
+
+
 def _with_length(ch: dict, sb: dict) -> tuple[dict, dict]:
     """A channel that gives a range of minutes (duration_min..duration_max): the length the writer chose for this
     video (sb["minutes"]) is its length from then on - the review, the fit and the estimates go by it."""
@@ -316,10 +352,11 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
             if not ep:   # a series without "Tập N" in its titles still counts its episodes (the facts say which one)
                 ep = episode_number(ch, vid, v)
                 db.update_video(vid, meta={**db.get_video(vid)["meta"], "episode": ep})
-            tag = f"Tập {ep}: " if ep else f"Video {vid}: "
+            # a serial's facts and machinery are marked with it: its later parts carry them on, other episodes avoid them
+            tag = cast.serial_tag(ch.get("serial", "")) + (f"Tập {ep}: " if ep else f"Video {vid}: ")
             cast.save_facts(ch["id"], cast.facts(ch["id"]) + [tag + str(x).strip() for x in sb["facts"]])
         if ch.get("id") and sb.get("devices"):   # the machinery this episode used: the next episodes are told not to use it again
-            cast.save_devices(ch["id"], cast.devices(ch["id"]) + [str(x).strip() for x in sb["devices"]])
+            cast.save_devices(ch["id"], cast.devices(ch["id"]) + [cast.serial_tag(ch.get("serial", "")) + str(x).strip() for x in sb["devices"]])
 
     step("review", bool(cfg.get("ai_review", True)), lambda: script.review_loop(ch, sb, v["topic"], log, research_text), "Bỏ qua bước AI duyệt kịch bản")
     step("fit", cfg.get("content_type") == "book", fit, "Bỏ qua bước cắt gọn độ dài")  # after the review: its fixes tend to add words
@@ -1931,12 +1968,16 @@ def run_pipeline(vid: int) -> None:
         # a real channel waits for it instead of becoming a sample with a sample script, which would then be published.
         raise RuntimeError("Chưa có AI viết kịch bản dùng được trên máy (Claude Code / Codex / Claude API): video chờ, không làm bản mẫu. "
                            "Kiểm tra AI ở trang Máy → Cài đặt nâng cao rồi bấm Thử lại.")
+    if v["meta"].get("serial"):   # a part of a story told over several videos: the earlier parts are its story so far
+        ch = {**ch, "serial": str(v["meta"]["serial"])}
     if sb:
         ch, cfg = _with_length(ch, sb)
     if not sb:
         db.update_video(vid, step="Kịch bản: AI đang viết bản đầu")
-        sb = script.generate(ch, v["topic"], v["notes"], log, research_text)
+        sb = script.generate(ch, v["topic"], v["notes"], log, research_text, split=not v["meta"].get("serial"))
         ch, cfg = _with_length(ch, sb)
+        if len(sb.get("parts") or []) > 1:
+            ch = _start_serial(ch, vid, v, sb, research_text, log)
         sb["_todo"] = ["fit", "review", "facts", "distinct", "direct", "visref", "shots", "market", "hook", "marks", "rhythm"]  # steps still owed to this draft; each is ticked off when done
         save_storyboard(vid, sb)  # keep the draft whatever happens next
         _finish_script(ch, sb, vid, v, log, research_text)
@@ -1995,12 +2036,15 @@ def run_pipeline(vid: int) -> None:
         desc += f"\n\n{tags_line}" if tags_line else ""
         v["meta"] = {**v["meta"], "description": v["meta"].get("description") or desc, "tags": v["meta"].get("tags") or sb.get("tags", []),
                      **({"pillar": str(sb["pillar"])[:200]} if sb.get("pillar") else {})}   # the director's choice: the video's playlist
-        db.update_video(vid, title=v["title"] or sb["title"], meta=v["meta"])
+        title = v["title"] or sb["title"]
+        if v["meta"].get("part"):   # a serial: "(Phần k)" at the end of the name
+            title = part_title(title, int(v["meta"]["part"]))
+        db.update_video(vid, title=title, meta=v["meta"])
     scenes = sb["scenes"]
     n = len(scenes)
     if not scenes:
         raise RuntimeError("Kịch bản không còn cảnh nào.")
-    if cfg.get("script_review") and not v["meta"].get("script_approved"):
+    if (cfg.get("script_review") or v["meta"].get("review_script")) and not v["meta"].get("script_approved"):
         db.update_video(vid, status="script_review", stage="", progress=0.1)
         log("Kịch bản đang chờ bạn duyệt.")
         db.notify(vid, "review", f"Kịch bản chờ duyệt: {sb['title']}")

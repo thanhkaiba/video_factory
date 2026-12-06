@@ -76,6 +76,7 @@ CHANNEL_DEFAULTS = {
     "language": "vi",  # vi | ja
     "format": "long",  # long (16:9) | short (9:16)
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
+    "max_parts": 1,     # story channels: the director may tell one story over up to this many videos (Phần 1, 2...; at most 5)
     "duration_max": 0,  # > duration_min: the writer picks each video's length between the two (long videos)
     "duration_sec": 50,
     "content_type": "facts",  # facts (researched on the web) | story (fictional episodes) | news (recent events, with sources) | vietsub (a foreign video + Vietnamese subtitles)
