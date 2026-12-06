@@ -504,6 +504,30 @@ def ensure(log=print, features: set[str] | None = None) -> None:
         raise RentError(str(last) if last else "Không thuê được GPU.")
 
 
+def restart_comfy(log=print, wait: float = 300) -> bool:
+    """A fresh ComfyUI on the rented machine (its CUDA state went bad): True once the new one answers."""
+    if not live():
+        return False
+    base, token = _s["base"].rstrip("/"), _s["token"]
+    try:
+        http.post_json(base + "/comfy/restart", body={}, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    except Exception as e:  # noqa: BLE001 - an older image without it: the error stands
+        log(f"Không khởi động lại được ComfyUI trên máy thuê: {e}")
+        return False
+    log("ComfyUI trên máy thuê báo lỗi CUDA: khởi động lại ComfyUI và chạy lại.")
+    time.sleep(8)   # the old process gone, boot.sh's loop starts the new one after 5 s
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            if _health(base, token, timeout=10).get("comfy"):
+                return True
+        except Exception:  # noqa: BLE001 - still starting
+            pass
+        time.sleep(5)
+    log("ComfyUI trên máy thuê chưa lên lại sau 5 phút.")
+    return False
+
+
 def _health(base: str, token: str, timeout: float = 15) -> dict:
     return http.get_json(base.rstrip("/") + "/health", headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
 

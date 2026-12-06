@@ -163,6 +163,16 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
             "max_hours": s.max_hours,
         }
 
+    @app.post("/comfy/restart")
+    async def comfy_restart():
+        """A fresh ComfyUI: hours of Wan clips left its CUDA state broken twice ("CUDA driver version is insufficient"
+        on the music after them, on hosts where a fresh process makes music fine). boot.sh starts it again at once;
+        the app waits for it and runs the failed workflow once more."""
+        if not (s.features | s.later) & COMFY_FEATURES:
+            return JSONResponse({"error": "no ComfyUI on this machine"}, status_code=404)
+        r = subprocess.run(["pkill", "-f", "main.py --listen 127.0.0.1 --port 8188"], capture_output=True)
+        return {"ok": r.returncode == 0}
+
     # ------------------------------------------------------------------ files, uploaded once
     @app.head("/blobs/{sha}")
     @app.get("/blobs/{sha}")

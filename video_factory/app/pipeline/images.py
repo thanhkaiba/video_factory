@@ -469,7 +469,15 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             what = "clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image"
             t0 = time.time()
             with rent.doing(what):
-                got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+                try:
+                    got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+                except ImageError as e:
+                    # hours of clips can leave ComfyUI's CUDA state broken (the music after them failed with "CUDA
+                    # driver version is insufficient" twice, where a fresh process makes it fine): a fresh ComfyUI on
+                    # the same machine, and the workflow once more
+                    if "CUDA" not in str(e) or not rent.restart_comfy():
+                        raise
+                    got = _comfy_run(workflow, kind, timeout)
             rent.note(what, time.time() - t0)
             return got
         return _comfy_run(workflow, kind, timeout)

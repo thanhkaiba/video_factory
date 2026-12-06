@@ -1,6 +1,7 @@
 """vf-gpu without a GPU: fake engines, a fake ComfyUI, a fake provider API, a mocked R2."""
 from __future__ import annotations
 
+import subprocess
 import hashlib
 import json
 import sys
@@ -366,3 +367,19 @@ def test_vast_self_destruct_and_destroy_key_override():
 def test_no_provider_means_it_says_it_cannot_self_destruct():
     d = from_env({})
     assert not d.ready and d.destroy() is False and "cannot" in d.describe()
+
+
+def test_comfy_restart_kills_only_comfyui(tmp_path, monkeypatch):
+    """POST /comfy/restart ends the ComfyUI process (boot.sh starts a fresh one); a machine without ComfyUI says so."""
+    import vf_gpu.server as server
+
+    seen = []
+    monkeypatch.setattr(server.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    s = Settings(token=TOKEN, data_dir=tmp_path / "d", features={"images"})
+    mark_ready(s)
+    with TestClient(create_app(s, fake_engines(), destroyer=CountingDestroyer(), start_threads=False)) as c:
+        assert c.post("/comfy/restart", headers=AUTH).json() == {"ok": True}
+        assert c.post("/comfy/restart").status_code == 401
+    assert seen == [["pkill", "-f", "main.py --listen 127.0.0.1 --port 8188"]]
+    with TestClient(create_app(settings(tmp_path / "x"), fake_engines(), destroyer=CountingDestroyer(), start_threads=False)) as c:
+        assert c.post("/comfy/restart", headers=AUTH).status_code == 404
