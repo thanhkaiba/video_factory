@@ -234,11 +234,15 @@ class Vast(Provider):
             link = d.get("result_url")
             if not link:
                 return ""
-            for _ in range(5):   # the log file is written a moment after the link is given
+            # The host uploads the log file only after Vast has given the link: Vast's own CLI polls it for ~9 s. Read
+            # once at once (as before 2026-12-06), a far host (Korea, Greece, Denmark) answered 404 every time - the
+            # tunnel's address was never seen and a machine that booted fine was dropped as stalled after 12 minutes.
+            for _ in range(20):
+                time.sleep(1)
                 try:
                     return http.request(link, timeout=30).decode("utf-8", "replace")
                 except http.HttpError:
-                    time.sleep(2)
+                    pass
         except http.HttpError:
             pass
         return ""

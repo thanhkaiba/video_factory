@@ -883,3 +883,25 @@ class ReviewAndClipChoiceTest(unittest.TestCase):
         for shot in ("hands", "group_back", "pov", "wide", "aerial"):
             self.assertFalse(lipsync.wanted({"cast": ["Thảo"], "shot": shot, "narration": line}), shot)
 
+
+
+class VastLogsWaitTest(unittest.TestCase):
+    """The log file behind request_logs' link appears a few seconds later: it is polled, not read once."""
+
+    def test_the_address_is_found_when_the_log_file_comes_late(self):
+        from unittest import mock
+        from app import http, rent
+
+        calls = {"n": 0}
+
+        def fake_request(url, **kw):
+            calls["n"] += 1
+            if calls["n"] < 4:
+                raise http.HttpError(f"GET {url} -> HTTP 404: not yet")
+            return b"[boot] tunnel\nVF_GPU_URL=https://abc-def.trycloudflare.com\n"
+
+        v = rent.Vast.__new__(rent.Vast)
+        with mock.patch.object(rent.Vast, "_req", return_value={"result_url": "https://logs.example/x"}), \
+                mock.patch.object(rent.http, "request", side_effect=fake_request), mock.patch.object(rent.time, "sleep"):
+            self.assertEqual(v.url("123"), "https://abc-def.trycloudflare.com")
+        self.assertEqual(calls["n"], 4)
