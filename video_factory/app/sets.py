@@ -538,7 +538,12 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
     seen = [c["name"] for c in cast.load(cid) if c.get("look") and c["name"] not in (sc.get("cast") or [])
             and any(len(t) >= 40 and t in prompt for t in (c["look"][:60], (c.get("face") or "")[:60]))]
     feel = []
-    for base in list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]:
+    # a view with no face in it (hands at work, an object up close): no portrait and no wide view of the place - given
+    # a face and a whole garden for "only the hands", the picture came out as those references pasted together (Tập 4
+    # scene 18); the object's own picture is what it needs
+    shot = sc.get("shot") or ""
+    faceless = shot in ("hands", "object")
+    for base in ([] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]):
         name = as_.get(base, base)
         who = cast.find(cid, name)
         f = pic(cid, name, "portrait")
@@ -548,7 +553,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
             if now:
                 feel.append(f"{base}: {now}")
     setup = sc.get("setup") or ""
-    if setup and sc.get("shot") != "close":
+    if setup and shot not in ("close", "hands", "object"):
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
@@ -563,7 +568,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], st
         return [], ""
     # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
     # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
-    names = list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
+    names = [] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
     lead = ("The reference images show, in order, " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". "
             "Paint ONE single full-frame illustration of the scene below, one continuous view filling the whole frame. "
             + (f"{' and '.join(names)} {'each appear' if len(names) > 1 else 'appears'} exactly once, with the face, features "
