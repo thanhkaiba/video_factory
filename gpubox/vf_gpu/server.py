@@ -31,7 +31,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.background import BackgroundTask
 
 from . import __version__
-from .backup import Backup, ComfyWatch
+from .backup import Backup, ComfyWatch, view_token
 from .jobs import BlobStore, Engine, JobError, JobStore
 from .selfdestruct import Destroyer, IdleWatch, from_env
 from .settings import Settings
@@ -159,7 +159,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
             "idle_left_s": round(watch.left()) if watch.limit > 0 else None, "idle_s": round(getattr(request.state, "idle_s", 0.0), 1),
             "self_destruct": watch.destroyer.describe(), "self_destruct_ready": bool(watch.destroyer.ready),
             "url": _read_json(s.state_dir / "url.json").get("url") or "",
-            "backup": {"on": backup.enabled, "pending": backup.pending(), "done": backup.done, "failed": backup.failed},
+            "backup": {"on": backup.enabled, "pending": backup.pending(), "done": backup.done, "failed": backup.failed, "skipped": backup.skipped},
             "max_hours": s.max_hours,
         }
 
@@ -234,7 +234,9 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         p = jobs.file(jid, name)
         if not p:
             return JSONResponse({"error": "no such file"}, status_code=404)
-        return FileResponse(p, filename=name)
+        key = str((jobs.get(jid).spec or {}).get("key") or "")
+        # sent whole: the app has it, its copy to R2 is not needed (backup.py; a broken download runs no background)
+        return FileResponse(p, filename=name, background=BackgroundTask(backup.mark_served, f"job/{key}/{name}") if key else None)
 
     @app.get("/keys/job/{key}")
     async def job_by_key(key: str):
@@ -268,7 +270,14 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         except httpx.HTTPError as e:
             return JSONResponse({"error": f"ComfyUI not reachable: {e}"}, status_code=502)
         keep = {k: v for k, v in r.headers.items() if k.lower() not in HOP and k.lower() != "content-encoding"}
-        return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=keep, background=BackgroundTask(r.aclose))
+        token = view_token(request.query_params.get("subfolder", ""), request.query_params.get("filename", ""))             if path == "view" and request.method == "GET" and r.status_code == 200 and request.query_params.get("filename") else ""
+
+        async def after() -> None:
+            await r.aclose()
+            if token:   # an output the app now has whole: not copied to R2 (backup.py)
+                backup.mark_served(token)
+
+        return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=keep, background=BackgroundTask(after))
 
     @app.get("/")
     async def root():

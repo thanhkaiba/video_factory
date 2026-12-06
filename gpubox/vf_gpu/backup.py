@@ -10,6 +10,12 @@ a result is the same one the app computes from what it asked for, so asking agai
 The R2 keys come in the pod's environment (VF_WORK_*): temporary credentials the app made for this rental, limited to
 the work bucket's r/ prefix, or a key limited to that bucket. Without them nothing is copied (the app still works,
 only without the safety net).
+
+A result the app has downloaded already is not copied: it is on the owner's PC, and the host bills every byte the pod
+sends out (an upload to R2 as much as the download by the app, which takes most results within a second or two of
+their making). So a result waits `delay` seconds (VF_BACKUP_DELAY, 60 by default) before it is copied, and is
+dropped then when every one of its files was served to the app meanwhile (mark_served); if a single one was not,
+all of it is copied, its marker (result.json / outputs.json) last, as before.
 """
 from __future__ import annotations
 
@@ -31,6 +37,11 @@ def prompt_key(prompt: dict) -> str:
     return hashlib.sha256(json.dumps(prompt, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def view_token(subfolder: str, filename: str) -> str:
+    """How a ComfyUI output is named in Backup.served (the proxy marks it when the app has /view'ed it)."""
+    return f"view/{subfolder or ''}/{filename}"
+
+
 def work_client(env: dict | None = None):
     """An S3 client for the work bucket, or None when the pod was given no key for it."""
     e = os.environ if env is None else env
@@ -48,10 +59,13 @@ class Backup:
     """A queue of files to copy to R2, worked by one thread; pending() says how many are still to go (the pod does
     not delete itself while some are)."""
 
-    def __init__(self, client=None, bucket: str = "", log: Callable[[str], None] = print):
+    def __init__(self, client=None, bucket: str = "", log: Callable[[str], None] = print, delay: float = 0.0):
         self.client = client
         self.bucket = bucket
         self.log = log
+        self.delay = float(delay)
+        self.served: set[str] = set()   # "job/<key>/<name>", "view/<subfolder>/<filename>": the app has these
+        self.skipped = 0
         self.q: queue.Queue = queue.Queue()
         self._pending = 0
         self._lock = threading.Lock()
@@ -62,7 +76,11 @@ class Backup:
     @classmethod
     def from_env(cls, env: dict | None = None, log=print) -> "Backup":
         e = os.environ if env is None else env
-        return cls(work_client(e), str(e.get("VF_WORK_BUCKET") or ""), log)
+        try:
+            delay = float(e.get("VF_BACKUP_DELAY") or 60)
+        except ValueError:
+            delay = 60.0
+        return cls(work_client(e), str(e.get("VF_WORK_BUCKET") or ""), log, delay)
 
     @property
     def enabled(self) -> bool:
@@ -72,40 +90,69 @@ class Backup:
         with self._lock:
             return self._pending
 
+    def mark_served(self, token: str) -> None:
+        """The app downloaded this file (called once the whole response went out)."""
+        if token:
+            with self._lock:
+                self.served.add(token)
+
     def put(self, key: str, data: bytes | Path) -> None:
         """Copy `data` (bytes or a file) to r/<key>, in the background."""
+        self._group([(key, data)], set())
+
+    def _group(self, items: list[tuple[str, bytes | Path]], tokens: set[str]) -> None:
+        """Copy these together after the delay, unless every one of `tokens` was served by then (then none)."""
         if not self.enabled:
             return
-        if isinstance(data, Path):   # read now: the job's folder may be removed before the copy runs
-            try:
-                data = data.read_bytes()
-            except OSError as e:
-                self.log(f"[backup] cannot read {data}: {e}")
-                return
+        ready = []
+        for key, data in items:
+            if isinstance(data, Path):   # read now: the job's folder may be removed before the copy runs
+                try:
+                    data = data.read_bytes()
+                except OSError as e:
+                    self.log(f"[backup] cannot read {data}: {e}")
+                    continue
+            ready.append((PREFIX + key, data))
+        if not ready:
+            return
         with self._lock:
-            self._pending += 1
-        self.q.put((PREFIX + key, data))
+            self._pending += len(ready)
+        self.q.put((time.time() + (self.delay if tokens else 0.0), ready, frozenset(tokens)))
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, daemon=True, name="backup")
             self._thread.start()
 
     def _loop(self) -> None:
         while True:
-            key, data = self.q.get()
-            try:
-                for k in range(5):
-                    try:
-                        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
-                        self.done += 1
-                        break
-                    except Exception as e:  # noqa: BLE001 - tried again; the result stays downloadable from the pod
-                        if k == 4:
-                            self.failed += 1
-                            self.log(f"[backup] {key} not copied to R2: {e}")
-                        time.sleep(2 * (k + 1))
-            finally:
+            when, items, tokens = self.q.get()
+            wait = when - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            with self._lock:
+                skip = bool(tokens) and tokens <= self.served
+            if skip:
                 with self._lock:
-                    self._pending -= 1
+                    self._pending -= len(items)
+                    self.skipped += len(items)
+                continue
+            for key, data in items:
+                self._copy(key, data)
+
+    def _copy(self, key: str, data: bytes) -> None:
+        try:
+            for k in range(5):
+                try:
+                    self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
+                    self.done += 1
+                    break
+                except Exception as e:  # noqa: BLE001 - tried again; the result stays downloadable from the pod
+                    if k == 4:
+                        self.failed += 1
+                        self.log(f"[backup] {key} not copied to R2: {e}")
+                    time.sleep(2 * (k + 1))
+        finally:
+            with self._lock:
+                self._pending -= 1
 
     def wait(self, timeout: float = 600) -> bool:
         end = time.time() + timeout
@@ -118,17 +165,18 @@ class Backup:
         """A finished job of vf-gpu: its files, then result.json (written last: the app takes it as "all there")."""
         if not self.enabled or not key:
             return
-        for p in sorted(Path(out_dir).iterdir()) if Path(out_dir).is_dir() else []:
-            if p.is_file():
-                self.put(f"job/{key}/{p.name}", p)
-        self.put(f"job/{key}/result.json", json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        files = [p for p in sorted(Path(out_dir).iterdir()) if p.is_file()] if Path(out_dir).is_dir() else []
+        items: list[tuple[str, bytes | Path]] = [(f"job/{key}/{p.name}", p) for p in files]
+        items.append((f"job/{key}/result.json", json.dumps(result, ensure_ascii=False).encode("utf-8")))
+        self._group(items, {f"job/{key}/{p.name}" for p in files})
 
-    def comfy(self, key: str, files: list[tuple[str, bytes]], outputs: dict) -> None:
+    def comfy(self, key: str, files: list[tuple[str, bytes]], outputs: dict, tokens: set[str] | None = None) -> None:
+        """`tokens`: the "view/<subfolder>/<filename>" of every output file, as the app downloads them."""
         if not self.enabled:
             return
-        for name, data in files:
-            self.put(f"comfy/{key}/{name}", data)
-        self.put(f"comfy/{key}/outputs.json", json.dumps(outputs, ensure_ascii=False).encode("utf-8"))
+        items: list[tuple[str, bytes | Path]] = [(f"comfy/{key}/{name}", data) for name, data in files]
+        items.append((f"comfy/{key}/outputs.json", json.dumps(outputs, ensure_ascii=False).encode("utf-8")))
+        self._group(items, set(tokens or ()) if files else set())
 
 
 class ComfyWatch:
@@ -191,7 +239,7 @@ class ComfyWatch:
             if not done or st.get("status_str") == "error" or pid in self._copied:
                 continue
             self._copied.add(pid)
-            files = []
+            files, tokens = [], set()
             for node, out in (h.get("outputs") or {}).items():
                 for val in out.values():
                     if not (isinstance(val, list) and val and isinstance(val[0], dict) and "filename" in val[0]):
@@ -199,11 +247,12 @@ class ComfyWatch:
                     for it in val:
                         if it.get("type", "output") != "output":
                             continue
+                        tokens.add(view_token(it.get("subfolder", ""), it["filename"]))
                         try:
                             files.append((f"{node}_{it['filename']}", self._bytes({"filename": it["filename"], "subfolder": it.get("subfolder", ""), "type": "output"})))
                         except Exception as e:  # noqa: BLE001
                             self.log(f"[backup] ComfyUI output {it.get('filename')} not read: {e}")
-            self.backup.comfy(key, files, h.get("outputs") or {})
+            self.backup.comfy(key, files, h.get("outputs") or {}, tokens)
             row["copied"] = True
 
     def start(self) -> None:
