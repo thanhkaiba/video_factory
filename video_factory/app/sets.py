@@ -323,7 +323,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
             sc["clip"] = x.get("clip") or "still"
             if x.get("camera") in CAMERA and sc["clip"] == "still":
                 sc["motion"] = x["camera"]
-            if sc["clip"] == "motion" and len(str(x.get("video_prompt") or "")) > 10:
+            if sc["clip"] in ("motion", "lipsync") and len(str(x.get("video_prompt") or "")) > 10:   # lipsync: how the body acts the line
                 sc["video_prompt"] = " ".join(str(x["video_prompt"]).split())
             acting = {str(a.get("who")): " ".join(str(a.get("face") or "").split())[:200] for a in x.get("acting") or [] if a.get("who") and a.get("face")}
             if acting:
@@ -647,8 +647,8 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
 # the woman stood across the fence among the ducks, with hands drawn as she would see them: mirrored, thumbs outward
 # (Tập 4 scene 18, Klein, 2026-12-07)
 HANDS_VIEW = ("The hands are seen the way their owner sees them, from just behind and above: the forearms reach into the "
-              "picture from its bottom edge, the backs of the hands towards the viewer, the left hand on the left and the "
-              "right hand on the right, each with five fingers and its thumb on the inner side.")
+              "picture from its bottom edge, the left hand on the left and the right hand on the right, each a correct "
+              "left or right hand with five fingers.")   # palm up or down is the scene's own (a clip held in an open palm)
 
 
 POSE_WORDS = {"stand": "standing", "walk": "walking", "sit": "sitting on the ground", "kneel": "kneeling", "crouch": "crouching", "lie": "lying down"}

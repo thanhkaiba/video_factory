@@ -202,7 +202,7 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
         # whole body with the voice when the words ask for it (Wan guides: name the movement, its speed and direction)
         prompt = ((positive(motion).rstrip(". ") + ". ") if motion else "") + ("The person speaks with their whole body, as an actor says this "
                   "line: the mouth moving clearly with the words, the head and shoulders moving with the feeling of each phrase, a "
-                  "hand gesture or a lean where the words push, the eyes towards the one they talk to, blinking; the face, hair, "
+                  "lean, or a hand gesture when the hands are in the picture, where the words push, the eyes towards the one they talk to, blinking; the face, hair, "
                   "clothes and drawing style stay as in the picture; anyone else in it listens with the mouth closed, breathing "
                   "and blinking; leaves, smoke or cloth stir a little; 2D hand-drawn animation.")
         two = None
