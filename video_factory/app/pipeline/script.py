@@ -1305,7 +1305,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "countryside, crickets and distant frogs\", \"busy morning market, distant chatter\", \"heavy rain on a "
         "tin roof\"); it stays until the next one. An empty string on every other scene; at most three in a "
         "video.\n\n"
-        f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
+        + (DIALOGUE_SOUND if cfg.get("dialogue_drama") else "")
+        + f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
         "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
         "`facts`: up to 3 LASTING things this episode established that later episodes must not contradict (a debt, "
@@ -1635,7 +1636,21 @@ DIALOGUE_DRAMA = (
     "never describes what the picture already shows (faces, clothes, the yard, a gesture, a look) and never repeats "
     "what a line just said; narrator scenes stay short; (5) people speak like real villagers of the time: plain words, "
     "short, with the forms of address of the family (chị, em, thím, u, bố, bà, cháu), interruptions and answers "
-    "that dodge the question.")
+    "that dodge the question; (6) leave room for sound and music, which are laid under the words afterwards: a "
+    "narrator scene may end on the action whose sound finishes it (the stake lands, the door shuts, the bowl is put "
+    "down), a quarrel may turn on a silence or a sound instead of a reply, and a stretch of dialogue ends on its "
+    "hardest line with nothing after it; never spell a sound out in words ('rầm', 'cạch', 'bốp') - it is heard, not "
+    "read.")
+
+DIALOGUE_SOUND = (
+    "SOUND IN A STORY TOLD BY ITS CHARACTERS: about half the scenes are the characters' own lines, read in their own "
+    "voices. (1) No effect plays under a quoted line: put it on a narrator scene, or at `sfx_at` 0 or 1 so it falls "
+    "in the gap between two lines (a bowl put down hard before the answer, a bicycle bell in the lane before we see "
+    "who comes); (2) in a quarrel one sound in the gap can stand for the reply nobody says - a stake pulled out of "
+    "the ground, chopsticks laid down - make it a `sfx_beat`; (3) when a narrator line stops on the cause of a sound, "
+    "give that scene the sound at `sfx_at` 1, so the sound finishes the sentence; (4) keep the ambience bed lower "
+    "and sparser than for a narrated story - several voices already fill the space; (5) the hardest line of a "
+    "quarrel is left with no effect at all." + "\n\n")
 
 CLOSE_FRAMING = ("FRAMING: this channel animates EVERY scene and frames it close and simple, like a hand-drawn animated "
                  "film: most scenes are `close` (one face and shoulders, the emotion), `medium` (one or two people from the "
@@ -2122,7 +2137,12 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
         "(take it from the video's music brief), so the changes are of intensity, register, tempo and density - never "
         "a new band. Give the score one recurring idea (a short motif or a signature instrument) and say in each "
         "stretch how it appears.\n"
-        "- `prompt`: 35-60 words of English for the composer-model for THAT stretch: the instruments, what they do, "
+        + ("- THIS VIDEO IS TOLD MOSTLY IN THE CHARACTERS' OWN VOICES (dialogue about half the time; the quoted lines in "
+           "the story below). Under the back-and-forth of a quarrel the music is nearly gone - level 0.8, long held "
+           "notes or none - because music under dialogue fights the voices; it rises in the narrator's linking "
+           "passages and the jumps in time, and comes back AFTER a stretch of dialogue ends on its hardest line, "
+           "never on top of that line. Put that line among the `holds`.\n" if (ch.get("config") or {}).get("dialogue_drama") else "")
+        + "- `prompt`: 35-60 words of English for the composer-model for THAT stretch: the instruments, what they do, "
         "tempo feel, register, density, how it relates to the motif. Instrumental only. Always sparse enough for a "
         "voice on top: no busy melodies, no sudden hits, no vocals, no choir words. Never name a real artist, song or "
         "film.\n"
