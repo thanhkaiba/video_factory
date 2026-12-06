@@ -2090,13 +2090,41 @@ function reviewRow(v, sc, i, fl) {
   const f = fl[i];
   // what the viewer sees in this scene: an AI clip (the file is there) or the still picture with a camera move
   return `<div class="rv-row${f ? " flagged" : ""}${sc.has_clip ? " is-clip" : ""}" data-i="${i}">
-    <div class="rv-main">${sc.has_image ? `<img loading="lazy" alt="" src="/files/${v.id}/images/${String(i).padStart(3, "0")}.png?${v.stamp}">` : '<span class="rv-ph"></span>'}
+    <div class="rv-main">${sc.has_image ? `<button type="button" class="rv-zoom" data-zoom="${i}" title="Phóng to ${sc.has_clip ? "clip" : "ảnh"} cảnh ${i + 1}"><img loading="lazy" alt="" src="/files/${v.id}/images/${String(i).padStart(3, "0")}.png?${v.stamp}">${sc.has_clip ? '<i aria-hidden="true">▶</i>' : ""}</button>` : '<span class="rv-ph"></span>'}
       <span class="rv-t">${sc.at != null ? mmss(sc.at) : ""}</span>
       <span class="rv-txt">${sc.has_clip ? '<span class="rv-kind clip">🎞 Clip AI</span>' : '<span class="rv-kind">🖼 Ảnh</span>'}<b>Cảnh ${i + 1}</b> ${esc(sc.narration || "")}</span>
       <button type="button" class="btn small rv-flag" data-flag="${i}" aria-pressed="${!!f}" title="${f ? "Bỏ đánh dấu" : "Đánh dấu cảnh này có lỗi"}">${f ? "Bỏ" : "⚑ Lỗi"}</button></div>
     ${f ? `<div class="rv-fix"><span class="muted">Làm lại:</span>${fixKinds(sc).map((k) => `<label><input type="checkbox" data-what="${k}" ${f.what.includes(k) ? "checked" : ""}> ${FIX_LABEL[k]}</label>`).join("")}
-      <input class="rv-note" data-note="${i}" maxlength="300" placeholder="Lỗi gì? (vd: có người lạ đi qua, mặt bé Na khác, mất chữ cuối câu)" value="${esc(f.note || "")}"></div>` : ""}
+      <label class="rv-ask"><b>Yêu cầu sửa</b><textarea class="rv-note" data-note="${i}" rows="2" maxlength="500" placeholder="Sai gì và muốn sửa thế nào? (vd: có người lạ đi qua, bỏ người đó; mặt bé Na khác các cảnh trước; Thảo phải cầm bát cháo)">${esc(f.note || "")}</textarea></label></div>` : ""}
   </div>`;
+}
+// A scene seen large: its AI clip playing in a loop, or its picture; ← → (or the buttons) for the scenes around it.
+function zoomScene(v, sb, i) {
+  document.querySelector("#rv-zoom")?.remove();
+  const box = document.createElement("div");
+  box.id = "rv-zoom"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+  const only = document.querySelector("#rv-list")?.classList.contains("only-clips");
+  const ok = (k) => sb.scenes[k]?.has_image && (!only || sb.scenes[k].has_clip);
+  const step = (d) => { let k = i + d; while (k >= 0 && k < sb.scenes.length && !ok(k)) k += d; return k >= 0 && k < sb.scenes.length ? k : -1; };
+  const draw = () => {
+    const sc = sb.scenes[i], n = String(i).padStart(3, "0");
+    box.innerHTML = `<div class="rz-in"><div class="rz-media">${sc.has_clip ? `<video src="/files/${v.id}/motion/${n}.mp4?${v.stamp}" autoplay loop muted playsinline controls></video>` : `<img alt="Ảnh cảnh ${i + 1}" src="/files/${v.id}/images/${n}.png?${v.stamp}">`}</div>
+      <div class="rz-cap"><button type="button" class="btn small" data-rz="-1" ${step(-1) < 0 ? "disabled" : ""}>←</button><span><b>Cảnh ${i + 1}</b> · ${sc.has_clip ? "clip AI" : "ảnh"}${sc.at != null ? ` · ${mmss(sc.at)}` : ""} — ${esc(sc.narration || "")}</span>
+      <button type="button" class="btn small" data-rz="1" ${step(1) < 0 ? "disabled" : ""}>→</button><button type="button" class="btn small" data-rz="flag">⚑ Lỗi cảnh này</button><button type="button" class="btn small" data-rz="x" aria-label="Đóng">✕</button></div></div>`;
+  };
+  const close = () => { box.remove(); document.removeEventListener("keydown", key, true); };
+  const go = (d) => { const k = step(d); if (k >= 0) { i = k; draw(); } };
+  const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); };
+  box.onclick = (e) => {
+    const b = e.target.closest("[data-rz]");
+    if (!b) { if (e.target === box) close(); return; }
+    const a = b.dataset.rz;
+    if (a === "x") return close();
+    if (a === "flag") { close(); const f = document.querySelector(`.rv-row[data-i="${i}"] .rv-flag`); if (f && f.getAttribute("aria-pressed") !== "true") f.click(); document.querySelector(`.rv-note[data-note="${i}"]`)?.focus(); return; }
+    go(+a);
+  };
+  document.addEventListener("keydown", key, true);
+  draw(); document.body.appendChild(box); box.querySelector("[data-rz='x']").focus();
 }
 function reviewPanel(v, sb) {
   const fl = loadFlags(v.id), timed = sb.scenes.some((s) => s.at != null), clips = sb.scenes.filter((s) => s.has_clip).length;
@@ -2108,7 +2136,10 @@ function reviewPanel(v, sb) {
       ${timed ? `<button type="button" class="btn small" id="rv-flag-now">⚑ Cảnh đang phát có lỗi</button>` : ""}</div>
     ${clips && timed ? `<div class="muted rv-hint" id="rv-hint" ${only ? "" : "hidden"}>Đang lọc chỉ clip AI: bấm phát, video tự nhảy từ clip này sang clip kế tiếp.</div>` : ""}
     <div class="rv-list${only ? " only-clips" : ""}" id="rv-list">${sb.scenes.map((s, i) => reviewRow(v, s, i, fl)).join("")}</div>
-    <div class="rv-bar" id="rv-bar"></div></div>`;
+    <div class="rv-bar" id="rv-bar"></div>
+    ${chOf(v)?.config.shorts_teaser && chOf(v)?.config.format !== "short" && v.status === "review" ? `<div class="rv-short"><div class="rv-short-head"><b>Shorts của tập</b><span class="muted">${v.has_short ? `Cắt sẵn để bạn xem trước; đăng cùng video${v.meta.teaser_cut?.headline ? ` · hook: “${esc(v.meta.teaser_cut.headline)}”` : ""}` : "Đang cắt hoặc chưa cắt: bấm “Cắt Shorts” (AI chọn đoạn hay nhất)."}</span>
+      <button type="button" class="btn small" id="rv-short-cut">${v.has_short ? "Cắt lại (đoạn khác)" : "Cắt Shorts"}</button></div>
+      ${v.has_short ? `<video class="rv-short-v" controls preload="metadata" src="/files/${v.id}/teaser.mp4?${Math.round(v.meta.teaser_cut?.at || v.stamp)}"></video>` : ""}</div>` : ""}</div>`;
 }
 function bindReview(v, sb) {
   const id = v.id, video = $("#rv-video"), list = $("#rv-list");
@@ -2162,7 +2193,10 @@ function bindReview(v, sb) {
     $("#rv-now").textContent = `Đang phát: cảnh ${i + 1} · ${sb.scenes[i].has_clip ? "clip AI" : "ảnh"}`;
   };
   if ($("#rv-flag-now")) $("#rv-flag-now").onclick = () => { const i = at(video.currentTime); if (i < 0) return toast("Chưa tới cảnh nào: bấm phát video trước."); if (!fl[i]) toggle(i); video.pause(); list.querySelector(`.rv-note[data-note="${i}"]`)?.focus(); };
+  if ($("#rv-short-cut")) $("#rv-short-cut").onclick = () => act(async () => { await api(`/api/videos/${id}/short/cut`, "POST"); }, "Đang cắt Shorts: khoảng 1 phút, trang tự hiện khi xong.");
   list.onclick = (e) => {
+    const z = e.target.closest("[data-zoom]");
+    if (z) { video.pause(); return zoomScene(v, sb, +z.dataset.zoom); }
     if (e.target.dataset.flag !== undefined) return toggle(+e.target.dataset.flag);
     if (e.target.closest(".rv-fix")) return;
     const row = e.target.closest(".rv-row"), sc = row && sb.scenes[+row.dataset.i];
@@ -2322,6 +2356,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${v.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${Math.round((v.progress || 0) * 100)}%</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
+          ${v.status === "review" && v.has_video && ch?.yt_connected ? `<select id="d-privacy" class="fit" aria-label="Chế độ khi đăng">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, t]) => `<option value="${k}" ${(v.meta.privacy || ch.config.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
           <button class="btn fit" id="d-rerender" ${isSub ? "hidden" : ""} ${editable && !scriptStage && !refsStage ? "" : "disabled"}>Dựng lại (áp dụng chỉnh sửa)</button>
           ${v.youtube_id || v.meta.fb || v.meta.youtube_before?.length || v.meta.fb_before?.length ? `<button class="btn fit" id="d-reup" ${["review", "published", "scheduled"].includes(v.status) && v.has_video ? "" : "disabled"} title="Tải bản dựng hiện tại lên thành video mới; có thể xoá bản cũ">Đăng lại</button>` : ""}
           <button class="btn fit" id="d-revoice" ${isSub || !sb ? "hidden" : ""} ${["review", "error", "cancelled", "published", "scheduled"].includes(v.status) ? "" : "disabled"} title="Đọc lại toàn bộ lời bằng engine và giọng đang đặt cho kênh; ảnh, nhạc, kịch bản giữ nguyên">Đọc lại giọng</button>
@@ -2385,13 +2420,13 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   if ($("#d-titles")) $("#d-titles").onclick = (e) => { if (e.target.dataset.title) $("#d-title").value = e.target.dataset.title; };
   $("#d-publish").onclick = () => act(async () => {
     // the question says everything this button will do: where, when, who can see it, and what it deletes
-    const when = $("#d-when")?.value, fbToo = ch?.fb?.connected && ch.config.fb_publish !== false;
+    const when = $("#d-when")?.value, fbToo = ch?.fb?.connected && ch.config.fb_publish !== false, pv = $("#d-privacy")?.value || ch?.config.privacy;
     const q = `Bạn đã xem video và muốn đăng lên YouTube${fbToo ? " và Facebook" : ""}?\n\n`
       + (when ? `• Hẹn giờ công khai: ${new Date(when).toLocaleString()}.` : ch?.config.publish_time ? `• Công khai theo giờ của kênh (${ch.config.publish_time}).` : "• Đăng ngay.")
-      + `\n• Chế độ: ${({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[ch?.config.privacy] || ch?.config.privacy || "theo kênh"}.`
+      + `\n• Chế độ: ${({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[pv] || pv || "theo kênh"}${v.has_short ? " (cả video và Shorts)" : ""}.`
       + (v.meta.delete_old ? "\n• Bản cũ trên YouTube/Facebook sẽ bị XOÁ VĨNH VIỄN sau khi bản này lên xong (bạn đã chọn vậy lúc đọc lại giọng / đăng lại)." : "");
     if (!(await sure(q, when ? "Hẹn giờ đăng" : "Đăng", !!v.meta.delete_old))) return;
-    await keep(); await api(`/api/videos/${id}/publish`, "POST"); await pollVideos(); await drawDetail();
+    await keep(); await api(`/api/videos/${id}/publish`, "POST", { privacy: pv }); await pollVideos(); await drawDetail();
   });
   async function saveAll() { await saveMeta(); await saveSubs(); return saveAllScenes(); }
   // Subtitle lines typed but not saved yet: kept before any other action redraws the dialog.
@@ -2602,7 +2637,7 @@ const CH_FIELDS = [
     F("style_prompt", "Phong cách ảnh (tiếng Anh, tự nối vào mọi prompt)", "area"), F("negative_prompt", "Không muốn thấy trong ảnh"), F("thumb_color", "Màu chữ nhấn trên thumbnail", "color")]],
   ["Phụ đề & nhạc", [F("subtitle_enabled", "Chèn phụ đề vào video", "check"), F("subtitle_font", "Font phụ đề (để trống = tự chọn theo ngôn ngữ)"), F("subtitle_size", "Cỡ chữ (0 = tự động)", "number"),
     F("subtitle_color", "Màu chữ phụ đề", "color"), F("music_mood", "Thư mục nhạc trong data/music (để trống = Claude chọn mood)")]],
-  ["YouTube", [F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
+  ["YouTube", [F("hold_for_review", "Dừng chờ tôi duyệt trước khi đăng: video và Shorts làm xong thì lưu trên máy, tôi xem, đánh dấu cảnh lỗi, rồi tự bấm đăng và chọn chế độ", "check"), F("privacy", "Chế độ khi đăng", "select", "private:Riêng tư|unlisted:Không công khai|public:Công khai"), F("publish_time", "Giờ công khai mỗi ngày (HH:MM, để trống = đăng ngay)"), F("publish_days", "Đăng vào các thứ (vd 3,5,7 = thứ Ba, Năm, Bảy; CN = Chủ nhật; để trống = mỗi ngày)"),
     F("keep_ready", "Giữ sẵn bao nhiêu video (server tự tạo thêm khi số video đã làm hoặc đang làm chờ đăng ít hơn số này; 0 = tắt)", "number"),
     F("shorts_teaser", "Mỗi tập dài tự cắt một Shorts dọc, phụ đề chữ lớn chạy theo lời đọc, đăng kèm link về tập đầy đủ", "check"), F("shorts_seconds", "Độ dài Shorts tối đa (20–59 giây)", "number"),
     F("teaser_pick", "Shorts cắt từ đoạn nào", "select", "best:Đoạn hay nhất (AI đọc cả tập, chọn đoạn mở đầu cuốn, có cảm xúc, dừng ở chỗ còn bỏ ngỏ; không lộ kết)|opening:Đoạn mở đầu tập"),

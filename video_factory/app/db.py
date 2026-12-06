@@ -190,6 +190,9 @@ CHANNEL_DEFAULTS = {
     "privacy": "private",  # private | unlisted | public
     "category_id": "27",
     "auto_publish": False,
+    # Made by the AI from start to finish, but held when finished: the video and its Short wait, saved on this machine,
+    # for the owner to watch, flag and redo scenes, then publish themselves (choosing who can see it).
+    "hold_for_review": False,
     # Who directs the channel: "ai" = made from start to finish and published with nobody asked; "human" = the owner
     # approves the script, gives reference pictures and approves the video before it goes out. It sets script_review,
     # ask_refs and auto_publish (a channel saved before it existed: "ai" when it already published by itself).
@@ -235,7 +238,7 @@ def init() -> None:
 def directed(cfg: dict) -> dict:
     """The owner's stops follow who directs the channel (see "director")."""
     who = cfg.get("director") if cfg.get("director") in ("ai", "human") else ("ai" if cfg.get("auto_publish") else "human")
-    cfg.update(director=who, script_review=who == "human", ask_refs=who == "human", auto_publish=who == "ai")
+    cfg.update(director=who, script_review=who == "human", ask_refs=who == "human", auto_publish=who == "ai" and not cfg.get("hold_for_review"))
     return cfg
 
 

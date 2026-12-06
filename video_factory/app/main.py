@@ -1111,6 +1111,7 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     proj = jobs.project_dir(v["id"])
     v["has_video"] = (proj / "final.mp4").exists()
     v["has_thumb"] = (proj / "thumbnail.jpg").exists()
+    v["has_short"] = (proj / "teaser.mp4").exists() and not v["meta"].get("teaser_id")   # cut, to be watched before it goes up
     v["stamp"] = int(v["updated_at"] or 0)
     v["stopping"] = jobs.stopping(v["id"])  # {"since", "wait"} while a cancel or a pause is taking effect
     if detail:
@@ -1917,6 +1918,16 @@ def video_fix(vid: int, body: dict):
     return {"ok": True, "scenes": len(picked) - music}
 
 
+@app.post("/api/videos/{vid}/short/cut")
+def video_short_cut(vid: int):
+    """Cut the Short again from the finished video (the AI picks its stretch anew), to be watched before publishing."""
+    v = _video(vid)
+    if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
+        _fail(ValueError("Chỉ cắt lại Shorts khi video đã dựng xong và đang chờ duyệt."))
+    threading.Thread(target=jobs._cut_short_safe, args=(vid,), daemon=True).start()
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/{action}")
 def video_action(vid: int, action: str, body: dict | None = None):
     v = _video(vid)
@@ -2115,7 +2126,9 @@ def video_action(vid: int, action: str, body: dict | None = None):
             _fail(ValueError("Kênh chưa kết nối YouTube."))
         if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
-        db.update_video(vid, status="uploading", progress=0, error="")  # at once, so a second click cannot start a second upload
+        pv = str((body or {}).get("privacy") or "")   # who can see this one (and its Short), chosen when publishing
+        meta = {**v["meta"], "privacy": pv} if pv in ("private", "unlisted", "public") else v["meta"]
+        db.update_video(vid, status="uploading", progress=0, error="", meta=meta)  # at once, so a second click cannot start a second upload
         jobs.publish(vid)
     else:
         _fail(KeyError(action), 404)

@@ -2736,6 +2736,8 @@ def run_pipeline(vid: int) -> None:
     db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
     if cfg.get("auto_publish") and ch["yt_connected"]:
         publish(vid)
+    elif _wants_short(cfg):   # held for the owner: the Short is cut now too, so both are watched before anything goes up
+        threading.Thread(target=_cut_short_safe, args=(vid,), daemon=True).start()
 
 
 def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict]) -> bool:
@@ -2921,13 +2923,19 @@ def next_slot(channel_id: int, hhmm: str, days: str = "") -> str | None:
     return None
 
 
+def _publish_cfg(cfg: dict, v: dict) -> dict:
+    """The channel's settings for this upload: the owner may choose who can see this one video when publishing it."""
+    pv = (v.get("meta") or {}).get("privacy")
+    return {**cfg, "privacy": pv} if pv in ("private", "unlisted", "public") else cfg
+
+
 def publish(vid: int) -> None:
     """Upload in its own thread: it needs no GPU, so it does not block the render queue."""
 
     def work():
         v = db.get_video(vid)
         ch = db.get_channel(v["channel_id"])
-        cfg = ch["config"]
+        cfg = _publish_cfg(ch["config"], v)
         proj = project_dir(vid)
         uploaded = False
         try:
@@ -3256,45 +3264,84 @@ def teaser_comment(vid: int, log=print) -> bool:
     return True
 
 
-def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
-    """A Short cut from a long video: the stretch the AI finds strongest (or its opening), vertical 1080 x 1920, the
-    picture in the middle over a blurred copy of itself, the title above, the lines below in large captions lit word by
-    word as they are said, "full episode on the channel" at the bottom; posted with the full episode's link, at the same
-    time as the episode. Raises when the Short could not be made or put up (short_step decides what then)."""
-    from .pipeline import fonts
+def _wants_short(cfg: dict) -> bool:
+    return bool(cfg.get("shorts_teaser") and cfg.get("format", "long") != "short")
+
+
+def _teaser_ready(vid: int) -> dict | None:
+    """The Short cut earlier (to be watched before publishing), while the video it was cut from is unchanged."""
+    proj = project_dir(vid)
+    info = db.get_video(vid)["meta"].get("teaser_cut")
+    src, out = proj / "final.mp4", proj / "teaser.mp4"
+    if info and out.exists() and src.exists() and abs(src.stat().st_mtime - float(info.get("of") or 0)) < 1:
+        return info
+    return None
+
+
+def _cut_short_safe(vid: int) -> None:
+    try:
+        cut_teaser(vid)
+        db.log(vid, "Shorts đã cắt sẵn trên máy: xem cùng video ở trang video trước khi đăng.")
+    except Exception as e:  # noqa: BLE001 - it is cut again when the episode is published
+        db.log(vid, f"Chưa cắt được Shorts để xem trước: {e}")
+
+
+def cut_teaser(vid: int) -> dict:
+    """Cut the Short (teaser.mp4) from the long video: the stretch the AI finds strongest (or its opening), vertical
+    1080 x 1920, the picture in the middle over a blurred copy of itself, the title above, the lines below in large
+    captions lit word by word as they are said, "full episode on the channel" at the bottom. Remembered (meta
+    teaser_cut) so that publishing uses this very cut while the long video is unchanged."""
+    from .pipeline import fonts  # noqa: F401
     from .proc import run
 
+    v = db.get_video(vid)
+    ch = db.get_channel(v["channel_id"])
+    cfg = ch["config"]
+    proj = project_dir(vid)
+    src = proj / "final.mp4"
+    secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
+    title = (v["title"] or "")[:80]
+    cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
+    # which stretch: the strongest one the AI finds (or the opening)
+    try:
+        t0, length, why, hook = _teaser_window(vid, proj, cfg, secs, title)
+    except Exception as e:  # noqa: BLE001 - the opening is always there
+        db.log(vid, f"Shorts: AI chưa chọn được đoạn ({e}); dùng đoạn mở đầu.")
+        t0, length, why, hook = 0.0, float(secs), "", ""
+    headline = hook or title   # the Short's own hook over the clip and as its title (the episode's title otherwise)
+    # the whole width of the picture is kept (fitted into the band, never cut at the sides: the name tags and
+    # words at its edges stay whole)
+    # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
+    # subtitles at the bottom of its picture are cut off so the words are not shown twice
+    burned = cfg.get("subtitle_enabled", True)
+    events = []
+    if (proj / "subs.json").exists():
+        events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
+    caps = teaser_text(proj, cfg, headline, cta, events, t0, length)
+    keep = "crop=iw:ih*0.78:0:0," if burned and events and caps else ""
+    vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
+          f"[b]{keep}scale=1080:{TEASER['pic_h']}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}+({TEASER['pic_h']}-h)/2{caps}[v]")
+    db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
+    run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
+    info = {"headline": headline, "t0": round(t0, 2), "length": round(length, 2), "at": time.time(), "of": src.stat().st_mtime}
+    db.update_video(vid, meta={**db.get_video(vid)["meta"], "teaser_cut": info})
+    return info
+
+
+def post_teaser(vid: int, full_id: str, publish_at: str | None) -> None:
+    """The Short (cut before, to be watched, or cut now) posted with the full episode's link, at the same time as the
+    episode. Raises when the Short could not be made or put up (short_step decides what then)."""
     try:
         v = db.get_video(vid)
         ch = db.get_channel(v["channel_id"])
-        cfg = ch["config"]
+        cfg = _publish_cfg(ch["config"], v)
         proj = project_dir(vid)
-        src, out = proj / "final.mp4", proj / "teaser.mp4"
-        secs = max(20, min(59, int(cfg.get("shorts_seconds") or 50)))
+        out = proj / "teaser.mp4"
         title = (v["title"] or "")[:80]
         cta = languages.text(cfg.get("language") or "vi", "teaser_cta")
-        # which stretch: the strongest one the AI finds (or the opening)
-        try:
-            t0, length, why, hook = _teaser_window(vid, proj, cfg, secs, title)
-        except Exception as e:  # noqa: BLE001 - the opening is always there
-            db.log(vid, f"Shorts: AI chưa chọn được đoạn ({e}); dùng đoạn mở đầu.")
-            t0, length, why, hook = 0.0, float(secs), "", ""
-        headline = hook or title   # the Short's own hook over the clip and as its title (the episode's title otherwise)
-        # the whole width of the picture is kept (fitted into the band, never cut at the sides: the name tags and
-        # words at its edges stay whole)
-        # the lines said in it, large and lit word by word, in the band under the picture; the long video's own small
-        # subtitles at the bottom of its picture are cut off so the words are not shown twice
-        burned = cfg.get("subtitle_enabled", True)
-        events = []
-        if (proj / "subs.json").exists():
-            events = [tuple(e) for e in json.loads((proj / "subs.json").read_text(encoding="utf-8"))]
-        caps = teaser_text(proj, cfg, headline, cta, events, t0, length)
-        keep = "crop=iw:ih*0.78:0:0," if burned and events and caps else ""
-        vf = ("[0:v]split=2[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=28:3,eq=brightness=-0.22[bg];"
-              f"[b]{keep}scale=1080:{TEASER['pic_h']}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:{TEASER['pic_y']}+({TEASER['pic_h']}-h)/2{caps}[v]")
-        db.log(vid, f"Cắt Shorts {length:.0f} giây " + (f"từ phút {int(t0 // 60)}:{int(t0 % 60):02d} (AI chọn: {why})" if t0 > 0.5 else "từ đầu tập") + (f", hook: \"{hook}\"" if hook else "") + "...")
-        run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "teaser.mp4"], cwd=proj, timeout=900)
+        info = _teaser_ready(vid) or cut_teaser(vid)
+        headline = info["headline"]
         db.log(vid, "Shorts: đã cắt xong, đang tải lên YouTube...")
         desc = f"{cta.rstrip(' »')}: https://youtu.be/{full_id}\n{title}\n\n{_whole_sentences(v['meta'].get('description') or '', 600)}\n\n#shorts"
         tid = youtube.upload(ch["id"], out, f"{headline} #shorts"[:100], desc, v["meta"].get("tags", [])[:10], cfg, publish_at, None, None,
