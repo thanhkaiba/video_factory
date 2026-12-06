@@ -2459,7 +2459,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       + `\n• Chế độ: ${({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[pv] || pv || "theo kênh"}${v.has_short ? " (cả video và Shorts)" : ""}.`
       + (v.meta.delete_old ? "\n• Bản cũ trên YouTube/Facebook sẽ bị XOÁ VĨNH VIỄN sau khi bản này lên xong (bạn đã chọn vậy lúc đọc lại giọng / đăng lại)." : "");
     if (!(await sure(q, when ? "Hẹn giờ đăng" : "Đăng", !!v.meta.delete_old))) return;
-    await keep(); await api(`/api/videos/${id}/publish`, "POST", { privacy: pv }); await pollVideos(); await drawDetail();
+    toast("Đang gửi lệnh đăng...", 6000);
+    await keep(); await api(`/api/videos/${id}/publish`, "POST", { privacy: pv }); toast("Đã nhận lệnh: video đang được đăng lên YouTube.", 8000); await pollVideos(); await drawDetail();
   });
   async function saveAll() { await saveMeta(); await saveSubs(); return saveAllScenes(); }
   // Subtitle lines typed but not saved yet: kept before any other action redraws the dialog.
@@ -2507,7 +2508,10 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   // Returns how many scenes had their subtitle text changed while the voice text was left as it was.
   const saveAllScenes = async () => {
     let stale = 0;
-    for (const box of document.querySelectorAll("#d-scenes .scene")) stale += (await api(`/api/videos/${id}/scenes/${box.dataset.i}`, "PUT", sceneBody(box))).stale_reading ? 1 : 0;
+    // only the scenes with something typed: 211 saves one after another over a phone's connection took minutes and
+    // could break off half way, so "Duyệt & đăng" never got to post
+    const typed = (box) => [...box.querySelectorAll("textarea, input:not([type=checkbox]):not([type=file]), select")].some((e) => e.tagName === "SELECT" ? e.selectedIndex !== Math.max(0, [...e.options].findIndex((o) => o.defaultSelected)) : e.value !== e.defaultValue);
+    for (const box of document.querySelectorAll("#d-scenes .scene")) if (typed(box)) stale += (await api(`/api/videos/${id}/scenes/${box.dataset.i}`, "PUT", sceneBody(box))).stale_reading ? 1 : 0;
     modalDirty = false;
     return stale;
   };

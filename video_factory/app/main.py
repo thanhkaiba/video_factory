@@ -807,6 +807,7 @@ def lipsync_try(body: dict):
                 draw_samples(log)
             except Exception as e:  # noqa: BLE001 - the speaking clips are still tried
                 log(f"Ảnh mẫu: lỗi {e}")
+            rent.ensure(log, {"lipsync"})   # the lipsync models came in the background while the samples were drawn: waited for
         for i in picked:
             sc = sb["scenes"][i]
             t0 = time.time()
