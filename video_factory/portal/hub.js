@@ -543,7 +543,7 @@
       <section class="sp-sec"><div class="sp-sec-h"><h2>Đang làm</h2><a class="sp-link" href="${href("queue")}">Tất cả ▸</a></div><div data-jobs="all"></div></section>
       <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
         <div class="sp-kpis"><div>${cn(sum("v"), "all:views")}<small>lượt xem${rows.some((r) => todayGain(r.c.youtube, "views") != null) ? ` · <span class="up-inline">+${nf(rows.reduce((n, r) => n + (todayGain(r.c.youtube, "views") || 0), 0))} hôm nay</span>` : ""}</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
-        ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
+        ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}${ytExpBadge(r.c)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
             <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}${todayGain(r.c.youtube, "views") ? ` · <span class="up-inline">+${nf(todayGain(r.c.youtube, "views"))} hôm nay</span>` : ""}</small></span></a>`).join("")}</div>`
           : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
@@ -553,7 +553,7 @@
   // YouTube or Facebook: the channels linked to it, and the ones that are not yet
   function simplePlatform(kind) {
     const yt = kind === "yt", cs = chans(), on = cs.filter(([, c]) => (yt ? c.youtube?.title : c.facebook)), off = cs.filter(([, c]) => !(yt ? c.youtube?.title : c.facebook));
-    const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}</b><small>${yt
+    const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}${ytExpBadge(c)}</b><small>${yt
       ? `${e(c.youtube.title)} · ${nf(c.youtube.subs)} người đăng ký · ${nf(c.youtube.views)} lượt xem` : `${e(c.facebook)} · ${nf(c.fb?.followers)} người theo dõi`}</small></span></a>`;
     $v().innerHTML = `${noCat()}<section class="mg-sec">${secHead(yt ? SVC.yt : SVC.fb, yt ? "Kênh YouTube" : "Trang Facebook", yt ? "ユーチューブ" : "フェイスブック", `<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
         ${on.length ? `<div class="sp-chans">${on.map(card).join("")}</div>` : emptyState(yt ? `Chưa kênh nào liên kết YouTube.${off.length ? " Bấm Liên kết ở dưới." : ""}` : `Chưa kênh nào liên kết Trang Facebook.${off.length ? " Bấm Liên kết ở dưới." : ""}`, "", off.length ? "noLinked" : "noChannels")}</section>
@@ -908,6 +908,9 @@
   // A YouTube channel that has not verified a phone number may not upload videos over 15 minutes: YouTube takes the
   // whole file and then refuses it ("Upload failed: Video too long"). Said on the channel's status, loud when its
   // videos are that long.
+  // a channel whose YouTube login Google no longer takes (functions/ytlogin.js): a red mark wherever it is listed
+  const ytExpired = (c) => !!c?.yt_expired;
+  const ytExpBadge = (c, short = false) => (ytExpired(c) ? ` <span class="badge bad" title="Đăng nhập YouTube của kênh đã hết hạn: cần kết nối lại"${short ? ' style="color:#ff5a5f;font-weight:800"' : ""}>${short ? "⚠" : "⚠ YouTube hết hạn"}</span>` : "");
   const ytLong = (c) => {
     const st = c?.youtube?.title ? c.youtube.long_uploads : "";
     if (!st || st === "allowed") return null;
@@ -952,7 +955,7 @@
     const uiSwitch = `<div class="side-segs">${GC.on && themeOk("none") ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${lockedUi() ? "" : seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
-      html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
+      html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${ytExpBadge(c, true)}</a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
       html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + (boss() ? item("Giọng của tôi", "play", href("voices"), r.page === "voices") : "") + uiSwitch;
     } else {
     html += item("Tổng quan", "grid", href(), r.page === "dash", need ? `<span class="badge warn">${need} chờ duyệt</span>` : "");
@@ -960,7 +963,7 @@
     html += item("Máy", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`);
     html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => {
       const n = jobsOf(k).filter(([, j]) => isReview(j)).length, open = r.page === "channel" && r.key === k;
-      const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
+      const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${ytExpBadge(c, true)}${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${CH_TABS.map(([t, label, ic]) => item(label, ic, href("c", k, t), chanTab(r.tab) === t, t === "videos" && n ? `<span class="badge warn">${n}</span>` : "")).join("")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
     if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + item("Giọng của tôi", "play", href("voices"), r.page === "voices");
@@ -989,6 +992,9 @@
   function render() {
     q("#vf-pick [data-x]")?.click();
     H.route = parse();
+    // the "YouTube expired" question belongs to its channel's pages (the browser's Back can leave them under it)
+    const gate = q("dialog[data-yt-gate]");
+    if (gate && !(H.route.page === "channel" && H.route.key === gate.dataset.ytGate && ytExpired(H.channels[gate.dataset.ytGate]))) gate.close("away");
     clearTimeout(pollLive.t);
     drawSide();
     const v = $v();
@@ -1059,7 +1065,7 @@
         <span class="mg-chan-copy"><b>${e(c.name)}</b><small>${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</small></span>
         <span class="mg-chips">
           <span><b>${nf(c.youtube?.subs)}</b>người đăng ký</span><span><b>${nf(c.youtube?.views)}</b>lượt xem</span><span><b>${nf(c.youtube?.comments)}</b>bình luận</span>
-          ${ytLong(c)?.over ? '<span class="warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối"><b>⚠</b>chưa xác minh</span>' : ""}<span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
+          ${ytExpired(c) ? '<span class="warn" title="Đăng nhập YouTube của kênh đã hết hạn: cần kết nối lại"><b>⚠</b>YouTube hết hạn</span>' : ""}${ytLong(c)?.over ? '<span class="warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối"><b>⚠</b>chưa xác minh</span>' : ""}<span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
         </span>
         <span class="mg-chan-foot"><span class="mg-chan-run">${able.length ? `▸ ${e(able.map(wname).join(", "))}` : '<span class="badge bad">chưa có máy chạy được</span>'}</span><span class="btn small primary mg-chan-new" role="link" tabindex="0" data-newvid="${e(k)}" aria-label="Tạo video cho kênh ${e(c.name)}">✚ Tạo video</span></span>
       </span></a>`;
@@ -1116,7 +1122,7 @@
     const pic = c?.youtube?.avatar || c?.fb?.avatar, link = href("c", k, "overview");
     return `<tr class="click" data-href="${link}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${pic ? `<img src="${e(pic)}" alt="" onerror="this.remove()">` : e((c.name || "?").slice(0, 1).toUpperCase())}</span><div><a class="name" href="${link}">${e(c.name)}</a><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `Video dài ${cfg.duration_min} phút`}</div></div></div></td>
-      <td>${c.youtube?.title ? `<span class="badge ok">${e(c.youtube.title)}</span>` : '<span class="badge">Chưa kết nối</span>'}${ytLong(c)?.over ? ' <span class="badge warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối">Chưa xác minh</span>' : ""}</td>
+      <td>${c.youtube?.title ? `<span class="badge ${ytExpired(c) ? "bad" : "ok"}">${e(c.youtube.title)}</span>` : '<span class="badge">Chưa kết nối</span>'}${ytExpBadge(c)}${ytLong(c)?.over ? ' <span class="badge warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối">Chưa xác minh</span>' : ""}</td>
       <td class="num">${nf(c.youtube?.subs)}</td><td class="num">${nf(c.youtube?.views)}</td>
       <td class="num">${active ? `<span class="badge run">${active}</span>` : 0}</td><td class="num">${review ? `<span class="badge warn">${review}</span>` : 0}</td><td class="num">${js.filter((j) => GROUPS.done.includes(j.status)).length}</td>
       <td class="muted">${able.length ? e(able.map(wname).join(", ")) : '<span class="badge bad">Chưa có máy</span>'}</td>
@@ -2196,7 +2202,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const today = todayGain(yt, "views");
     const head = document.createElement("div"); head.id = "ch-frame"; head.className = "card ch-frame";
     // (the page's banner above already shows the channel's picture and name)
-    head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
+    head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${ytExpired(c) ? ` <button class="btn small primary" type="button" data-chf-link="youtube" title="Đăng nhập YouTube của kênh đã hết hạn">⚠ Kết nối lại YouTube</button>` : ""}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
         <div class="chf-acts">${c.has_logins && yt.title ? refreshBtn("chf-ref", "Cập nhật số") : ""}${adviceBtn(key, "btn small")}${boss() ? `<button type="button" class="btn small" id="chf-muse" title="Chọn nhân vật phụ trách kênh này">✦</button>` : ""}<a class="btn small primary" href="${href("c", key, "videos")}" data-chf-make>${icon("plus", "ic")} Tạo video</a></div></div>
       <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${yt.title ? "" : tile(`<b data-chf="air">${aired}</b>`, "đã đăng")}</div>
       <div class="pl-card chf-pulse" id="ch-pulse"></div>
@@ -2217,6 +2223,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const out = page(key);
     chanFrame(key, tab);
     pulseInto(key);
+    if (ytExpired(H.channels[key])) setTimeout(() => ytGate(key), 0);   // its YouTube login expired: connect again first
     if (out?.then) return out.then((x) => { chanFrame(key, tab); pulseInto(key); return x; });
     return out;
   }
@@ -2231,7 +2238,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="grid">
           <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
             ${yt.banner ? `<a class="yt-banner" href="${e(yt.banner)}=w2560" target="_blank" rel="noopener noreferrer" title="Ảnh bìa đang dùng trên YouTube (bấm để xem cỡ lớn)"><img src="${e(yt.banner)}=w1280" alt="Ảnh bìa YouTube hiện tại" referrerpolicy="no-referrer" loading="lazy"><i>Ảnh bìa hiện tại</i></a>` : `<div class="muted" style="font-size:12px;margin-top:4px">Chưa có ảnh bìa: bấm “Cập nhật thông số” để lấy từ YouTube.</div>`}` : '<div class="muted">Chưa kết nối</div>'}
-            <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title ? "" : "primary"}" data-link="youtube">${yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
+            ${ytExpired(c) ? `<div class="job-off" role="alert" style="margin-top:8px">⚠ <b>Đăng nhập YouTube đã hết hạn</b>${c.yt_expired.at ? ` (${e(ago(c.yt_expired.at))})` : ""}: các máy không đăng được video lên kênh này cho tới khi kết nối lại.</div>` : ""}
+            <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title && !ytExpired(c) ? "" : "primary"}" data-link="youtube">${ytExpired(c) ? "Kết nối lại YouTube" : yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
           <div><label class="svc-lbl">${SVC.fb} Trang Facebook</label>${c.facebook ? `<div><b>${e(c.facebook)}</b></div>` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${c.facebook ? "" : "primary"}" data-link="facebook">${c.facebook ? "Đổi Trang" : "Kết nối Facebook"}</button>${c.facebook ? '<button class="btn small" data-unlink="facebook">Ngắt</button>' : ""}</div></div>
         </div>
@@ -2261,7 +2269,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
       if (!b) return;
       if (b.dataset.link) return link(key, b.dataset.link);
-      if (b.dataset.unlink) { const what = b.dataset.unlink === "youtube" ? "YouTube" : "Facebook"; sure(`Ngắt ${what} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa (kết nối lại được bất cứ lúc nào).`, `Ngắt ${what}`).then((y) => y && (b.focus(), run(async () => { await R().fn("linkRemove", { channel: key, provider: b.dataset.unlink }); await loadChannels(); render(); }, `Đã ngắt ${what}.`))); return; }
+      if (b.dataset.unlink) { unlinkAsk(key, b.dataset.unlink, b); return; }
       run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); render(); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số.");
     };
   }
@@ -3268,6 +3276,93 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const w = window.open("about:blank", "vf-link", "width=560,height=720");
     run(async () => {
       try { const r = await R().fn("linkStart", { channel: key, provider }); if (w) w.location = r.url; else location.href = r.url; } catch (err) { w?.close(); throw err; }
+    });
+    return w;
+  }
+  // ---------------------------------------------------------------- a channel whose YouTube login expired
+  // Google no longer takes the channel's login (revoked, expired: "invalid_grant"). The server marks the channel
+  // (channels/<key>/yt_expired, functions/ytlogin.js) and any call that meets it says so (portal.js: "vf-yt-expired").
+  // The channel's pages then wait behind one question: connect YouTube again, unlink it, or go back to the list.
+  // The mark is only ever the server's: before the question it is read again (a few bytes), so a copy of the channels
+  // kept in this browser can neither invent a mark nor keep one the server has taken away.
+  const ytMarkAsk = {};
+  const onChan = (key) => H.active && H.route.page === "channel" && H.route.key === key;
+  function ytMarkFresh(key, maxAge = 0) {
+    const a = ytMarkAsk[key];
+    if (a && (a.pending || now() - a.at < maxAge)) return a.p;
+    const rec = { at: now(), pending: true };
+    rec.p = R().rest("GET", `channels/${key}/yt_expired`).then((m) => {
+      rec.pending = false;
+      const c = H.channels[key]; if (!c) return m || null;
+      const had = ytExpired(c);
+      if (m) c.yt_expired = m; else delete c.yt_expired;
+      const keep = LS.get(chKey()); if (keep?.c?.[key]) { if (m) keep.c[key].yt_expired = m; else delete keep.c[key].yt_expired; LS.set(chKey(), keep); }
+      if (had !== !!m && H.active && H.started) {
+        // the lists show the change at once; a channel's own page is drawn again only when the mark went away (a mark
+        // that came brings the question, over a reply being typed)
+        if (onChan(key)) { if (!m) redraw(); } else if (["dash", "yt"].includes(H.route.page) && !isDirty()) render(); else drawSide();
+      }
+      return m || null;
+    }, (err) => { rec.pending = false; delete ytMarkAsk[key]; throw err; });
+    ytMarkAsk[key] = rec;
+    return rec.p;
+  }
+  // a call just met the expiry (portal.js): the server marked the channel before answering, so the mark is read now
+  function markYtExpired(key) {
+    const c = H.channels[key];
+    if (!c || !mine(c)) return;
+    ytMarkFresh(key).then((m) => { if (m && onChan(key)) ytGate(key); }, () => {});
+  }
+  window.addEventListener("vf-yt-expired", (ev) => markYtExpired(ev.detail?.channel));
+  function ytGate(key) {
+    if (!H.active || !ytExpired(H.channels[key]) || q("dialog[data-yt-gate]")) return;
+    // unreadable now (offline): the mark of the copy stands
+    ytMarkFresh(key, 30000).catch(() => true).then((m) => { if (m && onChan(key) && ytExpired(H.channels[key])) ytAsk(key); });
+  }
+  function ytAsk(key) {
+    const c = H.channels[key];
+    if (q("dialog[data-yt-gate]")) return;
+    const re = H.ytRelink;
+    if (re?.key === key && re.w && !re.w.closed) return;   // the sign-in window is open: its answer is awaited
+    const asked = dialog(`<p style="margin:0 0 8px"><b>Đăng nhập YouTube của kênh “${e(c.name)}” đã hết hạn</b></p><p style="margin:0 0 8px">YouTube báo phiên đăng nhập của kênh đã hết hạn hoặc bị thu hồi. Các máy không đăng được video, không đọc được số liệu và bình luận của kênh cho tới khi kết nối lại.</p><p style="margin:0">Bấm <b>Kết nối lại YouTube</b> và chọn đúng tài khoản Google đang giữ kênh.</p>`,
+      "Kết nối lại YouTube", false, false, "", "Về danh sách kênh", true);
+    const d = [...document.querySelectorAll("dialog.vf-dlg")].pop();   // the one just opened (app.js adds it at once)
+    if (d) {
+      d.dataset.ytGate = key;
+      // the third way out: no longer post this channel on YouTube (the overview's "Ngắt", with its own question)
+      const un = document.createElement("button");
+      un.type = "button"; un.className = "btn"; un.style.marginRight = "auto"; un.textContent = "Ngắt YouTube khỏi kênh";
+      un.addEventListener("click", () => d.close("unlink"));
+      d.querySelector(".vf-dlg-act")?.prepend(un);
+    }
+    asked.then((yes) => {
+      const why = d?.returnValue;
+      if (why === "away") return;   // closed by the page itself (left the channel, or signed in again)
+      if (why === "unlink") return void unlinkAsk(key, "youtube").then((done) => { if (!done && onChan(key) && ytExpired(H.channels[key])) ytGate(key); });
+      if (yes) {
+        const w = link(key, "youtube");
+        H.ytRelink = { key, w };
+        if (!w) return;   // no window allowed: this page itself goes to Google
+        // the window's own answer reloads the channels (the "message" below); closed without a new sign-in, the
+        // question comes back (ytGate reads the mark again first)
+        const t = setInterval(() => {
+          if (w && !w.closed) return;
+          clearInterval(t);
+          setTimeout(() => { if (H.ytRelink?.w === w) H.ytRelink = null; delete ytMarkAsk[key]; if (onChan(key) && ytExpired(H.channels[key])) ytGate(key); }, 2500);
+        }, 1000);
+        return;
+      }
+      if (onChan(key)) location.hash = href();   // only the list of channels: the channel's pages wait for the new sign-in (unsaved work is still asked about)
+    });
+  }
+  // "Ngắt": a channel's YouTube / Facebook forgotten by the server (after its question). True once it is done.
+  function unlinkAsk(key, provider, b) {
+    const what = provider === "youtube" ? "YouTube" : "Facebook";
+    return sure(`Ngắt ${what} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa (kết nối lại được bất cứ lúc nào).`, `Ngắt ${what}`).then((y) => {
+      if (!y) return false;
+      let done = false;
+      b?.focus();
+      return run(async () => { await R().fn("linkRemove", { channel: key, provider }); done = true; delete ytMarkAsk[key]; await loadChannels(); render(); }, `Đã ngắt ${what}.`).then(() => done);
     });
   }
   // A channel that already exists on YouTube / Facebook: an empty channel here first (signing in needs one to attach

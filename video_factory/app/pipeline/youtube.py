@@ -95,6 +95,48 @@ def finish_auth(state: str, code: str) -> str:
     return items[0]["snippet"]["title"]
 
 
+_told_expired: dict[str, float] = {}  # channel key -> when this machine last told the hub its login expired
+TELL_EVERY = 6 * 3600
+
+
+def _tell_hub_expired(channel_id: int, token: str, err: Exception) -> None:
+    """A login from the server that Google refuses for good (invalid_grant): the channel is marked on the hub
+    (vf/<uid>/channels/<key>/yt_expired, as the portal's own functions do), so the portal asks the owner to connect
+    it again. At most once per channel every 6 hours from this machine; never when the mark is already there, when
+    the server has a newer login than the one that failed (the owner just connected again), or for a channel the
+    server does not have. Never raises: the upload's own error is what the video shows."""
+    import time
+
+    try:
+        from google.auth.exceptions import RefreshError
+
+        if not isinstance(err, RefreshError) or "invalid_grant" not in str(err):
+            return
+        from .. import cloud, social
+
+        key = social.key_of(channel_id)
+        if not key or time.time() - _told_expired.get(key, 0) < TELL_EVERY:
+            return
+        cfg = cloud._settings()
+        q = lambda s: urllib.parse.quote(str(s), safe="")  # noqa: E731
+        base = f"{cfg['url']}/vf/{q(cfg['uid'])}"
+        ch = f"{base}/channels/{q(key)}"
+        # a read that fails raises (below) and leaves the 6 hours unstarted: only a definite answer counts as told
+        if not cloud._db("GET", f"{ch}/name") or cloud._db("GET", f"{ch}/yt_expired/at"):
+            _told_expired[key] = time.time()  # not on the server, or already marked: nothing to say
+            return
+        vault = cloud._db("GET", f"{cfg['url']}/vfs/{q(cfg['uid'])}/ai/channels/{q(key)}/logins")
+        now_yt = json.loads(json.loads(vault).get("youtube") or "{}") if isinstance(vault, str) else {}
+        if now_yt.get("refresh_token") != json.loads(token).get("refresh_token"):
+            _told_expired[key] = time.time()
+            return  # the server holds another login now: this machine's copy is just old
+        cloud._db("PUT", f"{ch}/yt_expired", {"at": cloud.SERVER_TIME, "why": str(err)[:200], "by": cloud.worker_id()[:60]})
+        _told_expired[key] = time.time()
+        cloud._db("PUT", f"{base}/hub/rev", cloud.now_ms())  # the portal's pages read the channels again and see the mark
+    except Exception:  # noqa: BLE001 - telling the hub is a courtesy; the upload's error stands either way
+        pass
+
+
 def _service(channel_id: int):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
@@ -108,6 +150,8 @@ def _service(channel_id: int):
         try:
             creds.refresh(Request())
         except Exception as e:
+            if from_server:
+                _tell_hub_expired(channel_id, token, e)
             raise YouTubeError(f"Không làm mới được đăng nhập YouTube, hãy kết nối lại kênh ({e}).") from e
         if from_server:  # the renewed login goes back to the server, where every AI machine reads it
             from .. import handover, social

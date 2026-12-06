@@ -9,6 +9,8 @@
 //   vfs/<uid>/ai/settings  {data: "<json>"} (+ vfs/<uid>/ai/set/<name> {v} typed on the portal)
 //   vfs/<uid>/ai/channels/<key>  {logins: "<json {youtube: '<google authorized-user json>', facebook: {...}}>"}
 // in the same shape the machines use, so a worker reads them exactly as before.
+// A YouTube login Google no longer takes is marked on the channel (vf/<uid>/channels/<key>/yt_expired, see ytlogin.js);
+// a new sign-in (linkCallback) or unlinking takes the mark away.
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -21,6 +23,7 @@ const now = () => Date.now();
 const callbackUrl = () => `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/linkCallback`;
 
 const { channelOwner } = require("./access");  // the owner, or a member who manages the channel
+const ytlogin = require("./ytlogin");          // refreshing a channel's YouTube login, and marking one that expired
 const keyOk = (k) => typeof k === "string" && /^[a-z0-9-]{1,60}$/.test(k);
 
 // A value of the vault's AI shelf: the portal's own entry wins over the machines' copy ("" = removed there).
@@ -62,13 +65,8 @@ async function fb(path, params) {
   if (!r.ok || d.error) throw new Error(`Facebook: ${d.error?.message || r.status}`);
   return d;
 }
-async function googleAccess(token) {
-  const t = JSON.parse(token);
-  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: t.client_id, client_secret: t.client_secret, refresh_token: t.refresh_token, grant_type: "refresh_token" }) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Google: ${d.error_description || d.error || r.status} (kết nối lại YouTube cho kênh)`);
-  return d.access_token;
-}
+// the channel's stored login -> an access token; a login Google refuses for good marks the channel (ytlogin.js)
+const googleAccess = (token, uid, key) => ytlogin.access(token, uid, key);
 async function ytChannel(access) {
   const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails,brandingSettings,status&mine=true", { headers: { Authorization: `Bearer ${access}` } });
   const d = await r.json().catch(() => ({}));
@@ -179,7 +177,8 @@ exports.linkCallback = onRequest(async (req, res) => {
       // the same JSON google-auth writes (Credentials.to_json): a worker refreshes and uses it as is
       cur.youtube = JSON.stringify({ token: t.access_token, refresh_token: t.refresh_token, token_uri: "https://oauth2.googleapis.com/token", client_id: c.client_id, client_secret: c.client_secret, scopes: YT_SCOPES });
       await saveLogins(uid, channel, cur);
-      await db().ref(`vf/${uid}/channels/${channel}`).update({ youtube: yt, "unlinked/youtube": null });
+      await db().ref(`vf/${uid}/channels/${channel}`).update({ youtube: yt, "unlinked/youtube": null, yt_expired: null });   // a new sign-in: no longer expired
+      await ytlogin.bump(uid);   // the pages' copy of the channels is read again: the mark is gone, the new face is there
       await ref.remove();
       return res.send(page("Đã kết nối YouTube", `<p>Kênh <b>${esc(yt.title)}</b> đã gắn với kênh trên portal. Có thể đóng cửa sổ này.</p>`, { vf: "link", ok: true, provider: "youtube", channel }));
     }
@@ -217,7 +216,7 @@ exports.linkVideos = onCall(async (req) => {
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube);
+  const access = await googleAccess(cur.youtube, uid, channel);
   const get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || x.status}`); return d; };
   const ch = await get("https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true");
   const uploads = ch.items?.[0]?.contentDetails?.relatedPlaylists?.uploads, out = [];
@@ -249,7 +248,7 @@ exports.linkCharts = onCall(async (req) => {
   if (!keyOk(channel) || (video && !/^[A-Za-z0-9_-]{11}$/.test(String(video)))) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube);
+  const access = await googleAccess(cur.youtube, uid, channel);
   const day = (t) => new Date(t).toISOString().slice(0, 10), end = day(Date.now()), DAYS = 28;
   const rep = async (params) => {
     const u = "https://youtubeanalytics.googleapis.com/v2/reports?" + new URLSearchParams({ ids: "channel==MINE", endDate: end, ...(video ? { filters: `video==${video}` } : {}), ...params });
@@ -285,7 +284,7 @@ exports.linkReply = onCall(async (req) => {
   if (!keyOk(channel) || !/^[A-Za-z0-9_.-]{10,80}$/.test(String(parent || "")) || !body || body.length > 1500) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube);
+  const access = await googleAccess(cur.youtube, uid, channel);
   const r = await fetch("https://www.googleapis.com/youtube/v3/comments?part=snippet", { method: "POST", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
     body: JSON.stringify({ snippet: { parentId: String(parent).split(".")[0], textOriginal: body } }) });
   const d = await r.json().catch(() => ({}));
@@ -300,7 +299,7 @@ exports.linkComments = onCall(async (req) => {
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube);
+  const access = await googleAccess(cur.youtube, uid, channel);
   const get = async (u) => { const x = await fetch(u, { headers: { Authorization: `Bearer ${access}` } }); const d = await x.json().catch(() => ({})); if (!x.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || x.status}`); return d; };
   const me = (await get("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true")).items?.[0]?.id;
   if (!me) return { comments: [] };
@@ -328,7 +327,7 @@ exports.linkChannelText = onCall(async (req) => {
   if (!keyOk(channel)) throw new HttpsError("invalid-argument", "Yêu cầu không hợp lệ.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const access = await googleAccess(cur.youtube, uid, channel), auth = { Authorization: `Bearer ${access}` };
   const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings&mine=true", { headers: auth });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || r.status}`);
@@ -358,7 +357,7 @@ exports.linkChannelBanner = onCall({ timeoutSeconds: 120, memory: "512MiB" }, as
   if (raw.length < 10000 || raw.length > 6 * 1024 * 1024) throw new HttpsError("invalid-argument", "Ảnh bìa phải nhỏ hơn 6 MB.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const access = await googleAccess(cur.youtube, uid, channel), auth = { Authorization: `Bearer ${access}` };
   const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=brandingSettings&mine=true", { headers: auth });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpsError("unavailable", `YouTube: ${d.error?.message || r.status}`);
@@ -385,7 +384,7 @@ exports.linkVideoDelete = onCall({ timeoutSeconds: 120 }, async (req) => {
   if (!keyOk(channel) || !ids.length || ids.length > 25) throw new HttpsError("invalid-argument", "Chọn từ 1 tới 25 video.");
   const cur = await logins(uid, channel);
   if (!cur.youtube) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server.");
-  const access = await googleAccess(cur.youtube), auth = { Authorization: `Bearer ${access}` };
+  const access = await googleAccess(cur.youtube, uid, channel), auth = { Authorization: `Bearer ${access}` };
   const me = await (await fetch("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true", { headers: auth })).json().catch(() => ({}));
   const mine = me.items?.[0]?.id;
   if (!mine) throw new HttpsError("unavailable", "Không đọc được kênh YouTube của đăng nhập này.");
@@ -410,7 +409,7 @@ exports.linkStats = onCall(async (req) => {
   const cur = await logins(uid, channel), out = {}, errors = [];
   if (cur.youtube) {
     try {
-      out.youtube = await ytChannel(await googleAccess(cur.youtube));
+      out.youtube = await ytChannel(await googleAccess(cur.youtube, uid, channel));
       // "hôm nay +N": the first reading of each day (Vietnam time) is kept; today's gain is now minus that
       const ref = db().ref(`vf/${uid}/channels/${channel}/youtube`), prev = (await ref.get()).val() || {};
       const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -422,7 +421,7 @@ exports.linkStats = onCall(async (req) => {
       const base = keep ? prev : fromPrev ? { day0_views: prev.views, day0_subs: prev.subs, day0_at: prev.stats_at } : { day0_views: out.youtube.views, day0_subs: out.youtube.subs, day0_at: now() };
       Object.assign(out.youtube, { day0: today, day0_views: base.day0_views ?? out.youtube.views, day0_subs: base.day0_subs ?? out.youtube.subs, day0_at: base.day0_at || now() });
       await ref.set(out.youtube);
-    } catch (e) { errors.push(e.message); }
+    } catch (e) { errors.push(e.message); if (ytlogin.isExpired(e)) out.yt_expired = true; }   // the page asks for a new sign-in
   } else {  // no login on the server yet: at least the avatar and name, from the channel's public page
     const known = (await db().ref(`vf/${uid}/channels/${channel}/youtube`).get()).val() || {};
     if (known.channel_id && /^UC[\w-]{20,}$/.test(known.channel_id)) {
@@ -443,6 +442,7 @@ exports.linkRemove = onCall(async (req) => {
   delete cur[provider];
   await saveLogins(uid, channel, cur);
   // machines holding this login drop it when they see this (a login the server just lacks is never dropped)
-  await db().ref(`vf/${uid}/channels/${channel}`).update({ ...(provider === "youtube" ? { youtube: null } : { facebook: "", fb: null }), [`unlinked/${provider}`]: now() });
+  await db().ref(`vf/${uid}/channels/${channel}`).update({ ...(provider === "youtube" ? { youtube: null, yt_expired: null } : { facebook: "", fb: null }), [`unlinked/${provider}`]: now() });
+  await ytlogin.bump(uid);   // after the channel changed (saveLogins moved it before): no page keeps the old copy
   return { ok: true };
 });
