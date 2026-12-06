@@ -43,33 +43,28 @@ SOUNDS = Path(__file__).parent / "static" / "sounds"  # made once with Rơm Vàn
 
 
 def _sound() -> Path | None:
-    """This machine's warning: "Ối anh Hùng ơi! Máy 4090 oẳng rồi! Login lại Claude đi anh ơi! Toang rồi!" (4090,
-    5070, else "máy này"), chosen by the machine's name or its graphics card."""
+    """This machine's warning: "Ối anh Hùng ơi! Máy 4090 oẳng rồi! Login lại Claude đi anh ơi! Toang rồi!" (4090 or
+    5070, by the machine's name or its graphics card); None on any other machine."""
     seen = str(config.get("cloud_worker_name") or "") + " " + os.environ.get("COMPUTERNAME", "")
     try:
         seen += " " + subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
                                      timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     except Exception:  # noqa: BLE001
         pass
-    for k in ("4090", "5070"):
+    for k in ("4090", "5070"):   # only anh Hùng's two machines speak (the owner's choice); any other stays quiet
         if k in seen and (SOUNDS / f"claude_out_{k}.wav").is_file():
             return SOUNDS / f"claude_out_{k}.wav"
-    f = SOUNDS / "claude_out_any.wav"
-    return f if f.is_file() else None
+    return None
 
 
 def say() -> None:
-    """Three warning chimes, then this machine's warning twice (Windows' English voice only if the file is missing)."""
-    if os.name != "nt":
+    """Three warning chimes, then this machine's warning twice; nothing on a machine other than the 4090 and the 5070."""
+    wav = _sound() if os.name == "nt" else None
+    if not wav:
         return
-    wav = _sound()
-    ps = "1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 600 };"
-    if wav:
-        w = str(wav).replace("'", "''")
-        ps += f"$p = New-Object System.Media.SoundPlayer('{w}'); $p.PlaySync(); Start-Sleep -Milliseconds 700; $p.PlaySync()"
-    else:
-        ps += ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100;"
-               "$s.Speak('Help! Claude is signed out on this machine! Open a terminal, type claude, and sign in again!')")
+    w = str(wav).replace("'", "''")
+    ps = ("1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 600 };"
+          f"$p = New-Object System.Media.SoundPlayer('{w}'); $p.PlaySync(); Start-Sleep -Milliseconds 700; $p.PlaySync()")
     enc = base64.b64encode(ps.encode("utf-16-le")).decode()
     try:
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],
