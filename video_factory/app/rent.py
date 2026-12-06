@@ -644,6 +644,39 @@ def _keep_logs(prov: Provider, pod_id: str, log) -> None:
     log(f"Máy {pod_id} in ra lúc kẹt: " + " | ".join(x.strip()[:160] for x in last))
 
 
+BOOT_MORE = 3          # minutes more for a machine past the stall time that is still moving
+COMFY_START_MAX = 10   # how long ComfyUI may take to start before a machine is given up (minutes, from its first wait line)
+
+
+def _still_booting(prov, pod_id: str, seen: dict) -> str:
+    """Why a machine past the stall time is still worth waiting for ('' = it is not): it printed new lines since the
+    last check (the waiter's own "curl ... 8188" lines do not count), it says it is ready, or ComfyUI has been starting
+    for less than COMFY_START_MAX minutes."""
+    get = getattr(prov, "logs", None)
+    if not get:
+        return ""
+    try:
+        text = get(pod_id) or ""
+    except Exception:  # noqa: BLE001
+        return ""
+    lines = [x for x in text.splitlines() if x.strip() and not x.startswith("curl:")]
+    if not lines:
+        return ""
+    if any(x.startswith("[boot] ready") for x in lines):
+        return "đã báo sẵn sàng, chờ địa chỉ"
+    last = lines[-1]
+    now = time.time()
+    if last.startswith("[boot] comfyui"):
+        since = seen.setdefault("comfy", now)
+        if now - since < 60 * COMFY_START_MAX:
+            return "ComfyUI đang khởi động"
+        return ""
+    if seen.get("last") != (len(lines), last):
+        seen["last"] = (len(lines), last)
+        return f"mới in: {last[:80]}"
+    return ""
+
+
 def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     from . import proc
 
@@ -651,6 +684,7 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     limit = start + 60 * float(config.get("gpu_boot_minutes") or 45)
     stall = 60 * float(config.get("gpu_stall_minutes") or 12)   # no answer from the machine for this long: another host
     base, said, shown = None, 0.0, ""
+    seen: dict = {}   # _still_booting's memory of what the machine printed at the last check
     step = getattr(log, "step", None) or (lambda t: None)   # the waiting video's row says how the boot goes
     while time.time() < limit:
         proc.check()
@@ -660,7 +694,14 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
         mins = (time.time() - start) / 60
         msg = info.get("msg") or ""
         if not base and time.time() - start > stall:
-            raise Stalled(f"Máy {pod_id} chưa trả lời sau {mins:.0f} phút ({msg or info.get('phase') or 'đang tải'}).")
+            # still moving (new lines in what it prints, or ComfyUI starting up): a few more minutes, up to the boot
+            # limit - two machines on 2026-12-06 were dropped as stalled at 12 minutes while ComfyUI was starting,
+            # one of them printing "[boot] ready" as it was deleted
+            more = _still_booting(prov, pod_id, seen)
+            if not more:
+                raise Stalled(f"Máy {pod_id} chưa trả lời sau {mins:.0f} phút ({msg or info.get('phase') or 'đang tải'}).")
+            stall += 60 * BOOT_MORE
+            log(f"Máy thuê {pod_id} khởi động chậm nhưng vẫn đang chạy ({more}): chờ thêm {BOOT_MORE} phút.")
         if not shown:
             try:
                 step(f"GPU thuê: đang khởi động {mins:.0f} phút" + (f" · {msg}" if msg else ""))
