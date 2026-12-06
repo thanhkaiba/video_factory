@@ -1699,7 +1699,9 @@ CLOSE_FRAMING = ("FRAMING: this channel animates EVERY scene and frames it close
                  "`establishing` or `wide` view only to open a new place or time, at most one scene in ten. One person in "
                  "the picture is best, two when they face each other; three only when the story cannot be told otherwise. "
                  "The person who speaks a line is the one in the picture, facing the camera or three-quarter, close enough "
-                 "to see the mouth. Never a crowd: a gathering is two people near the camera with the rest out of the frame.")
+                 "to see the mouth; when the one they speak to is in the picture too, the speaker looks at them, not at the "
+                 "camera: over the listener's shoulder (the listener's back near the camera at one side, the speaker "
+                 "beyond, turned three-quarter towards them) or both side-on facing each other. Never a crowd: a gathering is two people near the camera with the rest out of the frame.")
 
 
 @llm.acting("visual")

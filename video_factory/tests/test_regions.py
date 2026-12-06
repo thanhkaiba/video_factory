@@ -74,6 +74,14 @@ class RegionsTest(unittest.TestCase):
         self.assertNotIn("people", head)
         self.assertEqual(sets.scene_boxes(self.ch, {}, {**sc, "layout": [], "things": []}, (1344, 768)), ([], "", ""))
 
+    def test_the_speaker_looks_at_the_one_spoken_to(self):
+        sc = {**self.sc, "speakers": ["Cường"], "layout": [{**self.sc["layout"][0], "facing": "front"}, self.sc["layout"][1]]}
+        rows = json.loads(sets.scene_boxes(self.ch, {}, sc, (1344, 768))[2])
+        self.assertIn("towards Huệ on the right", rows[0]["desc"])
+        self.assertNotIn("facing the viewer", rows[0]["desc"])
+        alone = {**sc, "layout": sc["layout"][:1]}   # alone in the picture: facing the camera stays
+        self.assertIn("facing the viewer", json.loads(sets.scene_boxes(self.ch, {}, alone, (1344, 768))[2])[0]["desc"])
+
     def test_hands_come_in_from_the_bottom(self):
         sc = {"shot": "hands", "cast": ["Huệ"], "props": ["the bamboo stake"], "layout": [],
               "things": [{"what": "row of bamboo stakes", "x": 0, "y": .15, "w": 1, "h": .7},

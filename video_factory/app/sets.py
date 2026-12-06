@@ -218,7 +218,11 @@ SCENE_RULES = (
     "old and young, dress as they did there and then; "
     "e) each character in the scene keeps ONLY their own clothes and hair (one woman's headscarf never on another); "
     "f) one moment in one place: never two places side by side, never a row of people facing the camera unless the "
-    "scene is a line-up.")
+    "scene is a line-up; "
+    "g) whoever speaks to someone in the picture looks at that person: over that person's shoulder (the listener near "
+    "the camera at one side, seen from behind, the speaker beyond them turned towards them, three-quarter, the mouth "
+    "seen) or both seen from the side facing each other; never the listener behind the speaker's back while the "
+    "speaker faces the camera (Tập 4: Thảo spoke to Huệ looking at the audience).")
 
 
 def plan(ch: dict, sb: dict, log) -> dict:
@@ -733,7 +737,13 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         if face is not None and face.exists() and f["facing"] != "back" and len(refs) < 3:
             refs.append((f"{name}'s face", face))
             tie = f"{name}, the person of reference image {len(refs)}: "
-        desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {FACING_WORDS[f['facing']]}" + (f", {feel}" if feel else "")
+        facing = FACING_WORDS[f["facing"]]
+        others = [o for o in figs if o is not f]
+        if f["facing"] == "front" and others and f["who"] in (sc.get("speakers") or []):
+            # the one who speaks looks at the one spoken to, not at the audience (Tập 4 scene 6)
+            o = min(others, key=lambda o: abs(o["x"] - f["x"]))
+            facing = f"turned three-quarter towards {_who(o, as_)} on the {'right' if o['x'] > f['x'] else 'left'}, looking at them as they speak, face and mouth seen"
+        desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {facing}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")
     props = {x for p in sc.get("props") or [] for x in re.findall(r"[a-z]{3,}", str(p).lower())} - {"the", "and", "with"}
