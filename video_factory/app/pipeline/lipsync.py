@@ -197,9 +197,14 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
         w, h = clip_size(fmt)
         from .images import positive
 
-        prompt = ((positive(motion).rstrip(". ") + ". ") if motion else "") + ("The person speaks, the mouth moving clearly with the words, the eyes "
-                  "and head turned where they are in the picture (towards the one they talk to), small natural head movements and blinks; the face, hair, clothes and drawing style stay exactly as in "
-                  "the picture; the background and everyone else in it stay still exactly as in the first frame; 2D hand-drawn animation.")
+        # The body acts the line, not only the mouth: "small head movements, everything else exactly as in the first
+        # frame" gave clips that stood still apart from the lips (owner, Tập 4, 2026-12-07); InfiniteTalk animates the
+        # whole body with the voice when the words ask for it (Wan guides: name the movement, its speed and direction)
+        prompt = ((positive(motion).rstrip(". ") + ". ") if motion else "") + ("The person speaks with their whole body, as an actor says this "
+                  "line: the mouth moving clearly with the words, the head and shoulders moving with the feeling of each phrase, a "
+                  "hand gesture or a lean where the words push, the eyes towards the one they talk to, blinking; the face, hair, "
+                  "clothes and drawing style stay as in the picture; anyone else in it listens with the mouth closed, breathing "
+                  "and blinking; leaves, smoke or cloth stir a little; 2D hand-drawn animation.")
         two = None
         mk = masks(people, speaker, w, h, config.DATA / "tmp" / "talk_masks" / stem) if people and speaker else None
         if mk:
