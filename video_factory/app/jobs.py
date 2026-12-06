@@ -17,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, languages, learn, license, llm, proc
+from . import cast, config, costs, db, gates, languages, learn, license, llm, proc, sets
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -170,7 +170,7 @@ def cancel(vid: int) -> None:
     v = db.get_video(vid)
     # a video stopped for the owner (script, reference pictures, final check) or not started is cancelled at once:
     # nothing runs that could be interrupted, and leaving it waiting kept it on the portal as if nothing happened
-    if v and v["status"] in ("queued", "script_review", "refs", "music", "review", "error"):
+    if v and v["status"] in ("queued", "script_review", "refs", "music", "gate", "review", "error"):
         db.update_video(vid, status="cancelled")
     elif vid in busy():
         _interrupt(vid)
@@ -837,6 +837,174 @@ def _fresh_stats(ch: dict, log) -> None:
             log(f"Cập nhật số liệu YouTube của {refresh_stats(ch['id'])} video để AI rút kinh nghiệm.")
         except Exception as e:  # numbers are a bonus; the video goes ahead without them
             log(f"Chưa lấy được số liệu YouTube: {e}")
+
+
+def _sets_wanted(ch: dict, cfg: dict, sb: dict, vid: int, n: int) -> bool:
+    """The owner's review stops are on and pictures are still to be drawn: the sets (sets.py) are made first."""
+    return gates.on(cfg) and bool(ch.get("id")) and any(not scene_files(vid, i)[1].exists() for i in range(n))
+
+
+def _sets_prep(ch: dict, sb: dict, log) -> dict:
+    """The director's part of the sets (each character's marks, the places with their camera positions, the objects),
+    worked out in the background on a copy of the storyboard; _sets_take puts it in."""
+    import copy
+
+    box: dict = {}
+    work = copy.deepcopy(sb)
+
+    def run() -> None:
+        try:
+            names = [x for x in sets.cast_in(work) if cast.find(ch["id"], x)]
+            old = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}
+            changed = sets.give_marks(ch, work, names, log)
+            box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
+            sets.plan(ch, work, log)
+            box["sets"] = work["sets"]
+            box["scenes"] = [(sc.get("setup"), sc.get("props")) for sc in work["scenes"]]
+            box["prompts"] = [sc.get("image_prompt", "") for sc in work["scenes"]]
+        except llm.QuotaError as e:
+            box["quota"] = e
+        except Exception as e:  # noqa: BLE001
+            box["error"] = e
+
+    box["thread"] = threading.Thread(target=run, daemon=True, name="sets-prep")
+    box["thread"].start()
+    return box
+
+
+def _new_looks(sb: dict, looks: dict[str, tuple[str, str]], log) -> None:
+    """A character's new look replaces the old one written into the scenes' picture descriptions."""
+    for name, (old, new) in looks.items():
+        if old and new and old != new:
+            k = 0
+            for sc in sb["scenes"]:
+                if old in (sc.get("image_prompt") or ""):
+                    sc["image_prompt"] = sc["image_prompt"].replace(old, new)
+                    k += 1
+            log(f"Mô tả mới của {name} thay vào {k} cảnh.")
+
+
+def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
+    box["thread"].join()
+    if "quota" in box:
+        raise box["quota"]
+    if "error" in box:
+        log(f"Chưa lập được bộ ảnh mẫu theo đạo diễn ({box['error']}); vẽ theo cách cũ.")
+        return False
+    for sc, text in zip(sb["scenes"], box.get("prompts") or []):   # the director's corrections (sets.SCENE_RULES)
+        if text:
+            sc["image_prompt"] = text
+    _new_looks(sb, box.get("looks") or {}, log)
+    sb["sets"] = box["sets"]
+    for sc, (setup, props) in zip(sb["scenes"], box["scenes"]):
+        for k_, v_ in (("setup", setup), ("props", props)):
+            if v_:
+                sc[k_] = v_
+            else:
+                sc.pop(k_, None)
+    sb["sets_key"] = sets.key(sb)
+    save_storyboard(vid, sb)
+    return True
+
+
+PICTURE_S = 50   # about how long one picture takes on the rented card (with its check): the page's countdown
+
+
+def _set_url(cid: int, f: Path) -> str:
+    rel = f.relative_to(cast._dir(cid)).as_posix()
+    return f"/api/channels/{cid}/setfile/{rel}?t={int(f.stat().st_mtime) if f.exists() else 0}"
+
+
+def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
+    """The characters' sets, then the owner's first stop; the places and objects, then the second."""
+    cid = ch["id"]
+    names = [x for x in sets.cast_in(sb) if cast.find(cid, x)]
+    db.update_video(vid, stage="sheets")
+    say = lambda t: db.update_video(vid, step=t)   # noqa: E731
+    new = sets.draw_sets(ch, sb, names, log, check=lambda: _check(vid), qa=qa)
+    items = []
+    for x in new:
+        who = cast.find(cid, x) or {}
+        items.append({"id": x, "title": x, "text": " · ".join(who.get("marks_vi") or []),
+                      "pics": [{"url": _set_url(cid, sets.pic(cid, x, v)), "label": sets.VIEW_VI[v]} for v in sets.VIEWS if sets.pic(cid, x, v).exists()]})
+
+    def fix_cast(notes: dict[str, str]) -> str:
+        old = {c["name"]: c.get("look", "") for c in cast.load(cid)}
+        changed = sets.give_marks(ch, sb, [x for x in notes if x in names], log, notes=notes)
+        _new_looks(sb, {x: (old.get(x, ""), (cast.find(cid, x) or {}).get("look", "")) for x in changed}, log)
+        learn.add_owner_faults(ch, [f"{x}: {t}" for x, t in notes.items()])
+        save_storyboard(vid, sb)
+        return "vẽ lại bộ ảnh " + ", ".join(notes)
+
+    gates.stop(vid, "cast", items, log, fix_cast, check=lambda: _check(vid), step_text=say)
+    sets.approve(ch, sb, names=new)
+    plan = sb.get("sets") or {}
+    lib = sets.library(cid)
+    todo = sum(1 for p in plan.get("places") or [] for a in p["angles"] if not ((lib["places"].get(p["name"]) or {}).get("angles", {}).get(a["id"]) or {}).get("ok"))
+    todo += sum(1 for o in plan.get("objects") or [] if not (lib["objects"].get(o["name"]) or {}).get("ok"))
+    if not gates.done(vid, "places"):
+        gates.expect(vid, "places", PICTURE_S * todo)
+    newp = sets.draw_places(ch, sb, log, check=lambda: _check(vid))
+    items = [{"id": (f"place:{it['place']}|{it['angle']}" if it["kind"] == "place" else f"object:{it['name']}"),
+              "title": ("Địa điểm: " if it["kind"] == "place" else "Đồ vật: ") + it["title"],
+              "text": "Dùng ở cảnh " + ", ".join(str(i + 1) for i in it["scenes"][:12]),
+              "pics": [{"url": _set_url(cid, it["file"]), "label": ""}]} for it in newp]
+
+    def fix_places(notes: dict[str, str]) -> str:
+        for k_, t in notes.items():
+            kind, _, key_ = k_.partition(":")
+            sets.note_place(ch, kind, key_, t)
+        learn.add_owner_faults(ch, list(notes.values()))
+        return f"vẽ lại {len(notes)} ảnh địa điểm/đồ vật"
+
+    gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say)
+    sets.approve(ch, sb)
+    if not gates.done(vid, "pictures"):
+        gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists()))
+    db.update_video(vid, stage="images")
+
+
+def _pictures_gate(vid: int, ch: dict, sb: dict, log) -> None:
+    """The owner's third stop: every scene's picture with its voice. A note on a picture draws it again from a
+    description rewritten with it; a note on a voice reads the scene again with who speaks and how set anew."""
+    scenes = sb["scenes"]
+    items = []
+    for i, sc in enumerate(scenes):
+        audio, img = scene_files(vid, i)
+        if img.exists():
+            items.append({"id": str(i), "title": f"Cảnh {i + 1}" + (f" · {', '.join(sc.get('cast') or [])}" if sc.get("cast") else ""),
+                          "text": sc.get("narration", ""), "kinds": ["image", "voice"],
+                          "pics": [{"url": f"/files/{vid}/images/{img.name}?t={int(img.stat().st_mtime)}", "label": ""}],
+                          "audio": f"/files/{vid}/audio/{audio.name}?t={int(audio.stat().st_mtime)}" if audio.exists() else ""})
+
+    def fix(notes: dict[str, str]) -> str:
+        pics, voices = {}, {}
+        for k_, t in notes.items():
+            i_, _, kind = k_.partition("/")
+            if i_.isdigit() and int(i_) < len(scenes):
+                (voices if kind == "voice" else pics)[int(i_)] = t
+        for i, t in pics.items():
+            scenes[i]["owner_fix"] = {"image": t}
+            scene_files(vid, i)[1].unlink(missing_ok=True)
+            alt_file(vid, i).unlink(missing_ok=True)
+            clip_file(vid, i).unlink(missing_ok=True)
+            scenes[i].pop("alt_prompt", None)
+        if voices:
+            try:
+                script.apply_voice_notes(ch, sb, voices, log)
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception as e:  # noqa: BLE001 - read again as it was: still a new take
+                log(f"Chưa sửa được cách đọc theo góp ý ({e}); đọc lại như cũ.")
+            for i in voices:
+                scene_files(vid, i)[0].unlink(missing_ok=True)
+                scenes[i].pop("paced", None)
+                scenes[i].pop("emoted", None)
+        learn.add_owner_faults(ch, list(pics.values()))
+        save_storyboard(vid, sb)
+        return ", ".join([*(f"ảnh cảnh {i + 1}" for i in sorted(pics)), *(f"giọng cảnh {i + 1}" for i in sorted(voices))])
+
+    gates.stop(vid, "pictures", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t))
 
 
 def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) -> dict[str, Path]:
@@ -1755,7 +1923,7 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
     return out, sure
 
 
-def _check_clip(clip: Path, scene: dict, log) -> tuple[bool, str]:
+def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) -> tuple[bool, str]:
     """An AI clip judged from six of its frames, first to last, side by side (script.check_clip). A check that cannot
     be made keeps the clip: it is no worse than before the check existed."""
     strip = clip.with_suffix(".strip.jpg")
@@ -1770,7 +1938,7 @@ def _check_clip(clip: Path, scene: dict, log) -> tuple[bool, str]:
         picks = "+".join(f"eq(n\\,{round(k * (n - 1) / 5)})" for k in range(6))
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=400:-2,tile=6x1:padding=6",
              "-frames:v", "1", "-q:v", "3", str(strip)])
-        return script.check_clip(strip, scene)
+        return script.check_clip(strip, scene, rules)
     except llm.QuotaError:
         raise
     except Exception as e:  # noqa: BLE001
@@ -2109,6 +2277,14 @@ def run_pipeline(vid: int) -> None:
     if _ahead_only() and tts.engine_for(cfg) not in tts.CPU_ENGINES:
         return _ahead_stop(vid, log, "kịch bản")
     # 2. voice ------------------------------------------------------------------
+    # the owner's review stops (gates.py): the director's choice of looks, places and objects is made while the voices
+    # are read, so the rented machine never waits for it
+    prep = None
+    if _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
+        prep = _sets_prep(ch, sb, log)
+    if gates.on(cfg) and not gates.done(vid, "cast"):
+        gates.expect(vid, "cast", 8 * sum(1 for i in range(n) if not scene_files(vid, i)[0].exists()) + 120
+                     + 50 * len(sets.VIEWS) * sum(1 for x in sets.cast_in(sb) if not (cast.find(ch.get("id"), x) or {}).get("sheet_ok")))
     stage("voice", 0.10)
     directing = cfg.get("voice_direction", True)
     todo = [(tts.directed(sc.get("spoken") or sc["narration"], sc.get("delivery", "") if directing else "", cfg), scene_files(vid, i)[0]) for i, sc in enumerate(scenes) if not scene_files(vid, i)[0].exists()]
@@ -2225,7 +2401,15 @@ def run_pipeline(vid: int) -> None:
         learn.apply(sb, learner.rules, learner.mine)
         if sb.get("learned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
             log(f"Dặn máy vẽ theo kinh nghiệm của kênh: tránh {', '.join(learn.avoids(sb))}.")
-    faces = _portraits(ch, sb, scenes, img_backend, log) if any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
+    use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend == "comfyui"
+    if use_sets:
+        if prep is None and sb.get("sets_key") != sets.key(sb):
+            prep = _sets_prep(ch, sb, log)
+        if prep is not None and not _sets_take(prep, sb, vid, log):
+            use_sets = False
+    if use_sets:
+        _sets_gates(vid, ch, sb, log, qa)
+    faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
     planned = any(sc.get("shot") for sc in scenes)
@@ -2234,7 +2418,7 @@ def run_pipeline(vid: int) -> None:
     face_shots = ("close", "medium") if local_faces else ("close",)
     # on this machine (free): a full-length picture of each character for the wider shots, and a picture of each place
     # the story comes back to; every scene there is drawn from them (switch: "scene_refs" in the channel's settings)
-    sheets = local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
+    sheets = not use_sets and local_faces and cfg.get("scene_refs") is not False and any(not scene_files(vid, i)[1].exists() for i in range(n))
     if sheets and img_backend != "comfyui":
         from .setup import comfy
 
@@ -2267,6 +2451,11 @@ def run_pipeline(vid: int) -> None:
 
     def brief(i: int, sc: dict, note: str = "") -> tuple[str, list]:
         """One scene's prompt and reference pictures (who is in it, its place, the sides' dress and arms)."""
+        if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
+            here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+            prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here)
+            got, lead = sets.scene_refs(ch, sb, sc)
+            return (f"{lead} {prompt}" if got else prompt), [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
         # prompt may lose), and its costume reference when there is room among the references
@@ -2399,6 +2588,11 @@ def run_pipeline(vid: int) -> None:
             draw(i, scenes[i], scene_files(vid, i)[1], note=f"Important: {problem}")
         sb["continuity_checked"] = True
         save_storyboard(vid, sb)
+
+    if gates.on(cfg):   # the owner's third stop: the pictures with their voices
+        _pictures_gate(vid, ch, sb, log)
+        if not gates.done(vid, "clips"):
+            gates.expect(vid, "clips", 400)
 
     # made here only up to the pictures, for another machine (handoff: "Làm trước cho máy khác"): packed and handed over
     from . import handoff
@@ -2539,6 +2733,31 @@ def run_pipeline(vid: int) -> None:
             log("Bạn đánh dấu clip lỗi: làm lại " + ", ".join(f"cảnh {j + 1}" for j in sorted(mine)) + " ngay trên máy này.")
             return True
 
+        clip_rules = learn.owner_faults(ch, "clip")
+        clip_gate = gates.on(cfg) and not gates.done(vid, "clips")   # the owner's fourth stop: the first two clips
+
+        def clips_gate(shown: list[int]) -> None:
+            items = [{"id": str(j), "title": f"Cảnh {j + 1}", "text": scenes[j].get("narration", ""),
+                      "video": f"/files/{vid}/motion/{clip_file(vid, j).name}?t={int(clip_file(vid, j).stat().st_mtime)}"} for j in shown]
+
+            def fix(notes: dict[str, str]) -> str:
+                got = {int(k_): t for k_, t in notes.items() if k_.isdigit() and int(k_) < len(scenes)}
+                if script.has_key():
+                    try:
+                        script.apply_owner_fixes(ch, sb, {j: {"clip": t} for j, t in got.items()}, log)
+                    except (Cancelled, llm.QuotaError):
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        log(f"Chưa viết lại được chuyển động theo góp ý ({e}).")
+                for j, t in got.items():
+                    scenes[j]["clip_fault"] = t
+                    clip_file(vid, j).unlink(missing_ok=True)
+                learn.add_owner_faults(ch, list(got.values()), "clip")
+                save_storyboard(vid, sb)
+                return "làm lại clip " + ", ".join(f"cảnh {j + 1}" for j in sorted(got))
+
+            gates.stop(vid, "clips", items, log, fix, check=lambda: _check(vid), step_text=lambda t: db.update_video(vid, step=t))
+
         with _flag_lock:
             _clips_open.add(vid)
             _clip_flags.pop(vid, None)
@@ -2548,6 +2767,16 @@ def run_pipeline(vid: int) -> None:
                 while True:
                     _check(vid)
                     take_flags()
+                    if clip_gate:
+                        shown = [j for j in wanted if clip_file(vid, j).exists()][:2]
+                        if len(shown) >= 2 or (shown and not work and not pend):
+                            if pend:   # the clip in hand is settled first: nothing made is thrown away by a note
+                                settle(pend)
+                                pend = None
+                                continue
+                            clip_gate = False
+                            clips_gate(shown)
+                            continue
                     if not work and not pend:
                         # the owner has the clips open on the video page: a little time to look at the last ones (up
                         # to 90 s from the last clip done; the rented machine is up anyway and costs little meanwhile)
@@ -2570,7 +2799,7 @@ def run_pipeline(vid: int) -> None:
                         settle(pend)
                         pend = None
                     if clip_qa:
-                        fut = pool.submit(_check_clip, f, scenes[i], log)
+                        fut = pool.submit(_check_clip, f, scenes[i], log, clip_rules)
                     else:
                         fut = Future()
                         fut.set_result((True, ""))
@@ -4018,7 +4247,25 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     WORKING_SINCE[vid] = seg_start   # the portal shows the time worked so far (hub._job_view)
     images._log_hook = lambda m, v=vid: db.log(v, m)   # "giữ mát" says its rests in this video's log
     try:
-        run_pipeline(vid)
+        for _turn in range(6):   # an owner's notes at a review stop: the noted parts were dropped, the run goes over the video again
+            try:
+                run_pipeline(vid)
+                break
+            except gates.Again as e:
+                db.log(vid, f"Làm lại theo góp ý của bạn: {e}. Phần đã duyệt giữ nguyên, video tự đi tiếp.")
+    except gates.GateStop as e:
+        # the owner pressed Dừng at a review stop, or did not answer in time: the video waits there and the rented GPU
+        # is given back now (the owner's rule: a stop never keeps the machine billing); an answer later starts it again
+        db.update_video(vid, status="gate", error="")
+        db.log(vid, f"{e} Khi bạn duyệt, video chạy tiếp từ bước này.")
+        try:
+            from . import rent
+
+            if rent.live() and not any(x["id"] != vid and x["status"] == "queued" for x in db.list_videos()):
+                rent.stop_now()
+                rent.destroy("dừng ở bước duyệt")
+        except Exception as e2:  # noqa: BLE001 - the idle timer gives it back anyway
+            db.log(vid, f"Chưa trả được máy GPU ngay ({e2}); nó tự trả khi hết việc.")
     except Cancelled:
         if vid in _cancel:
             db.update_video(vid, status="cancelled")

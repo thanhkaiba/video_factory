@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -1894,6 +1894,37 @@ def video_clips(vid: int):
     cfg = (db.get_channel(_video(vid)["channel_id"]) or {}).get("config", {})
     return {"open": vid in jobs._clips_open, "clips": out,
             "wanted": min(sum(1 for sc in sb["scenes"] if sc.get("video_prompt")), int(cfg.get("ai_clips") or 0))}
+
+
+@app.post("/api/videos/{vid}/gate")
+def video_gate(vid: int, body: dict):
+    """The owner's answer at a review stop (gates.py): {"action": "go" | "stop", "notes": {item id: text}}. Go: the
+    notes are acted on and the video goes on by itself (a video already stopped there is queued again). Stop: the
+    video stops at this step and the rented GPU is given back."""
+    v = _video(vid)
+    notes = {str(k): str(t) for k, t in (body.get("notes") or {}).items() if str(t or "").strip()}
+    try:
+        got = gates.answer(vid, str(body.get("action") or ""), notes)
+    except ValueError as e:
+        _fail(e)
+    step = gates.STEPS.get(got["step"], got["step"])
+    if body.get("action") == "stop":
+        db.log(vid, f"Bạn bấm Dừng ở bước duyệt {step}: video dừng, trả máy GPU.")
+    else:
+        db.log(vid, f"Bạn duyệt {step}" + (f" với {len(notes)} góp ý: app sửa rồi tự đi tiếp." if notes else ": đi tiếp."))
+    if got["resume"] and v["status"] == "gate":
+        jobs.enqueue(vid)
+    return {"ok": True, **got}
+
+
+@app.get("/api/channels/{cid}/setfile/{path:path}")
+def channel_set_file(cid: int, path: str):
+    """A picture of the channel's character sets or place library (cast/<id>/...), for the review stops."""
+    root = cast._dir(cid).resolve()
+    f = (root / path).resolve()
+    if root not in f.parents or not f.is_file() or f.suffix.lower() not in (".jpg", ".png"):
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/videos/{vid}/clip_flag")

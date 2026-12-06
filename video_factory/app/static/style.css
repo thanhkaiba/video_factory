@@ -472,3 +472,15 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
   background: color-mix(in srgb, var(--ok, #2e9d5b) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok, #2e9d5b) 40%, transparent); }
 .rv-approve .btn { margin-left: auto; }
 .rv-approve select { min-height: 36px; }
+
+/* the owner's review stops (gates.py) */
+.card.gate { border: 2px solid var(--warn, #d97706); }
+.gate .gitems { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin: 10px 0; }
+.gate .gitem { border: 1px solid var(--line, #e5e7eb); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.gate .gmedia { display: flex; flex-wrap: wrap; gap: 6px; }
+.gate .gpic { margin: 0; text-align: center; font-size: 12px; }
+.gate .gpic img { height: 150px; border-radius: 6px; display: block; }
+.gate .gvid { width: 100%; border-radius: 6px; }
+.gate audio { width: 100%; height: 32px; }
+.gate .gnote { width: 100%; }
+.vstep.gate-on { color: var(--warn, #b45309); font-weight: 600; }

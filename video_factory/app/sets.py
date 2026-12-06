@@ -1,0 +1,487 @@
+"""The reference pictures of an episode, made before its scenes and shown to the owner (gates.py) - the owner's way of
+working with the review stops (channel setting owner_gates, Rơm Vàng 2026-12-06):
+
+- each character: a set of five pictures - a head-and-shoulders portrait with the face large and sharp, then the whole
+  body from the front, the left, the right and the back, all drawn from that one face, and checked to be the same person.
+  Before the first set the art director gives every character marks of their own that nobody else in the cast shares
+  (hair colour and style, build, main colour of the clothes, one sign seen from afar), so a glance tells who is who.
+  An approved set is kept for the channel (cast.json "sheet_ok") and never drawn again.
+- the episode's main places (in two scenes or more), from the camera positions the director says its scenes need, and
+  the main objects the story keeps coming back to (a stake, a hoe). Kept in the channel's library (cast/<id>/sets/):
+  once approved, a later episode that goes back there draws from them instead of making them again.
+
+The scenes are then drawn from these: at most two characters' faces, the place from that camera position, one object.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+
+from . import cast, config, llm
+
+RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
+VIEWS = ("portrait", "front", "left", "right", "back")
+VIEW_VI = {"portrait": "chân dung", "front": "toàn thân trước", "left": "nghiêng trái", "right": "nghiêng phải", "back": "phía sau"}
+TURN = {"left": "seen from the side, in profile, facing LEFT of the frame",
+        "right": "seen from the side, in profile, facing RIGHT of the frame",
+        "back": "seen from BEHIND, back to the camera: the back of the head, the hair and the back of the clothes"}
+
+
+# --- where things are kept ----------------------------------------------------------------------------------------
+def pic(cid: int, name: str, view: str) -> Path:
+    return cast.portrait(cid, name) if view == "portrait" else cast.angle(cid, name, view)
+
+
+def _lib_dir(cid: int) -> Path:
+    d = cast._dir(cid) / "sets"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def library(cid: int) -> dict:
+    try:
+        return json.loads((_lib_dir(cid) / "library.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"places": {}, "objects": {}}
+
+
+def save_library(cid: int, lib: dict) -> None:
+    (_lib_dir(cid) / "library.json").write_text(json.dumps(lib, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def plate(cid: int, place: str, angle: str) -> Path:
+    return _lib_dir(cid) / f"{cast.slug(place)}__{cast.slug(angle)}.png"
+
+
+def thing(cid: int, name: str) -> Path:
+    return _lib_dir(cid) / f"obj__{cast.slug(name)}.png"
+
+
+# --- the art director's part ---------------------------------------------------------------------------------------
+MARKS_SCHEMA = {"type": "object", "properties": {"cast": {"type": "array", "items": {"type": "object", "properties": {
+    "name": {"type": "string"}, "face": {"type": "string"}, "look": {"type": "string"},
+    "marks_vi": {"type": "array", "items": {"type": "string"}}},
+    "required": ["name", "face", "look", "marks_vi"], "additionalProperties": False}}},
+    "required": ["cast"], "additionalProperties": False}
+
+
+def give_marks(ch: dict, sb: dict, names: list[str], log, notes: dict[str, str] | None = None) -> list[str]:
+    """Every character in `names` without marks (or with an owner's note) gets a look of their own: hair colour and
+    style, build, the main colour of the clothes and one sign seen from afar, none of them shared with anyone else in
+    the cast. Returns the names changed (their old pictures are dropped)."""
+    from .pipeline import script
+
+    cid = ch["id"]
+    people = cast.load(cid)
+    notes = notes or {}
+    todo = [c for c in people if c["name"] in names and (c["name"] in notes or not c.get("marks_vi"))]
+    if not todo:
+        return []
+    others = [c for c in people if c not in todo and (c.get("marks_vi") or c.get("sheet_ok"))]
+    rows = "\n".join(f"- {c['name']}: {c.get('look', '')}" + (f"\n  OWNER'S CORRECTION (must be followed): {notes[c['name']]}" if c["name"] in notes else "")
+                     for c in todo)
+    fixed = "\n".join(f"- {c['name']}: {c.get('look', '')}" for c in others)
+    out = script._ask(
+        script._system(ch),
+        "You are the art director fixing how each recurring character looks, once, for the whole series. A viewer must "
+        "tell every character from every other one at a glance - even small in a wide shot, even from behind. Rewrite "
+        "the characters below. For each give:\n"
+        "- `look`: 45-80 words of English a painter can follow every time: age and gender first, build and height, face "
+        "(shape, skin, eyes, brows, one feature of their own), HAIR COLOUR AND HAIR STYLE (always both, exactly: 'jet-black "
+        "hair in a low tight bun', 'grey hair cropped very short'), then the clothes they ALWAYS wear with exact colours "
+        "(top, bottom, footwear). Only what never changes: no hat, tool, basket or bowl that belongs to a moment (those "
+        "go in the scenes), no expression, no pose.\n"
+        "- `face`: 25-45 words for a head-and-shoulders portrait: age, gender, face, hair colour and style, the collar "
+        "and colour of the top. Nothing below the shoulders.\n"
+        "- `marks_vi`: 3-4 short Vietnamese phrases, the signs that tell this person apart at a glance (dáng người, "
+        "màu và kiểu tóc, màu áo chủ đạo, một nét riêng).\n"
+        "Rules: no two characters share the main colour of their top, nor the same hair colour AND style, nor the same "
+        "build AND height; a sign seen from afar or from behind for each (a bun, a stoop, a bald crown, a big frame, a "
+        "patched shoulder). Keep each person's age, gender, role and the time and place of the story "
+        f"({sb.get('period_look') or sb.get('setting') or ''}): clothes and hair as people there really had them. Keep "
+        "what the old look got right; change what clashes with another character. An owner's correction is followed "
+        "exactly.\n\nCharacters to write:\n" + rows
+        + (f"\n\nAlready fixed (do not change; do not copy their colours, hair or build):\n{fixed}" if fixed else ""),
+        MARKS_SCHEMA, max_tokens=6000, role="director")
+    got = {str(c.get("name")): c for c in out.get("cast") or []}
+    changed = []
+    for c in people:
+        new = got.get(c["name"])
+        if c in todo and new and new.get("look") and new.get("face"):
+            c["look"] = " ".join(str(new["look"]).split())[:900]
+            c["face"] = " ".join(str(new["face"]).split())[:500]
+            c["marks_vi"] = [str(x).strip()[:80] for x in new.get("marks_vi") or []][:4]
+            c.pop("sheet_ok", None)
+            changed.append(c["name"])
+    cast.save(cid, people)
+    for name in changed:
+        for v in VIEWS:
+            pic(cid, name, v).unlink(missing_ok=True)
+    if changed:
+        log("Đạo diễn đặt dấu nhận diện riêng cho: " + ", ".join(changed) + ".")
+    return changed
+
+
+SETS_SCHEMA = {"type": "object", "properties": {
+    "places": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "look": {"type": "string"},
+        "angles": {"type": "array", "items": {"type": "object", "properties": {
+            "id": {"type": "string"}, "view": {"type": "string"}, "view_vi": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "integer"}}},
+            "required": ["id", "view", "view_vi", "scenes"], "additionalProperties": False}}},
+        "required": ["name", "look", "angles"], "additionalProperties": False}},
+    "objects": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string"}, "name_vi": {"type": "string"}, "look": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "integer"}}},
+        "required": ["name", "name_vi", "look", "scenes"], "additionalProperties": False}},
+    "fixes": {"type": "array", "items": {"type": "object", "properties": {"index": {"type": "integer"}, "image_prompt": {"type": "string"}},
+                                         "required": ["index", "image_prompt"], "additionalProperties": False}}},
+    "required": ["places", "objects", "fixes"], "additionalProperties": False}
+
+# what the owner found wrong in the pictures of Rơm Vàng Tập 4 (2026-12-06), for the director to correct in the scenes
+SCENE_RULES = (
+    "a) a person spoken to, answered or looked at in the scene is IN the picture (a line said to Thảo shows Thảo); "
+    "b) a hat, tool, basket, bowl or anything held belongs to the moment: it is in the scene only when the scene needs it "
+    "(nobody eats wearing a conical hat; a hat is for the sun or the road); "
+    "c) people who are not named characters are told apart: each with an age, build and clothes of their own (never "
+    "'four people in black'); "
+    "d) customs of the place and time are kept: people eat sitting on a mat or a low bed, not standing; men and women, "
+    "old and young, dress as they did there and then; "
+    "e) each character in the scene keeps ONLY their own clothes and hair (one woman's headscarf never on another); "
+    "f) one moment in one place: never two places side by side, never a row of people facing the camera unless the "
+    "scene is a line-up.")
+
+
+def plan(ch: dict, sb: dict, log) -> dict:
+    """The director reads the episode and says which main places must be drawn, from which camera positions (only
+    those its scenes need), and which main objects. The channel's library is offered first: a place or object it
+    already has keeps its name and angle ids, so it is not drawn again. Sets sb["sets"] and each scene's
+    "setup" (place|angle) and "props"."""
+    from .pipeline import script
+
+    lib = library(ch["id"])
+    scenes = sb["scenes"]
+    rows = "\n".join(f"{i}: [{sc.get('shot', '')}] place={sc.get('place', '')} | {sc.get('narration', '')[:220]} | picture: {sc.get('image_prompt', '')[:260]}"
+                     for i, sc in enumerate(scenes))
+    known = "\n".join(f"- place '{n}': {p.get('look', '')[:200]} | angles: " + "; ".join(f"{a}: {x.get('view', '')}" for a, x in (p.get("angles") or {}).items())
+                      for n, p in (lib.get("places") or {}).items())
+    known += "\n" + "\n".join(f"- object '{n}': {o.get('look', '')[:160]}" for n, o in (lib.get("objects") or {}).items())
+    places = "\n".join(f"- {p['name']}: {p.get('look', '')}" for p in sb.get("places") or [])
+    out = script._ask(
+        script._system(ch),
+        "You are the director preparing the reference pictures for this episode before any scene is drawn. Read every "
+        "scene and decide:\n"
+        "1) `places`: only the MAIN places - where two scenes or more happen. For each, its `look` (30-60 words of "
+        "English: the layout, buildings, ground, materials, colours, plants, the time and place of the story; nobody in "
+        "it) and its `angles`: the camera positions the scenes there really need - usually 1 to 3, never one per "
+        "scene: scenes seen from about the same side share one. Each angle: `id` (short English slug, e.g. "
+        "'from_gate'), `view` (English: where the camera stands and what is seen behind, e.g. 'from the gate, looking "
+        "across the yard to the house's front porch'), `view_vi` (the same in short Vietnamese) and the `scenes` "
+        "(indexes) drawn from it. Close shots of a face need no angle.\n"
+        "2) `objects`: only the MAIN objects the story keeps coming back to or turns on (the stake that is always "
+        "talked about, the hoe someone fights over) - at most 4, none if there is none. Never clothes, food, everyday "
+        "things in the background. `look`: 15-40 words of English (material, size, colour, wear), `name_vi`, `scenes`.\n"
+        "Use a library place or object when it is the same thing: then keep its exact name, its look and the ids of "
+        "its angles that fit, and add only the angles still missing.\n"
+        "3) `fixes`: the scenes whose picture description breaks one of these rules, each with its description "
+        f"rewritten (the same style and length; every character's look words kept exactly as written): {SCENE_RULES} "
+        "Leave out the scenes that are fine.\n\n"
+        f"The episode's places as written: \n{places}\n\nThe channel's library:\n{known.strip() or '(empty)'}\n\nScenes:\n{rows}",
+        SETS_SCHEMA, max_tokens=8000, role="director")
+    sets = {"places": [], "objects": []}
+    setup: dict[int, str] = {}
+    props: dict[int, list[str]] = {}
+    for p in out.get("places") or []:
+        name = " ".join(str(p.get("name") or "").split())[:80]
+        angles = []
+        for a in p.get("angles") or []:
+            aid = cast.slug(str(a.get("id") or "")) or "view"
+            idx = [int(i) for i in a.get("scenes") or [] if 0 <= int(i) < len(scenes)]
+            if name and idx:
+                angles.append({"id": aid, "view": str(a.get("view") or "")[:300], "view_vi": str(a.get("view_vi") or "")[:200], "scenes": idx})
+                for i in idx:
+                    setup[i] = f"{name}|{aid}"
+        if angles and sum(len(a["scenes"]) for a in angles) >= 2:
+            sets["places"].append({"name": name, "look": str(p.get("look") or "")[:700], "angles": angles})
+    for o in (out.get("objects") or [])[:4]:
+        name = " ".join(str(o.get("name") or "").split())[:60]
+        idx = [int(i) for i in o.get("scenes") or [] if 0 <= int(i) < len(scenes)]
+        if name and idx:
+            sets["objects"].append({"name": name, "name_vi": str(o.get("name_vi") or name)[:60], "look": str(o.get("look") or "")[:400], "scenes": idx})
+            for i in idx:
+                props.setdefault(i, []).append(name)
+    fixed = 0
+    for f in out.get("fixes") or []:
+        i = int(f.get("index", -1))
+        if 0 <= i < len(scenes) and len(str(f.get("image_prompt") or "")) > 40:
+            scenes[i]["image_prompt"] = " ".join(str(f["image_prompt"]).split())
+            fixed += 1
+    if fixed:
+        log(f"Đạo diễn sửa mô tả ảnh của {fixed} cảnh (người được nói tới phải có mặt, đồ vật theo tình huống, phong tục...).")
+    for i, sc in enumerate(scenes):
+        sc.pop("setup", None)
+        sc.pop("props", None)
+        if i in setup and any(p["name"] == setup[i].split("|")[0] for p in sets["places"]):
+            sc["setup"] = setup[i]
+        if i in props:
+            sc["props"] = props[i]
+    sb["sets"] = sets
+    log(f"Đạo diễn chọn {len(sets['places'])} địa điểm chính ({sum(len(p['angles']) for p in sets['places'])} góc máy) "
+        f"và {len(sets['objects'])} đồ vật chính cho tập này.")
+    return sets
+
+
+# --- drawing ------------------------------------------------------------------------------------------------------
+def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path] | None = None, people: bool = True) -> None:
+    from PIL import Image
+
+    from . import jobs
+    from .pipeline import images
+
+    cfg = ch["config"]
+    tmp = out.with_suffix(".tmp.png")
+    neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
+    images.generate(jobs._full_prompt(cfg, prompt, sb, era=False), neg, w, h, tmp, backend="comfyui", refs=refs or None)
+    if out.suffix.lower() == ".jpg":
+        Image.open(tmp).convert("RGB").save(out, "JPEG", quality=92)
+        tmp.unlink(missing_ok=True)
+    else:
+        tmp.replace(out)
+
+
+def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> None:
+    cid = ch["id"]
+    head = pic(cid, who["name"], "portrait")
+    front = pic(cid, who["name"], "front")
+    first = who["look"].split(",")[0]
+    fix = f" Important: {fault}." if fault else ""
+    if view == "portrait":
+        prompt = (f"Head-and-shoulders portrait of {who.get('face') or who['look']}. The face large and sharp, filling most of the "
+                  "frame from the top of the head to the collarbones, looking straight at the camera, neutral relaxed expression, "
+                  f"plain light grey studio background, soft even light, one person only.{fix}")
+        _gen(ch, sb, prompt, 1024, 1024, head)
+    elif view == "front":
+        prompt = (f"The reference image is the face of {first}. Full-length character reference of this SAME person - identical "
+                  f"face, hair colour and hair style, and age - {who['look']}: standing straight, front view, the WHOLE body from "
+                  f"the top of the head to the feet in frame, arms relaxed at the sides, plain light grey studio background, soft "
+                  f"even light, one person only.{fix}")
+        _gen(ch, sb, prompt, 832, 1216, front, refs=[head])
+    else:
+        prompt = (f"The reference images show the face of {first}, then the same person full length from the front. Character "
+                  f"turnaround view of this SAME person - identical hair colour and style, body and the very same clothes - "
+                  f"{who['look']}: {TURN[view]}, standing straight, the WHOLE body from the top of the head to the feet in frame, "
+                  f"plain light grey studio background, soft even light, one person only.{fix}")
+        _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front])
+
+
+CHECK_SCHEMA = {"type": "object", "properties": {"views": {"type": "array", "items": {"type": "object", "properties": {
+    "view": {"type": "string", "enum": list(VIEWS)}, "ok": {"type": "boolean"}, "fault": {"type": "string"}},
+    "required": ["view", "ok", "fault"], "additionalProperties": False}}}, "required": ["views"], "additionalProperties": False}
+
+
+def _check_set(ch: dict, who: dict, files: dict[str, Path]) -> dict[str, str]:
+    """{view: fault} for the pictures of a set that are wrong: not the same person as the portrait (face, hair colour
+    and style, age, build, clothes), a portrait whose face is small or that shows more than head and shoulders, a body
+    cut off, another person, the wrong side shown, a background that is not plain."""
+    from .pipeline import script
+
+    names = [v for v in VIEWS if v in files]
+    out = script._ask(
+        "You check character reference sheets for an illustrated video. Be strict about identity, lenient about style.",
+        f"The images are, in order: {', '.join(names)} of ONE character: {who['look']}\n"
+        "For each image say ok=false with a short fault (English, what to change) when: it is not clearly the same "
+        "person as the portrait (face, hair colour, hair style, age, build) or the clothes differ from the front view; "
+        "the portrait does not show a large, sharp face (head and shoulders only, the face filling much of the frame); "
+        "a full-length view cuts off the head or feet; there is more than one person; the left/right/back view faces "
+        "the wrong way; the background is not plain. Otherwise ok=true, fault ''.",
+        CHECK_SCHEMA, max_tokens=1500, role="reviewer", images=[files[v] for v in names])
+    return {str(r.get("view")): str(r.get("fault") or "wrong") for r in out.get("views") or [] if not r.get("ok")}
+
+
+def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa: bool = True) -> list[str]:
+    """The five pictures of every character in `names` not approved yet; each set checked (twice redrawn at most).
+    Returns the names whose sets are new (to be shown to the owner)."""
+    cid = ch["id"]
+    new = []
+    for name in names:
+        who = cast.find(cid, name)
+        if not who or who.get("sheet_ok"):
+            continue
+        missing = [v for v in VIEWS if not pic(cid, name, v).exists()]
+        if not missing:
+            new.append(name)
+            continue
+        log(f"Vẽ bộ ảnh nhân vật {name}: " + ", ".join(VIEW_VI[v] for v in missing) + ".")
+        faults: dict[str, str] = {}
+        for attempt in range(3):
+            for v in VIEWS:
+                if v in missing or v in faults:
+                    check()
+                    _draw_view(ch, sb, who, v, faults.get(v, ""))
+            missing = []
+            if not qa:
+                break
+            try:
+                faults = _check_set(ch, who, {v: pic(cid, name, v) for v in VIEWS})
+            except llm.QuotaError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the owner looks at it anyway
+                log(f"Chưa kiểm được bộ ảnh {name} ({e}).")
+                faults = {}
+            if not faults:
+                break
+            if "portrait" in faults:   # every other view is drawn from the face: a new face takes them all again
+                faults = {v: faults.get(v, "") for v in VIEWS}
+            log(f"Bộ ảnh {name} chưa khớp ({'; '.join(f'{VIEW_VI[k]}: {x}' for k, x in faults.items() if x)}): vẽ lại lượt {attempt + 2}.")
+        new.append(name)
+    return new
+
+
+def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
+    """The planned places from their camera positions, and the main objects: what the library has approved is taken
+    as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
+    cid = ch["id"]
+    lib = library(cid)
+    sets = sb.get("sets") or {}
+    new = []
+    for p in sets.get("places") or []:
+        entry = lib["places"].setdefault(p["name"], {"look": p["look"], "angles": {}})
+        if not entry.get("ok_any"):
+            entry["look"] = p["look"]
+        first = next((plate(cid, p["name"], a) for a, x in entry["angles"].items() if x.get("ok") and plate(cid, p["name"], a).exists()), None)
+        for a in p["angles"]:
+            have = entry["angles"].get(a["id"]) or {}
+            f = plate(cid, p["name"], a["id"])
+            if have.get("ok") and f.exists():
+                continue
+            if not f.exists():
+                check()
+                fix = f" Important: {have['fix']}." if have.get("fix") else ""
+                if first:
+                    prompt = (f"The reference image shows {p['name']}. Draw this SAME place - same layout, buildings, materials, colours "
+                              f"and objects - from another camera position: {a['view']}. {entry['look']} Nobody in the picture, an "
+                              f"empty place, clear daylight.{fix}")
+                else:
+                    prompt = f"{p['name']}, {a['view']}: {entry['look']} Nobody in the picture, an empty place, eye-level, clear daylight.{fix}"
+                _gen(ch, sb, prompt, 1216, 832, f, refs=[first] if first else None, people=False)
+                log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
+            first = first or f
+            entry["angles"][a["id"]] = {**have, "view": a["view"], "view_vi": a["view_vi"], "ok": False, "at": time.time()}
+            new.append({"kind": "place", "place": p["name"], "angle": a["id"], "file": f, "title": f"{p['name']} - {a['view_vi'] or a['view']}",
+                        "scenes": a["scenes"]})
+        save_library(cid, lib)
+    for o in sets.get("objects") or []:
+        have = lib["objects"].get(o["name"]) or {}
+        f = thing(cid, o["name"])
+        if have.get("ok") and f.exists():
+            continue
+        if not f.exists():
+            check()
+            fix = f" Important: {have['fix']}." if have.get("fix") else ""
+            _gen(ch, sb, f"Reference picture of one object: {o['look']}. The whole object in the middle of the frame, nothing else, "
+                         f"plain light grey background, soft even light, no people, no hands.{fix}", 1024, 1024, f, people=False)
+            log(f"Vẽ đồ vật chính: {o['name_vi']}.")
+        lib["objects"][o["name"]] = {**have, "look": o["look"], "name_vi": o["name_vi"], "ok": False, "at": time.time()}
+        new.append({"kind": "object", "name": o["name"], "file": f, "title": o["name_vi"], "scenes": o["scenes"]})
+        save_library(cid, lib)
+    return new
+
+
+def approve(ch: dict, sb: dict, names: list[str] | None = None) -> None:
+    """The owner approved: the characters' sets (names) or the episode's places and objects (names None) are kept for
+    the channel and reused by later episodes."""
+    cid = ch["id"]
+    if names is not None:
+        people = cast.load(cid)
+        for c in people:
+            if c["name"] in names and all(pic(cid, c["name"], v).exists() for v in VIEWS):
+                c["sheet_ok"] = RULES
+        cast.save(cid, people)
+        return
+    lib = library(cid)
+    for p in (sb.get("sets") or {}).get("places") or []:
+        e = lib["places"].get(p["name"]) or {}
+        for a in p["angles"]:
+            if a["id"] in (e.get("angles") or {}) and plate(cid, p["name"], a["id"]).exists():
+                e["angles"][a["id"]].update(ok=True)
+                e["ok_any"] = True
+    for o in (sb.get("sets") or {}).get("objects") or []:
+        if o["name"] in lib["objects"] and thing(cid, o["name"]).exists():
+            lib["objects"][o["name"]]["ok"] = True
+    save_library(cid, lib)
+
+
+def note_place(ch: dict, kind: str, key: str, note: str) -> None:
+    """An owner's note on a place picture (key 'place|angle') or an object (key name): drawn again with it."""
+    cid = ch["id"]
+    if not note.isascii():   # the picture model reads English: the owner's words are put into a painter's instruction
+        from .pipeline import script
+
+        try:
+            note = str(script._ask("You translate an owner's correction of a reference picture into one short English instruction for an image model.",
+                                   note, {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
+                                   max_tokens=300).get("text") or note)
+        except llm.QuotaError:
+            raise
+        except Exception:  # noqa: BLE001 - drawn with the owner's own words
+            pass
+    lib = library(cid)
+    if kind == "place":
+        place, angle = key.split("|", 1)
+        a = ((lib["places"].get(place) or {}).get("angles") or {}).get(angle)
+        if a is not None:
+            a["fix"] = note
+        plate(cid, place, angle).unlink(missing_ok=True)
+    else:
+        if key in lib["objects"]:
+            lib["objects"][key]["fix"] = note
+        thing(cid, key).unlink(missing_ok=True)
+    save_library(cid, lib)
+
+
+# --- the scenes, drawn from them -----------------------------------------------------------------------------------
+def scene_refs(ch: dict, sb: dict, sc: dict) -> tuple[list[tuple[str, Path]], str]:
+    """(labelled references, lead text) for one scene: at most two characters' faces (who speaks first), the place
+    from this scene's camera position, one main object; never more than four pictures."""
+    cid = ch["id"]
+    refs: list[tuple[str, Path]] = []
+    speak = [w for w in sc.get("speakers") or [] if w in (sc.get("cast") or [])]
+    for name in list(dict.fromkeys(speak + list(sc.get("cast") or [])))[:2]:
+        who = cast.find(cid, name)
+        f = pic(cid, name, "portrait")
+        if who and f.exists():
+            refs.append((f"the face and hair of {who['look'].split(',')[0]} ({name})", f))
+    setup = sc.get("setup") or ""
+    if setup and sc.get("shot") != "close":
+        place, angle = setup.split("|", 1)
+        f = plate(cid, place, angle)
+        view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
+        if f.exists():
+            refs.append((f"{place}, the place where this scene happens, seen {view}", f))
+    for name in sc.get("props") or []:
+        f = thing(cid, name)
+        if f.exists() and len(refs) < 4:
+            refs.append((f"the {name}", f))
+            break
+    if not refs:
+        return [], ""
+    lead = ("The reference images show, in order, " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". "
+            "Draw the scene below with these same faces and hair, in that same place and with that same object where the "
+            "scene has them. Take ONLY the faces and hair from the portraits: how many people there are, where they are, "
+            "what they do, their poses and their clothes are as THIS scene says. Never copy a portrait's pose, framing or "
+            "plain background, and never add anyone who is not in the scene:")
+    return refs, lead
+
+
+def key(sb: dict) -> str:
+    """Changes when the episode's planned sets change (a stored plan made for other scenes is made again)."""
+    return hashlib.sha1(json.dumps([sc.get("narration", "")[:80] for sc in sb.get("scenes") or []]).encode()).hexdigest()[:12]
+
+
+def cast_in(sb: dict) -> list[str]:
+    return list(dict.fromkeys(x for sc in sb.get("scenes") or [] for x in sc.get("cast") or []))
+
+
+def safe(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()

@@ -1521,6 +1521,46 @@ OWNER_FIX_SCHEMA = {
 }
 
 
+VOICE_FIX_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "delivery": {"type": "string", "enum": DELIVERIES},
+    "speech": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "delivery": {"type": "string", "enum": DELIVERIES}},
+                                          "required": ["who", "delivery"], "additionalProperties": False}}},
+    "required": ["index", "delivery", "speech"], "additionalProperties": False}}}, "required": ["scenes"], "additionalProperties": False}
+
+
+def apply_voice_notes(ch: dict, sb: dict, notes: dict[int, str], log=print) -> int:
+    """The owner listened to scenes' voices and noted what is wrong ({index: note}, their words): who reads each quoted
+    line and how (the narrator's delivery, each speaker's) is set anew. The words themselves are never touched."""
+    scenes = sb["scenes"]
+    names = [c["name"] for c in sb.get("cast") or []]
+    rows = []
+    for i, t in sorted(notes.items()):
+        sc = scenes[i]
+        rows.append(f"Scene {i}: text: {sc.get('narration', '')}\n  quoted lines are read by, in order: {sc.get('speakers') or []}\n"
+                    f"  deliveries: narrator {sc.get('delivery', '')!r}, lines {[x.get('delivery', '') for x in sc.get('speech') or []]}\n"
+                    f"  OWNER SAYS: {t}")
+    out = _ask(_system(ch),
+               "The channel owner listened to these scenes and says the reading is wrong. For each, give the narrator's "
+               "`delivery` and `speech`: one entry per quoted line (in the text's order) with `who` (exactly one of the "
+               f"characters: {names}) and its `delivery`. Fix what the owner says - the wrong person reading a line, a "
+               "line that should sound sad, angry, whispered... - and keep the rest as it was.\n\n" + "\n".join(rows),
+               VOICE_FIX_SCHEMA, max_tokens=3000)
+    changed = 0
+    for row in out.get("scenes") or []:
+        i = int(row.get("index", -1))
+        if i in notes:
+            sc = scenes[i]
+            sp = [x for x in row.get("speech") or [] if x.get("who")]
+            if sp:
+                sc["speech"] = [{"who": str(x["who"]), "delivery": str(x.get("delivery") or "")} for x in sp]
+                sc["speakers"] = [x["who"] for x in sc["speech"]]
+            sc["delivery"] = str(row.get("delivery") or "")
+            changed += 1
+    if changed:
+        log(f"Sửa cách đọc {changed} cảnh theo góp ý của bạn.")
+    return changed
+
+
 @llm.acting("visual")
 def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> int:
     """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
@@ -2998,7 +3038,7 @@ CLIP_SCHEMA = {
 }
 
 
-def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
+def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tuple[bool, str]:
     """An AI clip (image-to-video) looked at as six frames from its start to its end, left to right. The video model
     invents: a person walks in who was not in the picture, a basket or a pot slides across the floor by itself, a face
     turns into another one. The picture itself was already checked: only what the motion did wrong is judged here."""
@@ -3020,7 +3060,9 @@ def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
         "not in the first frame: that is always a fault.",
         f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}"
         + (f"\nThe channel owner rejected an earlier clip of this scene for: \"{scene['clip_fault']}\". The same fault "
-           "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else ""),
+           "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else "")
+        + ("\nThe channel owner rejected clips of this channel for these faults, in their words; any of them here is a fault:\n"
+           + "\n".join(f"- {r}" for r in rules[:12]) if rules else ""),
         CLIP_SCHEMA,
         max_tokens=1500,
         images=[strip],

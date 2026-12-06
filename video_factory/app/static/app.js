@@ -164,7 +164,7 @@ const leaveOk = async () => !dirty || sure("Bạn có thay đổi chưa lưu. R�
 window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
 const STATUS = {
-  queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
+  queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], gate: ["Dừng chờ bạn duyệt", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
 const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "sound", "render"];
@@ -172,6 +172,39 @@ const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
 const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
+// the owner's review stops (gates.py): the open one with its countdown, or the next one's estimate
+const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function gateLine(v) {
+  const g = v.meta?.gate, nx = v.meta?.next_gate;
+  if (g && !g.stopped && v.status === "running") return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
+  if (g && g.stopped) return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
+  if (nx && ["running", "queued"].includes(v.status) && nx.at > Date.now() / 1000 - 600) return `<div class="vstep muted" role="status">Lượt duyệt tới: ${esc(nx.title)} · khoảng <span data-count-to="${nx.at}">${mmssLeft(nx.at)}</span> nữa (ước tính)</div>`;
+  return "";
+}
+function gateCard(v) {
+  const g = v.meta?.gate;
+  if (!g) return "";
+  const items = (g.items || []).map((it) => {
+    const pics = (it.pics || []).map((p) => `<figure class="gpic"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" alt="${esc(p.label || it.title)}"></a>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ""}</figure>`).join("");
+    const media = pics + (it.video ? `<video src="${it.video}" controls preload="metadata" class="gvid"></video>` : "") + (it.audio ? `<audio src="${it.audio}" controls preload="none"></audio>` : "");
+    const boxes = (it.kinds || [""]).map((k) => `<input class="gnote" data-gk="${esc(k ? `${it.id}/${k}` : it.id)}" placeholder="${k === "voice" ? "Góp ý giọng (trống = ổn)" : k === "image" ? "Góp ý ảnh (trống = ổn)" : "Góp ý (trống = ổn)"}">`).join("");
+    return `<div class="gitem"><b>${esc(it.title)}</b>${it.text ? `<div class="muted">${esc(it.text)}</div>` : ""}<div class="gmedia">${media}</div>${boxes}</div>`;
+  }).join("");
+  const head = g.stopped ? `Video dừng ở bước duyệt: ${esc(g.title)} (${esc(g.why || "")}). Máy GPU đã trả; duyệt bây giờ thì app thuê máy lại và chạy tiếp.`
+    : `Đến lượt bạn duyệt: ${esc(g.title)} · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span>`;
+  return `<div class="card gate"><b>${head}</b><p class="muted">Ô nào có góp ý thì app sửa theo góp ý rồi tự đi tiếp, không hỏi lại. Góp ý cũng được ghi để lần sau tránh.</p>
+    <div class="gitems">${items}</div>
+    <div class="row"><button class="btn primary" id="g-go">Duyệt và đi tiếp</button>${g.stopped ? "" : '<button class="btn danger" id="g-stop">Dừng (trả GPU)</button>'}</div></div>`;
+}
+async function gateSend(id, action) {
+  const notes = {};
+  document.querySelectorAll(".gnote").forEach((el) => { if (el.value.trim()) notes[el.dataset.gk] = el.value.trim(); });
+  await api(`/api/videos/${id}/gate`, "POST", { action, notes });
+  gateShown = "";
+  toast(action === "stop" ? "Đã dừng: video chờ ở bước này, máy GPU được trả." : Object.keys(notes).length ? `Đã gửi ${Object.keys(notes).length} góp ý: app sửa rồi tự đi tiếp.` : "Đã duyệt: app đi tiếp.");
+}
+let gateShown = "";
+setInterval(() => document.querySelectorAll("[data-count-to]").forEach((el) => { el.textContent = mmssLeft(+el.dataset.countTo); }), 1000);
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
 const fmtTokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + " triệu" : n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n || 0));
@@ -275,7 +308,7 @@ function parseHash() {
 const PAGE_ICONS = { home: "grid", queue: "list", system: "cpu", settings: "gear", selfheal: "heal", usage: "chart", cleanup: "broom" };
 const SUB_ICONS = { overview: "grid", charts: "chart", videos: "film", characters: "users", content: "bulb", comments: "chat", sources: "link", staff: "users", factory: "cpu", schedule: "calendar", settings: "sliders" };
 function drawSide() {
-  const need = count(S.videos, "review", "script_review", "refs", "music"), busy = count(S.videos, "queued", "running");
+  const need = count(S.videos, "review", "script_review", "refs", "music", "gate"), busy = count(S.videos, "queued", "running");
   const item = (label, ic, href, on, badge = "") => `<a href="${href}" ${on ? 'aria-current="page"' : ""}>${icon(ic)}<span class="label">${label}</span>${badge}</a>`;
   let html = VFStudio.brand();
   const ch = route.page === "channel" ? curChannel() : null;
@@ -283,7 +316,7 @@ function drawSide() {
     html += item("Tất cả kênh", "back", "#/home", false);
     html += `<div class="chan"><span class="avatar" aria-hidden="true">${esc((ch?.name || "+").slice(0, 1).toUpperCase())}</span><div><b class="chan-name">${esc(ch?.name || "Kênh mới")}${ch && !isAdmin() ? `<button type="button" class="chan-edit" aria-label="Đổi tên kênh" title="Đổi tên kênh">${icon("pencil")}</button>` : ""}</b><span class="muted">${ch ? esc(langLabel(ch.config.language)) : "Chưa lưu"}</span></div></div>`;
     if (ch) {
-      const n = count(vidsOf(ch.id), "review", "script_review", "refs", "music");
+      const n = count(vidsOf(ch.id), "review", "script_review", "refs", "music", "gate");
       html += Object.entries(SUBS).filter(([k]) => k !== "sources" || hasSources(ch)).map(([k, label]) => item(label, SUB_ICONS[k], hashOf("channel", ch.id, k), route.sub === k, k === "videos" && n ? `<span class="badge warn">${n} chờ duyệt</span>` : "")).join("");
     }
   } else {
@@ -293,7 +326,7 @@ function drawSide() {
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "broom", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     else html += '<div class="sec">Máy này</div>' + (S.channels.length ? "" : item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>')) + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
-    if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
+    if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
     }
   }
   html += S.ai_pause?.until
@@ -619,7 +652,7 @@ async function renderSetup(force = false) {
 function renderHome(el) {
   if (isWorker()) return renderWorkerHome(el);
   const all = S.videos;
-  const awaiting = all.filter(v => ["review", "script_review", "refs", "music", "error"].includes(v.status));
+  const awaiting = all.filter(v => ["review", "script_review", "refs", "music", "gate", "error"].includes(v.status));
   const reviewCard = awaiting.length ? `<section class="card studio-review"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${awaiting.length} video</span></div>${awaiting.slice(0, 3).map(v => `<div class="studio-review-item"><div><strong>${esc(v.title || v.topic || "Video đang sản xuất")}</strong><span class="muted">${esc((STATUS[v.status] || [v.status])[0])} · ${esc(S.channels.find(c => c.id === v.channel_id)?.name || "")}</span></div><button class="btn small primary" data-studio-review="${v.id}">Mở xử lý</button></div>`).join("")}${awaiting.length > 3 ? '<a class="btn small" href="#/queue">Xem toàn bộ hàng đợi</a>' : ""}</section>` : "";
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const onboard = !S.settings.onboard_done && !S.channels.length ? `<div class="card"><h2>Bạn đã có bản cũ?</h2>
@@ -633,10 +666,10 @@ function renderHome(el) {
       <button class="btn primary" id="mode-rent" style="text-align:left;padding:14px;height:auto"><b>Thuê GPU ngoài theo giờ</b><br><span>Máy này chỉ viết kịch bản, dựng và đăng video; mọi model chạy trên GPU thuê (Vast.ai). Không cài model gì, giao diện chỉ còn kênh và cài đặt.</span></button>
     </div></div>` : "";
   el.innerHTML = `${VFStudio.hero()}${modeCard}${onboard}${S.settings.setup_done || S.settings.gpu_rent ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
-    <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
+    <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music", "gate"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
-    ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs", "music"); return `<tr class="click" data-cid="${c.id}">
+    ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs", "music", "gate"); return `<tr class="click" data-cid="${c.id}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
       <td>${c.yt_connected ? `<span class="badge ok">${esc(c.yt_title || "Đã kết nối")}</span>` : '<span class="badge">Chưa kết nối</span>'}</td>
       <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${nf(views(m))}</td><td class="num">${nf(likes(m))}</td><td class="num">${nf(comments(m))}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
@@ -813,7 +846,7 @@ function bindFilter() { $("#vfilter").onclick = (e) => { if (e.target.dataset.f 
 function renderQueue(el) {
   // two tabs: what is being made or waits for the owner, and what is scheduled to go public
   const n = (st) => S.videos.filter((v) => st.includes(v.status)).length;
-  const work = n(["review", "script_review", "refs", "music", "running", "uploading", "queued", "error"]), sched = n(["scheduled"]);
+  const work = n(["review", "script_review", "refs", "music", "gate", "running", "uploading", "queued", "error"]), sched = n(["scheduled"]);
   if (!["work", "scheduled"].includes(listFilter.status)) listFilter.status = "work";
   el.innerHTML = `<div class="card"><div class="head"><h2>Hàng đợi</h2></div>
     <div class="vf-tabs" id="vfilter" role="tablist" aria-label="Hàng đợi">
@@ -870,7 +903,7 @@ function renderChannel(el) {
     return;
   }
   const kpi = (n, l) => `<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-  const todo = mine.filter((v) => ["script_review", "refs", "music", "review", "error"].includes(v.status));
+  const todo = mine.filter((v) => ["script_review", "refs", "music", "gate", "review", "error"].includes(v.status));
   const engine = S.engines[ch.config.tts_engine || S.languages[ch.config.language]?.default_engine]?.label || (S.api_providers?.voice || []).find((p) => p.id === ch.config.tts_engine)?.label || ch.config.tts_engine || "";
   el.innerHTML = `
     <div id="ov-hero"><div class="skeleton" style="height:220px"></div></div>
@@ -970,7 +1003,7 @@ async function drawOverview(ch) {
   const SVG_YT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12 31 31 0 0 0 1 16.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.8 15.1V8.9l5.4 3.1-5.4 3.1Z"/></svg>';
   const SVG_FB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4h-3V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12Z"/></svg>';
   const SVG_RE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>';
-  const waiting = count(mine, "review", "script_review", "refs", "music");
+  const waiting = count(mine, "review", "script_review", "refs", "music", "gate");
   const hero = `<section class="ov-hero">
       <div class="ov-banner"${y.banner ? ` style="background-image:url('${esc(y.banner)}${y.banner.startsWith("/") ? `?t=${Math.round(y.at || 0)}` : ""}')"` : ""}>
         <div class="ov-banner-acts"><label class="btn small ov-bn-btn" title="Chọn một ảnh trong máy làm ảnh bìa">${icon("image")} Đổi ảnh bìa<input type="file" accept="image/*" id="bn-file" hidden></label><button type="button" class="btn small ov-bn-btn" id="bn-ai">${icon("palette")} Vẽ ảnh bìa bằng AI</button></div></div>
@@ -1038,7 +1071,7 @@ async function drawOverview(ch) {
 // and what this machine is making (the list with its filters)
 let cvTab = "", nvNext = false;   // nvNext: open "Tạo video mới" when the Video page shows
 function chVideosCard(ch) {
-  const here = vidsOf(ch.id), busy = here.some((v) => ["queued", "running", "review", "script_review", "refs", "music", "uploading"].includes(v.status));
+  const here = vidsOf(ch.id), busy = here.some((v) => ["queued", "running", "review", "script_review", "refs", "music", "gate", "uploading"].includes(v.status));
   const tab = cvTab || (busy ? "here" : "yt");
   const t = (k, ic, label, n = "") => `<button type="button" role="tab" data-cv="${k}" aria-selected="${tab === k}" aria-pressed="${tab === k}">${ic}${label}${n !== "" ? ` <span class="badge">${n}</span>` : ""}</button>`;
   return `<div class="card" id="cv-card"><div class="head"><h2>Video của kênh</h2>${!["vietsub", "book"].includes(ch.config.content_type) ? `<button type="button" class="btn primary" id="nv-open">${icon("plus")} Tạo video mới</button>` : ""}</div>
@@ -1803,8 +1836,8 @@ function renderVideos(el, ch) {
 function drawVideoList() {
   const el = $("#vlist");
   if (!el) return;
-  const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs", "music"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"],
-    work: ["review", "script_review", "refs", "music", "running", "uploading", "queued", "error"] };
+  const groups = { active: ["queued", "running", "uploading"], need: ["review", "script_review", "refs", "music", "gate"], scheduled: ["scheduled"], published: ["published"], error: ["error", "cancelled"],
+    work: ["review", "script_review", "refs", "music", "gate", "running", "uploading", "queued", "error"] };
   // the queue's "Đang làm": what waits for the owner first, then what runs, then what waits its turn, then what failed
   const rank = { script_review: 0, refs: 0, music: 0, review: 0, running: 1, uploading: 1, queued: 2, error: 3 };
   let list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
@@ -1824,7 +1857,7 @@ function drawVideoList() {
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${mmss(v.meta.duration)}` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
-        ${v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : ""}
+        ${gateLine(v) || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
@@ -2374,6 +2407,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div class="row" style="margin-top:8px"><button class="btn fit" id="f-send">Gửi góp ý, AI viết lại</button><span class="muted">Các chỉnh sửa tay chưa lưu ở các cảnh bên dưới sẽ được lưu trước khi gửi.</span></div>
       ` : `<div class="muted" style="margin-top:8px">Muốn gửi góp ý cho AI viết lại: hãy cấu hình AI viết kịch bản ở trang Cài đặt hoặc trang Bắt đầu. Hiện bạn vẫn sửa tay được từng cảnh bên dưới.</div>`}
       ${(v.meta.feedback_log || []).length ? `<div class="muted" style="margin-top:8px">Góp ý đã gửi: ${v.meta.feedback_log.map((f) => "“" + esc(f.slice(0, 120)) + "”").join(" · ")}</div>` : ""}</div>` : ""}
+    ${gateCard(v)}
     ${musicStage ? `<div class="card"><b>Duyệt nhạc trước khi dựng</b>
       <div class="muted">Đoạn thử gồm 45 giây đầu và 40 giây giữa video: giọng, nhạc ở mức hiện tại (${(v.meta.music_db ?? 0) >= 0 ? "+" : ""}${v.meta.music_db ?? "mức kênh"}${v.meta.music_db != null ? " dB" : ""}) và tiếng động, như video sẽ dựng.</div>
       <audio controls preload="auto" style="width:100%;margin-top:10px" src="/files/${v.id}/music_check.mp3?${v.stamp}"></audio>
@@ -2531,6 +2565,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       await pollVideos(); await drawDetail();
     }, "Đã gửi. AI đang viết lại, bạn sẽ được báo khi xong.");
   }
+  gateShown = v.meta?.gate ? `${v.meta.gate.step}:${v.meta.gate.opened}:${!!v.meta.gate.stopped}` : "";
+  if ($("#g-go")) $("#g-go").onclick = () => act(() => gateSend(id, "go"));
+  if ($("#g-stop")) $("#g-stop").onclick = () => act(() => gateSend(id, "stop"));
   if (musicStage) {
     document.querySelectorAll("[data-mus]").forEach((b) => { b.onclick = () => act(async () => { await api(`/api/videos/${id}/${b.dataset.mus}`, "POST"); await pollVideos(); await drawDetail(); },
       b.dataset.mus === "music_ok" ? "Đang dựng video." : b.dataset.mus === "new_music" ? "Đang làm bản nhạc khác, xong sẽ báo bạn nghe lại." : "Đang trộn thử lại, xong sẽ báo bạn nghe lại."); });
@@ -2582,6 +2619,8 @@ async function refreshDetail() {
     badge.textContent = label;  // keep what is being typed; the rest refreshes when the dialog is reopened
     toast("Trạng thái video vừa đổi. Lưu chỉnh sửa của bạn, rồi đóng và mở lại cửa sổ để thấy bản mới.", 8000);
   }
+  const gNow = v.meta?.gate ? `${v.meta.gate.step}:${v.meta.gate.opened}:${!!v.meta.gate.stopped}` : "";
+  if (gNow !== gateShown && ![...document.querySelectorAll(".gnote")].some((el) => el.value.trim()) && !modalDirty) return drawDetail();   // a review stop opened or closed
   if ($("#cl") && Date.now() - clipsAt > (window.VF_REMOTE ? 30000 : 12000)) loadClips(openVideo);
   if (["running", "uploading", "queued"].includes(v.status)) {
     const r = await api(`/api/videos/${openVideo}?after=${lastLog}`);
