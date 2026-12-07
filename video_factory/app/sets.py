@@ -1078,13 +1078,25 @@ def fill_unstaged(sb: dict, plans: dict, staged: dict[int, dict]) -> list[int]:
             if what:
                 break
         shot = sc.get("shot") or ""
+        put = None
+        if shot == "pov":   # through someone's eyes: nobody's place in the frame can be computed
+            continue
         if shot == "hands" and who:
             frame, on = "insert", who
         elif shot in ("hands", "object") and what:
             frame, on = "insert", what
+        elif shot in ("hands", "object"):
+            # a thing nobody placed lies by the one who holds it; with nobody there, the scene stays as written (a
+            # wide view of everyone in place of the thing would be a worse picture than its words alone)
+            name = re.sub(r"^(the|a|an)\s+", "", str(next(iter(sc.get("props") or []), "")).strip(), flags=re.I)
+            at = next((p for p in st.get("present") or [] if p["who"] == who), None)
+            if not (name and at):
+                continue
+            put = {"what": name, "x": at["x"] + .3, "y": at["y"] - .3, "w": .25, "d": .25, "h": .15}
+            frame, on = "insert", name
         elif shot == "close" and who:
             frame, on = "close", who
-        elif who and shot not in ("wide", "establishing", "aerial", "pov", "object"):
+        elif who and shot not in ("wide", "establishing", "aerial"):
             frame, on = "medium", who
         else:
             frame, on = "wide", ""
@@ -1094,6 +1106,8 @@ def fill_unstaged(sb: dict, plans: dict, staged: dict[int, dict]) -> list[int]:
             x["moves"] = [{"who": p["who"], "spot": "", "x": p["x"], "y": p["y"], "pose": p.get("pose") or "stand",
                            "faces": p.get("faces") or ""} for p in st.get("present") or []]
             x["put"] = [dict(t) for t in st.get("lying") or []]
+        if put:
+            x["put"] = [*x["put"], put]
         staged[i] = x
         added.append(i)
     return added

@@ -61,11 +61,19 @@ class EveryPlannedSceneIsStaged(unittest.TestCase):
         sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
         self.assertEqual(staged[0], before)
 
-    def test_a_thing_scene_with_nothing_to_find_shows_the_place(self):
+    def test_a_thing_nobody_placed_lies_by_its_holder_or_the_scene_stays_as_written(self):
+        # (a wide view of everyone instead of the thing would be a worse picture than the words alone)
         sets, sb, staged = staged_sb()
         sb["scenes"][2]["props"] = ["the red banner"]
+        sb["scenes"].insert(3, {"place": "yard", "cast": ["Huệ"], "shot": "object", "props": ["a silver hair clip"], "narration": "n",
+                                "image_prompt": "A silver hair clip in her palm."})
+        sb["scenes"].insert(4, {"place": "yard", "cast": ["Huệ"], "shot": "pov", "narration": "n", "image_prompt": "What she sees."})
         sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
-        self.assertEqual(staged[2]["frame"], "wide")
+        self.assertNotIn(2, staged)                       # nobody holds it, nowhere to put it: as written
+        self.assertEqual((staged[3]["frame"], staged[3]["on"]), ("insert", "silver hair clip"))
+        put = staged[3]["put"][-1]
+        self.assertLess(abs(put["x"] - 9.5) + abs(put["y"] - 8.5), .8)   # by Huệ
+        self.assertNotIn(4, staged)                       # through someone's eyes: as written
 
 
 class TheWordsFitTheBlocking(unittest.TestCase):
