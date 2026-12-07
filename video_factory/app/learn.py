@@ -202,11 +202,20 @@ def named(rule: dict, text: str) -> bool:
     return bool(low) and any(p.search(low) for p in _phrases(rule.get("avoid") or ""))
 
 
+# How things are really held or worn, for every channel: the image model gets these wrong on its own.
+# The owner, 2026-12-07, Tập 4 scene 167: "tư thế gánh sai, gánh trên vai" - Thảo held the carrying pole at her waist.
+BUILTIN = [
+    {"instead": "the carrying pole rests across one shoulder, one basket hanging in front of the body and one behind, "
+                "one hand on the pole in front", "where": ["carrying pole", "shoulder pole", "yoke", "gánh"]},
+]
+
+
 def fixes(sb: dict | None, prompt: str, also: str = "") -> str:
     """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
     (`where`): words added to every picture would put baskets and walls into a close shot of a hand. Not a rule whose
     thing the scene itself names ('bare walls' would fight the wall clock it asks for)."""
     out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
+    out += [r["instead"] for r in BUILTIN if _calls_for(r, prompt)]
     return ", ".join(dict.fromkeys(out))
 
 

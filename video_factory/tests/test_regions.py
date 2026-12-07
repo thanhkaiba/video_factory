@@ -273,6 +273,12 @@ class RegionsTest(unittest.TestCase):
         gates.stop(vid, "pictures", [{"id": "0"}], lambda m: None, fix=lambda n: "")
         self.assertIn("pictures", gates._meta(vid)["gates_done"])
 
+    def test_a_carrying_pole_is_on_the_shoulder(self):
+        # the owner on Tập 4 scene 167: the pole held at the waist
+        from app import learn
+        self.assertIn("across one shoulder", learn.fixes({}, "A woman carries two baskets of rice on a bamboo carrying pole."))
+        self.assertEqual(learn.fixes({}, "A woman sits by the well."), "")
+
     def test_no_people_draws_nobody(self):
         # Tập 4's egg basket: "No people." was read as people and the body words brought a boy to the table
         from app import jobs
