@@ -75,7 +75,7 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
     base, look = (float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"]))
     frame = frame if frame in FRAMES else "wide"
-    hfov = float(lens) if lens and frame == "wide" else HFOV[frame]   # a wider lens for a wide view of everyone
+    hfov = float(lens) if lens and frame in ("wide", "medium") else HFOV[frame]   # a wider lens to keep a group whole
     if frame == "over_shoulder" and on and over:
         a, b = (over["x"], over["y"]), (on["x"], on["y"])
         u = _unit(_sub(a, b))                      # from the one seen to the one whose shoulder we look over
@@ -92,7 +92,7 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         d = _unit(_sub(p, base))
         back = min(DIST[frame], gap) if gap > .3 else DIST[frame]
         pos = (p[0] - d[0] * back, p[1] - d[1] * back)
-        return Camera(pos, p, EYE.get(on.get("pose"), 1.5), hfov, aspect)
+        return Camera(pos, at or p, EYE.get(on.get("pose"), 1.5), hfov, aspect)   # (a medium of a row: at its middle)
     if on:   # a wide shot of someone: from the angle's place, turned towards them
         look = (on["x"], on["y"])
     elif at:   # a wide shot of a group: turned towards the middle of them

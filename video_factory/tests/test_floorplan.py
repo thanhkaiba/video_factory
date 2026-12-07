@@ -236,6 +236,21 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertEqual(sb["scenes"][0]["setup"], "yard|from_gate")
         self.assertEqual(sb["scenes"][0]["staged"]["angle"], "from_porch")
 
+    def test_a_medium_keeps_the_row_and_a_shoulder_its_side(self):
+        # the owner on Tập 4 scenes 25, 29-30: two hands of nobody beside the shoulder; the third elder gone in the medium
+        from app import layout
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "toward_house", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": []}]}
+        plans = {"yard": {**YARD, "cams": {"toward_house": {"x": 13.5, "y": 8.5, "to_x": 10, "to_y": 16.5}}}}
+        row = [("stout elder", 9.6, 13), ("thin elder", 11, 13.2), ("third elder", 12.4, 13)]
+        staged = {0: {"angle": "toward_house", "time": "t", "restage": True, "frame": "medium", "on": "thin elder", "over": "",
+                      "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": w, "spot": "", "x": x, "y": y, "pose": "sit", "faces": "north"} for w, x, y in row]}}
+        self.sets._apply_stage(sb, plans, staged, 16 / 9)
+        self.assertEqual({f["who"] for f in sb["scenes"][0]["layout"]}, {w for w, _, _ in row})
+        shoulder = {"who": "Huệ", "x": .11, "feet": 2.39, "size": 3.0, "pose": "stand", "facing": "back"}
+        self.assertLess(layout.box(shoulder, 1216, 832, .08)[2], .3 * 1216)
+
     def test_an_unnamed_guest_keeps_one_look(self):
         from unittest import mock
         sb = {"sets": {"extras": {"stout village man": "a stout man of sixty in a brown work shirt, grey crew cut"}}, "scenes": []}

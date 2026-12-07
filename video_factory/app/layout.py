@@ -202,8 +202,12 @@ def box(f: dict, width: int, height: int, margin: float = 0.18) -> list[float]:
     bw, bh = max(xs) - min(xs), max(ys) - min(ys)
     # a figure is thin: its box is at least half as wide as it is tall (shoulders, sleeves, a skirt)
     cx, half = (max(xs) + min(xs)) / 2, max(bw, bh * .5) / 2
-    return [max(0, cx - half * (1 + margin)), max(0, min(ys) - bh * margin), min(width, cx + half * (1 + margin)),
-            min(height, max(ys) + bh * margin * .5)]
+    l_, r_ = max(0, cx - half * (1 + margin)), min(width, cx + half * (1 + margin))
+    if f["size"] >= 2 and (f["x"] < .25 or f["x"] > .75):
+        # a shoulder in front of the camera (over-the-shoulder) keeps to its side of the frame: its box, as wide as the
+        # whole body, reached the middle, and the model filled it with two hands from nobody (Tập 4 scene 25)
+        l_, r_ = (l_, min(r_, (f["x"] + .16) * width)) if f["x"] < .5 else (max(l_, (f["x"] - .16) * width), r_)
+    return [l_, max(0, min(ys) - bh * margin), r_, min(height, max(ys) + bh * margin * .5)]
 
 
 def regions(layout, width: int, height: int, folder: Path, margin: float = 0.18) -> list[tuple[dict, Path]]:

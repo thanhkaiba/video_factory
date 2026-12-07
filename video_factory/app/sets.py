@@ -612,6 +612,20 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 shot = {**shot, "frame": "over_shoulder", "over": w, "auto": "rule a", "was": shot["frame"]}
                 out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
                 seen = {f["who"] for f in out["people"]}
+        if shot["frame"] == "medium" and shot["on"] in s["people"]:
+            # a medium of someone in a row keeps the row whole: the one sitting beside them is not cut out of one shot
+            # and back in the next (Tập 4 scenes 29-30: the third elder of the groom's side gone in the medium)
+            row = [w for w in s["people"] if w not in seen and w != shot["on"] and floorplan.apart(people, shot["on"], w) <= 1.8]
+            if row:
+                them = [s["people"][w] for w in [shot["on"], *row, *(v for v in seen if v in s["people"] and floorplan.apart(people, shot["on"], v) <= 1.8)]]
+                at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
+                for lens in (None, 60, 72):
+                    o2 = floorplan.frame(plan, cams[angle], {**shot, "at": at, **({"lens": lens} if lens else {})}, people,
+                                         list(s["things"].values()), aspect, keep)
+                    if {f["who"] for f in o2["people"]} >= {shot["on"], *row}:
+                        shot, out = {**shot, "at": at, **({"lens": lens} if lens else {}), "auto": "row kept"}, o2
+                        seen = {f["who"] for f in out["people"]}
+                        break
         elif shot["frame"] == "wide" and not shot["on"]:
             # a wide view shows everyone who is there (the meal's wide shot without Lâm, Tập 4 scene 12): turned to the
             # middle of them, then a wider lens
