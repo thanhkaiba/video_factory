@@ -1532,6 +1532,36 @@ def upload_scene_image(vid: int, idx: int, file: UploadFile):
     return {"ok": True}
 
 
+@app.get("/api/videos/{vid}/review")
+def api_review(vid: int):
+    """Every scene of the video for the owner's review page: drawn or not (and when), the owner's notes."""
+    from . import review
+
+    v = _video(vid)
+    return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid)}
+
+
+@app.get("/api/videos/{vid}/scenes/{idx}/review")
+def api_scene_review(vid: int, idx: int):
+    from . import review
+
+    _video(vid)
+    return review.get(vid, idx)
+
+
+@app.post("/api/videos/{vid}/scenes/{idx}/review")
+async def api_scene_review_save(vid: int, idx: int, request: Request):
+    """The owner's comment and marks on a scene's picture (and the marked picture, as a PNG data URL)."""
+    from . import review
+
+    _video(vid)
+    body = await request.json()
+    try:
+        return review.save(vid, idx, body.get("comment") or "", body.get("shapes") or [], body.get("png") or "")
+    except IndexError as e:
+        _fail(e, 404)
+
+
 @app.delete("/api/videos/{vid}/scenes/{idx}")
 def delete_scene(vid: int, idx: int):
     """Only while the script is under review: later, scene numbers are tied to audio and image files."""

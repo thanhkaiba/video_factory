@@ -520,3 +520,32 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .mb-job .mb-what { grid-column: 1 / -1; }
 .mb-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .mb-bar i { display: block; height: 100%; background: var(--accent, var(--muse, #e33)); transition: width .4s; }
+
+/* The owner's review of a video's scenes (#/review/<id>): pictures as they are drawn, marked and commented */
+.rvw-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.rvw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.rvw-card { position: relative; padding: 0; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--surface-2); cursor: pointer; aspect-ratio: 16 / 9; color: var(--text); font: inherit; }
+.rvw-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rvw-card.rvw-empty { cursor: default; opacity: .55; }
+.rvw-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.rvw-n { position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-size: .85em; }
+.rvw-new { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: #34c759; color: #000; font-weight: 700; font-size: .8em; }
+.rvw-note { position: absolute; right: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; background: #ffd60a; color: #000; font-size: .8em; }
+.rvw-view { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr 320px; background: #0b0b0e; color: #fff; }
+.rvw-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px; border-bottom: 1px solid #2a2a30; }
+.rvw-bar .btn { min-width: 38px; }
+.rvw-tools, .rvw-cols { display: inline-flex; gap: 4px; margin: 0 6px; }
+.rvw-col { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #555; cursor: pointer; }
+.rvw-col.on { border-color: #fff; transform: scale(1.15); }
+.rvw-x { margin-left: auto; }
+.rvw-stage { position: relative; overflow: hidden; touch-action: none; background: #111; }
+.rvw-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.rvw-layer img, .rvw-layer canvas { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.rvw-side { padding: 12px; border-left: 1px solid #2a2a30; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.rvw-side textarea { width: 100%; background: #16161b; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 8px; font: inherit; }
+.rvw-said { font-size: 1.05em; }
+.rvw-save { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .rvw-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .rvw-side { border-left: 0; border-top: 1px solid #2a2a30; max-height: 34vh; }
+}

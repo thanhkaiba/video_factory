@@ -275,7 +275,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
+const PAGES = { home: "Tất cả kênh", review: "Duyệt cảnh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
 const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
@@ -302,7 +302,7 @@ const nf = (n) => (+n || 0).toLocaleString();
 const statsAuto = new Set();  // channels whose stats we auto-refreshed this session (avoid repeat calls)
 const ago = (t) => { if (!t) return "-"; const m = (Date.now() / 1000 - t) / 60; return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
 
-const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : `#/${page}`);
+const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : page === "review" ? `#/review/${route.vid || ""}` : `#/${page}`);
 function go(page, cid = null, sub = "overview") {
   const h = hashOf(page, cid, sub);
   if (location.hash === h) { route = { page, cid, sub }; render(); } else location.hash = h;  // hashchange does the rest
@@ -310,6 +310,7 @@ function go(page, cid = null, sub = "overview") {
 function show(t) { go(t); }  // used by links inside pages
 function parseHash() {
   const p = location.hash.replace(/^#\/?/, "").split("/");
+  if (p[0] === "review" && +p[1]) return { page: "review", cid: null, sub: "overview", vid: +p[1] };   // the owner's review of a video's scenes
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
@@ -495,6 +496,7 @@ function render() {
   const el = $("#view");
   el.onclick = null;
   if (route.page === "home") renderHome(el);
+  else if (route.page === "review") { if (window.VFReview && route.vid) VFReview.render(el, route.vid); else location.replace("#/home"); }
   else if (route.page === "queue") { listFilter = { cid: null, status: "work" }; renderQueue(el); }
   else if (route.page === "setup" && S.channels.length) { location.replace("#/home"); }   // the first-install guide: gone once there is a channel
   else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }

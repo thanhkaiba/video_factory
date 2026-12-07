@@ -1,0 +1,190 @@
+// The owner's review of a video's scene pictures (the owner, 2026-12-07: "vẽ xong cảnh nào thì cho tôi xem luôn ...
+// phóng to ảnh, có các công cụ để viết, kẻ, khoanh vùng, bình luận"). #/review/<video id>: every scene, a picture as
+// soon as it is drawn; a picture opens large, can be zoomed and moved, marked with a pen, lines, arrows, boxes,
+// circles and words, and commented. The notes are kept per scene (app/review.py) for whoever mends it.
+(() => {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pad = (i) => String(i).padStart(3, "0");
+  const api = async (url, opt = {}) => {
+    const r = await fetch(url, { ...opt, headers: { "Content-Type": "application/json", ...(opt.headers || {}) } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    return r.json();
+  };
+  const TOOLS = [["hand", "✋", "Di chuyển / phóng to"], ["pen", "✏️", "Bút vẽ tay"], ["line", "／", "Kẻ đường thẳng"], ["arrow", "➚", "Mũi tên"],
+    ["rect", "▭", "Khoanh vùng chữ nhật"], ["ellipse", "◯", "Khoanh tròn"], ["text", "T", "Viết chữ lên ảnh"]];
+  const COLORS = ["#ff3b30", "#ffd60a", "#34c759", "#0a84ff", "#ffffff"];
+  let state = { vid: 0, rows: [], opened: Date.now() / 1000, timer: null, filter: "all" };
+
+  function card(r) {
+    const fresh = r.drawn && r.drawn > state.opened;
+    return `<button type="button" class="rvw-card ${r.drawn ? "" : "rvw-empty"}" data-i="${r.i}" aria-label="Cảnh ${r.i + 1}${r.drawn ? "" : " (chưa vẽ)"}">
+      ${r.drawn ? `<img loading="lazy" alt="" src="/files/${state.vid}/images/${pad(r.i)}.png?${Math.round(r.drawn)}">` : '<span class="rvw-wait">Chưa vẽ</span>'}
+      <span class="rvw-n">Cảnh ${r.i + 1}${r.shot ? ` · ${esc(r.shot)}` : ""}</span>
+      ${fresh ? '<span class="rvw-new">mới</span>' : ""}${r.comment || r.marks ? `<span class="rvw-note" title="${esc(r.comment)}">💬${r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
+    </button>`;
+  }
+
+  function drawGrid() {
+    const box = document.querySelector("#rvw-grid");
+    if (!box) return false;
+    const rows = state.rows.filter((r) => state.filter === "all" || (state.filter === "drawn" ? r.drawn : r.comment || r.marks));
+    box.innerHTML = rows.map(card).join("") || '<p class="muted">Không có cảnh nào.</p>';
+    box.querySelectorAll(".rvw-card").forEach((b) => { b.onclick = () => { const r = state.rows[+b.dataset.i]; if (r.drawn) openViewer(r.i); }; });
+    const drawn = state.rows.filter((r) => r.drawn).length, noted = state.rows.filter((r) => r.comment || r.marks).length;
+    document.querySelector("#rvw-count").textContent = `Đã vẽ ${drawn}/${state.rows.length} cảnh · ${noted} cảnh có ghi chú`;
+    return true;
+  }
+
+  async function load() {
+    if (!document.querySelector("#rvw-grid")) { clearInterval(state.timer); state.timer = null; return; }
+    try {
+      const d = await api(`/api/videos/${state.vid}/review`);
+      const before = JSON.stringify(state.rows.map((r) => [r.drawn, r.comment, r.marks]));
+      state.rows = d.scenes;
+      document.querySelector("#rvw-step").textContent = d.step || "";
+      if (before !== JSON.stringify(state.rows.map((r) => [r.drawn, r.comment, r.marks]))) drawGrid();
+    } catch (e) { document.querySelector("#rvw-grid").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  }
+
+  function render(el, vid) {
+    state = { ...state, vid, rows: [], opened: Date.now() / 1000 };
+    el.innerHTML = `<section class="card rvw"><div class="head"><h2>Duyệt cảnh · video #${vid}</h2><span class="muted" id="rvw-count"></span></div>
+      <p class="muted" id="rvw-step"></p>
+      <div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "Đã vẽ"], ["noted", "Có ghi chú"]].map(([k, t]) => `<button type="button" class="btn ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div id="rvw-grid" class="rvw-grid"><p class="muted">Đang tải…</p></div></section>`;
+    el.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { state.filter = b.dataset.f; el.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("primary", x === b)); drawGrid(); }; });
+    load();
+    clearInterval(state.timer);
+    state.timer = setInterval(() => { if (!document.hidden) load(); }, 8000);   // a scene shows as soon as it is drawn
+  }
+
+  // ------------------------------------------------------------------ the viewer: zoom, move, mark, comment
+  function openViewer(i) {
+    document.querySelector(".rvw-view")?.remove();
+    const v = document.createElement("div");
+    v.className = "rvw-view";
+    v.setAttribute("role", "dialog");
+    v.setAttribute("aria-label", `Cảnh ${i + 1}`);
+    const r = state.rows[i];
+    v.innerHTML = `<div class="rvw-bar">
+        <button type="button" class="btn" data-go="-1" aria-label="Cảnh trước">‹</button><b>Cảnh ${i + 1}</b><button type="button" class="btn" data-go="1" aria-label="Cảnh sau">›</button>
+        <span class="rvw-tools" role="group" aria-label="Công cụ">${TOOLS.map(([k, ic, t]) => `<button type="button" class="btn" data-tool="${k}" title="${t}" aria-label="${t}">${ic}</button>`).join("")}</span>
+        <span class="rvw-cols" role="group" aria-label="Màu">${COLORS.map((c) => `<button type="button" class="rvw-col" data-col="${c}" style="background:${c}" aria-label="Màu ${c}"></button>`).join("")}</span>
+        <button type="button" class="btn" data-act="undo" title="Hoàn tác (Ctrl+Z)">↶</button><button type="button" class="btn" data-act="clear" title="Xoá hết nét vẽ">🗑</button>
+        <button type="button" class="btn" data-act="out" aria-label="Thu nhỏ">−</button><button type="button" class="btn" data-act="fit" title="Vừa màn hình">⤢</button><button type="button" class="btn" data-act="in" aria-label="Phóng to">+</button>
+        <button type="button" class="btn rvw-x" data-act="close" aria-label="Đóng">×</button></div>
+      <div class="rvw-stage"><div class="rvw-layer"><img alt="Ảnh cảnh ${i + 1}" src="/files/${state.vid}/images/${pad(i)}.png?${Math.round(r.drawn)}"><canvas></canvas></div></div>
+      <div class="rvw-side"><p class="rvw-said">${esc(r.narration)}</p><p class="muted">${esc(r.place)}${r.cast.length ? ` · ${r.cast.map(esc).join(", ")}` : ""}</p>
+        <label for="rvw-c">Bình luận cho cảnh này</label><textarea id="rvw-c" rows="4" placeholder="Sai gì, cần sửa thế nào…"></textarea>
+        <div class="rvw-save"><button type="button" class="btn primary" data-act="save">Lưu ghi chú</button><span class="muted" id="rvw-saved"></span></div></div>`;
+    document.body.append(v);
+    const stage = v.querySelector(".rvw-stage"), layer = v.querySelector(".rvw-layer"), img = layer.querySelector("img"), cv = layer.querySelector("canvas"), ctx = cv.getContext("2d");
+    let tool = "pen", color = COLORS[0], shapes = [], cur = null, z = 1, px = 0, py = 0, dirty = false;
+    const pointers = new Map();
+    const setTool = (t) => { tool = t; v.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("primary", b.dataset.tool === t)); stage.style.cursor = t === "hand" ? "grab" : "crosshair"; };
+    const setCol = (c) => { color = c; v.querySelectorAll("[data-col]").forEach((b) => b.classList.toggle("on", b.dataset.col === c)); };
+    setTool("pen"); setCol(color);
+    const place = () => { layer.style.transform = `translate(${px}px, ${py}px) scale(${z})`; };
+    const fit = () => {
+      const s = stage.getBoundingClientRect();
+      z = Math.min(s.width / img.naturalWidth, s.height / img.naturalHeight);
+      px = (s.width - img.naturalWidth * z) / 2; py = (s.height - img.naturalHeight * z) / 2; place();
+    };
+    const zoomAt = (k, cx, cy) => {   // keep the point under the finger / cursor where it is
+      const nz = Math.min(8, Math.max(0.1, z * k)); px = cx - (cx - px) * (nz / z); py = cy - (cy - py) * (nz / z); z = nz; place();
+    };
+    // one mark drawn on a canvas of size W x H (the screen layer, or the full-size picture when saving)
+    function paint(g, s, W, H) {
+      const P = s.pts.map(([x, y]) => [x * W, y * H]), lw = Math.max(2, W / 320);
+      g.strokeStyle = g.fillStyle = s.color; g.lineWidth = lw; g.lineCap = g.lineJoin = "round";
+      g.beginPath();
+      if (s.tool === "pen") { P.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); return; }
+      if (s.tool === "text") {
+        g.font = `bold ${Math.round(W / 40)}px system-ui, sans-serif`; g.lineWidth = lw * 1.6; g.strokeStyle = "rgba(0,0,0,.75)";
+        g.strokeText(s.text, P[0][0], P[0][1]); g.fillText(s.text, P[0][0], P[0][1]); return;
+      }
+      const [a, b] = [P[0], P[P.length - 1]];
+      if (s.tool === "line" || s.tool === "arrow") {
+        g.moveTo(...a); g.lineTo(...b); g.stroke();
+        if (s.tool === "arrow") { const t = Math.atan2(b[1] - a[1], b[0] - a[0]), h = lw * 6; g.beginPath(); g.moveTo(...b); g.lineTo(b[0] - h * Math.cos(t - 0.45), b[1] - h * Math.sin(t - 0.45)); g.lineTo(b[0] - h * Math.cos(t + 0.45), b[1] - h * Math.sin(t + 0.45)); g.closePath(); g.fill(); }
+      } else if (s.tool === "rect") { g.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+      else if (s.tool === "ellipse") { g.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2, Math.abs(b[1] - a[1]) / 2, 0, 0, Math.PI * 2); g.stroke(); }
+    }
+    const redraw = () => { ctx.clearRect(0, 0, cv.width, cv.height); [...shapes, ...(cur ? [cur] : [])].forEach((s) => paint(ctx, s, cv.width, cv.height)); };
+    const at = (e) => { const b = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+    img.onload = () => {
+      cv.width = img.naturalWidth; cv.height = img.naturalHeight; layer.style.width = img.naturalWidth + "px"; layer.style.height = img.naturalHeight + "px";
+      fit();
+      api(`/api/videos/${state.vid}/scenes/${i}/review`).then((d) => { shapes = d.shapes || []; v.querySelector("#rvw-c").value = d.comment || ""; redraw(); }).catch(() => {});
+    };
+    stage.addEventListener("wheel", (e) => { e.preventDefault(); const b = stage.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - b.left, e.clientY - b.top); }, { passive: false });
+    let pinch = null, pan = null;
+    stage.addEventListener("pointerdown", (e) => {
+      stage.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pointers.size === 2) {   // two fingers: zoom and move, whatever the tool
+        cur = null; redraw(); const [p1, p2] = [...pointers.values()];
+        pinch = { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), z, px, py, cx: (p1[0] + p2[0]) / 2, cy: (p1[1] + p2[1]) / 2 }; return;
+      }
+      if (tool === "hand") { pan = { x: e.clientX - px, y: e.clientY - py }; return; }
+      if (tool === "text") {
+        const t = prompt("Chữ viết lên ảnh:"); if (t) { shapes.push({ tool: "text", color, pts: [at(e)], text: t }); dirty = true; redraw(); }
+        pointers.delete(e.pointerId); return;
+      }
+      cur = { tool, color, pts: [at(e)] };
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && pointers.size === 2) {
+        const [p1, p2] = [...pointers.values()], b = stage.getBoundingClientRect();
+        const k = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) / pinch.d, cx = (p1[0] + p2[0]) / 2, cy = (p1[1] + p2[1]) / 2;
+        z = pinch.z; px = pinch.px + (cx - pinch.cx); py = pinch.py + (cy - pinch.cy); zoomAt(k, cx - b.left, cy - b.top); return;
+      }
+      if (pan) { px = e.clientX - pan.x; py = e.clientY - pan.y; place(); return; }
+      if (!cur) return;
+      if (cur.tool === "pen") cur.pts.push(at(e)); else cur.pts = [cur.pts[0], at(e)];
+      redraw();
+    });
+    const up = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      pan = null;
+      if (cur && cur.pts.length > 1) { shapes.push(cur); dirty = true; }
+      cur = null; redraw();
+    };
+    stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+    async function save() {
+      const out = document.createElement("canvas"); out.width = img.naturalWidth; out.height = img.naturalHeight;
+      const g = out.getContext("2d"); g.drawImage(img, 0, 0); shapes.forEach((s) => paint(g, s, out.width, out.height));
+      const comment = v.querySelector("#rvw-c").value;
+      try {
+        await api(`/api/videos/${state.vid}/scenes/${i}/review`, { method: "POST", body: JSON.stringify({ comment, shapes, png: shapes.length ? out.toDataURL("image/png") : "" }) });
+        dirty = false; v.querySelector("#rvw-saved").textContent = "Đã lưu " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+        Object.assign(state.rows[i], { comment, marks: shapes.length }); drawGrid();
+      } catch (e) { v.querySelector("#rvw-saved").textContent = "Chưa lưu được: " + e.message; }
+    }
+    const close = async () => { if (dirty || v.querySelector("#rvw-c").value !== (state.rows[i].comment || "")) await save(); v.remove(); document.removeEventListener("keydown", key); };
+    const goTo = async (d) => {
+      const drawn = state.rows.filter((x) => x.drawn).map((x) => x.i), k = drawn.indexOf(i), n = drawn[k + d];
+      if (n == null) return;
+      await close(); openViewer(n);
+    };
+    v.querySelector("#rvw-c").addEventListener("input", () => { dirty = true; });
+    v.querySelectorAll("[data-tool]").forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
+    v.querySelectorAll("[data-col]").forEach((b) => { b.onclick = () => setCol(b.dataset.col); });
+    v.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => goTo(+b.dataset.go); });
+    const acts = { undo: () => { shapes.pop(); dirty = true; redraw(); }, clear: () => { shapes = []; dirty = true; redraw(); }, fit,
+      in: () => { const b = stage.getBoundingClientRect(); zoomAt(1.3, b.width / 2, b.height / 2); }, out: () => { const b = stage.getBoundingClientRect(); zoomAt(1 / 1.3, b.width / 2, b.height / 2); },
+      save, close };
+    v.querySelectorAll("[data-act]").forEach((b) => { b.onclick = () => acts[b.dataset.act](); });
+    function key(e) {
+      if (e.target.tagName === "TEXTAREA") return;
+      if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") goTo(-1); else if (e.key === "ArrowRight") goTo(1);
+      else if ((e.ctrlKey || e.metaKey) && e.key === "z") acts.undo();
+    }
+    document.addEventListener("keydown", key);
+    window.addEventListener("resize", fit, { once: true });
+  }
+
+  window.VFReview = { render };
+})();
