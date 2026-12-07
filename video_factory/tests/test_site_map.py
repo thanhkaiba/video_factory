@@ -52,6 +52,21 @@ class SiteMap(unittest.TestCase):
                           {"from": "yard", "to": "field", "what": "narrow path to the field", "side": "south", "at": .5, "seen": ""}]}
         self.assertEqual(sets.site_links_in(p, site), ["yard: narrow path to the field"])
         self.assertLess(p["yard"]["landmarks"][-1]["h"], .15)
+        # the courtyard's "open brick paving to the well corner" stood as a wall 1.8 m high, 11 m long
+        p2 = {"yard": {"size": 20, "indoor": False, "cams": {}, "landmarks": []}}
+        sets.site_links_in(p2, {"links": [{"from": "yard", "to": "well", "what": "open brick paving to the well corner",
+                                           "side": "east", "at": .5, "seen": ""}]})
+        self.assertLess(p2["yard"]["landmarks"][-1]["h"], .15)
+
+    def test_a_view_without_a_building_says_what_closes_it(self):
+        plan = {"size": 20, "indoor": False, "landmarks": [
+            {"what": "round golden haystack", "x": 12, "y": 9, "w": 2.4, "d": 2.4, "h": 3},
+            {"what": "bamboo hedge east", "x": 19.7, "y": 10, "w": .6, "d": 20, "h": 3.5},
+            {"what": "open brick paving", "x": 18, "y": 4, "w": .4, "d": 3, "h": 1.8}],
+            "cams": {"looking_east": {"x": 4, "y": 10, "to_x": 18, "to_y": 10, "view": ""}}}
+        self.assertEqual(sets.far_side(plan, "looking_east"), "bamboo hedge east")
+        river = {**plan, "landmarks": [*plan["landmarks"], {"what": "broad brown river", "x": 10, "y": 3, "w": 20, "d": 6, "h": .02}]}
+        self.assertEqual(sets.far_side(river, "looking_east"), "")
 
     def test_the_director_asked_with_the_story_and_places_outside_the_list_dropped(self):
         sb = {"sets": {"places": [{"name": "courtyard", "look": "brick yard"}, {"name": "back garden", "look": "garden"}]},

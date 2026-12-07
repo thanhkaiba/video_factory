@@ -634,7 +634,8 @@ def site_links_in(plans: dict, site: dict) -> list[str]:
         along, edge = x["at"] * s, {"north": s - .3, "south": .3, "east": s - .3, "west": .3}[x["side"]]
         ns = x["side"] in ("north", "south")
         # a path or a gap lies on the ground (the river landing's "path up to the village" stood as a wall 2 m high)
-        flat = bool(re.search(r"\b(?:path|gap|opening|track|steps?)\b", x["what"].lower())) and not re.search(r"\b(?:door|gate)\b", x["what"].lower())
+        flat = bool(re.search(r"\b(?:path|gap|opening|track|steps?|paving|paved|yard|ground|bricks)\b", x["what"].lower())) \
+            and not re.search(r"\b(?:door|gate|wall|fence|hedge)\b", x["what"].lower())
         plan.setdefault("landmarks", []).append({
             "what": x["what"], "x": round(along if ns else edge, 2), "y": round(edge if ns else along, 2),
             "w": length if ns else .4, "d": .4 if ns else length, "h": .05 if flat else 2.0 if door else 1.8, "z": 0})
@@ -2049,6 +2050,19 @@ def buildings_seen(plan: dict | None, angle: str) -> set[str]:
                    for m in plan.get("landmarks") or [])}
 
 
+def far_side(plan: dict | None, angle: str) -> str:
+    """The farthest standing landmark an angle's camera sees (a hedge, a fence, a grove): what closes its view."""
+    cam = ((plan or {}).get("cams") or {}).get(angle)
+    # (by water the far side is the water and its banks, not the reeds in front of it)
+    if not cam or any(re.search(r"\b(?:river|pond|lake|sea|canal)\b", str(m["what"]).lower()) for m in plan.get("landmarks") or []):
+        return ""
+    tall = {m["what"] for m in plan.get("landmarks") or [] if float(m.get("h") or 0) >= 1.2
+            and not floorplan.OPENING.search(str(m["what"]).lower())}
+    seen = [t for t in floorplan.frame(plan, cam, {"frame": "wide"}, [], [], 1216 / 832, cap=20)["things"] if t["what"] in tall]
+    wide = [t for t in seen if t["w"] >= .15] or seen   # (across a good part of the frame: not a pole far off)
+    return max(wide, key=lambda t: t["depth"])["what"] if wide else ""
+
+
 def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
     """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
     plan): two angles of a place then show it from two sides instead of one picture twice. A room gets its four walls;
@@ -2249,6 +2263,12 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     # view had, twice (Tập 4); said positively - the models sample at CFG 1
                     prompt += (f" The only building in this picture is the {bs[0]}." if len(bs) == 1 else
                                " The only buildings in this picture are the " + ", the ".join(bs) + ".")
+                elif bo and not (fp or {}).get("indoor"):
+                    # no building in view: what closes the far side, said - the courtyard looking south-east at the
+                    # hedge got a house drawn in front of it (Tập 4)
+                    far = far_side(fp, a["id"])
+                    if far:
+                        prompt += f" The far side of this picture is only the {far} with the open sky above it."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
                 _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
