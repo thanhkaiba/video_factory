@@ -844,11 +844,18 @@ def cam_id(cams: dict, angle) -> str:
     return next((k for k in cams if cast.slug(k) == s), "") if s else ""
 
 
-def _cover_angle(sb: dict, place: str, cams: dict, camera: dict) -> str:
+def _cover_angle(sb: dict, place: str, cams: dict, camera: dict, plan: dict | None = None) -> str:
     """A new angle of `place` looking the way `camera` looks, from where it stands: added to the plan's cams and to the
     place's angles (its picture is drawn later, like every angle's). Returns its id."""
     d = camera["dir"]
-    probe = {"x": camera["x"], "y": camera["y"], "to_x": camera["x"] + d[0] * 10, "to_y": camera["y"] + d[1] * 10}
+    x, y = float(camera["x"]), float(camera["y"])
+    if (plan or {}).get("indoor"):
+        # a room's picture is taken from inside it: a shot's camera pulled back through the wall (the inner room looking
+        # south stood at y 5.07 of a 5 m room) gave a 3D view of the wall's inside, all grey, and the model drew a house
+        # outside in a field (Tập 4)
+        size = float(plan.get("size") or 0) or 5.0
+        x, y = min(max(x, .4), size - .4), min(max(y, .4), size - .4)
+    probe = {"x": x, "y": y, "to_x": x + d[0] * 10, "to_y": y + d[1] * 10}
     way = _compass(probe)
     # an id as the director's angles are written (a slug): "looking_north-east" was read back as "looking_north_east",
     # not found, and the scene staged from the place's first angle (cam_id)
@@ -1080,7 +1087,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # no picture of the place looks this way: the background would be another side of it (Tập 4: 48 of 164
             # shots, up to 123 degrees off - two people at the kitchen door, then by the water tank in the same
             # moment). The shot's own camera becomes a new angle of the place; its picture is drawn with the others
-            view = _cover_angle(sb, place, cams, out["camera"])
+            view = _cover_angle(sb, place, cams, out["camera"], plan)
         # (a room's wall is a different wall; an open yard seen 60 degrees round still shows the yard; a place of one angle
         # cannot be helped by moving people)
         if shot["frame"] in ("over_shoulder", "medium", "close") and len(cams) > 1 and off(view) > (55 if plan.get("indoor") else 85):

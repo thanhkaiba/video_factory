@@ -77,6 +77,14 @@ class HyphenAngles(unittest.TestCase):
         aid = sets._cover_angle(sb, "yard", cams, {"x": 1.0, "y": 1.0, "dir": [.7071, .7071]})
         self.assertEqual(aid, "looking_north_east_2")
 
+    def test_a_room_s_cover_angle_stands_inside_the_room(self):
+        # Tập 4: the inner room looking south stood at y 5.07 of a 5 m room, in its wall: the 3D view was all grey
+        sb = {"sets": {"places": [{"name": "room", "angles": []}]}}
+        cams = {}
+        aid = sets._cover_angle(sb, "room", cams, {"x": 3.0, "y": 5.07, "dir": [0, -1]}, {"indoor": True, "size": 5})
+        self.assertLessEqual(cams[aid]["y"], 4.6)
+        self.assertAlmostEqual(cams[aid]["to_y"] - cams[aid]["y"], -10)
+
 
 class UnusedAnglesNotDrawn(unittest.TestCase):
     def test_an_angle_no_scene_takes_is_skipped(self):
