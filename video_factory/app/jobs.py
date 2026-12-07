@@ -1228,11 +1228,25 @@ def _asks(sb: dict, sc: dict) -> str:
     return f"{sc.get('image_prompt') or ''} {here}"
 
 
+def people_words(sc: dict, looks: dict[str, str]) -> str:
+    """Each person the picture must show, with their whole look, for the picture check: it judged faces and clothes
+    blind (Tập 4 scene 14 passed with Huệ in pink and the tiniest old woman of the village bigger than her son)."""
+    as_ = sc.get("cast_as") or {}
+    names = [f["who"] for f in sc.get("layout") or [] if f.get("who") and f["who"] != "extra"] or list(sc.get("cast") or [])
+    rows = []
+    for who in dict.fromkeys(names):
+        look = looks.get(as_.get(who, who)) or looks.get(who) or ""
+        if look:
+            rows.append(f"{as_.get(who, who)}: {look[:420]}")
+    return " | ".join(rows[:5])
+
+
 def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {})}
+    sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
+          "people": people_words(sc, sb.get("_looks") or {})}
     return {**sc, "image_prompt": f"{sc['image_prompt']} The place: {here}"} if here else sc
 
 

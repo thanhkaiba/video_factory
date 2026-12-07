@@ -403,6 +403,35 @@ class CheckedByCodeTest(unittest.TestCase):
             ok, _, _ = script._check_image_scored(None, {"image_prompt": "p", "narration": "n"}, "", [])
             self.assertTrue(ok)   # no blocking given: the answer is not taken
 
+    def test_guests_sit_on_the_mat(self):
+        # the owner on Tập 4 scene 12: "mọi người ngồi đất à" - the meal's guests on the bare bricks
+        from app import floorplan
+        plan = {"landmarks": [{"what": "straw mats on the bricks", "x": 9, "y": 11, "w": 4.5, "d": 3, "h": .02}]}
+        figs = [{"who": "Lâm", "pose": "sit"}, {"who": "Huệ", "pose": "stand"}, {"who": "Cường", "pose": "sit"}]
+        people = [{"who": "Lâm", "x": 6.4, "y": 11.0}, {"who": "Huệ", "x": 10, "y": 10.9}, {"who": "Cường", "x": 3, "y": 3}]
+        floorplan.seats(figs, people, plan)
+        self.assertEqual(figs[0]["seat"], "straw mats on the bricks")   # at its edge, still on it
+        self.assertNotIn("seat", figs[1])   # standing
+        self.assertNotIn("seat", figs[2])   # far from it
+
+    def test_a_person_not_as_described_is_a_hard_fault(self):
+        # the owner on Tập 4 scene 14: Huệ in pink and the tiny old woman bigger than Lâm, "AI đạt ngay"
+        from unittest import mock
+        from app import jobs
+        from app.pipeline import script
+        out = {"seen": "x", "story_wrong": False, "anatomy_broken": False, "wrong_period": False, "writing": False,
+               "sides_wrong": False, "people_wrong": True, "small_flaws": "", "problem": "dress Huệ in maroon", "score": 6}
+        sc = {"image_prompt": "p", "narration": "n", "cast": ["Bà Nhung"], "cast_as": {"Huệ": "Huệ (ngày cưới)"},
+              "layout": [{"who": "Huệ"}, {"who": "Bà Nhung"}, {"who": "extra"}]}
+        people = jobs.people_words(sc, {"Huệ (ngày cưới)": "a bride in pink", "Bà Nhung": "a tiny hunched woman"})
+        self.assertEqual(people, "Huệ (ngày cưới): a bride in pink | Bà Nhung: a tiny hunched woman")
+        with mock.patch.object(script, "_ask", return_value=out):
+            ok, problem, _ = script._check_image_scored(None, {**sc, "people": people}, "", [])
+            self.assertFalse(ok)
+            self.assertEqual(problem, "dress Huệ in maroon")
+            ok, _, _ = script._check_image_scored(None, sc, "", [])
+            self.assertTrue(ok)   # no people described: the answer is not taken
+
 
 if __name__ == "__main__":
     unittest.main()

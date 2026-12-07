@@ -164,7 +164,12 @@ def seats(figs: list[dict], people: list[dict], plan: dict) -> None:
         if not p or f.get("pose") != "sit":
             continue
         for m in plan.get("landmarks") or []:
-            if .2 <= float(m.get("h") or 0) <= 1.0 and abs(float(p["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2 + .15                     and abs(float(p["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2 + .15:
+            # a bed, bench, veranda; or a mat spread on the ground (the owner on Tập 4 scene 12, "mọi người ngồi đất à":
+            # the guests of the meal drawn on the bare bricks beside a small mat)
+            mat = float(m.get("h") or 0) < .1 and bool(re.search(r"\b(?:mats?|rugs?|carpets?)\b", str(m["what"]).lower()))
+            if (mat or .2 <= float(m.get("h") or 0) <= 1.0) \
+                    and abs(float(p["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2 + (.4 if mat else .15) \
+                    and abs(float(p["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2 + (.4 if mat else .15):
                 f["seat"] = str(m["what"])
                 break
 

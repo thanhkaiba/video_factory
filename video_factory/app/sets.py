@@ -1827,7 +1827,9 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
             o = min(others, key=lambda o: abs(o["x"] - f["x"]))
             facing = f"turned three-quarter towards {_who(o, as_)} on the {'right' if o['x'] > f['x'] else 'left'}, looking at them as they speak, face and mouth seen"
         # on its seat, never squatting on the ground (Tập 4 scene 78: Huệ on her stool in every shot, squatting in the close)
-        pose = (f"sitting on the edge of the {f['seat']}" if re.search(r"bed|veranda|plank", f["seat"]) else f"sitting on the {f['seat']}, not on the ground")             if f.get("seat") else POSE_WORDS[f["pose"]]
+        pose = (f"sitting on the edge of the {f['seat']}" if re.search(r"bed|veranda|plank", f["seat"])
+                else f"sitting cross-legged on the {f['seat']}, the woven mat under them" if re.search(r"\b(?:mats?|rugs?|carpets?)\b", f["seat"])
+                else f"sitting on the {f['seat']}, raised above the ground") if f.get("seat") else POSE_WORDS[f["pose"]]
         desc = f"{tie}{look}, {pose}, {facing}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")

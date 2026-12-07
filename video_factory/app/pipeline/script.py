@@ -108,10 +108,10 @@ CHECK_SCHEMA = {
     "properties": {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
-        "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "small_flaws": {"type": "string"},
-        "problem": {"type": "string"}, "score": {"type": "integer"},
+        "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "people_wrong": {"type": "boolean"},
+        "small_flaws": {"type": "string"}, "problem": {"type": "string"}, "score": {"type": "integer"},
     },
-    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "small_flaws", "problem", "score"],
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -3014,6 +3014,11 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "them, or the one it says is seen from behind shows the viewer their full "
         "face (or the reverse). The scenes around it keep these sides, so a swap breaks the film. NOT sides_wrong: a "
         "slightly different place along the same side, a three-quarter turn. False when no blocking is given.\n"
+        "- `people_wrong`: (only when the people are described) a person in the picture is clearly not as described: "
+        "other clothes or clothes colours (a pink blouse for a maroon one), another age, build or hair, their hat or "
+        "headscarf missing; or sizes against each other that their looks forbid (a tiny hunched old woman drawn bigger "
+        "than a grown man sitting beside her). Look at each described person one by one. False when no people are "
+        "described.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
         "- `problem`: when any of these is true, one sentence saying exactly what must change, written as an "
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
@@ -3021,6 +3026,7 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
         + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
+        + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
         + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
             + "; ".join(f'"{x}"' for x in scene["owner_faults"][:12])
             + ". Look HARD for each of them on every person, in front AND in the background (faces, eyes, how many "
@@ -3041,6 +3047,8 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
     hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
     if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
         hard.append("sides_wrong")
+    if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman
+        hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
     if not hard:
         return True, "", max(score, 7)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
