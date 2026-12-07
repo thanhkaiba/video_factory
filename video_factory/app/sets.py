@@ -1208,20 +1208,22 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
     return staged, notes
 
 
-def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str] | None = None) -> int:
+def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str] | None = None, keep_plans: bool = False) -> int:
     """The floor plans and the staging of every scene in them: the director says where people are once, who moves and
     which angle and frame each shot uses; the blocking is computed (floorplan.frame). Returns the staged scenes.
     `notes`: the review's changes to the staging of some scenes (review's `restage`): the map and the plans made
-    before are kept, every scene is staged again with those notes."""
+    before are kept, every scene is staged again with those notes. keep_plans: the map and plans made before are kept
+    (a staging that failed is run again without drawing the places anew)."""
     from .pipeline import script
 
     sets = sb.get("sets") or {}
     if not sets.get("places"):
         return 0
     notes = notes or {}
-    if notes and sets.get("plans"):
+    if (notes or keep_plans) and sets.get("plans"):
         site, plans = sets.get("site") or {}, sets["plans"]
-        log(f"Đạo diễn dàn lại theo {len(notes)} góp ý của review (giữ sơ đồ khu nhà và sơ đồ từng nơi).")
+        log(f"Đạo diễn dàn lại theo {len(notes)} góp ý của review (giữ sơ đồ khu nhà và sơ đồ từng nơi)." if notes
+            else "Đạo diễn dàn lại cảnh trên sơ đồ khu nhà và sơ đồ từng nơi đã có.")
     else:
         try:   # the map of the places first: every plan and every shot agrees on what lies beyond each fence and door
             site = site_ask(ch, sb, log)
