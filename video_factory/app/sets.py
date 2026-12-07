@@ -624,6 +624,8 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             shot["frame"] = "medium"
             sc["shot"] = "medium"   # and the picture is drawn as one: with faces, not as hands (scene 4 again: Thảo's
             # face came out a stranger's, the scene still drawn as "hands" without anyone's portrait)
+        if shot["frame"] != "insert" and (sc.get("shot") in ("hands", "object") or shot["frame"] == "close") and sc.get("shot") != shot["frame"]:
+            sc["shot"] = shot["frame"]   # the picture is drawn as it is framed (a "hands" scene framed over a shoulder: with faces)
         for k in ("on", "over"):
             if k == "on" and shot["frame"] == "insert" and (shot[k] in s["things"] or any(m["what"] == shot[k] for m in plan.get("landmarks") or [])):
                 continue   # a close picture of a thing lying there
@@ -1897,7 +1899,7 @@ def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[
         who = cast.find(cid, name) if f["who"] != "extra" else None
         face = pic(cid, name, "portrait") if who else None
         look = (who or {}).get("look") or "a villager of the story's time and place, in plain everyday clothes"
-        feel = acting.get(f["who"]) or acting.get(name) or ""
+        feel = positive_only(acting.get(f["who"]) or acting.get(name) or "")
         text = f"{look}, {POSE_WORDS[f['pose']]}, {FACING_WORDS[f['facing']]}" + (f", {feel}" if feel else "")
         if face is not None and face.exists() and f["facing"] != "back":
             text = "The person in the reference image, " + text
@@ -1962,10 +1964,18 @@ def sized(sc: dict, plan: dict | None, what: str) -> str:
     return ""
 
 
+def positive_only(text: str) -> str:
+    """An acting note without its negative clauses ("stern, not looking up" -> "stern"): the model draws what a clause
+    names, even after "not" or "no"."""
+    return ", ".join(c.strip() for c in str(text or "").split(",") if c.strip() and not _NEG.search(c))
+
+
 def lit_by(sc: dict) -> str:
     """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
     172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
-    m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower())
+    m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower()) \
+        or re.search(r"(dusk|night|evening|twilight|lamp|moon|dawn)", str((sc.get("staged") or {}).get("time") or "").lower())
+    # (the staged moment too: "day 1 lamp-lighting" - words written from the blocking may leave the hour out)
     # positive words only: the image models sample at CFG 1, where "no longer standing" or "not daylight" draws the thing
     # named (the owner, 2026-12-07: "không còn đứng nữa là negative")
     out = f" (its layout and buildings, lit by this scene's own {m.group(1)} light)" if m else ""
@@ -2016,7 +2026,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         seen[label] = seen.get(label, 0) + 1
         rid = _slug(label, seen[label])
         look = (who or {}).get("look") or extra or "a villager of the story's time and place, in plain everyday clothes"
-        feel = acting.get(f["who"]) or acting.get(name) or ""
+        feel = positive_only(acting.get(f["who"]) or acting.get(name) or "")
         face = pic(cid, name, "portrait") if who else None
         tie = ""
         if face is not None and face.exists() and f["facing"] != "back" and len(refs) < 3:

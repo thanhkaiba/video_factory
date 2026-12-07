@@ -178,5 +178,47 @@ class TheDrawingAndTheCheckReadTheSameWords(unittest.TestCase):
         self.assertIn("staged_for", jobs.SET_FIELDS)
 
 
+class TheDataFollowsTheFrame(unittest.TestCase):
+    def test_someone_behind_the_near_shoulder_is_left_out(self):
+        # the owner on Tập 4 scene 14: Lâm squeezed at the left edge beside Huệ's back, "ai đưa cho ai"
+        from app import floorplan
+        people = [{"who": "Bà Nhung", "x": 7.7, "y": 11.6, "pose": "sit", "faces": "Huệ"},
+                  {"who": "Lâm", "x": 6.4, "y": 11.0, "pose": "sit", "faces": "Bà Nhung"},
+                  {"who": "Huệ", "x": 10.0, "y": 10.9, "pose": "stand", "faces": "Bà Nhung"}]
+        cam = {"x": 10, "y": 15, "to_x": 10, "to_y": 1}
+        base = floorplan.frame(YARD, cam, {"frame": "over_shoulder", "on": "Bà Nhung", "over": "Huệ"}, people, [], 16 / 9)
+        got = {f["who"]: f for f in base["people"]}
+        self.assertIn("Bà Nhung", got)
+        self.assertIn("Huệ", got)
+        near = got["Huệ"]
+        for f in base["people"]:
+            if f["who"] not in ("Bà Nhung", "Huệ"):
+                self.assertGreaterEqual(abs(f["x"] - near["x"]), .16, f)
+
+    def test_a_scene_framed_as_people_is_drawn_as_people(self):
+        # a "hands" scene the director framed over a shoulder, a "wide" one framed close: the shot follows the frame
+        # (drawn as hands, scene 4 got no portraits and a stranger's face)
+        sets, sb, staged = staged_sb()
+        sb["scenes"][0]["shot"] = "hands"
+        staged[0].update(frame="over_shoulder", on="Bà Nhung", over="Huệ")
+        staged[1] = {"angle": "from_gate", "time": "day 1", "restage": False, "frame": "close", "on": "Huệ", "over": "", "moves": [],
+                     "leaves": [], "put": [], "take": []}
+        sb["scenes"][1]["shot"] = "wide"
+        sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
+        self.assertEqual(sb["scenes"][0]["shot"], "over_shoulder")
+        self.assertEqual(sb["scenes"][1]["shot"], "close")
+
+    def test_acting_words_reach_the_model_without_their_negative_clauses(self):
+        sets, _, _ = staged_sb()
+        self.assertEqual(sets.positive_only("stern, curt, brows low, not looking up from the food"), "stern, curt, brows low")
+        self.assertEqual(sets.positive_only("quiet, steady, eyes lowered, no tears"), "quiet, steady, eyes lowered")
+        self.assertEqual(sets.positive_only("a half-smile that does not reach the eyes"), "")
+
+    def test_a_lamp_lit_scene_takes_its_own_light(self):
+        sets, _, _ = staged_sb()
+        self.assertIn("lamp", sets.lit_by({"image_prompt": "She sits by the bed.", "staged": {"time": "day 1 lamp-lighting#156"}}))
+        self.assertEqual(sets.lit_by({"image_prompt": "She sits by the bed.", "staged": {"time": "day 1 noon"}}), "")
+
+
 if __name__ == "__main__":
     unittest.main()

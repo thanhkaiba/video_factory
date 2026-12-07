@@ -247,6 +247,11 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
                tuple(shot["place"]) if shot.get("place") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
+    near = next((f for f in figs if f["who"] == ots), None) if ots else None
+    if near:
+        # whoever is behind the near shoulder is hidden by it: drawn, they were squeezed in at the edge beside that back
+        # (the owner on Tập 4 scene 14: Lâm pressed against the old woman, nobody could tell who gave what to whom)
+        figs = [f for f in figs if f is near or f["who"] == str(shot.get("on") or "") or abs(f["x"] - near["x"]) >= .16]
     seats(figs, people, plan)
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
     infront(objs, [*things, *(plan.get("landmarks") or [])], people, c.pos, {f["who"] for f in figs})
