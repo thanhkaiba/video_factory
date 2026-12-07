@@ -1292,6 +1292,39 @@ def faces_seen(sb: dict, sc: dict) -> list[tuple[str, str]]:
     return out[:2]
 
 
+def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=None) -> list[int]:
+    """Scene pictures drawn before what they are drawn from now - their place's picture, a character's picture (face,
+    body), an object's - are put aside in images/old/ and drawn again. Tập 4 (the owner, 2026-12-07): 163 pictures
+    drawn on a rented GPU with the characters and places of that time were kept as "passed", against the new Thảo,
+    the new courtyard and its haystack. Returns the scenes put aside."""
+    size = images.size_for(cfg.get("format") or "16:9")
+    out = []
+    for i, sc in enumerate(sb["scenes"]):
+        img = scene_files(vid, i)[1]
+        if not img.exists():
+            continue
+        try:
+            _, got = set_brief(ch, cfg, sb, sc, size, boxes)
+        except Exception:  # noqa: BLE001 - a brief that cannot be built here is the drawing's business, not this check's
+            continue
+        refs = [Path(f) for _, f in got]
+        if sc.get("setup"):
+            refs.append(sets.plate(ch["id"], *sc["setup"].split("|", 1)))
+        for name in sc.get("cast") or []:
+            n = (sc.get("cast_as") or {}).get(name, name)
+            refs += [f for f in (cast.portrait(ch["id"], n), cast.body(ch["id"], n)) if f.exists()]
+        at = img.stat().st_mtime
+        if any(not f.exists() or f.stat().st_mtime > at for f in refs):
+            old = img.parent / "old"
+            old.mkdir(exist_ok=True)
+            img.replace(old / img.name)
+            out.append(i)
+    if out and log:
+        log(f"{len(out)} ảnh cảnh vẽ trước ảnh nhân vật/địa điểm hiện tại: cất vào images/old và vẽ lại "
+            f"(cảnh {', '.join(str(i + 1) for i in out[:20])}{'…' if len(out) > 20 else ''}).")
+    return out
+
+
 def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
@@ -2651,6 +2684,8 @@ def run_pipeline(vid: int) -> None:
     # right number of people, where and how big the director put them, where words alone added people (Tập 4 trial,
     # 2026-12-07). Other models keep the references and words (scene_refs)
     boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
+    if use_sets:
+        stale_pictures(vid, ch, cfg, sb, boxes, log)
     faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
