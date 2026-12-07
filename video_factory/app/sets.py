@@ -1656,7 +1656,7 @@ def whole_person(sc: dict) -> bool:
     """A hands scene whose words paint its person whole: the owner seen from outside (body_shown), or a prompt that
     opens on a person's full look rather than on hands ('A thin, angular 26-year-old Vietnamese woman ...')."""
     head = (sc.get("image_prompt") or "")[:140]
-    return body_shown(sc) or (bool(re.search(r"\d+-year-old", head)) and "hand" not in head[:80].lower())
+    return body_shown(sc) or (bool(re.search(r"\d+-year-old", head)) and not re.search(r"hand|finger|palm|forearm|wrist", head[:80].lower()))
 
 
 def body_shown(sc: dict) -> bool:

@@ -286,6 +286,7 @@ class RegionsTest(unittest.TestCase):
         self.assertTrue(sets.whole_person({"image_prompt": "Medium view, both women seen from the waist up, one crouches."}))
         self.assertFalse(sets.whole_person({"image_prompt": "The thick sunburnt hand of a stocky 55-year-old woman sets a bowl down."}))
         self.assertFalse(sets.whole_person({"image_prompt": "A small metal hair clip lies in the open palm of an old woman."}))
+        self.assertFalse(sets.whole_person({"image_prompt": "The thin, mud-flecked fingers of a 32-year-old woman grip the basket rim."}))
 
     def test_only_a_room_is_told_its_furniture(self):
         # Tập 4 scene 173: a hands picture in the back garden was told "bare floor and walls"
