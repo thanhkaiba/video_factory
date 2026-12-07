@@ -268,6 +268,25 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
+def set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], boxes: bool, note: str = "") -> tuple[str, list]:
+    """One scene's whole prompt and its reference pictures [(what, file)] when the episode is drawn from approved sets.
+    Module-level so the rehearsal on this PC (dryrun.py) builds exactly what the drawing gets."""
+    # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included
+    anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
+    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+    prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
+    if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
+        got, head, table = sets.scene_boxes(ch, sb, sc, size)
+        if table:
+            # the words written from that same blocking (sets.reword): one truth for the model
+            said = sets.words(sc)
+            named = bool(sc.get("layout")) and said != sc["image_prompt"]
+            prompt = _full_prompt(cfg, said + (f" {note}" if note else ""), sb, place_look=here, people=anyone, named=named)
+            return f"{head} {prompt} {table}", got
+    got, lead = sets.scene_refs(ch, sb, sc, size)
+    return (f"{lead} {prompt}" if lead else prompt), got
+
+
 def _negative(cfg: dict, sb: dict | None = None) -> str:
     """The channel's negative prompt plus what would be out of period for this story and what the channel's picture
     checks taught (backends that take one)."""
@@ -2651,18 +2670,8 @@ def run_pipeline(vid: int) -> None:
         # sat down at the table (2026-12-07)
         anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
         if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
-            here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-            prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
-            if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
-                got, head, table = sets.scene_boxes(ch, sb, sc, (w, h))
-                if table:
-                    # the words written from that same blocking (sets.reword): one truth for the model
-                    said = sets.words(sc)
-                    named = bool(sc.get("layout")) and said != sc["image_prompt"]
-                    prompt = _full_prompt(cfg, said + (f" {note}" if note else ""), sb, place_look=here, people=anyone, named=named)
-                    return f"{head} {prompt} {table}", [f for _, f in got]
-            got, lead = sets.scene_refs(ch, sb, sc, (w, h))
-            return (f"{lead} {prompt}" if lead else prompt), [f for _, f in got]
+            prompt, got = set_brief(ch, cfg, sb, sc, (w, h), boxes, note)
+            return prompt, [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
         # prompt may lose), and its costume reference when there is room among the references

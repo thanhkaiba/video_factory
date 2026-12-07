@@ -1,0 +1,65 @@
+"""The picture flow rehearsed on this PC, no GPU: every scene's brief built by the SAME code the drawing uses, and what
+is wrong in it found before a picture is paid for (the owner, 2026-12-07: "nên có luồng test local, giả lập luồng tạo
+ảnh, không cần gpu")."""
+import unittest
+from unittest import mock
+
+from tests.test_one_truth import staged_sb
+
+
+def rehearsal(mutate=None):
+    from app import dryrun
+    sets, sb, staged = staged_sb()
+    sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
+    sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
+    for sc in sb["scenes"]:
+        if sc.get("staged"):
+            sc["staged_prompt"], sc["staged_for"] = "Bà Nhung sits cross-legged on the straw mats. Huệ stands before her.", sets.blocking_key(sc)
+    if mutate:
+        mutate(sb)
+    with mock.patch.object(sets.cast, "find", return_value=None), mock.patch.object(sets.cast, "load", return_value=[]):
+        rows = dryrun.briefs({"id": 1, "config": {}}, {"style_prompt": "style", "image_workflow": "flux3_klein"}, sb, (1216, 832))
+    return dryrun, sb, rows
+
+
+class DryRunTest(unittest.TestCase):
+    def test_the_brief_is_the_one_the_drawing_gets(self):
+        from app import jobs
+        dryrun, sb, rows = rehearsal()
+        self.assertEqual(len(rows), len(sb["scenes"]))
+        sc = sb["scenes"][0]
+        with mock.patch.object(dryrun.sets.cast, "find", return_value=None):
+            prompt, _ = jobs.set_brief({"id": 1, "config": {}}, {"style_prompt": "style"}, sb, sc, (1216, 832), True)
+        self.assertEqual(rows[0]["prompt"], prompt)
+        self.assertIn("Bà Nhung sits cross-legged", prompt)        # the words written from the blocking
+        self.assertIn('"bbox"', prompt)                              # and the boxes
+        self.assertIn("Bà Nhung sits", rows[0]["check"]["image_prompt"])   # the check reads the same words
+
+    def test_a_clean_plan_has_no_findings(self):
+        dryrun, sb, rows = rehearsal()
+        self.assertEqual([f for f in dryrun.findings(sb, rows) if f["scene"] == 1], [])
+
+    def test_it_finds_what_went_wrong_in_tap_4(self):
+        def spoil(sb):
+            S = sb["scenes"]
+            S[0]["staged_for"] = "stale"                       # words of another blocking -> the director's old words
+            S[0]["image_prompt"] = "A 74-year-old woman alone, not looking up."
+            S[1]["shot"] = "hands"; S[1]["staged"]["frame"] = "medium"
+            S[4].pop("staged")                                  # a planned place, drawn from words alone
+            S[3]["cast_as"] = {"Huệ": "Huệ (ngày cưới)"}       # a wedding look with nobody of that name in the picture
+        dryrun, sb, rows = rehearsal(spoil)
+        kinds = {(f["scene"], f["kind"]) for f in dryrun.findings(sb, rows)}
+        self.assertIn((1, "words"), kinds)
+        self.assertIn((1, "negative"), kinds)
+        self.assertIn((2, "shot"), kinds)
+        self.assertIn((5, "unstaged"), kinds)
+
+    def test_the_report_groups_by_kind(self):
+        dryrun, sb, rows = rehearsal(lambda sb: sb["scenes"][4].pop("staged"))
+        text = dryrun.report(sb, rows)
+        self.assertIn("unstaged", text)
+        self.assertIn("5", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
