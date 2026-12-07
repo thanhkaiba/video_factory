@@ -67,7 +67,9 @@ class PeersTest(unittest.TestCase):
 
     def test_a_free_machine_that_lends_draws_for_this_one(self):
         vals = {"helpers_on": True, "help_images": True, "comfy_helpers": ""}
-        with mock.patch.object(peers, "_get", side_effect=self.cards), mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))):
+        peers._mine.clear()
+        peers._refused.clear()
+        with mock.patch.object(peers, "_get", side_effect=self.cards), mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))),                 mock.patch.object(peers, "_post", return_value={"until": __import__("time").time() + 3600}):   # it lends for an hour
             self.assertEqual(peers.helpers(), ["http://100.101.197.27:8188"])
             vals["helpers_on"] = False
             self.assertEqual(peers.helpers(), [])

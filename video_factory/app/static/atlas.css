@@ -844,8 +844,8 @@ html body .fx-map.dragging .fx-node.can { outline: 2px dashed var(--accent); out
 html body .fx-map.dragging .fx-node.no { opacity: .35 !important; }
 html body .fx-map.dragging .fx-node.hot { outline: 3px solid var(--accent); box-shadow: 0 0 0 6px rgba(235, 16, 0, .15); transform: scale(1.01); }
 /* header buttons: the icon in the middle (the art theme's corner badge waited for a picture that is not there) */
-html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn) > svg.icon { position: static !important; inset: auto !important; width: 20px !important; height: 20px !important; margin: auto !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; }
-html body :is(#cmd-btn, #theme-btn, #bell-btn) { display: inline-grid !important; place-items: center; }
+html body :is(#menu-btn, #cmd-btn, #theme-btn, #bell-btn, #peers-btn) > svg.icon { position: static !important; inset: auto !important; width: 20px !important; height: 20px !important; margin: auto !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; transform: none !important; }
+html body :is(#cmd-btn, #theme-btn, #bell-btn, #peers-btn) { display: inline-grid !important; place-items: center; }
 html body #menu-btn { place-items: center; }   /* the sidebar button: shown only where the sidebar folds away (its own rules) */
 /* a place that is not connected: its name above its state, like the others */
 html body .fx-node > span:not(.fx-port):not(.fl-logo) { display: grid; min-width: 0; }

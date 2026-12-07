@@ -1992,6 +1992,26 @@ function toggleBell(open) {
     if (notes.some((n) => !n.read)) api("/api/notifications/read", "POST").then(() => { notes.forEach((n) => (n.read = 1)); $("#bell-btn").innerHTML = icon("bell"); }).catch(() => {});
   } else $("#bell-btn").focus();
 }
+// Góc phải: the owner's machines online now (this one and those found on Tailscale), each a link to its own page
+let peersSeen = null;
+async function loadPeers(fresh) {
+  try { peersSeen = await api("/api/peers" + (fresh ? "?fresh=1" : "")); } catch { peersSeen = null; }
+  const n = peersSeen ? peersSeen.machines.length + 1 : 0;
+  $("#peers-btn").innerHTML = icon("laptop") + (n ? `<span class="count" aria-hidden="true">${n}</span>` : "");
+  $("#peers-btn").setAttribute("aria-label", `Máy đang online: ${n}`);
+  if (!$("#peers-panel").hidden) drawPeersPanel();
+}
+function drawPeersPanel() {
+  const r = peersSeen, state = (m) => m.working ? "đang làm video" : m.lent_to ? `đang cho ${m.lent_to} mượn` : m.lend === false ? "không cho mượn" : "rảnh";
+  const row = (m, me) => `<${me ? "div" : `a href="${esc(m.url)}" target="_blank" rel="noopener"`} class="pm"><span class="dot${m.working || m.lent_to ? " busy" : ""}"></span><span><b>${esc(m.name)}</b>${me ? " (máy này)" : ""}<small>${esc(state(m))} · bản ${esc(m.version || "")}</small></span></${me ? "div" : "a"}>`;
+  $("#peers-panel").innerHTML = `<div class="head"><b>Máy đang online</b> <button class="btn small" id="peers-again" type="button">Tìm lại</button></div>`
+    + (r ? row(r.me, true) + (r.note ? `<p class="muted">${esc(r.note)}</p>` : r.machines.map((m) => row(m, false)).join("") || '<p class="muted">Không thấy máy nào khác đang bật.</p>') : '<p class="muted">Chưa đọc được.</p>');
+  $("#peers-again").onclick = (e) => { e.stopPropagation(); loadPeers(true); };
+}
+$("#peers-btn").onclick = (e) => { e.stopPropagation(); const open = $("#peers-panel").hidden; $("#peers-panel").hidden = !open; $("#peers-btn").setAttribute("aria-expanded", String(open)); if (open) { drawPeersPanel(); loadPeers(false); } };
+$("#peers-panel").onclick = (e) => e.stopPropagation();
+document.addEventListener("click", () => { if (!$("#peers-panel").hidden) { $("#peers-panel").hidden = true; $("#peers-btn").setAttribute("aria-expanded", "false"); } });
+loadPeers(false); setInterval(() => { if (!document.hidden) loadPeers(false); }, 60000);
 $("#bell-btn").onclick = (e) => { e.stopPropagation(); toggleBell($("#bell-panel").hidden); };
 $("#bell-panel").onclick = (e) => { e.stopPropagation(); const b = e.target.closest("button.item"); if (b?.dataset.vid) { toggleBell(false); openDetail(+b.dataset.vid); } };
 document.addEventListener("click", () => { if (!$("#bell-panel").hidden) { $("#bell-panel").hidden = true; $("#bell-btn").setAttribute("aria-expanded", "false"); } });

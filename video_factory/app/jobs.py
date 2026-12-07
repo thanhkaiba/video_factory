@@ -190,6 +190,12 @@ def stopping(vid: int) -> dict | None:
     return _stopping.get(vid) if vid in busy() else None
 
 
+def _lent_now() -> bool:
+    from . import peers
+
+    return bool(peers.lent())
+
+
 def working() -> int:
     """A video being worked on (0 = none): the one in its GPU steps, else one finishing its render."""
     b = busy()
@@ -4310,7 +4316,7 @@ def _work_once() -> None:
     if config.rented():   # "GPU thuê": scripts first, then the GPU is rented; given back when no video wants it
         if _rent_turn():
             return
-    elif not _tails and images.serving():   # its ComfyUI draws another machine's video (images.helpers): nothing of its own, no update
+    elif not _tails and _lent_now():   # lent to another of the owner's machines (peers.grant, by the hour): nothing of its own, no update
         _wake.wait(timeout=10)
         _wake.clear()
         return
