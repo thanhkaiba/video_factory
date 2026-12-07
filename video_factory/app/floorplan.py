@@ -18,7 +18,7 @@ POSES = ("stand", "walk", "sit", "kneel", "crouch", "lie")
 FRAMES = ("wide", "medium", "close", "over_shoulder", "insert")
 TALL = 1.6                                   # a standing adult, metres: layout's `size` is that height in the frame
 EYE = {"stand": 1.5, "walk": 1.5, "sit": .75, "kneel": .85, "crouch": .7, "lie": .35}   # camera height for a shot on them
-HFOV = {"wide": 62.0, "medium": 46.0, "close": 40.0, "over_shoulder": 46.0, "insert": 64.0}            # degrees across the frame
+HFOV = {"wide": 62.0, "medium": 46.0, "close": 30.0, "over_shoulder": 46.0, "insert": 64.0}            # degrees across the frame
 DIST = {"medium": 3.0, "close": 1.6}         # metres from the person the shot is on
 COMPASS = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
 

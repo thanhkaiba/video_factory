@@ -647,10 +647,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                     break
         if shot["frame"] == "medium" and shot["on"] in s["people"]:
             # a medium of someone in a row keeps the row whole: the one sitting beside them is not cut out of one shot
-            # and back in the next (Tập 4 scenes 29-30: the third elder of the groom's side gone in the medium)
-            row = [w for w in s["people"] if w not in seen and w != shot["on"] and floorplan.apart(people, shot["on"], w) <= 1.8]
+            # and back in the next (Tập 4 scenes 29-30: the third elder of the groom's side gone in the medium; 98:
+            # Huệ alone with Thảo 1.8 m from her)
+            row = [w for w in s["people"] if w not in seen and w != shot["on"] and floorplan.apart(people, shot["on"], w) <= 2.0]
             if row:
-                them = [s["people"][w] for w in dict.fromkeys([shot["on"], *row, *(v for v in seen if v in s["people"] and floorplan.apart(people, shot["on"], v) <= 1.8)])]
+                them = [s["people"][w] for w in dict.fromkeys([shot["on"], *row, *(v for v in seen if v in s["people"] and floorplan.apart(people, shot["on"], v) <= 2.0)])]
                 at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
                 # seen square on, from the angle's side: taken from where the angle stands, the row ran away from the
                 # camera and the near elder came out twice the size of the far one (the owner on scene 30 against 29)
@@ -683,7 +684,10 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                     if t_.get("at") and abs((turn + 180) % 360 - 180) > 40:
                         continue
                     o2 = floorplan.frame(plan, cams[angle], {**shot, **t_}, people, list(s["things"].values()), aspect, keep)
-                    if len(o2["people"]) > len(out["people"]):
+                    # (never at the cost of the one the scene is about: scene 97's turn kept more of the meal and lost
+                    # Huệ, who speaks)
+                    must = {w for w in [*(sc.get("speakers") or []), *(sc.get("cast") or [])] if w in seen}
+                    if len(o2["people"]) > len(out["people"]) and must <= {f["who"] for f in o2["people"]}:
                         shot, out = {**shot, **t_, "auto": "turned"}, o2
                     if len(out["people"]) == len(people):
                         break
@@ -1773,6 +1777,12 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
              else "of the hands and objects below, each object in its own box")
     head = (("The reference images show " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". ") if refs else "") + (
         f"One single full-frame illustration {count}: " + ", ".join(cites) + ". The scene:")
+    if ((sc.get("staged") or {}).get("frame") or sc.get("shot")) == "close" and figs:
+        # the owner, 2026-12-07: "Nếu đã zoom sát người thì góc máy sát hẳn" - a close that still showed half the yard
+        # had its people missing and the place turned round (Tập 4 scenes 99, 101, 106: no place picture for a close)
+        head = head.replace(". The scene:", ". A TIGHT close-up: the face and shoulders fill the picture; behind them only a "
+                            "soft, out-of-focus blur of the place's colours - no other person, no building, nothing readable "
+                            "in it. The scene:")
     return refs, head, layout.layout_table(rows)
 
 
