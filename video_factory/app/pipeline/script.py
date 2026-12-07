@@ -3123,8 +3123,12 @@ def _debate(image_path: Path, scene: dict, period: str, hard: list[str], problem
             "3-6 seconds on a phone is no reason to throw a picture away. Concede (`concede` true) when the fault is "
             "real, visible and against the script: the key action or person missing, the wrong person, people on the "
             "wrong sides, something the story's period list names. `rebuttal`: your argument in 1-3 sentences, "
-            "pointing at the picture and the script.",
-            brief, ADVOCATE_SCHEMA, max_tokens=800, images=[image_path])
+            "pointing at the picture and the script."
+            # (the character pictures are what every scene copies: Bà Nhung's shows white hair under her scarf, her
+            # words said none, and the check rejected every picture of her for it, Tập 4)
+            + (" The last images are the character pictures of the people in it: a person drawn as their character "
+               "picture shows them is drawn rightly, even where the words describe them a little differently." if faces else ""),
+            brief, ADVOCATE_SCHEMA, max_tokens=800, images=[image_path, *(Path(f) for _, f in faces)])
         if adv.get("concede"):
             return False
         reply = _ask(
@@ -3133,7 +3137,8 @@ def _debate(image_path: Path, scene: dict, period: str, hard: list[str], problem
             "misses, in `reason` - or withdraw it (`uphold` false) when the advocate is right. When you withdraw, write "
             "`lesson`: one short general rule for your later checks of this channel, so you do not make the same "
             "mistake again ('gutters and glass windows on village houses of the 1990s are right'); '' when you hold.",
-            brief + f"\nThe advocate: {adv.get('rebuttal', '')}", REPLY_SCHEMA, max_tokens=800, images=[image_path])
+            brief + f"\nThe advocate: {adv.get('rebuttal', '')}" + ("\nThe last images are the character pictures." if faces else ""),
+            REPLY_SCHEMA, max_tokens=800, images=[image_path, *(Path(f) for _, f in faces)])
     except ScriptError:
         return False
     if reply.get("uphold"):

@@ -50,6 +50,19 @@ class Debate(unittest.TestCase):
         self.assertFalse(got[0])
         self.assertEqual(calls, 2)
 
+    def test_the_advocate_sees_the_character_pictures(self):
+        # Tập 4: Bà Nhung's picture shows white hair under her scarf; her words said none, every scene of her was rejected
+        face = self.d / "ba_nhung.jpg"
+        face.write_bytes(b"x")
+        people = {**CHECK, "wrong_period": False, "people_wrong": True, "face_wrong": False, "problem": "hide her white hair"}
+        with mock.patch.object(script, "_ask", side_effect=[people, {"concede": False, "rebuttal": "as her picture"},
+                                                            {"uphold": False, "reason": "", "lesson": "follow the character pictures"}]) as ask:
+            got = script._check_image_scored(Path("x.png"), {**SCENE, "people": "Bà Nhung: white hair wound inside",
+                                                             "faces": [("Bà Nhung", str(face))]}, "", [])
+        self.assertTrue(got[0])
+        self.assertIn(face, ask.call_args_list[1].kwargs["images"])
+        self.assertIn("character pictures", ask.call_args_list[1].args[0])
+
     def test_a_broken_body_is_not_argued(self):
         got, calls = self.run_check({**CHECK, "wrong_period": False, "anatomy_broken": True, "problem": "a third arm"})
         self.assertFalse(got[0])
