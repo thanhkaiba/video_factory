@@ -591,6 +591,12 @@ def cloud_push(body: dict):
         _fail(e)
 
 
+@app.post("/api/cloud/leave")
+def cloud_leave(body: dict):
+    """This machine leaves the portal for good: keys and logins kept here, `keep` (server keys) its own channels."""
+    return cloud.leave([str(k) for k in (body.get("keep") or [])])
+
+
 @app.post("/api/cloud/pull_keys")
 def cloud_pull_keys():
     """Take the API keys and the YouTube client file from the server onto this machine."""

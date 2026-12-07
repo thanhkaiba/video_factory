@@ -1140,12 +1140,11 @@ def locked() -> bool:
 
 
 def must_pair() -> bool:
-    """The packaged app has no stand-alone mode: it is a worker of a portal or it does nothing. (Run from
-    source, for development, it still works on its own unless VF_REQUIRE_PAIRING=1.)"""
+    """Must this copy be paired with a portal before it does anything? No longer (the owner, 2026-12-07: no portal, every
+    machine its own peer; the packaged app is held by its licence instead, license.status). VF_REQUIRE_PAIRING=1 still asks."""
     import os
-    import sys
 
-    return bool(getattr(sys, "frozen", False)) or os.environ.get("VF_REQUIRE_PAIRING") == "1"
+    return os.environ.get("VF_REQUIRE_PAIRING") == "1"
 
 
 def mode() -> str:
@@ -1206,3 +1205,45 @@ def restart() -> None:
     SECRETS.update(settings={}, logins={}, at=0.0)
     config.OVERLAY.clear()
     start()
+
+
+def leave(keep: list[str]) -> dict:
+    """Leave the portal for good (the owner, 2026-12-07: "xoá portal firebase"). What this machine read from the server is
+    written to its own disk: the API keys (handover.pull_keys) and the channels' YouTube/Facebook logins. The channels
+    named in `keep` (their server keys) become this machine's own; every other copy from the server stays as a quiet
+    copy (handed_over: nothing automatic runs for it). The machine is then no longer locked to the server."""
+    from . import db, handover
+    from .pipeline import facebook
+
+    keys, logins = [], {}
+    if pairing():
+        try:
+            keys = handover.pull_keys()
+        except KeyError:
+            pass
+        try:
+            logins = handover.fetch_secrets().get("logins") or {}
+        except Exception:  # noqa: BLE001 - the server is gone already: keep what is here
+            logins = {}
+    own, quiet = [], []
+    for ch in db.list_channels():
+        cfg = dict(ch["config"])
+        key = str(cfg.get("hub_key") or "")
+        if not key:
+            continue
+        got = logins.get(key) or {}
+        if got.get("youtube") and not db.get_channel_token(ch["id"]):
+            db.set_channel_token(ch["id"], got["youtube"], ch.get("yt_channel_id"), ch.get("yt_title"))
+        if got.get("facebook") and not facebook._all().get(str(ch["id"])):
+            facebook._store(ch["id"], got["facebook"])
+        for k in handover.LOCAL_KEYS:
+            cfg.pop(k, None)
+        if key in keep:
+            own.append(ch["name"])
+        else:
+            cfg["handed_over"] = True
+            quiet.append(ch["name"])
+        db.save_channel(ch["id"], ch["name"], cfg)
+    config.save_settings({"worker_locked": False, "cloud_enabled": False, "cloud_pairing": "", "borrow_pairing": ""})
+    restart()
+    return {"keys": keys, "own": own, "quiet": quiet}
