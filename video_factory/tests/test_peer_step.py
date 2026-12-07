@@ -1,0 +1,42 @@
+"""Rơm Vàng on the 1660 (the owner, 2026-12-07): character sheets, places and props are drawn by the owner's other
+machines (the peers), never on the 1660 itself nor on the rented GPU; clips, voice, music and lip sync on the rented
+GPU; the video put together here. A step's place may now be "peer"."""
+import unittest
+from unittest import mock
+
+from app import config
+from app.pipeline import images
+
+
+class PeerStepTest(unittest.TestCase):
+    def test_a_step_may_run_on_the_peers(self):
+        cfg = {"factory": "rent", "where": {"image": "peer"}}
+        self.assertEqual(config.step_where(cfg, "image"), "peer")
+        self.assertEqual(config.step_where(cfg, "clip"), "rent")
+        o = config.channel_overrides(cfg, "image")
+        self.assertFalse(o["gpu_rent"])
+        self.assertTrue(o["peer_only"] and o["helpers_on"] and o["help_images"])
+        self.assertEqual(o["image_workflow"], "flux3_klein_int8.json")
+        self.assertTrue(config.channel_overrides(cfg, "clip")["gpu_rent"])
+        self.assertNotIn("peer_only", config.channel_overrides(cfg, "clip"))
+
+    def test_a_picture_for_the_peers_is_never_drawn_here(self):
+        vals = {"peer_only": True, "comfy_url": "http://127.0.0.1:8188", "gpu_rent": False}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \
+                mock.patch.object(images, "helpers", return_value=["http://100.1.1.1:8188"]), \
+                mock.patch.object(images, "_helper_free", return_value=True):
+            with images.drawing_on() as pick:
+                self.assertEqual(pick, "http://100.1.1.1:8188")
+
+    def test_no_peer_on_says_so_instead_of_drawing_here(self):
+        vals = {"peer_only": True, "comfy_url": "http://127.0.0.1:8188", "gpu_rent": False}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \
+                mock.patch.object(images, "helpers", return_value=[]), mock.patch.object(images, "PEER_WAIT", 0.01):
+            with self.assertRaises(RuntimeError) as e:
+                with images.drawing_on():
+                    pass
+        self.assertIn("máy", str(e.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

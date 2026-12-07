@@ -250,7 +250,7 @@ STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "imag
 
 def step_where(cfg: dict, step: str) -> str:
     w = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
-    if w.get(step) in ("local", "rent"):
+    if w.get(step) in ("local", "rent", "peer"):   # peer: the owner's other machines only (app/peers.py), not this one
         return w[step]
     return cfg["factory"] if cfg.get("factory") in ("local", "rent") else ""
 
@@ -271,6 +271,8 @@ def channel_overrides(cfg: dict, step: str = "") -> dict:
     w = step_where(cfg, step or "image")   # outside a step (a portrait, a redrawn picture): where its pictures are drawn
     if w:
         out["gpu_rent"] = w == "rent"
+    if w == "peer":   # drawn by the owner's other machines, never here: their 16 GB cards take Klein int8
+        out.update(peer_only=True, helpers_on=True, help_images=True, image_workflow="flux3_klein_int8.json")
     if cfg.get("gpu_provider") in ("vast", "runpod"):
         out["gpu_provider"] = cfg["gpu_provider"]
     if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)

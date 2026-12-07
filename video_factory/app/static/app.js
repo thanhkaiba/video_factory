@@ -3530,7 +3530,7 @@ function renderFactory(ch) {
   flowApis();
   const el = $("#tab-factory"), s = S.settings, c = ch.config, P = S.api_providers || {};
   const rent = (c.factory || (s.machine_mode === "rent" ? "rent" : "local")) === "rent";   // the channel's preset for every step
-  const whereOf = (kind) => ["local", "rent"].includes((c.where || {})[kind]) ? c.where[kind] : rent ? "rent" : "local";
+  const whereOf = (kind) => ["local", "rent", "peer"].includes((c.where || {})[kind]) ? c.where[kind] : rent ? "rent" : "local";   // peer: the owner's other machines (set by hand for now)
   const whereAll = () => Object.fromEntries(["voice", "image", "clip", "music"].map((k) => [k, whereOf(k)]));
   const may = (mode) => !isAdmin() || (S.me.modes || []).includes(mode);
   const prov = (id) => FLOW_PROVIDERS[id];

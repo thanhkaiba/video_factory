@@ -225,15 +225,21 @@ def helper_slots() -> int:
     return 1 + sum(1 for u in helpers() if _helper_free(u))
 
 
+PEER_WAIT = 1800   # a picture for the peers waits this long for one to be free, then the step stops and says why
+
+
 @contextmanager
 def drawing_on(prefer_helper: bool = False):
     """Lease a ComfyUI for one picture: this machine's, or a free helper's (first, with prefer_helper). Waits while
     every one is drawing. Inside, every ComfyUI call of this thread goes to the leased one."""
     own = config.get("comfy_url").rstrip("/")
+    peer_only, since = bool(config.get("peer_only")), time.time()
     with _lease_lock:
         while True:
             free = [u for u in helpers() if u not in _leased and _helper_free(u)]
-            order = (free + [own]) if prefer_helper else ([own] + free)
+            order = free if peer_only else (free + [own]) if prefer_helper else ([own] + free)
+            if peer_only and not free and time.time() - since > PEER_WAIT:
+                raise RuntimeError("Bước vẽ ảnh chạy trên máy khác của bạn nhưng không có máy nào rảnh và cho mượn (Cài đặt → Máy xung quanh).")
             pick = next((u for u in order if u not in _leased), None)
             if pick:
                 _leased.add(pick)
