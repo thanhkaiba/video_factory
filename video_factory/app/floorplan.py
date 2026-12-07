@@ -13,6 +13,7 @@ whose horizon is the middle of the frame."""
 from __future__ import annotations
 
 import math
+import re
 
 POSES = ("stand", "walk", "sit", "kneel", "crouch", "lie")
 FRAMES = ("wide", "medium", "close", "over_shoulder", "insert")
@@ -113,6 +114,11 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     return Camera(base, look, 1.5, hfov, aspect)
 
 
+# what a thing can lie on: not a bed of greens or a heap of straw (a stake in the garden "lying on the rows of mustard
+# greens", Tập 4 scene 173)
+SURFACE = re.compile(r"\b(?:bed|daybed|cot|bench|veranda|porch|table|platform|chest|trunk|shelf|altar|stool|mat|plank|steps?)\b")
+
+
 def resting(objs: list[dict], things: list[dict], plan: dict) -> None:
     """o["on"]: the bed, daybed, bench or veranda a movable thing lies on, from the plan. Tập 4 scene 159: the grain
     measure on the old woman's bed, seen close, was put on a wooden table the room does not have."""
@@ -122,7 +128,7 @@ def resting(objs: list[dict], things: list[dict], plan: dict) -> None:
         if not t:
             continue
         for m in plan.get("landmarks") or []:
-            if .2 <= float(m.get("h") or 0) <= 1.2 and abs(float(t["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2                     and abs(float(t["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2:
+            if .2 <= float(m.get("h") or 0) <= 1.2 and SURFACE.search(str(m["what"]).lower())                     and abs(float(t["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2                     and abs(float(t["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2:
                 o["on"] = str(m["what"])
                 break
 

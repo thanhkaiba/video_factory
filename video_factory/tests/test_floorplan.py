@@ -294,6 +294,11 @@ class CheckedByCodeTest(unittest.TestCase):
         out = floorplan.frame(room, room["cams"]["toward_bed"], {"frame": "wide"}, [], [measure], 16 / 9)
         got = next(t for t in layout.things(out["things"]) if t["what"] == "wooden grain measure")
         self.assertEqual(got["on"], "low plank bed")
+        # a stake among the greens does not lie on them (Tập 4 scene 173)
+        garden = {**room, "indoor": False, "landmarks": [{"what": "rows of mustard greens", "x": 2.5, "y": 3.5, "w": 4, "d": 3, "h": .3}]}
+        stake = {"what": "one leaning bamboo stake", "x": 2.4, "y": 3.2, "w": .04, "d": .04, "h": 1.2}
+        out = floorplan.frame(garden, garden["cams"]["toward_bed"], {"frame": "wide"}, [], [stake], 16 / 9)
+        self.assertNotIn("on", next(t for t in layout.things(out["things"]) if t["what"] == "one leaning bamboo stake"))
 
     def test_two_alone_are_seen_square_on(self):
         # Tập 4 scenes 72, 79: from the well's one angle the old woman came out at 0.6 of Huệ's size
