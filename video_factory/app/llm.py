@@ -564,6 +564,9 @@ def _run_cli_once(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess
             after()
             after = lambda: None  # noqa: E731
             p = procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=None)
+        if who == "Claude Code" and _refused(p):  # no sign-in at all, the machine's own included: said out loud here
+            from . import loginalarm
+            loginalarm.refused()
         return p
     except FileNotFoundError as e:
         raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
