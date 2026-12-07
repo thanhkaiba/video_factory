@@ -3198,6 +3198,24 @@ def system_agent(body: dict):
         _fail(e)
 
 
+@app.get("/api/system/tailscale")
+def system_tailscale():
+    from . import tailnet
+
+    return tailnet.status()
+
+
+@app.post("/api/system/tailscale")
+def system_tailscale_join(body: dict):
+    """Join the owner's Tailscale network with the key typed in the portal (used once, kept nowhere)."""
+    from . import tailnet
+
+    try:
+        return tailnet.join(str(body.get("key") or ""))
+    except ValueError as e:
+        _fail(e)
+
+
 @app.post("/api/system/install/{key}")
 def system_install(key: str):
     try:
