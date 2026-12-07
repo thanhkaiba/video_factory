@@ -1541,6 +1541,20 @@ def api_review(vid: int):
     return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid)}
 
 
+@app.post("/api/videos/{vid}/pictures_only")
+def api_pictures_only(vid: int):
+    """Run the video only to draw its missing pictures, on this machine and the machines lent to it: no GPU rented, the
+    voices left for later, stopped at the pictures' stop (jobs.pictures_only)."""
+    v = _video(vid)
+    if v["status"] == "running":
+        _fail(ValueError("Video đang chạy: tạm dừng trước rồi chọn chỉ vẽ ảnh."))
+    if v["status"] in ("published", "scheduled", "uploading"):
+        _fail(ValueError("Video đã xong, không vẽ lại ở đây."))
+    db.update_video(vid, status="queued", error="", meta={**(v.get("meta") or {}), "pictures_only": True})
+    db.log(vid, "Chỉ vẽ ảnh: vẽ trên máy này và máy mượn, không thuê GPU, xong ảnh thì dừng.")
+    return {"ok": True}
+
+
 @app.get("/api/videos/{vid}/scenes/{idx}/review")
 def api_scene_review(vid: int, idx: int):
     from . import review

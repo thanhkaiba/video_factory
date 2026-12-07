@@ -549,3 +549,13 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
   .rvw-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .rvw-side { border-left: 0; border-top: 1px solid #2a2a30; max-height: 34vh; }
 }
+
+/* The characters page kept short (the owner, 2026-12-07: "để gọn lại"): two characters a row on a wide screen, their
+   four views small, the English look and the voice folded away */
+#cast-card { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; align-items: start; }
+#cast-card > :not(.cast-char) { grid-column: 1 / -1; }
+#cast-card .cast-char { margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--r); }
+#cast-card .ch-views { gap: 6px; }
+#cast-card .ch-views img, #cast-card .ch-empty { max-height: 190px; object-fit: contain; }
+.cast-more { margin-top: 8px; }
+.cast-more > summary { cursor: pointer; color: var(--text-2); font-size: 13px; }

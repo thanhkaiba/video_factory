@@ -1318,9 +1318,10 @@ const vnKey = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g
 function mainCast(ch, d) {
   const names = String(ch.config.characters || "").split(/\n+/).map((l) => vnKey(l.split(/[:(]/)[0])).filter(Boolean);
   const all = d.cast.length;
-  d.cast = d.cast.filter((c) => names.some((n) => vnKey(c.name) === n || vnKey(c.name).includes(n) || n.includes(vnKey(c.name))));
+  // and every character whose pictures are drawn (the owner, 2026-12-07: "chưa đủ nhân vật đã vẽ")
+  d.cast = d.cast.filter((c) => c.has_portrait || names.some((n) => vnKey(c.name) === n || vnKey(c.name).includes(n) || n.includes(vnKey(c.name))));
   const hidden = all - d.cast.length;
-  return hidden ? `<p class="muted cast-note">${names.length ? `Chỉ hiện nhân vật chính (đặt ở ${`<a href="${hashOf("channel", ch.id, "settings")}">Thiết lập kênh › Nội dung kênh › Nhân vật lặp lại</a>`}). ` : `Kênh chưa đặt nhân vật lặp lại ở <a href="${hashOf("channel", ch.id, "settings")}">Thiết lập kênh › Nội dung kênh</a>. `}${hidden} nhân vật phụ AI gặp trong các tập không hiện ở đây.</p>` : "";
+  return hidden ? `<p class="muted cast-note">${hidden} nhân vật phụ chưa được vẽ không hiện ở đây.</p>` : "";
 }
 // Fixed look + portrait of each recurring character, and the numbers the writer learns from.
 async function loadCast(ch) {
@@ -1343,12 +1344,14 @@ async function loadCast(ch) {
     ${d.cast.length ? d.cast.map((c) => `<section class="cast-char">
       <header>${c.has_portrait ? `<img class="cast-face" src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" width="56" height="56">` : `<img class="cast-face body" src="/api/channels/${ch.id}/cast/${c.slug}/view/front.jpg?t=${Date.now()}" alt="" width="56" height="56" onerror="this.remove()">`}<h3>${esc(c.name)}</h3><button type="button" class="btn icon-only small cast-ren" data-cast-ren="${c.slug}" aria-label="Đổi tên ${esc(c.name)}" title="Đổi tên">${icon("edit")}</button>
         <span class="cast-acts"><button class="btn small" data-cast-save="${esc(c.name)}" hidden>Lưu</button><button class="btn small" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small danger" data-cast-del="${c.slug}">Xoá</button></span></header>
-      <label class="cast-f"><span>Ngoại hình (tiếng Anh, cho model vẽ)</span><textarea rows="2" data-look="${esc(c.name)}">${esc(c.look)}</textarea></label>
       <div class="cast-angles" data-angles-for="${esc(c.slug)}"><div class="ch-views">${["Trước", "Trái", "Phải", "Sau"].map((l) => `<figure><div class="ch-empty" aria-hidden="true"></div><figcaption>${l}</figcaption></figure>`).join("")}</div></div>
+      <details class="cast-more"><summary>Ngoại hình, giọng nói</summary>
+      <label class="cast-f"><span>Ngoại hình (tiếng Anh, cho model vẽ)</span><textarea rows="3" data-look="${esc(c.name)}">${esc(c.look)}</textarea></label>
       <label class="cast-f"><span>Cách nói chuyện</span><input data-voice="${esc(c.name)}" value="${esc(c.voice || "")}" placeholder="Câu ngắn hay dài, câu cửa miệng, hay né chuyện gì..."></label>
       <div class="cast-vrow cast-needs-cv"><label class="cast-f"><span>Tông giọng</span><select data-timbre="${esc(c.name)}">${[["", "Như người kể"], ["child", "Trẻ em"], ["young_woman", "Nữ trẻ"], ["woman", "Phụ nữ"], ["old_woman", "Bà cụ"], ["young_man", "Nam trẻ"], ["man", "Đàn ông"], ["old_man", "Ông cụ"]].map(([v, t]) => `<option value="${v}" ${v === (c.timbre || "") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="cast-f"><span>Giọng</span><select data-ttsvoice="${esc(c.name)}"><option value="${esc(c.voice_auto ? "" : c.tts_voice || "")}" selected>${c.tts_voice && !c.voice_auto ? esc(c.tts_voice) : "Đang đọc danh sách giọng…"}</option></select></label>
         <button class="btn small fit" data-cast-hear="${c.slug}" title="Nghe người kể giới thiệu rồi nhân vật nói một câu, đúng như trong video">▶ Nghe thử</button></div>
+      </details>
       <div class="muted cast-recent" data-recent="${c.slug}"></div><audio data-cast-audio="${c.slug}" controls hidden></audio></section>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
 `;
   const again = () => loadCast(ch);

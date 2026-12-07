@@ -110,6 +110,8 @@ def ensure_running(log=print, features: set[str] | None = None) -> None:
         except rent.RentError as e:
             raise images.ImageError(str(e)) from e
         return
+    if config.get("peer_only"):   # the step is drawn on the owner's other machines, never here: their ComfyUI is started
+        return                    # by lending (peers.lease) and each picture waits for one (images.drawing_on)
     if images.comfy_alive():
         return
     if not installed():

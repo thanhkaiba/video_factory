@@ -2548,7 +2548,10 @@ def run_pipeline(vid: int) -> None:
                 save_storyboard(vid, sb)
 
     defer_voice = gates.on(cfg) and not _ahead_only() and _sets_wanted(ch, cfg, sb, vid, n)         and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui"
-    if defer_voice and any(not scene_files(vid, i)[0].exists() for i in range(n)):
+    if pictures_only(db.get_video(vid)):
+        defer_voice = False
+        log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
+    elif defer_voice and any(not scene_files(vid, i)[0].exists() for i in range(n)):
         log("Giọng đọc làm trong lúc chờ bạn duyệt (máy GPU rảnh lúc đó); phần còn lại đọc sau bước duyệt ảnh.")
     else:
         defer_voice = False
@@ -2819,6 +2822,8 @@ def run_pipeline(vid: int) -> None:
         sb["continuity_checked"] = True
         save_storyboard(vid, sb)
 
+    if pictures_only(db.get_video(vid)):   # drawn on the lent machines and stopped here: the rest waits for the owner
+        _pictures_stop(vid)
     if gates.on(cfg):   # the owner's third stop: the pictures (the voices are not reviewed)
         _pictures_gate(vid, ch, sb, log, idle=_idle_work(vid, ch, sb, log))
     if defer_voice:   # what the waits left of the voices
@@ -4362,7 +4367,7 @@ def _work_once() -> None:
         db.update_video(vid, status="error", error=lic["reason"] + " Liên hệ người cung cấp để gia hạn.")
         time.sleep(5)
         return
-    if config.rented() and not _rent_ready(v):
+    if config.rented() and not pictures_only(v) and not _rent_ready(v):
         return
     _off["took"] += 1
     # the video runs in its own thread: once past its GPU steps (gpu_done) the loop takes the next one meanwhile
@@ -4469,6 +4474,22 @@ def _rent_turn() -> bool:
     return False
 
 
+def pictures_only(v: dict | None) -> bool:
+    """The owner, 2026-12-07 ("tôi không thuê GPU"): a video run only to draw its pictures, on this machine or the
+    machines lent to it. No GPU is rented for it, its voices are left for later, and it stops once its pictures are
+    drawn (meta pictures_only)."""
+    return bool(((v or {}).get("meta") or {}).get("pictures_only"))
+
+
+def _pictures_stop(vid: int) -> None:
+    """The pictures of a pictures-only run are drawn: the video waits at the pictures' stop (gate) with the mark taken
+    off, so going on from there makes the rest as usual."""
+    v = db.get_video(vid) or {}
+    meta = {k: x for k, x in (v.get("meta") or {}).items() if k != "pictures_only"}
+    db.update_video(vid, meta=meta)
+    raise gates.GateStop("Đã vẽ xong ảnh (chỉ vẽ ảnh, không thuê GPU): video dừng ở bước duyệt ảnh.")
+
+
 def _rent_ready(v: dict) -> bool:
     """"GPU thuê": a machine is up before a video that needs one starts (a failure to rent pauses the queue instead of
     failing the video: it waits, with what it has)."""
@@ -4490,7 +4511,8 @@ def _rent_ready(v: dict) -> bool:
         reason = f"GPU thuê lỗi: {str(e)[:300]}"
     _pause.update(until=time.time() + 15 * 60, reason=reason + " Hàng đợi thử lại sau 15 phút.", known=False, manual=False, quota=False)
     db.log(v["id"], reason)
-    db.notify(v["id"], "error", reason[:300])
+    if not reason.startswith("GPU thuê: Máy GPU thuê được trả ngay"):   # pressed on purpose: said in the log, not raised as a fault
+        db.notify(v["id"], "error", reason[:300])
     return False
 
 

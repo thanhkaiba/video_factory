@@ -41,6 +41,10 @@ class RentError(RuntimeError):
     pass
 
 
+class RentStopped(RentError):
+    """Trả máy was pressed (by the owner, or by a watch of his) while the machine was still starting: not a fault."""
+
+
 class NoOffer(RentError):
     """No card of that type at that price on this provider right now (the other one may have one)."""
 
@@ -723,7 +727,7 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
     while time.time() < limit:
         proc.check()
         if _stop.is_set():
-            raise RentError("Đã bấm trả máy trong lúc máy khởi động.")
+            raise RentStopped("Máy GPU thuê được trả ngay lúc đang khởi động vì đã bấm Trả máy: không tốn thêm tiền, video chờ trong hàng đợi.")
         info = prov.info(pod_id)
         mins = (time.time() - start) / 60
         msg = info.get("msg") or ""

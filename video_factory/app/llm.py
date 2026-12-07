@@ -18,6 +18,7 @@ import contextvars
 import functools
 import os
 import shutil
+import sys
 import subprocess
 import threading
 import time
