@@ -782,7 +782,8 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                           f"({dirs}): place the two who talk along the line an angle looks, one nearer its camera")
         sc["setup"] = f"{place}|{view}"
         sc["staged"] = {"angle": angle, "view": view, "time": key_[1], **shot, "camera": out["camera"], "want": want,
-                        "present": [dict(p) for p in people], "lying": list(s["things"].values())}
+                        "present": [dict(p) for p in people], "lying": list(s["things"].values()),
+                        **({"torn": sorted(torn[place])} if torn.get(place) else {})}
     for p in (sb.get("sets") or {}).get("places") or []:   # the angles' scenes follow the staging (the plates' captions)
         for a in p["angles"]:
             a["scenes"] = sorted({*[i for i in a["scenes"] if not scenes[i].get("staged")],
@@ -1727,7 +1728,11 @@ def lit_by(sc: dict) -> str:
     """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
     172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
     m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower())
-    return f" (its layout and buildings only; the light is this scene's own {m.group(1)}, not that picture's daylight)" if m else ""
+    out = f" (its layout and buildings only; the light is this scene's own {m.group(1)}, not that picture's daylight)" if m else ""
+    gone = (sc.get("staged") or {}).get("torn") or []
+    if gone:   # Tập 4 172-176: the duck pen pulled up at 125 stood whole again, copied from the place picture
+        out += f"; the {' and the '.join(gone)} in that picture has since been taken down and is no longer standing"
+    return out
 
 
 def part_of(plan: dict | None, what: str) -> str:
