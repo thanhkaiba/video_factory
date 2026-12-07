@@ -1562,8 +1562,8 @@ def _check_set(ch: dict, who: dict, files: dict[str, Path]) -> dict[str, str]:
         "every scene; "
         "the portrait does not show a large, sharp face (head and shoulders only, the face filling much of the frame); "
         "a full-length view cuts off the head or feet; there is more than one person; the left/right/back view faces "
-        "the wrong way; the background is not plain. Otherwise ok=true, fault ''.",
-        CHECK_SCHEMA, max_tokens=1500, role="reviewer", images=[files[v] for v in names])
+        "the wrong way; the background is not plain. Otherwise ok=true, fault ''. Each fault in one sentence.",
+        CHECK_SCHEMA, max_tokens=4000, role="reviewer", images=[files[v] for v in names])
     return {str(r.get("view")): str(r.get("fault") or "wrong") for r in out.get("views") or [] if not r.get("ok")}
 
 

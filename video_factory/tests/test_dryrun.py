@@ -109,6 +109,16 @@ class SheetsAgainstTheLookTest(unittest.TestCase):
         finally:
             out.unlink(missing_ok=True)
 
+    def test_the_sheet_check_has_room_to_answer(self):
+        # 2026-12-07, Thảo: five views each with a fault against the look; the answer passed the 1500 tokens it was
+        # given and the whole check failed ("response exceeded the 1500 output token maximum")
+        from app import sets
+        from app.pipeline import script
+        with mock.patch.object(script, "_ask", return_value={"views": []}) as ask:
+            sets._check_set({"id": 1, "config": {}}, {"name": "A", "look": "a woman"}, {"portrait": "p.jpg", "front": "f.jpg"})
+        self.assertGreaterEqual(ask.call_args.kwargs["max_tokens"], 4000)
+        self.assertIn("one sentence", ask.call_args.args[1])
+
     def test_the_rehearsal_checks_every_character_of_the_episode(self):
         from pathlib import Path
         from app import dryrun
