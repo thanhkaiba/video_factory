@@ -663,6 +663,26 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                     if len(out["people"]) == len(people):
                         break
                 seen = {f["who"] for f in out["people"]}
+            # two people alone, seen from far along the line between them: the far one a child beside the near one
+            # (Tập 4 scenes 72, 79: the old woman at 0.7 of Huệ's size across the well) - taken square on to the two
+            figs = {f["who"]: f["size"] for f in out["people"]}
+            if len(s["people"]) == 2 and len(figs) == 2 and max(figs.values()) > 1.4 * min(figs.values()):
+                a_, b_ = s["people"].values()
+                span = math.hypot(a_["x"] - b_["x"], a_["y"] - b_["y"]) or 1.0
+                at = [(a_["x"] + b_["x"]) / 2, (a_["y"] + b_["y"]) / 2]
+                n = (-(b_["y"] - a_["y"]) / span, (b_["x"] - a_["x"]) / span)
+                c_ = cams[angle]
+                if (c_["x"] - at[0]) * n[0] + (c_["y"] - at[1]) * n[1] < 0:
+                    n = (-n[0], -n[1])
+                for lens in (60, 74, 84):
+                    d = max(2.5, (span / 2 + 1.2) / math.tan(math.radians(lens / 2)))
+                    t_ = {"frame": "medium", "on": a_["who"], "at": at, "lens": lens, "place": [at[0] + n[0] * d, at[1] + n[1] * d]}
+                    o2 = floorplan.frame(plan, cams[angle], {**shot, **t_}, people, list(s["things"].values()), aspect, keep)
+                    f2 = {f["who"]: f["size"] for f in o2["people"]}
+                    if len(f2) == 2 and max(f2.values()) <= 1.3 * min(f2.values()) and not floorplan.stuck(plan, o2["camera"]):
+                        shot, out = {**shot, **t_, "auto": "two square on", "was": "wide"}, o2
+                        seen = set(f2)
+                        break
         if shot["frame"] in ("over_shoulder", "medium", "close") and floorplan.stuck(plan, out["camera"]):
             # a camera that would stand in a wall or on a bed: from the angle's place instead, on the two of them
             them = [s["people"][w] for w in (shot["on"], shot["over"]) if w in s["people"]]

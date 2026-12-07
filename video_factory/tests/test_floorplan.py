@@ -253,6 +253,20 @@ class CheckedByCodeTest(unittest.TestCase):
         shoulder = {"who": "Huệ", "x": .11, "feet": 2.39, "size": 3.0, "pose": "stand", "facing": "back"}
         self.assertLess(layout.box(shoulder, 1216, 832, .08)[2], .3 * 1216)
 
+    def test_two_alone_are_seen_square_on(self):
+        # Tập 4 scenes 72, 79: from the well's one angle the old woman came out at 0.6 of Huệ's size
+        sb = {"sets": {"places": [{"name": "well", "angles": [{"id": "beside_well", "scenes": []}]}]},
+              "scenes": [{"place": "well", "cast": ["Bà Nhung", "Huệ"]}]}
+        plans = {"well": {"size": 6, "indoor": False, "landmarks": [{"what": "round brick well", "x": 3, "y": 3.5, "w": 1.4, "d": 1.4, "h": .7}],
+                          "cams": {"beside_well": {"x": 5.3, "y": .4, "to_x": 2.6, "to_y": 3.4}}}}
+        staged = {0: {"angle": "beside_well", "time": "t", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": "Bà Nhung", "spot": "", "x": 2, "y": 2, "pose": "sit", "faces": "Huệ"},
+                                {"who": "Huệ", "spot": "", "x": 4, "y": 2, "pose": "sit", "faces": "Bà Nhung"}]}}
+        self.sets._apply_stage(sb, plans, staged, 16 / 9)
+        figs = {f["who"]: f for f in sb["scenes"][0]["layout"]}
+        self.assertLess(max(f["size"] for f in figs.values()) / min(f["size"] for f in figs.values()), 1.3)
+        self.assertLess(figs["Bà Nhung"]["x"], figs["Huệ"]["x"])   # on the same side of the line as from the angle
+
     def test_hands_and_a_thing_keep_the_place(self):
         # the owner on Tập 4 scenes 22-23: Huệ gone from the hands' picture, the grain measure in another place
         sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_porch", "scenes": []}]}]},
