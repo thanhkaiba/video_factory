@@ -113,6 +113,26 @@ def doing() -> list[dict]:
     return out
 
 
+_stats_at: dict = {}   # comfy url -> (at, stats)
+
+
+def stats_of(comfy_url: str) -> dict | None:
+    """A lent machine's numbers (its app's /api/peer/stats) by its ComfyUI address, asked at most every 15 s; None
+    when it is not one of the owner's machines around or runs a version without them."""
+    hit = _stats_at.get(comfy_url)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    p = next((x for x in scan() if x.get("comfy_url") == comfy_url), None)
+    st = None
+    if p:
+        try:
+            st = (_get(f"{p['url']}/api/peer/stats", timeout=6) or {}).get("stats")
+        except Exception:  # noqa: BLE001
+            st = None
+    _stats_at[comfy_url] = (time.time(), st)
+    return st
+
+
 def board() -> list[dict]:
     """The home page's machines board: this machine and every one around, each with its numbers (remote.snapshot; None
     when it does not answer), its state and its page."""
@@ -130,7 +150,12 @@ def board() -> list[dict]:
         # what this machine has it draw (known here even when it runs an older version), then its own word
         here = [{**d, "what": d["what"] + f" (cho {me['name']})"} for d in mine if d.get("on") and d["on"] == p.get("comfy_url")]
         theirs = [d for d in got.get("doing") or [] if me["name"] not in (d.get("what") or "")]
-        return {**p, "me": False, "stats": got.get("stats"), "doing": here + theirs}
+        held = ""
+        if p.get("lent_to") == me["name"] and p.get("comfy_url"):
+            from .pipeline import images
+
+            held = images._helper_load(p["comfy_url"])
+        return {**p, "me": False, "stats": got.get("stats"), "doing": here + theirs, "held": held}
 
     around = scan()
     if around:

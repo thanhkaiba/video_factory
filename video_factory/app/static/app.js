@@ -2003,6 +2003,7 @@ let boardTimer = null, boardRows = [];
 const tempCls = (t) => t == null ? "" : t >= 83 ? "bad" : t >= 72 ? "warn" : "ok";
 const gb = (a, b) => a == null ? "–" : `${a}${b ? ` / ${b}` : ""} GB`;
 function machState(m) {
+  if (m.held) return [`Tải cao (${m.held}): tạm chưa giao việc`, "bad"];
   if (m.working) return ["Đang làm video", "warn"];
   if (m.doing?.length && !m.lent_to) return ["Đang làm việc", "warn"];
   if (m.lent_to) return [`Đang cho ${m.lent_to} mượn`, "warn"];
