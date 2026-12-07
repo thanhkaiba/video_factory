@@ -1154,7 +1154,7 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
     staging and one line per change (the hints for the director, the log)."""
     trial = copy.deepcopy(sb)
     staged = copy.deepcopy(staged)
-    _apply_stage(trial, plans, staged, aspect)
+    _apply_stage(trial, copy.deepcopy(plans), staged, aspect)
     notes: list[str] = []
     for i, sc in enumerate(trial["scenes"]):
         st = sc.get("staged")
@@ -1178,7 +1178,7 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
             staged[i] = {**staged[i], "moves": [*(staged[i].get("moves") or []), move]}
             here[w] = {"who": w, "x": 0, "y": 0}
             notes.append(f"scene {i}: {w} must be in the picture but was never placed - put {where}, facing {mate['who']}")
-    _apply_stage(trial, plans, staged, aspect)
+    _apply_stage(trial, copy.deepcopy(plans), staged, aspect)
 
     def wrong(t: dict, k: int) -> int:   # what is wrong with scene k: sides swapped, people it must show missing
         sc = t["scenes"][k]
@@ -1198,13 +1198,13 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
                 continue
             alt = {**staged, i: {**staged[i], "angle": aid}}
             t2 = copy.deepcopy(sb)
-            _apply_stage(t2, plans, alt, aspect)
+            _apply_stage(t2, copy.deepcopy(plans), alt, aspect)
             if wrong(t2, i) < now:
                 best, now = aid, wrong(t2, i)
         if best:
             notes.append(f"scene {i}: use angle '{best}' (from '{sc['staged']['angle']}' it swaps the talk's sides or misses someone it must show)")
             staged[i] = {**staged[i], "angle": best}
-            _apply_stage(trial, plans, staged, aspect)
+            _apply_stage(trial, copy.deepcopy(plans), staged, aspect)
     return staged, notes
 
 
@@ -1291,7 +1291,7 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
         def ask(note: str = "", a: int = a, b: int = b) -> list[dict]:
             done = {i: x for i, x in staged.items() if i < a}
             trial = copy.deepcopy(sb)
-            _apply_stage(trial, plans, done, aspect)
+            _apply_stage(trial, copy.deepcopy(plans), done, aspect)
             state: dict = {}
             for i in sorted(done):
                 st = trial["scenes"][i].get("staged")
@@ -1314,7 +1314,7 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
 
         def problems(got: list[dict], a: int = a, b: int = b) -> list[str]:
             trial = copy.deepcopy(sb)
-            issues = _apply_stage(trial, plans, {**{i: x for i, x in staged.items() if i < a}, **{int(x["index"]): x for x in got}}, aspect)
+            issues = _apply_stage(trial, copy.deepcopy(plans), {**{i: x for i, x in staged.items() if i < a}, **{int(x["index"]): x for x in got}}, aspect)
             inside = [m for m in issues if a <= int(m.split()[1].rstrip(":")) <= b]
             return inside + [m for m in staged_breaks(trial["scenes"], staged | {int(x["index"]): x for x in got}) if a <= int(m.split()[1].rstrip(":")) <= b]
 
@@ -1360,7 +1360,7 @@ def fill_unstaged(sb: dict, plans: dict, staged: dict[int, dict]) -> list[int]:
     the place at that moment (a memory of another time)."""
     scenes = sb["scenes"]
     trial = copy.deepcopy(sb)
-    _apply_stage(trial, plans, staged, 16 / 9)
+    _apply_stage(trial, copy.deepcopy(plans), staged, 16 / 9)
     added = []
     for i, sc in enumerate(scenes):
         place = sc.get("place") or ""
