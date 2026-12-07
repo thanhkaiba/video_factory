@@ -15,14 +15,22 @@ class LeaseTest(unittest.TestCase):
         for p in (mock.patch.object(config, "get", side_effect=lambda k: self.vals.get(k, config.DEFAULTS.get(k))),
                   mock.patch.object(config, "rented", return_value=False),
                   mock.patch.object(peers, "_busy", return_value=0), mock.patch.object(peers, "_own_waiting", return_value=False),
-                  mock.patch.object(peers, "_drawing_for_others", return_value=False)):
-            p.start()
+                  mock.patch.object(peers, "_drawing_for_others", return_value=False),
+                  mock.patch.object(peers, "_comfy_up")):
+            got = p.start()
+            if p.attribute == "_comfy_up":
+                self.up = got
             self.addCleanup(p.stop)
 
     def test_at_most_one_hour(self):
         got = peers.grant("may-1660", 180)
         self.assertLessEqual(got["until"] - time.time(), 3600 + 1)
         self.assertGreater(got["until"] - time.time(), 3500)
+
+    def test_lent_it_starts_its_comfyui(self):
+        """After an update the 4090 and 5070 were lent with their ComfyUI down: nothing was drawn for 20 minutes."""
+        peers.grant("may-1660", 60)
+        self.up.assert_called_once()
 
     def test_one_borrower_at_a_time(self):
         peers.grant("may-1660", 60)
@@ -83,6 +91,25 @@ class BorrowerTest(unittest.TestCase):
             self.assertEqual(peers.helpers(), ["http://1.1.1.1:8188"])
             self.assertEqual(peers.helpers(), ["http://1.1.1.1:8188"])
         self.assertEqual(sum(1 for c in p.call_args_list if c[0][0].startswith("https://a")), 1)   # held, not asked again
+
+    def around(self, **kw):
+        return [{"url": "https://a:8765", "comfy_url": "http://1.1.1.1:8188", "free": True, "name": "a", "lent_to": "may-1660", "comfy_up": True, **kw}]
+
+    def run_helpers(self, around, post):
+        vals = {"helpers_on": True, "help_images": True}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))),                 mock.patch.object(peers, "scan", return_value=around), mock.patch.object(peers, "_post", side_effect=post) as p,                 mock.patch.object(peers, "card", return_value={"name": "may-1660"}):
+            return peers.helpers(), p
+
+    def test_a_lease_the_lender_no_longer_has_is_asked_again(self):
+        peers._mine["https://a:8765"] = time.time() + 3000   # held here, but the lender ended it (idle, restarted)
+        got, p = self.run_helpers(self.around(lent_to=""), lambda *a, **k: {"until": time.time() + 3600})
+        self.assertEqual(got, ["http://1.1.1.1:8188"])
+        self.assertEqual(p.call_count, 1)
+
+    def test_a_lender_whose_comfyui_is_not_up_yet_is_not_drawn_on(self):
+        peers._mine["https://a:8765"] = time.time() + 3000
+        got, _ = self.run_helpers(self.around(comfy_up=False), lambda *a, **k: {"until": time.time() + 3600})
+        self.assertEqual(got, [])
 
 
 if __name__ == "__main__":
