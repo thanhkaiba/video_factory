@@ -103,6 +103,7 @@ DEFAULTS: dict = {
     "helper_machines": "",   # only these machines (ids, comma separated); empty = any free one
     # this machine draws pictures for another of the owner's machines when it has nothing of its own to do
     "lend_gpu": True,
+    "login_alarm": False,   # say out loud when Claude Code is signed out (loginalarm.py): off, the owner 2026-12-07
     "peer_commands": True,   # the owner's other machines may send this one commands (app/peers.py tell): on by default
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,

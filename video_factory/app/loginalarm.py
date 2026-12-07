@@ -75,6 +75,8 @@ def say() -> None:
 
 def _maybe_say() -> None:
     from . import llm
+    if not config.get("login_alarm"):   # off unless asked for (it spammed the 4090 and the 5070, 2026-12-07)
+        return
     if not llm._exe("claude"):
         return
     out = not signed_in() or time.time() - _state["refused"] < LOOK * 2
