@@ -828,6 +828,12 @@ class TestBatchQueue(RentCase):
             self.assertEqual(sorted(wrote), sorted(vids))
             self.assertEqual(self.prov.creates(), [])   # nothing rented while writing
             self.assertTrue(jobs._gpu_wanted())
+            # paused by hand (before the clips, to redraw pictures): the waiting videos hold no rented GPU
+            jobs._pause.update(until=time.time() + 3600, reason="t", manual=True)
+            try:
+                self.assertFalse(jobs._gpu_wanted())
+            finally:
+                jobs._pause.update(until=0.0, reason="", manual=False)
             self.assertTrue(jobs._rent_ready(db.get_video(vids[0])))
             self.assertEqual(len(self.prov.creates()), 1)
             env = self.prov.creates()[0][3]["env"]

@@ -4355,6 +4355,10 @@ def _gpu_wanted() -> bool:
         v = db.get_video(_worker["vid"]) or {}
         if (v.get("stage") or "") not in ("", "research", "script") and _rent_ahead(v):
             return True
+    if _pause.get("manual") and _pause["until"] > time.time():
+        # paused by hand: a waiting video starts no GPU step until the owner resumes (Tập 4, 2026-12-07: the queue paused
+        # before the clips to redraw pictures kept the rented 4090 paid and idle; it had to be given back by hand)
+        return False
     return any(x["status"] == "queued" and load_storyboard(x["id"]) and _rent_ahead({**x, "stage": ""}) for x in db.list_videos())
 
 
