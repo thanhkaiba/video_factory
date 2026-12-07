@@ -115,6 +115,10 @@ CHECK_SCHEMA = {
     "additionalProperties": False,
 }
 
+# the check with the character pictures of the people facing the viewer: their faces against those pictures
+FACE_SCHEMA = {**CHECK_SCHEMA, "properties": {**CHECK_SCHEMA["properties"], "face_wrong": {"type": "boolean"}},
+               "required": [*CHECK_SCHEMA["required"], "face_wrong"]}
+
 ScriptError = llm.LLMError
 
 
@@ -2985,6 +2989,7 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
 
 
 def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list[Path]) -> tuple[bool, str, int]:
+    faces = [(n, f) for n, f in scene.get("faces") or [] if Path(f).exists()]
     out = _ask(
         "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
@@ -3036,10 +3041,16 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
            "again is a hard fault." if scene.get("image_fault") else "")
         + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "
-           "every person closely (judge the picture, not where the halves are cut)." if halves else ""),
-        CHECK_SCHEMA,
+           "every person closely (judge the picture, not where the halves are cut)." if halves else "")
+        + (("\nThe last " + (f"{len(faces)} images are" if len(faces) > 1 else "image is") + " the character picture"
+            + ("s" if len(faces) > 1 else "") + " of " + " and ".join(n for n, _ in faces) + " (in that order): every "
+            "picture of the story draws them with THESE faces. `face_wrong`: one of them, facing the viewer, has clearly "
+            "another face than their character picture - another face shape, another age (younger and smoother, or "
+            "older), other features or brows - or another drawing style than the rest of the picture. A changed "
+            "expression is not face_wrong.") if faces else ""),
+        FACE_SCHEMA if faces else CHECK_SCHEMA,
         max_tokens=2000,
-        images=[image_path, *halves],
+        images=[image_path, *halves, *(Path(f) for _, f in faces)],
     )
     try:
         score = max(0, min(10, int(out.get("score", 0))))
@@ -3050,6 +3061,8 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         hard.append("sides_wrong")
     if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman
         hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
+    if out.get("face_wrong") and faces:   # the owner on Tập 4 scene 6: Thảo not her picture's face, another style
+        hard.append("face_wrong")
     if not hard:
         return True, "", max(score, 7)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)

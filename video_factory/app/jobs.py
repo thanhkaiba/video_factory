@@ -17,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, gates, languages, learn, license, llm, proc, sets
+from . import cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -1274,12 +1274,30 @@ def people_words(sc: dict, looks: dict[str, str]) -> str:
     return " | ".join(rows[:5])
 
 
+def face_files(cid: int) -> dict[str, str]:
+    """Each character's own face picture, by name (those drawn)."""
+    return {c["name"]: str(f) for c in cast.load(cid) if (f := cast.portrait(cid, c["name"])).exists()}
+
+
+def faces_seen(sb: dict, sc: dict) -> list[tuple[str, str]]:
+    """[(name, face picture)] of the named people the scene's blocking turns toward the viewer (at most two): what
+    their faces in the picture are checked against. Tập 4 scene 6 (2026-12-07): Thảo drawn young, round and smiling
+    for the gaunt weathered face of her picture, and the check, never shown that picture, let it through."""
+    faces, as_ = sb.get("_faces") or {}, sc.get("cast_as") or {}
+    out = []
+    for f in layout.people(sc.get("layout")):
+        name = as_.get(f["who"], f["who"])
+        if f["who"] != "extra" and f.get("facing") != "back" and name in faces and name not in dict(out):
+            out.append((name, faces[name]))
+    return out[:2]
+
+
 def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
     sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
-          "people": people_words(sc, sb.get("_looks") or {})}
+          "people": people_words(sc, sb.get("_looks") or {}), "faces": faces_seen(sb, sc)}
     said = sets.words(sc)   # the same words the drawing got (those written from the computed blocking, when it has them)
     return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
 
@@ -2591,6 +2609,7 @@ def run_pipeline(vid: int) -> None:
     learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image")])
     sb["_owner_faults"] = learn.owner_faults(ch)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
+    sb["_faces"] = face_files(ch["id"])   # ... and of each face against the character's own picture
     if owner:
         if script.has_key():
             try:

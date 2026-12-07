@@ -1702,6 +1702,11 @@ def room_walls(plan: dict) -> dict:
     return {**plan, "landmarks": marks}
 
 
+# a close view's place picture: the line, shading and colours of every picture of the story, the place far behind
+CLOSE_PLACE = ("{place} far behind, softly blurred: the drawing style to keep - the same line art, flat shading and "
+               "colours as this picture")
+
+
 def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
     """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
     plan): two angles of a place then show it from two sides instead of one picture twice. A room gets its four walls."""
@@ -1935,12 +1940,12 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
         if f:
             refs.append((layout.describe(figs, sc.get("things"), sc.get("horizon")), f))
     setup = sc.get("setup") or ""
-    if setup and shot not in ("close", "hands", "object") and len(refs) < 4:
+    if setup and shot not in ("hands", "object") and len(refs) < 4:
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
-        if f.exists():
-            refs.append((f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
+        if f.exists():   # a close view: for the drawing style (scene_boxes)
+            refs.append((CLOSE_PLACE.format(place=place) if shot == "close" else f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
     for name in sc.get("props") or []:
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
@@ -2217,11 +2222,14 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
                      "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}{sat}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
         cites.insert(0, "the two hands <hands_1>" + (f" holding the {held['what']}" if held and "held" not in held["what"] else ""))
     setup = sc.get("setup") or ""
-    if setup and (sc.get("shot") or "") not in ("close", "hands", "object") and len(refs) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a close view
+    if setup and (sc.get("shot") or "") not in ("hands", "object") and len(refs) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a hands view
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():
-            refs.append((f"{place}, the place where this scene happens{lit_by(sc)}", f))
+            # a close view gets it too, for the drawing style alone: with only a face to go by, Tập 4 scene 6 came out
+            # in another, softer and more painted style than the scenes around it (the owner, 2026-12-07)
+            refs.append((CLOSE_PLACE.format(place=place) if (sc.get("shot") or "") == "close"
+                         else f"{place}, the place where this scene happens{lit_by(sc)}", f))
     for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
