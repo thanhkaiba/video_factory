@@ -25,3 +25,10 @@ class LoginAlarmOffTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrayToggleTest(unittest.TestCase):
+    def test_the_tray_icon_has_the_switch(self):
+        src = open(__file__.replace("tests\test_loginalarm_off.py", "app\windowless.py").replace("tests/test_loginalarm_off.py", "app/windowless.py"), encoding="utf-8").read()
+        self.assertIn("Báo bằng tiếng khi Claude bị đăng xuất", src)
+        self.assertIn('config.save_settings({"login_alarm": not config.get("login_alarm")})', src)
