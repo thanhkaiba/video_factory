@@ -1877,7 +1877,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
              else "of the hands and objects below, each object in its own box")
     head = (("The reference images show " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". ") if refs else "") + (
         f"One single full-frame illustration {count}: " + ", ".join(cites) + ". The scene:")
-    if (sc.get("shot") or "") in ("hands", "object") and plan_:
+    if (sc.get("shot") or "") in ("hands", "object") and plan_ and plan_.get("indoor"):   # a room; a garden has no furniture to invent (scene 173)
         # a close look at a thing invents a surface for it (Tập 4 scene 159: a wooden table in the old woman's room)
         head = head.replace(". The scene:", ". Only the furniture named here is in the place; around it bare floor and walls. The scene:")
     if (sc.get("shot") or "") == "object":   # zoomed right in (the owner on scene 163): the place behind only a blur

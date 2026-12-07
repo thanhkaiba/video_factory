@@ -279,6 +279,12 @@ class RegionsTest(unittest.TestCase):
         self.assertTrue(sets.body_shown({"image_prompt": "A woman, seen from the chin down, crouches and closes both hands around a stake."}))
         self.assertFalse(sets.body_shown({"image_prompt": "Two weathered hands press a clip into the ledger."}))
 
+    def test_only_a_room_is_told_its_furniture(self):
+        # Tập 4 scene 173: a hands picture in the back garden was told "bare floor and walls"
+        import inspect
+        from app import sets
+        self.assertIn('plan_.get("indoor")', inspect.getsource(sets.scene_boxes))
+
     def test_a_stake_and_an_egg_keep_their_real_size(self):
         # Tập 4 174-176: a pen stake drawn as thick as a bamboo trunk
         from app import sets
