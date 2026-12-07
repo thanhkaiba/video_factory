@@ -2059,8 +2059,10 @@ def far_side(plan: dict | None, angle: str) -> str:
     tall = {m["what"] for m in plan.get("landmarks") or [] if float(m.get("h") or 0) >= 1.2
             and not floorplan.OPENING.search(str(m["what"]).lower())}
     seen = [t for t in floorplan.frame(plan, cam, {"frame": "wide"}, [], [], 1216 / 832, cap=20)["things"] if t["what"] in tall]
-    wide = [t for t in seen if t["w"] >= .15] or seen   # (across a good part of the frame: not a pole far off)
-    return max(wide, key=lambda t: t["depth"])["what"] if wide else ""
+    # the widest of what stands back (not the haystack near the camera): the courtyard looking south-east named a short
+    # far piece of the south hedge, when the east hedge filled the back of the picture
+    back = [t for t in seen if t["depth"] >= 6] or seen
+    return max(back, key=lambda t: t["w"])["what"] if back else ""
 
 
 def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
@@ -2238,9 +2240,13 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     # in anyway (the courtyard toward the kitchen: the veranda's house drawn as a second hut, Tập 4)
                     ref = None
                 if bo:
+                    # (no "building, roof" for a view without one: named, a house was drawn into the courtyard's view of
+                    # its hedge, Tập 4)
+                    kinds = ("every building, roof, fence, hedge, haystack and well" if (fp or {}).get("indoor") or buildings_seen(fp, a["id"])
+                             else "every fence, hedge, haystack, tree and well")
                     head = (f"Image 1 is a rough grey-box 3D model of {p['name']} seen from this exact camera ({a['view']}). "
-                            "Keep the layout, the perspective and the place and size of every building, roof, fence, hedge, "
-                            "haystack and well exactly as in image 1; draw them as the real things, finished. "
+                            f"Keep the layout, the perspective and the place and size of {kinds} exactly as in image 1; draw "
+                            "them as the real things, finished. "
                             + ("Image 2 shows this same place from another side: the same buildings, materials and colours. " if ref else ""))
                 elif ref:
                     head = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
