@@ -24,11 +24,11 @@ class RoomWalls(unittest.TestCase):
 
     def test_the_turned_view_sees_its_side_wall(self):
         rows = json.loads(sets.plate_boxes({"plans": {"room": NHUNG}}, "room", "looking_north-west", (1216, 832)))
-        self.assertIn("west damp-stained lime-washed wall", [r["desc"] for r in rows])
+        self.assertTrue(any(r["desc"].startswith("west damp-stained lime-washed wall,") for r in rows))
 
     def test_the_door_stays_in_front_of_its_wall(self):
         rows = json.loads(sets.plate_boxes({"plans": {"room": NHUNG}}, "room", "toward_door", (1216, 832)))
-        self.assertIn("weathered plank door with wooden latch", [r["desc"] for r in rows])
+        self.assertTrue(any(r["desc"].startswith("weathered plank door with wooden latch,") for r in rows))
 
     def test_plan_left_alone_outdoors_and_not_changed_in_place(self):
         yard = {**NHUNG, "indoor": False}

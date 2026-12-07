@@ -1707,18 +1707,86 @@ CLOSE_PLACE = ("{place} far behind, softly blurred: the drawing style to keep - 
                "colours as this picture")
 
 
-def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
-    """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
-    plan): two angles of a place then show it from two sides instead of one picture twice. A room gets its four walls."""
+def far_words(depth: float) -> str:
+    """How far a landmark stands from the camera, in words the drawing model places by. Boxes alone are flat: Tập 4's
+    courtyard hedge 14 m away was drawn against the house, and the yard's gate right at the kitchen door 3 m away."""
+    if depth < 3:
+        return "close to the camera"
+    if depth < 7:
+        return f"about {round(depth)} m from the camera"
+    return f"far back, about {round(depth)} m from the camera, standing on its own behind everything nearer"
+
+
+def plate_view(sets: dict, place: str, angle: str, size: tuple[int, int]) -> list[dict]:
+    """The landmarks this angle's camera sees on the floor plan (floorplan.frame's things), a room with its walls."""
     plan = room_walls((sets.get("plans") or {}).get(place) or {})
     cam = (plan.get("cams") or {}).get(angle)
     if not cam:
-        return ""
+        return []
     w, h = size
-    out = floorplan.frame(plan, cam, {"frame": "wide"}, [], [], w / h)
+    return floorplan.frame(plan, cam, {"frame": "wide"}, [], [], w / h)["things"]
+
+
+def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
+    """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
+    plan): two angles of a place then show it from two sides instead of one picture twice. A room gets its four walls;
+    each box says how far back it stands."""
+    w, h = size
     rows = [{"id": _slug(t["what"], n), "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
-             "desc": t["what"]} for n, t in enumerate(out["things"], 1)]
+             "desc": f"{t['what']}, {far_words(float(t.get('depth') or 0))}"} for n, t in enumerate(plate_view(sets, place, angle, size), 1)]
     return layout.layout_table(rows) if rows else ""
+
+
+_STUFF = {"brick", "bricks", "bamboo", "stone", "wooden", "wood", "straw", "clay", "mud", "plank", "tile", "tiles", "thatch",
+          "thatched", "lime", "mossy", "dark", "low", "tall", "round", "square", "worn", "woven", "split", "packed", "red",
+          "east", "west", "north", "south", "side", "front", "back", "small", "big", "old", "single", "storey", "plain"}
+
+
+def _heads(what: str) -> set[str]:
+    """The nouns a landmark is called by in a place's look: 'thatched kitchen hut' -> {kitchen, hut}."""
+    core = re.split(r"\b(?:with|of|on|around|along|beside|under|in)\b", what.lower())[0]
+    words = [x.rstrip("s") for x in re.findall(r"[a-z]+", core) if x not in _STUFF and len(x) > 2]
+    return set(words[-2:])
+
+
+def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
+    """The place's look less what this camera does not see: a sentence about a landmark out of view is left out, and a
+    clause of it where the sentence is also about what is in view. Tập 4: the courtyard's look, "in front of a low
+    single-storey house ... veranda pillars", drew the house into the view from the veranda looking out at the gate."""
+    marks = [m for m in plan.get("landmarks") or [] if not floorplan.ground(m) and not floorplan.inner_part(m, plan)]
+    inn =set().union(*(_heads(x) for x in seen)) if seen else set()
+    out_ = set().union(*(_heads(m["what"]) for m in marks if m["what"] not in seen)) - inn if marks else set()
+    if not out_:
+        return look
+    has = lambda text, nouns: any(re.search(rf"\b{n}s?\b", text.lower()) for n in nouns)   # noqa: E731
+    kept = []
+    for s in re.split(r"(?<=[.!?])\s+", look.strip()):
+        if not has(s, out_):
+            kept.append(s)
+            continue
+        if not has(s, inn):
+            continue
+        # a clause about what is out of view (the first thing it names) goes, with the words describing it after it ("a
+        # tall round haystack, a thick column of packed straw, ..."), up to the next clause about what is in view: "a
+        # woven-bamboo gate in a bamboo hedge" put a gate at the kitchen door of a view that sees the hedge only
+        parts, dropping = [], False
+        for x in re.split(r",\s+|\s+(?=(?:in front of|beside|next to|with|and an?)\b)", s.rstrip(". ")):
+            first = _first_named(x, out_ | inn)
+            if first in out_:
+                dropping = True
+            elif first or not dropping:
+                parts.append(x)
+                dropping = False
+        if parts:
+            text = re.sub(r"^(?:and|with)\s+", "", ", ".join(parts).rstrip(","))
+            kept.append(text[:1].upper() + text[1:] + ".")
+    return " ".join(kept)
+
+
+def _first_named(text: str, nouns: set[str]) -> str:
+    """Which of `nouns` the text names first ('' for none)."""
+    at = [(m.start(), n) for n in nouns if (m := re.search(rf"\b{n}s?\b", text.lower()))]
+    return min(at)[1] if at else ""
 
 
 def same_view(a: Path, b: Path, limit: float = 24.0) -> bool:
@@ -1790,12 +1858,15 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 # drawn from the plan's words and boxes alone; a turned view that shares a pillar or the duck pen with
                 # the reference keeps it (it came out right)
                 ref = first if first and (turned_from(fp, a["id"], first_id) < 100 or shared_standing(fp, a["id"], first_id)) else None
+                # the look less what this camera does not see (the house drawn into the view out to the gate, Tập 4)
+                seen = [t["what"] for t in plate_view(sets, p["name"], a["id"], (1216, 832))]
+                look = look_for_view(entry["look"], fp, seen) if fp and seen else entry["look"]
                 if ref:
                     prompt = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
-                              f"materials and colours - from THIS camera position: {a['view']}. {entry['look']} A deserted, quiet, "
+                              f"materials and colours - from THIS camera position: {a['view']}. {look} A deserted, quiet, "
                               f"empty place, clear daylight.{fix}")
                 else:
-                    prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
+                    prompt = f"{p['name']}, {a['view']}: {look} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
                 on_ = [m["what"] for m in (fp or {}).get("landmarks") or [] if float(m.get("h") or 0) >= .3 and (fp or {}).get("cams", {}).get(a["id"])
                        and under(m, fp["cams"][a["id"]])]
                 if (fp or {}).get("indoor"):   # the kitchen's two views were the hut drawn from outside in a field (Tập 4, 85-89)
