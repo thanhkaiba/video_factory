@@ -291,13 +291,17 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
         a = min((d0 + math.radians(k) for k in (0, 45, -45, 90, -90)), key=lambda a: (blocked(a), abs(a - d0)))
         d = (math.cos(a), math.sin(a))
         z0 = lift(t)   # a lamp on a wall shelf: seen from its own height, not from a table's
-        c = Camera((p[0] - d[0] * 1.2, p[1] - d[1] * 1.2), p, max(1.0, z0 + .15), HFOV["insert"], aspect)
+        # close in on it, the thing filling the frame (the owner on Tập 4 scene 163, "mất người, có thể do zoom chưa
+        # hết": a picture of the measure that showed half the room and nobody in it): a lens about three times its size
+        span = max(.25, float(t.get("w") or .3), float(t.get("d") or .3))
+        hfov_t = max(30.0, min(HFOV["insert"], math.degrees(2 * math.atan(1.5 * span / 1.2))))
+        c = Camera((p[0] - d[0] * 1.2, p[1] - d[1] * 1.2), p, max(1.0, z0 + .15), hfov_t, aspect)
         aim = (1.2, z0 + max(.02, float(t.get("h") or .3)))
         others = people
     # the camera looks down at the hands or the thing, which sit a little below the middle of the picture
     # (low in the frame and not steeply, so the place and whoever is in it stay in the picture behind)
     pitch = max(0.0, math.atan2(c.h - aim[1], aim[0]) - math.atan(.7 * c.tv))
-    c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, HFOV["insert"], aspect, pitch)
+    c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, math.degrees(2 * math.atan(c.th)), aspect, pitch)
     figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
     seats(figs, people, plan)
     objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))), key=lambda o: o["depth"])

@@ -1834,6 +1834,9 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         # a close look at a thing invents a surface for it (Tập 4 scene 159: a wooden table in the old woman's room)
         head = head.replace(". The scene:", ". Only the furniture named here is in the place: no table, bench, stool or "
                             "shelf that is not named. The scene:")
+    if (sc.get("shot") or "") == "object":   # zoomed right in (the owner on scene 163): the place behind only a blur
+        head = head.replace(". The scene:", ". A close view: the thing fills the middle of the picture, the place behind "
+                            "it soft and out of focus. The scene:")
     if ((sc.get("staged") or {}).get("frame") or sc.get("shot")) == "close" and figs:
         # the owner, 2026-12-07: "Nếu đã zoom sát người thì góc máy sát hẳn" - a close that still showed half the yard
         # had its people missing and the place turned round (Tập 4 scenes 99, 101, 106: no place picture for a close)
