@@ -216,6 +216,31 @@ class RegionsTest(unittest.TestCase):
         self.assertIn("29: place=yard", calls[2])
         self.assertTrue(any("BROKE RULE h" in c for c in calls))
 
+    def test_the_review_corrects_scenes_and_keeps_their_blocking(self):
+        from unittest import mock
+
+        from app.pipeline import script
+        sb = {"scenes": [{"narration": "a", "image_prompt": "Thảo stands. No people around.", "cast": ["Cường"], "place": "yard",
+                          "layout": self.sc["layout"][:1]} for _ in range(35)]}
+        asked = []
+
+        def ask(system, prompt, schema, **k):
+            asked.append(prompt)
+            a = int(prompt.split("Check scenes ")[1].split(" ")[0])
+            return {"scenes": [{"index": a, "problem": "no people names people", "image_prompt": "Cường sits on the mat by the brass tray, " * 2,
+                                "people": [], "things": []},
+                               {"index": a + 40, "problem": "outside the part", "image_prompt": "x" * 50, "people": [], "things": []}]}
+
+        with mock.patch.object(script, "_ask", ask), mock.patch.object(script, "_system", lambda ch: "system"):
+            self.assertEqual(sets.review(self.ch, sb, lambda m: None), 2)
+        self.assertEqual(len(asked), 2)                                     # 35 scenes: two parts
+        self.assertIn("as the drawing model reads it", asked[0])
+        self.assertNotIn("No people", asked[0].split("The scenes to check:")[1])   # the words as positive() makes them
+        self.assertTrue(sb["scenes"][0]["image_prompt"].startswith("Cường sits"))
+        self.assertEqual(sb["scenes"][0]["layout"], self.sc["layout"][:1])   # a words-only fix keeps the blocking
+        self.assertEqual(sb["scenes"][0]["review_notes"], ["no people names people"])
+        self.assertEqual(sb["scenes"][1]["image_prompt"], "Thảo stands. No people around.")
+
     def test_auto_stops_pass_without_the_owner(self):
         from app import gates
         cid = db.save_channel(None, "auto", {"gates_auto": True})

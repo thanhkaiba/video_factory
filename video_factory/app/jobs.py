@@ -883,6 +883,12 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
             box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
             sets.plan(ch, work, log)
             _variants(ch, work, log)
+            try:   # a second look at every scene and its words before anything is drawn (the owner's review step)
+                sets.review(ch, work, log)
+            except llm.QuotaError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the plan stands as the director made it
+                log(f"Chưa review được kế hoạch của đạo diễn ({str(e)[:160]}); vẽ theo kế hoạch như đạo diễn lập.")
             box["sets"] = work["sets"]
             box["fields"] = [{k_: sc.get(k_) for k_ in SET_FIELDS} for sc in work["scenes"]]
         except llm.QuotaError as e:
@@ -898,7 +904,8 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
 # what the director's sets step writes into each scene (sets.plan). The blocking (layout, things, horizon) too: without
 # it no scene had a layout in the real run, FLUX 3's boxes were never sent and every picture placed its people anew
 # (Tập 4, 2026-12-07: the trial sketches read plan.json directly and looked right)
-SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as", "layout", "things", "horizon")
+SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as", "layout", "things", "horizon",
+              "restage", "review_notes")
 
 
 def _variants(ch: dict, sb: dict, log) -> None:

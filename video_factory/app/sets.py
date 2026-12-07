@@ -278,6 +278,104 @@ def side_breaks(scenes: list[dict], shots: dict[int, dict]) -> list[str]:
     return out
 
 
+_PERSON = {"type": "object", "properties": {
+    "who": {"type": "string"}, "x": {"type": "number"}, "feet": {"type": "number"}, "size": {"type": "number"},
+    "pose": {"type": "string", "enum": ["stand", "walk", "sit", "kneel", "crouch", "lie"]},
+    "facing": {"type": "string", "enum": ["front", "back", "left", "right"]}},
+    "required": ["who", "x", "feet", "size", "pose", "facing"], "additionalProperties": False}
+_THING = {"type": "object", "properties": {
+    "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
+    "required": ["what", "x", "y", "w", "h"], "additionalProperties": False}
+REVIEW_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "problem": {"type": "string"}, "image_prompt": {"type": "string"},
+    "people": {"type": "array", "items": _PERSON}, "things": {"type": "array", "items": _THING}},
+    "required": ["index", "problem", "image_prompt", "people", "things"], "additionalProperties": False}}},
+    "required": ["scenes"], "additionalProperties": False}
+REVIEW_PART = 30
+
+
+def review(ch: dict, sb: dict, log) -> int:
+    """A second look at the director's whole plan before anything is drawn (the owner, 2026-12-07: a review step of
+    every scene, the prompts too, since a prompt's words can make the picture wrong). Each part of REVIEW_PART scenes is
+    read with the scenes before it, the narration, the description exactly as the drawing model reads it and the
+    blocking; a scene found wrong comes back rewritten with its people and things. Returns how many were corrected."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .pipeline import images, script
+
+    scenes = sb["scenes"]
+    cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')}" for c in cast.load(ch["id"])
+                          if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
+
+    def row(i: int, full: bool) -> str:
+        sc = scenes[i]
+        who = "; ".join(f"{f['who']} {f['pose']} facing {f['facing']} x={f['x']:.2f} feet={f['feet']:.2f} size={f['size']:.2f}"
+                        for f in layout.people(sc.get("layout")))
+        what = "; ".join(f"{t['what']} x={t['x']:.2f} y={t['y']:.2f} w={t['w']:.2f} h={t['h']:.2f}" for t in layout.things(sc.get("things")))
+        head = (f"{i}: [{sc.get('shot', '')}] {sc.get('clip') or 'still'} place={sc.get('place') or '-'} "
+                f"setup={sc.get('setup') or '-'} cast={sc.get('cast') or []} speaks={sc.get('speakers') or []}"
+                + (" RESTAGED" if sc.get("restage") else ""))
+        if not full:
+            return f"{head} | people: {who or 'none'}" + (f" | things: {what}" if what else "")
+        return (f"{head}\n  narration: {sc.get('narration', '')}\n  picture (as the drawing model reads it): "
+                f"{images.positive(sc.get('image_prompt') or '')}\n  people: {who or 'none'}\n  things: {what or 'none'}"
+                + (f"\n  clip: {sc['video_prompt']}" if sc.get("video_prompt") else ""))
+
+    story = "\n".join(f"{i}: {sc.get('narration', '')[:160]}" for i, sc in enumerate(scenes))
+
+    def part(a: int) -> list[dict]:
+        b = min(len(scenes), a + REVIEW_PART) - 1
+        before = "\n".join(row(i, False) for i in range(max(0, a - 12), a))
+        got = script._ask(
+            script._system(ch),
+            "You are the film's script supervisor and art director. The director has planned every picture; nothing is "
+            "drawn yet. Check scenes " f"{a} to {b} one by one and find every scene whose picture would come out wrong or "
+            "illogical:\n"
+            "1) the story: the picture does not show what this moment of the story is about, or shows it against the "
+            "script's intent;\n"
+            "2) continuity with the scenes before: who is there, their sides of the picture (the 180-degree line), clothes, "
+            "objects, food, light and time of day; back in a place seen before, people and things are where they were left "
+            "unless the story moved them; a scene in another place carries nothing of the one before;\n"
+            "3) space: where things are in this place, what is behind or in front of whom, sizes, eye level;\n"
+            "4) the words of the picture's description, which the drawing model follows literally: it draws every thing "
+            "named, even after 'no', 'not' or 'without' ('no people' adds people); words that contradict the blocking "
+            "(left/right, who faces whom, the number of people, standing or sitting); a person described but not in the "
+            "blocking or in the blocking but not described; two moments or two places in one picture; things out of the "
+            "story's time and place; a description too vague to draw;\n"
+            f"5) the director's rules: {SCENE_RULES}\n"
+            "For each scene found wrong: `index`, `problem` (short English), `image_prompt` (the whole description "
+            "rewritten, same style and length, every character's look words kept exactly as written, only positive words "
+            "naming what is there), `people` and `things` (the whole corrected lists for that scene, same format as given; "
+            "empty lists for nobody / no object boxes). Leave out the scenes that are fine; an empty list when all are.\n\n"
+            f"The cast:\n{cast_rows}\n\nThe whole story (narration by scene):\n{story}\n\n"
+            f"How the scenes just before are staged:\n{before or '(the first scenes)'}\n\n"
+            "The scenes to check:\n" + "\n".join(row(i, True) for i in range(a, b + 1)),
+            REVIEW_SCHEMA, max_tokens=50000, role="director")
+        return [x for x in got.get("scenes") or [] if a <= int(x.get("index", -1)) <= b]
+
+    log(f"Review lại kế hoạch của đạo diễn: {len(scenes)} cảnh, từng phần {REVIEW_PART} cảnh (cả lời dẫn ảnh).")
+    with ThreadPoolExecutor(4) as ex:
+        found = [x for got in ex.map(part, range(0, len(scenes), REVIEW_PART)) for x in got]
+    fixed = 0
+    for x in found:
+        i = int(x["index"])
+        sc = scenes[i]
+        if len(str(x.get("image_prompt") or "")) > 40:
+            sc["image_prompt"] = " ".join(str(x["image_prompt"]).split())
+        figs, objs = layout.people(x.get("people")), layout.things(x.get("things"))
+        if figs:
+            sc["layout"] = figs
+        elif not sc.get("cast"):   # (an empty list for a scene with its cast is a words-only fix: the blocking stays)
+            sc.pop("layout", None)
+        if objs:
+            sc["things"] = objs
+        sc.setdefault("review_notes", []).append(str(x.get("problem") or "")[:300])
+        fixed += 1
+    breaks = side_breaks(scenes, {i: {"people": sc.get("layout"), "restage": sc.get("restage")} for i, sc in enumerate(scenes)})
+    log(f"Review sửa {fixed} cảnh" + (f"; còn đổi bên khung hình: {'; '.join(breaks[:4])}" if breaks else "; không còn ai đổi bên khung hình") + ".")
+    return fixed
+
+
 PLAN_ALL = 40   # scenes the director plans in one answer; a whole episode (~180) is planned in parts of PART
 PART = 30
 
@@ -450,7 +548,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 variant_of.setdefault(i, {})[base] = vname
     shots = {int(x.get("index", -1)): x for x in out.get("shots") or []}
     for i, sc in enumerate(scenes):
-        for k_ in ("clip", "acting", "cast_as", "layout", "things", "horizon"):
+        for k_ in ("clip", "acting", "cast_as", "layout", "things", "horizon", "restage", "review_notes"):
             sc.pop(k_, None)
         x = shots.get(i)
         if x:
@@ -470,6 +568,8 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 sc["things"] = objs
             if layout._horizon(x.get("horizon")) is not None:
                 sc["horizon"] = float(x["horizon"])
+            if x.get("restage"):   # the director places this place's people anew (rule h starts again here)
+                sc["restage"] = True
         if i in variant_of:
             sc["cast_as"] = variant_of[i]
     if shots:
