@@ -241,6 +241,18 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual(sb["scenes"][0]["review_notes"], ["no people names people"])
         self.assertEqual(sb["scenes"][1]["image_prompt"], "Thảo stands. No people around.")
 
+    def test_a_flashback_listener_keeps_the_flashback_look(self):
+        p = lambda who: {"who": who, "x": .5, "feet": 1, "size": .9, "pose": "stand", "facing": "left"}   # noqa: E731
+        scenes = [{"cast": ["Huệ"], "layout": [p("Huệ")]} for _ in range(12)]
+        scenes[4] = {"cast": ["Bà Nhung"], "layout": [p("Bà Nhung"), p("Huệ")]}   # she listens, between two of hers
+        scenes[9] = {"cast": ["Bà Nhung"], "layout": [p("Bà Nhung"), p("Huệ")]}   # far after: today's Huệ
+        v = [{"base": "Huệ", "name": "Huệ (ngày cưới)", "scenes": [1, 3, 5]}]
+        self.assertEqual(sets.fill_variants(scenes, v), 2)   # scenes 2 and 4
+        self.assertEqual(scenes[4]["cast_as"], {"Huệ": "Huệ (ngày cưới)"})
+        self.assertIn("Huệ", scenes[4]["cast"])
+        self.assertNotIn("cast_as", scenes[9])
+        self.assertEqual(v[0]["scenes"], [1, 2, 3, 4, 5])
+
     def test_auto_stops_pass_without_the_owner(self):
         from app import gates
         cid = db.save_channel(None, "auto", {"gates_auto": True})

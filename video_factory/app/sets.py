@@ -376,6 +376,28 @@ def review(ch: dict, sb: dict, log) -> int:
     return fixed
 
 
+def fill_variants(scenes: list[dict], variants: list[dict], gap: int = 4) -> int:
+    """A character at another time of life in the scenes between two of its variant's scenes (at most `gap` apart): the
+    director listed the scenes where the young bride speaks, and the ones where she only listens in the same flashback
+    kept today's face (Tập 4, 2026-12-07: scenes 34, 36, 38). Returns how many scenes were given the variant."""
+    n = 0
+    for v in variants:
+        idx = sorted(v["scenes"])
+        for a, b in zip(idx, idx[1:]):
+            if b - a > gap:
+                continue
+            for i in range(a + 1, b):
+                sc = scenes[i]
+                there = {f["who"] for f in layout.people(sc.get("layout"))} | set(sc.get("cast") or [])
+                if v["base"] in there and (sc.get("cast_as") or {}).get(v["base"]) != v["name"]:
+                    sc["cast_as"] = {**(sc.get("cast_as") or {}), v["base"]: v["name"]}
+                    if v["base"] not in (sc.get("cast") or []):
+                        sc["cast"] = [*(sc.get("cast") or []), v["base"]]
+                    v["scenes"] = sorted({*v["scenes"], i})
+                    n += 1
+    return n
+
+
 PLAN_ALL = 40   # scenes the director plans in one answer; a whole episode (~180) is planned in parts of PART
 PART = 30
 
@@ -572,6 +594,7 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 sc["restage"] = True
         if i in variant_of:
             sc["cast_as"] = variant_of[i]
+    fill_variants(scenes, sets["variants"])
     if shots:
         n_ = {k_: sum(1 for sc in scenes if sc.get("clip") == k_) for k_ in ("lipsync", "motion", "still")}
         log(f"Đạo diễn chọn cách quay: {n_['lipsync']} cảnh nhép miệng, {n_['motion']} cảnh clip chuyển động, {n_['still']} cảnh ảnh tĩnh có máy quay chuyển động.")
