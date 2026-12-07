@@ -293,8 +293,10 @@ class RegionsTest(unittest.TestCase):
         self.assertIn("dusk", sets.lit_by({"image_prompt": "In a back garden at dusk, a woman walks."}))
         self.assertEqual(sets.lit_by({"image_prompt": "A sunny yard."}), "")
         # Tập 4 172-176: the pen pulled up at 125, copied whole from the place picture
-        self.assertIn("split-bamboo duck pen in that picture has since been taken down",
-                      sets.lit_by({"image_prompt": "A garden.", "staged": {"torn": ["split-bamboo duck pen"]}}))
+        got = sets.lit_by({"image_prompt": "A garden at dusk.", "staged": {"torn": ["split-bamboo duck pen"]}})
+        self.assertIn("the open ground is exactly as this scene describes it", got)
+        self.assertNotIn("pen", got)   # positive words: naming the pen at CFG 1 draws it
+        self.assertNotIn(" not ", got)
 
     def test_a_carrying_pole_is_on_the_shoulder(self):
         # the owner on Tập 4 scene 167: the pole held at the waist

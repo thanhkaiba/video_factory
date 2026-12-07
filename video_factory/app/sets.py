@@ -1747,10 +1747,12 @@ def lit_by(sc: dict) -> str:
     """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
     172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
     m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower())
-    out = f" (its layout and buildings only; the light is this scene's own {m.group(1)}, not that picture's daylight)" if m else ""
+    # positive words only: the image models sample at CFG 1, where "no longer standing" or "not daylight" draws the thing
+    # named (the owner, 2026-12-07: "không còn đứng nữa là negative")
+    out = f" (its layout and buildings, lit by this scene's own {m.group(1)} light)" if m else ""
     gone = (sc.get("staged") or {}).get("torn") or []
     if gone:   # Tập 4 172-176: the duck pen pulled up at 125 stood whole again, copied from the place picture
-        out += f"; the {' and the '.join(gone)} in that picture has since been taken down and is no longer standing"
+        out = (out[:-1] + "; " if out else " (") + "its house, walls and trees only; the open ground is exactly as this scene describes it)"
     return out
 
 
@@ -1877,8 +1879,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         f"One single full-frame illustration {count}: " + ", ".join(cites) + ". The scene:")
     if (sc.get("shot") or "") in ("hands", "object") and plan_:
         # a close look at a thing invents a surface for it (Tập 4 scene 159: a wooden table in the old woman's room)
-        head = head.replace(". The scene:", ". Only the furniture named here is in the place: no table, bench, stool or "
-                            "shelf that is not named. The scene:")
+        head = head.replace(". The scene:", ". Only the furniture named here is in the place; around it bare floor and walls. The scene:")
     if (sc.get("shot") or "") == "object":   # zoomed right in (the owner on scene 163): the place behind only a blur
         head = head.replace(". The scene:", ". A close view: the thing fills the middle of the picture, the place behind "
                             "it soft and out of focus. The scene:")
