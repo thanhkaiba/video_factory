@@ -20,6 +20,21 @@ class PostureTest(unittest.TestCase):
             self.assertNotIn("standing straight", p)
         self.assertIn("posture", seen[1])
 
+    def test_a_hunch_is_described_as_each_view_shows_it(self):
+        """'Sharply hunched' alone gave an upright front view four times: from the front a hunch only shows as the head
+        low and forward and the shoulders rounded, from behind as a hump with the head dropped below it."""
+        who = {"name": "Bà Nhung", "look": "A 74-year-old woman, tiny and sharply hunched, her back bent forward at the shoulders."}
+        seen = {}
+        with mock.patch.object(sets, "_gen", side_effect=lambda ch, sb, prompt, out, *a, **k: None),                 mock.patch.object(sets, "pic", return_value=Path("x.png")):
+            for v in sets.VIEWS:
+                with mock.patch.object(sets, "_gen", side_effect=lambda ch, sb, prompt, *a, **k: seen.__setitem__(v, prompt)):
+                    sets._draw_view({"id": 1}, {}, who, v)
+        self.assertIn("head", sets.posture(who["look"], "front"))
+        self.assertIn(sets.posture(who["look"], "front"), seen["front"])
+        self.assertIn(sets.posture(who["look"], "back"), seen["back"])
+        self.assertIn(sets.posture(who["look"], "left"), seen["left"])
+        self.assertEqual(sets.posture("A 30-year-old man, tall and straight-backed.", "front"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

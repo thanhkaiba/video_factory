@@ -31,6 +31,26 @@ TURN = {"left": "seen from the side, in profile, facing LEFT of the frame",
         "right": "seen from the side, in profile, facing RIGHT of the frame",
         "back": "seen from BEHIND, back to the camera: the back of the head, the hair and the back of the clothes"}
 
+# a stoop named in a look ("sharply hunched") drew an upright front and back view four times (Bà Nhung, Tập 4,
+# 2026-12-07): each view is told how the stoop shows from where it looks
+_STOOP = re.compile(r"\b(hunch\w*|stoop\w*|bent (forward|over|double)|bowed back|hump\w*)", re.I)
+_STOOP_SEEN = {
+    "front": "Her stoop shows from the front: the head carried low and pushed forward, level with or below the shoulders, "
+             "the chin jutting out, the rounded upper back rising above the shoulders behind the head, shoulders rounded "
+             "and dropped forward, knees a little bent",
+    "side": "Her stoop shows from the side: the upper back curved forward into a rounded hump at the shoulders, the neck "
+            "and head pushed forward ahead of the chest, the hips and legs under her, knees a little bent",
+    "back": "Her stoop shows from behind: the upper back curved into a rounded hump, the head dropped forward and low "
+            "so it sits below the top of the hump, shoulders rounded forward, knees a little bent"}
+
+
+def posture(look: str, view: str) -> str:
+    """How a stooped character's posture shows from this view ('' for one standing upright)."""
+    if not _STOOP.search(look or ""):
+        return ""
+    s = _STOOP_SEEN["side" if view in ("left", "right") else "back" if view == "back" else "front"]
+    return s if re.search(r"\b(woman|girl|she)\b", look, re.I) else s.replace("Her ", "His ")
+
 
 # --- where things are kept ----------------------------------------------------------------------------------------
 def pic(cid: int, name: str, view: str) -> Path:
@@ -1528,6 +1548,8 @@ def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> Non
     front = pic(cid, who["name"], "front")
     first = who["look"].split(",")[0]
     fix = f" Important: {fault}." if fault else ""
+    stoop = posture(who["look"], view)
+    stoop = f" {stoop}." if stoop and view != "portrait" else ""
     if view == "portrait":
         prompt = (f"Head-and-shoulders portrait of {who.get('face') or who['look']}. The face large and sharp, filling most of the "
                   "frame from the top of the head to the collarbones, looking straight at the camera, neutral relaxed expression, "
@@ -1537,13 +1559,13 @@ def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> Non
         prompt = (f"The reference image is the face of {first}. Full-length character reference of this SAME person - identical "
                   f"face, hair colour and hair style, and age - {who['look']}: standing in the posture the description gives (stooped, hunched or upright), front view, the WHOLE body from "
                   f"the top of the head to the feet in frame, arms relaxed at the sides, plain light grey studio background, soft "
-                  f"even light, one person only.{fix}")
+                  f"even light, one person only.{stoop}{fix}")
         _gen(ch, sb, prompt, 832, 1216, front, refs=[head], plain=True)
     else:
         prompt = (f"The reference images show the face of {first}, then the same person full length from the front. Character "
                   f"turnaround view of this SAME person - identical hair colour and style, body and the very same clothes - "
                   f"{who['look']}: {TURN[view]}, standing in that same posture, the WHOLE body from the top of the head to the feet in frame, "
-                  f"plain light grey studio background, soft even light, one person only.{fix}")
+                  f"plain light grey studio background, soft even light, one person only.{stoop}{fix}")
         _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front], plain=True)
 
 
