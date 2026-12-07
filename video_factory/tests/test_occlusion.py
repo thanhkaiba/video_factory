@@ -120,10 +120,11 @@ class NoReferenceWithAnUnseenBuilding(unittest.TestCase):
         sb = {"sets": {"plans": {"yard": plan}, "objects": [], "places": [{"name": "yard", "look": "a yard", "angles": [
             {"id": "toward_veranda", "view": "north", "view_vi": "", "scenes": [0]},
             {"id": "toward_kitchen", "view": "west", "view_vi": "", "scenes": [1]}]}]}, "scenes": [{}, {}]}
-        got = {}
+        got, said = {}, {}
 
         def gen2(ch, sb_, prompt, w, h, out, refs=None, **k):
             got[out.stem] = [r.name for r in refs or []]
+            said[out.stem] = prompt
             out.write_bytes(b"x")
         bo = tmp / "bo.png"
         bo.write_bytes(b"x")
@@ -134,6 +135,8 @@ class NoReferenceWithAnUnseenBuilding(unittest.TestCase):
             sets.draw_places({"id": 1}, sb, lambda m: None)
         self.assertEqual(got["toward_veranda"], ["bo.png"])
         self.assertEqual(got["toward_kitchen"], ["bo.png"])   # no veranda picture with its house
+        # and how many buildings it has (a second hut was drawn beside the one the 3D view had)
+        self.assertIn("The only building in this picture is the thatched kitchen hut.", said["toward_kitchen"])
 
 
 if __name__ == "__main__":

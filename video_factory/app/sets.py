@@ -2244,6 +2244,11 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                                "of the roof above; daylight comes in only through the small window and the doorway.")
                 if on_:   # seen from the bed: its near edge only, the room in front
                     prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
+                bs = sorted(buildings_seen(fp, a["id"])) if bo and not (fp or {}).get("indoor") else []
+                if bs:   # how many buildings: the courtyard toward the kitchen got a second hut beside the one the 3D
+                    # view had, twice (Tập 4); said positively - the models sample at CFG 1
+                    prompt += (f" The only building in this picture is the {bs[0]}." if len(bs) == 1 else
+                               " The only buildings in this picture are the " + ", the ".join(bs) + ".")
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
                 _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
