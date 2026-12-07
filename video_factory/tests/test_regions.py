@@ -281,6 +281,7 @@ class RegionsTest(unittest.TestCase):
         self.assertNotIn("person", p)
         self.assertNotRegex(p, r"\b(people|hands|faces|legs)\b")
         self.assertIn("duck eggs", p)
+        self.assertIn("deserted and still", p)   # scene 121: two girls among the greens of an empty garden
         p = jobs._full_prompt({}, "A basket of duck eggs on a plank table. No people.", None)   # even when not told
         self.assertNotIn("two legs", p)
         self.assertIn("two legs", jobs._full_prompt({}, "A woman counts duck eggs.", None))

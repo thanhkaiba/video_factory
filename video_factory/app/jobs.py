@@ -260,6 +260,9 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         parts = [_no_bodies(str(p)) if p else p for p in parts]
+        # and its stillness said in words that name no one: Tập 4 scene 121 (the back garden, the pen, the ducks, no
+        # cast) got two girls standing among the greens
+        parts.insert(2, "The place is deserted and still, empty and quiet, only the animals and things named here in it")
     return ". ".join(p.strip().rstrip(". ") for p in parts if p and str(p).strip())
 
 
