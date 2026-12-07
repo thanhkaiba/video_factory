@@ -174,8 +174,46 @@ def _parse(raw: str) -> tuple[dt.date, str, bool] | None:
     return None
 
 
+GRANT_UNTIL = "2027-02-07"   # the packaged app runs without a key until this day (two months from the build of 2026-12-07)
+
+
+def _packaged() -> bool:
+    import sys
+
+    return bool(getattr(sys, "frozen", False))
+
+
 def status() -> dict:
-    """{'limited','valid','until','days_left','trial','machine','reason'} — the whole app reads this."""
+    """{'limited','valid','until','days_left','trial','machine','reason'} — the whole app reads this.
+
+    Run from source (the owner's own machine): no limit. The packaged app (.exe, the owner's 4090 and 5070): it works
+    without a key until GRANT_UNTIL, then makes no video until a key for that machine is pasted (the owner,
+    2026-12-07: "quá 2 tháng hết bản quyền ... thì auto chặn"). Being paired with the portal changes nothing: every
+    machine is its own now. A valid key that runs longer than the grant decides; an old, foreign or broken one is
+    ignored while the grant lasts."""
+    me = machine_id()
+    if not _packaged():
+        return {"limited": False, "machine": me, "valid": True, "until": "", "days_left": None, "trial": False, "reason": ""}
+    today = dt.date.today()
+    until, why = dt.date.fromisoformat(GRANT_UNTIL), ""
+    if _FILE.exists():
+        parsed = _parse(_FILE.read_text(encoding="utf-8"))
+        if not parsed:
+            why = "Tệp bản quyền không hợp lệ hoặc đã bị sửa."
+        else:
+            key_until, machine, legacy = parsed
+            if machine and not legacy and machine != me:
+                why = f"Bản quyền này cấp cho máy khác (mã máy của máy này: {me})."
+            elif key_until > until:
+                until = key_until
+    days = (until - today).days
+    base = {"limited": True, "machine": me, "until": until.isoformat(), "days_left": days, "trial": False}
+    if days < 0:
+        return {**base, "valid": False, "reason": f"Bản quyền đã hết hạn ngày {until.isoformat()}." + (f" {why}" if why else "")}
+    return {**base, "valid": True, "reason": ""}
+
+
+def _status_old() -> dict:
     today = dt.date.today()
     me = machine_id()
     try:   # a worker of the portal (paired with it) runs without a licence: the portal is where access is given

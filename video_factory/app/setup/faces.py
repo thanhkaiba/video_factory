@@ -86,7 +86,10 @@ def plan(fresh: bool = False) -> dict:
 
 
 def pending(pl: dict | None = None) -> bool:
-    """Is this machine not yet on its recommended configuration?"""
+    """Is this machine not yet on its recommended configuration? Never with "GPU thuê": every model runs on the rented
+    machine, nothing is drawn here, so nothing is recommended, downloaded or asked for (no image API key either)."""
+    if config.rented():
+        return False
     pl = pl or plan()
     return bool(pl["changes"] or pl["missing"] or pl["api_needed"] or (pl["face_key"] and not config.get(KEY + "_done")))
 
@@ -403,6 +406,10 @@ def apply(log) -> None:
 
 
 def run(log) -> None:
+    if config.rented():
+        log("GPU thuê đang bật: mọi model chạy trên máy thuê, máy này không cần tải hay cài model nào.")
+        _set_state("", "")
+        return
     try:
         _run(log)
     except Waiting as w:
@@ -492,7 +499,7 @@ def start() -> dict:
 
 def auto_start() -> None:
     """Called once when the app starts: get on the recommended configuration without being asked."""
-    if config.get(KEY + "_auto") is False:
+    if config.get(KEY + "_auto") is False or config.rented():
         return
     try:
         if pending(plan(fresh=True)):

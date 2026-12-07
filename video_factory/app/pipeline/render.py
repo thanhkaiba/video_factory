@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import shutil
 import subprocess
 import wave
 from pathlib import Path
@@ -358,7 +359,8 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
         subs_text = ""
     final_key = _sig([{**sc, "_f": [_stamp(sc.get(k)) for k in ("image", "image_b", "audio", "clip", "sfx") if sc.get(k)]} for sc in scenes],
                      _stamp(music) if music else None, subs, _sig(subs_text),
-                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")}, width, height, fps, fade, config.get("crossfade"), encoder())
+                     {k: fx.get(k) for k in ("transition", "look", "motion_strength", "voice_master", "parallax", "language", "motion_graphics", "music_db")},
+                     _stamp(fx.get("watermark")) if fx.get("watermark") else None, width, height, fps, fade, config.get("crossfade"), encoder())
     if _kept(final, final_key):
         log("Video đã dựng xong ở lần trước (cùng ảnh, giọng, âm thanh và phụ đề): dùng lại, không dựng lại.")
         tick(1.0)
@@ -506,6 +508,13 @@ def assemble(project: Path, scenes: list[dict], width: int, height: int, subs: b
     tick(0.75)
 
     vf = ",".join(f for f in (LOOKS.get(fx.get("look") or ""), "ass=subs.ass:fontsdir=../../fonts" if subs else "") if f) or "null"
+    mark = Path(fx.get("watermark") or "") if fx.get("watermark") else None
+    if mark and mark.is_file():
+        # the channel's badge in the top-left corner (brand.py), over the picture and the subtitles
+        shutil.copyfile(mark, project / "watermark.png")
+        side = round(height * 0.15)
+        vf += (f"[pre];movie=watermark.png,scale=-1:{side},format=rgba,colorchannelmixer=aa=0.94[wm];"
+               f"[pre][wm]overlay={round(width * 0.022)}:{round(height * 0.035)}")
     n = len(clips) if fade else 1
     extra = ["-i", "mix.wav"]
     final_args = ["-map", f"{n}:a", *_venc(18), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart"]

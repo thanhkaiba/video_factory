@@ -108,10 +108,10 @@ CHECK_SCHEMA = {
     "properties": {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
-        "writing": {"type": "boolean"}, "small_flaws": {"type": "string"}, "problem": {"type": "string"},
-        "score": {"type": "integer"},
+        "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "people_wrong": {"type": "boolean"},
+        "small_flaws": {"type": "string"}, "problem": {"type": "string"}, "score": {"type": "integer"},
     },
-    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "small_flaws", "problem", "score"],
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -165,6 +165,11 @@ def has_key() -> bool:
     return llm.ready("writer")
 
 
+def _ask_as(role: str, *a, **k) -> dict:
+    k.setdefault("role", role)
+    return _ask(*a, **k)
+
+
 def _ask(system: str, content: str, schema: dict, max_tokens: int = 32000, role: str = "writer", images: list | None = None) -> dict:
     return llm.ask(system, content, schema, role=role, images=images, max_tokens=max_tokens)
 
@@ -173,6 +178,7 @@ TEASER_SCHEMA = {"type": "object", "properties": {"first": {"type": "integer"}, 
                  "required": ["first", "last", "hook", "why"], "additionalProperties": False}
 
 
+@llm.acting("director")
 def pick_teaser(lines: list[dict], lo: float, hi: float, title: str = "", lang: str = "") -> dict:
     """lines: [{start, dur, text}] of a finished long video, sentence by sentence (or scene by scene). The run that makes
     the best Short pointing to it: {first, last, hook, why} (indexes, inclusive; hook: its on-screen headline and title).
@@ -235,7 +241,8 @@ def _system(ch: dict) -> str:
         "watching fast pictures does not take in numbers): put the numbers, years and names in the calmer scenes "
         "before or after. "
         + lang["spoken_rule"]
-        + " `narration` and `spoken` must say exactly the same thing.",
+        + " `narration` and `spoken` must say exactly the same thing."
+        + (" " + DIALOGUE_DRAMA if ch["config"].get("dialogue_drama") else ""),
         "`image_prompt` describes one concrete picture that illustrates the scene: subject, action, setting, "
         "composition, lighting. The image model reads ONLY that one prompt: it knows nothing about the story, the "
         "other scenes or who the characters are. So never refer to a person by name, role or pronoun alone "
@@ -243,7 +250,7 @@ def _system(ch: dict) -> str:
         "nationality, hair, clothing, expression), where and when it happens, the object the moment turns on, and "
         "who is doing what to whom. Show the literal moment of the narration, not a metaphor. Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. Do not mention art "
         "style (it is appended automatically) and never ask for text, captions or logos inside the image. Vary "
-        "`motion` between scenes.",
+        "`motion` between scenes. " + PEOPLE_RULE + (" " + CLOSE_FRAMING if ch["config"].get("close_framing") else ""),
         "YouTube metadata, written for search and click-through but always honest about the content: "
         "`title` is the best title (under 70 characters, main keyword near the front, a concrete promise or question "
         "rather than vague hype); `title_options` are 3 alternative titles with clearly different angles; "
@@ -324,10 +331,10 @@ def _system(ch: dict) -> str:
             "and plain verbs carry it: the cracked rim of the bowl, not 'an old sad thing'; cut adverbs and any "
             "sentence the story survives without."
         )
-        bible = castlib.bible(ch.get("id"))
+        bible = castlib.bible(ch.get("id"), ch.get("serial", ""))
         if bible:
             parts.append(bible)
-    for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
+    for label, key in (("Niche", "niche"), ("Content pillars of the channel (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")):
         if cfg.get(key):
             parts.append(f"{label}: {cfg[key]}")
     perf = performance_block(ch)
@@ -419,7 +426,7 @@ def research(ch: dict, topic: str, notes: str, existing: list[str], log=print) -
     the channel. Returns (topic, research brief)."""
     cfg = ch["config"]
     lang = languages.get(cfg["language"])
-    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
+    about = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Content pillars (one per line)", "topics"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Recurring characters", "characters"), ("Channel brief from the owner", "script_rules")) if cfg.get(key))
     if cfg.get("content_type") in STORY_KINDS:
         return _story_premise(ch, topic, notes, existing, about, log)
     seconds = cfg["duration_sec"] if cfg["format"] == "short" else cfg["duration_min"] * 60
@@ -531,7 +538,7 @@ def _story_premise(ch: dict, topic: str, notes: str, existing: list[str], about:
         f"CHANNEL\n{about or '(no details given)'}\n\nEPISODES ALREADY MADE\n{done}\n\n"
         + (f"Outline this episode: {topic}\n" if topic else "Invent the next episode. Pick one of the channel's content pillars and find a new situation inside it.\n")
         + (f"Notes from the channel owner: {notes}\n" if notes else "")
-        + (castlib.bible(ch.get("id")) + "\n" if castlib.bible(ch.get("id")) else "")
+        + (castlib.bible(ch.get("id"), ch.get("serial", "")) + "\n" if castlib.bible(ch.get("id"), ch.get("serial", "")) else "")
         + f"\nWrite every field in {lang['name']}: `topic` is the episode title idea in one line; every other field is one or two sentences.",
         PREMISE_SCHEMA,
         max_tokens=4000,
@@ -572,8 +579,9 @@ def _research_block(research_text: str) -> str:
     )
 
 
-def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "") -> dict:
-    """Return a storyboard dict: metadata + scenes."""
+def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "", split: bool = False) -> dict:
+    """Return a storyboard dict: metadata + scenes. `split`: the director may make it the first part of a serial
+    (sb["parts"]: one line per video, when it chose more than one)."""
     if not has_key():
         log("Chưa cấu hình AI viết kịch bản: dùng kịch bản mẫu (chế độ chạy thử).")
         return demo_storyboard(ch, topic)
@@ -588,16 +596,48 @@ def generate(ch: dict, topic: str, notes: str, log=print, research_text: str = "
         log(f"Đang viết kịch bản ({llm.describe('writer')})...")
         sb = _ask(system, f"{brief}\nWrite a complete {kind} of about {int(seconds)} seconds: roughly {units} {lang['unit']} of narration in total.", SHORT_SCHEMA)
     else:
-        n_chapters = max(3, round(seconds / 100))
+        # a channel with a range (duration_min..duration_max): the writer picks the length this story needs
+        lo, hi = int(cfg["duration_min"]), int(cfg.get("duration_max") or 0)
+        choose = hi > lo
+        n_chapters = max(3, round((hi * 60 if choose else seconds) / 100))
+        # a story channel that allows serials (max_parts): the director may tell a big story over several videos
+        most = min(5, int(cfg.get("max_parts") or 1)) if split and cfg.get("content_type") in STORY_KINDS else 1
+        schema = dict(OUTLINE_SCHEMA, properties=dict(OUTLINE_SCHEMA["properties"]), required=list(OUTLINE_SCHEMA["required"]))
+        if choose:
+            schema["properties"]["minutes"] = {"type": "integer"}
+            schema["required"].append("minutes")
+        if most > 1:
+            schema["properties"]["parts"] = {"type": "array", "items": {"type": "string"}}
+            schema["required"].append("parts")
         log(f"Đang lập dàn ý ({llm.describe('writer')})...")
         sb = _ask(
             system,
-            f"{brief}\nPlan a {cfg['duration_min']}-minute video. Give the metadata and an outline of {n_chapters} chapters. "
+            f"{brief}\n"
+            + (f"You direct this story: decide whether it is told in ONE video or as a serial of 2 to {most} videos. Most "
+               "stories fit one video - split only when the story truly holds that much (several turns, a conflict that "
+               "grows over time), never to stretch a small one. `parts`: one line per video saying what that video covers "
+               "and how it ends (a single line when it is one video). Each part is a whole episode with its own rise and "
+               "turn; every part but the last ends on a question that makes the viewer want the next; the last one "
+               "resolves everything. Everything below (length, metadata, chapters) is for the FIRST video only. "
+               if most > 1 else "")
+            + (f"Plan a video of {lo} to {hi} minutes: choose the length THIS story needs (a lean story is shorter, never "
+               f"padded to fill time) and give it in `minutes`. " if choose else f"Plan a {cfg['duration_min']}-minute video. ")
+            + f"Give the metadata and an outline of {n_chapters} chapters. "
             "A chapter `heading` is a short name only - no times, time ranges or numbering (real time stamps are added automatically). "
             "The first chapter opens with the hook; the last one closes with a payoff and a natural call to action.",
-            OUTLINE_SCHEMA,
+            schema,
             max_tokens=8000,
         )
+        plan = [str(x).strip() for x in sb.pop("parts", None) or [] if str(x).strip()][:most]
+        if len(plan) > 1:
+            sb["parts"] = plan
+            log(f"Đạo diễn chia câu chuyện thành {len(plan)} phần.")
+        asked = sb.pop("minutes", None)
+        if choose:
+            minutes = max(lo, min(hi, int(asked or hi)))
+            sb["minutes"] = minutes
+            units, seconds = _budget({**cfg, "duration_min": minutes})
+            log(f"Biên kịch chọn độ dài {minutes} phút (kênh cho {lo}–{hi} phút).")
         chapters = [c for c in sb.pop("chapters", None) or [] if isinstance(c, dict) and c.get("heading")]
         if not chapters:
             raise ScriptError("AI không trả về dàn ý. Hãy thử lại.")
@@ -667,8 +707,10 @@ REVISE_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"index": {"type": "integer"}, "narration": {"type": "string"}, "spoken": {"type": "string"}, "image_prompt": {"type": "string"}},
-                "required": ["index", "narration", "spoken", "image_prompt"],
+                # action: "edit" the scene at index, "delete" it, or "insert" a new scene right after it
+                "properties": {"index": {"type": "integer"}, "action": {"type": "string", "enum": ["edit", "delete", "insert"]},
+                               "narration": {"type": "string"}, "spoken": {"type": "string"}, "image_prompt": {"type": "string"}},
+                "required": ["index", "action", "narration", "spoken", "image_prompt"],
                 "additionalProperties": False,
             },
         },
@@ -707,7 +749,10 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            "never pays off or a payoff nothing set up; feelings announced instead of shown; dialogue that only passes "
            "information or says exactly what the speaker means; two characters who sound alike (cover the names: could "
            "you tell who is speaking?); an ending that explains the moral or changes nothing between the people; "
-           "anything that contradicts what earlier episodes established; (2) the hook" if cfg.get("content_type") in STORY_KINDS else
+           "anything that contradicts what earlier episodes established; story machinery the series bible lists as "
+           "ALREADY USED (the same kind of evidence or turning point, the same place for the showdown, the same shape of "
+           "ending, an earlier episode's object or record leaned on again, a recurring gesture or image): a high issue, "
+           "since a viewer who watched the earlier episodes is bored by it; (2) the hook" if cfg.get("content_type") in STORY_KINDS else
            "Check, in this order: (1) accuracy: claims, numbers, names or dates that look invented, outdated or too "
            "confident; (2) the hook")
         + ": do the first two sentences earn the next thirty seconds; (3) substance: filler, "
@@ -727,9 +772,9 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
            "is, with no high or medium issue left; for a lower score, every reason must be an issue with a concrete fix."
            if min_score(cfg) else "")
     )
-    extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Channel rules", "script_rules")) if cfg.get(key))
-    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id")):
-        extra += "\n\n" + castlib.bible(ch.get("id"))
+    extra = "\n".join(f"{label}: {cfg[key]}" for label, key in (("Niche", "niche"), ("Audience", "audience"), ("Tone", "tone"), ("Narration", "narrator"), ("Channel rules", "script_rules")) if cfg.get(key))
+    if cfg.get("content_type") in STORY_KINDS and castlib.bible(ch.get("id"), ch.get("serial", "")):
+        extra += "\n\n" + castlib.bible(ch.get("id"), ch.get("serial", ""))
     facts = ""
     if research_text.startswith("CHUYỂN THỂ SÁCH"):
         facts = ("\nADAPTATION BRIEF AND SOURCE TEXT the writer worked from. Besides the story checks, flag anything that "
@@ -770,9 +815,11 @@ def review(ch: dict, sb: dict, topic: str, research_text: str = "", before: list
     }
 
 
-def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
-    """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed."""
-    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if i["severity"] != "low")
+def revise(ch: dict, sb: dict, issues: list[dict], small_too: bool = False) -> int:
+    """The writer fixes what the reviewer found. Edits `sb` in place and returns the number of scenes changed (edited,
+    cut or added). `small_too`: the low-severity notes are worked in as well (a script under the channel's minimum
+    score: the reviewer counts them, so leaving them out keeps the score where it was)."""
+    notes = "\n".join(f"- scene {i['scene']} [{i['severity']}]: {i['problem']} -> {i['fix']}" for i in issues if small_too or i["severity"] != "low")
     out = _ask(
         _system(ch),
         "An editor reviewed your script and asked for the changes below. Apply them and nothing else: change as few "
@@ -780,24 +827,48 @@ def revise(ch: dict, sb: dict, issues: list[dict]) -> int:
         "consistent); every other line stays word for word. A rewrite of the whole script brings in new problems.\n\n"
         f"EDITOR NOTES (scene -1 means the title, description, thumbnail or the whole script)\n{notes}\n\nYOUR SCRIPT\n{_script_text(sb)}\n\n"
         "Return the title, description, thumbnail_lines and thumbnail_highlight (unchanged if no note concerns them), "
-        "and in `scenes` ONLY the scenes you changed, each with its `index` (the number in brackets) and its full new "
-        "narration, spoken and image_prompt.",
+        "and in `scenes` ONLY the scenes you touch, each with its `index` (the number in brackets of the current script) "
+        "and an `action`: \"edit\" gives that scene's full new narration, spoken and image_prompt; \"delete\" cuts that "
+        "scene out (its texts empty); \"insert\" adds a NEW scene right after that index, with its full narration, "
+        "spoken and image_prompt (to add before the first scene use index -1). Every index names a scene of the script "
+        "as it is now, before any of your changes.",
         REVISE_SCHEMA,
     )
     for key in ("title", "description", "thumbnail_lines", "thumbnail_highlight"):
         if out.get(key):
             sb[key] = out[key]
-    changed = 0
+    scenes = sb["scenes"]
+    edits, cuts, adds = {}, set(), {}
     for sc in out.get("scenes") or []:
         try:
             idx = int(re.search(r"-?\d+", str(sc["index"])).group())   # "[12]" and "12" both name scene 12
-            fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
         except (TypeError, ValueError, KeyError, AttributeError):
             continue
-        if 0 <= idx < len(sb["scenes"]) and fields:
-            sb["scenes"][idx].update(fields)
-            changed += 1
-    return changed
+        fields = {k: str(sc[k]) for k in ("narration", "spoken", "image_prompt") if sc.get(k)}
+        act = str(sc.get("action") or "").lower()
+        if act not in ("edit", "delete", "insert"):
+            act = "edit" if fields else "delete"   # an older answer without an action: a scene sent back empty is one to cut
+        if act == "insert" and -1 <= idx < len(scenes) and fields.get("narration"):
+            adds.setdefault(idx, []).append(fields)
+        elif act == "delete" and 0 <= idx < len(scenes):
+            cuts.add(idx)
+        elif act == "edit" and 0 <= idx < len(scenes) and fields:
+            edits[idx] = fields
+    if len(cuts) >= len(scenes):
+        cuts = set()   # never the whole script
+    for idx, fields in edits.items():
+        if idx not in cuts:
+            scenes[idx].update(fields)
+    new = []
+    for idx in range(-1, len(scenes)):
+        if idx >= 0 and idx not in cuts:
+            new.append(scenes[idx])
+        for fields in adds.get(idx, []):
+            # a new scene takes its neighbour's chapter and motion; no AI clip of its own (the clip budget is already shared out)
+            near = scenes[max(0, idx)]
+            new.append({**{k: v for k, v in near.items() if k in ("chapter", "motion")}, "spoken": "", "image_prompt": "", **fields, "video_prompt": ""})
+    sb["scenes"] = new
+    return len([i for i in edits if i not in cuts]) + len(cuts) + sum(len(v) for v in adds.values())
 
 
 REWRITE_SCHEMA = {
@@ -857,6 +928,7 @@ def rewrite(ch: dict, sb: dict, feedback: str, images: list[Path], log=print, re
     return out
 
 
+@llm.acting("visual")
 def describe_refs(images: list[Path]) -> str:
     """Turn the owner's reference pictures into a style paragraph that is appended to every image prompt."""
     out = _ask(
@@ -884,6 +956,16 @@ def min_score(cfg: dict) -> int:
         return 0
 
 
+def _step(log, text: str) -> None:
+    """The running step's count on the video's row (jobs.py gives the log a .step); a plain print has none."""
+    f = getattr(log, "step", None)
+    if f:
+        try:
+            f(text)
+        except Exception:  # noqa: BLE001 - a count that cannot be written never stops the work
+            pass
+
+
 def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = "") -> None:
     """Review, let the writer fix, review again, up to the configured number of rounds. Result is kept in sb["review"].
     A channel with a minimum score gets at least four rounds, and a script still under it raises LowScore."""
@@ -894,11 +976,14 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
     if need and last.get("passed") is False and last.get("issues"):
         # tried again after it stopped under the minimum: the last round's notes are worked in first, not thrown away
         todo = [i for i in last["issues"] if i["severity"] != "low"] or last["issues"]
-        changed = revise(ch, sb, todo)
+        todo = last["issues"]
+        _step(log, f"Kịch bản: sửa theo {len(todo)} góp ý lần trước ({last.get('score')}/10)")
+        changed = revise(ch, sb, todo, small_too=True)
         log(f"Sửa theo {len(todo)} góp ý của lượt duyệt trước: {changed} cảnh.")
         before = last["issues"]
     for n in range(1, rounds + 1):
         log(f"AI duyệt kịch bản, lượt {n} ({llm.describe('reviewer')})...")
+        _step(log, f"Kịch bản lần {n}/{rounds}: AI đang chấm" + (f" (cần {need}/10)" if need else ""))
         result = review(ch, sb, topic, research_text, before)
         todo = [i for i in result["issues"] if i["severity"] != "low"]
         ok = result["score"] >= need
@@ -924,7 +1009,10 @@ def review_loop(ch: dict, sb: dict, topic: str, log=print, research_text: str = 
                 raise LowScore(f"Kịch bản mới đạt {result['score']}/10 sau {n} lượt duyệt, kênh đặt tối thiểu {need}/10: video dừng ở đây, "
                                f"chưa đọc giọng và chưa vẽ ảnh. {('Còn yếu: ' + weak + '. ') if weak else ''}"
                                "Bấm Thử lại để AI sửa và duyệt thêm, hoặc tạo video với chủ đề khác.")
-        changed = revise(ch, sb, todo)
+        if not ok:
+            todo = result["issues"]   # under the minimum: the small notes count in the score too, so they are fixed as well
+        _step(log, f"Kịch bản lần {n}/{rounds}: đang sửa theo {len(todo)} góp ý ({result['score']}/10)")
+        changed = revise(ch, sb, todo, small_too=not ok)
         log(f"Đã sửa {changed} cảnh theo {len(todo)} góp ý.")
         result["revised"] = True
     sb["review"] = {**result, "rounds": n, "by": llm.describe("reviewer"), **({"min_score": need, "passed": True} if need else {})}
@@ -947,10 +1035,11 @@ def suggest_topics(ch: dict, count: int, existing: list[str]) -> list[dict]:
 # Shot types the art director plans per scene. Only `close` pictures of recurring characters are drawn from
 # their reference portraits (the costly model); everything else stays on the cheap model.
 SHOTS = {
-    "establishing": "a wide view of the place, people tiny or absent",
-    "object": "a close view of the object or detail the moment turns on, no faces",
-    "hands": "hands doing the action, faces out of frame",
-    "group_back": "several people seen from behind, from above or out of focus - no faces to get wrong",
+    "establishing": "a wide view of the place, people tiny in it or the place empty and quiet",
+    "object": "a close view of the object or detail the moment turns on, filling the frame",
+    "hands": "hands doing the action, faces out of frame, seen as their owner sees them: the forearms reach in from the "
+             "bottom edge, left hand on the left",
+    "group_back": "several people seen from behind, from above or out of focus, their faces turned away",
     "wide": "a character small in the frame, recognisable by build and clothes",
     "medium": "one to three characters from the knees or waist up",
     "close": "one character's face and shoulders, for the moments that carry emotion",
@@ -993,6 +1082,7 @@ VOICE_CAST_SCHEMA = {
 }
 
 
+@llm.acting("sound")
 def cast_voices(ch: dict, people: list[dict], voices: list[dict], narrator: str, taken: dict) -> dict[str, str]:
     """The casting director gives each character one of the engine's voices -> {character name: voice id}.
     `taken`: voices already given to other characters of the channel (kept distinct where the list allows)."""
@@ -1023,6 +1113,7 @@ DIRECT_SCHEMA = {
         "setting": {"type": "string"},
         "cast": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}, "voice": {"type": "string"}, "timbre": {"type": "string", "enum": list(TIMBRES)}}, "required": ["name", "look", "voice", "timbre"], "additionalProperties": False}},
         "facts": {"type": "array", "items": {"type": "string"}},
+        "devices": {"type": "array", "items": {"type": "string"}},
         "ambience": {"type": "string"},
         "prompts": {"type": "array", "items": {"type": "object", "properties": {
             "index": {"type": "integer"}, "image_prompt": {"type": "string"},
@@ -1048,7 +1139,7 @@ DIRECT_SCHEMA = {
         "factions": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
         "anachronisms": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["setting", "cast", "facts", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places", "factions"],
+    "required": ["setting", "cast", "facts", "devices", "ambience", "prompts", "thumbnail_prompt", "hook_text", "period_look", "anachronisms", "places", "factions"],
     "additionalProperties": False,
 }
 
@@ -1076,6 +1167,7 @@ def _learned_block(ch: dict) -> str:
         return ""
 
 
+@llm.acting("visual")
 def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None = None) -> int:
     """Rewrite every scene's image prompt with the whole story in view, so each one stands on its own.
 
@@ -1097,7 +1189,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "(age, gender, nationality, build, hair, face, exact clothing with colours). Keep the look identical across "
         "scenes unless the story changes it.\n\n"
         "Then write `prompts`, one per scene index, in English, 45-90 words each: who is in the picture (paste each "
-        "cast member's full look, never a name, role word or pronoun on its own; say how many people there are), "
+        "cast member's full look, never a name, role word or pronoun on its own; say how many people there are; a "
+        "hat, helmet, scarf or glasses of the look stays on unless the narration has it taken off), "
         "what exactly they are doing at this moment of the narration and their expressions, the object or detail "
         "the moment turns on, the concrete place and time of day, then framing (close-up, medium shot, wide) and "
         "lighting. Show the literal event the narration describes at that point, including what a viewer needs to "
@@ -1155,7 +1248,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "the story is in that place ('Teo's family kitchen', 'the village pond'); an empty string when the place does "
         "not show (a close object, hands, a face filling the frame). `places`: every place named in two or more scenes, "
         "once, with `look`: 30-60 words of English a painter could follow to draw that same place again and again - "
-        "its layout, building materials, colours, light and the fixed objects in it; no people.\n\n"
+        "its layout, building materials, colours, light and the fixed objects in it, an empty and quiet place.\n\n"
         "For each scene also return: `cast` - the names (exactly as in your cast list) of the cast members visible "
         "in that picture, empty when none; `pace` - how the narrator reads it: slow for weight, grief, a reveal or "
         "the closing line, fast for bickering, panic or a quick list, otherwise normal (most scenes are normal); "
@@ -1214,12 +1307,19 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "countryside, crickets and distant frogs\", \"busy morning market, distant chatter\", \"heavy rain on a "
         "tin roof\"); it stays until the next one. An empty string on every other scene; at most three in a "
         "video.\n\n"
-        f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
+        + (DIALOGUE_SOUND if cfg.get("dialogue_drama") else "")
+        + f"Series memory, written in {languages.get(cfg['language'])['name']}: for each cast member also give `voice` - how this person "
         "talks, in one line a writer can follow in later episodes (short or long sentences, a pet phrase, what they "
         "talk about when cornered, what they never say out loud), taken from how they actually speak in this script. "
         "`facts`: up to 3 LASTING things this episode established that later episodes must not contradict (a debt, "
         "a secret now known, a change in how two people stand with each other, a new habit or possession); nothing "
-        "that ends with the episode; an empty list for a video that is not a story.\n\n"
+        "that ends with the episode; an empty list for a video that is not a story. Each one short plain sentence (at most 25 words) of what happened in THIS script, in the script's language: the main turn of the plot, not small details, and nothing that is not in the script. "
+        "`devices`: up to 6 short phrases (in the script's language) naming the story MACHINERY this episode used, so "
+        "later episodes do not use it again: the kind of conflict; how the truth came out or the plot turned (e.g. a "
+        "written record proves who lied); the evidence or object the plot hinged on; where the high point happened; "
+        "the shape of the ending (e.g. the wrongdoer confesses in front of everyone); any image, gesture or phrase the "
+        "script leans on again and again. Name the kind of thing, not only this episode's names; an empty list for a "
+        "video that is not a story.\n\n"
         "SHOT PLAN - plan the pictures like a film, not a row of portraits. For each scene choose `shot`: "
         + "; ".join(f"{k} = {v}" for k, v in SHOTS.items())
         + ". Rules: (1) not every scene needs people - at least a third of the scenes are establishing, object, hands "
@@ -1235,7 +1335,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "identically every time it appears, so it carries the story from scene to scene; (6) write every cast look "
         "build-first, as anchors in this order: age and build (say it strongly - 'a noticeably plump, round-bellied "
         "8-year-old boy', not just 'chubby'), face, hair, top, bottom, footwear; and paste the full look into every "
-        "prompt that shows that person, whatever the shot. Choose `motion` for the slow camera move over the still: "
+        "prompt that shows that person, whatever the shot - a hat or helmet of the look stays on the head unless the "
+        "narration has it taken off, a shirt worn as the look says. Choose `motion` for the slow camera move over the still: "
         "never the same move on two neighbouring scenes; zoom_in to draw the viewer to a face or object, zoom_out to "
         "reveal a place, pans across wide or group pictures; push_tl / push_tr / push_bl / push_br to push in toward "
         "the corner where the subject is (a face upper right: push_tr); drift_diag for a slow diagonal glide over a "
@@ -1268,7 +1369,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             fixed = ""
             if out:
                 fixed = ("DECISIONS ALREADY MADE for this video while its earlier scenes were directed. Keep them word for word: return the same "
-                         "`setting`, `period_look`, `ambience`, `hook_text`, `thumbnail_prompt`, `anachronisms` and `facts`; in `cast`, `places` and "
+                         "`setting`, `period_look`, `ambience`, `hook_text`, `thumbnail_prompt`, `anachronisms`, `facts` and `devices`; in `cast`, `places` and "
                          "`factions` return these entries unchanged and add one only for a person, place or side that first appears in the "
                          "scenes you write now; use these looks and place names in the prompts:\n"
                          + json.dumps({k: out.get(k) for k in ("setting", "period_look", "cast", "places", "factions", "anachronisms", "ambience")}, ensure_ascii=False) + "\n\n")
@@ -1297,6 +1398,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                     out[key] = list(out.get(key) or []) + [x for x in part.get(key) or [] if isinstance(x, dict) and x.get("name") and str(x["name"]) not in have]
                 out["anachronisms"] = list(dict.fromkeys([*(out.get("anachronisms") or []), *(part.get("anachronisms") or [])]))
             log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
+            _step(log, f"Đạo diễn hình ảnh: xong {b}/{len(scenes)} cảnh")
     changed = 0
     for item in out.get("prompts") or []:
         try:
@@ -1352,6 +1454,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
     sb["places"] = [{"name": str(p["name"]).strip()[:80], "look": str(p.get("look") or "").strip()[:600]}
                     for p in out.get("places") or [] if isinstance(p, dict) and str(p.get("name") or "").strip()][:8]
     sb["facts"] = [str(x).strip()[:240] for x in out.get("facts") or [] if str(x).strip()][:3] if cfg.get("content_type") in STORY_KINDS else []
+    sb["devices"] = [str(x).strip()[:160] for x in out.get("devices") or [] if str(x).strip()][:6] if cfg.get("content_type") in STORY_KINDS else []
     sb["setting"] = str(out.get("setting") or "")
     sb["period_look"] = " ".join(str(out.get("period_look") or "").split()[:45])
     sb["anachronisms"] = [str(x).strip()[:60] for x in out.get("anachronisms") or [] if str(x).strip()][:14]
@@ -1399,6 +1502,114 @@ SHOT_REVISE_SCHEMA = {"type": "object", "properties": {"prompts": {"type": "arra
     "required": ["index", "shot", "image_prompt"], "additionalProperties": False}}}, "required": ["prompts"], "additionalProperties": False}
 
 
+# What makes the image model break bodies (the owner's rejections: a melted face, a missing arm, a background person
+# with no torso, a lying woman in an impossible pose): too many people, people half hidden behind others, hard poses.
+# Kept out of the picture description from the start, so fewer pictures fail and get drawn again.
+PEOPLE_RULE = ("People in `image_prompt`: at most THREE people in clear view (the fewer the better: one or two is best); "
+               "each one whole and apart from the others, never half hidden behind another person or cut by the frame "
+               "edge at the waist or neck; a simple everyday pose - standing, walking, sitting upright, bending a "
+               "little, one hand doing the action - never lying down, kneeling with tangled limbs, hugging, fighting "
+               "bodies or a crowd of overlapping people unless the story cannot be told without it (then fewer people, "
+               "seen from further away, each still whole). Hands hold at most one thing each. A group or a feast is "
+               "shown through two or three people near the camera, the rest far away as small whole figures or left out.")
+
+
+OWNER_FIX_SCHEMA = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
+        "required": ["index", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+    "required": ["scenes"],
+    "additionalProperties": False,
+}
+
+
+VOICE_FIX_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "delivery": {"type": "string", "enum": DELIVERIES},
+    "speech": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "delivery": {"type": "string", "enum": DELIVERIES}},
+                                          "required": ["who", "delivery"], "additionalProperties": False}}},
+    "required": ["index", "delivery", "speech"], "additionalProperties": False}}}, "required": ["scenes"], "additionalProperties": False}
+
+
+def apply_voice_notes(ch: dict, sb: dict, notes: dict[int, str], log=print) -> int:
+    """The owner listened to scenes' voices and noted what is wrong ({index: note}, their words): who reads each quoted
+    line and how (the narrator's delivery, each speaker's) is set anew. The words themselves are never touched."""
+    scenes = sb["scenes"]
+    names = [c["name"] for c in sb.get("cast") or []]
+    rows = []
+    for i, t in sorted(notes.items()):
+        sc = scenes[i]
+        rows.append(f"Scene {i}: text: {sc.get('narration', '')}\n  quoted lines are read by, in order: {sc.get('speakers') or []}\n"
+                    f"  deliveries: narrator {sc.get('delivery', '')!r}, lines {[x.get('delivery', '') for x in sc.get('speech') or []]}\n"
+                    f"  OWNER SAYS: {t}")
+    out = _ask(_system(ch),
+               "The channel owner listened to these scenes and says the reading is wrong. For each, give the narrator's "
+               "`delivery` and `speech`: one entry per quoted line (in the text's order) with `who` (exactly one of the "
+               f"characters: {names}) and its `delivery`. Fix what the owner says - the wrong person reading a line, a "
+               "line that should sound sad, angry, whispered... - and keep the rest as it was.\n\n" + "\n".join(rows),
+               VOICE_FIX_SCHEMA, max_tokens=3000)
+    changed = 0
+    for row in out.get("scenes") or []:
+        i = int(row.get("index", -1))
+        if i in notes:
+            sc = scenes[i]
+            sp = [x for x in row.get("speech") or [] if x.get("who")]
+            if sp:
+                sc["speech"] = [{"who": str(x["who"]), "delivery": str(x.get("delivery") or "")} for x in sp]
+                sc["speakers"] = [x["who"] for x in sc["speech"]]
+            sc["delivery"] = str(row.get("delivery") or "")
+            changed += 1
+    if changed:
+        log(f"Sửa cách đọc {changed} cảnh theo góp ý của bạn.")
+    return changed
+
+
+@llm.acting("visual")
+def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> int:
+    """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
+    flagged scene's picture description and/or AI motion is rewritten so the fault cannot come back. The narration is
+    never touched. Returns how many scenes changed."""
+    scenes = sb["scenes"]
+    rows = []
+    for i, n in sorted(notes.items()):
+        if 0 <= i < len(scenes):
+            sc = scenes[i]
+            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')}\n"
+                        f"  motion: {sc.get('video_prompt', '')}\n"
+                        + (f"  OWNER SAYS THE PICTURE IS WRONG: {n['image']}\n" if n.get("image") is not None else "")
+                        + (f"  OWNER SAYS THE AI CLIP IS WRONG: {n['clip']}\n" if n.get("clip") is not None else ""))
+    if not rows:
+        return 0
+    out = _ask(
+        _system(ch),
+        "The channel owner watched the finished video and flagged these scenes. For each one, rewrite only what was "
+        "flagged so the same fault cannot happen again when it is made anew: the picture description (English, the same "
+        "style and length as before) when the picture is wrong, the AI motion (one plain sentence: who moves and how, "
+        "never anyone arriving or passing, the camera steady or a slow push in) when the clip is wrong. An empty note "
+        "means 'make it again, it looked wrong'. Return every flagged scene with both fields; a field that was not "
+        "flagged comes back exactly as it was. A picture that was wrong about a person's body (a face, hands, arms, legs, "
+        "a pose, someone in the background) is usually wrong because the picture held too much: rewrite it with fewer "
+        "people and a simpler pose. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
+        OWNER_FIX_SCHEMA,
+        max_tokens=4000,
+    )
+    changed = 0
+    for row in out.get("scenes") or []:
+        i = int(row.get("index", -1))
+        if i not in notes or not 0 <= i < len(scenes):
+            continue
+        sc = scenes[i]
+        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
+            sc["image_prompt"] = str(row["image_prompt"]).strip()
+            changed += 1
+        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
+            sc["video_prompt"] = str(row["video_prompt"]).strip()
+            changed += 1
+    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
+    return changed
+
+
+@llm.acting("visual")
 def revise_shots(ch: dict, sb: dict, log=print) -> int:
     """Before anything is drawn: the scenes whose shot plan breaks the rules are framed again by the director (a new
     camera position and a prompt rewritten for it), so the pictures do not have to be redrawn after the fact."""
@@ -1444,6 +1655,109 @@ def revise_shots(ch: dict, sb: dict, log=print) -> int:
     return changed
 
 
+REFRAME_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "shot": {"type": "string", "enum": list(SHOTS)}, "cast": {"type": "array", "items": {"type": "string"}},
+    "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
+    "required": ["index", "shot", "cast", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+    "required": ["scenes"], "additionalProperties": False}
+
+# The close, simple framing of the channels that animate every scene: one or two people near the camera, faces and
+# hands, the object the moment turns on. Few bodies in a picture is also what keeps the image model from breaking
+# them and the video model from walking strangers in.
+# A channel whose characters speak their own lines in their own voices (and move their mouths on them): the story is
+# carried by what people say to each other; the narrator only links (owner 2026-12-06, after the 199x Porch channel).
+DIALOGUE_DRAMA = (
+    "THE CHARACTERS SPEAK FOR THEMSELVES: on this channel every quoted line is read in that character's own voice and the "
+    "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about HALF the running time is "
+    "dialogue - the conflict, the secrets and who each person is come out in what they say to each other, in quarrels, "
+    "hints, lies and silences, not in the narrator's explanations; (2) every spoken line is in quotation marks “...”, "
+    "one or two short sentences (under about 10 seconds aloud), alone in its scene: a dialogue scene holds the quoted "
+    "line and nothing else; (3) NEVER introduce a line with a speech tag (no 'Huệ nói:', 'bà hỏi:', 'Thảo đáp:', "
+    "'chị gắt:') - the voice and the picture tell who speaks; `speakers` names the speaker of each quoted line; (4) "
+    "the narrator only does what pictures and dialogue cannot: the time and place, what nobody saw, what happened "
+    "before, a thought someone keeps to themselves, a jump in time, and the hook that ends a stretch; the narrator "
+    "never describes what the picture already shows (faces, clothes, the yard, a gesture, a look) and never repeats "
+    "what a line just said; narrator scenes stay short; (5) people speak like real villagers of the time: plain words, "
+    "short, with the forms of address of the family (chị, em, thím, u, bố, bà, cháu), interruptions and answers "
+    "that dodge the question; (6) leave room for sound and music, which are laid under the words afterwards: a "
+    "narrator scene may end on the action whose sound finishes it (the stake lands, the door shuts, the bowl is put "
+    "down), a quarrel may turn on a silence or a sound instead of a reply, and a stretch of dialogue ends on its "
+    "hardest line with nothing after it; never spell a sound out in words ('rầm', 'cạch', 'bốp') - it is heard, not "
+    "read.")
+
+DIALOGUE_SOUND = (
+    "SOUND IN A STORY TOLD BY ITS CHARACTERS: about half the scenes are the characters' own lines, read in their own "
+    "voices. (1) No effect plays under a quoted line: put it on a narrator scene, or at `sfx_at` 0 or 1 so it falls "
+    "in the gap between two lines (a bowl put down hard before the answer, a bicycle bell in the lane before we see "
+    "who comes); (2) in a quarrel one sound in the gap can stand for the reply nobody says - a stake pulled out of "
+    "the ground, chopsticks laid down - make it a `sfx_beat`; (3) when a narrator line stops on the cause of a sound, "
+    "give that scene the sound at `sfx_at` 1, so the sound finishes the sentence; (4) keep the ambience bed lower "
+    "and sparser than for a narrated story - several voices already fill the space; (5) the hardest line of a "
+    "quarrel is left with no effect at all." + "\n\n")
+
+CLOSE_FRAMING = ("FRAMING: this channel animates EVERY scene and frames it close and simple, like a hand-drawn animated "
+                 "film: most scenes are `close` (one face and shoulders, the emotion), `medium` (one or two people from the "
+                 "waist up), `hands` (hands doing the action) or `object` (the thing the moment turns on); an "
+                 "`establishing` or `wide` view only to open a new place or time, at most one scene in ten. One person in "
+                 "the picture is best, two when they face each other; three only when the story cannot be told otherwise. "
+                 "The person who speaks a line is the one in the picture, facing the camera or three-quarter, close enough "
+                 "to see the mouth; when the one they speak to is in the picture too, the speaker looks at them, not at the "
+                 "camera: over the listener's shoulder (the listener's back near the camera at one side, the speaker "
+                 "beyond, turned three-quarter towards them) or both side-on facing each other. Never a crowd: a gathering is two people near the camera with the rest out of the frame.")
+
+
+@llm.acting("visual")
+def reframe_all(ch: dict, sb: dict, log=print) -> int:
+    """Every scene framed again for a channel that now animates every scene in a close, simple style: a new shot, its
+    picture described for it (few people, whole, simple poses) and the AI motion of the clip. The narration, the
+    voices and the timing do not change. Returns how many scenes were rewritten."""
+    scenes = sb["scenes"]
+    cast_looks = "".join(f"- {c.get('name')}: {c.get('look', '')}\n" for c in sb.get("cast") or [] if isinstance(c, dict))
+    changed = 0
+    for start in range(0, len(scenes), 30):
+        part = range(start, min(len(scenes), start + 30))
+        listing = "\n".join(
+            f"[{i}] narration: {scenes[i]['narration']}\n    people in it now: {', '.join(scenes[i].get('cast') or []) or '-'}"
+            f" | place: {scenes[i].get('place', '')} | shot now: {scenes[i].get('shot', '')}\n    picture now: {scenes[i]['image_prompt']}"
+            for i in part)
+        before = scenes[start - 1]["image_prompt"] if start else ""
+        out = _ask(
+            _system(ch),
+            "The narration and voices of this video are final. Its pictures are being made again in the channel's new "
+            "look, and EVERY scene becomes a short AI clip. For each listed scene return:\n"
+            f"- `shot` (one of: " + "; ".join(f"{k} = {v}" for k, v in SHOTS.items()) + "). " + CLOSE_FRAMING + " Two "
+            "scenes in a row never have the same shot and the same person.\n"
+            "- `cast`: the names (from 'people in it now') of the characters actually seen in the NEW picture.\n"
+            "- `image_prompt`: 45-90 words of English for the new framing. It starts with the subject and the action, "
+            "spells out every person in it with their full look as the cast list gives it (age, hair, clothes), the place "
+            "and the 1990 village objects, and puts framing and light near the end. Keep the literal moment of the "
+            "narration. " + PEOPLE_RULE + "\n"
+            "- `video_prompt`: one English sentence of small, gentle motion of what is ALREADY in the picture and a steady "
+            "camera or a slow push in (a person who speaks a line: 'she speaks, her lips moving, small nods'; otherwise "
+            "breathing, a blink, hands at work, leaves or smoke moving). Never anyone arriving, entering, passing or "
+            "appearing, never an object moving by itself, never a pan.\n\n"
+            f"CAST\n{cast_looks or '(none)'}\nSetting: {sb.get('setting', '')}\n"
+            + (f"The scene before these: {before}\n" if before else "")
+            + f"\nSCENES\n{listing}\n\nReturn every listed index.",
+            REFRAME_SCHEMA, max_tokens=16000)
+        for row in out.get("scenes") or []:
+            try:
+                i = int(row["index"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            text = str(row.get("image_prompt") or "").strip()
+            if i not in part or len(text) < 40 or row.get("shot") not in SHOTS:
+                continue
+            sc = scenes[i]
+            sc["shot"], sc["image_prompt"] = row["shot"], text
+            sc["video_prompt"] = str(row.get("video_prompt") or "").strip() or "slow push in, she breathes softly"
+            had = set(sc.get("cast") or [])
+            sc["cast"] = [x for x in row.get("cast") or [] if x in had]
+            changed += 1
+    log(f"Khuôn lại hình cho phong cách mới: {changed}/{len(scenes)} cảnh có góc máy, mô tả ảnh và chuyển động clip mới.")
+    return changed
+
+
 PERIOD_SCHEMA = {"type": "object", "properties": {
     "factions": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name", "look"], "additionalProperties": False}},
     "anachronisms": {"type": "array", "items": {"type": "string"}},
@@ -1453,6 +1767,7 @@ PERIOD_SCHEMA = {"type": "object", "properties": {
     "required": ["factions", "anachronisms", "prompts"], "additionalProperties": False}
 
 
+@llm.acting("reviewer")
 def period_pass(ch: dict, sb: dict, log=print) -> int:
     """For a video already directed (its narration, voices and pacing stay exactly as they are): the pictures' words
     brought up to the period rules - each side's dress and arms fixed once and named in every scene that shows it,
@@ -1518,6 +1833,7 @@ CAST_SCHEMA = {
 }
 
 
+@llm.acting("visual")
 def describe_cast(ch: dict, people: list[dict]) -> list[dict]:
     """The owner's short notes about each character -> a fixed look an image model can draw, how they talk, and
     their voice type. Used when a channel is set up, so the cast is fixed before the first episode."""
@@ -1651,6 +1967,7 @@ MARKS_SCHEMA = {
 }
 
 
+@llm.acting("director")
 def history_marks(ch: dict, sb: dict, log=print) -> None:
     """A history channel shows when and where: the scenes where the story moves to another time or place get a mark
     (the date and the place on screen, and a small map when the place has coordinates). Stored as scene["mark"]."""
@@ -1720,6 +2037,7 @@ def vary_sounds(scenes: list[dict]) -> int:
     return cut
 
 
+@llm.acting("director")
 def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
     """The edit's rhythm, planned from the whole story the way an editor does (what the research on film and video
     says holds attention): how tense each scene is - the render moves the camera gently in calm scenes and pushes in
@@ -1816,6 +2134,7 @@ MUSIC_SCHEMA = {
 }
 
 
+@llm.acting("sound")
 def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=print) -> list[dict] | None:
     """The music director's plan for this video, decided from the whole story (not a rule per chapter): where the
     music should change and where it must NOT, what each stretch sounds like, how present it is. Returns
@@ -1863,7 +2182,12 @@ def direct_music(ch: dict, sb: dict, timeline: list[dict], max_tracks: int, log=
         "(take it from the video's music brief), so the changes are of intensity, register, tempo and density - never "
         "a new band. Give the score one recurring idea (a short motif or a signature instrument) and say in each "
         "stretch how it appears.\n"
-        "- `prompt`: 35-60 words of English for the composer-model for THAT stretch: the instruments, what they do, "
+        + ("- THIS VIDEO IS TOLD MOSTLY IN THE CHARACTERS' OWN VOICES (dialogue about half the time; the quoted lines in "
+           "the story below). Under the back-and-forth of a quarrel the music is nearly gone - level 0.8, long held "
+           "notes or none - because music under dialogue fights the voices; it rises in the narrator's linking "
+           "passages and the jumps in time, and comes back AFTER a stretch of dialogue ends on its hardest line, "
+           "never on top of that line. Put that line among the `holds`.\n" if (ch.get("config") or {}).get("dialogue_drama") else "")
+        + "- `prompt`: 35-60 words of English for the composer-model for THAT stretch: the instruments, what they do, "
         "tempo feel, register, density, how it relates to the motif. Instrumental only. Always sparse enough for a "
         "voice on top: no busy melodies, no sudden hits, no vocals, no choir words. Never name a real artist, song or "
         "film.\n"
@@ -1911,6 +2235,7 @@ FACTS_SCHEMA = {
 }
 
 
+@llm.acting("reviewer")
 def verify_facts(ch: dict, sb: dict, research_text: str, log=print) -> int:
     """A story about real events, checked claim by claim against the research it was written from (history channels
     made with AI are attacked for errors and for stating guesses as fact): each checkable claim in the narration -
@@ -2626,8 +2951,39 @@ def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list
     return out.get("rules") or []
 
 
+def _halves(image_path: Path) -> list[Path]:
+    """The picture's left and right halves, enlarged: small people in the background are looked at as closely as the
+    ones in front (a body missing behind the main figure was let through at the whole picture's size)."""
+    out: list[Path] = []
+    try:
+        from PIL import Image
+        with Image.open(image_path) as im:
+            w, h = im.size
+            for k, box in enumerate(((0, 0, w * 6 // 10, h), (w * 4 // 10, 0, w, h))):
+                part = im.crop(box)
+                part = part.resize((part.width * 3 // 2, part.height * 3 // 2), Image.LANCZOS)
+                f = image_path.with_name(f"{image_path.stem}.half{k}.jpg")
+                part.convert("RGB").save(f, quality=90)
+                out.append(f)
+    except Exception:  # noqa: BLE001 - the whole picture alone, as before
+        for f in out:
+            f.unlink(missing_ok=True)
+        return []
+    return out
+
+
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
-    """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails)."""
+    """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails). People are looked
+    at closely: the whole picture, then its two halves enlarged."""
+    halves = _halves(image_path)
+    try:
+        return _check_image_scored(image_path, scene, period, halves)
+    finally:
+        for f in halves:
+            f.unlink(missing_ok=True)
+
+
+def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list[Path]) -> tuple[bool, str, int]:
     out = _ask(
         "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
@@ -2638,30 +2994,61 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
         "main figure absent), a person of clearly the wrong gender or age group. NOT story_wrong: one or two people "
         "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
         "details the brief did not ask for, an unusual but correct way of showing it.\n"
-        "- `anatomy_broken`: a fault a viewer sees at a glance - an extra or missing arm, leg or head, bodies or a "
-        "rider and horse fused together, a badly distorted face, an object passing through a body, a person holding "
-        "more things than hands. NOT anatomy_broken: a finger count that is hard to make out, a slightly odd hand in "
-        "the background, small faces in a crowd.\n"
+        "- `anatomy_broken`: on ANY person, in front or in the background, however small: an extra or missing arm, "
+        "hand, leg or head, a body that is not whole (a head or arms with no torso, a person cut off by nothing), "
+        "bodies or a rider and horse fused together, a distorted or melted face, eyes of different sizes or out of "
+        "place, a leg or arm bent where no joint is, feet turned the wrong way, a pose no body can take, an object "
+        "passing through a body, a person holding more things than hands, a tool or thing they hold that floats beside "
+        "the hand or rests on the shoulder with no hand on it, arms or hands that come into the picture from an edge "
+        "with no body that could own them (a hand reaching up from the bottom, an arm hanging down from the top). "
+        "Look at every person one by one. NOT "
+        "anatomy_broken: only a finger count that is hard to make out.\n"
         "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
         "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
         "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
         "merely not quite typical, nor anything the intended image itself asks for (the story put it there).\n"
         "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
+        "- `sides_wrong`: (only when a blocking is given) two of its people are on the opposite sides of the picture from "
+        "the blocking, one of its people is missing or drawn twice (the same face and clothes in two places - Tập 4 "
+        "scene 145, the old woman both in front and on the daybed behind), someone not in the blocking stands among "
+        "them, or the one it says is seen from behind shows the viewer their full "
+        "face (or the reverse). The scenes around it keep these sides, so a swap breaks the film. NOT sides_wrong: a "
+        "slightly different place along the same side, a three-quarter turn. False when no blocking is given.\n"
+        "- `people_wrong`: (only when the people are described) a person in the picture is clearly not as described: "
+        "other clothes or clothes colours (a pink blouse for a maroon one), another age, build or hair, their hat or "
+        "headscarf missing; or sizes against each other that their looks forbid (a tiny hunched old woman drawn bigger "
+        "than a grown man sitting beside her). Look at each described person one by one. False when no people are "
+        "described.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
-        "- `problem`: when any of the four is true, one sentence saying exactly what must change, written as an "
+        "- `problem`: when any of these is true, one sentence saying exactly what must change, written as an "
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
         "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
-        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}",
+        period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+        + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
+        + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
+        + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
+            + "; ".join(f'"{x}"' for x in scene["owner_faults"][:12])
+            + ". Look HARD for each of them on every person, in front AND in the background (faces, eyes, how many "
+            "arms, hands and legs, whether each body is whole, whether a pose is one a body can take): any of them you "
+            "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
+        + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
+           "again is a hard fault." if scene.get("image_fault") else "")
+        + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "
+           "every person closely (judge the picture, not where the halves are cut)." if halves else ""),
         CHECK_SCHEMA,
         max_tokens=2000,
-        images=[image_path],
+        images=[image_path, *halves],
     )
     try:
         score = max(0, min(10, int(out.get("score", 0))))
     except (TypeError, ValueError):
         score = 0
     hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
+        hard.append("sides_wrong")
+    if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman
+        hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
     if not hard:
         return True, "", max(score, 7)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
@@ -2676,16 +3063,17 @@ CLIP_SCHEMA = {
 }
 
 
-def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
-    """An AI clip (image-to-video) looked at as four frames from its start to its end, left to right. The video model
+def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tuple[bool, str]:
+    """An AI clip (image-to-video) looked at as six frames from its start to its end, left to right. The video model
     invents: a person walks in who was not in the picture, a basket or a pot slides across the floor by itself, a face
     turns into another one. The picture itself was already checked: only what the motion did wrong is judged here."""
     out = _ask(
         "You check a 5-second AI-animated clip of a narrated video, made from a still picture that was already approved. "
-        "You see FOUR frames of it side by side, left to right in time: the first is the approved picture, the last is "
+        "You see SIX frames of it side by side, about a second apart, left to right in time: the first is the approved picture, the last is "
         "the end of the clip. Judge only what the animation changed:\n"
         "- `new_people`: a person (or a head, a body, a hand) is there in a later frame who was not in the first one - "
-        "someone walked in, appeared from nothing or split off from another person. NOT new_people: a person already in "
+        "someone walked in or through, a passer-by crossing the background, a figure that appeared from nothing or split off "
+        "from another person - even small, far away or in only one middle frame. NOT new_people: a person already in "
         "the first frame who moved or turned.\n"
         "- `things_move`: an object that should stay put moved, slid, floated, appeared or vanished by itself (a basket, a "
         "pot, a table, a house, a tree, a tool nobody is holding); a building or the ground warps. NOT things_move: wind "
@@ -2693,8 +3081,13 @@ def check_clip(strip: Path, scene: dict) -> tuple[bool, str]:
         "camera moving slowly.\n"
         "- `melts`: a face changes into another face, a body or a limb melts, bends wrongly or doubles, two people merge.\n"
         "`seen`: one sentence on what happens across the four frames. `problem`: when any is true, one sentence saying "
-        "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault.",
-        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}",
+        "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault - except a person who was "
+        "not in the first frame: that is always a fault.",
+        f"Intended motion: {scene.get('video_prompt', '')}\nThe picture: {scene.get('image_prompt', '')}\nNarration: {scene.get('narration', '')}"
+        + (f"\nThe channel owner rejected an earlier clip of this scene for: \"{scene['clip_fault']}\". The same fault "
+           "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else "")
+        + ("\nThe channel owner rejected clips of this channel for these faults, in their words; any of them here is a fault:\n"
+           + "\n".join(f"- {r}" for r in rules[:12]) if rules else ""),
         CLIP_SCHEMA,
         max_tokens=1500,
         images=[strip],

@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ALL_FEATURES = ("images", "clips", "music", "tts", "sfx", "align")
+# ...and the ones only pulled when the app names them (not part of "all"): lipsync = InfiniteTalk speaking clips (~21 GB)
+KNOWN_FEATURES = (*ALL_FEATURES, "lipsync")
 HERE = Path(__file__).resolve().parent
 
 
@@ -13,7 +15,7 @@ def _features(raw: str) -> set[str]:
     got = {f.strip().lower() for f in raw.replace(";", ",").split(",") if f.strip()}
     if not got or "all" in got:
         return set(ALL_FEATURES)
-    return {f for f in got if f in ALL_FEATURES}
+    return {f for f in got if f in KNOWN_FEATURES}
 
 
 @dataclass
@@ -23,6 +25,8 @@ class Settings:
     comfy_url: str = "http://127.0.0.1:8188"
     idle_minutes: float = 20.0
     features: set = field(default_factory=lambda: set(ALL_FEATURES))
+    later: set = field(default_factory=set)   # pulled after the boot, beside the work (the app asks for them): ComfyUI still starts for them
+    image_model: str = "flux3"   # the pictures' model (models.yaml image_model): flux3 = FLUX 3 Klein bf16, qwen21 = Qwen-Image 2.1 bf16
     workers_dir: Path = HERE.parent / "engine_workers"
     models_file: Path = HERE.parent / "models.yaml"
     voxcpm_python: str = "/opt/venvs/voxcpm/bin/python"
@@ -58,6 +62,8 @@ class Settings:
         s.comfy_url = str(e.get("VF_COMFY_URL") or s.comfy_url).rstrip("/")
         s.idle_minutes = float(e.get("VF_IDLE_MINUTES") or s.idle_minutes)
         s.features = _features(str(e.get("VF_FEATURES") or ""))
+        s.later = {f for f in str(e.get("VF_LATER_FEATURES") or "").replace(" ", "").split(",") if f in KNOWN_FEATURES} - s.features
+        s.image_model = str(e.get("VF_IMAGE_MODEL") or s.image_model).strip().lower() or "flux3"
         for name in ("workers_dir", "models_file", "voxcpm_model", "mmaudio_home", "whisper_models"):
             if e.get("VF_" + name.upper()):
                 setattr(s, name, Path(e["VF_" + name.upper()]))

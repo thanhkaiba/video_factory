@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS logs (
     ts REAL,
     msg TEXT
 );
+CREATE TABLE IF NOT EXISTS stage_log (
+    video_id INTEGER,
+    what TEXT,
+    ts REAL
+);
+CREATE INDEX IF NOT EXISTS stage_log_vid ON stage_log(video_id);
 CREATE TABLE IF NOT EXISTS incidents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER,
@@ -70,6 +76,8 @@ CHANNEL_DEFAULTS = {
     "language": "vi",  # vi | ja
     "format": "long",  # long (16:9) | short (9:16)
     "duration_min": 8,  # target minutes (long) ; shorts use duration_sec
+    "max_parts": 1,     # story channels: the director may tell one story over up to this many videos (Phần 1, 2...; at most 5)
+    "duration_max": 0,  # > duration_min: the writer picks each video's length between the two (long videos)
     "duration_sec": 50,
     "content_type": "facts",  # facts (researched on the web) | story (fictional episodes) | news (recent events, with sources) | vietsub (a foreign video + Vietnamese subtitles)
     # Vietsub channels
@@ -90,15 +98,25 @@ CHANNEL_DEFAULTS = {
     "research": True,  # look the subject up on the web before writing
     "audience": "",
     "tone": "",
+    "narrator": "",  # who tells it (non-story channels): "" = the AI picks | first | third | host
     "script_rules": "",
     "ai_review": True,  # a second AI agent reviews the script and the writer fixes what it finds
     "script_min_score": 0,  # the review score (1-10) a script must reach before anything is produced; 0 = no minimum
     "script_review": True,  # pause after the script is written until the owner approves it
+    "owner_gates": False,  # review stops while the rented GPU waits: character sets, places, pictures with voices, first two clips (gates.py)
+    "gates_auto": False,   # the same flow (sets, places, the director's blocking) with every stop passed at once: the AI's checks review
+
     "script_first": False,  # the script of every video asked for is written at once, one after another, while the GPU makes another video
     "image_learn": True,  # what the picture checks keep rejecting becomes a rule for the channel's next pictures (learn.py)
     # Per-channel provider overrides. Empty = use the global default from Settings.
     "writer_ai": "",  # "" = default; else "provider/model" (picks AI + model together)
-    "reviewer_ai": "",  # "" = default; else "provider/model"
+    "reviewer_ai": "",  # "" = default; else "provider/model"; "human" = the owner reviews the script
+    "sound_ai": "",     # Nhân sự: the sound director (voices of the cast, music, sound effects); "" = as the writer
+    "visual_ai": "",    # the picture director (shots, picture prompts, picture checks); "" = as the writer
+    "director_ai": "",  # the overall director (rhythm, teaser, on-screen marks); "human" = the owner directs; "" = as the writer
+    "factory": "",
+    "where": {},        # Xưởng, step by step: {voice|image|clip|music: "local"|"rent"} (missing: as "factory")      # Xưởng: "local" (this machine's card) | "rent" (a rented GPU) | "" = the machine's own choice
+    "gpu_provider": "", # Xưởng, rented: vast | runpod ("" = the machine's)
     "writer_provider": "",  # legacy (read as fallback)
     "reviewer_provider": "",  # legacy
     "image_provider": "",  # "" | comfyui | placeholder | <image provider id from providers.json>
@@ -128,6 +146,10 @@ CHANNEL_DEFAULTS = {
     "boost_countries": "VN",
     "boost_age_min": 18,
     "boost_age_max": 65,
+    "video_comment": "off",   # the channel's own comment under each new video: off | text (video_comment_text) | ai (the AI writes one about the episode)
+    "video_comment_text": "",  # for "text": {title} and {link} are filled in
+    "teaser_comment": True,   # under the Short cut from an episode: a comment leading to the full episode
+    "teaser_comment_text": "",  # its words ("" = the default thanks + link); {link} = the full episode
     "auto_reply": "off",  # replies to comments: off | draft (AI writes, the owner sends) | auto (posted by themselves)
     "reply_style": "",  # the owner's notes on how to answer viewers
     "reply_daily": 30,  # at most this many replies a day per channel (YouTube's daily allowance is shared with uploads)
@@ -142,6 +164,12 @@ CHANNEL_DEFAULTS = {
     "negative_prompt": "text, watermark, logo, blurry, deformed hands, extra fingers, extra arms, bad anatomy",
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
+    "lip_sync": False,  # a character's line is a speaking clip, the mouth on the words (InfiniteTalk on the rented GPU)
+    "image_qa": "",   # "on" / "off": the AI looks at each picture and clip and has the bad ones made again; "": the machine's setting
+    "layout_sketch": False,   # the director's blocking drawn as stick figures and given with each scene's picture (sets.scene_refs)
+    "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links
+    "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
+    "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
     "transition": "mix",  # mix | fade | slide | zoom | cut
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
     "history_marks": False,
@@ -171,6 +199,9 @@ CHANNEL_DEFAULTS = {
     "privacy": "private",  # private | unlisted | public
     "category_id": "27",
     "auto_publish": False,
+    # Made by the AI from start to finish, but held when finished: the video and its Short wait, saved on this machine,
+    # for the owner to watch, flag and redo scenes, then publish themselves (choosing who can see it).
+    "hold_for_review": False,
     # Who directs the channel: "ai" = made from start to finish and published with nobody asked; "human" = the owner
     # approves the script, gives reference pictures and approves the video before it goes out. It sets script_review,
     # ask_refs and auto_publish (a channel saved before it existed: "ai" when it already published by itself).
@@ -208,12 +239,15 @@ def init() -> None:
     with conn() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        # what the running step has done, in words ("Vẽ ảnh: xong 40/187 cảnh"); emptied when the step or status changes
+        if "step" not in {r[1] for r in c.execute("PRAGMA table_info(videos)")}:
+            c.execute("ALTER TABLE videos ADD COLUMN step TEXT DEFAULT ''")
 
 
 def directed(cfg: dict) -> dict:
     """The owner's stops follow who directs the channel (see "director")."""
     who = cfg.get("director") if cfg.get("director") in ("ai", "human") else ("ai" if cfg.get("auto_publish") else "human")
-    cfg.update(director=who, script_review=who == "human", ask_refs=who == "human", auto_publish=who == "ai")
+    cfg.update(director=who, script_review=who == "human", ask_refs=who == "human", auto_publish=who == "ai" and not cfg.get("hold_for_review"))
     return cfg
 
 
@@ -221,7 +255,12 @@ def _channel(row) -> dict:
     d = dict(row)
     cfg = dict(CHANNEL_DEFAULTS)
     cfg.update(json.loads(d.pop("config") or "{}"))
+    staffed = bool(config.get("machine_mode"))   # the new app: the channel's Nhân sự decides (a portal worker keeps the old switches)
+    if staffed and cfg.get("director_ai"):       # Đạo diễn tổng: "human" = the owner approves the script, gives pictures, approves the video
+        cfg["director"] = "human" if cfg["director_ai"] == "human" else "ai"
     directed(cfg)
+    if staffed and cfg.get("reviewer_ai") == "human":   # Người review kịch bản = the owner: no second AI, the script waits for a yes
+        cfg.update(ai_review=False, script_review=True)
     d["config"] = cfg
     d["yt_connected"] = bool(d.pop("yt_token"))
     if not d["yt_connected"] and remote_youtube:  # a GPU-only worker: the AI machine may hold this channel's YouTube login
@@ -310,8 +349,16 @@ def update_video(vid: int, **fields) -> None:
     if "meta" in fields:
         fields["meta"] = json.dumps(fields["meta"], ensure_ascii=False)
     fields["updated_at"] = time.time()
+    if ("stage" in fields or "status" in fields) and "step" not in fields:
+        fields["step"] = ""   # a new step starts with no count of its own
     cols = ", ".join(f"{k}=?" for k in fields)
     with conn() as c:
+        if "stage" in fields or "status" in fields:   # when each step began and each status was reached (chstats.py)
+            row = c.execute("SELECT stage, status FROM videos WHERE id=?", (vid,)).fetchone()
+            if row:
+                for col in ("stage", "status"):
+                    if col in fields and fields[col] and fields[col] != row[col]:
+                        c.execute("INSERT INTO stage_log (video_id, what, ts) VALUES (?,?,?)", (vid, f"{col}:{fields[col]}", fields["updated_at"]))
         c.execute(f"UPDATE videos SET {cols} WHERE id=?", (*fields.values(), vid))
 
 

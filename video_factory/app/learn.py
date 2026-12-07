@@ -43,6 +43,32 @@ def _local_file(ch: dict):
     return config.DATA / "learn" / f"images_{ch['id']}.json"
 
 
+def _owner_file(ch: dict, kind: str = ""):
+    return config.DATA / "learn" / f"owner_{kind + '_' if kind else ''}faults_{ch['id']}.json"
+
+
+def owner_faults(ch: dict, kind: str = "") -> list[str]:
+    """What the owner rejected pictures (kind "") or AI clips (kind "clip") of this channel for, in their words, newest
+    first (the video page's ⚑, the review stops' notes)."""
+    try:
+        got = json.loads(_owner_file(ch, kind).read_text(encoding="utf-8"))
+        return [str(x) for x in got if str(x).strip()][:16]
+    except (OSError, ValueError):
+        return []
+
+
+def add_owner_faults(ch: dict, notes: list[str], kind: str = "") -> list[str]:
+    """Remember the owner's new picture (or clip) faults; every later check of the channel looks hard for them."""
+    new = [n.strip() for n in notes if n and n.strip()]
+    if not new:
+        return owner_faults(ch, kind)
+    keep = (new + [x for x in owner_faults(ch, kind) if x not in new])[:16]
+    f = _owner_file(ch, kind)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return keep
+
+
 def _hub_url(ch: dict) -> str | None:
     from . import cloud
 
@@ -176,11 +202,20 @@ def named(rule: dict, text: str) -> bool:
     return bool(low) and any(p.search(low) for p in _phrases(rule.get("avoid") or ""))
 
 
+# How things are really held or worn, for every channel: the image model gets these wrong on its own.
+# The owner, 2026-12-07, Tập 4 scene 167: "tư thế gánh sai, gánh trên vai" - Thảo held the carrying pole at her waist.
+BUILTIN = [
+    {"instead": "the carrying pole rests across one shoulder, one basket hanging in front of the body and one behind, "
+                "one hand on the pole in front", "where": ["carrying pole", "shoulder pole", "yoke", "gánh"]},
+]
+
+
 def fixes(sb: dict | None, prompt: str, also: str = "") -> str:
     """The positive words of the rules this scene's prompt calls for, for its prompt. Only a rule tied to places
     (`where`): words added to every picture would put baskets and walls into a close shot of a hand. Not a rule whose
     thing the scene itself names ('bare walls' would fight the wall clock it asks for)."""
     out = [r["instead"] for r in (sb or {}).get("learned") or [] if r.get("instead") and _calls_for(r, prompt) and not named(r, f"{prompt} {also}")]
+    out += [r["instead"] for r in BUILTIN if _calls_for(r, prompt)]
     return ", ".join(dict.fromkeys(out))
 
 

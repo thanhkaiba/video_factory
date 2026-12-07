@@ -89,9 +89,15 @@ def tray(url: str, hello: bool = False) -> None:
         finally:
             os._exit(0)
 
+    def toggle_alarm(icon, _item=None) -> None:
+        config.save_settings({"login_alarm": not config.get("login_alarm")})
+        icon.update_menu()
+
     menu = pystray.Menu(
         pystray.MenuItem("Mở Video Factory", lambda icon, item: webbrowser.open(url), default=True),
         pystray.MenuItem("Mở thư mục nhật ký", lambda icon, item: os.startfile(str(config.DATA / "logs"))),  # noqa: S606
+        # the spoken "Claude signed out" warning (loginalarm.py): ticked = on; the machine's other sounds are not touched
+        pystray.MenuItem("Báo bằng tiếng khi Claude bị đăng xuất", toggle_alarm, checked=lambda item: bool(config.get("login_alarm"))),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Thoát Video Factory", quit_app),
     )

@@ -101,7 +101,7 @@
     if (i.helping && !i.doing) return [helpLabel(i.helping), "run"];
     if (i.state === "busy" && !i.doing) return ["Online · chờ xử lý hàng đợi", "warn"];
     const hs = helpersOf(id);
-    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} ${Math.round((i.doing.progress || 0) * 100)}%)${hs.length ? ` · ${hs.map(wname).join(", ")} vẽ ảnh cùng` : ""}` : `Bận (${i.queued || 0} video chờ)`, "run"];
+    if (["busy", "running", "setup"].includes(i.state)) return [i.doing ? `Đang làm: ${!boss() && !(H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub])) ? "video của kênh khác" : i.doing.title || "video"} (${(boss() || (H.jobs[i.doing.hub] && !foreign(H.jobs[i.doing.hub]))) && i.doing.step ? i.doing.step : STAGE[i.doing.stage] || i.doing.stage || "bắt đầu"} · ${Math.round((i.doing.progress || 0) * 100)}%)${hs.length ? ` · ${hs.map(wname).join(", ")} vẽ ảnh cùng` : ""}` : `Bận (${i.queued || 0} video chờ)`, "run"];
     return ["Sẵn sàng", "ok"];
   }
   const shortState = (t) => { const s = String(t || ""), cut = /^(Tạm dừng|Đang cài đặt)/.test(s) ? s.split(":")[0] : s; return cut.length > 42 ? cut.slice(0, 40) + "…" : cut; };
@@ -411,7 +411,7 @@
   const lockedUi = () => (["simple", "pro"].includes(myRules().ui) ? myRules().ui : "");
   const allowedThemes = () => { const t = myRules().themes || null, all = GATE_THEMES.map((x) => x.id), ok = t ? all.filter((id) => t[id]) : []; return ok.length ? ok : all; };
   const themeOk = (id) => allowedThemes().includes(id);
-  const uiMode = () => { if (lockedUi()) return lockedUi(); try { return localStorage.getItem(UI_KEY()) || ""; } catch { return ""; } };
+  const uiMode = () => "pro";   // one face, the local app's: the "Đơn giản / Chuyên gia" choice is gone
   const simple = () => uiMode() === "simple";
   // what a simple settings page shows; everything else stays as it is, under "Hiện tất cả thiết lập"
   const LITE_KEYS = new Set(["name", "language", "niche", "topics", "tts_engine", "tts_voice", "format", "duration_min", "duration_sec", "publish_days", "publish_time", "look", "style_prompt"]);
@@ -543,7 +543,7 @@
       <section class="sp-sec"><div class="sp-sec-h"><h2>Đang làm</h2><a class="sp-link" href="${href("queue")}">Tất cả ▸</a></div><div data-jobs="all"></div></section>
       <section class="sp-sec"><div class="sp-sec-h"><h2>Lượt xem</h2>${refreshBtn("sp-ref-all", "Cập nhật")}</div>
         <div class="sp-kpis"><div>${cn(sum("v"), "all:views")}<small>lượt xem${rows.some((r) => todayGain(r.c.youtube, "views") != null) ? ` · <span class="up-inline">+${nf(rows.reduce((n, r) => n + (todayGain(r.c.youtube, "views") || 0), 0))} hôm nay</span>` : ""}</small></div><div><b>${nf(sum("d"))}</b><small>28 ngày qua</small></div><div><b>${nf(sum("s"))}</b><small>người đăng ký</small></div></div>
-        ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
+        ${rows.length ? `<div class="sp-rows">${rows.map((r) => `<a class="sp-row" href="${href("c", r.k, "videos")}">${avatar(r.c, 34)}<span class="sp-row-n"><b>${e(r.c.name)}${ytExpBadge(r.c)}</b><small>${r.c.youtube?.title ? `${nf(r.s)} người đăng ký` : r.c.facebook ? `${nf(r.f)} theo dõi Facebook` : "chưa liên kết"}</small></span>
             <span class="sp-row-v"><b class="sp-up${r.d > 0 ? "" : " zero"}">${r.c.youtube?.d28 ? `+${nf(r.d)}` : "—"}</b><small>${r.c.youtube?.d28 ? "28 ngày" : r.c.youtube?.title ? "chưa có số" : ""}${todayGain(r.c.youtube, "views") ? ` · <span class="up-inline">+${nf(todayGain(r.c.youtube, "views"))} hôm nay</span>` : ""}</small></span></a>`).join("")}</div>`
           : emptyState("Chưa có kênh nào.", `<a class="btn primary" href="${href("new")}">✚ Tạo kênh</a>`, "noChannels")}</section></div>`;
     q("#sp-ref-all")?.addEventListener("click", (ev) => refreshStats(cs.map(([k]) => k), ev.currentTarget));
@@ -553,7 +553,7 @@
   // YouTube or Facebook: the channels linked to it, and the ones that are not yet
   function simplePlatform(kind) {
     const yt = kind === "yt", cs = chans(), on = cs.filter(([, c]) => (yt ? c.youtube?.title : c.facebook)), off = cs.filter(([, c]) => !(yt ? c.youtube?.title : c.facebook));
-    const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}</b><small>${yt
+    const card = ([k, c]) => `<a class="sp-chan" href="${href("c", k, "videos")}">${avatar(c, 44)}<span><b>${e(c.name)}${ytExpBadge(c)}</b><small>${yt
       ? `${e(c.youtube.title)} · ${nf(c.youtube.subs)} người đăng ký · ${nf(c.youtube.views)} lượt xem` : `${e(c.facebook)} · ${nf(c.fb?.followers)} người theo dõi`}</small></span></a>`;
     $v().innerHTML = `${noCat()}<section class="mg-sec">${secHead(yt ? SVC.yt : SVC.fb, yt ? "Kênh YouTube" : "Trang Facebook", yt ? "ユーチューブ" : "フェイスブック", `<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
         ${on.length ? `<div class="sp-chans">${on.map(card).join("")}</div>` : emptyState(yt ? `Chưa kênh nào liên kết YouTube.${off.length ? " Bấm Liên kết ở dưới." : ""}` : `Chưa kênh nào liên kết Trang Facebook.${off.length ? " Bấm Liên kết ở dưới." : ""}`, "", off.length ? "noLinked" : "noChannels")}</section>
@@ -834,7 +834,7 @@
     const safe = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
     const p = path.split("/").map(safe), f0 = new URLSearchParams(query).get("f") || "", f = GROUPS[f0] || ["hidden", "all"].includes(f0) ? f0 : "";
     if (p[0] !== "hub") return { page: "dash" };
-    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: chanTab(["overview", "videos", "settings", "machines", "stats", "comments", "form"].includes(p[3]) ? p[3] : "videos"), f };
+    if (p[1] === "c" && p[2]) return { page: "channel", key: p[2], tab: chanTab(["overview", "videos", "staff", "factory", "settings", "machines", "stats", "comments", "form"].includes(p[3]) ? p[3] : "videos"), f };
     if (p[1] === "m" && p[2]) return { page: "machine", id: p[2], tab: p[3] === "advanced" ? "adv" : "status" };
     if (!p[1]) return { page: "dash" };
     // an address that is no page says so (it used to show the home page as if nothing was wrong)
@@ -873,6 +873,8 @@
     if (card) { ev.preventDefault(); return go("c", card.dataset.newvid, "videos"); }
     const a = ev.target.closest("[data-newvideo]");
     if (a && chans().length > 1) { ev.preventDefault(); pickChannel(a); }
+    const row = !a && !ev.target.closest("a,button,input,select,label") && ev.target.closest("tr[data-href]");   // a table row opens its channel or machine
+    if (row) location.hash = row.dataset.href;
   });
   document.addEventListener("keydown", (ev) => {
     const card = H.active && (ev.key === "Enter" || ev.key === " ") && ev.target.closest?.("[data-newvid]");
@@ -902,10 +904,13 @@
   // ---------------------------------------------------------------- frame (the app's own menu and header)
   // a channel without its own picture gets a chibi face (always the same one for the same name); a letter under "Tối giản"
   const chibiOf = (name) => { let h = 0; for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `/static/art/sticker/face${1 + (h % 8)}.webp`; };
-  const noArt = () => document.documentElement.dataset.show === "none";
+  const noArt = () => true;   // letters for channels without a picture, as in the local app
   // A YouTube channel that has not verified a phone number may not upload videos over 15 minutes: YouTube takes the
   // whole file and then refuses it ("Upload failed: Video too long"). Said on the channel's status, loud when its
   // videos are that long.
+  // a channel whose YouTube login Google no longer takes (functions/ytlogin.js): a red mark wherever it is listed
+  const ytExpired = (c) => !!c?.yt_expired;
+  const ytExpBadge = (c, short = false) => (ytExpired(c) ? ` <span class="badge bad" title="Đăng nhập YouTube của kênh đã hết hạn: cần kết nối lại"${short ? ' style="color:#ff5a5f;font-weight:800"' : ""}>${short ? "⚠" : "⚠ YouTube hết hạn"}</span>` : "");
   const ytLong = (c) => {
     const st = c?.youtube?.title ? c.youtube.long_uploads : "";
     if (!st || st === "allowed") return null;
@@ -950,7 +955,7 @@
     const uiSwitch = `<div class="side-segs">${GC.on && themeOk("none") ? seg("Hình ảnh", "data-minimal-set", [["0", "Anime", !minimal()], ["1", "Tối giản", minimal()]]) : ""}${lockedUi() ? "" : seg("Giao diện", "data-ui-set", [["simple", "Đơn giản", simple()], ["pro", "Chuyên gia", !simple()]])}</div>`;
     if (simple()) {
       html += item("Trang chủ", "grid", href(), r.page === "dash", busy ? `<span class="badge run" title="${busy} video đang làm" aria-label="${busy} video đang làm">${busy}</span>` : "") + svc("yt", "YouTube", href("yt"), r.page === "yt") + svc("fb", "Facebook", href("fb"), r.page === "fb");
-      html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span></a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
+      html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => `<a href="${href("c", k, "videos")}" ${r.page === "channel" && r.key === k ? 'aria-current="page"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${ytExpBadge(c, true)}</a>`).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
       html += '<div class="sec">Máy</div>' + item("Máy làm video", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`) + (boss() ? item("Giọng của tôi", "play", href("voices"), r.page === "voices") : "") + uiSwitch;
     } else {
     html += item("Tổng quan", "grid", href(), r.page === "dash", need ? `<span class="badge warn">${need} chờ duyệt</span>` : "");
@@ -958,11 +963,10 @@
     html += item("Máy", "cpu", href("machines"), r.page === "machines" || r.page === "machine", `<span class="badge ${on ? "ok" : ""}">${on}/${machines().length}</span>`);
     html += '<div class="sec">Kênh</div>' + chans().map(([k, c]) => {
       const n = jobsOf(k).filter(([, j]) => isReview(j)).length, open = r.page === "channel" && r.key === k;
-      const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
+      const row = `<a href="${href("c", k, "videos")}" class="${open ? "side-open" : ""}" ${open ? 'aria-expanded="true"' : ""}>${avatar(c, 20)}<span class="label">${e(c.name)}</span>${ytExpBadge(c, true)}${n && !open ? `<span class="badge warn">${n}</span>` : ""}</a>`;
       return open ? `${row}<div class="side-sub" role="group" aria-label="Các trang của kênh ${e(c.name)}">${CH_TABS.map(([t, label, ic]) => item(label, ic, href("c", k, t), chanTab(r.tab) === t, t === "videos" && n ? `<span class="badge warn">${n}</span>` : "")).join("")}</div>` : row;
     }).join("") + item("Kênh mới", "plus", href("new"), r.page === "new");
-    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + item("Giọng của tôi", "play", href("voices"), r.page === "voices") + (R().role() === "owner" ? item("Trò chơi & theme", "play", href("games"), r.page === "games") + item("Kho hình theo theme", "play", href("opening"), r.page === "opening") : "");
-    html += uiSwitch;
+    if (boss()) html += '<div class="sec">Cài đặt</div>' + item("Tài khoản & dịch vụ AI", "gear", href("keys"), r.page === "keys") + item("Người quản trị", "heal", href("admins"), r.page === "admins") + item("Giọng của tôi", "play", href("voices"), r.page === "voices");
     }
     // who is signed in (with the studio's character beside the name) and the way out, drawn as a manga button
     html += `<div class="side-me"><div class="side-me-who">${avatarOf(meWho()) ? `<button type="button" class="av-me" data-av-pick="${e(meWho())}" title="Đổi ảnh đại diện">${avatarImg(meWho(), 40)}</button>` : `<button type="button" class="av-me av-face" data-av-pick="${e(meWho())}" title="Đặt ảnh đại diện">${window.VFVoice?.face?.("") || ""}</button>`}<span><b title="${e(R().email())}">${e(R().email())}</b><small>${boss() ? "Admin tổng" : "Quản trị kênh"}</small></span></div>
@@ -977,7 +981,7 @@
     if (navigator.setAppBadge) (need ? navigator.setAppBadge(need) : navigator.clearAppBadge()).catch(() => {});
   }
   const PAGE_NAME = { yt: "YouTube", fb: "Facebook", dash: "Tổng quan", queue: "Hàng đợi", machines: "Máy", machine: "Máy", new: "Kênh mới", import: "Lấy kênh từ một máy", keys: "Tài khoản & dịch vụ AI", admins: "Người quản trị", voices: "Giọng của tôi", games: "Trò chơi & theme", opening: "Kho hình theo theme", notfound: "Không tìm thấy trang" };
-  const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Số liệu", comments: "Bình luận", settings: "Cài đặt", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
+  const CHAN_TAB = { overview: "Video", videos: "Video", stats: "Tổng quan", staff: "Nhân sự", factory: "Xưởng", comments: "Bình luận", settings: "Thiết lập kênh", form: "Mọi thiết lập", machines: "Máy chạy kênh" };
   const pageTitle = (r) => (r.page === "channel" ? `${CHAN_TAB[r.tab]} · ${H.channels[r.key]?.name || "Kênh"}` : r.page === "machine" ? `Máy ${wname(r.id)}` : PAGE_NAME[r.page] || "Tổng quan");
   // every page has one real heading (the home page has its own on the cover); the look belongs to the theme (.pg-h1)
   function pageHead() {
@@ -988,6 +992,9 @@
   function render() {
     q("#vf-pick [data-x]")?.click();
     H.route = parse();
+    // the "YouTube expired" question belongs to its channel's pages (the browser's Back can leave them under it)
+    const gate = q("dialog[data-yt-gate]");
+    if (gate && !(H.route.page === "channel" && H.route.key === gate.dataset.ytGate && ytExpired(H.channels[gate.dataset.ytGate]))) gate.close("away");
     clearTimeout(pollLive.t);
     drawSide();
     const v = $v();
@@ -999,6 +1006,7 @@
     // the list's filter lives in the address (#/hub/queue?f=review); the search box is the queue's alone
     H.filter.st = r.page === "queue" ? r.f || "now" : r.page === "channel" && r.tab === "videos" ? r.f || "all" : simple() && r.page === "dash" ? "now" : "";
     if (r.page !== "queue") H.filter.q = "";
+    if (["games", "opening"].includes(r.page)) { location.replace(href()); return; }   // the theme game and its picture library are gone
     if (r.page === "notfound") { v.innerHTML = `<div class="card">${emptyState("Không tìm thấy trang này. Có thể đường dẫn đã cũ hoặc gõ nhầm.", `<a class="btn primary" href="${href()}">Về Tổng quan</a>`)}</div>`; pageHead(); return; }
     if (r.page === "channel" && !H.channels[r.key]) { v.innerHTML = `<div class="card">${emptyState("Không có kênh này trên server.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
     if (r.page === "channel" && !mine(H.channels[r.key])) { v.innerHTML = `<div class="card">${emptyState("Bạn không quản trị kênh này. Nhờ Admin tổng giao kênh cho bạn.", `<a class="btn" href="${href()}">Về tổng quan</a>`)}</div>`; return; }
@@ -1057,7 +1065,7 @@
         <span class="mg-chan-copy"><b>${e(c.name)}</b><small>${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `${cfg.duration_min} phút`}${c.youtube?.title ? ` · ${e(c.youtube.title)}` : ""}</small></span>
         <span class="mg-chips">
           <span><b>${nf(c.youtube?.subs)}</b>người đăng ký</span><span><b>${nf(c.youtube?.views)}</b>lượt xem</span><span><b>${nf(c.youtube?.comments)}</b>bình luận</span>
-          ${ytLong(c)?.over ? '<span class="warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối"><b>⚠</b>chưa xác minh</span>' : ""}<span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
+          ${ytExpired(c) ? '<span class="warn" title="Đăng nhập YouTube của kênh đã hết hạn: cần kết nối lại"><b>⚠</b>YouTube hết hạn</span>' : ""}${ytLong(c)?.over ? '<span class="warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối"><b>⚠</b>chưa xác minh</span>' : ""}<span class="${active ? "hot" : ""}"><b>${active}</b>đang làm</span><span class="${review ? "warn" : ""}"><b>${review}</b>chờ duyệt</span><span><b>${js.filter((j) => GROUPS.done.includes(j.status)).length}</b>đã đăng</span>
         </span>
         <span class="mg-chan-foot"><span class="mg-chan-run">${able.length ? `▸ ${e(able.map(wname).join(", "))}` : '<span class="badge bad">chưa có máy chạy được</span>'}</span><span class="btn small primary mg-chan-new" role="link" tabindex="0" data-newvid="${e(k)}" aria-label="Tạo video cho kênh ${e(c.name)}">✚ Tạo video</span></span>
       </span></a>`;
@@ -1094,17 +1102,40 @@
   }
   function drawDash() {
     const cs = chans();
+    // the local app's overview: plain number tiles, what waits for the owner, one table of channels and one of machines
     const body = `${noCat()}
-      <div class="mg-strip" id="dash-kpi"></div>
+      <div class="kpis" id="dash-kpi"></div>
       <div id="dash-review"></div>
-      <section class="mg-sec">${secHead("01", "Kênh của bạn", "チャンネル", `${boss() ? `<a class="btn small" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary small" href="${href("new")}">✚ Kênh mới</a>`)}
-        ${cs.length ? `<div class="mg-chans">${cs.map(chanPanel).join("")}</div>` : emptyState(H.cat ? "Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server." : "Chưa có kênh nào. Trước hết cần một máy làm video đang bật, rồi mới tạo kênh được.", H.cat ? `<a class="btn primary" href="${href("new")}">Tạo kênh</a>` : `<a class="btn primary" href="${href("machines")}">Bước 1: Thêm máy làm video</a>`, "noChannels")}</section>
-      <section class="mg-sec">${secHead("02", "Máy làm video", "マシン", `<a class="btn small" href="${href("machines")}">Quản lý máy ▸</a>`)}<div id="dash-machines"></div></section>
-      ${R().role() === "owner" ? `<section class="mg-sec">${secHead("03", "Chi phí Firebase", "コスト", '<button type="button" class="btn small" id="cost-fresh">Cập nhật</button>')}<div id="dash-cost" class="muted">Đang tính…</div></section>` : ""}`;
+      <div class="card"><div class="head"><h2>Tất cả kênh</h2><div class="row" style="gap:8px">${boss() ? `<a class="btn" href="${href("import")}">Lấy kênh từ một máy</a>` : ""}<a class="btn primary" href="${href("new")}">${icon("plus")}Tạo kênh</a></div></div>
+        ${cs.length ? `<div class="table-wrap"><table class="pt-table"><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Người đăng ký</th><th class="num">Lượt xem</th><th class="num">Đang làm</th><th class="num">Chờ duyệt</th><th class="num">Đã đăng</th><th>Máy chạy được</th><th></th></tr></thead><tbody>${cs.map(chanRow).join("")}</tbody></table></div>`
+          : emptyState(H.cat ? "Chưa có kênh nào trên server. Tạo kênh mới, hoặc đưa các kênh đang có trên một máy cũ lên server." : "Chưa có kênh nào. Trước hết cần một máy làm video đang bật, rồi mới tạo kênh.", `<a class="btn primary" href="${href("new")}">Tạo kênh</a>`, "noChannels")}</div>
+      <div class="card"><div class="head"><h2>Máy làm video</h2><a class="btn" href="${href("machines")}">Quản lý máy</a></div><div id="dash-machines"></div></div>
+      ${R().role() === "owner" ? `<div class="card"><div class="head"><h2>Chi phí Firebase</h2><button type="button" class="btn" id="cost-fresh">Cập nhật</button></div><div id="dash-cost" class="muted">Đang tính…</div></div>` : ""}`;
     if (q("#view > .kv") && q("#dash-body")) q("#dash-body").innerHTML = body;
     else $v().innerHTML = `${VFStudio.hero(true)}<div id="dash-body" style="display:contents">${body}</div>`;
     drawDashLive();
     if (R().role() === "owner") { drawCost(); q("#cost-fresh")?.addEventListener("click", () => drawCost(true)); }
+  }
+  // one channel's row in the overview's table (the local app's "Tất cả kênh")
+  function chanRow([k, c]) {
+    const js = jobsOf(k).map(([, j]) => j), cfg = cfgOf(c), able = runners(k), review = js.filter(isReview).length, active = js.filter((j) => GROUPS.active.includes(j.status)).length;
+    const pic = c?.youtube?.avatar || c?.fb?.avatar, link = href("c", k, "overview");
+    return `<tr class="click" data-href="${link}">
+      <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${pic ? `<img src="${e(pic)}" alt="" onerror="this.remove()">` : e((c.name || "?").slice(0, 1).toUpperCase())}</span><div><a class="name" href="${link}">${e(c.name)}</a><div class="muted">${e(H.cat?.languages?.[cfg.language]?.label || cfg.language || "")} · ${cfg.format === "short" ? `Short ${cfg.duration_sec}s` : `Video dài ${cfg.duration_min} phút`}</div></div></div></td>
+      <td>${c.youtube?.title ? `<span class="badge ${ytExpired(c) ? "bad" : "ok"}">${e(c.youtube.title)}</span>` : '<span class="badge">Chưa kết nối</span>'}${ytExpBadge(c)}${ytLong(c)?.over ? ' <span class="badge warn" title="Kênh YouTube chưa xác minh số điện thoại: video dài hơn 15 phút sẽ bị từ chối">Chưa xác minh</span>' : ""}</td>
+      <td class="num">${nf(c.youtube?.subs)}</td><td class="num">${nf(c.youtube?.views)}</td>
+      <td class="num">${active ? `<span class="badge run">${active}</span>` : 0}</td><td class="num">${review ? `<span class="badge warn">${review}</span>` : 0}</td><td class="num">${js.filter((j) => GROUPS.done.includes(j.status)).length}</td>
+      <td class="muted">${able.length ? e(able.map(wname).join(", ")) : '<span class="badge bad">Chưa có máy</span>'}</td>
+      <td style="text-align:right"><span class="btn small" role="link" tabindex="0" data-newvid="${e(k)}" aria-label="Tạo video cho kênh ${e(c.name)}">${icon("plus")}Tạo video</span></td></tr>`;
+  }
+  // one machine's row in the overview
+  function machRow(id) {
+    const w = H.workers[id] || {}, info = w.info || {}, [label, cls] = stateOf(id), on = live(id), doing = info.doing;
+    const pct = doing ? Math.max(0, Math.min(100, Math.round((Number(doing.progress) || 0) * 100))) : 0;
+    return `<tr class="click" data-href="${href("m", id)}"><td><a class="name" href="${href("m", id)}">${e(wname(id))}</a>${behind(id) ? ` <span class="badge warn" title="Máy chạy bản ${e(verOf(id))}; bản mới nhất là ${e(H.latest.tag)}">Có bản mới</span>` : ""}</td>
+      <td><span class="badge ${on ? cls : ""}">${on ? (doing ? "Đang chạy" : info.helping ? "Đang vẽ giúp" : info.state === "setup" ? "Đang cài đặt" : "Sẵn sàng") : "Tắt"}</span></td>
+      <td>${on ? `<div>${e(label)}</div>${doing ? `<div class="bar" style="margin-top:4px"><i style="width:${pct}%"></i></div>` : ""}` : `<span class="muted">${info.at ? `Liên lạc cuối ${ago(info.at)}` : "Chưa từng kết nối"}</span>`}</td>
+      <td class="muted">${on ? miniLoad(info.m) : ""}</td></tr>`;
   }
   // What the portal costs: the database's downloads (a few minutes behind) and the budget's own figure (a few hours behind)
   async function drawCost(fresh = false) {
@@ -1151,24 +1182,22 @@
     const rv = q("#dash-review"), mb = q("#dash-machines"), kp = q("#dash-kpi");
     if (kp) {
       const all = jobsOf(), ids = machines(), count = (g) => all.filter(([, j]) => GROUPS[g].includes(j.status)).length;
-      // the big kanji tell the state too: 作 moves while a machine is rendering, 待 turns gold when videos wait for the owner, 機 turns red when a machine is off
-      const gv = { "作": all.some(([, j]) => ["running", "uploading"].includes(j.status)) ? "gv-busy" : "", "待": count("review") ? "gv-wait" : "", "機": ids.some((id) => !live(id)) ? "gv-down" : "" };
-      const tile = (n, l, jp, link, hot) => `<${link ? `a href="${link}"` : "div"} class="mg-kpi ${hot ? "hot" : ""} ${gv[jp] || ""}"><span class="mg-chan-in"><b>${n}</b><small>${l}</small><i aria-hidden="true">${jp}</i></span></${link ? "a" : "div"}>`;
-      setHtml(kp, tile(chans().length, "Kênh", "局") + tile(count("active"), "Đang sản xuất", "作", withFilter(href("queue"), "active")) + tile(count("review"), "Chờ bạn duyệt", "待", withFilter(href("queue"), "review"), count("review") > 0) + tile(count("done"), "Đã đăng / xong", "済", withFilter(href("queue"), "done")) + tile(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", "機", href("machines")));
+      const tile = (n, l, link) => `<${link ? `a href="${link}"` : "div"} class="kpi"><div class="n">${n}</div><div class="l">${l}</div></${link ? "a" : "div"}>`;
+      setHtml(kp, tile(chans().length, "Kênh") + tile(count("active"), "Đang sản xuất", withFilter(href("queue"), "active")) + tile(count("review"), "Chờ bạn duyệt", withFilter(href("queue"), "review")) + tile(count("done"), "Đã đăng / xong", withFilter(href("queue"), "done")) + tile(all.filter(([, j]) => j.status === "error").length, "Lỗi", withFilter(href("queue"), "bad")) + tile(`${ids.filter(live).length}/${ids.length}`, "Máy đang bật", href("machines")));
     }
     if (rv) {
       const need = jobsOf().filter(([, j]) => isReview(j));
-      rv.innerHTML = need.length ? `<section class="mg-sec mg-alert">${secHead("!!", "Chờ bạn duyệt" + lingo("review"), "チェック", '<span class="muted">bấm <b>Xem &amp; duyệt</b> để mở màn hình duyệt trên máy đang giữ video</span>')}<div data-jobs="review"></div></section>` : "";
+      rv.innerHTML = need.length ? `<section class="card"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${need.length} video</span></div><div data-jobs="review"></div></section>` : "";
       if (need.length) drawJobList(rv.querySelector("[data-jobs]"));
     }
     if (mb) {
       const ids = machines();
-      setHtml(mb, ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`, "noMachines"));
+      setHtml(mb, ids.length ? `<div class="table-wrap"><table class="pt-table"><thead><tr><th>Máy</th><th>Trạng thái</th><th>Đang làm</th><th>Tải máy</th></tr></thead><tbody>${ids.map(machRow).join("")}</tbody></table></div>` : emptyState("Chưa có máy nào làm video.", `<a class="btn primary" href="${href("machines")}">Thêm máy</a>`, "noMachines"));
     }
   }
 
   // ---------------------------------------------------------------- the video list (everywhere: queue, a channel, the dashboard)
-  const FILTERS = [["now", "Đang làm & chờ"], ["all", "Tất cả"], ["active", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng / xong"], ["bad", "Lỗi / đã huỷ"], ["hidden", "Đã ẩn"]];
+  const FILTERS = [["now", "Đang làm"], ["review", "Chờ duyệt"], ["done", "Đã đăng"], ["bad", "Lỗi"], ["hidden", "Đã ẩn"]];   // the few tabs of the local app's queue
   // Hidden videos are not gone: the "Đã ẩn" list shows them, each with "Hiện lại".
   const hiddenOf = (key) => Object.entries(H.jobs).filter(([, j]) => j && j.hidden && !gone(j) && (!key || j.channel === key) && mine(H.channels[j.channel])).sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   // Hiding (or showing again) is seen at once and written at once, a few rows at a time: closing the tab loses nothing,
@@ -1355,12 +1384,12 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (["published", "scheduled"].includes(j.status) && j.worker && j.local_id) acts.push(`<button class="btn small" data-cmt="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>Bình luận</button>`);
       if ([...GROUPS.done, ...GROUPS.bad].includes(j.status)) acts.push(`<button class="btn small" data-hide="${e(id)}" title="Chỉ ẩn dòng này trên portal; video vẫn nằm trên máy">Ẩn khỏi danh sách</button>`);
       if (boss() && j.worker && j.local_id && [...GROUPS.done, "review"].includes(j.status)) acts.push(`<button class="btn small" data-thumbs="${e(id)}" ${live(j.worker) ? "" : 'disabled title="Máy đang tắt"'}>🖼 Thumbnail</button>`);
-      if (j.youtube_id && j.status === "published" && H.channels[j.channel]?.has_logins) acts.push(`<button class="btn small" data-chart="${e(id)}" title="Lượt xem từng ngày và quốc gia xem video này">${icon("chart", "ic")} Biểu đồ</button>`);
+      if (false) acts.push(`<button class="btn small" data-chart="${e(id)}" title="Lượt xem từng ngày và quốc gia xem video này">${icon("chart", "ic")} Biểu đồ</button>`);
       if (boss() && j.youtube_id && ["published", "scheduled"].includes(j.status)) acts.push(`<button class="btn small danger" data-ytrm="${e(id)}" title="Xoá hẳn video này khỏi kênh YouTube">Xoá khỏi YouTube</button>`);
       if (j.teaser) acts.push(`<a class="btn small" href="https://youtube.com/shorts/${e(j.teaser)}" target="_blank" rel="noopener" title="Shorts cắt từ video này">▶ Shorts</a>`);
       else if (j.youtube_id && j.worker && j.local_id && ["published", "scheduled"].includes(j.status) && cfgOf(H.channels[j.channel] || {}).format !== "short")
         acts.push(`<button class="btn small" data-teaser="${e(id)}" ${!live(j.worker) ? 'disabled title="Máy đang tắt"' : cutWhy(j.channel) ? `disabled title="${e(cutWhy(j.channel))}"` : ""} title="Cắt một Short từ video này và đăng kèm link về video">${icon("shorts", "ic")} Cắt Short</button>`);
-      if (simple() && !j.hidden) {   // the simple face: YouTube, or a way to take it away (cancel, hide, delete from YouTube)
+      if (!j.hidden) {   // the lean set of the local app's rows: YouTube, what the video waits for, and a way to take it away
         // fewer words, not fewer jobs: what the video waits for (approve, post by hand, try again, another machine,
         // pause) and its chart stay, so nothing has to be done on the expert face
         const keep = acts.filter((a) => /data-(go|mdone|retry|move|chart)=/.test(a) || (/data-open=/.test(a) && (isReview(j) || quotaWait(j))));
@@ -1383,7 +1412,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         : kind === "review" ? [voice(j.status === "script_review" ? "scriptReview" : j.status === "refs" ? "refs" : "review", d, id), "ask"]
         : j.status === "error" ? [voice("failed", d, id), "bad"]
         : j.status === "published" && now() - (j.updated || 0) < 86400000 ? [voice("published", d, id), "good"] : "";
-      const fuki = line && line[0] && !simple() ? V.balloon(line[0], line[1]) : "";   // the simple face: no speech bubbles
+      const fuki = line && false ? V.balloon(line[0], line[1]) : "";   // no speech bubbles: the plain rows of the local app   // the simple face: no speech bubbles
       // on air: its picture on YouTube, played right here with a tap (in a window over the page, so the list
       // redrawing as other videos move on never stops it)
       const tv = simple() && j.youtube_id && GROUPS.done.includes(j.status) ? `<button type="button" class="vc-tv" data-play="${e(id)}" aria-label="Xem video ngay tại đây"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.remove()" onload="if (this.naturalWidth <= 120) this.parentNode.remove()"><span class="vc-play" aria-hidden="true">▶</span></button>` : "";
@@ -1398,11 +1427,11 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
         return `<article class="vcard vdone k-${kind}"><div class="vd-l">${pic}<div class="vd-meta"><div class="vc-who vd-who">${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${jobLabel(j)}${when}</div>
           <h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}</div></div><div class="vd-r">${acts.filter((a) => !a.includes("data-hide=")).map((a) => a.replace(">Xoá khỏi YouTube<", ">Xoá<").replace(">Ẩn khỏi danh sách<", ">Ẩn<")).join("")}</div></article>`;
       }
-      return `<article class="vcard k-${kind}" style="${st}"${dp}>${art}<div class="vc-body">
-        <div class="vc-who">${window.VFVoice?.face?.("", j.channel) || avatar(H.channels[j.channel] || {}, 40)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
+      return `<article class="vcard k-${kind}" style="${st}"${dp}><div class="vc-body">
+        <div class="vc-who">${avatar(H.channels[j.channel] || {}, 28)}${key ? "" : `<a href="${href("c", j.channel, "videos")}" title="${e(chName)}">${e(chName)}</a>`}${when}</div>
         ${tv}<h3 class="vc-title" title="${e(name)}">${e(name)}</h3>${nums}${fuki}${j.error ? `<div class="${quotaWait(j) ? "muted" : "err"}" style="font-size:12px">${e(j.error.slice(0, 200))}</div>` : ""}${note(offWhy)}
-        <div class="vc-bar" aria-hidden="true"><i></i></div></div>
-        <div class="vc-side">${storyboard(j) || jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
+        ${j.step && !foreign(j) && GROUPS.active.includes(j.status) ? `<div class="vstep" role="status">${e(j.step)}</div>` : ""}<div class="vc-bar" aria-hidden="true"><i></i></div></div>
+        <div class="vc-side">${jobLabel(j)}${where}${twinNote}<div class="vc-acts">${acts.join("")}</div></div></article>`;
     };
     // the simple face: what is being made in view, the videos waiting folded under "Xem thêm"
     const fold = simple() && mode === "all" && !find && !hid ? list.filter(([, j]) => !["running", "uploading"].includes(j.status)) : [];
@@ -1455,7 +1484,7 @@ const held = box.contains(document.activeElement) && document.activeElement.tagN
       if (!rows.length) return '<div class="muted" style="padding:8px 0">Chưa có video nào của kênh trên YouTube.</div>';
       const cell = (k, ic, title, vs) => `<span class="vr-n${k === sortKey ? " on" : ""}" title="${title}">${icon(ic, "ic")}<b>${nf(vs[k] || 0)}</b></span>`;
       return `<ol class="vrank">${rows.map(([id, j, vs], i) => `<li class="vr${i < 3 ? " top" : ""}"><span class="vr-i">${i + 1}</span><a class="vr-pic" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="https://i.ytimg.com/vi/${e(j.youtube_id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></a>
-        <div class="vr-b"><a class="vr-t" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" title="${e(jobName(j))}">${e(jobName(j))}</a><div class="vr-nums">${cell("views", "eye", "Lượt xem", vs)}${cell("likes", "like", "Lượt thích", vs)}${cell("comments", "comment", "Bình luận", vs)}${cell("shares", "share", "Lượt chia sẻ", vs)}<button type="button" class="vr-chart" data-chart="${e(id)}" title="Biểu đồ của video này">${icon("chart", "ic")} Biểu đồ</button><span class="vr-when muted">${ago(j.updated || j.created)}</span></div></div></li>`).join("")}</ol>`;
+        <div class="vr-b"><a class="vr-t" href="https://youtu.be/${e(j.youtube_id)}" target="_blank" rel="noopener" title="${e(jobName(j))}">${e(jobName(j))}</a><div class="vr-nums">${cell("views", "eye", "Lượt xem", vs)}${cell("likes", "like", "Lượt thích", vs)}${cell("comments", "comment", "Bình luận", vs)}${cell("shares", "share", "Lượt chia sẻ", vs)}<span class="vr-when muted">${ago(j.updated || j.created)}</span></div></div></li>`).join("")}</ol>`;
     };
     const raw = sortBar + (sortKey ? ranked() : secs ? secHtml() : (top.length ? `<div class="vcards">${top.map(cardOf).join("")}</div>` : '<div class="vcards"></div><div class="muted" style="padding:6px 0">Chưa có video nào đang chạy.</div>')
       + (fold.length ? `<details class="sp-more"${H.moreOpen ? " open" : ""}><summary>Xem thêm ${fold.length} video đang chờ</summary><div class="vcards">${fold.map(cardOf).join("")}</div></details>` : ""));
@@ -2084,12 +2113,13 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
   function drawQueue() {
     // the factory is the owner's view; other admins and members get the full list of cards, open
-    const yard = R().role() === "owner";
-    $v().innerHTML = `${yard ? `<div class="fx-card"><div class="fx-top"><h2>Nhà máy video</h2>${newVideoBtn("btn primary small") || ""}</div><div data-factory></div></div>` : ""}<details class="card pp-list" id="pp-list"${yard ? "" : " open"}><summary>Danh sách đầy đủ <small class="muted">lọc, tìm, thử lại video lỗi, ẩn video cũ</small></summary><div class="head" style="margin-top:10px"><h2>Hàng đợi chung${lingo("queue")}</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">✚ Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại mọi video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã đăng / đã huỷ</button></div></div>
-      <div class="muted" style="margin-bottom:8px">Video của mọi kênh. Máy nào được phép chạy kênh, đủ điều kiện và đang rảnh sẽ tự nhận.${chans().length ? ` Muốn thêm video? Bấm ${newVideoBtn("jq-new")}${chans().length > 1 ? " rồi chọn kênh" : ""}.` : ""}</div>
-      <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm theo tên video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></details>`;
+    const yard = false;   // one plain list, as in the local app (the factory yard with its rails is gone)
+    // one card as in the local app: a few tabs, a search, the rows (the factory yard and its long intro are gone; the
+    // two clean-up buttons stay in the head)
+    $v().innerHTML = `<div class="card" id="pp-list"><div class="head"><h2>Hàng đợi</h2><div class="row" style="gap:6px">${newVideoBtn("btn primary small") || `<a class="btn primary small" href="${href("new")}">${icon("plus")}Tạo kênh đầu tiên</a>`}<button class="btn small" id="jf-retry" title="Mọi video lỗi nằm trên một máy đang bật được làm lại, giữ phần đã xong">Thử lại video lỗi</button><button class="btn small" id="jf-clean">Ẩn video đã xong</button></div></div>
+      <div class="jq-bar">${filterTabs()}<input type="search" id="jq" class="jq" value="${e(H.filter.q || "")}" placeholder="Tìm video hoặc kênh…" aria-label="Tìm video theo tên video hoặc tên kênh" autocomplete="off"></div><div data-jobs="all"></div></div>`;
     bindFilter(); drawJobList(q("[data-jobs]")); if (yard) drawFactory(q("[data-factory]"));
-    { const d = q("#pp-list"); try { d.open = !yard || sessionStorage.getItem("vf-pp-list") === "1" || !!H.filter.q || (H.route.f && H.route.f !== "now"); } catch {} d.addEventListener("toggle", () => { try { sessionStorage.setItem("vf-pp-list", d.open ? "1" : "0"); } catch {} }); }
+    // (the list is always open now: no folding to remember)
     if (/[?&]demo=turns\b/.test(location.search) && !DEMO["demo-1"]) chans().slice(0, 3).forEach(([k], c) => { for (let i = 0; i < (c ? 2 : 5); i++) DEMO[`demo-${c * 10 + i + 1}`] = { channel: k, status: "queued", topic: `Video thử ${"ABC"[c]}${i + 1} (không có thật)`, created: now() - 100000 + c * 1000 + i, kind: "video" }; });
     drawTurns();
     R().rest("GET", "hub/served").then((v) => { H.served = v || {}; drawTurns(); }).catch(() => {});  // which channel had its turn last
@@ -2161,7 +2191,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   // On top of every tab: the channel (picture, name, where it posts), its numbers counting up, the buttons used every
   // day (numbers again, make videos, the AI's advice) and the tabs. Each tab is one job: the videos, the numbers, the
   // comments, the settings, the machines. The simple face has the same tabs; only its settings tab is the short one.
-  const CH_TABS = [["videos", "Video", "film"], ["stats", "Số liệu", "chart"], ["comments", "Bình luận", "comment"], ["settings", "Cài đặt", "sliders"], ["machines", "Máy", "cpu"]];
+  const CH_TABS = [["stats", "Tổng quan", "chart"], ["videos", "Video", "film"], ["staff", "Nhân sự", "users"], ["factory", "Xưởng", "box"], ["comments", "Bình luận", "comment"], ["settings", "Thiết lập kênh", "sliders"], ["machines", "Máy", "cpu"]];
   const chanTab = (t) => (t === "overview" || !t ? "videos" : t);
   function chanFrame(key, tab) {
     const v = $v(), c = H.channels[key]; if (!v || !c) return;
@@ -2172,7 +2202,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
     const today = todayGain(yt, "views");
     const head = document.createElement("div"); head.id = "ch-frame"; head.className = "card ch-frame";
     // (the page's banner above already shows the channel's picture and name)
-    head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
+    head.innerHTML = `<div class="chf-top"><div class="chf-name"><div class="muted chf-where">${yt.title ? `<a href="https://www.youtube.com/${yt.handle ? e(yt.handle) : `channel/${e(yt.id || "")}`}" target="_blank" rel="noopener">${SVC.yt} ${e(yt.handle || yt.title)}</a>` : `<button class="btn small primary" type="button" data-chf-link="youtube">Liên kết YouTube</button>`}${ytExpired(c) ? ` <button class="btn small primary" type="button" data-chf-link="youtube" title="Đăng nhập YouTube của kênh đã hết hạn">⚠ Kết nối lại YouTube</button>` : ""}${c.facebook ? ` · ${SVC.fb} ${e(c.facebook)}` : ""}</div></div>
         <div class="chf-acts">${c.has_logins && yt.title ? refreshBtn("chf-ref", "Cập nhật số") : ""}${adviceBtn(key, "btn small")}${boss() ? `<button type="button" class="btn small" id="chf-muse" title="Chọn nhân vật phụ trách kênh này">✦</button>` : ""}<a class="btn small primary" href="${href("c", key, "videos")}" data-chf-make>${icon("plus", "ic")} Tạo video</a></div></div>
       <div class="sp-tiles chf-tiles">${yt.title ? tile(cn(yt.subs, `${key}:subs`), "đăng ký") + tile(cn(yt.views, `${key}:views`), "lượt xem") + (yt.d28 ? tile(cn(yt.d28.views, `${key}:d28`), "28 ngày") : "") + (today != null ? tile(cn(today, `${key}:today:${new Date(now() + 7 * 3600000).toISOString().slice(0, 10)}`, "+"), "hôm nay", "up") : "") : ""}${yt.title ? "" : tile(`<b data-chf="air">${aired}</b>`, "đã đăng")}</div>
       <div class="pl-card chf-pulse" id="ch-pulse"></div>
@@ -2188,10 +2218,12 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
   }
   function drawChannel() {
     const r = H.route, key = r.key, tab = chanTab(r.tab), lite = simple();
-    const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), settings: (k) => (lite ? simpleChannel(k, "settings") : channelForm(k)), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
+    const page = { videos: chanVideos, stats: chanOverview, comments: (k) => simpleChannel(k, "comments"), staff: (k) => channelForm(k, false, ["review", "comments"], "Nhân sự"), factory: (k) => channelForm(k, false, ["gen", "voice", "look", "subs"], "Xưởng"),
+      settings: (k) => channelForm(k, false, ["basic", "content", "title", "youtube", "facebook", "source"], "Thiết lập kênh"), form: (k) => channelForm(k, true), machines: chanMachines }[tab] || chanVideos;
     const out = page(key);
     chanFrame(key, tab);
     pulseInto(key);
+    if (ytExpired(H.channels[key])) setTimeout(() => ytGate(key), 0);   // its YouTube login expired: connect again first
     if (out?.then) return out.then((x) => { chanFrame(key, tab); pulseInto(key); return x; });
     return out;
   }
@@ -2206,7 +2238,8 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
         <div class="grid">
           <div><label class="svc-lbl">${SVC.yt} YouTube</label>${yt.title ? `<div class="yt-face">${yt.avatar ? `<img class="yt-ava" src="${e(yt.avatar)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ""}<div><b>${e(yt.title)}</b>${yt.handle ? ` <span class="muted">${e(yt.handle)}</span>` : ""}</div></div>
             ${yt.banner ? `<a class="yt-banner" href="${e(yt.banner)}=w2560" target="_blank" rel="noopener noreferrer" title="Ảnh bìa đang dùng trên YouTube (bấm để xem cỡ lớn)"><img src="${e(yt.banner)}=w1280" alt="Ảnh bìa YouTube hiện tại" referrerpolicy="no-referrer" loading="lazy"><i>Ảnh bìa hiện tại</i></a>` : `<div class="muted" style="font-size:12px;margin-top:4px">Chưa có ảnh bìa: bấm “Cập nhật thông số” để lấy từ YouTube.</div>`}` : '<div class="muted">Chưa kết nối</div>'}
-            <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title ? "" : "primary"}" data-link="youtube">${yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
+            ${ytExpired(c) ? `<div class="job-off" role="alert" style="margin-top:8px">⚠ <b>Đăng nhập YouTube đã hết hạn</b>${c.yt_expired.at ? ` (${e(ago(c.yt_expired.at))})` : ""}: các máy không đăng được video lên kênh này cho tới khi kết nối lại.</div>` : ""}
+            <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${yt.title && !ytExpired(c) ? "" : "primary"}" data-link="youtube">${ytExpired(c) ? "Kết nối lại YouTube" : yt.title ? "Đổi tài khoản" : "Kết nối YouTube"}</button>${yt.title ? '<button class="btn small" data-unlink="youtube">Ngắt</button>' : ""}</div></div>
           <div><label class="svc-lbl">${SVC.fb} Trang Facebook</label>${c.facebook ? `<div><b>${e(c.facebook)}</b></div>` : '<div class="muted">Chưa kết nối</div>'}
             <div class="row" style="gap:6px;margin-top:6px"><button class="btn small ${c.facebook ? "" : "primary"}" data-link="facebook">${c.facebook ? "Đổi Trang" : "Kết nối Facebook"}</button>${c.facebook ? '<button class="btn small" data-unlink="facebook">Ngắt</button>' : ""}</div></div>
         </div>
@@ -2236,7 +2269,7 @@ Huỷ là dừng hẳn và bỏ phần máy đang làm dở. Bạn chắc chắn
       const b = ev.target.closest("[data-link],[data-unlink],[data-stats]");
       if (!b) return;
       if (b.dataset.link) return link(key, b.dataset.link);
-      if (b.dataset.unlink) { const what = b.dataset.unlink === "youtube" ? "YouTube" : "Facebook"; sure(`Ngắt ${what} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa (kết nối lại được bất cứ lúc nào).`, `Ngắt ${what}`).then((y) => y && (b.focus(), run(async () => { await R().fn("linkRemove", { channel: key, provider: b.dataset.unlink }); await loadChannels(); render(); }, `Đã ngắt ${what}.`))); return; }
+      if (b.dataset.unlink) { unlinkAsk(key, b.dataset.unlink, b); return; }
       run(async () => { const r = await R().fn("linkStats", { channel: key }); await loadChannels(); render(); if (r.errors?.length) throw new Error(r.errors.join("; ")); }, "Đã cập nhật thông số.");
     };
   }
@@ -2874,8 +2907,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const SECTIONS = [
     ["basic", "Cơ bản", "Tên, ngôn ngữ, độ dài video, loại nội dung và chủ đề chính của kênh. Ô có dấu <b class=\"req\">*</b> là bắt buộc."],
     ["content", "Nội dung", "AI dựa vào đây để chọn chủ đề, tìm hiểu và viết."],
-    ["review", "Ai đạo diễn", "AI đạo diễn: video tự làm và tự đăng, không hỏi bạn. Người đạo diễn: bạn duyệt kịch bản, ảnh tham khảo và video trước khi đăng."],
-    ["gen", "Chất lượng & nguồn tạo ảnh, nhạc","Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
+    ["review", "Ai làm gì", "AI đạo diễn: video tự làm và tự đăng, không hỏi bạn. Người đạo diễn: bạn duyệt kịch bản, ảnh tham khảo và video trước khi đăng."],
+    ["gen", "Nguồn tạo ảnh, nhạc","Máy nào làm video của kênh cũng dùng các lựa chọn này. \"Theo máy\" = cài đặt riêng của máy đó."],
     ["voice", "Giọng đọc", "Engine, giọng và cách đọc."],
     ["look", "Hình ảnh & hiệu ứng", "Phong cách ảnh, chuyển cảnh, tông màu, thumbnail."],
     ["subs", "Phụ đề & âm thanh", "Phụ đề chèn vào video, nhạc nền, tiếng động."],
@@ -3025,7 +3058,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (saved.task?.wid && saved.task?.id) poll(saved.task.wid, saved.task.id);
     else if (saved.result) { draw(saved.result); state.innerHTML = '<span class="muted">Kết quả lần trước. Bấm Tìm ý tưởng để tìm lại.</span>'; }
   }
-  function channelForm(key, lite = false) {
+  function channelForm(key, lite = false, only = null, title = "") {
     const c = key ? H.channels[key] : { name: "" }, cat = H.cat || {};
     // a new channel is directed by the AI (made and published with nobody asked); only the expert face offers the other way
     const cfg = key ? cfgOf(c) : { ...cfgOf(c), director: "ai", script_review: false, ask_refs: false, auto_publish: true };
@@ -3062,6 +3095,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
           ${sel("image_workflow", "Model ảnh (khi dùng ComfyUI)", [["", "Theo máy"], ...(cat.workflows || []).map((w) => [w, `${w}${(Object.values(cat.model_sets || {}).find((m) => m.workflow === w)?.title || "").replace(/^(.+)$/, " — $1")}`])])}
           ${sel("face_provider", "Giữ mặt nhân vật", [["", "Tắt"], ["comfyui", "ComfyUI (FLUX 3 Klein, card ≥ 20 GB)"], ...prov("image", true)])}
           ${sel("music_provider", "Nguồn nhạc", [["", "Theo máy"], ["comfyui", "ACE-Step (ComfyUI)"], ["library", "Thư mục data/music của máy"], ["none", "Không nhạc"], ...(cat.api_providers?.music || []).map((p) => [p.id, p.label])])}
+</div>`,
+      review: `<div class="grid">
           <div><label for="c-writer_ai">AI viết kịch bản</label><select id="c-writer_ai">${aiOptions(cfg.writer_ai)}</select></div>
           <div><label for="c-reviewer_ai">AI duyệt kịch bản</label><select id="c-reviewer_ai">${aiOptions(cfg.reviewer_ai)}</select></div></div>`,
       voice: `<div class="grid">
@@ -3096,6 +3131,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div class="savebar"><button class="btn primary" id="c-save" ${c.owner ? 'disabled title="Sửa trên máy chạy kênh này"' : ""}>${key ? "Lưu thiết lập" : "Tạo kênh"}</button>${lite ? '<button type="button" class="btn" id="c-all">Hiện tất cả thiết lập</button>' : ""}<a class="btn" href="${key ? href("c", key, "overview") : href()}">Huỷ</a><span class="muted" id="c-dirty">${key ? "Chưa có thay đổi" : ""}</span><span class="spacer"></span>${key && !c.owner ? '<button class="btn danger" id="c-delete">Xoá kênh khỏi server</button>' : ""}</div>
       </div></div>`;
     const view = $v();
+    // one of the channel's pages as in the local app (Nhân sự, Xưởng, Thiết lập kênh): the other groups stay in the
+    // form out of sight, so saving keeps their values as they are
+    if (only && key) {
+      const content = q(".vf-set")?.lastElementChild, park = document.createElement("div");
+      park.className = "vf-off"; park.hidden = true;
+      content?.querySelectorAll(":scope > section.card").forEach((s) => { if (!only.includes(s.id.slice(4))) park.append(s); });
+      content?.insertBefore(park, content.querySelector(".savebar"));
+      const h = content?.querySelector(":scope > .card h2"); if (h && title) h.textContent = `${title} · ${c.name}`;
+    }
     if (lite) {
       // the simple face: a few fields in one column; the rest is still there (and saved as it was) behind "Hiện tất cả thiết lập"
       const set = q(".vf-set"); set.classList.add("vf-lite"); set.style.gridTemplateColumns = "1fr";
@@ -3114,7 +3158,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     } else VFStudio.portalSettings(q(".vf-set"));
     // the rail: "Cơ bản" on top, every other group folded under "Nâng cao" (closed for a new channel, open when editing one)
     const rail = q(".vf-set .studio-config-list"), advBtns = rail ? [...rail.querySelectorAll("button[data-sec]")].filter((b) => b.dataset.sec !== "basic") : [];
-    if (advBtns.length) {
+    if (advBtns.length && !only) {
       const d = document.createElement("details");
       d.className = "vf-adv"; d.open = !!key;
       d.innerHTML = "<summary>Nâng cao</summary>";
@@ -3232,6 +3276,93 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const w = window.open("about:blank", "vf-link", "width=560,height=720");
     run(async () => {
       try { const r = await R().fn("linkStart", { channel: key, provider }); if (w) w.location = r.url; else location.href = r.url; } catch (err) { w?.close(); throw err; }
+    });
+    return w;
+  }
+  // ---------------------------------------------------------------- a channel whose YouTube login expired
+  // Google no longer takes the channel's login (revoked, expired: "invalid_grant"). The server marks the channel
+  // (channels/<key>/yt_expired, functions/ytlogin.js) and any call that meets it says so (portal.js: "vf-yt-expired").
+  // The channel's pages then wait behind one question: connect YouTube again, unlink it, or go back to the list.
+  // The mark is only ever the server's: before the question it is read again (a few bytes), so a copy of the channels
+  // kept in this browser can neither invent a mark nor keep one the server has taken away.
+  const ytMarkAsk = {};
+  const onChan = (key) => H.active && H.route.page === "channel" && H.route.key === key;
+  function ytMarkFresh(key, maxAge = 0) {
+    const a = ytMarkAsk[key];
+    if (a && (a.pending || now() - a.at < maxAge)) return a.p;
+    const rec = { at: now(), pending: true };
+    rec.p = R().rest("GET", `channels/${key}/yt_expired`).then((m) => {
+      rec.pending = false;
+      const c = H.channels[key]; if (!c) return m || null;
+      const had = ytExpired(c);
+      if (m) c.yt_expired = m; else delete c.yt_expired;
+      const keep = LS.get(chKey()); if (keep?.c?.[key]) { if (m) keep.c[key].yt_expired = m; else delete keep.c[key].yt_expired; LS.set(chKey(), keep); }
+      if (had !== !!m && H.active && H.started) {
+        // the lists show the change at once; a channel's own page is drawn again only when the mark went away (a mark
+        // that came brings the question, over a reply being typed)
+        if (onChan(key)) { if (!m) redraw(); } else if (["dash", "yt"].includes(H.route.page) && !isDirty()) render(); else drawSide();
+      }
+      return m || null;
+    }, (err) => { rec.pending = false; delete ytMarkAsk[key]; throw err; });
+    ytMarkAsk[key] = rec;
+    return rec.p;
+  }
+  // a call just met the expiry (portal.js): the server marked the channel before answering, so the mark is read now
+  function markYtExpired(key) {
+    const c = H.channels[key];
+    if (!c || !mine(c)) return;
+    ytMarkFresh(key).then((m) => { if (m && onChan(key)) ytGate(key); }, () => {});
+  }
+  window.addEventListener("vf-yt-expired", (ev) => markYtExpired(ev.detail?.channel));
+  function ytGate(key) {
+    if (!H.active || !ytExpired(H.channels[key]) || q("dialog[data-yt-gate]")) return;
+    // unreadable now (offline): the mark of the copy stands
+    ytMarkFresh(key, 30000).catch(() => true).then((m) => { if (m && onChan(key) && ytExpired(H.channels[key])) ytAsk(key); });
+  }
+  function ytAsk(key) {
+    const c = H.channels[key];
+    if (q("dialog[data-yt-gate]")) return;
+    const re = H.ytRelink;
+    if (re?.key === key && re.w && !re.w.closed) return;   // the sign-in window is open: its answer is awaited
+    const asked = dialog(`<p style="margin:0 0 8px"><b>Đăng nhập YouTube của kênh “${e(c.name)}” đã hết hạn</b></p><p style="margin:0 0 8px">YouTube báo phiên đăng nhập của kênh đã hết hạn hoặc bị thu hồi. Các máy không đăng được video, không đọc được số liệu và bình luận của kênh cho tới khi kết nối lại.</p><p style="margin:0">Bấm <b>Kết nối lại YouTube</b> và chọn đúng tài khoản Google đang giữ kênh.</p>`,
+      "Kết nối lại YouTube", false, false, "", "Về danh sách kênh", true);
+    const d = [...document.querySelectorAll("dialog.vf-dlg")].pop();   // the one just opened (app.js adds it at once)
+    if (d) {
+      d.dataset.ytGate = key;
+      // the third way out: no longer post this channel on YouTube (the overview's "Ngắt", with its own question)
+      const un = document.createElement("button");
+      un.type = "button"; un.className = "btn"; un.style.marginRight = "auto"; un.textContent = "Ngắt YouTube khỏi kênh";
+      un.addEventListener("click", () => d.close("unlink"));
+      d.querySelector(".vf-dlg-act")?.prepend(un);
+    }
+    asked.then((yes) => {
+      const why = d?.returnValue;
+      if (why === "away") return;   // closed by the page itself (left the channel, or signed in again)
+      if (why === "unlink") return void unlinkAsk(key, "youtube").then((done) => { if (!done && onChan(key) && ytExpired(H.channels[key])) ytGate(key); });
+      if (yes) {
+        const w = link(key, "youtube");
+        H.ytRelink = { key, w };
+        if (!w) return;   // no window allowed: this page itself goes to Google
+        // the window's own answer reloads the channels (the "message" below); closed without a new sign-in, the
+        // question comes back (ytGate reads the mark again first)
+        const t = setInterval(() => {
+          if (w && !w.closed) return;
+          clearInterval(t);
+          setTimeout(() => { if (H.ytRelink?.w === w) H.ytRelink = null; delete ytMarkAsk[key]; if (onChan(key) && ytExpired(H.channels[key])) ytGate(key); }, 2500);
+        }, 1000);
+        return;
+      }
+      if (onChan(key)) location.hash = href();   // only the list of channels: the channel's pages wait for the new sign-in (unsaved work is still asked about)
+    });
+  }
+  // "Ngắt": a channel's YouTube / Facebook forgotten by the server (after its question). True once it is done.
+  function unlinkAsk(key, provider, b) {
+    const what = provider === "youtube" ? "YouTube" : "Facebook";
+    return sure(`Ngắt ${what} khỏi kênh này? Các máy sẽ không đăng được lên đó nữa (kết nối lại được bất cứ lúc nào).`, `Ngắt ${what}`).then((y) => {
+      if (!y) return false;
+      let done = false;
+      b?.focus();
+      return run(async () => { await R().fn("linkRemove", { channel: key, provider }); done = true; delete ytMarkAsk[key]; await loadChannels(); render(); }, `Đã ngắt ${what}.`).then(() => done);
     });
   }
   // A channel that already exists on YouTube / Facebook: an empty channel here first (signing in needs one to attach
@@ -3354,8 +3485,8 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // ---------------------------------------------------------------- machines
   function machineOverview() {
     const ids = machines();
-    const add = '<button type="button" class="btn primary small" data-mk-open>＋ Thêm máy</button>';
-    return `<section class="mg-sec">${secHead("01", "Máy làm video" + lingo("machines"), "マシン", `<span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span>${add}`)}${ids.length ? `<div class="mg-machs">${ids.map(machinePanel).join("")}</div>` : emptyState("Chưa có máy nào. Bấm “Thêm máy” rồi dán mã vào Video Factory trên máy đó.", '<button type="button" class="btn primary" data-mk-open>Thêm máy đầu tiên</button>', "noMachines")}</section>`;
+    return `<div class="card"><div class="head"><h2>Máy làm video</h2><div class="row" style="gap:8px"><span class="badge ${ids.some(live) ? "ok" : ""}">${ids.filter(live).length}/${ids.length} đang bật</span><button type="button" class="btn primary" data-mk-open>${icon("plus")}Thêm máy</button></div></div>
+      ${ids.length ? `<div class="table-wrap"><table class="pt-table"><thead><tr><th>Máy</th><th>Trạng thái</th><th>Đang làm</th><th>Tải máy</th></tr></thead><tbody>${ids.map(machRow).join("")}</tbody></table></div>` : emptyState("Chưa có máy nào làm video. Bấm Thêm máy để ghép một máy vào portal.", "", "noMachines")}</div>`;
   }
   // ---- the art of the machines pages: she stands huge when a machine is on; when all are off she sleeps (a quiet clip)
   const sleepArt = (key) => {
@@ -3419,8 +3550,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     d.showModal(); name.focus();
   }
   function drawMachines() {
-    $v().innerHTML = `<div class="mx-stage"><div id="worker-overview">${machineOverview()}</div><div class="mx-fig" id="mx-fig" aria-hidden="true"></div></div>`;
-    stageArt();
+    $v().innerHTML = `<div id="worker-overview">${machineOverview()}</div>`;
     $v().onclick = (ev) => {
       if (ev.target.closest("[data-mk-open]")) return addMachineBox();
       const t = ev.target.closest("[data-go]"); if (t) location.hash = t.dataset.go;
@@ -3651,14 +3781,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // the list's view of a machine's load: small bars, one per resource
   function miniLoad(m) {
     if (!m) return '<span class="muted">—</span>';
-    const g = (m.gpus || [])[0], one = (label, pct, text, hot) => `<div style="display:grid;grid-template-columns:42px 70px auto;gap:6px;align-items:center;font-size:12px;white-space:nowrap"><span class="muted">${label}</span><span style="height:6px;border-radius:99px;background:var(--border,#333);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot || pct >= 90 ? "var(--bad,#dc2626)" : pct >= 70 ? "var(--warn,#d97706)" : "var(--ok,#16a34a)"}"></span></span><span>${text}</span></div>`;
+    const g = (m.gpus || [])[0], one = (label, pct, text, hot) => `<div class="ml-row"><span class="muted">${label}</span><span style="height:6px;border-radius:99px;background:var(--border,#333);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, pct || 0))}%;background:${hot || pct >= 90 ? "var(--bad,#dc2626)" : pct >= 70 ? "var(--warn,#d97706)" : "var(--ok,#16a34a)"}"></span></span><span>${text}</span></div>`;
     const rows = [];
     if (m.cpu != null) rows.push(one("CPU", m.cpu, `${Math.round(m.cpu)}%${m.cpu_temp ? ` · ${m.cpu_temp}°C` : ""}`, m.cpu_temp >= 90));
     if (m.ram_total_gb) rows.push(one("RAM", (100 * m.ram_used_gb) / m.ram_total_gb, `${m.ram_used_gb}/${m.ram_total_gb} GB`));
     if (g) rows.push(one("GPU", g.util, `${g.util ?? "?"}%${g.temp != null ? ` · ${g.temp}°C` : ""}`, g.temp >= 85));
     if (g?.mem_total_gb) rows.push(one("VRAM", (100 * g.mem_used_gb) / g.mem_total_gb, `${g.mem_used_gb}/${g.mem_total_gb} GB`));
     if (m.disk_total_gb) rows.push(one("Ổ đĩa", (100 * (m.disk_total_gb - m.disk_free_gb)) / m.disk_total_gb, `trống ${m.disk_free_gb} GB`, m.disk_free_gb < 20));
-    return `<div style="display:grid;gap:3px">${rows.join("")}</div>`;
+    return `<div class="ml">${rows.join("")}</div>`;
   }
   function loadView(m) {
     if (!m) return '<div class="muted" style="margin-top:8px">Chưa có số liệu tải máy (máy tắt hoặc chạy bản cũ).</div>';
@@ -4228,7 +4358,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   const GATE_DEF = { mode: "pick", on: true, skip: false, hold: 8, cool: 4, unlock: true, keep: true };
   const gateCfgOf = (c) => {
     const x = { ...GATE_DEF, ...(c || {}) }, num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
-    return { mode: x.mode === "game" ? "game" : "pick", on: x.on !== false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: 0, unlock: false, keep: x.keep !== false };
+    return { mode: "pick", on: false, skip: !!x.skip, hold: num(x.hold, 1, 168, 24), cool: 0, unlock: false, keep: x.keep !== false };
   };
   let GC = gateCfgOf(null);
   const gateCfg = async () => (GC = gateCfgOf(await R().db("GET", `vfgatecfg/${encodeURIComponent(R().uid())}`).catch(() => null)));
@@ -4247,7 +4377,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   // the one that ended is sealed for GC.cool hours. Any other theme can be taken from "Góc sáng tạo" meanwhile, except
   // the sealed one. "Tối giản" lays over every theme: no anime anywhere, the plain look, while the turns go on underneath.
   const MIN_KEY = () => `vf-minimal-${R().uid()}`;
-  const minimal = () => { if (!themeOk("none")) return false; try { return localStorage.getItem(MIN_KEY()) === "1"; } catch { return false; } };
+  const minimal = () => true;   // the plain look of the local app, always
   addEventListener("vf-show", () => { const cur = document.documentElement.dataset.show; if (R().role() === "member" && cur && !themeOk(cur) && window.VFStudio?.show) window.VFStudio.show.set(allowedThemes()[0], true); });
   const themeRec = () => { try { return JSON.parse(localStorage.getItem(gateKey()) || "null"); } catch { return null; } };
   const themeOf = (id) => GATE_THEMES.find((t) => t.id === id);
@@ -4949,6 +5079,46 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     }
   }
 
+  // ---------------------------------------------------------------- warnings the owner posts (hub/notices)
+  // {title, body, kind: "warn", channels: {key: true} (none = every manager), link, at, until}: e.g. "Claude must be
+  // signed in again on the machines". A red bar on every admin page until the reader taps "Đã hiểu" (remembered on this
+  // device), one line in the bell, and pushed to their phones by the server (pushOnNotice in functions/push.js).
+  const OKKEY = () => `vf-notice-ok-${R().uid()}-${myKey() || "owner"}`;
+  const noticeFor = (n) => boss() || !n.channels || Object.keys(n.channels).some((k) => H.channels?.[k]?.managers?.[myKey()]);
+  async function loadNotices() {
+    const all = (await R().rest("GET", "hub/notices").catch(() => null)) || {};
+    const t = now(), live = {};
+    for (const [id, n] of Object.entries(all)) {
+      if (!n || typeof n !== "object" || !n.title) continue;
+      const gone = (n.until || (n.at || 0) + 14 * 86400000) < t;
+      if (gone) { if (boss()) R().rest("DELETE", `hub/notices/${encodeURIComponent(id)}`).catch(() => {}); continue; }  // old ones leave by themselves
+      if (noticeFor(n)) live[id] = n;
+    }
+    H.notices = live;
+    for (const [id, n] of Object.entries(live)) notify(`n:${id}`, `${n.title}${n.body ? " — " + n.body : ""}`, n.kind === "info" ? "done" : "warn", n.link || "", "", n.body || "");
+    drawNotices();
+  }
+  function drawNotices() {
+    let ok = {}; try { ok = JSON.parse(localStorage.getItem(OKKEY()) || "{}"); } catch {}
+    const show = Object.entries(H.notices || {}).filter(([id]) => !ok[id]).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+    let bar = q("#vf-notice");
+    if (!show.length || !H.active) { bar?.remove(); return; }
+    if (!bar) {
+      bar = document.createElement("div"); bar.id = "vf-notice"; bar.setAttribute("role", "alert");
+      bar.style.cssText = "position:sticky;top:0;z-index:9990;background:#b91c1c;color:#fff;padding:10px 14px;margin:0 0 8px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:14px;line-height:1.45";
+      const v = q("#view"); if (v?.parentElement) v.parentElement.insertBefore(bar, v); else document.body.prepend(bar);  // above the page, under its header
+      bar.addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-notice-ok],[data-notice-del]"); if (!b) return;
+        const id = b.dataset.noticeOk || b.dataset.noticeDel;
+        if (b.dataset.noticeOk) { let o = {}; try { o = JSON.parse(localStorage.getItem(OKKEY()) || "{}"); } catch {} o[id] = now(); try { localStorage.setItem(OKKEY(), JSON.stringify(o)); } catch {} drawNotices(); return; }
+        sure("Gỡ thông báo này cho mọi người?", "Gỡ").then((y) => y && run(async () => { await R().rest("DELETE", `hub/notices/${encodeURIComponent(id)}`); delete H.notices[id]; drawNotices(); }, "Đã gỡ thông báo."));
+      });
+    }
+    bar.innerHTML = show.map(([id, n]) => `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;max-width:1100px;margin:0 auto${show.length > 1 ? ";padding:4px 0" : ""}">`
+      + `<span aria-hidden="true" style="font-size:20px;line-height:1">⚠</span><div style="flex:1;min-width:220px"><b style="font-size:15px">${e(n.title)}</b>${n.body ? `<div style="white-space:pre-line;opacity:.95">${e(n.body)}</div>` : ""}</div>`
+      + `<span style="display:flex;gap:6px;flex:0 0 auto">${n.link ? `<a class="btn small" style="background:#fff;color:#b91c1c;border-color:#fff" href="${e(n.link)}">Xem</a>` : ""}<button type="button" class="btn small" style="background:#fff;color:#b91c1c;border-color:#fff" data-notice-ok="${e(id)}">Đã hiểu</button>${boss() ? `<button type="button" class="btn small" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.7)" data-notice-del="${e(id)}" title="Gỡ thông báo khỏi portal của mọi người">Gỡ</button>` : ""}</span></div>`).join("");
+  }
+
   // ---------------------------------------------------------------- keys, by what they are for and who provides them
   const BRAND = {
     anthropic: { name: "Anthropic · Claude API", domain: "anthropic.com", color: "#d97757", get: "https://console.anthropic.com/settings/keys" },
@@ -4996,7 +5166,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         { id: "youtube_client_secret", shelf: "ai", brand: "google", label: "Giấy phép cho các máy đăng nhập YouTube (OAuth client Desktop — dán nội dung file client_secret.json)", type: "area", help: "Các máy dùng khi đăng nhập YouTube ngay trên máy." }] },
       { id: "facebook", title: "Facebook", note: `Đăng lên Trang và boost. Để kết nối Trang từ portal: thêm <code style="user-select:all">${e(R().fnBase())}/linkCallback</code> vào Valid OAuth Redirect URIs của ứng dụng.`, fields: [
         { id: "fb_app_id", shelf: "ai", brand: "meta", label: "App ID", type: "text" }, { id: "fb_app_secret", shelf: "ai", brand: "meta", label: "App Secret", type: "password" }] },
-      { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." }] },
+      { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." },
+        { id: "hf_trial_tokens", shelf: "gpu", brand: "huggingface", label: "Token của cả nhóm để vẽ thử miễn phí (loại Read) — mỗi dòng một token, bao nhiêu cũng được", type: "area",
+          help: "Chỉ dùng để vẽ thử trên bản demo FLUX 3 Klein của Hugging Face trước khi thuê máy: mỗi tài khoản có một ít lượt miễn phí mỗi ngày, hết lượt token này thì dùng token kế. Dán lại cả danh sách khi thêm hay bớt. Các token này không bao giờ được gửi lên máy GPU thuê." }] },
     ];
     return groups.filter((g) => g.fields.length);
   }
@@ -5030,11 +5202,33 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div>${f.type === "area" ? `<textarea id="${id}" data-keyfield aria-label="Key ${who}" rows="3" placeholder="${ok ? "Dán để thay" : "Dán vào đây"}" style="font-family:monospace;font-size:12px"></textarea>` : `<input id="${id}" data-keyfield aria-label="Key ${who}" type="${f.type}" placeholder="${ok ? "Gõ để thay key đang có" : "Dán key vào đây"}" autocomplete="off">`}
           <div style="display:flex;gap:6px;margin-top:6px"><button class="btn small primary" data-save="${e(f.id)}" data-shelf="${f.shelf}" data-id="${id}" data-who="${who}" aria-label="Lưu key ${who}">Lưu</button>${ok ? `<button class="btn small" data-clear="${e(f.id)}" data-shelf="${f.shelf}" data-who="${who}" aria-label="Xoá key ${who}">Xoá</button>` : ""}</div></div></div>`;
     };
-    $v().innerHTML = `${noCat()}<div class="card"><div class="head"><h2>Tài khoản &amp; dịch vụ AI</h2><span class="badge ${set ? "ok" : ""}">${set}/${all.length} đã có</span></div>
-        <div class="muted">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi, không đọc lại được giá trị key.</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${groups.map((g) => `<a class="btn small" href="#" data-jump="${g.id}">${e(g.title)}</a>`).join("")}</div></div>
-      ${groups.map((g) => `<div class="card" id="kg-${g.id}"><h2>${e(g.title)}</h2>${g.note ? `<div class="muted" style="margin-bottom:4px">${g.note}</div>` : ""}${g.fields.map(row).join("")}</div>`).join("")}`;
+    // as on a machine's own page: one card, a row of services per group, "đã nối" or "+ Nối" on each; a tap opens the
+    // service's key boxes in a drawer (the boxes wait out of sight, so a key typed and not saved is kept)
+    const chipsOf = (g) => {
+      const by = new Map(); g.fields.forEach((f) => { const k = f.brand || f.id; if (!by.has(k)) by.set(k, []); by.get(k).push(f); });
+      return [...by].map(([brand, fs]) => { const B = BRAND[brand] || {}, on = fs.some((f) => has(f.id));
+        return `<span class="fl-chipwrap"><button type="button" class="fl-chip${on ? " on" : ""}" data-kopen="${e(fs.map((f) => f.id).join("|"))}" data-kname="${e(B.name || brand)}" data-kbrand="${e(brand)}" aria-label="${e(B.name || brand)}: ${on ? "đã nối, bấm để sửa" : "chưa nối, bấm để nối"}">${brandIcon(brand)}<span>${e((B.name || brand).split(" · ")[0])}</span><small>${on ? "đã nối" : "+ Nối"}</small></button></span>`; }).join("");
+    };
+    $v().innerHTML = `${noCat()}<div class="card fl-bar"><div class="head"><h2>Tài khoản dịch vụ</h2><span class="badge ${set ? "ok" : ""}">${set}/${all.length} đã nối</span></div>
+        ${groups.map((g) => `<div class="fl-group"><span>${e(g.title)}</span>${chipsOf(g)}</div>`).join("")}
+        <div class="muted" style="margin-top:10px;font-size:12.5px">Máy đã ghép đọc key từ server khi cần và chỉ giữ trong bộ nhớ; sửa ở đây thì các máy nhận key mới trong vòng 5 phút. Trang này chỉ ghi, không đọc lại được key.</div></div>
+      <div id="k-store" hidden>${all.map((f) => `<div data-krow="${e(f.id)}">${row(f)}</div>`).join("")}</div>
+      <dialog class="fl-drawer" id="k-dlg" aria-label="Key dịch vụ"><div class="k-dlg-in"><header style="display:flex;align-items:center;gap:10px;justify-content:space-between"><h2 style="display:flex;align-items:center;gap:10px;margin:0" id="k-dlg-t"></h2><button type="button" class="btn icon-only" id="k-dlg-x" aria-label="Đóng">×</button></header><div class="fl-body" id="k-dlg-b"></div></div></dialog>`;
     pageHead();
+    {
+      const dlg = q("#k-dlg"), store = q("#k-store"), body = q("#k-dlg-b");
+      const back = () => [...body.querySelectorAll("[data-krow]")].forEach((x) => store.append(x));
+      dlg.addEventListener("close", back);
+      q("#k-dlg-x").onclick = () => dlg.close();
+      qa("#view [data-kopen]").forEach((b) => { b.onclick = () => {
+        back();
+        q("#k-dlg-t").innerHTML = `${brandIcon(b.dataset.kbrand)} ${e(b.dataset.kname)}`;
+        b.dataset.kopen.split("|").forEach((id) => { const r = store.querySelector(`[data-krow="${CSS.escape(id)}"]`); if (r) body.append(r); });
+        body.firstElementChild?.firstElementChild?.style.setProperty("border-top", "0");
+        if (!dlg.open) dlg.showModal();
+        body.querySelector("[data-keyfield]")?.focus();
+      }; });
+    }
     for (const [id, val] of Object.entries(typed)) { const x = document.getElementById(id); if (x) x.value = val; }
     H.dirty = () => H.route.page === "keys" && qa("#view [data-keyfield]").some((x) => x.value.trim());  // a key typed and not saved: leaving asks first
     $v().onclick = (ev) => {
@@ -5936,12 +6130,12 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
   async function drawAdmins() {
     const owner = R().role() === "owner", uid = encodeURIComponent(R().uid()), tok = H.tok;
     // a list that cannot be read is an error to show (render() does, with "Thử lại"), not "nobody but the owner"
-    const list = Object.entries((await R().db("GET", `vfm/${uid}`)) || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
-    // the robot check at the door (the opening game): wins and losses per account, read by the owner only
-    const kicks = owner ? (await R().db("GET", `vfkick/${uid}`).catch(() => null)) || {} : {};
-    const seens = owner ? (await R().db("GET", `vfseen/${uid}`).catch(() => null)) || {} : {};
-    const sess = owner ? (await R().db("GET", `vfsess/${uid}`).catch(() => null)) || {} : {};
-    await loadAvatars();
+    // read side by side (one after another they added up past the wait on a phone); the list is the page, given 25 s,
+    // the rest only adds to it and a slow one is left out
+    const extra = (path) => (owner ? R().db("GET", path, undefined, 15000).catch(() => null) : Promise.resolve(null));
+    const [members, kick0, seen0, sess0] = await Promise.all([R().db("GET", `vfm/${uid}`, undefined, 25000), extra(`vfkick/${uid}`), extra(`vfseen/${uid}`), extra(`vfsess/${uid}`), loadAvatars()]);
+    const list = Object.entries(members || {}).filter(([, m]) => m && m.email).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+    const kicks = kick0 || {}, seens = seen0 || {}, sess = sess0 || {};
     H.ssOpen = H.ssOpen || {};
     const sessBox = (k) => {
       if (!owner) return "";
@@ -6179,13 +6373,14 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     // the whole machine list (abilities, channel fit, a new machine) only every 10 minutes, or on a machine's own page every 2
     const every = H.route.page === "machine" ? 120000 : 600000;
     if (Date.now() - (H.workersAt || 0) > every) { H.workersAt = Date.now(); await loadWorkers().catch(() => {}); watchBeats(); }
+    if (Date.now() - (H.noticesAt || 0) > 600000) { H.noticesAt = Date.now(); loadNotices().catch(() => {}); }
     if (!H.active) return;
     watchMachines();
     drawSide();
     if (H.route.page === "machines") { refreshMachineOverview(); viewOnly(); }
     if (H.route.page === "dash") drawDashLive();
   }
-  function leave() { H.active = false; H.dirty = false; stopJobs(); $v()?.removeAttribute("aria-busy"); document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }
+  function leave() { H.active = false; H.dirty = false; stopJobs(); q("#vf-notice")?.remove(); $v()?.removeAttribute("aria-busy"); document.body.classList.remove("vf-hub"); const b = q("#bell-btn"); if (b) b.onclick = (ev) => { ev.stopPropagation(); toggleBell(q("#bell-panel").hidden); }; }
   async function open() {
     H.active = true;
     document.body.classList.add("vf-hub");
@@ -6224,6 +6419,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     if (!H.active) return;
     { const cur = document.documentElement.dataset.show; if (R().role() === "member" && cur && !themeOk(cur)) window.VFStudio?.show?.set(allowedThemes()[0], true); }   // a theme Admin tổng has since taken away
     watchMachines();
+    H.noticesAt = Date.now(); loadNotices().catch(() => {});
     if (!H.started) {
       H.started = true;
       kicked().catch(() => {}); seen();
@@ -6238,7 +6434,6 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     }
     document.body.classList.toggle("vf-simple", simple());
     render();
-    if (!uiMode()) uiChooser();   // the first visit: which face of the portal (remembered by this browser)
     freshStats();
   }
   // Ctrl+K (app.js): every channel's pages and every machine, by name, also when the menu does not show them

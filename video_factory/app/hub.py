@@ -259,7 +259,7 @@ def state(vids: list[dict] | None = None) -> dict:
 
     u = updater.status()   # an update under way (or one that failed): the portal shows how far it got
     upd = {"step": str(u.get("step") or "")[:120], "percent": u.get("percent") or 0, "error": str(u.get("error") or "")[:200], "since": u.get("since") or 0} if u.get("running") or u.get("error") else None
-    doing = {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None
+    doing = {"title": (v.get("title") or v.get("topic") or "")[:120], "stage": v.get("stage") or "", "step": v.get("step") or "", "progress": round(float(v.get("progress") or 0), 2), "hub": v["meta"].get("hub", "")} if v else None
     from .pipeline import images
 
     helping = None if cur else images.serving()   # drawing pictures for another machine's video (images.helpers)
@@ -329,6 +329,12 @@ def beat(cfg: dict) -> None:
             _sync_up()
         _sync(base)
         _keep_serving()
+        try:   # videos this machine handed over: offered on the local network, put in Storage if asked, dropped once taken
+            from . import handoff
+
+            handoff.tend()
+        except Exception:  # noqa: BLE001 - tried again next round
+            pass
         from . import remote
 
         if remote._audit_rev["n"] != _mem.get("audit_sent", -1):  # the newest of what happened here, for the portal
@@ -466,7 +472,7 @@ def _may_stand_in(base: str, e: dict, me: str) -> bool:
 
 
 def _job_view(v: dict, full: bool) -> dict:
-    out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "progress": round(float(v.get("progress") or 0), 2),
+    out = {"status": STATUS.get(v["status"], v["status"]), "stage": v.get("stage") or "", "step": v.get("step") or "", "progress": round(float(v.get("progress") or 0), 2),
            "title": v.get("title") or "", "topic": v.get("topic") or "", "error": (v.get("error") or "")[:500],  # (the topic the AI picked, as soon as it does)
            # where it went on YouTube and when it is due: the portal tells its own videos from the channel's others by
            # youtube_id. Without a value they are null, which the database does not store (and which takes away a

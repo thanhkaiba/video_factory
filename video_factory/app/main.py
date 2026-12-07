@@ -1,6 +1,7 @@
 """Web API + static UI. Bound to 127.0.0.1 only."""
 from __future__ import annotations
 
+import urllib.parse
 import html
 import os
 import re
@@ -17,13 +18,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import cast, config, costs, db, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
+SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
 
@@ -73,7 +74,9 @@ def _from_portal(request: Request) -> bool:
 
 
 def video_open(request: Request, vid: int) -> bool:
-    if not config.get("video_pin") or _from_portal(request):
+    # the PIN is shown only on the portal: a machine that is not paired with one has nowhere to read it, so its
+    # videos are not locked (they would never open: a video gets its PIN only when the portal asks for it)
+    if not config.get("video_pin") or not cloud.pairing() or _from_portal(request):
         return True
     raw = request.cookies.get(f"vfp{vid}") or ""
     exp, _, sig = raw.partition(".")
@@ -90,8 +93,25 @@ async def same_origin_only(request: Request, call_next):
     """The app listens on localhost, where any web page the user visits could otherwise post to it.
     Requests must be addressed to this machine, and anything that changes state must come from this app's own pages."""
     host = (request.headers.get("host") or "").split(":")[0]
-    if host not in ("127.0.0.1", "localhost"):
+    # also this machine's name on the owner's Tailscale network (a *.ts.net name resolves only inside that network, and
+    # `tailscale serve` hands the requests over to 127.0.0.1): the owner opens the app from their phone or another PC
+    if host not in ("127.0.0.1", "localhost") and not host.endswith(".ts.net"):
         return Response("Forbidden", status_code=403)
+    # Google accounts: once the owner has signed in, a browser must be signed in too, and an admin reaches only
+    # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
+    path = request.url.path
+    request.state.user = None
+    if path.startswith(("/api/", "/files/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
+        u = accounts.user_for(request.cookies.get("vf_session"))
+        if not u:
+            return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
+        if not accounts.allowed(u, request.method, path, lambda vid: (db.get_video(vid) or {}).get("channel_id")):
+            return JSONResponse({"detail": "Tài khoản admin không có quyền ở đây: hỏi admin tổng."}, status_code=403)
+        request.state.user = u
+    from . import peers as _peers
+
+    if _peers.refused(request.method, path, request.headers):
+        return JSONResponse({"detail": "Máy này đang tắt nhận lệnh từ máy khác (Cài đặt → Máy xung quanh)."}, status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         site = request.headers.get("sec-fetch-site")
@@ -119,6 +139,16 @@ async def same_origin_only(request: Request, call_next):
 
 @app.on_event("startup")
 def _startup() -> None:
+    def _share() -> None:   # the owner's other machines find this one on his Tailscale network (app/peers.py)
+        from . import tailnet
+
+        try:
+            port = int(str(config.get("comfy_url") or "").rsplit(":", 1)[-1].strip("/") or 8188)
+        except ValueError:
+            port = 8188
+        tailnet.share(int(getattr(config, "RUN_PORT", 0) or 8765), port)
+
+    threading.Thread(target=_share, daemon=True).start()
     db.init()
     jobs.start()
     selfheal.start()
@@ -284,7 +314,7 @@ def _ai_view() -> dict:
         label = "Máy AI: " + ", ".join(names) if names else "Máy AI (chưa có máy nào bật)"
         detail = "Việc AI được gửi sang máy AI" if names else "Không có máy AI nào đang bật và đã đăng nhập AI"
         return {role: {"label": label, "ready": bool(names), "detail": detail} for role in ("writer", "reviewer")}
-    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "detail": llm.available(llm.provider_for(role))[1]} for role in ("writer", "reviewer")}
+    return {role: {"label": llm.describe(role), "ready": llm.ready(role), "provider": llm.provider_for(role), "detail": llm.available(llm.provider_for(role))[1]} for role in llm.ROLES}
 
 
 @app.post("/api/queue/resume")
@@ -307,6 +337,83 @@ def video_comments_scan(vid: int):
         return {**comments.scan(vid, lambda m: db.log(vid, m)), **comments.view(vid)}
     except Exception as e:
         _fail(e)
+
+
+@app.get("/api/channels/{cid}/comments")
+def channel_comments(cid: int):
+    """Every comment the machine has read under the channel's videos (viewers' and the channel's own), newest first."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    from . import ytprofile
+
+    try:   # which of the channel's videos are Shorts (the page groups comments by video and by Short)
+        short = {i["id"]: bool(i.get("short")) for i in ytprofile.load(cid).get("items") or [] if i.get("id")}
+    except Exception:  # noqa: BLE001
+        short = {}
+    out = []
+    for v in db.list_videos(cid):
+        for c in comments.load(v["id"])["items"].values():
+            yid = v.get("youtube_id") or ""
+            out.append({**c, "video": v["id"], "video_title": v.get("title") or v.get("topic") or "", "youtube_id": yid, "short": short.get(yid, False)})
+    seen = {v.get("youtube_id") for v in db.list_videos(cid) if v.get("youtube_id")}
+    other = _yt_comments_file(cid)   # the channel's videos made elsewhere (another machine): read straight from YouTube
+    try:
+        got = json.loads(other.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        got = {}
+    for yid, entry in (got.get("videos") or {}).items():
+        if yid in seen:
+            continue
+        for c in entry.get("items") or []:
+            out.append({**c, "status": c.get("status") or ("answered" if c.get("answered") else "new"), "video": None, "video_title": entry.get("title") or "", "youtube_id": yid, "elsewhere": True, "short": short.get(yid, False)})
+    out.sort(key=lambda c: float(c.get("at") or 0) if str(c.get("at") or "").replace(".", "", 1).isdigit() else 0, reverse=True)
+    return {"items": out[:600], "connected": bool(db.get_channel(cid).get("yt_connected")), "scanned_at": got.get("at")}
+
+
+def _yt_comments_file(cid: int):
+    d = config.DATA / "comments"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"yt_channel_{cid}.json"
+
+
+def _scan_channel_youtube(cid: int, limit_videos: int = 40) -> int:
+    """Comments under the channel's public videos that were not made on this machine (read only: no AI reply here)."""
+    from . import ytprofile
+    from .pipeline import youtube
+
+    local = {v.get("youtube_id") for v in db.list_videos(cid) if v.get("youtube_id")}
+    vids = [i for i in (ytprofile.load(cid).get("items") or []) if i.get("id") and i["id"] not in local][:limit_videos]   # private ones too: the owner can read them
+    data = {"at": time.time(), "videos": {}}
+    for it in vids:
+        try:
+            data["videos"][it["id"]] = {"title": it.get("title") or "", "items": youtube.comment_threads(cid, it["id"], 100)}
+        except Exception:  # noqa: BLE001 - comments off, or a video gone: the others are still read
+            continue
+    _yt_comments_file(cid).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return len(vids)
+
+
+@app.post("/api/channels/{cid}/comments/scan")
+def channel_comments_scan(cid: int):
+    """Read the comments of the channel's public videos now (those still followed: reply_days)."""
+    ch = db.get_channel(cid)
+    if not ch:
+        _fail(KeyError("Không có kênh này"), 404)
+    if not ch.get("yt_connected"):
+        _fail(ValueError("Kênh chưa đăng nhập YouTube: đăng nhập ở Xưởng của kênh."))
+    done, errs = 0, []
+    for v in db.list_videos(cid):
+        if v["status"] == "published" and v.get("youtube_id"):
+            try:
+                comments.scan(v["id"], lambda m, vid=v["id"]: db.log(vid, m))
+                done += 1
+            except Exception as e:  # noqa: BLE001 - one video failing does not stop the rest
+                errs.append(str(e)[:160])
+    try:
+        done += _scan_channel_youtube(cid)
+    except Exception as e:  # noqa: BLE001 - shown on the page
+        errs.append(str(e)[:160])
+    return {**channel_comments(cid), "scanned": done, "errors": errs[:3]}
 
 
 @app.post("/api/comments/draft")
@@ -576,10 +683,11 @@ def _empty_use() -> dict:
 
 
 @app.get("/api/state")
-def state():
+def state(request: Request):
     return {
         "settings": _public_settings(),
-        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels()],
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels() if _mine(request, c["id"])],
+        "me": _me(request),
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
         "languages": {
@@ -632,8 +740,8 @@ def api_helpers():
     """"Dùng máy phụ": the owner's other machines and whether each may draw this machine's pictures now."""
     from . import helper
 
-    if not cloud.pairing():
-        return {"machines": [], "note": "Máy này chưa ghép nối với portal nên không thấy máy nào khác."}
+    if not cloud.can_borrow():
+        return {"machines": [], "note": "Máy này chưa ghép nối với portal và chưa có mã mượn máy nên không thấy máy nào khác."}
     return {"machines": helper.scan(force=True), "on": helper.wanted("images")}
 
 
@@ -647,7 +755,8 @@ def rent_status():
         rows = [json.loads(x) for x in rent.HISTORY.read_text(encoding="utf-8").splitlines()[-10:] if x.strip()]
     except (OSError, ValueError):
         pass
-    return {**rent.status(), "history": rows[::-1]}
+    return {**rent.status(), "history": rows[::-1], "totals": rent.totals(), "balance": rent.balance(),
+            "idle_minutes": config.get("gpu_idle_minutes"), "max_hours": config.get("gpu_max_hours"), "shutdown_when_done": bool(config.get("shutdown_when_done"))}
 
 
 @app.post("/api/shutdown/cancel")
@@ -665,7 +774,65 @@ def shutdown_state():
 def rent_stop():
     from . import rent
 
+    rent.stop_now()   # a machine still booting: its wait gives up first (it holds the lock destroy() needs)
     return {"ok": rent.destroy("bấm Trả máy ngay")}
+
+
+@app.post("/api/lipsync/try")
+def lipsync_try(body: dict):
+    """A trial of speaking clips before a channel turns them on: the listed scenes of a video (their picture and voice)
+    made on the rented GPU into <project>/talk_try/NNN.mp4, to be watched. Nothing of the video changes."""
+    from . import rent
+    from .pipeline import lipsync
+
+    vid, picked = int(body["vid"]), [int(i) for i in body.get("scenes") or []]
+    v, sb = _video(vid), jobs.load_storyboard(vid)
+    if not sb or not picked:
+        _fail(ValueError("Cần video có kịch bản và danh sách cảnh."))
+    fmt = (db.get_channel(v["channel_id"]) or {}).get("config", {}).get("format") or "long"
+    out_dir = jobs.project_dir(vid) / "talk_try"
+    out_dir.mkdir(exist_ok=True)
+
+    # pictures of another video drawn in the channel's look as it is now (style, close framing), to be looked at first
+    sample_vid, samples = int(body.get("style_vid") or 0), [int(i) for i in body.get("style_scenes") or []]
+
+    def draw_samples(log):
+        import copy
+
+        from .pipeline import images as imgs, script as scr
+
+        ch = dict(db.get_channel(db.get_video(sample_vid)["channel_id"]))
+        # a look being tried: the channel's settings with the trial's style, nothing saved
+        ch["config"] = {**ch["config"], "close_framing": True, **({"style_prompt": body["style_prompt"]} if body.get("style_prompt") else {})}
+        ssb = copy.deepcopy(jobs.load_storyboard(sample_vid))
+        ssb["scenes"] = [ssb["scenes"][i] for i in samples]
+        scr.reframe_all(ch, ssb, log)
+        w, h = imgs.size_for(ch["config"]["format"])
+        for k, i in enumerate(samples):
+            sc = ssb["scenes"][k]
+            f = out_dir / f"style_{sample_vid}_{i:03d}.png"
+            imgs.generate(jobs._full_prompt(ch["config"], sc["image_prompt"], ssb), jobs._negative(ch["config"], ssb), w, h, f, backend="comfyui")
+            (out_dir / f"style_{sample_vid}_{i:03d}.txt").write_text(f"{sc['shot']} | {sc['narration']}\n{sc['image_prompt']}\n{sc['video_prompt']}", encoding="utf-8")
+            log(f"Ảnh mẫu cảnh {i + 1}: xong")
+
+    def run(log):
+        rent.ensure(log, {"lipsync"} | ({"images"} if samples else set()))
+        if samples:
+            try:
+                draw_samples(log)
+            except Exception as e:  # noqa: BLE001 - the speaking clips are still tried
+                log(f"Ảnh mẫu: lỗi {e}")
+            rent.ensure(log, {"lipsync"})   # the lipsync models came in the background while the samples were drawn: waited for
+        for i in picked:
+            sc = sb["scenes"][i]
+            t0 = time.time()
+            try:
+                lipsync.make(jobs.scene_files(vid, i)[1], jobs.scene_files(vid, i)[0], sc["narration"], fmt, out_dir / f"{i:03d}.mp4", sc.get("video_prompt") or "",
+                             people=sc.get("layout"), speaker=next(iter(sc.get("speakers") or []), ""))
+                log(f"Cảnh {i + 1}: xong trong {time.time() - t0:.0f} giây ({sc['narration']})")
+            except Exception as e:  # noqa: BLE001 - the next scene is still tried
+                log(f"Cảnh {i + 1}: lỗi {e}")
+    return tasks.start(f"lipsync_try_{vid}", "Thử nhép miệng", run)
 
 
 @app.post("/api/rent/cleanup")
@@ -676,7 +843,7 @@ def rent_cleanup():
 
 
 @app.post("/api/rent/trial")
-def rent_trial():
+def rent_trial(only: str = ""):
     """The first trial rental: rent, time a few pictures, a clip, music, a voice, a sound; give the machine back."""
     from . import rent
 
@@ -686,6 +853,8 @@ def rent_trial():
         rent.check_cloud_off()
     except rent.RentError as e:
         _fail(ValueError(str(e)))
+    if only == "music":
+        return tasks.start("rent_trial", "Thử nhạc trên GPU thuê", lambda log: rent.benchmark(log, "music"))
     return tasks.start("rent_trial", "Thử thuê GPU (đo tốc độ)", rent.benchmark)
 
 
@@ -713,14 +882,16 @@ def save_settings(patch: dict):
         for k in ("cloud_enabled", "cloud_service_account", "cloud_db_url", "cloud_owner_uid", "cloud_worker_name", "cloud_roles", "cloud_bucket", "cloud_storage_url"):
             patch.pop(k, None)
         clear.discard("cloud_pairing")
-    if patch.get("cloud_pairing"):  # a pairing code is checked before it is stored, so a mistyped one says so at once
+    for name in ("cloud_pairing", "borrow_pairing"):  # a pairing code is checked before it is stored, so a mistyped one says so at once
+        if not patch.get(name):
+            continue
         import base64 as _b64
 
         try:
-            raw = "".join(str(patch["cloud_pairing"]).split())
+            raw = "".join(str(patch[name]).split())
             d = json.loads(_b64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
             assert isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db") and d.get("fn")
-            patch["cloud_pairing"] = raw
+            patch[name] = raw
         except Exception:
             _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
     for k in SECRETS:  # an empty secret field means "keep what is stored"
@@ -774,7 +945,16 @@ class ChannelIn(BaseModel):
 
 
 @app.post("/api/channels")
-def save_channel(body: ChannelIn):
+def save_channel(body: ChannelIn, request: Request):
+    u = getattr(request.state, "user", None)
+    if u and u.get("role") != "owner":   # an admin: only a channel given to them, and only the factory modes they may use
+        if not body.id or body.id not in (u.get("channels") or []):
+            raise HTTPException(403, "Chỉ admin tổng tạo kênh mới hoặc cấp kênh.")
+        old = (db.get_channel(body.id) or {}).get("config") or {}
+        for step in config.STEPS:   # each step's place (Xưởng): only the modes this admin may use
+            mode = config.step_where(body.config, step) or "local"
+            if mode != (config.step_where(old, step) or "local") and mode not in (u.get("modes") or []):
+                raise HTTPException(403, "Admin tổng chưa cho tài khoản này dùng chế độ xưởng đó.")
     if not body.name.strip():
         _fail(ValueError("Tên kênh không được trống."))
     slot = str(body.config.get("publish_time") or "").strip()
@@ -786,7 +966,18 @@ def save_channel(body: ChannelIn):
     if body.id:  # the settings form does not carry this switch: saving the form must not undo a hand-over
         body.config["handed_over"] = bool(db.get_channel(body.id)["config"].get("handed_over"))
     cid = db.save_channel(body.id, body.name.strip(), body.config)
+    _sync_rent()
     return db.get_channel(cid)
+
+
+def _sync_rent() -> None:
+    """Each channel's Xưởng says local or rented; the machine keeps renting (its watcher, the idle give-back) while any does."""
+    if not config.get("machine_mode"):
+        return
+    own = config.load_settings().get("machine_mode") == "rent"
+    want = any((config.step_where(c["config"], s) or ("rent" if own else "local")) == "rent" for c in db.list_channels() for s in config.STEPS)
+    if bool(config.load_settings().get("gpu_rent")) != want:
+        config.save_settings({"gpu_rent": want})
 
 
 @app.delete("/api/channels/{cid}")
@@ -994,15 +1185,26 @@ def _video_out(v: dict, detail: bool = False) -> dict:
     proj = jobs.project_dir(v["id"])
     v["has_video"] = (proj / "final.mp4").exists()
     v["has_thumb"] = (proj / "thumbnail.jpg").exists()
+    v["has_short"] = (proj / "teaser.mp4").exists() and not v["meta"].get("teaser_id")   # cut, to be watched before it goes up
     v["stamp"] = int(v["updated_at"] or 0)
     v["stopping"] = jobs.stopping(v["id"])  # {"since", "wait"} while a cancel or a pause is taking effect
     if detail:
         sb = jobs.load_storyboard(v["id"])
         if sb:
+            try:   # where each scene starts and how long it lasts in the rendered video (the review list seeks there)
+                spans = json.loads((proj / "scenes_at.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                spans = []
             for i, sc in enumerate(sb["scenes"]):
                 audio, img = jobs.scene_files(v["id"], i)
                 sc["has_audio"], sc["has_image"] = audio.exists(), img.exists()
-                sc["has_clip"] = jobs.clip_file(v["id"], i).exists()
+                rec = spans[i][2] if i < len(spans) and len(spans[i]) > 2 and v["has_video"] else None   # what the render used
+                sc["clip_file"] = jobs.clip_file(v["id"], i).exists()
+                sc["has_clip"] = sc["clip_file"] if rec is None else bool(rec)
+                # a video rendered before that was written down, its clips cleaned away: planned as a clip, maybe a still
+                sc["clip_maybe"] = rec is None and not sc["has_clip"] and bool(sc.get("video_prompt")) and v["has_video"]
+                if i < len(spans) and v["has_video"]:
+                    sc["at"], sc["dur"] = spans[i][0], spans[i][1]
         v["storyboard"] = sb
         v["refs"] = [p.name for p in jobs.ref_images(v["id"])]
         rf = proj / "research.txt"
@@ -1031,7 +1233,7 @@ ACTIVE = ("queued", "running", "uploading")
 def list_videos(request: Request, active: int = 0):
     """Every video (lighter than the detail), with the notifications. active=1: only the videos being made or waiting
     (a few hundred bytes: what a page through the portal asks every few seconds), without the notifications."""
-    videos = db.list_videos()
+    videos = [v for v in db.list_videos() if _mine(request, v["channel_id"])]   # an admin: the videos of their channels
     pace = jobs.stage_pace(videos)
     chans = {c["id"]: c["config"] for c in db.list_channels()}
     out = [{**_video_out(v), "meta": _list_meta(v.get("meta") or {}), "locked": not video_open(request, v["id"])} for v in videos if not active or v["status"] in ACTIVE]
@@ -1135,6 +1337,7 @@ class VideosIn(BaseModel):
     topics: list[str] = []
     notes: str = ""
     auto: int = 0  # number of extra videos whose topic the AI chooses from the channel's pillars
+    title: str = ""  # the owner's title for a single video: the writer keeps it
 
 
 @app.post("/api/videos")
@@ -1149,9 +1352,13 @@ def create_videos(body: VideosIn):
     except RuntimeError as e:
         _fail(e)
     ids = []
-    for topic in (t.strip() for t in body.topics):
+    title = body.title.strip() if len([t for t in body.topics if t.strip()]) <= 1 else ""
+    notes = (f"Tiêu đề do chủ kênh đặt, giữ nguyên: {title}\n" if title else "") + body.notes
+    for topic in (t.strip() for t in body.topics or ([title] if title else [])):
         if topic:
-            vid = db.create_video(body.channel_id, topic, body.notes)
+            vid = db.create_video(body.channel_id, topic, notes)
+            if title:
+                db.update_video(vid, title=title)
             jobs.enqueue(vid)
             ids.append(vid)
     if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "book":
@@ -1687,6 +1894,164 @@ def video_keep_here(vid: int):
     return {"ok": True}
 
 
+@app.get("/api/videos/{vid}/clips")
+def video_clips(vid: int):
+    """The AI clips made so far (the page shows each one as it is done, to be flagged while the step still runs):
+    open = the clip step is running, so a flag is made again at once on the same machine."""
+    _video(vid)
+    jobs._clip_watch[vid] = time.time()
+    sb = jobs.load_storyboard(vid) or {"scenes": []}
+    flags, taken = jobs.clip_flags(vid)
+    out = []
+    for i, sc in enumerate(sb["scenes"]):
+        f = jobs.clip_file(vid, i)
+        if f.exists() and (sc.get("video_prompt") or i in taken):
+            out.append({"i": i, "narration": sc.get("narration", ""), "t": int(f.stat().st_mtime), "flag": flags.get(i), "remade": i in taken})
+        elif i in taken:   # flagged and being made again now
+            out.append({"i": i, "narration": sc.get("narration", ""), "t": 0, "flag": taken[i], "redo": True})
+    cfg = (db.get_channel(_video(vid)["channel_id"]) or {}).get("config", {})
+    return {"open": vid in jobs._clips_open, "clips": out,
+            "wanted": min(sum(1 for sc in sb["scenes"] if sc.get("video_prompt")), int(cfg.get("ai_clips") or 0))}
+
+
+@app.post("/api/videos/{vid}/gate")
+def video_gate(vid: int, body: dict):
+    """The owner's answer at a review stop (gates.py): {"action": "go" | "stop", "notes": {item id: text}}. Go: the
+    notes are acted on and the video goes on by itself (a video already stopped there is queued again). Stop: the
+    video stops at this step and the rented GPU is given back."""
+    v = _video(vid)
+    notes = {str(k): str(t) for k, t in (body.get("notes") or {}).items() if str(t or "").strip()}
+    try:
+        got = gates.answer(vid, str(body.get("action") or ""), notes, str(body.get("step") or ""),
+                           float(body["opened"]) if body.get("opened") is not None else None)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    step = gates.STEPS.get(got["step"], got["step"])
+    if body.get("action") == "stop":
+        db.log(vid, f"Bạn bấm Dừng ở bước duyệt {step}: video dừng, trả máy GPU.")
+    else:
+        db.log(vid, f"Bạn duyệt {step}" + (f" với {len(notes)} góp ý: app sửa rồi tự đi tiếp." if notes else ": đi tiếp."))
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)   # (stopped but not yet marked "gate": the run's stop handler sees the answer and queues it)
+    return {"ok": True, **got}
+
+
+@app.get("/api/channels/{cid}/setfile/{path:path}")
+def channel_set_file(cid: int, path: str):
+    """A picture of the channel's character sets or place library (cast/<id>/...), for the review stops."""
+    root = cast._dir(cid).resolve()
+    f = (root / path).resolve()
+    if root not in f.parents or not f.is_file() or f.suffix.lower() not in (".jpg", ".png"):
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/videos/{vid}/clip_flag")
+def video_clip_flag(vid: int, body: dict):
+    """{"i": scene, "note": "...", "off": false}: a clip flagged while the clip step runs is made again at once on the
+    same machine (now: true); after that step the page keeps it for the finished video's review (now: false)."""
+    _video(vid)
+    i = int(body.get("i", -1))
+    note = " ".join(str(body.get("note") or "").split())[:300]
+    now = jobs.flag_clip(vid, i, note, bool(body.get("off")))
+    if now and not body.get("off"):
+        db.log(vid, f"Bạn đánh dấu clip cảnh {i + 1} lỗi" + (f" ({note})" if note else "") + ": sẽ làm lại ngay.")
+    return {"ok": True, "now": now}
+
+
+FIX_KINDS = ("clip", "image", "voice")
+
+
+def _unlink_soon(f: Path, tries: int = 12) -> None:
+    """Delete a file that a player may still be reading (Windows refuses while it is open): tried for a few seconds."""
+    for k in range(tries):
+        try:
+            f.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if k == tries - 1:
+                raise ValueError(f"File {f.name} đang được mở (trình phát video trên trang?). Đóng video rồi bấm lại.") from None
+            time.sleep(0.5)
+
+
+@app.post("/api/videos/{vid}/fix")
+def video_fix(vid: int, body: dict):
+    """The owner watched the video and flagged scenes: {"items": [{"i": scene, "what": ["clip"|"image"|"voice"],
+    "note": "..."}], "replace": true}. Only those parts are made again (a flagged picture takes its clip with it; the
+    note rewrites the picture / motion description first), then the video is rendered again; on YouTube the new
+    render goes up as a new video and, with "replace", the old one is deleted once it is up (YouTube cannot swap
+    the file of a video)."""
+    v = _video(vid)
+    _idle(v, "làm lại cảnh")
+    if v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+        _fail(ValueError("Video này chưa dựng xong."))
+    sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
+    items = [it for it in (body.get("items") or []) if isinstance(it, dict)]
+    picked: list[str] = []
+    voice = False
+    for it in items:
+        i = int(it.get("i", -1))
+        what = {w for w in (it.get("what") or []) if w in FIX_KINDS}
+        if not 0 <= i < len(sb["scenes"]) or not what:
+            continue
+        note = " ".join(str(it.get("note") or "").split())[:300]
+        sc = sb["scenes"][i]
+        audio, img = jobs.scene_files(vid, i)
+        if "voice" in what:
+            audio.unlink(missing_ok=True)
+            sc.pop("paced", None)
+            sc.pop("emoted", None)
+            voice = True
+        if "image" in what:
+            img.unlink(missing_ok=True)
+            jobs.alt_file(vid, i).unlink(missing_ok=True)
+            sc.pop("alt_prompt", None)
+            jobs.clip_file(vid, i).unlink(missing_ok=True)   # the clip is made from the picture
+        if "clip" in what:
+            jobs.clip_file(vid, i).unlink(missing_ok=True)
+            if note:
+                sc["clip_fault"] = note
+        if {"image", "clip"} & what:
+            sc["owner_fix"] = {k: note for k in ("image", "clip") if k in what}
+        picked.append(f"cảnh {i + 1} ({', '.join({'clip': 'clip', 'image': 'ảnh', 'voice': 'giọng'}[w] for w in sorted(what))})")
+    music = bool(body.get("music"))
+    if not picked and not music:
+        _fail(ValueError("Chưa đánh dấu cảnh nào."))
+    jobs.save_storyboard(vid, sb)
+    proj = jobs.project_dir(vid)
+    if music:   # a new background track with the same pass (one rental for both)
+        (proj / "music.mp3").unlink(missing_ok=True)
+        picked.append("nhạc nền mới")
+    for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ())):
+        _unlink_soon(proj / name)
+    meta = dict(v["meta"])
+    if meta.get("fb"):
+        meta["fb_before"] = [*meta.get("fb_before", []), meta.pop("fb")][-5:]
+    if v["youtube_id"]:
+        meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+    meta["delete_old"] = bool(body.get("replace", True)) and bool(meta.get("youtube_before") or meta.get("fb_before"))
+    meta["owner_fixes"] = [*meta.get("owner_fixes", []), {"at": time.time(), "items": items, "music": music}][-10:]
+    if music:
+        meta["music_n"] = int(meta.get("music_n", 0)) + 1
+    db.update_video(vid, meta=meta)
+    db.log(vid, "Làm lại theo đánh dấu của bạn: " + "; ".join(picked) + "."
+           + (" Khi bản mới lên YouTube xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
+    jobs.enqueue(vid)
+    return {"ok": True, "scenes": len(picked) - music}
+
+
+@app.post("/api/videos/{vid}/short/cut")
+def video_short_cut(vid: int):
+    """Cut the Short again from the finished video (the AI picks its stretch anew), to be watched before publishing."""
+    v = _video(vid)
+    if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
+        _fail(ValueError("Chỉ cắt lại Shorts khi video đã dựng xong và đang chờ duyệt."))
+    threading.Thread(target=jobs._cut_short_safe, args=(vid,), daemon=True).start()
+    return {"ok": True}
+
+
 @app.post("/api/videos/{vid}/{action}")
 def video_action(vid: int, action: str, body: dict | None = None):
     v = _video(vid)
@@ -1726,6 +2091,36 @@ def video_action(vid: int, action: str, body: dict | None = None):
         meta["delete_old"] = action == "revoice_replace" and bool(meta.get("youtube_before") or meta.get("fb_before"))
         db.update_video(vid, meta=meta)
         db.log(vid, "Đọc lại toàn bộ giọng theo thiết lập giọng hiện tại của kênh; kịch bản, ảnh, nhạc giữ nguyên." + (" Khi đăng bản mới xong sẽ xoá bản cũ." if meta["delete_old"] else ""))
+        jobs.enqueue(vid)
+    elif action in ("rebuild", "rebuild_replace"):
+        # The whole picture side made again in the channel's look as it is now (style, close framing, a clip for every
+        # scene, the badge): the script, the voices, the sound effects and the music are kept. Every scene is framed
+        # again (reframe), then all pictures, clips and the thumbnail are drawn anew.
+        sb = jobs.load_storyboard(vid)
+        if not sb or v["status"] not in ("review", "error", "cancelled", "published", "scheduled"):
+            _fail(ValueError("Video này chưa có kịch bản để dựng lại hình."))
+        sb["_todo"] = ["reframe", "shots"]
+        for k in ("visual_refs", "continuity_checked", "_prompts_before"):
+            sb.pop(k, None)
+        for sc in sb.get("scenes") or []:
+            sc.pop("image_fault", None)
+            sc.pop("owner_fix", None)
+        jobs.save_storyboard(vid, sb)
+        proj = jobs.project_dir(vid)
+        for i in range(len(sb.get("scenes") or [])):
+            for f in (*jobs.scene_files(vid, i)[1:], jobs.alt_file(vid, i), jobs.clip_file(vid, i)):
+                f.unlink(missing_ok=True)
+        # the sound mixed again too: a video whose music failed the first time gets its music now
+        for name in ("final.mp4", "final.key", "thumbnail.jpg", "scenes_at.json", "mix.wav"):
+            _unlink_soon(proj / name)
+        meta = dict(v["meta"])
+        if v["youtube_id"] and v["youtube_id"] not in (meta.get("youtube_before") or []):
+            meta["youtube_before"] = [*meta.get("youtube_before", []), v["youtube_id"]][-5:]
+        meta["delete_old"] = action == "rebuild_replace" and bool(meta.get("youtube_before"))
+        meta.pop("teaser_cut", None)
+        db.update_video(vid, meta=meta)
+        db.log(vid, "Dựng lại toàn bộ hình theo phong cách hiện tại của kênh: giữ kịch bản, giọng, tiếng động và nhạc; khuôn lại "
+                    "mọi cảnh, vẽ lại ảnh, làm clip, thumbnail rồi dựng lại" + (", xoá bản cũ trên YouTube sau khi bản mới lên." if meta["delete_old"] else "."))
         jobs.enqueue(vid)
     elif action in ("restyle", "restyle_replace"):
         # The pictures brought up to the period rules and the video made again, keeping the script, the voices, the music
@@ -1885,7 +2280,9 @@ def video_action(vid: int, action: str, body: dict | None = None):
             _fail(ValueError("Kênh chưa kết nối YouTube."))
         if v["status"] != "review" or not (jobs.project_dir(vid) / "final.mp4").exists():
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
-        db.update_video(vid, status="uploading", progress=0, error="")  # at once, so a second click cannot start a second upload
+        pv = str((body or {}).get("privacy") or "")   # who can see this one (and its Short), chosen when publishing
+        meta = {**v["meta"], "privacy": pv} if pv in ("private", "unlisted", "public") else v["meta"]
+        db.update_video(vid, status="uploading", progress=0, error="", meta=meta)  # at once, so a second click cannot start a second upload
         jobs.publish(vid)
     else:
         _fail(KeyError(action), 404)
@@ -2177,6 +2574,89 @@ def facts_save(cid: int, body: dict):
     return {"facts": cast.facts(cid)}
 
 
+# ------------------------------------------------------------------ a channel's overview: its YouTube face and how its videos get made
+@app.get("/api/channels/{cid}/overview")
+def channel_overview(cid: int):
+    from . import chstats, ytprofile
+
+    db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    return {"yt": ytprofile.view(cid), "stats": chstats.channel(cid)}
+
+
+@app.post("/api/channels/{cid}/yt/refresh")
+def channel_yt_refresh(cid: int):
+    from . import ytprofile
+
+    try:
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"Chưa đọc được kênh YouTube: {e}"))
+    return ytprofile.view(cid)
+
+
+@app.get("/api/channels/{cid}/yt/{name}.jpg")
+def channel_yt_image(cid: int, name: str):
+    from . import ytprofile
+
+    if name not in ("avatar", "banner"):
+        raise HTTPException(404)
+    f = ytprofile.folder(cid) / f"{name}.jpg"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "max-age=3600"})
+
+
+# the four turnaround views of a character (front, left, right, back), drawn in the background on request
+_ANGLES: dict[str, dict] = {}
+
+
+@app.get("/api/channels/{cid}/cast/{slug}/view/{view}.jpg")
+def cast_view(cid: int, slug: str, view: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if not who or view not in cast.ANGLES:
+        raise HTTPException(404)
+    f = cast.angle(cid, who["name"], view)
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/channels/{cid}/cast/{slug}/angles")
+def cast_angles_state(cid: int, slug: str):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    have = {v: bool(who and cast.angle(cid, who["name"], v).exists()) for v in cast.ANGLES}
+    return {**(_ANGLES.get(f"{cid}/{slug}") or {"running": False, "error": ""}), "have": have}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/angles")
+def cast_angles(cid: int, slug: str, body: dict | None = None):
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None) or _fail(KeyError("Không có nhân vật này"), 404)
+    key, again = f"{cid}/{slug}", bool((body or {}).get("again"))
+    st = _ANGLES.get(key)
+    if st and st.get("running"):
+        return st
+    st = _ANGLES[key] = {"running": True, "error": "", "doing": ""}
+
+    def work():
+        try:
+            for v in cast.ANGLES:
+                f = cast.angle(cid, who["name"], v)
+                if f.exists() and not again:
+                    continue
+                if again and v != "front":
+                    f.unlink(missing_ok=True)
+                st["doing"] = v
+                jobs.make_angle(ch, who, v)
+        except Exception as e:  # noqa: BLE001
+            st["error"] = str(e)[:300]
+        finally:
+            st["running"], st["doing"] = False, ""
+
+    threading.Thread(target=work, daemon=True).start()
+    return st
+
+
 @app.get("/api/channels/{cid}/cast/{slug}.jpg")
 def cast_portrait(cid: int, slug: str):
     who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
@@ -2362,6 +2842,250 @@ def cast_make(cid: int, slug: str):
     return {"cast": cast.view(cid)}
 
 
+@app.get("/api/channels/{cid}/learned")
+def channel_learned(cid: int):
+    """The picture rules the agent learned from the reviews (this machine's copy: never read from the server here)."""
+    from . import learn
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    try:
+        rules = learn.clean(json.loads(learn._local_file(ch).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        rules = []
+    return {"rules": [{**r, "settled": learn.settled(r)} for r in rules]}
+
+
+@app.post("/api/channels/{cid}/cast/{slug}/rename")
+def cast_rename(cid: int, slug: str, body: dict):
+    who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
+    if not who:
+        raise HTTPException(404)
+    try:
+        cast.rename(cid, who["name"], str(body.get("name") or ""))
+    except ValueError as e:
+        _fail(e)
+    return {"cast": cast.view(cid)}
+
+
+# --- the channel's banner: a picture of the owner's, or one drawn here, on the rented GPU or by an image API
+@app.post("/api/channels/{cid}/banner/draw")
+def channel_banner_draw(cid: int, body: dict):
+    from . import art
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    c = ch["config"]
+    place = str(body.get("place") or "")   # "local", "rent" or an image API's id
+    idea = str(body.get("idea") or "").strip() or (
+        f"A YouTube channel banner for the channel '{ch['name']}' about {c.get('niche') or c.get('topics') or 'its stories'}. "
+        f"Visual style: {c.get('style_prompt') or 'its own'}. A wide scene that says what the channel is about.")
+    try:
+        return art.start({"kind": "banner", "idea": idea, "prompt": str(body.get("prompt") or ""), "cfg": c,
+                          "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/channels/{cid}/banner")
+def channel_banner_set(cid: int, body: dict):
+    """{image: data: address} or {art: drawing id}: the picture becomes the channel's banner here and, when the channel
+    is signed in to YouTube, on YouTube."""
+    import base64
+    import tempfile
+
+    from . import art, ytprofile
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    raw = art.full(str(body.get("art") or "")) if body.get("art") else None
+    if raw is None and body.get("image"):
+        try:
+            raw = base64.b64decode(str(body["image"]).split(",", 1)[-1])
+        except ValueError:
+            raw = None
+    if not raw:
+        _fail(ValueError("Không đọc được ảnh (ảnh vẽ chỉ giữ một giờ: vẽ lại)."))
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "in.img"
+        src.write_bytes(raw)
+        try:
+            jpg = art._jpeg(src, (2560, 1440), 5_500_000)   # YouTube: 16:9, at least 2048 x 1152, under 6 MB
+        except Exception as e:  # noqa: BLE001
+            _fail(ValueError(f"Ảnh không mở được: {e}"))
+        out = ytprofile.folder(cid) / "banner.jpg"
+        out.write_bytes(jpg)
+        d = ytprofile.load(cid)
+        d["banner"] = "banner.jpg"
+        ytprofile._save(cid, d)
+        if not ch.get("yt_connected"):
+            return {"ok": True, "youtube": False, "note": "Đã đổi ảnh bìa ở đây. Kênh chưa đăng nhập YouTube nên chưa đưa lên YouTube."}
+        try:
+            youtube.set_banner(cid, out)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": True, "youtube": False, "note": f"Đã đổi ảnh bìa ở đây, nhưng YouTube chưa nhận: {str(e)[:240]}"}
+    return {"ok": True, "youtube": True, "note": "Đã đặt ảnh bìa mới cho kênh trên YouTube (YouTube có thể mất vài phút mới hiện)."}
+
+
+# --- a video of the channel's YouTube (made here or elsewhere): privacy, delete, a new thumbnail
+def _yt_channel(cid: int) -> dict:
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    if not ch.get("yt_connected"):
+        _fail(ValueError("Kênh chưa đăng nhập YouTube."))
+    return ch
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/privacy")
+def yt_video_privacy(cid: int, yid: str, body: dict):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    try:
+        youtube.set_privacy(cid, yid, str(body.get("privacy") or ""))
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/title")
+def yt_video_title(cid: int, yid: str, body: dict):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    title = " ".join(str(body.get("title") or "").split())
+    try:
+        youtube.set_title(cid, yid, title)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận: {youtube._reason(e)}"))
+    mine = next((v for v in db.list_videos() if v.get("youtube_id") == yid), None)   # a video made here keeps the same title
+    if mine:
+        db.update_video(mine["id"], title=title)
+    try:
+        ytprofile.refresh(cid)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/delete")
+def yt_video_delete(cid: int, yid: str):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    try:
+        youtube.delete_video(cid, yid)
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa xoá: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/draw")
+def yt_thumb_draw(cid: int, yid: str, body: dict):
+    """A new thumbnail background: from the owner's wish, else from the title and the channel's look."""
+    from . import art, ytprofile
+
+    ch = _yt_channel(cid)
+    item = next((i for i in ytprofile.load(cid).get("items") or [] if i.get("id") == yid), {})
+    c, want = ch["config"], str(body.get("req") or "").strip()
+    idea = (f"Thumbnail picture for the video '{item.get('title') or ''}' of the channel '{ch['name']}'. "
+            + (f"The owner wants: {want}. " if want else "Show its most dramatic moment, one character's strong emotion. ")
+            + f"Visual style: {c.get('style_prompt') or 'its own'}.")
+    place = str(body.get("place") or "")
+    try:
+        return art.start({"kind": "thumb", "idea": idea, "cfg": c, "provider": "comfyui" if place in ("local", "rent") else place, "place": place})
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/compose")
+def yt_thumb_compose(cid: int, yid: str, body: dict):
+    """The drawn background with the hook in big letters (the owner's words, else the AI's from the title); a preview."""
+    import base64
+
+    from . import art, ytprofile
+    from .pipeline import thumbnail as thumb
+
+    ch = _yt_channel(cid)
+    raw = art.full(str(body.get("art") or ""))
+    if not raw:
+        _fail(ValueError("Ảnh nền không còn (giữ một giờ): vẽ lại."))
+    item = next((i for i in ytprofile.load(cid).get("items") or [] if i.get("id") == yid), {})
+    words = str(body.get("text") or "").strip()
+    if words:
+        lines, hi = [x.strip() for x in words.split("/") if x.strip()][:3], ""
+    else:
+        try:
+            r = llm.ask("You write YouTube thumbnail text.", f"Video title: {item.get('title') or ''}\nLanguage: {ch['config'].get('language')}\n"
+                        + (f"The owner wants: {body.get('req')}\n" if body.get("req") else "")
+                        + "Write 2 or 3 very short lines (2-4 words each, at most 26 characters in all) in the video's language that make people click; "
+                        "and the one word to highlight. Never the whole title.",
+                        {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}}, "highlight": {"type": "string"}}, "required": ["lines", "highlight"]}, max_tokens=800)
+            lines, hi = [str(x) for x in r.get("lines") or []][:3], str(r.get("highlight") or "")
+        except Exception as e:  # noqa: BLE001
+            _fail(e)
+    d = config.DATA / "art"
+    d.mkdir(parents=True, exist_ok=True)
+    bg, out = d / f"thumbbg_{yid}.jpg", d / f"thumb_{yid}.jpg"
+    bg.write_bytes(raw)
+    try:
+        thumb.compose(bg, out, lines, hi, ch["config"].get("language") or "vi", "long")
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(out.read_bytes()).decode(), "lines": lines}
+
+
+@app.post("/api/channels/{cid}/yt/{yid}/thumb/set")
+def yt_thumb_set(cid: int, yid: str):
+    from . import ytprofile
+
+    _yt_channel(cid)
+    out = config.DATA / "art" / f"thumb_{yid}.jpg"
+    if not out.exists():
+        _fail(ValueError("Chưa có thumbnail mới: vẽ trước."))
+    try:
+        youtube.set_thumbnail(cid, yid, out)
+        ytprofile.refresh(cid)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"YouTube chưa nhận thumbnail: {youtube._reason(e)}"))
+    return {"ok": True}
+
+
+# --- the reviewer's notes, read by an adviser: what to change so they stop coming back
+@app.post("/api/channels/{cid}/review/advise")
+def channel_review_advise(cid: int):
+    from . import chstats
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise HTTPException(404)
+    r = (chstats.channel(cid) or {}).get("review") or {}
+    notes = [f"[{n.get('severity')}] {n.get('problem')}" for n in r.get("latest") or []]
+    if not notes:
+        _fail(ValueError("Chưa có nhận xét nào của reviewer để tư vấn."))
+    c = ch["config"]
+    prompt = (f"A YouTube channel '{ch['name']}' makes {('story' if c.get('content_type') == 'story' else 'explainer')} videos in {c.get('language')} with AI "
+              f"(an AI writer, an AI picture model drawing each scene, an AI reviewer). Its reviewer keeps raising these problems:\n" + "\n".join(notes)
+              + "\n\nThe kinds that come back most: " + ", ".join(f"{g['name']} ({g['n']})" for g in r.get("groups") or [])
+              + f"\n\nThe channel's look prompt: {c.get('style_prompt') or '(none)'}\nIts recurring characters: {c.get('recurring') or '(none)'}\n\n"
+              "Advise the owner, in Vietnamese, plainly and briefly: what is behind these problems and what to change so they stop. "
+              "For each tip say where in the app to change it: one of 'Nhân vật' (characters' looks), 'Thiết lập kênh' (the channel's settings: look prompt, rules), "
+              "'Nhân sự' (which AI does a job), 'Xưởng' (which model draws), or 'Không cần sửa' when the reviewer is being too strict.")
+    schema = {"type": "object", "properties": {"summary": {"type": "string"}, "tips": {"type": "array", "items": {"type": "object", "properties": {
+        "problem": {"type": "string"}, "fix": {"type": "string"}, "where": {"type": "string"}}, "required": ["problem", "fix", "where"]}}}, "required": ["summary", "tips"]}
+    try:
+        out = llm.ask_as("reviewer", "You advise the owner of an AI video channel. Short, concrete, no jargon.", prompt, schema, max_tokens=3000)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+    return {"summary": str(out.get("summary") or ""), "tips": (out.get("tips") or [])[:6]}
+
+
 @app.post("/api/channels/{cid}/cast/{slug}/remove")
 def cast_remove(cid: int, slug: str):
     who = next((c for c in cast.load(cid) if cast.slug(c["name"]) == slug), None)
@@ -2489,6 +3213,35 @@ def system_agent(body: dict):
         _fail(e)
 
 
+@app.get("/api/peer")
+def api_peer():
+    """What this machine says about itself to the owner's other machines (app/peers.py)."""
+    from . import peers
+
+    return peers.card()
+
+
+@app.get("/api/peers")
+def api_peers(fresh: int = 0):
+    """The owner's machines around: found on his Tailscale network, each asked directly."""
+    from . import peers, tailnet
+
+    st = tailnet.status()
+    note = "" if st["online"] else "Máy này chưa vào mạng Tailscale nên không thấy máy nào khác." if st["installed"] else "Máy này chưa cài Tailscale nên không thấy máy nào khác."
+    return {"me": {**peers.card(), "ip": st["ip"], "dns": st["name"]}, "machines": peers.scan(force=bool(fresh)) if st["online"] else [], "note": note}
+
+
+@app.post("/api/peers/tell")
+def api_peers_tell(body: dict):
+    """Send a request to the AI on another of the owner's machines (it runs commands there)."""
+    from . import peers
+
+    try:
+        return peers.tell(str(body.get("url") or ""), str(body.get("prompt") or ""))
+    except ValueError as e:
+        _fail(e)
+
+
 @app.get("/api/system/tailscale")
 def system_tailscale():
     from . import tailnet
@@ -2563,9 +3316,161 @@ def comfy_action(action: str):
     return {"ok": True}
 
 
+def _me(request: Request) -> dict | None:
+    u = getattr(request.state, "user", None)
+    if not u:
+        return None
+    return {k: u.get(k) for k in ("email", "name", "picture", "role", "channels", "themes", "modes")}
+
+
+def _mine(request: Request, cid: int) -> bool:
+    u = getattr(request.state, "user", None)
+    return not u or u.get("role") == "owner" or cid in (u.get("channels") or [])
+
+
+@app.get("/api/channels/{cid}/charts")
+def channel_charts(cid: int):
+    """The channel's last 28 days from YouTube Analytics (asked at most every 10 minutes)."""
+    if not db.get_channel(cid):
+        _fail(KeyError("Không có kênh này"), 404)
+    hit = _CHARTS.get(cid)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    try:
+        data = youtube.charts(cid)
+    except Exception as e:  # noqa: BLE001 - said on the page
+        _fail(ValueError(str(e)))
+    _CHARTS[cid] = (time.time(), data)
+    return data
+
+
+_CHARTS: dict = {}
+
+
+@app.get("/api/usage")
+def usage_page():
+    """Everything the app has used: AI tokens per AI (Claude Code, Claude API, Codex), calls and money per API, hours
+    and money of rented GPUs, and the token/time summary by today, this month and in all."""
+    from . import rent
+    try:
+        gpu = rent.totals()
+    except Exception:  # noqa: BLE001 - no rentals yet
+        gpu = {"all": {"n": 0, "hours": 0, "cost": 0}, "month": {"n": 0, "hours": 0, "cost": 0}}
+    return {"summary": _usage_summary(), "spend": _spend_view(), "gpu": gpu}
+
+
+@app.get("/api/models")
+def models_list(where: str = "local"):
+    """The model files a factory can use: on this machine (ComfyUI's models folder) or on the rented GPU (what has been
+    pushed to R2's vf-models), grouped by their folder."""
+    files: list[dict] = []
+    if where == "rent":
+        from . import r2
+        try:
+            files = r2.model_files()
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            return {"where": where, "files": [], "error": f"Không đọc được R2: {e}"[:300]}
+        if not files and not config.get("gpu_r2_key_id"):
+            return {"where": where, "files": [], "error": "Chưa có khoá R2 chỉ đọc (Cài đặt › Cloudflare R2)."}
+    else:
+        from .setup import comfy as _comfy
+        root = _comfy.models_dir()
+        if root.is_dir():
+            for f in root.rglob("*"):
+                if f.is_file() and f.suffix.lower() in (".safetensors", ".ckpt", ".pt", ".pth", ".gguf", ".bin", ".onnx", ".sft"):
+                    files.append({"key": f.relative_to(root).as_posix(), "size": f.stat().st_size})
+        if not files:
+            return {"where": where, "files": [], "error": "Máy này chưa có model nào trong ComfyUI." if root.is_dir() else "Máy này chưa cài ComfyUI."}
+    files.sort(key=lambda x: x["key"])
+    return {"where": where, "files": [{**f, "group": f["key"].split("/")[0] if "/" in f["key"] else ""} for f in files]}
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    u = accounts.user_for(request.cookies.get("vf_session"))
+    try:
+        accounts._client(); ready = True
+    except ValueError:
+        ready = False
+    return {"enabled": accounts.enabled(), "me": {k: u.get(k) for k in ("email", "name", "picture", "role", "channels", "themes", "modes")} if u else None, "client": ready}
+
+
+@app.get("/api/auth/google")
+def auth_google(request: Request):
+    from fastapi.responses import RedirectResponse
+    try:
+        return RedirectResponse(accounts.start(f"{request.url.scheme}://{request.headers.get('host')}"))
+    except ValueError as e:
+        return HTMLResponse(f"<p>{e}</p><p><a href='/'>Quay lại</a></p>", status_code=400)
+
+
+@app.get("/api/auth/google/callback")
+def auth_google_back(request: Request, state: str = "", code: str = "", error: str = ""):
+    from fastapi.responses import RedirectResponse
+    import html as _html
+    if error or not code:
+        return RedirectResponse("/#/login?err=" + urllib.parse.quote(error or "Đã huỷ đăng nhập."))
+    try:
+        token = accounts.finish(state, code)
+    except Exception as e:  # noqa: BLE001 - refused, expired, or Google said no: shown on the sign-in page
+        return RedirectResponse("/#/login?err=" + urllib.parse.quote(str(e)[:200]))
+    r = RedirectResponse("/")
+    r.set_cookie("vf_session", token, max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    return r
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    accounts.logout(request.cookies.get("vf_session"))
+    r = JSONResponse({"ok": True})
+    r.delete_cookie("vf_session")
+    return r
+
+
+@app.get("/api/accounts")
+def accounts_list(request: Request):
+    return accounts.view(getattr(request.state, "user", None))
+
+
+@app.put("/api/accounts/{email}")
+def accounts_save(email: str, body: dict):
+    try:
+        accounts.save_user(email, body or {})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.delete("/api/accounts/{email}")
+def accounts_remove(email: str):
+    try:
+        accounts.remove_user(email)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+# The owner's theme library (the portal's "Kho hình theo theme", brought to this machine): media.json holds, for each
+# look (full = セクシー, calm = まったり, funny = おもしろ) and each place, the pictures and clips to show
+# ({theme: {slot: {items: [{src, kind, poster?}]}}, _gone: {..: src}}); the owner's own files sit beside it.
+(config.DATA / "media").mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/api/media")
+def media_library():
+    f = config.DATA / "media" / "media.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+app.mount("/media", StaticFiles(directory=config.DATA / "media"), name="media")

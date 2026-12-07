@@ -4,11 +4,13 @@
 //   pushTest    (owner / member)             -> a test notification to this person's own devices
 //   pushOnJob       a video's status changed -> "chờ bạn duyệt", "đã đăng", "bị lỗi" to the owner and the channel's managers
 //   pushOnMachine   a machine paused itself  -> to the owner
+//   pushOnNotice    the owner posted a warning (hub/notices) -> the owner and the managers of its channels, kept on screen
 //   pushWatch       every 5 minutes          -> a machine that fell silent (once per outage), runs hot, or is short of disk
 //
 // Data:
 //   vfpush/vapid                      {publicKey, privateKey, at}   made here at first use; no rule lets a client read it
 //   vfpush/sent/<uid>/<job id>        {s, e, at}   the last status pushed for a video, and the event that caused it
+//   vfpush/n/<uid>/<notice id>        {e, at}   a posted warning was pushed (once)
 //   vfpush/m/<uid>/<worker id>        {alert: {t, e, at}, off, hot, disk, key: {t, at}}   what was already said about a machine
 //   vfsub/<owner uid>/<who>/<device>  {endpoint, p256dh, auth, at, ua}   written by the browser itself (database.rules.json);
 //                                     who = "owner" or a member's email key, device = first 32 hex of sha256(endpoint)
@@ -168,6 +170,37 @@ exports.pushOnMachine = onValueWritten({ ref: "/vf/{uid}/workers/{worker}/info/a
   console.log(`machine ${worker} paused:`, JSON.stringify(r));
 });
 
+// ---------------------------------------------------------------- a warning the owner posted (hub/notices/<id>)
+// {title, body, channels: {key: true}, link}: to the owner and the managers of those channels (no channels: every
+// member). It stays on their screen until tapped (sticky) and shows even with the admin pages open (force).
+function noticeMessage(id, n) {
+  const link = String(n.link || ""), url = /^#\/hub(\/[\w%,.-]*)*(\?[\w=&%-]*)?$/.test(link) ? link : hubLink();
+  return { title: cut(`⚠ ${n.title}`, 80), body: cut(n.body || "", 300), tag: `notice-${id}`, url, at: now(), force: true, sticky: true };
+}
+exports.pushOnNotice = onValueWritten({ ref: "/vf/{uid}/hub/notices/{id}", region: REGION, ...SMALL }, async (event) => {
+  const { uid, id } = event.params, before = event.data.before.val(), n = event.data.after.val();
+  if (n == null) return db().ref(`vfpush/n/${uid}/${id}`).remove();  // taken down: so is its marker
+  if (before != null || typeof n !== "object" || !n.title) return;   // said once, when it is posted; an edit is not news
+  const subs = (await db().ref(`vfsub/${uid}`).get()).val();
+  if (!subs) return;
+  let managers = null, members = null;
+  if (Object.keys(subs).some((w) => w !== "owner")) {
+    members = (await db().ref(`vfm/${uid}`).get()).val() || {};
+    const keys = Object.keys(n.channels || {}).filter((k) => /^[\w-]{1,80}$/.test(k)).slice(0, 20);
+    if (!keys.length) managers = members;
+    else {
+      managers = {};
+      for (const k of keys) Object.assign(managers, (await db().ref(`vf/${uid}/channels/${k}/managers`).get()).val() || {});
+    }
+  }
+  const targets = pickTargets(subs, managers, members, false);
+  if (!targets.length) return;
+  const once = Object.assign(() => true, { mark: {} });
+  if (!(await firstTime(db().ref(`vfpush/n/${uid}/${id}`), event.id, once, 365 * 86400000))) return;
+  const r = await send(uid, targets, noticeMessage(id, n), 3 * 86400);
+  console.log(`notice ${id}:`, JSON.stringify(r));
+});
+
 // ---------------------------------------------------------------- machines that fell silent, run hot, are short of disk
 // A machine that is off writes nothing, so nothing can trigger on it: this looks every 5 minutes instead.
 // Only owners with a device subscribed are looked at; a quiet round reads a few small records and writes nothing.
@@ -211,4 +244,4 @@ exports.pushTest = onCall(SMALL, async (req) => {
   return r;
 });
 
-exports._test = { jobNews, jobMessage, machineNews, pickTargets, endpointOk, hubLink, cut, firstTime, send, vapid, watchAll };
+exports._test = { jobNews, jobMessage, noticeMessage, machineNews, pickTargets, endpointOk, hubLink, cut, firstTime, send, vapid, watchAll };

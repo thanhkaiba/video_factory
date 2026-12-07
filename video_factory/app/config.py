@@ -103,6 +103,8 @@ DEFAULTS: dict = {
     "helper_machines": "",   # only these machines (ids, comma separated); empty = any free one
     # this machine draws pictures for another of the owner's machines when it has nothing of its own to do
     "lend_gpu": True,
+    "login_alarm": False,   # say out loud when Claude Code is signed out (loginalarm.py): off, the owner 2026-12-07
+    "peer_commands": True,   # the owner's other machines may send this one commands (app/peers.py tell): on by default
     "comfy_dir": "",  # empty = tools/ComfyUI
     "comfy_autostart": True,
     "comfy_extra_args": "",
@@ -132,6 +134,8 @@ DEFAULTS: dict = {
     "continuity_redraws": 8,  # scenes the whole-video continuity check may redraw, once each
     "torch_index": "cu128",
     "hf_token": "",
+    "borrow_pairing": "",   # a pairing code used only to ask the owner's other machines to draw (cloud.borrowing): the machine stays its own
+    "hf_trial_tokens": "",   # the team's other Hugging Face tokens, one per line: the free trial bench only (trialspace.py)
     "asr_model": "small",  # faster-whisper model that recognises speech in Vietsub source videos
     # Voice engines (HTTP)
     "aivis_url": "http://127.0.0.1:10101",
@@ -150,9 +154,14 @@ DEFAULTS: dict = {
     "clip_height": 480,  # 480 or 720
     # YouTube
     "youtube_client_secret": "",  # JSON text of the OAuth client (Desktop app)
+    "handoff_lan": True,       # a video handed to another machine goes over the local network first (Storage only if that fails)
+    "handoff_lan_port": 8766,  # the port this machine offers its handed-over videos on (only that folder, each file behind its own key)
+    "google_login_client": "",  # JSON of the Google OAuth client used to sign in to the app (empty: the YouTube client)
     "claude_ok": False,  # a test call through Claude Code succeeded (so it is signed in)
     "setup_done": False,  # first-run setup (machine analysis) finished or skipped
-    "onboard_done": False,  # the first-run "import from an old install" card was used or dismissed
+    "onboard_done": False,
+    "local_image": None, "local_voice": None, "local_music": None,   # this machine's own models offered in Xưởng (None: unless machine_mode is "rent")
+    "machine_mode": "",  # chosen on first run: "local" (models on this machine's card) or "rent" (GPU rented by the hour: the machine pages are hidden)  # the first-run "import from an old install" card was used or dismissed
     # Self-healing (app/selfheal.py): watch video generation, apply safe workarounds, report or fix bugs
     "selfheal_enabled": True,  # watch failures and apply safe workarounds (retry, reinstall a tool, switch image source)
     "selfheal_ai": "claude_code/claude-sonnet-5-5",  # the AI that diagnoses failures ("provider/model")
@@ -164,6 +173,7 @@ DEFAULTS: dict = {
     # by the hour for the batch, then the machine is destroyed. This machine keeps the script, the edit, the render and
     # the uploads. Off by default; only with the portal (cloud) off.
     "gpu_rent": False,
+    "gpu_image_model": "flux3",     # the pictures' model on the rented machine: flux3 (Klein) | qwen21 (Qwen-Image 2.1)
     "gpu_provider": "vast",         # vast | runpod: the first one asked (Vast.ai: more cards, cheaper)
     "gpu_fallback": True,           # no card at the price on the first provider: try the other one (when it has a key)
     "gpu_runpod_key": "",           # RunPod API key (or env VF_RUNPOD_API_KEY)
@@ -230,16 +240,53 @@ _run = threading.local()
 QUALITY = {"hd": {"image_long_edge": 1344, "clip_height": 480}, "fhd": {"image_long_edge": 1920, "clip_height": 720}}
 
 
-def channel_overrides(cfg: dict) -> dict:
+# A channel's Xưởng says, step by step, where each step's machine work runs: this machine ("local") or the rented GPU
+# ("rent"); a step given to an API runs at that API whatever this says. "where" {step: "local"|"rent"} per step, else
+# the channel's "factory" for all, else the machine's own choice (""). A video's thread switches as it goes (use_step).
+STEPS = ("voice", "image", "clip", "music")
+STEP_OF_STAGE = {"voice": "voice", "transcribe": "voice", "refs": "image", "images": "image", "sheets": "image",
+                 "thumbnail": "image", "clips": "clip", "sound": "music"}
+
+
+def step_where(cfg: dict, step: str) -> str:
+    w = cfg.get("where") if isinstance(cfg.get("where"), dict) else {}
+    if w.get(step) in ("local", "rent"):
+        return w[step]
+    return cfg["factory"] if cfg.get("factory") in ("local", "rent") else ""
+
+
+def step_rented(cfg: dict, step: str) -> bool:
+    """Does this step of the channel's videos run on the rented GPU?"""
+    w = step_where(cfg, step)
+    if w:
+        return w == "rent"
+    s = load_settings()
+    return s.get("machine_mode") == "rent" if s.get("machine_mode") else bool(s.get("gpu_rent"))
+
+
+def channel_overrides(cfg: dict, step: str = "") -> dict:
     out = dict(QUALITY.get(str(cfg.get("quality") or ""), {}))
     if cfg.get("image_workflow"):
         out["image_workflow"] = cfg["image_workflow"]
+    w = step_where(cfg, step or "image")   # outside a step (a portrait, a redrawn picture): where its pictures are drawn
+    if w:
+        out["gpu_rent"] = w == "rent"
+    if cfg.get("gpu_provider") in ("vast", "runpod"):
+        out["gpu_provider"] = cfg["gpu_provider"]
+    if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)
+        out["image_qa"] = cfg["image_qa"] == "on"
     return out
 
 
 def use_channel(cfg: dict | None) -> None:
     """This thread now works for that channel (None: for no channel)."""
     _run.vals = channel_overrides(cfg) if cfg else {}
+
+
+def use_step(cfg: dict | None, stage: str) -> None:
+    """A video's thread enters a stage: its step's place (this machine or the rented GPU) applies from now on (and to
+    the threads it starts, which copy these values)."""
+    _run.vals = channel_overrides(cfg, STEP_OF_STAGE.get(stage, "")) if cfg else {}
 
 
 @contextmanager
@@ -259,18 +306,28 @@ def for_channel(cfg: dict | None):
 RENTED = {"image_workflow": "flux3_klein.json", "video_workflow": "video_wan2_2_i2v.json", "music_workflow": "music_ace_step_1_5_xl_sft.json",
           "comfy_helpers": "", "helpers_on": False, "lend_gpu": False, "comfy_autostart": False}
 REMOTE: dict = {}
+# "gpu_image_model": the pictures' model on the rented machine (it pulls only that one: VF_IMAGE_MODEL)
+RENTED_IMAGE = {"flux3": "flux3_klein.json", "qwen21": "qwen_image_2_1_bf16.json"}
+
+
+def rented_image_model() -> str:
+    m = str(load_settings().get("gpu_image_model") or "flux3")
+    return m if m in RENTED_IMAGE else "flux3"
 
 
 def rented() -> bool:
-    """Is "GPU thuê" on?"""
-    return bool(load_settings().get("gpu_rent"))
+    """Is "GPU thuê" on? (for the channel this thread works for, when it chose; else for the machine)"""
+    vals = getattr(_run, "vals", None) or {}
+    return bool(vals["gpu_rent"] if "gpu_rent" in vals else load_settings().get("gpu_rent"))
 
 
 def get(key: str):
     settings = load_settings()
-    if settings.get("gpu_rent"):
+    if rented():
         if key in REMOTE:
             return REMOTE[key]
+        if key == "image_workflow":
+            return RENTED_IMAGE[rented_image_model()]
         if key in RENTED:
             return RENTED[key]
     vals = getattr(_run, "vals", None)

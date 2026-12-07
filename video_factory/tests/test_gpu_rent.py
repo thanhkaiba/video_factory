@@ -249,7 +249,9 @@ class TestRentLifecycle(RentCase):
         self.assertEqual(body["cloudType"], "COMMUNITY")
         self.assertEqual(body["ports"], ["8000/http"])
         self.assertGreaterEqual(len(env["VF_GPU_TOKEN"]), 32)
-        self.assertEqual(env["VF_FEATURES"], "align,clips,images,music,sfx,tts")
+        # the voice's model at boot; the rest pulled after it, in the order the video needs them
+        self.assertEqual(env["VF_FEATURES"], "tts")
+        self.assertEqual(env["VF_LATER_FEATURES"], "align,clips,images,music,sfx")
         self.assertEqual((env["R2_ACCESS_KEY_ID"], env["R2_SECRET_ACCESS_KEY"], env["R2_ENDPOINT"]), ("ro-id", "ro-secret", "https://acct.r2.example"))
         self.assertNotIn("rp-key", json.dumps(env))                       # the owner's provider key never goes to the pod
         pod = self.prov.pods["pod1"]
@@ -826,9 +828,17 @@ class TestBatchQueue(RentCase):
             self.assertEqual(sorted(wrote), sorted(vids))
             self.assertEqual(self.prov.creates(), [])   # nothing rented while writing
             self.assertTrue(jobs._gpu_wanted())
+            # paused by hand (before the clips, to redraw pictures): the waiting videos hold no rented GPU
+            jobs._pause.update(until=time.time() + 3600, reason="t", manual=True)
+            try:
+                self.assertFalse(jobs._gpu_wanted())
+            finally:
+                jobs._pause.update(until=0.0, reason="", manual=False)
             self.assertTrue(jobs._rent_ready(db.get_video(vids[0])))
             self.assertEqual(len(self.prov.creates()), 1)
-            self.assertEqual(set(self.prov.creates()[0][3]["env"]["VF_FEATURES"].split(",")), {"images", "clips", "music", "tts", "sfx"})
+            env = self.prov.creates()[0][3]["env"]
+            self.assertEqual(env["VF_FEATURES"], "tts")   # the rest is pulled in the background
+            self.assertEqual(set(env["VF_LATER_FEATURES"].split(",")), {"images", "music", "sfx", "clips"})
         finally:
             for v in vids:
                 db.update_video(v, status="done")
@@ -849,3 +859,90 @@ class TestBatchQueue(RentCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+
+class ReviewAndClipChoiceTest(unittest.TestCase):
+    def test_a_channel_can_switch_the_picture_and_clip_review_off_or_on(self):
+        from app import config
+
+        self.assertIs(config.channel_overrides({"image_qa": "off"})["image_qa"], False)
+        self.assertIs(config.channel_overrides({"image_qa": "on"})["image_qa"], True)
+        self.assertNotIn("image_qa", config.channel_overrides({"image_qa": ""}))   # the machine's setting
+
+    def test_wan_clips_only_where_people_fill_the_picture(self):
+        from app.jobs import wan_fits
+
+        self.assertTrue(wan_fits({"cast": ["Thảo"], "shot": "medium"}))
+        self.assertTrue(wan_fits({"cast": ["Thảo"], "shot": "hands"}))
+        self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "wide"}))          # strangers walk into the empty lane
+        self.assertFalse(wan_fits({"cast": ["Thảo"], "shot": "establishing"}))
+        self.assertFalse(wan_fits({"cast": ["Bà Nhung"], "shot": "aerial"}))       # a yard seen from above: the same
+        self.assertFalse(wan_fits({"cast": [], "shot": "close"}))               # a picture with nobody: somebody comes
+
+    def test_a_line_is_lip_synced_only_where_the_mouth_is_seen(self):
+        from app.pipeline import lipsync
+
+        line = "Thảo nói: “Chị không lấy của ai cái gì.”"
+        self.assertTrue(lipsync.wanted({"cast": ["Thảo"], "shot": "close", "narration": line}))
+        self.assertTrue(lipsync.wanted({"cast": ["Thảo"], "shot": "over_shoulder", "narration": line}))
+        for shot in ("hands", "group_back", "pov", "wide", "aerial"):
+            self.assertFalse(lipsync.wanted({"cast": ["Thảo"], "shot": shot, "narration": line}), shot)
+
+
+
+class VastLogsWaitTest(unittest.TestCase):
+    """The log file behind request_logs' link appears a few seconds later: it is polled, not read once."""
+
+    def test_the_address_is_found_when_the_log_file_comes_late(self):
+        from unittest import mock
+        from app import http, rent
+
+        calls = {"n": 0}
+
+        def fake_request(url, **kw):
+            calls["n"] += 1
+            if calls["n"] < 4:
+                raise http.HttpError(f"GET {url} -> HTTP 404: not yet")
+            return b"[boot] tunnel\nVF_GPU_URL=https://abc-def.trycloudflare.com\n"
+
+        v = rent.Vast.__new__(rent.Vast)
+        with mock.patch.object(rent.Vast, "_req", return_value={"result_url": "https://logs.example/x"}), \
+                mock.patch.object(rent.http, "request", side_effect=fake_request), mock.patch.object(rent.time, "sleep"):
+            self.assertEqual(v.url("123"), "https://abc-def.trycloudflare.com")
+        self.assertEqual(calls["n"], 4)
+
+
+class OfferByWholeCostTest(unittest.TestCase):
+    """A host a little dearer by the hour but with cheap bandwidth wins when the whole rental costs less."""
+
+    def test_offers_are_ranked_by_the_whole_rental(self):
+        from app import rent
+
+        cheap_hour = {"dph_total": 0.402, "inet_down_cost": 0.02, "inet_up_cost": 0.02}
+        cheap_line = {"dph_total": 0.418, "inet_down_cost": 0.0013, "inet_up_cost": 0.0013}
+        need = {"hours": 6.5, "down_gb": 145, "up_gb": 3}
+        self.assertLess(rent.rental_cost(cheap_line, need), rent.rental_cost(cheap_hour, need))
+        self.assertEqual(sorted([cheap_hour, cheap_line], key=lambda o: rent.rental_cost(o, need))[0], cheap_line)
+
+    def test_need_counts_the_models_of_the_features(self):
+        from app import rent
+
+        n = rent.rental_need({"tts", "images"})
+        self.assertEqual(n["down_gb"], rent.IMAGE_GB + 45)
+
+
+class VastDirectPortTest(unittest.TestCase):
+    """When the cloudflared tunnel gives no address, the machine's own mapped port is used."""
+
+    def test_no_tunnel_falls_back_to_the_mapped_port(self):
+        from unittest import mock
+        from app import rent
+
+        v = rent.Vast.__new__(rent.Vast)
+        log = "[boot] tunnel\n[boot] cloudflared gave no address (see x)\n[boot] ready\n"
+        inst = {"instances": {"public_ipaddr": "1.2.3.4", "ports": {"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "41234"}]}}}
+        with mock.patch.object(rent.Vast, "logs", return_value=log), mock.patch.object(rent.Vast, "_req", return_value=inst):
+            self.assertEqual(v.url("9"), "http://1.2.3.4:41234")
+        with mock.patch.object(rent.Vast, "logs", return_value="[boot] tunnel\n"):
+            self.assertIsNone(v.url("9"))   # still waiting for the tunnel

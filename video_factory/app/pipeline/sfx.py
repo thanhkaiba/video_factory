@@ -195,7 +195,7 @@ def queries(cues: list[dict]) -> dict[str, list[str]]:
         return {}
     listing = "\n".join(f"CUE {k}: {c['want']}" + (" (a long background bed for a place)" if c.get("ambience") else "") + (f"\n  story line: {c['line'][:160]}" if c.get("line") else "") for k, c in enumerate(cues))
     try:
-        got = llm.ask(
+        got = llm.ask_as("sound", 
             "You search free sound-effect libraries (Freesound, Wikimedia Commons) for a film's sound editor. For each wanted "
             "sound write 4 search phrases of 2-3 English words each, best first, the way such recordings are really titled "
             "and tagged there: the object and the action in plain library words ('metal pipe hit', 'wood knock', 'bamboo "
@@ -285,7 +285,7 @@ def choose(cues: list[dict]) -> dict[int, list[dict]]:
             what = "background bed for a place (loops quietly under the whole stretch)" if c["ambience"] else f"effect, heard for about {c['seconds']:.1f} s" + (" ALONE while the narrator is silent" if c.get("beat") else "")
             listing.append(f"CUE {k}: wanted sound: {c['want']}\n  use: {what}\n  line of the story: {c.get('line') or '-'}\n  candidates:\n{rows}")
         try:
-            got = llm.ask(
+            got = llm.ask_as("sound", 
                 "You are the sound editor of a narrated story video. For each cue you are given the sound the director "
                 "asked for, the line it belongs to, and candidate recordings found in a free library (you see their "
                 "title, length and tags, not the audio). Choose the ONE candidate that is clearly that sound, or 0 "
@@ -542,10 +542,13 @@ def mm_run(items: list[dict], log=print) -> dict:
     """items: [{key, prompt, negative, seconds, video, image, seed, out(.wav)}] -> {key: {ok} | {error}}: one MMAudio
     process for all of them (the model is loaded once). Raises SfxError when MMAudio itself does not run."""
     if config.rented():   # "GPU thuê": the same sounds made on the rented GPU, each written to its "out"
-        from .. import gpu_remote
+        from .. import gpu_remote, rent
 
         try:
+            rent.ensure(log, {"sfx"})   # MMAudio's weights may still be coming in the background
             return gpu_remote.sfx(items, config.get("mmaudio_variant") or MM_VARIANT)
+        except rent.RentError as e:
+            raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
         except (gpu_remote.GpuError, http.HttpError) as e:
             raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
     work = _store() / "mmaudio"
@@ -597,6 +600,8 @@ def _mm_made(cues: list[dict], keys: list[int], out: dict[int, Path], log, heard
     """Each cue's sound made by MMAudio from its scene's picture, listened to, and used where it is heard as the wanted
     sound MORE surely than what the libraries gave (or where they gave nothing)."""
     keys = keys[:GEN_MAX]
+    if not keys:   # every effect already heard as surely right: nothing to make (an empty list sent to the rented GPU
+        return     # was refused, and MMAudio then counted as broken for six hours, the places' beds too)
     work = _store() / "mmaudio"
     work.mkdir(parents=True, exist_ok=True)
     items = []

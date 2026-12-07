@@ -96,6 +96,42 @@ def test_engine_not_in_r2_goes_to_hugging_face(r2, monkeypatch):
     assert called == ["voxcpm"] and rep["errors"] == [] and rep["files"]["engine:voxcpm"]["done"] is True
 
 
+def test_a_sound_model_that_does_not_come_leaves_the_machine_ready_without_sounds(r2, monkeypatch):
+    """MMAudio's weights from Hugging Face cut in the middle: the boot is not an error (the video goes on without AI
+    sounds), but the voice is: it fails the boot."""
+    s, s3, _, vox = r2
+    mf = s.models_file
+    mf.write_text(mf.read_text() + """  mmaudio:
+    features: [sfx]
+    prefix: engines/mmaudio/
+    dest: {d}
+    check: weights/x.pth
+    hf: {{fetch: mmaudio}}
+""".format(d=vox.parent / "mmaudio"))
+
+    def hf(name, e, log):
+        raise RuntimeError("ChunkedEncodingError: connection broken")
+
+    monkeypatch.setattr(pull, "_hf_fetch", hf)
+    rep = pull.run(s, {"images", "sfx"}, s3=s3, log=lambda m: None)
+    assert rep["errors"] == [] and rep["failed"] == ["sfx"] and "connection broken" in rep["warnings"][0]
+    rep = pull.run(s, {"tts"}, s3=s3, log=lambda m: None)
+    assert rep["failed"] == [] and any("voxcpm" in e for e in rep["errors"])
+
+
+def test_hugging_face_is_tried_again_after_a_cut(r2, monkeypatch, tmp_path):
+    runs = []
+
+    class R:
+        def __init__(self, code):
+            self.returncode, self.stdout, self.stderr = code, "", "cut"
+
+    monkeypatch.setattr(pull.subprocess, "run", lambda *a, **k: runs.append(1) or R(1 if len(runs) < 3 else 0))
+    monkeypatch.setenv("VF_HF_RETRY_S", "0")
+    pull._hf_fetch("mmaudio", {"dest": str(tmp_path / "mm"), "hf": {"fetch": "mmaudio"}}, lambda m: None)
+    assert len(runs) == 3
+
+
 def test_no_r2_credentials_is_said_plainly(r2):
     s, _, _, _ = r2
     rep = pull.run(s, {"images"}, s3=None, log=lambda m: None) if pull.s3_client({}) is None else None
@@ -121,3 +157,21 @@ def test_the_real_manifest_names_the_bf16_flux_pair_never_int8():
             for v in (node.get("inputs") or {}).values():
                 if isinstance(v, str) and v.endswith(".safetensors"):
                     assert any(n.endswith("/" + v) for n in names), f"{wf} needs {v}"
+
+
+def test_the_machine_pulls_only_the_picture_model_the_app_named():
+    m = {"comfy": [
+        {"file": "diffusion_models/flux.safetensors", "features": ["images"], "image_model": "flux3"},
+        {"file": "diffusion_models/qwen.safetensors", "features": ["images"], "image_model": "qwen21"},
+        {"file": "vae/wan.safetensors", "features": ["clips"]},
+    ]}
+    names = lambda files: sorted(f["file"] for f in files)  # noqa: E731
+    assert names(pull.plan(m, {"images", "clips"})[0]) == ["diffusion_models/flux.safetensors", "vae/wan.safetensors"]
+    assert names(pull.plan(m, {"images"}, "qwen21")[0]) == ["diffusion_models/qwen.safetensors"]
+
+
+def test_the_picture_model_comes_from_the_rental():
+    from vf_gpu.settings import Settings
+
+    assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30}).image_model == "flux3"
+    assert Settings.from_env({"VF_GPU_TOKEN": "x" * 30, "VF_IMAGE_MODEL": "qwen21"}).image_model == "qwen21"

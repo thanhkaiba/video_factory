@@ -21,6 +21,7 @@ self.addEventListener("push", (ev) => {
     const opt = { body: String(d.body || ""), icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", data: { url: String(d.url || "#/hub") } };
     if (d.tag) { opt.tag = String(d.tag); opt.renotify = true; }  // a newer state of the same video or machine takes the older notice's place
     if (d.at) opt.timestamp = +d.at;
+    if (d.sticky) { opt.requireInteraction = true; opt.vibrate = [300, 150, 300, 150, 300]; }  // an owner's warning stays on screen until tapped
     await self.registration.showNotification(String(d.title || "Video Factory"), opt);
   })());
 });

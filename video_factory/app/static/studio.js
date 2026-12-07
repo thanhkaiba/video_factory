@@ -127,11 +127,8 @@
   // Kept per device: an office machine and a home machine want different answers.
   const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], funny: ['☺', 'Funny: ảnh anime hài thay cho ảnh nhân vật'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
   const showNow = () => (LEVELS[document.documentElement.dataset.show] ? document.documentElement.dataset.show : 'full');
-  // The app on a machine (http://127.0.0.1:...) is always in focus: no characters, no clips, nothing to switch. Only the
-  // portal (its page carries the build's mark, portal/build.py) has the looks.
-  const LOCAL_APP = !document.querySelector('meta[name="vf-build"]');
+  // The app on a machine has the same looks as the portal (the owner's theme library comes from data/media, see app.js).
   function setShow(level, quiet) {
-    if (LOCAL_APP) level = 'none';
     if (!LEVELS[level]) level = 'full';
     const el = document.documentElement, was = showNow();
     el.dataset.show = level; el.dataset.focus = String(level === 'none');
@@ -144,14 +141,14 @@
   }
   // the "boss key": straight to none, and back to where it was
   document.addEventListener('keydown', (ev) => {
-    if (LOCAL_APP || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
     ev.preventDefault();
     let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
     setShow(showNow() === 'none' ? back : 'none');
   }, true);
   // The portal by day and by night: light from 6 in the morning, dark from 6 in the evening, by the clock of the
   // device it is read on ("auto", the default); or always light, or always dark - remembered by this browser.
-  const nightMode = () => 'auto';   // always by the clock: nobody is asked
+  const nightMode = () => { try { return localStorage.getItem('vf-night') || 'auto'; } catch { return 'auto'; } };   // dark | light | auto (by the clock)
   const isNight = () => { const m = nightMode(), h = new Date().getHours(); return m === 'dark' || (m === 'auto' && (h >= 18 || h < 6)); };
   function applyNight() {
     const el = document.documentElement, look = isNight() ? 'dark' : 'light';
@@ -163,7 +160,7 @@
   }
   const setNight = (m) => { try { localStorage.setItem('vf-night', m); } catch {} applyNight(); };
   function initAppearance() {
-    if (!LOCAL_APP) { applyNight(); setInterval(applyNight, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) applyNight(); }); }   // the portal is Sakura for everyone
+    { applyNight(); setInterval(applyNight, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) applyNight(); }); }   // the portal is Sakura for everyone
     themeColor();
     const theme = document.querySelector('#theme-btn');
     // no button for the look in the top bar any more: the day's look comes from the robot check (hub.js gate)
@@ -172,38 +169,25 @@
     if (!button) return;
     button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
     const dialog = document.createElement('dialog'); dialog.className = 'studio-appearance';
-    dialog.innerHTML = `<div class="head"><div><span class="studio-eyebrow">MAKE IT YOURS</span><h2>Góc sáng tạo của bạn</h2></div><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div><p class="muted">Chọn cảm hứng cho hôm nay. Tuỳ chọn được nhớ trên trình duyệt này.</p><div class="studio-themes">${[['dark','Midnight','Đêm tím · dịu mắt'],['light','Sakura','Hồng sáng · trong trẻo'],['miku','Miku','Xanh ngọc · tươi mát']].filter(([id]) => LOCAL_APP || id === 'light').map(([id,name,desc]) => `<button type="button" data-look="${id}" aria-pressed="false"><span class="studio-swatch ${id}"><i></i><i></i><i></i></span><strong>${name}</strong><small>${desc}</small></button>`).join('')}</div><label class="studio-focus"><input type="checkbox"><span><strong>Chế độ tập trung</strong><small>Thu gọn banner, ẩn ảnh trang trí để dành chỗ cho công việc.</small></span></label>`;
-    document.body.append(dialog);
-    const musePicker = document.createElement('div'); musePicker.className = 'studio-muses';
-    musePicker.innerHTML = `<h3>Nhân vật truyền cảm hứng</h3><div>${Object.entries(muses).map(([id, m]) => `<button type="button" data-muse="${id}" aria-pressed="false"><img src="/static/art/${id}.jpg" alt="" width="48" height="48"><span><strong>${m.name}</strong><small>${m.series}</small></span></button>`).join('')}</div>`;
-    dialog.querySelector('.studio-focus').before(musePicker);
-    musePicker.querySelectorAll('button').forEach(b => b.onclick = () => {
-      try { localStorage.setItem('vf-muse', b.dataset.muse); } catch {}
-      document.querySelectorAll('.studio-art').forEach(el => { el.innerHTML = art(b.dataset.muse); });
-      musePicker.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    });
+    // two choices: the colours (dark, light, by the hour) and the theme pictures (three looks of the anime library, or none)
+    const pic = (t) => { for (const slot of ['anh', 'gif', 'hero', 'bg']) { const it = (window.VFMedia?.list?.(t, slot) || []).find(x => x.kind !== 'clip'); if (it) return it.src; } return ''; };
+    const THEMES = [['full', 'Gợi cảm', 'セクシー'], ['calm', 'Êm dịu', 'まったり'], ['funny', 'Hài hước', 'おもしろ'], ['none', 'Tập trung', 'Không ảnh nhân vật']];
+    const draw = () => {
+      dialog.innerHTML = `<div class="head"><h2>Giao diện</h2><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div>
+        <h3 class="ap-h">Màu</h3><div class="ap-colors">${[['dark', 'Tối', 'Nền đen đỏ'], ['light', 'Sáng', 'Nền kem'], ['auto', 'Theo giờ', 'Sáng ban ngày, tối từ 18 giờ']].map(([id, name, sub]) => `<button type="button" class="ap-color ${id}" data-night="${id}" aria-pressed="false"><span class="ap-sw" aria-hidden="true"></span><b>${name}</b><small>${sub}</small></button>`).join('')}</div>
+        <h3 class="ap-h">Theme ảnh</h3><div class="ap-themes">${THEMES.filter(([id]) => !window.VF_ME?.themes || window.VF_ME.themes.includes(id)).map(([id, name, jp]) => { const p = id === 'none' ? '' : pic(id);
+          return `<button type="button" class="ap-theme" data-show="${id}" aria-pressed="false"><span class="ap-pic"${p ? ` style="background-image:url('${escape(p)}')"` : ''}>${p ? '' : `<span>${id === 'none' ? '—' : jp}</span>`}</span><b>${name}</b>${id === 'none' ? `<small>${jp}</small>` : ''}</button>`; }).join('')}</div>`;
+      dialog.querySelector('.icon-only').onclick = () => dialog.close();
+      dialog.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { setShow(b.dataset.show); sync(); });
+      dialog.querySelectorAll('[data-night]').forEach(b => b.onclick = () => { setNight(b.dataset.night); sync(); });
+    };
     function sync() {
-      const look = document.documentElement.dataset.palette === 'miku' ? 'miku' : document.documentElement.dataset.theme || 'dark';
-      dialog.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.look === look)));
-      dialog.querySelector('input').checked = document.documentElement.dataset.focus === 'true';
-      musePicker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.muse === museId())));
+      dialog.querySelectorAll('[data-night]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.night === nightMode())));
+      dialog.querySelectorAll('[data-show]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.show === showNow())));
     }
-    button.onclick = () => { sync(); dialog.showModal(); };
-    dialog.querySelector('.icon-only').onclick = () => dialog.close();
+    document.body.append(dialog);
+    button.onclick = () => { draw(); sync(); dialog.showModal(); };
     dialog.addEventListener('click', ev => { if (ev.target === dialog) { const r = dialog.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dialog.close(); } });
-    dialog.querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
-      const look = b.dataset.look, theme = look === 'light' ? 'light' : 'dark', el = document.documentElement;
-      const change = () => { el.dataset.theme = theme; el.dataset.palette = look; themeColor(); sync(); };
-      try { localStorage.setItem('vf-theme', theme); localStorage.setItem('vf-palette', look); } catch {}
-      // the new look opens as a circle from the button pressed (browsers without view transitions, or asked for less motion: at once)
-      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
-      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-      el.classList.add('vt-look');
-      const t = document.startViewTransition(change);
-      t.ready.then(() => el.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
-      t.finished.finally(() => el.classList.remove('vt-look'));
-    });
-    dialog.querySelector('input').onchange = ev => setShow(ev.target.checked ? 'none' : 'full');
   }
   window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow }, night: { get: nightMode, set: setNight, on: isNight } };
   document.addEventListener('invalid', ev => reveal(ev.target), true);

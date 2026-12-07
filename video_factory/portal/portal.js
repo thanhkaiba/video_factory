@@ -40,7 +40,11 @@
     await tok();
     const r = await fetch(`${fnBase()}/${name}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${st.token}` }, body: JSON.stringify({ data: { ...(data || {}), owner: st.uid } }) });  // a member acts for the owner
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.error) throw new Error(d.error?.message || `Server từ chối (${r.status}).`);
+    // a channel whose YouTube login Google no longer takes (functions/ytlogin.js): the admin pages are told at once,
+    // whichever call found it, so they can ask for a new sign-in (hub.js, "vf-yt-expired")
+    const expired = d.error?.details?.yt_expired || d.result?.yt_expired;
+    if (expired && data?.channel) try { window.dispatchEvent(new CustomEvent("vf-yt-expired", { detail: { channel: String(data.channel), why: d.error?.message || "" } })); } catch {}
+    if (!r.ok || d.error) throw Object.assign(new Error(d.error?.message || `Server từ chối (${r.status}).`), { code: d.error?.status || "", details: d.error?.details || null });
     return d.result;
   }
   // A file in Firebase Storage, as the signed-in owner (storage.rules: vf/<uid>/voices/...).
@@ -443,7 +447,7 @@
     api, ready, fileUrl, uid: () => st.uid, switchWorker: () => { chooseWorker.manual = true; chooseWorker(); }, machines, signOut: () => window.firebase?.auth().signOut(),
     takeOpen: () => { const v = +localStorage.getItem("vf-open") || 0; localStorage.removeItem("vf-open"); return v; },
     // for the admin pages (hub.js)
-    rest, storagePut, storageDel, db: (method, path, data) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
+    rest, storagePut, storageDel, db: (method, path, data, ms) => net(root(path), { method, body: data === undefined ? undefined : JSON.stringify(data) }, ms).then(async (r) => { if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Không có quyền (phiên đăng nhập hết hạn?)" : `Lỗi ${r.status}`); return r.json(); }),
     stream: (path, query = "") => new EventSource(url(path) + (query ? "&" + query : "")),
     fn, fnBase, pair, ask, online, now, banner, workersLite,
     // a picture of a machine's video for the admin pages: a link that works here (a small copy inline, or Storage)

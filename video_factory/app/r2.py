@@ -67,10 +67,12 @@ def _sign(key: bytes, msg: str) -> bytes:
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
 
 
-def _request(method: str, key: str = "", query: dict | None = None, timeout: float = 120) -> bytes:
-    """One signed request to the work bucket (path style: <endpoint>/<bucket>/<key>)."""
-    host = urllib.parse.urlparse(endpoint()).netloc
-    path = "/" + bucket() + ("/" + urllib.parse.quote(key, safe="/~") if key else "")
+def _request(method: str, key: str = "", query: dict | None = None, timeout: float = 120, creds: tuple | None = None) -> bytes:
+    """One signed request to the work bucket (path style: <endpoint>/<bucket>/<key>); creds = (endpoint, bucket, key id,
+    secret) for another bucket (the models)."""
+    ep, bk, kid, sec = creds or (endpoint(), bucket(), _setting("gpu_r2_work_key_id"), _setting("gpu_r2_work_secret"))
+    host = urllib.parse.urlparse(ep).netloc
+    path = "/" + bk + ("/" + urllib.parse.quote(key, safe="/~") if key else "")
     q = sorted((query or {}).items())
     qs = "&".join(f"{urllib.parse.quote(str(k), safe='~')}={urllib.parse.quote(str(v), safe='~')}" for k, v in q)
     now = _dt.datetime.now(_dt.timezone.utc)
@@ -80,10 +82,10 @@ def _request(method: str, key: str = "", query: dict | None = None, timeout: flo
     canonical = "\n".join([method, path, qs, "".join(f"{k}:{headers[k]}\n" for k in sorted(headers)), signed, _EMPTY])
     scope = f"{day}/auto/s3/aws4_request"
     to_sign = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()])
-    k = _sign(_sign(_sign(_sign(("AWS4" + _setting("gpu_r2_work_secret")).encode("utf-8"), day), "auto"), "s3"), "aws4_request")
+    k = _sign(_sign(_sign(_sign(("AWS4" + sec).encode("utf-8"), day), "auto"), "s3"), "aws4_request")
     sig = hmac.new(k, to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
-    auth = f"AWS4-HMAC-SHA256 Credential={_setting('gpu_r2_work_key_id')}/{scope}, SignedHeaders={signed}, Signature={sig}"
-    url = endpoint() + path + ("?" + qs if qs else "")
+    auth = f"AWS4-HMAC-SHA256 Credential={kid}/{scope}, SignedHeaders={signed}, Signature={sig}"
+    url = ep.rstrip("/") + path + ("?" + qs if qs else "")
     return http.request(url, method=method, headers={"Authorization": auth, "x-amz-content-sha256": _EMPTY, "x-amz-date": amz}, timeout=timeout)
 
 
@@ -120,6 +122,24 @@ def names(prefix: str) -> list[str]:
             token = nxt.text or ""
     except (http.HttpError, ET.ParseError):
         return out
+
+
+def model_files() -> list[dict]:
+    """What the rented machine can load: every file in the models bucket (vf-models), with its size, read with the
+    read-only key the rented machine gets. [] when that key is not set."""
+    ep, kid, sec = (_setting(k) for k in ("gpu_r2_endpoint", "gpu_r2_key_id", "gpu_r2_secret"))
+    if not (ep and kid and sec):
+        return []
+    out, token = [], ""
+    while True:
+        q = {"list-type": "2", "max-keys": "1000", **({"continuation-token": token} if token else {})}
+        root = ET.fromstring(_request("GET", query=q, timeout=60, creds=(ep.rstrip("/"), "vf-models", kid, sec)))
+        ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
+        for c in root.findall(ns + "Contents"):
+            out.append({"key": c.findtext(ns + "Key") or "", "size": int(c.findtext(ns + "Size") or 0)})
+        if root.findtext(ns + "IsTruncated") != "true":
+            return out
+        token = root.findtext(ns + "NextContinuationToken") or ""
 
 
 def delete(prefix: str) -> int:

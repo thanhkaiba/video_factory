@@ -20,6 +20,7 @@ for answers. Files the portal wants to show go inline when small and through Fir
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import mimetypes
@@ -60,6 +61,8 @@ def pairing() -> dict | None:
     """The pairing code the portal gave this machine: {"db", "bucket", "api_key", "fn", "uid", "worker", "key",
     "roles"} (and, for testing, "identity" / "storage" addresses). None when the machine is not paired that way."""
     raw = str(config.get("cloud_pairing") or "").strip()
+    if not raw and getattr(_borrow, "on", False):   # asking another machine to draw (borrowing): the code kept for that alone
+        raw = str(config.get("borrow_pairing") or "").strip()
     if not raw:
         return None
     try:
@@ -67,6 +70,29 @@ def pairing() -> dict | None:
         return d if isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db") else None
     except Exception:  # noqa: BLE001
         return None
+
+
+_borrow = threading.local()
+
+
+@contextlib.contextmanager
+def borrowing():
+    """Inside: this thread signs in to the hub with the machine's borrow code (borrow_pairing), when it has no pairing
+    of its own. A machine that runs by itself (a rented GPU, no portal) asks the owner's other machines to draw this
+    way (app/helper.py) and stays what it is: everything that asks "is this a worker of the portal?" reads pairing()
+    outside of here and sees none - no lock, no hub jobs, no keys from the server."""
+    was = getattr(_borrow, "on", False)
+    _borrow.on = True
+    try:
+        yield
+    finally:
+        _borrow.on = was
+
+
+def can_borrow() -> bool:
+    """Has this machine a way to reach the owner's other machines: its pairing, or a borrow code?"""
+    with borrowing():
+        return bool(pairing())
 
 
 def worker_id() -> str:

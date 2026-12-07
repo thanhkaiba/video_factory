@@ -15,6 +15,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onValueWritten } = require("firebase-functions/v2/database");
 const admin = require("firebase-admin");
 const { channelOwner } = require("./access");
+const ytlogin = require("./ytlogin");
 
 const db = () => admin.database();
 const now = () => Date.now();
@@ -25,11 +26,7 @@ const SEASONS = [["Mùa xuân", [2, 3, 4]], ["Mùa hè", [5, 6, 7]], ["Mùa thu"
 async function access(uid, key) {
   const v = (await db().ref(`vfs/${uid}/ai/channels/${key}/logins`).get()).val();
   let t; try { t = JSON.parse(JSON.parse(v || "{}").youtube || "null"); } catch { t = null; }
-  if (!t?.refresh_token) throw new HttpsError("failed-precondition", "Kênh chưa có đăng nhập YouTube trên server. Bấm Kết nối YouTube ở trang Tổng quan của kênh.");
-  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: t.client_id, client_secret: t.client_secret, refresh_token: t.refresh_token, grant_type: "refresh_token" }) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpsError("unavailable", `Google: ${d.error_description || d.error || r.status}`);
-  return d.access_token;
+  return ytlogin.access(t, uid, key);   // a login Google refuses for good marks the channel (ytlogin.js)
 }
 const QUOTA = "Hết hạn mức YouTube API của hôm nay (10.000 đơn vị/ngày, dùng chung với việc đăng video: mỗi video đăng tốn 1.600). Hạn mức đặt lại lúc 15:00 giờ Việt Nam: bấm lại sau giờ đó, các danh sách đã tạo được giữ, không tạo trùng.";
 async function yt(token, method, path, body) {

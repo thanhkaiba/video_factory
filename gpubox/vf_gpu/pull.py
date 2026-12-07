@@ -21,7 +21,7 @@ from pathlib import Path
 
 import yaml
 
-from .settings import ALL_FEATURES, Settings
+from .settings import KNOWN_FEATURES, Settings
 
 HERE = Path(__file__).resolve().parent
 _lock = threading.Lock()   # one pull at a time (the boot's, or one the app asks for later)
@@ -31,9 +31,11 @@ def load_manifest(path: Path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
 
 
-def plan(manifest: dict, features: set[str]) -> tuple[list[dict], list[tuple[str, dict]]]:
-    """The ComfyUI files and the engines those features need."""
-    files = [f for f in manifest.get("comfy") or [] if set(f.get("features") or []) & features]
+def plan(manifest: dict, features: set[str], image_model: str = "flux3") -> tuple[list[dict], list[tuple[str, dict]]]:
+    """The ComfyUI files and the engines those features need. A file marked with an image_model is the pictures'
+    model of that name only: the machine pulls the one the app asked for (VF_IMAGE_MODEL), never both."""
+    files = [f for f in manifest.get("comfy") or [] if set(f.get("features") or []) & features
+             and f.get("image_model", image_model) == image_model]
     engines = [(name, e) for name, e in (manifest.get("engines") or {}).items() if set(e.get("features") or []) & features]
     return files, engines
 
@@ -55,7 +57,7 @@ class Status:
         self.path = path
         self.lock = threading.Lock()
         self.d = {"started": time.time(), "finished": 0, "seconds": 0, "bytes_total": 0, "bytes_done": 0, "mbps": 0,
-                  "files": {}, "errors": [], "features": []}
+                  "files": {}, "errors": [], "features": [], "warnings": [], "failed": []}
         self._saved = 0.0
 
     def add(self, n: int) -> None:
@@ -116,10 +118,16 @@ def _hf_fetch(name: str, eng: dict, log) -> None:
         py = sys.executable
     args = [py, "-I", str(HERE / "fetch.py"), name, str(dest), json.dumps(hf)]
     log(f"[pull] {name}: not in R2, from Hugging Face ({hf})")
-    r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3 * 3600,
-                       env={**os.environ, "HF_HUB_ENABLE_HF_TRANSFER": os.environ.get("HF_HUB_ENABLE_HF_TRANSFER", "0")})
-    if r.returncode != 0:
-        raise RuntimeError(f"{name} from Hugging Face failed: {(r.stdout + r.stderr)[-600:]}")
+    tries = max(1, int(os.environ.get("VF_HF_TRIES") or 3))
+    for n in range(tries):   # a download cut in the middle (Hugging Face's CDN does that) is tried again
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3 * 3600,
+                           env={**os.environ, "HF_HUB_ENABLE_HF_TRANSFER": os.environ.get("HF_HUB_ENABLE_HF_TRANSFER", "0")})
+        if r.returncode == 0:
+            return
+        log(f"[pull] {name} from Hugging Face failed (try {n + 1}/{tries}): {(r.stdout + r.stderr)[-300:]}")
+        if n + 1 < tries:
+            time.sleep(float(os.environ.get("VF_HF_RETRY_S") or 20) * (n + 1))
+    raise RuntimeError(f"{name} from Hugging Face failed: {(r.stdout + r.stderr)[-600:]}")
 
 
 def run(s: Settings, features: set[str] | None = None, s3=None, log=print, status_name: str = "pull.json") -> dict:
@@ -128,7 +136,22 @@ def run(s: Settings, features: set[str] | None = None, s3=None, log=print, statu
     bucket = os.environ.get("R2_BUCKET") or manifest.get("bucket") or "vf-models"
     comfy_dir = Path(os.environ.get("VF_COMFY_MODELS") or manifest.get("comfy_dir") or "/opt/ComfyUI/models")
     prefix = manifest.get("comfy_prefix") or "comfyui/models/"
-    files, engines = plan(manifest, features)
+    files, engines = plan(manifest, features, s.image_model)
+    optional = {f.strip() for f in (os.environ.get("VF_OPTIONAL_FEATURES") or "sfx").split(",") if f.strip()}
+    feats_of: dict[str, set] = {f["file"]: set(f.get("features") or []) & features for f in files}
+    for name, e in engines:
+        feats_of[f"engine:{name}"] = set(e.get("features") or []) & features
+
+    def failed(shown: str, msg: str) -> None:
+        """A file that did not come: an error, unless every feature it serves is optional (sounds): then the machine is
+        ready without that feature (st.d["failed"]) and the app does without it."""
+        fs = feats_of.get(shown) or feats_of.get(shown.split("/")[0]) or set()
+        if fs and fs <= optional:
+            st.d["warnings"].append(msg)
+            st.d["failed"] = sorted(set(st.d["failed"]) | fs)
+        else:
+            st.d["errors"].append(msg)
+
     with _lock:
         st = Status(s.state_dir / status_name)
         st.d["features"] = sorted(features)
@@ -143,7 +166,7 @@ def run(s: Settings, features: set[str] | None = None, s3=None, log=print, statu
                 try:
                     size = int(s3.head_object(Bucket=bucket, Key=key)["ContentLength"])
                 except Exception as e:  # noqa: BLE001
-                    st.d["errors"].append(f"{f['file']}: not in R2 ({type(e).__name__})")
+                    failed(f["file"], f"{f['file']}: not in R2 ({type(e).__name__})")
                     continue
                 st.d["files"][f["file"]] = {"size": size, "done": dest.is_file() and dest.stat().st_size == size, "kept": dest.is_file() and dest.stat().st_size == size}
                 if not st.d["files"][f["file"]]["done"]:
@@ -185,17 +208,18 @@ def run(s: Settings, features: set[str] | None = None, s3=None, log=print, statu
                             st.d["files"][shown]["done"] = True
                 except Exception as e:  # noqa: BLE001
                     with st.lock:
-                        st.d["errors"].append(f"{shown}: {str(e)[:300]}")
+                        failed(shown, f"{shown}: {str(e)[:300]}")
                 st.save()
         st.d["finished"] = time.time()
         st.save(force=True)
-        log(f"[pull] done in {st.d['seconds']} s ({st.d['mbps']} Mbit/s)" + (f", errors: {st.d['errors']}" if st.d["errors"] else ""))
+        log(f"[pull] done in {st.d['seconds']} s ({st.d['mbps']} Mbit/s)" + (f", errors: {st.d['errors']}" if st.d["errors"] else "")
+            + (f", without {st.d['failed']}: {st.d['warnings']}" if st.d["failed"] else ""))
         return dict(st.d)
 
 
 def main(argv: list[str]) -> int:
     s = Settings.from_env()
-    feats = {a for a in argv if a in ALL_FEATURES or a == "music_turbo"} or None
+    feats = {a for a in argv if a in KNOWN_FEATURES or a == "music_turbo"} or None
     rep = run(s, feats)
     return 1 if rep["errors"] else 0
 

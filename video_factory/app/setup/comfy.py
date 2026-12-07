@@ -61,12 +61,14 @@ def free_memory() -> None:
         http.request(config.get("comfy_url").rstrip("/") + "/free", method="POST", body={"unload_models": True, "free_memory": True}, timeout=30)
 
 
-def ensure_running(log=print) -> None:
-    if config.rented():   # "GPU thuê": a rented machine up (rented now if there is none), its ComfyUI answering
+def ensure_running(log=print, features: set[str] | None = None) -> None:
+    """ComfyUI answering. With "GPU thuê": a rented machine up (rented now if there is none) with the models of
+    `features` (default: the pictures'; the music step asks for {"music"}): they may still be coming in the background."""
+    if config.rented():
         from .. import rent
 
         try:
-            rent.ensure(log)
+            rent.ensure(log, set(features or {"images"}))
         except rent.RentError as e:
             raise images.ImageError(str(e)) from e
         return

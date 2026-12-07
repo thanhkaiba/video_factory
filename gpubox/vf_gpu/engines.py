@@ -71,7 +71,9 @@ def _name(n) -> str:
 
 class TtsEngine(Engine):
     """spec = {"refs": {"<voice>/<feeling>": {"blob", "ext", "text"}}, "cfg_value": 2.0, "steps": 10,
-               "items": [{"name": "0001.wav", "ref": "<voice>/<feeling>", "parts": ["..."]}]}"""
+               "items": [{"name": "0001.wav", "ref": "<voice>/<feeling>", "parts": ["..."]}]}
+    A ref with no text is cloned from its sound alone, and then an instruction in brackets at the start of a part,
+    "(sad, crying)...", sets how the line is said: a voice's nine feelings made from one recording."""
 
     kind = "tts"
 
@@ -187,12 +189,12 @@ class PullEngine(Engine):
     def run(self, spec: dict, ctx: Ctx) -> dict:
         from . import pull
 
-        rep = pull.run(self.s, set(spec["features"]))
+        rep = pull.run(self.s, set(spec["features"]), status_name="pull_more.json")   # the boot's pull.json stays as it was
         if rep.get("errors"):
             raise RuntimeError("; ".join(rep["errors"])[:1000])
         if self.on_done:
-            self.on_done(set(spec["features"]))
-        return {"seconds": rep.get("seconds"), "bytes": rep.get("bytes_done")}
+            self.on_done(set(spec["features"]) - set(rep.get("failed") or []))
+        return {"seconds": rep.get("seconds"), "bytes": rep.get("bytes_done"), "failed": rep.get("failed") or []}
 
 
 def real_engines(s: Settings, on_pulled=None) -> dict[str, Engine]:

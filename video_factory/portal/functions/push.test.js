@@ -159,3 +159,25 @@ test("the 5-minute look: silent once per outage, hot and disk not more than now 
   write("vf/U/workers/pc1/info/at", Date.now() - 4 * min);
   assert.equal(await T.watchAll(), 1);
 });
+
+test("an owner's warning: once, to the owner and the managers of its channels, kept on screen", async () => {
+  reset();
+  write("vfsub/U", { owner: { d1: dev("owner") }, "an@x,com": { d2: dev("an") }, "bo@x,com": { d3: dev("bo") }, "cu@x,com": { d4: dev("cu") } });
+  write("vfm/U", { "an@x,com": { email: "an@x.com" }, "bo@x,com": { email: "bo@x.com" } });   // cu is no longer a member
+  write("vf/U/channels/c1/managers", { "an@x,com": true, "cu@x,com": true });
+  write("vf/U/channels/c2/managers", { "bo@x,com": true });
+  const n = { title: "Claude cần đăng nhập lại", body: "Máy 4090 và 5070", channels: { c1: true }, link: "#/hub/queue", at: 1 };
+  const ev = (before, after, eid = "e" + Math.random()) => push.pushOnNotice.run({ id: eid, params: { uid: "U", id: "-N1" }, data: change(before, after) });
+  await ev(null, n, "same");
+  await ev(null, n, "same");                     // delivered twice
+  await ev(n, { ...n, body: "sửa" });            // an edit is not news
+  assert.deepEqual(sent.map((s) => s.to.split("/").pop()).sort(), ["an", "owner"]);
+  assert.equal(sent[0].title, "⚠ Claude cần đăng nhập lại");
+  assert.equal(sent[0].sticky, true); assert.equal(sent[0].force, true); assert.equal(sent[0].url, "#/hub/queue");
+  await ev(n, null);                             // taken down: its marker goes too
+  assert.equal(read("vfpush/n/U/-N1"), null);
+  sent.length = 0;
+  await push.pushOnNotice.run({ id: "x", params: { uid: "U", id: "-N2" }, data: change(null, { title: "Mọi người", link: "https://evil.example" }) });
+  assert.deepEqual(sent.map((s) => s.to.split("/").pop()).sort(), ["an", "bo", "owner"]);   // no channels: every member
+  assert.equal(sent[0].url, "#/hub");            // a link off the portal is not followed
+});

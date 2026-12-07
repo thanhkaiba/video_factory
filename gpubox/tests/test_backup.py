@@ -181,3 +181,58 @@ def test_backup_retries_then_gives_up_without_blocking(monkeypatch):
     b.put("job/a/x.wav", b"1")
     assert b.wait(5)
     assert len(calls) == 5 and b.failed == 1 and "not copied" in logs[-1]
+
+
+def test_a_result_the_app_downloaded_is_not_copied_one_it_did_not_is(s3, tmp_path):
+    """The host bills every byte the pod sends: what the app took within the delay is on the owner's PC already."""
+    b = Backup(s3, "vf-work", log=lambda m: None, delay=0.3)
+    app = create_app(settings(tmp_path), fake_engines(), destroyer=CountingDestroyer(), start_threads=False, backup=b)
+    with TestClient(app) as c:
+        ref = put_blob(c, b"RIFF....WAVEfake")
+
+        def job(k: str) -> str:
+            spec = {"refs": {"me": {"blob": ref, "ext": ".wav", "text": ""}}, "key": k * 64,
+                    "items": [{"name": "0000.wav", "ref": "me", "parts": ["Một."]}, {"name": "0001.wav", "ref": "me", "parts": ["Hai."]}]}
+            jid = c.post("/jobs/tts", json=spec, headers=AUTH).json()["id"]
+            assert wait_job(c, jid)["status"] == "done"
+            return jid
+
+        taken = job("a")
+        for n in ("0000.wav", "0001.wav"):
+            assert c.get(f"/jobs/{taken}/files/{n}", headers=AUTH).status_code == 200
+        half = job("b")
+        assert c.get(f"/jobs/{half}/files/0000.wav", headers=AUTH).status_code == 200   # the PC went away after one
+        job("c")                                                                         # ... or before any
+        assert b.pending() > 0   # waiting out the delay: the pod is busy meanwhile
+        assert b.wait(10)
+        got = keys(s3)
+        assert not any(k.startswith(f"r/job/{'a' * 64}/") for k in got)
+        assert [k for k in got if k.startswith(f"r/job/{'b' * 64}/")] == [f"r/job/{'b' * 64}/{n}" for n in ("0000.wav", "0001.wav", "result.json")]
+        assert len([k for k in got if k.startswith(f"r/job/{'c' * 64}/")]) == 3
+        assert c.get("/health", headers=AUTH).json()["backup"]["skipped"] == 3
+
+
+def test_a_comfy_output_the_app_viewed_through_the_pod_is_not_copied(s3, tmp_path):
+    import httpx
+
+    comfy = FakeComfy()
+    try:
+        b = Backup(s3, "vf-work", log=lambda m: None, delay=0.3)
+        s = settings(tmp_path)
+        s.features = {"images"}
+        s.comfy_url = comfy.url
+        app = create_app(s, fake_engines(), destroyer=CountingDestroyer(), start_threads=False, backup=b)
+        with TestClient(app) as c:
+            wf_seen = {"9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "x"}}, "3": {"class_type": "KSampler", "inputs": {"seed": 1}}}
+            wf_lost = {"9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "x"}}, "3": {"class_type": "KSampler", "inputs": {"seed": 2}}}
+            pid = c.post("/comfy/prompt", json={"prompt": wf_seen, "client_id": "x"}, headers=AUTH).json()["prompt_id"]
+            httpx.post(comfy.url + "/prompt", json={"prompt": wf_lost})
+            out = c.get(f"/comfy/history/{pid}", headers=AUTH).json()[pid]["outputs"]["9"]["images"][0]
+            assert c.get("/comfy/view", params={"filename": out["filename"], "subfolder": out.get("subfolder", ""), "type": "output"}, headers=AUTH).status_code == 200
+            app.state.cwatch.scan()
+            assert b.wait(10)
+            got = keys(s3)
+            assert not any(k.startswith(f"r/comfy/{prompt_key(wf_seen)}/") for k in got)
+            assert f"r/comfy/{prompt_key(wf_lost)}/outputs.json" in got
+    finally:
+        comfy.close()

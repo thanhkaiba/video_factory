@@ -282,9 +282,8 @@ def setting_options(vid: int | None, dead_accounts: set[str] | None = None) -> l
             add(f"music:{p['id']}", f"Nhạc nền của kênh → {p['label']}", "channel", "music_provider", p["id"])
     if any(config.MUSIC.glob("*.mp3")) or any(config.MUSIC.glob("*.wav")):
         add("music:library", "Nhạc nền lấy từ thư viện data/music", "channel", "music_provider", "library")
-    add("music:none", "Không dùng nhạc nền cho kênh", "channel", "music_provider", "none")
-    if ch and cfg.get("sfx", True):
-        add("sfx:off", "Tắt tiếng động (SFX) cho kênh", "channel", "sfx", False)
+    # never "no music" or "no sounds": the video already goes on without them when they fail once, and turning them off
+    # for the channel took the music out of every later video over one CUDA error on a rented machine (Rơm Vàng)
     # voice: another installed / reachable engine for the channel's language, or a voice API with a key
     if ch:
         lang = cfg.get("language") or "vi"
@@ -470,8 +469,9 @@ def _report_key() -> str:
 
 def redact(text: str) -> str:
     """Remove saved secrets, e-mail addresses and the Windows user name from text that leaves the machine."""
-    secrets = [config.get(k) for k in ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret")]
+    secrets = [config.get(k) for k in ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "cloud_pairing", "borrow_pairing")]
     secrets += list((config.get("provider_keys") or {}).values())
+    secrets += str(config.get("hf_trial_tokens") or "").replace(",", " ").replace(";", " ").split()
     for s in secrets:
         if s and len(str(s)) >= 8:
             text = text.replace(str(s), "<secret>")

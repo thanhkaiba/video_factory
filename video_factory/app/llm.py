@@ -14,6 +14,8 @@ import contextlib
 import hashlib
 import json
 import re
+import contextvars
+import functools
 import os
 import shutil
 import subprocess
@@ -204,9 +206,29 @@ def channel(cfg: dict | None):
 # The AI for each role is stored as one value "provider/model" (e.g. "claude_code/claude-sonnet-5-5"),
 # so picking the AI picks the model too. "codex" has no model here (it uses the codex_model field).
 # Old settings (separate llm_provider/claude_model/reviewer_provider) are still read as a fallback.
+# The staff (Nhân sự): who writes, who reviews the script, the sound director, the picture director, the overall
+# director. Each is an AI picked among those this machine can use; one left empty does what the writer does.
+ROLES = {"writer": "Người viết kịch bản", "reviewer": "Người review kịch bản", "sound": "Đạo diễn âm thanh", "visual": "Đạo diễn hình ảnh", "director": "Đạo diễn tổng"}
+_acting: contextvars.ContextVar[str] = contextvars.ContextVar("vf_acting", default="")
+
+
+def acting(role: str):
+    """@llm.acting("visual"): every ask() inside the function that names no role of its own is that role's."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def run(*a, **k):
+            tok = _acting.set(role)
+            try:
+                return fn(*a, **k)
+            finally:
+                _acting.reset(tok)
+        return run
+    return wrap
+
+
 def _ai_value(role: str) -> str:
     c = _chan()
-    key = "reviewer_ai" if role == "reviewer" else "writer_ai"
+    key = f"{role}_ai" if role in ROLES else "writer_ai"
     return c.get(key) or config.get(key) or ""
 
 
@@ -217,20 +239,45 @@ def provider_for(role: str = "writer") -> str:
         if not v or v == "same":
             rp = c.get("reviewer_provider") or config.get("reviewer_provider")  # legacy
             return rp if rp in PROVIDERS and rp != "same" else provider_for("writer")
-        p = v.split("/", 1)[0]
+        p = v.split("/", 1)[0]   # ("human": the owner reviews; the AI checks of facts still go to the writer's AI)
         return p if p in PROVIDERS else provider_for("writer")
+    if role in ("sound", "visual", "director"):
+        v = _ai_value(role)
+        p = v.split("/", 1)[0] if v and v != "same" else ""
+        return _usable(p) if p in PROVIDERS else provider_for("writer")
     v = _ai_value("writer")
     if v and v.split("/", 1)[0] in PROVIDERS:
-        return v.split("/", 1)[0]
+        return _usable(v.split("/", 1)[0])
     p = c.get("writer_provider") or config.get("llm_provider")  # legacy
-    return p if p in PROVIDERS else "anthropic"
+    return _usable(p if p in PROVIDERS else "anthropic")
+
+
+def _usable(p: str) -> str:
+    """The Anthropic API without a key cannot write anything: a machine where Claude Code (or Codex) is installed and
+    signed in uses that instead, without being told (the owner signs in to Claude Code once, nothing to choose)."""
+    if p != "anthropic" or config.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"):
+        return p
+    if _exe("claude") and claude_signed_in():
+        return "claude_code"
+    if _exe("codex"):
+        return "codex"
+    return p
+
+
+def claude_signed_in() -> bool:
+    """Claude Code is signed in on this machine (its login file, ~/.claude/.credentials.json; or a token given in the
+    settings / the environment). Only whether it is there: it is never read."""
+    if config.get("claude_code_token") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
+        return True
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return (home / ".credentials.json").is_file() or sys.platform == "darwin"   # (macOS keeps it in the keychain)
 
 
 def model_for(role: str, provider: str) -> str:
     c = _chan()
     if provider == "codex":
         v = _ai_value(role)
-        if role == "reviewer" and (not v or v == "same" or not v.startswith("codex")):
+        if role != "writer" and (not v or v == "same" or not v.startswith("codex")):
             v = _ai_value("writer")
         if v.startswith("codex/"):  # "codex/<model>" or "codex/<model>@<effort>", picked from the list
             return v.split("/", 1)[1]
@@ -238,12 +285,12 @@ def model_for(role: str, provider: str) -> str:
     v = _ai_value(role)
     if v and v != "same" and "/" in v and v.split("/", 1)[0] == provider:  # a model belongs to the provider it was picked with
         return v.split("/", 1)[1]
-    if role == "reviewer" and provider == provider_for("writer"):
+    if role != "writer" and provider == provider_for("writer"):
         w = _ai_value("writer")
         if "/" in w and w.split("/", 1)[0] == provider:
             return w.split("/", 1)[1]
-    if role == "reviewer":
-        rm = c.get("reviewer_model") or config.get("reviewer_model")  # legacy
+    if role != "writer":
+        rm = (c.get("reviewer_model") or config.get("reviewer_model")) if role == "reviewer" else ""  # legacy
         return rm if rm else model_for("writer", provider)
     return c.get("claude_model") or config.get("claude_model") or "claude-opus-5-5"
 
@@ -286,7 +333,9 @@ def available(provider: str) -> tuple[bool, str]:
         return False, f"Lệnh {name} cài dở (thiếu file chương trình): bấm cài lại"
     if exe:
         given = bool(config.get("claude_code_token")) if name == "claude" else bool(config.get("codex_api_key") or config.get("codex_auth_json"))
-        return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else "")
+        if name == "claude" and not claude_signed_in():
+            return False, "Đã cài Claude Code nhưng chưa đăng nhập: mở cửa sổ lệnh, gõ `claude` và đăng nhập"
+        return True, f"Đã cài lệnh {name}" + (" · đăng nhập lấy từ server/Cài đặt" if given else " · đã đăng nhập trên máy" if name == "claude" else "")
     hint = "npm install -g @anthropic-ai/claude-code rồi chạy `claude` để đăng nhập" if name == "claude" else "npm install -g @openai/codex rồi chạy `codex` để đăng nhập"
     return False, f"Chưa có lệnh {name} trên máy ({hint})"
 
@@ -548,8 +597,12 @@ def _work_dir(images: list[Path]) -> Path:
 
 
 # --- Claude Code CLI ----------------------------------------------------------
-def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
+def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path], max_tokens: int = 32000) -> dict:
     exe = _exe("claude")
+    # the CLI keeps its own cap on an answer's length, not the call's max_tokens: raised to the largest asked for (a
+    # cap only - an answer ends when it is done). The director's plan of an episode part asks for 50000 (owner, 2026-12-07)
+    want = max(int(max_tokens or 0), int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or 0))
+    os.environ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(want)
     if not exe:
         raise LLMError(available("claude_code")[1])
     work = _work_dir(images)
@@ -788,10 +841,18 @@ def status() -> dict:
     }
 
 
+def ask_as(role: str, *a, **k) -> dict:
+    """ask() for one member of the staff (Nhân sự): the sound director, the picture director..."""
+    k.setdefault("role", role)
+    return ask(*a, **k)
+
+
 def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: list[Path] | None = None, max_tokens: int = 32000, provider: str | None = None, model: str | None = None) -> dict:
     """One structured answer from the provider configured for `role` (or from `provider`/`model` when given)."""
     from . import cloud
 
+    if role == "writer" and _acting.get():   # inside a step done by another member of the staff
+        role = _acting.get()
     if cloud.delegates():  # a GPU-only worker: an AI machine writes for it
         return cloud.remote_llm("ask", system, prompt, schema, role, images, max_tokens)
     provider = provider if provider in PROVIDERS else provider_for(role)
@@ -800,7 +861,7 @@ def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: li
 
     def call(provider: str, model: str) -> dict:
         if provider == "claude_code":
-            return _ask_claude_code(system, prompt, schema, model, imgs)
+            return _ask_claude_code(system, prompt, schema, model, imgs, max_tokens)
         if provider == "codex":
             return _ask_codex(system, prompt, schema, _codex_model(model), imgs)
         return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)

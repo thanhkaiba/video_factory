@@ -31,12 +31,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.background import BackgroundTask
 
 from . import __version__
-from .backup import Backup, ComfyWatch
+from .backup import Backup, ComfyWatch, view_token
 from .jobs import BlobStore, Engine, JobError, JobStore
 from .selfdestruct import Destroyer, IdleWatch, from_env
 from .settings import Settings
 
-COMFY_FEATURES = {"images", "clips", "music"}
+COMFY_FEATURES = {"images", "clips", "music", "lipsync"}
 # what of ComfyUI's API goes through (its websocket and its web page do not)
 COMFY_PATHS = ("prompt", "history", "view", "upload/image", "upload/mask", "system_stats", "object_info", "queue", "free",
                "interrupt", "models", "embeddings")
@@ -71,7 +71,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
     async def lifespan(_app):
         if start_threads:
             watch.start()
-            if s.features & COMFY_FEATURES:
+            if (s.features | s.later) & COMFY_FEATURES:
                 cwatch.start()
         try:
             yield
@@ -96,7 +96,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
 
     def free_comfy() -> None:
         # ComfyUI keeps its models on the card; a voice or a sound model needs the room
-        if s.features & COMFY_FEATURES:
+        if (s.features | s.later) & COMFY_FEATURES:
             httpx.post(s.comfy_url + "/free", json={"unload_models": True, "free_memory": True}, timeout=30)
 
     backup = backup if backup is not None else Backup.from_env()
@@ -108,7 +108,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         """Work under way or results not yet in R2: the pod does not delete itself (the owner's PC may be gone)."""
         if jobs.busy() or backup.pending():
             return True
-        if s.features & COMFY_FEATURES:
+        if (s.features | s.later) & COMFY_FEATURES:
             cwatch.scan()
             uncopied = backup.enabled and any(r.get("done") and not r.get("copied") and not r.get("error") for r in cwatch.keys.values())
             return cwatch.busy or uncopied
@@ -143,6 +143,7 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
     async def health(request: Request):
         boot = _read_json(s.state_dir / "boot.json")
         pull = _read_json(s.state_dir / "pull.json")
+        more = _read_json(s.state_dir / "pull_more.json")   # a pull asked for later (Wan, beside the pictures)
         needs_comfy = bool(s.features & COMFY_FEATURES)
         up = await comfy_alive() if needs_comfy else False
         pull_ok = bool(pull.get("finished")) and not pull.get("errors")
@@ -151,15 +152,26 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         return {
             "ok": True, "version": __version__,
             "ready": pull_ok and (up or not needs_comfy),
-            "features": sorted(s.features | pulled), "comfy": up, "stage": boot.get("stage") or ("ready" if pull_ok else "pulling"),
-            "pull": {k: pull.get(k) for k in ("started", "finished", "seconds", "bytes_total", "bytes_done", "files", "errors", "mbps")},
+            "features": sorted((s.features | pulled) - (set(pull.get("failed") or []) - pulled)), "comfy": up, "stage": boot.get("stage") or ("ready" if pull_ok else "pulling"),
+            "pull": {k: pull.get(k) for k in ("started", "finished", "seconds", "bytes_total", "bytes_done", "files", "errors", "mbps", "warnings", "failed")},
+            "pull_more": {k: more.get(k) for k in ("features", "started", "finished", "bytes_total", "bytes_done", "errors", "failed", "mbps")} if more else {},
             "boot": boot, "gpu": gpu_cache.get("v") or {}, "jobs": jobs.counts(),
             "idle_left_s": round(watch.left()) if watch.limit > 0 else None, "idle_s": round(getattr(request.state, "idle_s", 0.0), 1),
             "self_destruct": watch.destroyer.describe(), "self_destruct_ready": bool(watch.destroyer.ready),
             "url": _read_json(s.state_dir / "url.json").get("url") or "",
-            "backup": {"on": backup.enabled, "pending": backup.pending(), "done": backup.done, "failed": backup.failed},
+            "backup": {"on": backup.enabled, "pending": backup.pending(), "done": backup.done, "failed": backup.failed, "skipped": backup.skipped},
             "max_hours": s.max_hours,
         }
+
+    @app.post("/comfy/restart")
+    async def comfy_restart():
+        """A fresh ComfyUI: hours of Wan clips left its CUDA state broken twice ("CUDA driver version is insufficient"
+        on the music after them, on hosts where a fresh process makes music fine). boot.sh starts it again at once;
+        the app waits for it and runs the failed workflow once more."""
+        if not (s.features | s.later) & COMFY_FEATURES:
+            return JSONResponse({"error": "no ComfyUI on this machine"}, status_code=404)
+        r = subprocess.run(["pkill", "-f", "main.py --listen 127.0.0.1 --port 8188"], capture_output=True)
+        return {"ok": r.returncode == 0}
 
     # ------------------------------------------------------------------ files, uploaded once
     @app.head("/blobs/{sha}")
@@ -222,7 +234,9 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         p = jobs.file(jid, name)
         if not p:
             return JSONResponse({"error": "no such file"}, status_code=404)
-        return FileResponse(p, filename=name)
+        key = str((jobs.get(jid).spec or {}).get("key") or "")
+        # sent whole: the app has it, its copy to R2 is not needed (backup.py; a broken download runs no background)
+        return FileResponse(p, filename=name, background=BackgroundTask(backup.mark_served, f"job/{key}/{name}") if key else None)
 
     @app.get("/keys/job/{key}")
     async def job_by_key(key: str):
@@ -256,7 +270,14 @@ def create_app(s: Settings, engines: dict[str, Engine] | None = None, destroyer:
         except httpx.HTTPError as e:
             return JSONResponse({"error": f"ComfyUI not reachable: {e}"}, status_code=502)
         keep = {k: v for k, v in r.headers.items() if k.lower() not in HOP and k.lower() != "content-encoding"}
-        return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=keep, background=BackgroundTask(r.aclose))
+        token = view_token(request.query_params.get("subfolder", ""), request.query_params.get("filename", ""))             if path == "view" and request.method == "GET" and r.status_code == 200 and request.query_params.get("filename") else ""
+
+        async def after() -> None:
+            await r.aclose()
+            if token:   # an output the app now has whole: not copied to R2 (backup.py)
+                backup.mark_served(token)
+
+        return StreamingResponse(r.aiter_raw(), status_code=r.status_code, headers=keep, background=BackgroundTask(after))
 
     @app.get("/")
     async def root():

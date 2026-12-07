@@ -175,6 +175,12 @@ def helpers() -> list[str]:
         u = u.strip().rstrip("/")
         if u and u != own:
             out.append(u if u.startswith("http") else "http://" + u)
+    try:   # the owner's machines around, found on his Tailscale network (app/peers.py): asked directly, no hub
+        from .. import peers
+
+        out += [u for u in peers.helpers() if u not in out and u != own]
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from .. import helper
 
@@ -383,8 +389,13 @@ def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, clie
             continue
         status = hist.get("status", {})
         if status.get("status_str") == "error":
-            msgs = [m[1].get("exception_message", "") for m in status.get("messages", []) if m and m[0] == "execution_error"]
-            raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log"))
+            errs = [m[1] for m in status.get("messages", []) if m and m[0] == "execution_error"]
+            msgs = [e.get("exception_message", "") for e in errs]
+            where = ""
+            if errs:   # which node, and the last lines of its traceback: on a rented machine its log is gone with it
+                tb = "".join(errs[0].get("traceback") or [])[-600:].strip()
+                where = f" [node {errs[0].get('node_type') or errs[0].get('node_id') or '?'}]" + (" " + tb if tb else "")
+            raise ImageError("ComfyUI báo lỗi khi chạy workflow: " + (msgs[0].strip()[:400] if msgs else "xem data/comfyui.log") + where)
         for node_out in hist.get("outputs", {}).values():
             items = node_out.get(kind) or []
             if not items:  # video/audio nodes vary (images|gifs|videos|audio); take any file output
@@ -458,12 +469,22 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             saved = _rented_saved(workflow, kind)
             if saved is not None:
                 return saved
-            t0 = time.time()
-            got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
             from .. import rent
 
             classes = {str(n.get("class_type")) for n in workflow.values() if isinstance(n, dict)}
-            rent.note("clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image", time.time() - t0)
+            what = "clip" if "SaveVideo" in classes else "music" if any("Audio" in c for c in classes) else "image"
+            t0 = time.time()
+            with rent.doing(what):
+                try:
+                    got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+                except ImageError as e:
+                    # hours of clips can leave ComfyUI's CUDA state broken (the music after them failed with "CUDA
+                    # driver version is insufficient" twice, where a fresh process makes it fine): a fresh ComfyUI on
+                    # the same machine, and the workflow once more
+                    if "CUDA" not in str(e) or not rent.restart_comfy():
+                        raise
+                    got = _comfy_run(workflow, kind, timeout)
+            rent.note(what, time.time() - t0)
             return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
@@ -479,7 +500,10 @@ OBJECT_NEG = "eyes on objects, face on an object, cartoon eyes on a thing, googl
 
 # Local image workflows whose model reads reference pictures through ComfyUI's ReferenceLatent (FLUX 2/3
 # family): with them the characters' portraits keep faces the same on this machine, at no cost.
-REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.json")
+REF_WORKFLOWS = ("flux3_klein.json", "flux3_klein_base.json", "flux3_klein_int8.json",
+                 # Qwen-Image 2.1 is one checkpoint for drawing and for drawing from pictures: its text encoder
+                 # (TextEncodeQwenImage21) reads the references itself, as <image1>, <image2>... in the prompt
+                 "qwen_image_2_1.json", "qwen_image_2_1_bf16.json", "qwen_image_2_1_turbo.json")
 
 
 def comfy_takes_refs(name: str | None = None) -> bool:
@@ -489,6 +513,9 @@ def comfy_takes_refs(name: str | None = None) -> bool:
 def add_references(wf: dict, image_names: list[str]) -> dict:
     """Chain each uploaded picture into the positive conditioning: LoadImage -> ~1 MP -> VAEEncode ->
     ReferenceLatent. Works on the sampler (KSampler...) or guider (CFGGuider / BasicGuider) of the workflow."""
+    qwen = next((n for n in wf.values() if n.get("class_type") == "TextEncodeQwenImage21"), None)
+    if qwen is not None:
+        return _qwen_references(wf, qwen, image_names)
     target, key = None, None
     for node in wf.values():
         inputs = node.get("inputs", {})
@@ -516,6 +543,66 @@ def add_references(wf: dict, image_names: list[str]) -> dict:
         wf[ref] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [enc, 0]}}
         cond, nxt = [ref, 0], nxt + 4
     target[key] = cond
+    return wf
+
+
+def add_regions(wf: dict, regions: list[dict], base_strength: float = 0.5) -> dict:
+    """Regional conditioning with ComfyUI's own nodes (any model whose prompt is a CLIPTextEncode, the FLUX family):
+    each region {"text", "mask" (an uploaded white-on-black picture), "refs" (uploaded pictures)} gets its own
+    encoding of its own words, its own reference pictures only (ReferenceLatent) and is held to its mask
+    (ConditioningSetMask); the whole picture's prompt stays over everything at `base_strength`. One face per region:
+    the model has no other face there to copy onto that person (Tập 4: one face given, everyone wore it)."""
+    sampler = next((n for n in wf.values() if "Sampler" in n.get("class_type", "") and isinstance(n.get("inputs", {}).get("positive"), list)), None)
+    if sampler is None:
+        raise ImageError("Workflow ảnh không có sampler để gắn vùng riêng.")
+    pos = wf.get(str(sampler["inputs"]["positive"][0])) or {}
+    clip = pos.get("inputs", {}).get("clip") if pos.get("class_type") == "CLIPTextEncode" else None
+    if clip is None:   # the base may already be a reference chain: walk back to its text encoder
+        node = pos
+        while node and node.get("class_type") != "CLIPTextEncode" and isinstance(node.get("inputs", {}).get("conditioning"), list):
+            node = wf.get(str(node["inputs"]["conditioning"][0]))
+        clip = (node or {}).get("inputs", {}).get("clip")
+    vae = next((n["inputs"]["vae"] for n in wf.values() if n.get("class_type") == "VAEDecode" and isinstance(n.get("inputs", {}).get("vae"), list)), None)
+    if clip is None or vae is None:
+        raise ImageError("Workflow ảnh không có bộ mã hoá chữ CLIPTextEncode / VAE: không gắn được vùng riêng.")
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+
+    def new(cls: str, **inputs) -> list:
+        nonlocal nxt
+        wf[str(nxt)] = {"class_type": cls, "inputs": inputs}
+        nxt += 1
+        return [str(nxt - 1), 0]
+
+    whole = new("ConditioningSetAreaStrength", conditioning=sampler["inputs"]["positive"], strength=float(base_strength))
+    out = whole
+    for r in regions:
+        cond = new("CLIPTextEncode", clip=clip, text=str(r.get("text") or ""))
+        for name in r.get("refs") or []:
+            img = new("LoadImage", image=name)
+            small = new("ImageScaleToTotalPixels", image=img, upscale_method="lanczos", megapixels=0.5, resolution_steps=16)
+            cond = new("ReferenceLatent", conditioning=cond, latent=new("VAEEncode", pixels=small, vae=vae))
+        mask = new("ImageToMask", image=new("LoadImage", image=r["mask"]), channel="red")
+        cond = new("ConditioningSetMask", conditioning=cond, mask=mask, strength=1.0, set_cond_area="default")
+        out = new("ConditioningCombine", conditioning_1=out, conditioning_2=cond)
+    sampler["inputs"]["positive"] = out
+    return wf
+
+
+def _qwen_references(wf: dict, enc: dict, image_names: list[str]) -> dict:
+    """Qwen-Image 2.1: each picture loaded and given to its text encoder as images.image_<k>; the prompt's "(k)" /
+    "The reference image" become the <imagek> the model is trained to read. The picture keeps its own size (the
+    scene's EmptyLatentImage), not the portrait's."""
+    nxt = max((int(k) for k in wf if str(k).isdigit()), default=0) + 1
+    for k, name in enumerate(image_names[:4], 1):
+        wf[str(nxt)] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        enc["inputs"][f"images.image_{k}"] = [str(nxt), 0]
+        nxt += 1
+    p = str(enc["inputs"].get("prompt") or "")
+    p = re.sub(r"\((\d)\) ", lambda m: f"<image{m.group(1)}> ", p)
+    p = p.replace("The reference images show, in order,", "The reference images show").replace("The reference image shows", "<image1> shows")
+    enc["inputs"]["prompt"] = p
+    # each reference read at ~1 MP shared between them (more of them, each a little smaller)
+    enc["inputs"]["resolution"] = 1024 if len(image_names) <= 1 else 768
     return wf
 
 
@@ -548,7 +635,8 @@ _uploaded: set = set()   # (ComfyUI address, picture name) sent already
 _STEPS: dict = {}   # {"n": steps} while a measurement run overrides the setting (golden.run)
 
 
-def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None) -> None:
+def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int, refs: list[Path] | None = None,
+                    regions: list[dict] | None = None) -> None:
     negative = f"{negative.rstrip(', ')}, {ANATOMY_NEG}, {OBJECT_NEG}" if negative.strip() else f"{ANATOMY_NEG}, {OBJECT_NEG}"
     wf = build_workflow(config.get("image_workflow"), {"%PROMPT%": prompt, "%NEGATIVE%": negative, "%SEED%": seed, "%WIDTH%": width, "%HEIGHT%": height})
     # the number of sampling steps is where a picture's time goes (measured: 16 steps x 2.7 s without a reference,
@@ -559,10 +647,19 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
         for node in wf.values():
             if "Sampler" in str(node.get("class_type")) and isinstance(node.get("inputs", {}).get("steps"), int):
                 node["inputs"]["steps"] = steps
-    if refs:
+    regions = [r for r in regions or [] if r.get("mask")] if not any(n.get("class_type") == "TextEncodeQwenImage21" for n in wf.values()) else []
+    if refs or regions:
         if not comfy_takes_refs():
             raise ImageError(f"Workflow {config.get('image_workflow')} không đọc được ảnh chân dung; chọn FLUX 3 Klein để giữ mặt nhân vật trên máy.")
-        wf = add_references(wf, _upload_refs(refs))
+        # every picture of this drawing uploaded in one go (a helper reads them all from one list)
+        paths = list(refs or []) + [p for r in regions for p in [r["mask"], *(r.get("refs") or [])]]
+        names = iter(_upload_refs(paths))
+        base = [next(names) for _ in refs or []]
+        mapped = [{"text": r.get("text", ""), "mask": next(names), "refs": [next(names) for _ in r.get("refs") or []]} for r in regions]
+        if base:
+            wf = add_references(wf, base)
+        if mapped:
+            wf = add_regions(wf, mapped, float(config.get("region_base_strength") or 0.5))
     tmp = out.with_name(out.stem + ".part.png")
     tmp.write_bytes(comfy_run(wf, "images"))
     try:
@@ -579,13 +676,21 @@ def clip_size(fmt: str) -> tuple[int, int]:
     return (h, w) if fmt == "short" else (w, h)
 
 
+# What every clip prompt ends with. The 4-step Wan LoRA samples at CFG 1: its negative prompt does nothing, so what
+# holds still is said positively. The movement the words name is asked for in full: "small natural movements" here
+# shrank a flinch and a step back to a breath and Tập 4's clips stood still (owner, 2026-12-07)
+CLIP_TAIL = ("The movement described is clear and full, as an animator would draw it; only the people already in the "
+             "picture move; every object stays where it is unless the words move it; the same faces and the same number of "
+             "people from the first frame to the last; the paths, doorways, fields and background stay quiet and empty as "
+             "in the first frame; the camera moves only slowly.")
+
+
 def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> dict:
     w, h = clip_size(fmt)
+    prompt = positive(prompt)
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
-    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
-              "the camera moves only slowly.")
+    prompt = prompt.rstrip(". ") + ". " + CLIP_TAIL
     return build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": image_name, "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
 
 
@@ -627,6 +732,7 @@ def lan_clip_helpers() -> list[str]:
 
 
 def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = None, base: str | None = None) -> None:
+    prompt = positive(prompt)
     """Image -> ~5 second AI video clip (Wan 2.2 image-to-video by default). `base`: made by that ComfyUI on this
     network (a helper, comfy_helpers) instead of this machine's: the picture goes there, the clip comes back."""
     if base:
@@ -655,9 +761,7 @@ def animate(image: Path, prompt: str, fmt: str, out: Path, seed: int | None = No
     w, h = clip_size(fmt)
     # The 4-step Wan LoRA samples at CFG 1: its negative prompt (people in the background, walking backwards) does
     # nothing. Said positively instead, what holds still: the model adds whatever a prompt leaves open.
-    prompt = (prompt.rstrip(". ") + ". Only the people already in the picture move, with small natural movements; every "
-              "object stays where it is; the same faces and the same number of people from the first frame to the last; "
-              "the camera moves only slowly.")
+    prompt = prompt.rstrip(". ") + ". " + CLIP_TAIL
     wf = build_workflow(config.get("video_workflow"), {"%PROMPT%": prompt, "%IMAGE%": uploaded.get("name", name), "%SEED%": seed if seed is not None else random.randint(1, 2**31 - 1), "%WIDTH%": w, "%HEIGHT%": h, "%FRAMES%": 81})
     out.write_bytes(comfy_run(wf, "images", timeout=3600))
 
@@ -713,8 +817,34 @@ def _placeholder(prompt: str, width: int, height: int, out: Path, seed: int) -> 
     img.save(out, "PNG")
 
 
-def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None) -> None:
+# The drawing and clip models sample at CFG 1 and draw whatever a prompt names, "no" or not: "No people." brought people
+# into empty views and "nobody walks in" brought walkers (Tập 3 and 4, 2026-12-06). Whatever the director or a rule
+# wrote, the last step before a model says it positively.
+_EMPTY = "The place stands empty, quiet and deserted"
+_NEG_RULES = [
+    # "No people." / "No faces." / "No face in the picture." / "There are no people." / "Nobody is there." / "no one around"
+    (re.compile(r"(?:(?<=^)|(?<=[.;]\s))(?:there (?:are|is) )?(?:no|without)\s+(?:people|persons?|one|faces?|figures?|humans?|villagers?|characters?|crowds?)\b[^.;]*[.;]?", re.I), _EMPTY + "."),
+    (re.compile(r"(?:(?<=^)|(?<=[.;]\s))(?:nobody|no one)\b[^.;]*[.;]?", re.I), _EMPTY + "."),
+    (re.compile(r",?\s*(?:with\s+)?(?:no|without)\s+(?:people|persons?|faces?|figures?|humans?|anyone|one)\b(?:\s+(?:in|around|about|nearby)\b[^,.;]*)?", re.I), ", empty and deserted"),
+    (re.compile(r"\b(?:without|not)\s+looking\s+up\b", re.I), "with eyes lowered"),
+    (re.compile(r"\bwithout\s+stopping\b", re.I), "steadily"),
+    (re.compile(r"\s+with no [a-z]+(?: [a-z]+)?(?=[,.;])", re.I), ""),
+]
+
+
+def positive(prompt: str) -> str:
+    """The prompt with its common negative phrases about people turned into what the picture shows instead."""
+    out = prompt or ""
+    for rx, to in _NEG_RULES:
+        out = rx.sub(to, out)
+    return re.sub(r"(?:\s*" + re.escape(_EMPTY) + r"\.){2,}", " " + _EMPTY + ".", out).replace(",,", ",").strip()
+
+
+def generate(prompt: str, negative: str, width: int, height: int, out: Path, seed: int | None = None, backend: str | None = None, refs: list[Path] | None = None,
+             regions: list[dict] | None = None) -> None:
+    """`regions` (ComfyUI only, FLUX-family workflows): [{"text", "mask": Path, "refs": [Path]}] - see add_regions."""
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+    prompt = positive(prompt)
     backend = backend or config.get("image_backend")
     if backend == "placeholder":
         _placeholder(prompt, width, height, out, seed)
@@ -722,7 +852,7 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
     if backend == "comfyui":
         if on_helper():
             try:
-                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                _comfy_generate(prompt, negative, width, height, out, seed, refs, regions)
                 n = _drawn_by[_tls.base] = _drawn_by.get(_tls.base, 0) + 1
                 if n == 1 and _log_hook:
                     _log_hook(f"Máy phụ {helper_name(_tls.base)} vẽ ảnh cùng máy này.")
@@ -739,7 +869,7 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
                 _tls.base = None
         for attempt in range(3):
             try:
-                _comfy_generate(prompt, negative, width, height, out, seed, refs)
+                _comfy_generate(prompt, negative, width, height, out, seed, refs, regions)
                 return
             except http.HttpError as e:
                 raise ImageError(f"Không gọi được ComfyUI tại {config.get('comfy_url')}: {e}") from e
@@ -786,7 +916,7 @@ def safer_prompt(prompt: str) -> str:
     from .. import llm
 
     try:
-        ans = llm.ask(
+        ans = llm.ask_as("visual", 
             "You rewrite prompts for an image generator whose automated safety filter wrongly refused a harmless scene.",
             "Rewrite this prompt so a strict content filter accepts it. Keep the same scene, place, period, mood, the "
             "characters' roles and the main action. Leave out close-ups and any detail of a child's body, skin or clothing "
