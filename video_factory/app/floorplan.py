@@ -143,8 +143,19 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
             "pose": p.get("pose") if p.get("pose") in POSES else "stand", "facing": facing, "depth": round(depth, 2)}
 
 
+def lift(t: dict) -> float:
+    """How high above the floor a landmark begins: its `z`, or for an older plan without one, a shelf, window or
+    hanging thing at the height it is on the wall. Tập 4 scene 53: the lamp shelf counted as lying on the floor, and
+    a close picture of the lamp drew it as large as the bed."""
+    if t.get("z") is not None:
+        return max(0.0, float(t["z"]))
+    w = str(t.get("what") or "").lower()
+    return 1.4 if "shelf" in w or "altar" in w else 1.0 if "window" in w else 1.8 if "hanging" in w else 0.0
+
+
 def _thing(c: Camera, t: dict) -> dict | None:
     hw, hd, top = float(t.get("w") or .5) / 2, float(t.get("d") or .5) / 2, max(.02, float(t.get("h") or .3))
+    z0 = lift(t)
     pts = []
     # points over the whole of it, not its corners alone: a mat the camera stands at the edge of has its near corners
     # behind the camera, and the box of the far ones was a strip far away (Tập 4 scene 15: the meal's mats a small rug).
@@ -153,7 +164,7 @@ def _thing(c: Camera, t: dict) -> dict | None:
     ni, nj = (max(5, min(25, int(2 * h_ / .75) + 1)) for h_ in (hw, hd))
     for i in range(ni):
         for j in range(nj):
-            for z in (0.0, top):
+            for z in (z0, z0 + top):
                 x, y, depth = c.project((float(t["x"]) - hw + 2 * hw * i / (ni - 1), float(t["y"]) - hd + 2 * hd * j / (nj - 1)), z)
                 if depth > .25 and -.02 <= x <= 1.02:
                     pts.append((x, y, depth))
@@ -235,8 +246,9 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
         # from the angle's side, turned at most 90 degrees to see past someone sitting in the way
         a = min((d0 + math.radians(k) for k in (0, 45, -45, 90, -90)), key=lambda a: (blocked(a), abs(a - d0)))
         d = (math.cos(a), math.sin(a))
-        c = Camera((p[0] - d[0] * 1.2, p[1] - d[1] * 1.2), p, 1.0, HFOV["insert"], aspect)
-        aim = (1.2, max(.02, float(t.get("h") or .3)))
+        z0 = lift(t)   # a lamp on a wall shelf: seen from its own height, not from a table's
+        c = Camera((p[0] - d[0] * 1.2, p[1] - d[1] * 1.2), p, max(1.0, z0 + .15), HFOV["insert"], aspect)
+        aim = (1.2, z0 + max(.02, float(t.get("h") or .3)))
         others = people
     # the camera looks down at the hands or the thing, which sit a little below the middle of the picture
     # (low in the frame and not steeply, so the place and whoever is in it stay in the picture behind)

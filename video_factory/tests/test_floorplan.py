@@ -271,6 +271,19 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][1]["things"]])
         self.assertEqual(sb["scenes"][1]["setup"].split("|")[0], "yard")
 
+    def test_a_wall_shelf_is_on_the_wall(self):
+        from app import floorplan
+        room = {"size": 4, "indoor": True, "landmarks": [{"what": "narrow shelf with kerosene lamp", "x": 3.3, "y": 3.85, "w": .6, "d": .2, "h": .05}],
+                "cams": {"in": {"x": 2, "y": .5, "to_x": 2, "to_y": 3.3}}}
+        self.assertEqual(floorplan.lift(room["landmarks"][0]), 1.4)
+        self.assertEqual(floorplan.lift({"what": "shelf", "z": .9}), .9)
+        wide = floorplan.frame(room, room["cams"]["in"], {"frame": "wide"}, [], [], 16 / 9)["things"][0]
+        self.assertLess(wide["y"] + wide["h"], .62)    # up on the wall, not down on the floor
+        self.assertLess(wide["w"], .2)                 # a small shelf in a room seen whole
+        close = floorplan.frame(room, room["cams"]["in"], {"frame": "insert", "on": "narrow shelf with kerosene lamp", "angle": "in"}, [], [], 16 / 9)["things"]
+        shelf = next(t for t in close if t["what"].startswith("narrow shelf"))
+        self.assertTrue(.3 < shelf["y"] + shelf["h"] / 2 < .7)   # seen from its own height
+
     def test_who_sits_on_a_bed_says_so(self):
         from app import floorplan, layout
         room = {"size": 4.5, "indoor": True, "landmarks": [{"what": "low wide plank bed", "x": 2.6, "y": 3.5, "w": 2, "d": 1.6, "h": .45},

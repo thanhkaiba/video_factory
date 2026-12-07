@@ -389,7 +389,7 @@ def review(ch: dict, sb: dict, log) -> int:
 # --- the floor plan: one space per place, the blocking computed from it (floorplan.py) -----------------------------
 _LANDMARK = {"type": "object", "properties": {
     "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "d": {"type": "number"},
-    "h": {"type": "number"}}, "required": ["what", "x", "y", "w", "d", "h"], "additionalProperties": False}
+    "h": {"type": "number"}, "z": {"type": "number"}}, "required": ["what", "x", "y", "w", "d", "h", "z"], "additionalProperties": False}
 PLANS_SCHEMA = {"type": "object", "properties": {"plans": {"type": "array", "items": {"type": "object", "properties": {
     "place": {"type": "string"}, "size": {"type": "number"}, "indoor": {"type": "boolean"},
     "landmarks": {"type": "array", "items": _LANDMARK},
@@ -423,7 +423,9 @@ PLAN_RULES = (
     "room 4-6 m. `landmarks`: everything fixed that a picture of the place shows and that must stay where it is from "
     "shot to shot - buildings and their doors, verandas, the haystacks, the gate, fences and hedges, the well, beds "
     "and daybeds, a kitchen hearth: `what` (a few English words, the same name every time), the centre `x`, `y`, the "
-    "footprint `w` (east-west) and `d` (north-south) and the height `h`, all in metres. Long fences or walls are long "
+    "footprint `w` (east-west) and `d` (north-south) and the height `h`, all in metres, and `z` how high above the floor "
+    "it begins (0 for what stands on the ground; a wall shelf about 1.4, a window opening about 1.0, a hanging lamp "
+    "about 1.8). Long fences or walls are long "
     "thin boxes. `cams`: the place's camera angles, one for each angle id given (same id), each the spot where the "
     "camera stands (`x`, `y`) and the point it looks at (`to_x`, `to_y`), and `view` (what it sees, in English, as the "
     "angle describes it; correct it if the plan shows otherwise). Two angles of one place look from clearly different "
