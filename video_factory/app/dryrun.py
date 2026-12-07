@@ -2,7 +2,7 @@
 code the drawing uses (jobs.set_brief), with what its picture check will be told (jobs._seen_as), and read by code for
 what makes a picture come out wrong. Run before a video is drawn, or after a change to the staging code:
 
-    python -m app.dryrun VIDEO_ID [--write DIR]     (DIR gets one NNN.txt per scene: the brief exactly as sent)
+    python -m app.dryrun VIDEO_ID [--write DIR] [--sheets]     (DIR gets one NNN.txt per scene: the brief exactly as sent)
 
 Made on 2026-12-07 after Tập 4: 109 of its 181 briefs contradicted themselves and each was found only after its
 picture had been paid for and looked at."""
@@ -79,6 +79,20 @@ def findings(sb: dict, rows: list[dict]) -> list[dict]:
     return out
 
 
+def sheets(ch: dict, sb: dict) -> dict[str, dict[str, str]]:
+    """Each character of the episode: their reference pictures read against their look (an AI look, no GPU):
+    {name: {view: what to change}} for those that disagree. Every scene copies these pictures."""
+    out = {}
+    for who in cast.load(ch["id"]):
+        if who["name"] not in sets.cast_in(sb):
+            continue
+        files = {v: f for v in sets.VIEWS if (f := sets.pic(ch["id"], who["name"], v)).exists()}
+        bad = sets._check_set(ch, who, files) if files else {"portrait": "no reference picture"}
+        if bad:
+            out[who["name"]] = bad
+    return out
+
+
 def report(sb: dict, rows: list[dict]) -> str:
     found = findings(sb, rows)
     lines = [f"{len(rows)} scenes rehearsed; {len({f['scene'] for f in found})} with something to look at."]
@@ -107,6 +121,12 @@ def main(argv: list[str]) -> int:
                 "REFERENCES:\n" + "\n".join(f"  - {t}" for t in r["refs"]) + f"\n\nPROMPT:\n{r['prompt']}\n\nTHE CHECK IS TOLD:\n"
                 + json.dumps({k: r["check"].get(k) for k in ("image_prompt", "blocking", "people")}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(report(sb, rows))
+    if "--sheets" in argv:
+        bad = sheets(ch, sb)
+        print()
+        print(f"== reference sheets against the looks: {len(bad)} character(s) to draw again")
+        for name, views in bad.items():
+            print(f"   {name}: " + "; ".join(f"{v}: {m}" for v, m in views.items()))
     return 0
 
 

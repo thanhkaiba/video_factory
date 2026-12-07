@@ -220,5 +220,41 @@ class TheDataFollowsTheFrame(unittest.TestCase):
         self.assertEqual(sets.lit_by({"image_prompt": "She sits by the bed.", "staged": {"time": "day 1 noon"}}), "")
 
 
+class WhoGetsAReferencePicture(unittest.TestCase):
+    """Tập 4 trial, 2026-12-07 (the owner: "mặt người không đồng bộ giữa các ảnh"): the three face references went to
+    the three leftmost people, so Ông Khoát, speaking on the right of scenes 97 and 107, was drawn from words alone."""
+
+    def setUp(self):
+        from pathlib import Path
+        from app import sets
+        self.sets, self.here = sets, Path(__file__)
+        fig = lambda who, x, facing="front", size=.6: {"who": who, "x": x, "feet": .9, "size": size, "pose": "stand", "facing": facing}   # noqa: E731
+        self.sc = {"cast": ["Khoát"], "speakers": ["Khoát"], "shot": "wide", "staged": {"frame": "wide", "on": "", "over": ""},
+                   "layout": [fig("An", .1), fig("Bình", .3), fig("Chi", .5, "left"), fig("Dung", .7, "back"), fig("Khoát", .9)]}
+        self.sb = {"sets": {"plans": {}}}
+
+    def refs(self, **cfg):
+        from app import config
+        with mock.patch.object(self.sets.cast, "find", side_effect=lambda cid, n: {"name": n, "look": f"{n}, a person"}),                 mock.patch.object(self.sets, "pic", side_effect=lambda cid, n, v: self.here.with_name(f"{n}|{v}")),                 mock.patch("pathlib.Path.exists", return_value=True),                 mock.patch.object(config, "get", side_effect=lambda k, d=None: cfg.get(k, d)):
+            got, head, table = self.sets.scene_boxes({"id": 1}, self.sb, self.sc, (1216, 832))
+        return [f.name for _, f in got if "|" in f.name], head, table
+
+    def test_the_one_who_speaks_comes_first(self):
+        names, head, table = self.refs()
+        self.assertEqual(names[0], "Khoát|portrait")
+        self.assertEqual(len(names), 3)
+        self.assertIn("Khoát, the person of reference image 1", table)
+
+    def test_each_person_by_the_view_the_camera_sees(self):
+        names, head, table = self.refs(ref_views="turn", scene_people_refs=5)
+        self.assertEqual(set(names), {"Khoát|front", "An|front", "Bình|front", "Chi|left", "Dung|back"})
+        self.assertIn("full length", head)
+
+    def test_a_face_that_fills_the_frame_keeps_its_portrait(self):
+        self.sc["layout"][4]["size"] = 1.6
+        names, _, _ = self.refs(ref_views="turn", scene_people_refs=5)
+        self.assertIn("Khoát|portrait", names)
+
+
 if __name__ == "__main__":
     unittest.main()

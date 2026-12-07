@@ -61,5 +61,38 @@ class DryRunTest(unittest.TestCase):
         self.assertIn("5", text)
 
 
+class SheetsAgainstTheLookTest(unittest.TestCase):
+    """Tập 4, 2026-12-07: Ông Khoát's sheet had no pith helmet, Bà Nhung's showed an upright woman in purple - their
+    looks say 'always in his pith helmet', 'tiny, sharply hunched, dark indigo'. Every scene copied the sheet, the
+    picture check (which reads the look) rejected every scene, ten tries each."""
+
+    def test_a_sheet_is_checked_against_the_look_itself(self):
+        from pathlib import Path
+        from app import sets
+        from app.pipeline import script
+        seen = {}
+
+        def ask(system, content, schema, **k):
+            seen["content"] = content
+            return {"views": [{"view": "portrait", "ok": False, "fault": "put the pith helmet on his head"}, {"view": "body", "ok": True, "fault": ""}]}
+
+        with mock.patch.object(script, "_ask", side_effect=ask):
+            got = sets._check_set({"id": 1}, {"name": "Ông Khoát", "look": "58, always in his olive pith helmet"},
+                                  {"portrait": Path("a.jpg"), "body": Path("b.jpg")})
+        self.assertEqual(got, {"portrait": "put the pith helmet on his head"})
+        for word in ("headwear", "colour", "build", "posture"):
+            self.assertIn(word, seen["content"])
+
+    def test_the_rehearsal_checks_every_character_of_the_episode(self):
+        from pathlib import Path
+        from app import dryrun
+        sets, sb, _ = staged_sb()
+        people = [{"name": "Bà Nhung", "look": "tiny, hunched"}, {"name": "Huệ", "look": "tall"}, {"name": "Nobody here", "look": "x"}]
+        with mock.patch.object(sets.cast, "load", return_value=people), mock.patch.object(sets, "pic", return_value=Path(__file__)),                 mock.patch.object(sets, "_check_set", side_effect=lambda ch, who, files: {"body": "make her hunched"} if who["name"] == "Bà Nhung" else {}) as chk:
+            got = dryrun.sheets({"id": 1}, sb)
+        self.assertEqual(chk.call_count, 2)   # only the episode's cast
+        self.assertEqual(got, {"Bà Nhung": {"body": "make her hunched"}})
+
+
 if __name__ == "__main__":
     unittest.main()

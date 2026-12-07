@@ -1550,6 +1550,10 @@ def _check_set(ch: dict, who: dict, files: dict[str, Path]) -> dict[str, str]:
         f"The images are, in order: {', '.join(names)} of ONE character: {who['look']}\n"
         "For each image say ok=false with a short fault (English, what to change) when: it is not clearly the same "
         "person as the portrait (face, hair colour, hair style, age, build) or the clothes differ from the front view; "
+        "it does not show what the character's description above says - their headwear (a hat, helmet or headscarf "
+        "the description gives them must be on the head), the clothes and each colour named, their build and posture "
+        "(tiny, hunched, burly, tall): every scene copies these pictures, so a helmet missing here is missing in "
+        "every scene; "
         "the portrait does not show a large, sharp face (head and shoulders only, the face filling much of the frame); "
         "a full-length view cuts off the head or feet; there is more than one person; the left/right/back view faces "
         "the wrong way; the background is not plain. Otherwise ok=true, fault ''.",
@@ -2018,6 +2022,26 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     acting = sc.get("acting") or {}
     refs: list[tuple[str, Path]] = []
     rows, cites, seen = [], [], {}
+    # who gets a reference picture: the one the shot is on, who speaks, the scene's cast, then the larger in the frame
+    # (left to right, the three leftmost got them and Ông Khoát, speaking on the right of Tập 4 scenes 97 and 107, was
+    # drawn from words alone). `ref_views: turn`: each by the view the camera sees - full length from the front, the
+    # side or behind - and the portrait only for a face that fills the frame
+    st0 = sc.get("staged") or {}
+    first_ = [st0.get("on") or "", *(sc.get("speakers") or []), *(sc.get("cast") or [])]
+    turn = config.get("ref_views") == "turn"
+    tied: dict[str, int] = {}
+    for f in sorted(figs, key=lambda f: (first_.index(f["who"]) if f["who"] in first_ else 99, -f["size"])):
+        name = as_.get(f["who"], f["who"])
+        if f["who"] == "extra" or f["who"] in tied or not cast.find(cid, name) or len(refs) >= int(config.get("scene_people_refs") or 3):
+            continue
+        view = "portrait" if not turn or (f["size"] >= 1.3 and f["facing"] != "back") else f["facing"]
+        if view == "back" and not turn:
+            continue
+        file = pic(cid, name, view)
+        if (view == "portrait" and f["facing"] == "back") or not file.exists():
+            continue
+        refs.append((f"{name}'s face" if view == "portrait" else f"{name}, full length, {TURN.get(view, 'seen from the front')}", file))
+        tied[f["who"]] = len(refs)
     for f in sorted(figs, key=lambda f: f["x"]):
         name = as_.get(f["who"], f["who"])
         who = cast.find(cid, name) if f["who"] != "extra" else None
@@ -2027,11 +2051,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         rid = _slug(label, seen[label])
         look = (who or {}).get("look") or extra or "a villager of the story's time and place, in plain everyday clothes"
         feel = positive_only(acting.get(f["who"]) or acting.get(name) or "")
-        face = pic(cid, name, "portrait") if who else None
-        tie = ""
-        if face is not None and face.exists() and f["facing"] != "back" and len(refs) < 3:
-            refs.append((f"{name}'s face", face))
-            tie = f"{name}, the person of reference image {len(refs)}: "
+        tie = f"{name}, the person of reference image {tied[f['who']]}: " if f["who"] in tied else ""
         facing = FACING_WORDS[f["facing"]]
         others = [o for o in figs if o is not f]
         if f["facing"] == "front" and others and f["who"] in (sc.get("speakers") or []):
@@ -2092,7 +2112,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
                      "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}{sat}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
         cites.insert(0, "the two hands <hands_1>" + (f" holding the {held['what']}" if held and "held" not in held["what"] else ""))
     setup = sc.get("setup") or ""
-    if setup and (sc.get("shot") or "") not in ("close", "hands", "object") and len(refs) < 4:   # as scene_refs: no wide place for a close view
+    if setup and (sc.get("shot") or "") not in ("close", "hands", "object") and len(refs) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a close view
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():
