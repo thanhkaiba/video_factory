@@ -449,9 +449,20 @@ def _comfy_run_once(workflow: dict, kind: str = "images", timeout: float = 1800,
         hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
         raise ImageError(f"ComfyUI từ chối workflow{hint}: {e}") from e
     deadline = time.time() + timeout
+    lost = 0.0   # since when the machine has not answered (0: it answers)
     while time.time() < deadline:
         time.sleep(1.0)
-        hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
+        try:
+            hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
+        except http.HttpError:
+            # the picture goes on being drawn there: a network blip is waited out, not a failed picture. Tập 4 (2026-12-07):
+            # one unanswered look at the 4090's history over a Tailscale relay stopped the whole drawing stage, twice
+            lost = lost or time.time()
+            if time.time() - lost > POLL_GRACE:
+                raise
+            time.sleep(5)
+            continue
+        lost = 0.0
         if not hist:
             continue
         status = hist.get("status", {})
@@ -471,10 +482,25 @@ def _comfy_run_once(workflow: dict, kind: str = "images", timeout: float = 1800,
                         items = val
                         break
             for item in items:
-                return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
+                return _fetch_view(base, item)
         if status.get("completed"):
             raise ImageError("Workflow chạy xong nhưng không có file đầu ra (thiếu node Save?).")
     raise ImageError("ComfyUI chạy quá lâu chưa trả kết quả.")
+
+
+POLL_GRACE = 300   # seconds a machine drawing a picture may stay unreachable before the picture counts as failed
+
+
+def _fetch_view(base: str, item: dict) -> bytes:
+    """The finished file, fetched again after a dropped connection (it stays on that machine)."""
+    for k in range(3):
+        try:
+            return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
+        except http.HttpError:
+            if k == 2:
+                raise
+            time.sleep(10)
+    raise AssertionError("unreachable")
 
 
 class _Known(Exception):
