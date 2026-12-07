@@ -622,6 +622,8 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # gave both people drawn whole and one of them small (the owner on Tập 4 scene 4), or a second pair of hands
             # (142, 144): a medium view of them
             shot["frame"] = "medium"
+            sc["shot"] = "medium"   # and the picture is drawn as one: with faces, not as hands (scene 4 again: Thảo's
+            # face came out a stranger's, the scene still drawn as "hands" without anyone's portrait)
         for k in ("on", "over"):
             if k == "on" and shot["frame"] == "insert" and (shot[k] in s["things"] or any(m["what"] == shot[k] for m in plan.get("landmarks") or [])):
                 continue   # a close picture of a thing lying there

@@ -338,6 +338,19 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][1]["things"]])
         self.assertEqual(sb["scenes"][1]["setup"].split("|")[0], "yard")
 
+    def test_hands_painted_whole_are_drawn_as_a_medium(self):
+        # the owner on Tập 4 scene 4: re-framed medium but still drawn as "hands", without Thảo's portrait
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_porch", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Thảo"], "shot": "hands",
+                          "image_prompt": "A 32-year-old woman, seen from the waist up, points at the pen."}]}
+        moves = [{"who": "Thảo", "spot": "", "x": 10, "y": 12, "pose": "stand", "faces": "Huệ"},
+                 {"who": "Huệ", "spot": "", "x": 10.5, "y": 10.5, "pose": "stand", "faces": "Thảo"}]
+        staged = {0: {"angle": "from_porch", "time": "t", "restage": True, "frame": "insert", "on": "Thảo", "over": "",
+                      "leaves": [], "put": [], "take": [], "moves": moves}}
+        self.sets._apply_stage(sb, self.plans, staged, 16 / 9)
+        self.assertEqual(sb["scenes"][0]["shot"], "medium")
+        self.assertNotEqual(sb["scenes"][0]["staged"]["frame"], "insert")
+
     def test_a_wall_shelf_is_on_the_wall(self):
         from app import floorplan
         room = {"size": 4, "indoor": True, "landmarks": [{"what": "narrow shelf with kerosene lamp", "x": 3.3, "y": 3.85, "w": .6, "d": .2, "h": .05}],
