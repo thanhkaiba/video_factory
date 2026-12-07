@@ -253,6 +253,24 @@ class CheckedByCodeTest(unittest.TestCase):
         shoulder = {"who": "Huệ", "x": .11, "feet": 2.39, "size": 3.0, "pose": "stand", "facing": "back"}
         self.assertLess(layout.box(shoulder, 1216, 832, .08)[2], .3 * 1216)
 
+    def test_hands_and_a_thing_keep_the_place(self):
+        # the owner on Tập 4 scenes 22-23: Huệ gone from the hands' picture, the grain measure in another place
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_porch", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Thảo"]}, {"place": "yard", "cast": []}]}
+        moves = [{"who": "Thảo", "spot": "", "x": 10, "y": 12, "pose": "sit", "faces": "Huệ"},
+                 {"who": "Huệ", "spot": "", "x": 10.5, "y": 3, "pose": "stand", "faces": "Thảo"}]
+        basket = {"what": "grain basket with the measure", "x": 10, "y": 11.4, "w": .7, "d": .7, "h": .25}
+        staged = {0: {"angle": "from_porch", "time": "t", "restage": True, "frame": "insert", "on": "Thảo", "over": "",
+                      "leaves": [], "put": [basket], "take": [], "moves": moves},
+                  1: {"angle": "from_porch", "time": "t", "restage": False, "frame": "insert", "on": basket["what"], "over": "",
+                      "leaves": [], "put": [], "take": [], "moves": []}}
+        issues = self.sets._apply_stage(sb, self.plans, staged, 16 / 9)
+        self.assertEqual(issues, [])
+        self.assertEqual([f["who"] for f in sb["scenes"][0]["layout"]], ["Huệ"])   # her hands, Huệ at the gate behind
+        self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][0]["things"]])
+        self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][1]["things"]])
+        self.assertEqual(sb["scenes"][1]["setup"].split("|")[0], "yard")
+
     def test_an_unnamed_guest_keeps_one_look(self):
         from unittest import mock
         sb = {"sets": {"extras": {"stout village man": "a stout man of sixty in a brown work shirt, grey crew cut"}}, "scenes": []}

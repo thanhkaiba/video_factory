@@ -455,8 +455,11 @@ STAGE_RULES = (
     "people: keep one angle's side for a whole conversation - the 180-degree line). `frame`: `wide` (the place and "
     "everyone there), `medium` (`on` one person, from the knees or waist up, with whoever is near them), `close` (`on` "
     "one face), `over_shoulder` (looking at `on` over the shoulder of `over`, who is near the camera, their back seen) "
-    "- for a talk, over the listener's shoulder at the speaker, or medium on the speaker. `none` for a picture outside "
-    "the floor plans: hands only, an object, a memory far from any planned place, a place without a plan. `on` and "
+    "- for a talk, over the listener's shoulder at the speaker, or medium on the speaker. `insert` for a close picture "
+    "of hands or a thing IN a planned place, which keeps the place and whoever else is there in the background: `on` "
+    "is the person whose hands (seen from just behind them, looking where they face - give them `faces` towards what "
+    "they handle or look at) or the name of a thing or landmark (a thing must first be put down with `put`, where it "
+    "lies). `none` ONLY for a picture outside every floor plan: a memory far away, a place without a plan. `on` and "
     "`over` are '' when not used.\n"
     "Who is in a picture follows from the plan: everyone in the place within the camera's view is drawn, so a person "
     "the scene's story needs in the picture must be placed where this angle and frame see them, and a person who has "
@@ -589,7 +592,10 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         for msg in floorplan.check(plan, people):
             issues.append(f"scene {i}: {msg}")
         shot = {"frame": x.get("frame") or "wide", "on": x.get("on") or "", "over": x.get("over") or ""}
+        shot["angle"] = angle
         for k in ("on", "over"):
+            if k == "on" and shot["frame"] == "insert" and (shot[k] in s["things"] or any(m["what"] == shot[k] for m in plan.get("landmarks") or [])):
+                continue   # a close picture of a thing lying there
             if shot[k] and shot[k] not in s["people"]:
                 issues.append(f"scene {i}: `{k}` {shot[k]} is not in {place} at '{key_[1]}' (place them in `moves`)")
         if shot["frame"] == "over_shoulder" and floorplan.apart(people, shot["on"], shot["over"]) > 12:
@@ -658,7 +664,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         for who in sc.get("cast") or []:
             if who not in s["people"]:
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
-            elif who not in seen and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
+            elif who not in seen and shot["frame"] != "insert" and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
                 issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing")} for f in out["people"]]
         sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h")} for t in out["things"]]
@@ -672,6 +678,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             sc.pop("things")
         # the place's picture is the one of the angle that looks the way this camera really looks: an over-the-shoulder
         # turned round by rule a sees the house the angle has behind it (Tập 4 scene 10 would have got the gate's view)
+        if not out["camera"]:
+            issues.append(f"scene {i}: the insert's `on` {shot['on']} is neither a person nor a thing in {place}")
+            continue
         d = out["camera"]["dir"]
         off = lambda k: abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"])) + 180) % 360 - 180)   # noqa: E731
         view = min(cams, key=off)
@@ -832,6 +841,14 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
                 a["view"] = c["view"] or a["view"]
     sets["plans"] = plans
     scenes = sb["scenes"]
+    # a picture of hands or a thing with no place, between two scenes of one place, is in that place (Tập 4 scene 23:
+    # the grain measure drawn in a basket in another village, between two courtyard scenes)
+    for i, sc in enumerate(scenes):
+        if not sc.get("place"):
+            before = next((scenes[j].get("place") for j in range(i - 1, max(-1, i - 3), -1) if scenes[j].get("place")), "")
+            after = next((scenes[j].get("place") for j in range(i + 1, min(len(scenes), i + 3)) if scenes[j].get("place")), "")
+            if before and before == after and before in plans:
+                sc["place"] = before
     cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')[:160]}" for c in cast.load(ch["id"])
                           if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
     story = "\n".join(f"{i}: {sc.get('narration', '')[:140]}" for i, sc in enumerate(scenes))

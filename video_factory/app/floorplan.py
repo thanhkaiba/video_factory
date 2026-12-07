@@ -15,10 +15,10 @@ from __future__ import annotations
 import math
 
 POSES = ("stand", "walk", "sit", "kneel", "crouch", "lie")
-FRAMES = ("wide", "medium", "close", "over_shoulder")
+FRAMES = ("wide", "medium", "close", "over_shoulder", "insert")
 TALL = 1.6                                   # a standing adult, metres: layout's `size` is that height in the frame
 EYE = {"stand": 1.5, "walk": 1.5, "sit": .75, "kneel": .85, "crouch": .7, "lie": .35}   # camera height for a shot on them
-HFOV = {"wide": 62.0, "medium": 46.0, "close": 40.0, "over_shoulder": 46.0}            # degrees across the frame
+HFOV = {"wide": 62.0, "medium": 46.0, "close": 40.0, "over_shoulder": 46.0, "insert": 64.0}            # degrees across the frame
 DIST = {"medium": 3.0, "close": 1.6}         # metres from the person the shot is on
 COMPASS = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
 
@@ -52,8 +52,8 @@ def facing_vec(p: dict, people: dict[str, dict], marks: dict[str, tuple[float, f
 
 
 class Camera:
-    def __init__(self, pos, look, height: float, hfov: float, aspect: float):
-        self.pos, self.h = pos, height
+    def __init__(self, pos, look, height: float, hfov: float, aspect: float, pitch: float = 0.0):
+        self.pos, self.h, self.pitch = pos, height, pitch   # pitch: radians the camera looks down (an insert only)
         self.dir = _unit(_sub(look, pos))
         self.right = (self.dir[1], -self.dir[0])
         self.th = math.tan(math.radians(hfov) / 2)
@@ -63,9 +63,14 @@ class Camera:
         """(x 0-1 across the frame, y 0-1 down it, depth in metres) of a point on the ground plan at height z."""
         rel = _sub(pt, self.pos)
         f = _dot(rel, self.dir)
+        if self.pitch:
+            cs, sn = math.cos(self.pitch), math.sin(self.pitch)
+            f, up = f * cs + (self.h - z) * sn, (z - self.h) * cs + f * sn
+        else:
+            up = z - self.h
         if f <= 1e-6:
             return (-9.0, -9.0, f)
-        return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - (z - self.h) / (2 * f * self.tv), f)
+        return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - up / (2 * f * self.tv), f)
 
 
 def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None,
@@ -158,6 +163,8 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
     marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
     on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
+    if shot.get("frame") == "insert":
+        return _insert(plan, shot, people, things, aspect, by, marks)
     c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"),
                tuple(shot["place"]) if shot.get("place") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
@@ -182,6 +189,49 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < horizon < .98 else round(horizon, 3),
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
                        "height": c.h}}
+
+
+def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspect: float, by: dict, marks: dict) -> dict:
+    """A close picture of hands or a thing inside the place, which keeps the place: `on` is the person whose hands
+    (seen from just behind their head, looking where they look, they themselves not drawn) or a thing or landmark by
+    name (from a metre away, from the side the camera of the angle is on). Everyone else in view is drawn, small,
+    where they are (Tập 4 scene 22: Huệ, who had just come in at the gate, was gone from the hands' picture; scene 23:
+    the grain measure lay in a basket in another village)."""
+    who = by.get(str(shot.get("on") or ""))
+    if who:
+        g = facing_vec(who, by, marks)
+        pos = (who["x"] - g[0] * .25, who["y"] - g[1] * .25)
+        look = (who["x"] + g[0] * 3, who["y"] + g[1] * 3)
+        h = EYE.get(who.get("pose"), 1.5)
+        aim = (.8, h * .55)   # the hands: 0.55 m in front of the eyes' foot, a little above half the eye height
+        c = Camera(pos, look, h, HFOV["insert"], aspect)
+        others = [p for p in people if p is not who]
+    else:
+        t = next((x for x in [*things, *(plan.get("landmarks") or [])] if x["what"] == shot.get("on")), None)
+        cam = (plan.get("cams") or {}).get(str(shot.get("angle") or "")) or next(iter((plan.get("cams") or {}).values()), None)
+        if not t or not cam:
+            return {"people": [], "things": [], "horizon": None, "camera": None}
+        p = (float(t["x"]), float(t["y"]))
+        d0 = math.atan2(p[1] - float(cam["y"]), p[0] - float(cam["x"]))
+
+        def blocked(a: float) -> int:   # people between this camera and the thing
+            q = (p[0] - math.cos(a) * 1.2, p[1] - math.sin(a) * 1.2)
+            return sum(1 for o in people if math.hypot(o["x"] - q[0], o["y"] - q[1]) < 1.3 and _dot(_sub((o["x"], o["y"]), q), (math.cos(a), math.sin(a))) < 1.2)
+        # from the angle's side, turned at most 90 degrees to see past someone sitting in the way
+        a = min((d0 + math.radians(k) for k in (0, 45, -45, 90, -90)), key=lambda a: (blocked(a), abs(a - d0)))
+        d = (math.cos(a), math.sin(a))
+        c = Camera((p[0] - d[0] * 1.2, p[1] - d[1] * 1.2), p, 1.0, HFOV["insert"], aspect)
+        aim = (1.2, max(.02, float(t.get("h") or .3)))
+        others = people
+    # the camera looks down at the hands or the thing, which sit a little below the middle of the picture
+    # (low in the frame and not steeply, so the place and whoever is in it stay in the picture behind)
+    pitch = max(0.0, math.atan2(c.h - aim[1], aim[0]) - math.atan(.7 * c.tv))
+    c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, HFOV["insert"], aspect, pitch)
+    figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
+    objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))), key=lambda o: o["depth"])
+    hz = .5 - math.tan(pitch) / (2 * c.tv)   # where the level horizon falls in the tilted frame
+    return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < hz < .98 else round(hz, 3),
+            "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)], "height": c.h}}
 
 
 def ground(m: dict) -> bool:
