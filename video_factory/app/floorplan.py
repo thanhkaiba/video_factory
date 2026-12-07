@@ -69,7 +69,7 @@ class Camera:
 
 
 def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None,
-           lens: float | None = None) -> Camera:
+           lens: float | None = None, place: tuple[float, float] | None = None) -> Camera:
     """The camera of one shot. `cam`: the angle's position and the point it looks at ({x, y, to_x, to_y}); a medium or
     close shot moves in along the line from there to the person it is on (so it stays on the angle's side of them); an
     over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
@@ -86,6 +86,8 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         # across a yard a longer lens, so the one seen stays a medium figure (a long-lens over-the-shoulder)
         hfov = min(hfov, math.degrees(2 * math.atan(2.4 / max(.5, math.hypot(*_sub(b, pos))))))
         return Camera(pos, b, EYE.get(on.get("pose"), 1.5), hfov, aspect)
+    if frame in DIST and on and place:   # set where it sees a row square on (sets._apply_stage)
+        return Camera((float(place[0]), float(place[1])), at or (on["x"], on["y"]), EYE.get(on.get("pose"), 1.5), hfov, aspect)
     if frame in DIST and on:
         p = (on["x"], on["y"])
         gap = math.hypot(*_sub(p, base))
@@ -156,7 +158,8 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
     marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
     on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
-    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"))
+    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"),
+               tuple(shot["place"]) if shot.get("place") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]

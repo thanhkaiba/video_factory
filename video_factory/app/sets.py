@@ -617,13 +617,23 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # and back in the next (Tập 4 scenes 29-30: the third elder of the groom's side gone in the medium)
             row = [w for w in s["people"] if w not in seen and w != shot["on"] and floorplan.apart(people, shot["on"], w) <= 1.8]
             if row:
-                them = [s["people"][w] for w in [shot["on"], *row, *(v for v in seen if v in s["people"] and floorplan.apart(people, shot["on"], v) <= 1.8)]]
+                them = [s["people"][w] for w in dict.fromkeys([shot["on"], *row, *(v for v in seen if v in s["people"] and floorplan.apart(people, shot["on"], v) <= 1.8)])]
                 at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
-                for lens in (None, 60, 72):
-                    o2 = floorplan.frame(plan, cams[angle], {**shot, "at": at, **({"lens": lens} if lens else {})}, people,
-                                         list(s["things"].values()), aspect, keep)
+                # seen square on, from the angle's side: taken from where the angle stands, the row ran away from the
+                # camera and the near elder came out twice the size of the far one (the owner on scene 30 against 29)
+                a_, b_ = max(((p, q) for p in them for q in them), key=lambda pq: math.hypot(pq[0]["x"] - pq[1]["x"], pq[0]["y"] - pq[1]["y"]))
+                span = math.hypot(a_["x"] - b_["x"], a_["y"] - b_["y"]) or 1.0
+                n = (-(b_["y"] - a_["y"]) / span, (b_["x"] - a_["x"]) / span)
+                c_ = cams[angle]
+                if (c_["x"] - at[0]) * n[0] + (c_["y"] - at[1]) * n[1] < 0:
+                    n = (-n[0], -n[1])
+                tries = [{"lens": lens, "place": [at[0] + n[0] * d, at[1] + n[1] * d]}
+                         for lens in (46, 60) for d in [max(2.5, (span / 2 + .7) / math.tan(math.radians(lens / 2)))]]
+                tries += [{"lens": lens} if lens else {} for lens in (None, 60, 72)]
+                for t_ in tries:
+                    o2 = floorplan.frame(plan, cams[angle], {**shot, "at": at, **t_}, people, list(s["things"].values()), aspect, keep)
                     if {f["who"] for f in o2["people"]} >= {shot["on"], *row}:
-                        shot, out = {**shot, "at": at, **({"lens": lens} if lens else {}), "auto": "row kept"}, o2
+                        shot, out = {**shot, "at": at, **t_, "auto": "row kept"}, o2
                         seen = {f["who"] for f in out["people"]}
                         break
         elif shot["frame"] == "wide" and not shot["on"]:

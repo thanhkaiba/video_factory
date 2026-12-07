@@ -248,6 +248,8 @@ class CheckedByCodeTest(unittest.TestCase):
                       "moves": [{"who": w, "spot": "", "x": x, "y": y, "pose": "sit", "faces": "north"} for w, x, y in row]}}
         self.sets._apply_stage(sb, plans, staged, 16 / 9)
         self.assertEqual({f["who"] for f in sb["scenes"][0]["layout"]}, {w for w, _, _ in row})
+        sizes = [f["size"] for f in sb["scenes"][0]["layout"]]
+        self.assertLess(max(sizes) / min(sizes), 1.3)   # seen square on: one size, as in the wide shot
         shoulder = {"who": "Huệ", "x": .11, "feet": 2.39, "size": 3.0, "pose": "stand", "facing": "back"}
         self.assertLess(layout.box(shoulder, 1216, 832, .08)[2], .3 * 1216)
 
