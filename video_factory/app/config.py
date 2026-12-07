@@ -132,6 +132,7 @@ DEFAULTS: dict = {
     "continuity_redraws": 8,  # scenes the whole-video continuity check may redraw, once each
     "torch_index": "cu128",
     "hf_token": "",
+    "hf_trial_tokens": "",   # the team's other Hugging Face tokens, one per line: the free trial bench only (trialspace.py)
     "asr_model": "small",  # faster-whisper model that recognises speech in Vietsub source videos
     # Voice engines (HTTP)
     "aivis_url": "http://127.0.0.1:10101",

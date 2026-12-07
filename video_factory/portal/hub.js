@@ -5153,7 +5153,9 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         { id: "youtube_client_secret", shelf: "ai", brand: "google", label: "Giấy phép cho các máy đăng nhập YouTube (OAuth client Desktop — dán nội dung file client_secret.json)", type: "area", help: "Các máy dùng khi đăng nhập YouTube ngay trên máy." }] },
       { id: "facebook", title: "Facebook", note: `Đăng lên Trang và boost. Để kết nối Trang từ portal: thêm <code style="user-select:all">${e(R().fnBase())}/linkCallback</code> vào Valid OAuth Redirect URIs của ứng dụng.`, fields: [
         { id: "fb_app_id", shelf: "ai", brand: "meta", label: "App ID", type: "text" }, { id: "fb_app_secret", shelf: "ai", brand: "meta", label: "App Secret", type: "password" }] },
-      { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." }] },
+      { id: "models", title: "Tải model", fields: [{ id: "hf_token", shelf: "gpu", brand: "huggingface", label: "Token (loại Read)", type: "password", help: "Cần cho model FLUX 3 Klein (giữ mặt nhân vật): mở trang model, bấm Agree, rồi tạo token." },
+        { id: "hf_trial_tokens", shelf: "gpu", brand: "huggingface", label: "Token của cả nhóm để vẽ thử miễn phí (loại Read) — mỗi dòng một token, bao nhiêu cũng được", type: "area",
+          help: "Chỉ dùng để vẽ thử trên bản demo FLUX 3 Klein của Hugging Face trước khi thuê máy: mỗi tài khoản có một ít lượt miễn phí mỗi ngày, hết lượt token này thì dùng token kế. Dán lại cả danh sách khi thêm hay bớt. Các token này không bao giờ được gửi lên máy GPU thuê." }] },
     ];
     return groups.filter((g) => g.fields.length);
   }
