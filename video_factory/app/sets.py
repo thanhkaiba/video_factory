@@ -22,7 +22,7 @@ import re
 import time
 from pathlib import Path
 
-from . import cast, config, floorplan, layout, llm
+from . import cast, config, cutout, floorplan, layout, llm
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
@@ -1510,6 +1510,8 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
         tmp.unlink(missing_ok=True)
     else:
         tmp.replace(out)
+    if plain:   # a character's sheet: the person alone on plain grey, whatever the model painted behind them
+        cutout.plain(out)
 
 
 def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> None:
