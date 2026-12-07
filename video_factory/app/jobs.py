@@ -2669,6 +2669,8 @@ def run_pipeline(vid: int) -> None:
                 continue
             ref_scenes.add(i)
 
+    briefed: dict[str, dict] = {}
+
     def brief(i: int, sc: dict, note: str = "") -> tuple[str, list]:
         """One scene's prompt and reference pictures (who is in it, its place, the sides' dress and arms)."""
         # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included - with
@@ -2677,6 +2679,7 @@ def run_pipeline(vid: int) -> None:
         anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
         if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
             prompt, got = set_brief(ch, cfg, sb, sc, (w, h), boxes, note)
+            briefed[prompt] = sc   # paint finds the scene by its prompt: its people drawn again one by one (detail)
             return prompt, [f for _, f in got]
         who = [name for name in sc.get("cast") or [] if name in faces][:3] if i in ref_scenes else []
         # each side shown in the scene: its look in words, right after the scene (before the period look, which a long
@@ -2702,6 +2705,11 @@ def run_pipeline(vid: int) -> None:
 
     def paint(prompt: str, refs: list, out: Path) -> None:
         images.generate(prompt, _negative(cfg, sb), w, h, out, backend=cfg["face_provider"] if refs else img_backend, refs=refs or None)
+        sc_ = briefed.get(prompt)
+        # a wide or crowded scene's people drawn again one by one from their own sheets (sets.detail_people): a crowd
+        # was drawn from words past the third face, and every face was tiny (Tập 4 on the rented 4090, 2026-12-07)
+        if sc_ and boxes and config.get("detail_people") and cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs():
+            sets.detail_people(ch, sb, sc_, out, (w, h), log)
 
     def repair(i: int, picture: Path, fault: str, out: Path) -> bool:
         """The rejected picture again with only its fault changed (the local model that draws from references reads the

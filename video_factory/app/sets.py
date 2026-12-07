@@ -587,6 +587,24 @@ def _compass(cam: dict) -> str:
     return ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")[int((a + 22.5) // 45) % 8]
 
 
+COVER_OFF = 35   # degrees a shot's camera may look away from the picture of its place it is drawn on
+
+
+def _cover_angle(sb: dict, place: str, cams: dict, camera: dict) -> str:
+    """A new angle of `place` looking the way `camera` looks, from where it stands: added to the plan's cams and to the
+    place's angles (its picture is drawn later, like every angle's). Returns its id."""
+    d = camera["dir"]
+    probe = {"x": camera["x"], "y": camera["y"], "to_x": camera["x"] + d[0] * 10, "to_y": camera["y"] + d[1] * 10}
+    way = _compass(probe)
+    n = 1 + sum(1 for k in cams if k.startswith(f"looking_{way}"))
+    aid = f"looking_{way}" + (f"_{n}" if n > 1 else "")
+    cams[aid] = {**{k: round(float(v), 2) for k, v in probe.items()}, "view": f"{place}, seen looking {way} from inside it"}
+    for p in (sb.get("sets") or {}).get("places") or []:
+        if p.get("name") == place and not any(a.get("id") == aid for a in p.get("angles") or []):
+            p.setdefault("angles", []).append({"id": aid, "view": cams[aid]["view"], "view_vi": f"nhìn về hướng {way}", "scenes": []})
+    return aid
+
+
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
     """Run the staging through the scenes in order, keeping who is where in each place and moment, and compute each
     staged scene's blocking (layout, things, horizon). Returns what was impossible or missing."""
@@ -801,6 +819,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         off = lambda k: abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"])) + 180) % 360 - 180)   # noqa: E731
         view = min(cams, key=off)
         view = view if off(angle) - off(view) > 30 else angle
+        if off(view) > COVER_OFF and shot["frame"] != "insert":
+            # no picture of the place looks this way: the background would be another side of it (Tập 4: 48 of 164
+            # shots, up to 123 degrees off - two people at the kitchen door, then by the water tank in the same
+            # moment). The shot's own camera becomes a new angle of the place; its picture is drawn with the others
+            view = _cover_angle(sb, place, cams, out["camera"])
         # (a room's wall is a different wall; an open yard seen 60 degrees round still shows the yard; a place of one angle
         # cannot be helped by moving people)
         if shot["frame"] in ("over_shoulder", "medium", "close") and len(cams) > 1 and off(view) > (55 if plan.get("indoor") else 85):
@@ -2193,6 +2216,92 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         head = head.replace(". The scene:", ". A TIGHT close-up: the face and shoulders fill the picture; behind them only a "
                             "soft, out-of-focus blur of the place's colours, a plain quiet backdrop. The scene:")
     return refs, head, layout.layout_table(rows)
+
+
+# Each person of a crowded or wide scene drawn again on their own (the owner, 2026-12-07: the rented 4090's wide scenes
+# 12, 97, 107 had wrong faces, people in the wrong place, people missing). FLUX 3 Klein takes about four reference
+# pictures (scene_people_refs: 3 faces and the place), so from the fourth person on a crowd was drawn from words, and
+# every face was a few dozen pixels. As ComfyUI's FaceDetailer / ADetailer do: the person's box is cut out, drawn large
+# from their own sheet alone, and pasted back with a feathered edge; an empty box gets its person drawn in.
+DETAIL_SIDE = 1024        # the long side a person's cut-out is drawn at
+DETAIL_SMALL = 0.55       # a person whose figure is shorter than this share of the frame is drawn again
+DETAIL_FEATHER = 0.12     # the soft edge of the pasted box, as a share of its smaller side
+
+
+def detail_people(ch: dict, sb: dict, sc: dict, picture: Path, size: tuple[int, int], log=None) -> int:
+    """Draw again, one by one, the scene's named people whose figure is small or who had no reference picture in the
+    whole picture (more people than scene_people_refs), each in their own box of the director's blocking, from their
+    own sheet. Returns how many were drawn again. The picture is changed in place; outside the boxes nothing moves."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    from . import jobs
+    from .pipeline import images
+
+    if (sc.get("shot") or "") in ("hands", "object"):
+        return 0
+    figs = [f for f in layout.people(sc.get("layout")) if f["who"] != "extra"]
+    if not figs or not picture.exists():
+        return 0
+    cid, (w, h) = ch["id"], size
+    as_ = sc.get("cast_as") or {}
+    crowd = len(figs) > int(config.get("scene_people_refs") or 3)
+    cfg = ch.get("config") or {}
+    done = 0
+    for f in sorted(figs, key=lambda f: -f["size"]):
+        name = as_.get(f["who"], f["who"])
+        who = cast.find(cid, name)
+        if not who:
+            continue
+        l_, t_, r_, b_ = layout.box(f, w, h, 0.08)
+        if b_ - t_ < 24 or r_ - l_ < 16:
+            continue
+        if not crowd and (b_ - t_) / h >= DETAIL_SMALL:
+            continue   # large and with its face given in the whole picture: as drawn
+        view = f["facing"] if f["facing"] in ("left", "right", "back") else "front"
+        sheet = pic(cid, name, view)
+        if not sheet.exists():
+            sheet = pic(cid, name, "front")
+        if not sheet.exists():
+            continue
+        # the cut-out: the box and a margin around it (the model sees where the person stands), drawn large
+        mx, my = (r_ - l_) * .35, (b_ - t_) * .2
+        L, T, R, B = int(max(0, l_ - mx)), int(max(0, t_ - my)), int(min(w, r_ + mx)), int(min(h, b_ + my))
+        k = DETAIL_SIDE / max(R - L, B - T)
+        cw, ch_ = max(256, round((R - L) * k / 16) * 16), max(256, round((B - T) * k / 16) * 16)
+        whole = Image.open(picture).convert("RGB")
+        if whole.size != (w, h):
+            whole = whole.resize((w, h))
+        crop = picture.with_name(picture.stem + f".cut{done}.png")
+        whole.crop((L, T, R, B)).resize((cw, ch_), Image.LANCZOS).save(crop)
+        out = picture.with_name(picture.stem + f".person{done}.png")
+        pose = (f"sitting on the {f['seat']}" if f.get("seat") else POSE_WORDS[f["pose"]])
+        prompt = ("Image 1 is a part cut from a larger illustration. Paint image 1 again: the very same framing, background, "
+                  "ground, light, colours and painting style, every thing in it where it is, at the same size. The person in "
+                  f"the middle of it is {name}, the person of image 2: {who.get('look') or ''} - {pose}, "
+                  f"{FACING_WORDS[f['facing']]}, the same place and size in the frame as in image 1, with {name}'s own face, "
+                  "hair and clothes from image 2. Only that one person in the middle; anyone at the edges stays as they are.")
+        try:
+            images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=True), jobs._negative(cfg, sb), cw, ch_, out,
+                            backend="comfyui", refs=[crop, sheet])
+            new = Image.open(out).convert("RGB").resize((R - L, B - T), Image.LANCZOS)
+        except Exception as e:  # noqa: BLE001 - the whole picture as drawn is still a picture
+            if log:
+                log(f"Chưa vẽ lại được {name} trong cảnh ({e}).")
+            continue
+        finally:
+            crop.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+        # pasted inside the person's own box only, its edge soft
+        mask = Image.new("L", (R - L, B - T), 0)
+        fe = max(2, int(min(r_ - l_, b_ - t_) * DETAIL_FEATHER))
+        ImageDraw.Draw(mask).rectangle([l_ - L + fe, t_ - T + fe, r_ - L - fe, b_ - T - fe], fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(fe / 2))
+        whole.paste(new, (L, T), mask)
+        whole.save(picture)
+        done += 1
+    if done and log:
+        log(f"Vẽ lại từng người cho rõ mặt, đúng chỗ: {done} người.")
+    return done
 
 
 def described(cid: int, sb: dict, prompt: str) -> list[str]:

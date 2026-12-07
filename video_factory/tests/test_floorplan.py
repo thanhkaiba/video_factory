@@ -106,7 +106,9 @@ class StagingTest(unittest.TestCase):
         ots = {f["who"]: f for f in sc[1]["layout"]}
         self.assertLess(ots["Bà Nhung"]["x"], ots["Huệ"]["x"])   # the old woman keeps the left side
         self.assertEqual(sc[0]["setup"], "yard|from_gate")
-        self.assertEqual(self.sb["sets"]["places"][0]["angles"][0]["scenes"], [0, 1, 2, 4])
+        # the over-the-shoulder on Huệ looks across the yard, far from the gate's view: it has its own angle now
+        self.assertEqual(self.sb["sets"]["places"][0]["angles"][0]["scenes"], [0, 2, 4])
+        self.assertTrue(sc[1]["setup"].startswith("yard|looking_"))
         self.assertEqual(self.sets.staged_breaks(sc, self.staged), [])
 
     def test_a_missing_person_and_a_crossed_line_are_found(self):
@@ -118,6 +120,29 @@ class StagingTest(unittest.TestCase):
         issues = self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
         self.assertTrue(any("Lâm is in the scene's cast but not placed" in m for m in issues))
         self.assertTrue(self.sets.staged_breaks(self.sb["scenes"], self.staged))
+
+    def test_every_shot_gets_a_picture_of_the_place_that_looks_its_way(self):
+        """Tập 4 (2026-12-07): 48 of 164 staged scenes looked more than 40 degrees (up to 123) away from every picture of
+        their place, so the background behind the people was another side of it (the owner: in one shot two people
+        stand at the kitchen door, in the next, the same moment, by the water tank). A shot that no picture covers gets
+        a new angle of the place from its own camera, whose picture is drawn like the others'."""
+        import math
+        self.staged[1].update(angle="from_porch")
+        self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
+        cams = self.plans["yard"]["cams"]
+        for sc in self.sb["scenes"]:
+            st = sc.get("staged")
+            if not st:
+                continue
+            d, c = st["camera"]["dir"], cams[st["view"]]
+            off = abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(c["to_y"] - c["y"], c["to_x"] - c["x"])) + 180) % 360 - 180)
+            self.assertLessEqual(off, self.sets.COVER_OFF, (st["view"], off))
+            self.assertEqual(sc["setup"], f"yard|{st['view']}")
+        new = [k for k in cams if k not in ("from_gate", "from_porch")]
+        self.assertTrue(new)
+        ids = [a["id"] for a in self.sb["sets"]["places"][0]["angles"]]
+        self.assertTrue(all(k in ids for k in new))   # its picture is drawn with the place's others
+        self.assertIn("yard", cams[new[0]]["view"])
 
     def test_review_keeps_a_computed_blocking(self):
         from unittest import mock
