@@ -1619,14 +1619,14 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
         f = plate(cid, place, angle)
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
         if f.exists():
-            refs.append((f"{place}, the place where this scene happens, seen {view}", f))
+            refs.append((f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
     for name in sc.get("props") or []:
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
             refs.append((f"the {name}", f))
             break
     if not refs:
-        return [], (HANDS_VIEW + " The scene:" if shot == "hands" else "")
+        return [], (HANDS_VIEW + " The scene:" if shot == "hands" and not body_shown(sc) else "")
     # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
     # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
     names = [] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
@@ -1638,7 +1638,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
             + ("The setting and the object look as in their references. " if len(refs) > len(feel) else ""))
     if feel:
         lead += "Expressions in this picture: " + "; ".join(feel) + ". "
-    if shot == "hands":
+    if shot == "hands" and not body_shown(sc):
         lead += HANDS_VIEW + " "
     return refs, lead + "The scene:"
 
@@ -1646,6 +1646,13 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
 # A hands-only view, seen as their owner sees them. Left to itself the model put the arms in from the top edge, as if
 # the woman stood across the fence among the ducks, with hands drawn as she would see them: mirrored, thumbs outward
 # (Tập 4 scene 18, Klein, 2026-12-07)
+def body_shown(sc: dict) -> bool:
+    """The scene's own words show the hands' owner from outside (crouching, seen from the chin down): then the owner's-eye
+    hands view would add a second pair of hands from the bottom edge (Tập 4 scenes 146, 153, 173)."""
+    return bool(re.search(r"\bseen from (the )?(chin|neck|waist|chest|shoulders?|side|front|knees?)\b|\b(crouch|kneel|squat|stoop)",
+                          (sc.get("image_prompt") or "").lower()))
+
+
 HANDS_VIEW = ("The hands are seen the way their owner sees them, from just behind and above: the forearms reach into the "
               "picture from its bottom edge, the left hand on the left and the right hand on the right, each a correct "
               "left or right hand with five fingers.")   # palm up or down is the scene's own (a clip held in an open palm)
@@ -1686,7 +1693,7 @@ def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():
-            base.append((f"{place}, the place where this scene happens", f))
+            base.append((f"{place}, the place where this scene happens{lit_by(sc)}", f))
     for name in sc.get("props") or []:
         f = thing(cid, name)
         if f.exists():
@@ -1714,6 +1721,13 @@ def _who(f: dict, as_: dict) -> str:
 def _overlap(t: dict, b: list[float], w: int, h: int) -> bool:
     """Does an object's box (0-1) overlap a person's pixel box [left, top, right, bottom]?"""
     return t["x"] * w < b[2] and (t["x"] + t["w"]) * w > b[0] and t["y"] * h < b[3] and (t["y"] + t["h"]) * h > b[1]
+
+
+def lit_by(sc: dict) -> str:
+    """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
+    172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
+    m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower())
+    return f" (its layout and buildings only; the light is this scene's own {m.group(1)}, not that picture's daylight)" if m else ""
 
 
 def part_of(plan: dict | None, what: str) -> str:
@@ -1825,7 +1839,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():
-            refs.append((f"{place}, the place where this scene happens", f))
+            refs.append((f"{place}, the place where this scene happens{lit_by(sc)}", f))
     for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:

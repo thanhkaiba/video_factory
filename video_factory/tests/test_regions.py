@@ -273,6 +273,17 @@ class RegionsTest(unittest.TestCase):
         gates.stop(vid, "pictures", [{"id": "0"}], lambda m: None, fix=lambda n: "")
         self.assertIn("pictures", gates._meta(vid)["gates_done"])
 
+    def test_hands_of_someone_seen_whole_are_not_seen_by_their_owner(self):
+        # Tập 4 scene 173: Huệ crouching, seen from the chin down, and a second pair of hands from the bottom edge
+        from app import sets
+        self.assertTrue(sets.body_shown({"image_prompt": "A woman, seen from the chin down, crouches and closes both hands around a stake."}))
+        self.assertFalse(sets.body_shown({"image_prompt": "Two weathered hands press a clip into the ledger."}))
+
+    def test_dusk_takes_the_place_layout_not_its_light(self):
+        from app import sets
+        self.assertIn("dusk", sets.lit_by({"image_prompt": "In a back garden at dusk, a woman walks."}))
+        self.assertEqual(sets.lit_by({"image_prompt": "A sunny yard."}), "")
+
     def test_a_carrying_pole_is_on_the_shoulder(self):
         # the owner on Tập 4 scene 167: the pole held at the waist
         from app import learn
