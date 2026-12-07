@@ -271,6 +271,15 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][1]["things"]])
         self.assertEqual(sb["scenes"][1]["setup"].split("|")[0], "yard")
 
+    def test_a_camera_never_stands_in_a_wall(self):
+        from app import floorplan
+        room = {"size": 4, "indoor": True, "landmarks": [{"what": "wall", "x": 2, "y": 3.9, "w": 4, "d": .2, "h": 3},
+                                                         {"what": "daybed", "x": 2, "y": 3.2, "w": 1.8, "d": 1.2, "h": .45}]}
+        self.assertEqual(floorplan.stuck(room, {"x": 2, "y": 3.95}), "wall")
+        self.assertEqual(floorplan.stuck(room, {"x": 2.3, "y": 3.5}), "")       # by (or on) the daybed is possible
+        self.assertEqual(floorplan.stuck(room, {"x": 1.1, "y": -.4}), "")       # on the doorstep outside
+        self.assertEqual(floorplan.stuck(room, {"x": 2, "y": -2}), "outside the room")
+
     def test_an_unnamed_guest_keeps_one_look(self):
         from unittest import mock
         sb = {"sets": {"extras": {"stout village man": "a stout man of sixty in a brown work shirt, grey crew cut"}}, "scenes": []}

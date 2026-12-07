@@ -234,6 +234,20 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)], "height": c.h}}
 
 
+def stuck(plan: dict, cam: dict | None) -> str:
+    """What a computed camera stands in, '' when it stands free: outside the room, or inside a wall, a building, a
+    hedge (a landmark 1.2 m high or more - a camera may stand on a veranda, among vegetables or by a bed)."""
+    if not cam:
+        return ""
+    x, y, size = float(cam["x"]), float(cam["y"]), float(plan.get("size") or 20)
+    if not (-.6 <= x <= size + .6 and -.6 <= y <= size + .6) and plan.get("indoor"):   # (a doorstep outside is fine)
+        return "outside the room"
+    for m in plan.get("landmarks") or []:
+        if float(m.get("h") or 0) >= 1.2 and abs(x - float(m["x"])) < float(m.get("w") or 0) / 2 and abs(y - float(m["y"])) < float(m.get("d") or 0) / 2:
+            return str(m["what"])
+    return ""
+
+
 def ground(m: dict) -> bool:
     """The floor itself (a brick yard, a beaten-earth floor): not an object of the picture."""
     return float(m.get("h") or 0) < .15 and float(m.get("w") or 0) * float(m.get("d") or 0) > 25

@@ -661,6 +661,17 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                     if len(out["people"]) == len(people):
                         break
                 seen = {f["who"] for f in out["people"]}
+        if shot["frame"] in ("over_shoulder", "medium", "close") and floorplan.stuck(plan, out["camera"]):
+            # a camera that would stand in a wall or on a bed: from the angle's place instead, on the two of them
+            them = [s["people"][w] for w in (shot["on"], shot["over"]) if w in s["people"]]
+            if them:
+                at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
+                for t_ in ({"frame": "wide", "at": at, "lens": 46}, {"frame": "wide", "at": at}, {"frame": "wide", "at": at, "lens": 74}):
+                    o2 = floorplan.frame(plan, cams[angle], {**shot, **t_, "on": ""}, people, list(s["things"].values()), aspect, keep)
+                    if {f["who"] for f in o2["people"]} >= {p["who"] for p in them}:
+                        shot, out = {**shot, **t_, "on": "", "auto": f"camera was in {floorplan.stuck(plan, out['camera'])}", "was": shot["frame"]}, o2
+                        seen = {f["who"] for f in out["people"]}
+                        break
         for who in sc.get("cast") or []:
             if who not in s["people"]:
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
