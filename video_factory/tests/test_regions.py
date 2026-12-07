@@ -279,6 +279,15 @@ class RegionsTest(unittest.TestCase):
         self.assertTrue(sets.body_shown({"image_prompt": "A woman, seen from the chin down, crouches and closes both hands around a stake."}))
         self.assertFalse(sets.body_shown({"image_prompt": "Two weathered hands press a clip into the ledger."}))
 
+    def test_a_stake_and_an_egg_keep_their_real_size(self):
+        # Tập 4 174-176: a pen stake drawn as thick as a bamboo trunk
+        from app import sets
+        sc = {"staged": {"lying": [{"what": "one upright bamboo stake", "w": .05, "d": .05, "h": 1.2},
+                                   {"what": "duck egg", "w": .06, "d": .05, "h": .05}]}}
+        self.assertIn("slender: about 1.2 m tall and only 5 cm thick", sets.sized(sc, None, "one upright bamboo stake"))
+        self.assertIn("small: about 6 cm across", sets.sized(sc, None, "duck egg"))
+        self.assertEqual(sets.sized(sc, {"landmarks": [{"what": "banana clump", "w": 2.5, "d": 2.5, "h": 4}]}, "banana clump"), "")
+
     def test_dusk_takes_the_place_layout_not_its_light(self):
         from app import sets
         self.assertIn("dusk", sets.lit_by({"image_prompt": "In a back garden at dusk, a woman walks."}))

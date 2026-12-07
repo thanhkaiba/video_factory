@@ -1724,6 +1724,25 @@ def _overlap(t: dict, b: list[float], w: int, h: int) -> bool:
     return t["x"] * w < b[2] and (t["x"] + t["w"]) * w > b[0] and t["y"] * h < b[3] and (t["y"] + t["h"]) * h > b[1]
 
 
+def sized(sc: dict, plan: dict | None, what: str) -> str:
+    """The real size of a small or slender thing, from the floor plan or the things lying in the place: the picture
+    model blows them up (Tập 4 174-176: a pen stake drawn as thick as a bamboo trunk; 135-144: duck eggs the size of a
+    fist). Nothing for big things, which their box already sizes against the people and the place."""
+    t = next((x for x in [*((sc.get("staged") or {}).get("lying") or []), *((plan or {}).get("landmarks") or [])]
+              if str(x.get("what")) == what), None)
+    if not t:
+        return ""
+    w, d, h = (float(t.get(k) or 0) for k in ("w", "d", "h"))
+    thick = max(w, d)
+    if not thick or not h:
+        return ""
+    if h >= 4 * thick and thick <= .3:
+        return f", slender: about {h:.1f} m tall and only {max(1, round(thick * 100))} cm thick"
+    if max(thick, h) <= .5:
+        return f", small: about {max(1, round(max(thick, h) * 100))} cm across, in true scale to the people and things around it"
+    return ""
+
+
 def lit_by(sc: dict) -> str:
     """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
     172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
@@ -1822,7 +1841,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         if (sc.get("shot") or "") == "hands" and re.search(r"\bhands?\b", head):   # the director boxed the hand itself
             where += ", a correct left or right hand with five fingers"
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
-                     "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}" + (f", lying on the {t['on']}" if t.get("on") else "") + (", fully visible, the thing this picture is about" if key else "")})
+                     "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}{sized(sc, plan_, t['what'])}" + (f", lying on the {t['on']}" if t.get("on") else "") + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
     if (sc.get("shot") or "") == "hands" and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
         # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
