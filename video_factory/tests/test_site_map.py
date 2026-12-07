@@ -43,6 +43,16 @@ class SiteMap(unittest.TestCase):
         self.assertAlmostEqual(fence["y"], .85 * 22, 1)   # far north along it
         self.assertGreater(fence["d"], fence["w"])        # a long thin north-south fence
 
+    def test_a_path_the_plan_has_is_not_added_again_and_a_new_one_lies_flat(self):
+        # Tập 4 river landing: its own "packed-earth path up to the village" was added again as a 2 m wall
+        p = {"landing": {"size": 30, "indoor": False, "cams": {}, "landmarks": [
+            {"what": "packed-earth path up to the village", "x": 7.5, "y": 22, "w": 2.5, "d": 16, "h": .1, "z": 0}]},
+             "yard": {"size": 20, "indoor": False, "cams": {}, "landmarks": []}}
+        site = {"links": [{"from": "landing", "to": "village", "what": "packed-earth path up to the village", "side": "north", "at": .25, "seen": ""},
+                          {"from": "yard", "to": "field", "what": "narrow path to the field", "side": "south", "at": .5, "seen": ""}]}
+        self.assertEqual(sets.site_links_in(p, site), ["yard: narrow path to the field"])
+        self.assertLess(p["yard"]["landmarks"][-1]["h"], .15)
+
     def test_the_director_asked_with_the_story_and_places_outside_the_list_dropped(self):
         sb = {"sets": {"places": [{"name": "courtyard", "look": "brick yard"}, {"name": "back garden", "look": "garden"}]},
               "scenes": [{"place": "courtyard", "narration": "một cái cọc tre bay qua rào"}]}

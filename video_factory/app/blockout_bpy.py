@@ -69,6 +69,24 @@ def gable(x, y, z, w, d, h, rgb, name):
     return put(o, rgb)
 
 
+def boat(x, y, z, w, d, h, rgb, name):
+    """A long narrow hull pointed at both ends, wider at the gunwale than at the keel, sitting low in the water."""
+    along_x = w >= d
+    L, B = max(w, d) / 2, min(w, d) / 2
+    top = [(-L, 0), (-L * .5, B), (L * .5, B), (L, 0), (L * .5, -B), (-L * .5, -B)]
+    bot = [(u * .8, v * .45) for u, v in top]
+    pts = [(u, v, h) for u, v in top] + [(u, v, -.1) for u, v in bot]
+    if not along_x:
+        pts = [(v, u, zz) for u, v, zz in pts]
+    f = [tuple(range(6)), tuple(range(11, 5, -1))] + [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(pts, [], f)
+    o = bpy.data.objects.new(name, me)
+    o.location = (x, y, z)
+    bpy.context.collection.objects.link(o)
+    return put(o, rgb)
+
+
 def landmark(m, n):
     x, y, z = m["x"], m["y"], m.get("z") or 0.0
     w, d, h = m["w"], m["d"], m["h"]
@@ -85,6 +103,8 @@ def landmark(m, n):
         ball(x, y, z + h * .72, r, COLORS["straw"], name + "t", sy=(h * .28) / max(r, .1))
     elif k == "round":
         cyl(x, y, z, min(w, d) / 2, h, rgb, name)
+    elif k == "boat":
+        boat(x, y, z, w, d, max(.3, h), COLORS["wood"], name)
     elif k == "clump":   # leaves from the ground up: overlapping blobs over the footprint, no trunk
         r = max(.25, min(w, d) / 2.6)
         for n2, (fx, fy, fz) in enumerate([(0, 0, .55), (-.3, -.25, .3), (.3, -.2, .35), (-.25, .3, .4), (.28, .28, .3),

@@ -633,9 +633,11 @@ def site_links_in(plans: dict, site: dict) -> list[str]:
         length = 2.0 if door else s * .5
         along, edge = x["at"] * s, {"north": s - .3, "south": .3, "east": s - .3, "west": .3}[x["side"]]
         ns = x["side"] in ("north", "south")
+        # a path or a gap lies on the ground (the river landing's "path up to the village" stood as a wall 2 m high)
+        flat = bool(re.search(r"\b(?:path|gap|opening|track|steps?)\b", x["what"].lower())) and not re.search(r"\b(?:door|gate)\b", x["what"].lower())
         plan.setdefault("landmarks", []).append({
             "what": x["what"], "x": round(along if ns else edge, 2), "y": round(edge if ns else along, 2),
-            "w": length if ns else .4, "d": .4 if ns else length, "h": 2.0 if door else 1.8, "z": 0})
+            "w": length if ns else .4, "d": .4 if ns else length, "h": .05 if flat else 2.0 if door else 1.8, "z": 0})
         added.append(f"{x['from']}: {x['what']}")
     return added
 

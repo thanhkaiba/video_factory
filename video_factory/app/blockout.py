@@ -51,6 +51,8 @@ def kind(what: str, h: float, indoor: bool) -> str:
         return "haystack"
     if _BUILDING.search(w) and h >= 2.0 and not indoor:
         return "building"
+    if re.search(r"\b(?:boats?|sampans?|canoes?|rafts?)\b", w) and not re.search(r"\b(?:shed|house|landing)\b", w):
+        return "boat"   # a box was drawn as a flat pontoon with poles (Tập 4, the river landing)
     if _CLUMP.search(w) and h >= .8 and not re.search(r"\b(?:fence|hedge)\b", w):
         return "clump"
     if _TREE.search(w) and h >= 2.0 and not re.search(r"\b(?:fence|hedge)\b", w):
@@ -86,8 +88,10 @@ def job(plan: dict, people: list[dict], lying: list[dict], cam: dict, width: int
     by = {p["who"]: p for p in people}
     lm = []
     for m in [*(plan.get("landmarks") or []), *lying]:
-        if floorplan.ground(m) and not re.search(r"\b(?:mat|mats|rug)\b", str(m["what"]).lower()):
-            continue   # the floor itself: the ground plane is it
+        # the floor itself: the ground plane is it - but water is no floor (the river landing's river, "ground" by its
+        # size, was left out and the 3D view showed bare earth to the horizon, Tập 4)
+        if floorplan.ground(m) and not re.search(r"\b(?:mat|mats|rug)\b", str(m["what"]).lower()) and color(str(m["what"])) != "water":
+            continue
         if floorplan.inner_part(m, plan):
             continue   # the haystack's pole is inside the haystack
         h = float(m.get("h") or .3)

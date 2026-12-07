@@ -38,6 +38,16 @@ class Spec(unittest.TestCase):
         self.assertEqual(blockout.kind("bamboo grove east", 6, False), "clump")
         self.assertEqual(blockout.kind("old longan tree", 6, False), "tree")
         self.assertEqual(blockout.kind("tall bamboo hedge north", 5, False), "box")
+        self.assertEqual(blockout.kind("reed bed", 1.6, False), "clump")
+        # a ferry boat as a box was drawn as a flat pontoon (Tập 4, the river landing)
+        self.assertEqual(blockout.kind("narrow wooden ferry boat", .6, False), "boat")
+
+    def test_a_river_is_no_floor(self):
+        plan = {"size": 30, "indoor": False, "cams": {}, "landmarks": [
+            {"what": "broad brown river", "x": 15, "y": 5.5, "w": 30, "d": 11, "h": .02, "z": 0},
+            {"what": "muddy landing", "x": 14, "y": 13, "w": 12, "d": 3, "h": .05, "z": 0}]}
+        j = blockout.job(plan, [], [], {"x": 8, "y": 24, "dir": [0, -1], "height": 1.5}, 64, 48, Path("x.png"))
+        self.assertEqual([m["what"] for m in j["landmarks"]], ["broad brown river"])
 
     def test_people_face_and_sit_on_what_is_there(self):
         people = [{"who": "Thảo", "x": 5, "y": 6, "pose": "stand", "faces": "Bà Nhung"},
