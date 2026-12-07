@@ -413,7 +413,10 @@ STAGE_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "it
     "moves": {"type": "array", "items": _MOVE}, "leaves": {"type": "array", "items": {"type": "string"}},
     "put": {"type": "array", "items": _LANDMARK}, "take": {"type": "array", "items": {"type": "string"}}},
     "required": ["index", "angle", "time", "restage", "frame", "on", "over", "moves", "leaves", "put", "take"],
-    "additionalProperties": False}}}, "required": ["scenes"], "additionalProperties": False}
+    "additionalProperties": False}},
+    "extras": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "look": {"type": "string"}},
+                                          "required": ["who", "look"], "additionalProperties": False}}},
+    "required": ["scenes", "extras"], "additionalProperties": False}
 STAGE_PART = 30
 PLAN_RULES = (
     "Metres on the ground: x to the EAST, y to the NORTH, the place inside 0..size on both. A yard is about 15-25 m, a "
@@ -457,7 +460,10 @@ STAGE_RULES = (
     "`over` are '' when not used.\n"
     "Who is in a picture follows from the plan: everyone in the place within the camera's view is drawn, so a person "
     "the scene's story needs in the picture must be placed where this angle and frame see them, and a person who has "
-    "left must be in `leaves`.")
+    "left must be in `leaves`.\n"
+    "- `extras`: each unnamed person who first appears in these scenes (not the ones listed as known): `who` their label "
+    "exactly as in `moves`, `look` their fixed look in English - sex, age, build, face and hair, clothes and colours - "
+    "clearly unlike every cast member's, so a guest is never taken for one of them. [] when none is new.")
 
 
 def close_angles(plans: dict) -> list[str]:
@@ -606,14 +612,24 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 shot = {**shot, "frame": "over_shoulder", "over": w, "auto": "rule a", "was": shot["frame"]}
                 out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
                 seen = {f["who"] for f in out["people"]}
-        elif shot["frame"] == "wide" and not shot["on"] and gone:   # a wide view turned to the middle of who it must show
-            them = [s["people"][w] for w in want if w in s["people"]]
-            at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
-            c = cams[angle]
-            turn = math.degrees(math.atan2(at[1] - c["y"], at[0] - c["x"]) - math.atan2(c["to_y"] - c["y"], c["to_x"] - c["x"]))
-            if abs((turn + 180) % 360 - 180) <= 40:   # a pan, not the angle turned round (that is another angle: _autofix)
-                shot = {**shot, "at": at, "auto": "turned"}
-                out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
+        elif shot["frame"] == "wide" and not shot["on"]:
+            # a wide view shows everyone who is there (the meal's wide shot without Lâm, Tập 4 scene 12): turned to the
+            # middle of them, then a wider lens
+            gone = [w for w in s["people"] if w not in seen]
+            if gone:
+                them = list(s["people"].values())
+                at = [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)]
+                c = cams[angle]
+                turn = math.degrees(math.atan2(at[1] - c["y"], at[0] - c["x"]) - math.atan2(c["to_y"] - c["y"], c["to_x"] - c["x"]))
+                tries = ([{"at": at}] if abs((turn + 180) % 360 - 180) <= 40 else []) + [{"lens": 74}, {"at": at, "lens": 74}, {"at": at, "lens": 84}]
+                for t_ in tries:   # (a pan, never the angle turned round: that is another angle, _autofix)
+                    if t_.get("at") and abs((turn + 180) % 360 - 180) > 40:
+                        continue
+                    o2 = floorplan.frame(plan, cams[angle], {**shot, **t_}, people, list(s["things"].values()), aspect, keep)
+                    if len(o2["people"]) > len(out["people"]):
+                        shot, out = {**shot, **t_, "auto": "turned"}, o2
+                    if len(out["people"]) == len(people):
+                        break
                 seen = {f["who"] for f in out["people"]}
         for who in sc.get("cast") or []:
             if who not in s["people"]:
@@ -630,8 +646,14 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             sc.pop("layout")
         if not sc["things"]:
             sc.pop("things")
-        sc["setup"] = f"{place}|{angle}"
-        sc["staged"] = {"angle": angle, "time": key_[1], **shot, "camera": out["camera"], "want": want,
+        # the place's picture is the one of the angle that looks the way this camera really looks: an over-the-shoulder
+        # turned round by rule a sees the house the angle has behind it (Tập 4 scene 10 would have got the gate's view)
+        d = out["camera"]["dir"]
+        off = lambda k: abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"])) + 180) % 360 - 180)   # noqa: E731
+        view = min(cams, key=off)
+        view = view if off(angle) - off(view) > 30 else angle
+        sc["setup"] = f"{place}|{view}"
+        sc["staged"] = {"angle": angle, "view": view, "time": key_[1], **shot, "camera": out["camera"], "want": want,
                         "present": [dict(p) for p in people], "lying": list(s["things"].values())}
     for p in (sb.get("sets") or {}).get("places") or []:   # the angles' scenes follow the staging (the plates' captions)
         for a in p["angles"]:
@@ -791,6 +813,9 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
     story = "\n".join(f"{i}: {sc.get('narration', '')[:140]}" for i, sc in enumerate(scenes))
     plan_rows = json.dumps(plans, ensure_ascii=False)
     staged: dict[int, dict] = {}
+    # an unnamed person (a guest, a neighbour) keeps one look: drawn from a bare 'villager' each time, the stout guest
+    # came and went and the thin guest was drawn as Thảo (Tập 4 scenes 9-16)
+    extras: dict[str, str] = {}
     log(f"Đạo diễn dàn cảnh trên sơ đồ mặt bằng: {len(scenes)} cảnh, từng phần {STAGE_PART} cảnh nối tiếp nhau.")
 
     def row(i: int) -> str:
@@ -816,8 +841,13 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
                 note + "You are the film's director. Every main place has its floor plan (below). " + STAGE_RULES
                 + f"\n\nGive one entry for EVERY scene from {a} to {b}.\n\nThe floor plans:\n{plan_rows}\n\nThe cast:\n{cast_rows}\n\n"
                 f"The whole story (narration by scene):\n{story}\n\nWho is where now, by place and moment (continue from "
-                f"it):\n{_state_rows(state) or '(nobody placed yet)'}\n\nThe scenes to stage:\n"
-                + "\n".join(row(i) for i in range(a, b + 1)), STAGE_SCHEMA, max_tokens=50000, role="director")
+                f"it):\n{_state_rows(state) or '(nobody placed yet)'}\n\nThe unnamed people so far and their looks (keep the "
+                "same label and look):\n" + ("\n".join(f"- {k}: {v}" for k, v in extras.items()) or "(none yet)")
+                + "\n\nThe scenes to stage:\n" + "\n".join(row(i) for i in range(a, b + 1)), STAGE_SCHEMA, max_tokens=50000, role="director")
+            for e in got.get("extras") or []:
+                k = " ".join(str(e.get("who") or "").split())[:40]
+                if k and e.get("look") and k not in extras:
+                    extras[k] = " ".join(str(e["look"]).split())[:300]
             return [x for x in got.get("scenes") or [] if a <= int(x.get("index", -1)) <= b]
 
         def problems(got: list[dict], a: int = a, b: int = b) -> list[str]:
@@ -846,6 +876,7 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
     if fixed:
         log(f"Code tự sửa {len(fixed)} chỗ dàn cảnh: " + "; ".join(fixed[:4]) + ("..." if len(fixed) > 4 else ""))
     issues = _apply_stage(sb, plans, staged, aspect, log)
+    sets["extras"] = extras
     n = sum(1 for sc in scenes if sc.get("staged"))
     breaks = staged_breaks(scenes, staged)
     log(f"Dàn cảnh trên sơ đồ: {n}/{len(scenes)} cảnh tính từ vị trí máy quay" + (f"; còn {len(issues)} chỗ: {'; '.join(issues[:3])}" if issues else "")
@@ -1541,10 +1572,11 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     for f in sorted(figs, key=lambda f: f["x"]):
         name = as_.get(f["who"], f["who"])
         who = cast.find(cid, name) if f["who"] != "extra" else None
-        label = name if who else "a villager"
+        extra = ((sb.get("sets") or {}).get("extras") or {}).get(f["who"]) if not who else None
+        label = name if who else f["who"] if extra else "a villager"
         seen[label] = seen.get(label, 0) + 1
         rid = _slug(label, seen[label])
-        look = (who or {}).get("look") or "a villager of the story's time and place, in plain everyday clothes"
+        look = (who or {}).get("look") or extra or "a villager of the story's time and place, in plain everyday clothes"
         feel = acting.get(f["who"]) or acting.get(name) or ""
         face = pic(cid, name, "portrait") if who else None
         tie = ""

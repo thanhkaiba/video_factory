@@ -201,6 +201,49 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertEqual(self.sets.shared_standing(plan, "from_veranda", "toward_veranda"), [])   # only the mats: no reference
         self.assertIn("veranda pillar", self.sets.shared_standing(plan, "toward_kitchen", "toward_veranda"))
 
+    def test_owner_notes_on_tap4_meal(self):
+        # the owner, 2026-12-07, on scenes 9-16: the mat shrank, a hedge stood in the yard by the guest, the guest in
+        # brown came and went, the wide shot of the meal lacked Lâm
+        from app import floorplan
+        cam = {"x": 12, "y": 13.5, "to_x": 8.5, "to_y": 9.9}   # just off the meal's mats, looking south-west
+        c = floorplan.camera(cam, "wide", None, None, 16 / 9)
+        mat = floorplan._thing(c, {"what": "mats", "x": 9, "y": 11, "w": 4.5, "d": 3, "h": .02})
+        self.assertGreater(mat["w"], .8)           # the mat the camera stands at fills the ground in front
+        self.assertEqual(round(mat["y"] + mat["h"], 2), 1.0)
+        hedge = floorplan._thing(c, {"what": "west hedge", "x": .4, "y": 9, "w": .7, "d": 16, "h": 3.5})
+        self.assertLess(hedge["y"] + hedge["h"], .75)   # far behind the people, not down over the yard
+        # someone whose middle is past the frame's edge is not drawn as half a person
+        self.assertIsNone(floorplan._person(c, {"who": "x", "x": 6.0, "y": 12.0, "pose": "sit"}, (1, 0)))   # its middle at 1.02
+        # a wide view of the meal shows all six, with a wider lens if it must
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Bà Nhung"]}]}
+        plans = {"yard": {**YARD, "cams": {"from_gate": {"x": 10, "y": 15.3, "to_x": 12, "to_y": 2}}}}
+        ring = [("A", 7.7, 11.6), ("B", 8.5, 9.9), ("C", 6.4, 11), ("D", 6.9, 9.6), ("E", 11.2, 11.6), ("F", 10, 10.9)]
+        staged = {0: {"angle": "from_gate", "time": "t", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": w, "spot": "", "x": x, "y": y, "pose": "sit", "faces": "north"} for w, x, y in ring]}}
+        self.sets._apply_stage(sb, plans, staged, 16 / 9)
+        self.assertEqual(len(sb["scenes"][0]["layout"]), 6)
+
+    def test_the_place_picture_follows_where_the_camera_looks(self):
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}, {"id": "from_porch", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Huệ", "Cường"]}]}
+        # over Cường's shoulder from the porch side: the camera turns round and looks north, as the gate's angle does
+        staged = {0: {"angle": "from_porch", "time": "t", "restage": True, "frame": "over_shoulder", "on": "Huệ", "over": "Cường",
+                      "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": "Huệ", "spot": "", "x": 10, "y": 11, "pose": "stand", "faces": "Cường"},
+                                {"who": "Cường", "spot": "", "x": 10, "y": 9, "pose": "sit", "faces": "Huệ"}]}}
+        self.sets._apply_stage(sb, self.plans, staged, 16 / 9)
+        self.assertEqual(sb["scenes"][0]["setup"], "yard|from_gate")
+        self.assertEqual(sb["scenes"][0]["staged"]["angle"], "from_porch")
+
+    def test_an_unnamed_guest_keeps_one_look(self):
+        from unittest import mock
+        sb = {"sets": {"extras": {"stout village man": "a stout man of sixty in a brown work shirt, grey crew cut"}}, "scenes": []}
+        sc = {"cast": [], "layout": [{"who": "stout village man", "x": .5, "feet": 1.0, "size": .8, "pose": "sit", "facing": "front"}]}
+        with mock.patch.object(self.sets.cast, "find", return_value=None):
+            _, _, table = self.sets.scene_boxes({"id": 1}, sb, sc, (1216, 832))
+        self.assertIn("brown work shirt", table)
+
     def test_a_swapped_picture_is_a_hard_fault(self):
         from unittest import mock
         from app.pipeline import script

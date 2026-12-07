@@ -68,13 +68,14 @@ class Camera:
         return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - (z - self.h) / (2 * f * self.tv), f)
 
 
-def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None) -> Camera:
+def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None,
+           lens: float | None = None) -> Camera:
     """The camera of one shot. `cam`: the angle's position and the point it looks at ({x, y, to_x, to_y}); a medium or
     close shot moves in along the line from there to the person it is on (so it stays on the angle's side of them); an
     over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
     base, look = (float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"]))
     frame = frame if frame in FRAMES else "wide"
-    hfov = HFOV[frame]
+    hfov = float(lens) if lens and frame == "wide" else HFOV[frame]   # a wider lens for a wide view of everyone
     if frame == "over_shoulder" and on and over:
         a, b = (over["x"], over["y"]), (on["x"], on["y"])
         u = _unit(_sub(a, b))                      # from the one seen to the one whose shoulder we look over
@@ -103,7 +104,9 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
     """`edge`: the one whose shoulder the camera looks over - their centre may lie past the frame's edge, their
     shoulder and back still fill that side."""
     x, feet, depth = c.project((p["x"], p["y"]), 0.0)
-    if depth < (.2 if edge else .35) or not (edge or -.08 < x < 1.08):
+    # someone whose middle is past the frame's edge is left out: half a person at the edge came out as a body with no
+    # arms or a cut-off group, and the one beside them vanished (Tập 4 scene 10: Cường cut, his neighbour gone)
+    if depth < (.2 if edge else .35) or not (edge or .03 < x < .97):
         return None
     if edge:
         x = min(.94, max(.06, x))
@@ -122,13 +125,18 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
 def _thing(c: Camera, t: dict) -> dict | None:
     hw, hd, top = float(t.get("w") or .5) / 2, float(t.get("d") or .5) / 2, max(.02, float(t.get("h") or .3))
     pts = []
-    for dx in (-hw, hw):
-        for dy in (-hd, hd):
+    # points over the whole of it, not its corners alone: a mat the camera stands at the edge of has its near corners
+    # behind the camera, and the box of the far ones was a strip far away (Tập 4 scene 15: the meal's mats a small rug).
+    # Only the points inside the frame's sides count: a hedge running away from the camera had a near end far off to
+    # the side, and its box, pulled to the frame's edge, came down over the yard in front of the people (scene 9)
+    ni, nj = (max(5, min(25, int(2 * h_ / .75) + 1)) for h_ in (hw, hd))
+    for i in range(ni):
+        for j in range(nj):
             for z in (0.0, top):
-                x, y, depth = c.project((float(t["x"]) + dx, float(t["y"]) + dy), z)
-                if depth > .25:
+                x, y, depth = c.project((float(t["x"]) - hw + 2 * hw * i / (ni - 1), float(t["y"]) - hd + 2 * hd * j / (nj - 1)), z)
+                if depth > .25 and -.02 <= x <= 1.02:
                     pts.append((x, y, depth))
-    if len(pts) < 4:   # mostly behind the camera
+    if len(pts) < 4:   # behind the camera
         return None
     l_, r_ = max(0.0, min(p[0] for p in pts)), min(1.0, max(p[0] for p in pts))
     t_, b_ = max(0.0, min(p[1] for p in pts)), min(1.0, max(p[1] for p in pts))
@@ -148,7 +156,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
     marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
     on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
-    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None)
+    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"))
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
