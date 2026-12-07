@@ -559,3 +559,4 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 #cast-card .ch-views img, #cast-card .ch-empty { max-height: 190px; object-fit: contain; }
 .cast-more { margin-top: 8px; }
 .cast-more > summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+.cast-hearrow { margin-top: 8px; }
