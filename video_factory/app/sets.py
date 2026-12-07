@@ -2050,6 +2050,20 @@ def buildings_seen(plan: dict | None, angle: str) -> set[str]:
                    for m in plan.get("landmarks") or [])}
 
 
+def building_look(sets: dict, here: str, building: str) -> str:
+    """' <its outside, in its own place's words>' when the building seen from `here` is another place of the story
+    (the courtyard's 'thatched kitchen hut' is the place 'the thatched kitchen'), else ''. Tập 4: the courtyard's one
+    line, "a separate thatched kitchen", drew the kitchen seen up close with a clay-tile roof; the kitchen's own look
+    has its thick rice-straw thatch and smoke-blackened mud walls."""
+    mine = _heads(building)
+    for p in sets.get("places") or []:
+        if p["name"] == here or not (mine & _heads(re.sub(r"^the\s+", "", p["name"].lower()))):
+            continue
+        first = re.split(r"(?<=[.!?])\s+", str(p.get("look") or "").strip())[0]
+        return f" The {building} as it looks from outside: {first[0].lower() + first[1:]}" if first else ""
+    return ""
+
+
 def far_side(plan: dict | None, angle: str) -> str:
     """The farthest standing landmark an angle's camera sees (a hedge, a fence, a grove): what closes its view."""
     cam = ((plan or {}).get("cams") or {}).get(angle)
@@ -2269,6 +2283,8 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     # view had, twice (Tập 4); said positively - the models sample at CFG 1
                     prompt += (f" The only building in this picture is the {bs[0]}." if len(bs) == 1 else
                                " The only buildings in this picture are the " + ", the ".join(bs) + ".")
+                    for b in bs:   # a building that is a place of its own looks as that place says it does
+                        prompt += building_look(sets, p["name"], b)
                 elif bo and not (fp or {}).get("indoor"):
                     # no building in view: what closes the far side, said - the courtyard looking south-east at the
                     # hedge got a house drawn in front of it (Tập 4)

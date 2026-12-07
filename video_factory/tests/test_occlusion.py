@@ -139,5 +139,17 @@ class NoReferenceWithAnUnseenBuilding(unittest.TestCase):
         self.assertIn("The only building in this picture is the thatched kitchen hut.", said["toward_kitchen"])
 
 
+class BuildingLooksAsItsOwnPlace(unittest.TestCase):
+    def test_the_kitchen_hut_seen_from_the_courtyard_has_the_kitchen_s_look(self):
+        # Tập 4: from the courtyard the thatched kitchen came out with a clay-tile roof
+        sets_ = {"places": [{"name": "the courtyard", "look": "A brick yard."},
+                            {"name": "the thatched kitchen", "look": "A low hut with a thick rice-straw thatched roof. Inside, a hearth."}]}
+        got = sets.building_look(sets_, "the courtyard", "thatched kitchen hut")
+        self.assertIn("thick rice-straw thatched roof", got)
+        self.assertNotIn("hearth", got)                        # only its first sentence: the outside
+        self.assertEqual(sets.building_look(sets_, "the courtyard", "low tiled house"), "")
+        self.assertEqual(sets.building_look(sets_, "the thatched kitchen", "thatched kitchen hut"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
