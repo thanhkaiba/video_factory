@@ -173,6 +173,19 @@ class RegionsTest(unittest.TestCase):
                 if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
                     self.assertIn(v[0], wf)
 
+    def test_two_people_keep_their_sides(self):
+        # Tập 4's back garden: Thảo left of Huệ, then over Huệ's shoulder with Huệ on the left (the 180-degree line)
+        p = lambda who, x: {"who": who, "x": x, "feet": 1.2, "size": 1.3, "pose": "stand", "facing": "front"}   # noqa: E731
+        scenes = [{"place": "garden"}, {"place": "garden"}, {"place": "garden"}, {"place": "yard"}, {"place": "yard"}]
+        shots = {0: {"people": [p("Thảo", .15), p("Huệ", .62)]},
+                 1: {"people": [p("Huệ", .3), p("Thảo", .72)]},          # swapped
+                 2: {"people": [p("Thảo", .2), p("Huệ", .7), p("extra", .05)]},
+                 3: {"people": [p("Huệ", .2), p("Thảo", .8)]},           # another place: new sides
+                 4: {"people": [p("Huệ", .3), p("Thảo", .7)]}}
+        got = sets.side_breaks(scenes, shots)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("scene 1: Huệ is on the left of Thảo"))
+
     def test_no_people_draws_nobody(self):
         # Tập 4's egg basket: "No people." was read as people and the body words brought a boy to the table
         from app import jobs

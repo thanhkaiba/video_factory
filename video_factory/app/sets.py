@@ -195,8 +195,9 @@ SHOT_RULES = (
     "(how tall they would be standing, as a part of the frame's height: about 0.9 for a full figure filling the frame, "
     "1.4 for a waist-up close view, 0.3 for someone far away), `pose` and `facing` (front = towards the camera, back = "
     "their back to the camera, left / right = seen from the side, looking to that side of the picture). Every named "
-    "character the picture's words describe is in it, by name. An empty list for a picture of a place or an object "
-    "with nobody, and for hands-only views.\n"
+    "character the picture's words describe is in it, by name. Two people keep their sides of the picture in every "
+    "scene of the same place (rule h: over the right-hand person's shoulder, their back is at the right edge). An empty "
+    "list for a picture of a place or an object with nobody, and for hands-only views.\n"
     "`things`: the objects the action is about and the big things that shape the picture (the food tray, the mat, the "
     "fence, the stake, a bed), at most 6: `what` (a few English words) and the box it fills in the frame (`x`, `y` = its "
     "top-left corner, `w`, `h`, all 0-1 of the frame). A tray in front of a sitting man lies on the ground before his "
@@ -229,7 +230,44 @@ SCENE_RULES = (
     "g) whoever speaks to someone in the picture looks at that person: over that person's shoulder (the listener near "
     "the camera at one side, seen from behind, the speaker beyond them turned towards them, three-quarter, the mouth "
     "seen) or both seen from the side facing each other; never the listener behind the speaker's back while the "
-    "speaker faces the camera (Tập 4: Thảo spoke to Huệ looking at the audience).")
+    "speaker faces the camera (Tập 4: Thảo spoke to Huệ looking at the audience); "
+    "h) the 180-degree line: in one place, two people keep their sides of the picture in every scene there - if Thảo is "
+    "on the left of Huệ in the first, she is on the left in all the next ones, the camera never crossing the line between "
+    "them. Over Huệ's shoulder, Huệ's back is at the RIGHT edge and Thảo beyond her on the left, turned to the right; over "
+    "Thảo's shoulder, Thảo's back is at the LEFT edge. The description's words and the `people` x say the same sides "
+    "(Tập 4: Thảo and Huệ swapped sides from one line to the next); "
+    "i) what the words put behind, in front of or beside a person is drawn there as the camera sees it: 'behind Thảo are "
+    "sixty ducks' shows Thảo facing the camera (front or three-quarter) with the ducks beyond her, never Thảo seen from "
+    "behind looking at them.")
+
+
+def side_breaks(scenes: list[dict], shots: dict[int, dict]) -> list[str]:
+    """Where two named people swap sides of the picture between scenes of the same place (the 180-degree line, rule h).
+    `shots`: the director's entries by scene index, each with its `people`. The first scene of a place where both are
+    seen sets their sides; a run ends when the story moves to another place."""
+    out: list[str] = []
+    side: dict[tuple[str, str], tuple[bool, int]] = {}
+    here = None
+    for i, sc in enumerate(scenes):
+        place = sc.get("place") or ""
+        figs = [f for f in layout.people((shots.get(i) or {}).get("people")) if f["who"] != "extra"]
+        if not place or not figs and place == here:
+            continue
+        if place != here:
+            here, side = place, {}
+        xs = {f["who"]: f["x"] for f in figs}
+        for a in sorted(xs):
+            for b in sorted(xs):
+                if a >= b or abs(xs[a] - xs[b]) < 0.08:
+                    continue
+                left = xs[a] < xs[b]
+                if (a, b) not in side:
+                    side[(a, b)] = (left, i)
+                elif side[(a, b)][0] != left:
+                    first = side[(a, b)][1]
+                    l_, r_ = (a, b) if side[(a, b)][0] else (b, a)
+                    out.append(f"scene {i}: {r_} is on the left of {l_}, but in scene {first} {l_} was on the left of {r_}")
+    return out
 
 
 def plan(ch: dict, sb: dict, log) -> dict:
@@ -249,9 +287,9 @@ def plan(ch: dict, sb: dict, log) -> dict:
     known += "\n" + "\n".join(f"- object '{n}': {o.get('look', '')[:160]}" for n, o in (lib.get("objects") or {}).items())
     places = "\n".join(f"- {p['name']}: {p.get('look', '')}" for p in sb.get("places") or [])
     cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')}" for c in cast.load(ch["id"]) if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
-    out = script._ask(
+    ask = lambda note="": script._ask(   # noqa: E731
         script._system(ch),
-        "You are the director preparing the reference pictures for this episode before any scene is drawn. Read every "
+        note + "You are the director preparing the reference pictures for this episode before any scene is drawn. Read every "
         "scene and decide:\n"
         "1) `places`: only the MAIN places - where two scenes or more happen. For each, its `look` (30-60 words of "
         "English: the layout, buildings, ground, materials, colours, plants, the time and place of the story; an empty, "
@@ -273,6 +311,21 @@ def plan(ch: dict, sb: dict, log) -> dict:
         f"The episode's places as written: \n{places}\n\nThe channel's library:\n{known.strip() or '(empty)'}\n\n"
         f"The cast:\n{cast_rows}\n\nScenes:\n{rows}",
         SETS_SCHEMA, max_tokens=32000, role="director")
+    out = ask()
+    # the 180-degree line checked in code (rule h): a plan that swaps two people's sides is made once more with the
+    # swaps named, and the one with fewer swaps is kept
+    by = lambda o: {int(x.get("index", -1)): x for x in o.get("shots") or []}   # noqa: E731
+    breaks = side_breaks(scenes, by(out))
+    if breaks:
+        log(f"Đạo diễn để nhân vật đổi bên khung hình ở {len(breaks)} chỗ (sai quy tắc trục 180°): lập lại kế hoạch.")
+        again = ask("YOUR FIRST PLAN BROKE RULE h) (the 180-degree line): " + "; ".join(breaks[:12]) + ". Keep every "
+                    "person on their side of the picture in all the scenes of a place, in the `people` x and in the "
+                    "description's words (rewrite those scenes in `fixes`).\n\n")
+        left = side_breaks(scenes, by(again))
+        if len(left) < len(breaks):
+            out, breaks = again, left
+        if breaks:
+            log("Còn đổi bên: " + "; ".join(breaks[:6]))
     sets = {"places": [], "objects": []}
     setup: dict[int, str] = {}
     props: dict[int, list[str]] = {}
