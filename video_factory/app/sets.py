@@ -699,7 +699,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
             elif who not in seen and shot["frame"] != "insert" and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
                 issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
-        sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing")} for f in out["people"]]
+        sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
         sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h")} for t in out["things"]]
         if out["horizon"] is None:
             sc.pop("horizon", None)
@@ -1674,7 +1674,8 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
             # the one who speaks looks at the one spoken to, not at the audience (Tập 4 scene 6)
             o = min(others, key=lambda o: abs(o["x"] - f["x"]))
             facing = f"turned three-quarter towards {_who(o, as_)} on the {'right' if o['x'] > f['x'] else 'left'}, looking at them as they speak, face and mouth seen"
-        pose = f"sitting on the edge of the {f['seat']}" if f.get("seat") else POSE_WORDS[f["pose"]]
+        # on its seat, never squatting on the ground (Tập 4 scene 78: Huệ on her stool in every shot, squatting in the close)
+        pose = (f"sitting on the edge of the {f['seat']}" if re.search(r"bed|veranda|plank", f["seat"]) else f"sitting on the {f['seat']}, not on the ground")             if f.get("seat") else POSE_WORDS[f["pose"]]
         desc = f"{tie}{look}, {pose}, {facing}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")

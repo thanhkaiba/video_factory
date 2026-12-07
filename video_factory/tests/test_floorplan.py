@@ -262,10 +262,13 @@ class CheckedByCodeTest(unittest.TestCase):
         staged = {0: {"angle": "beside_well", "time": "t", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
                       "moves": [{"who": "Bà Nhung", "spot": "", "x": 2, "y": 2, "pose": "sit", "faces": "Huệ"},
                                 {"who": "Huệ", "spot": "", "x": 4, "y": 2, "pose": "sit", "faces": "Bà Nhung"}]}}
+        plans["well"]["landmarks"] += [{"what": "low wooden stool", "x": x, "y": 2, "w": .4, "d": .3, "h": .25} for x in (2, 4)]
         self.sets._apply_stage(sb, plans, staged, 16 / 9)
         figs = {f["who"]: f for f in sb["scenes"][0]["layout"]}
         self.assertLess(max(f["size"] for f in figs.values()) / min(f["size"] for f in figs.values()), 1.3)
         self.assertLess(figs["Bà Nhung"]["x"], figs["Huệ"]["x"])   # on the same side of the line as from the angle
+        self.assertEqual(figs["Huệ"].get("seat"), "low wooden stool")   # kept in the scene's layout: on her stool in every shot
+        self.assertEqual((figs["Bà Nhung"]["facing"], figs["Huệ"]["facing"]), ("right", "left"))   # facing each other
 
     def test_hands_and_a_thing_keep_the_place(self):
         # the owner on Tập 4 scenes 22-23: Huệ gone from the hands' picture, the grain measure in another place
