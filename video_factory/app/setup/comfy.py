@@ -46,6 +46,44 @@ def start() -> None:
     _proc = subprocess.Popen(cmd, cwd=config.comfy_dir(), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
 
+def _was_up() -> Path:
+    return config.DATA / "comfy_was_up.flag"
+
+
+def stop_for_update() -> None:
+    """Stopped before an update installs (its files freed); remembered if it was running, to start it again after."""
+    try:
+        if images.comfy_alive():
+            _was_up().write_text("1", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    stop()
+
+
+def resume_after_update(wait: bool = True) -> bool:
+    """At startup: ComfyUI ran before the update that restarted the app - it runs again (in the background)."""
+    f = _was_up()
+    if not f.exists():
+        return False
+    f.unlink(missing_ok=True)
+    if config.rented():
+        return False
+
+    def go() -> None:
+        try:
+            ensure_running(log=lambda m: print("[comfy] " + str(m)))
+        except Exception as e:  # noqa: BLE001
+            print(f"[comfy] không bật lại được sau cập nhật: {e}")
+
+    if wait:
+        import threading
+
+        threading.Thread(target=go, daemon=True).start()
+    else:
+        go()
+    return True
+
+
 def stop() -> None:
     global _proc
     if _proc and _proc.poll() is None:
