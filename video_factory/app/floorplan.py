@@ -253,7 +253,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
         # (the owner on Tập 4 scene 14: Lâm pressed against the old woman, nobody could tell who gave what to whom)
         figs = [f for f in figs if f is near or f["who"] == str(shot.get("on") or "") or abs(f["x"] - near["x"]) >= .16]
     seats(figs, people, plan)
-    objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
+    objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m) and not inner_part(m, plan))] if (o := _thing(c, t))]
     infront(objs, [*things, *(plan.get("landmarks") or [])], people, c.pos, {f["who"] for f in figs})
     resting(objs, things, plan)
     if str(shot.get("frame") or "wide") != "wide" and on:
@@ -320,7 +320,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
     c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, math.degrees(2 * math.atan(c.th)), aspect, pitch)
     figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
     seats(figs, people, plan)
-    objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))), key=lambda o: o["depth"])
+    objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m) and not inner_part(m, plan))] if (o := _thing(c, t))), key=lambda o: o["depth"])
     resting(objs, things, plan)
     hz = .5 - math.tan(pitch) / (2 * c.tv)   # where the level horizon falls in the tilted frame
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < hz < .98 else round(hz, 3),
@@ -344,6 +344,21 @@ def stuck(plan: dict, cam: dict | None) -> str:
 def ground(m: dict) -> bool:
     """The floor itself (a brick yard, a beaten-earth floor): not an object of the picture."""
     return float(m.get("h") or 0) < .15 and float(m.get("w") or 0) * float(m.get("d") or 0) > 25
+
+
+def inner_part(m: dict, plan: dict) -> bool:
+    """A thin landmark standing inside a bulkier one at least half its height - the bamboo pole a haystack is built
+    around: part of it, not an object of its own. Boxed apart, it was drawn as a bare pole with cross-sticks over a low
+    heap of straw (Tập 4 courtyard, 2026-12-07). A pillar on a low veranda is its own thing (the veranda is not tall)."""
+    w, d, h = (float(m.get(k) or 0) for k in ("w", "d", "h"))
+    if max(w, d) > .4:
+        return False
+    for o in plan.get("landmarks") or []:
+        ow, od, oh = (float(o.get(k) or 0) for k in ("w", "d", "h"))
+        if o is not m and ow * od >= 4 * max(w * d, .01) and oh >= h / 2 \
+                and abs(float(m["x"]) - float(o["x"])) <= ow / 2 and abs(float(m["y"]) - float(o["y"])) <= od / 2:
+            return True
+    return False
 
 
 def apart(people: list[dict], a: str, b: str) -> float:
