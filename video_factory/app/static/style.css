@@ -249,6 +249,7 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 #peers-panel .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--ok, #2ecc71); }
 #peers-panel .dot.busy { background: var(--warn, #f0a020); }
 #peers-btn { position: relative; }
+@media (max-width: 760px) { #peers-panel, #bell-panel { position: fixed; left: 8px; right: 8px; top: 64px; width: auto; } }
 #peers-btn .count { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; background: var(--ok, #2ecc71); color: #000; }
 #bell-panel { position: absolute; right: 0; top: 44px; width: min(380px, 92vw); max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); z-index: var(--z-drawer); padding: var(--s2); animation: rise var(--t-fast) var(--ease-out); }
 #bell-panel button.item { display: flex; gap: var(--s2); width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: var(--s2); border-radius: var(--r-sm); cursor: pointer; }
