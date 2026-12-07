@@ -45,6 +45,19 @@ class LookForView(unittest.TestCase):
         seen = [m["what"] for m in PLAN["landmarks"] if m["what"] not in ("worn red-brick courtyard", "bamboo pole of the haystack")]
         self.assertEqual(sets.look_for_view(LOOK, PLAN, seen), LOOK)
 
+    def test_where_a_thing_lies_is_not_what_it_is(self):
+        # Tập 4 garden from the back door: "mustard rows near the house" counted the house (and "the") as in view, the
+        # sentence on the house's back wall stayed, and a house was drawn in the garden
+        garden = {"landmarks": [{"what": "damp-stained back wall of the house", "x": 7, "y": .6, "w": 15, "d": 1.2, "h": 3.4},
+                                {"what": "mustard rows near the house", "x": 7, "y": 5, "w": 12, "d": 3.5, "h": .3},
+                                {"what": "bamboo duck pen with straw nests", "x": 10, "y": 10, "w": 5, "d": 4, "h": .9}]}
+        look = ("The garden behind the house: straight rows of mustard greens, with a duck pen in the middle. "
+                "The back wall of the house is damp-stained lime-wash.")
+        got = sets.look_for_view(look, garden, ["mustard rows near the house", "bamboo duck pen with straw nests"])
+        self.assertNotIn("back wall", got)
+        self.assertIn("duck pen", got)
+        self.assertEqual(sets._heads("mustard rows near the house"), {"mustard", "row"})
+
     def test_far_words(self):
         self.assertEqual(sets.far_words(2), "close to the camera")
         self.assertIn("about 5 m", sets.far_words(5))

@@ -2050,8 +2050,11 @@ _STUFF = {"brick", "bricks", "bamboo", "stone", "wooden", "wood", "straw", "clay
 
 def _heads(what: str) -> set[str]:
     """The nouns a landmark is called by in a place's look: 'thatched kitchen hut' -> {kitchen, hut}."""
-    core = re.split(r"\b(?:with|of|on|around|along|beside|under|in)\b", what.lower())[0]
-    words = [x.rstrip("s") for x in re.findall(r"[a-z]+", core) if x not in _STUFF and len(x) > 2]
+    # (where it is is not what it is: "mustard rows near the house" named the house and "the", and the look's sentence
+    # on the house's back wall stayed in the garden's view out from the back door - a house was drawn there, Tập 4)
+    core = re.split(r"\b(?:with|of|on|around|along|beside|under|in|near|by|behind|across|at|to|from|over|against|into)\b",
+                    what.lower())[0]
+    words = [x.rstrip("s") for x in re.findall(r"[a-z]+", core) if x not in _STUFF and x not in ("the", "and") and len(x) > 2]
     return set(words[-2:])
 
 
