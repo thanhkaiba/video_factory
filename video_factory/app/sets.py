@@ -617,6 +617,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             issues.append(f"scene {i}: {msg}")
         shot = {"frame": x.get("frame") or "wide", "on": x.get("on") or "", "over": x.get("over") or ""}
         shot["angle"] = angle
+        if shot["frame"] == "insert" and shot["on"] in s["people"] and whole_person(sc):
+            # the scene's own words paint the person whole (crouching, seen from the front): hands seen from behind them
+            # gave both people drawn whole and one of them small (the owner on Tập 4 scene 4), or a second pair of hands
+            # (142, 144): a medium view of them
+            shot["frame"] = "medium"
         for k in ("on", "over"):
             if k == "on" and shot["frame"] == "insert" and (shot[k] in s["things"] or any(m["what"] == shot[k] for m in plan.get("landmarks") or [])):
                 continue   # a close picture of a thing lying there
@@ -1647,6 +1652,13 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
 # A hands-only view, seen as their owner sees them. Left to itself the model put the arms in from the top edge, as if
 # the woman stood across the fence among the ducks, with hands drawn as she would see them: mirrored, thumbs outward
 # (Tập 4 scene 18, Klein, 2026-12-07)
+def whole_person(sc: dict) -> bool:
+    """A hands scene whose words paint its person whole: the owner seen from outside (body_shown), or a prompt that
+    opens on a person's full look rather than on hands ('A thin, angular 26-year-old Vietnamese woman ...')."""
+    head = (sc.get("image_prompt") or "")[:140]
+    return body_shown(sc) or (bool(re.search(r"\d+-year-old", head)) and "hand" not in head[:80].lower())
+
+
 def body_shown(sc: dict) -> bool:
     """The scene's own words show the hands' owner from outside (crouching, seen from the chin down): then the owner's-eye
     hands view would add a second pair of hands from the bottom edge (Tập 4 scenes 146, 153, 173)."""

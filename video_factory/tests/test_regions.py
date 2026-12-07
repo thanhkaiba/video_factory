@@ -279,6 +279,14 @@ class RegionsTest(unittest.TestCase):
         self.assertTrue(sets.body_shown({"image_prompt": "A woman, seen from the chin down, crouches and closes both hands around a stake."}))
         self.assertFalse(sets.body_shown({"image_prompt": "Two weathered hands press a clip into the ledger."}))
 
+    def test_a_hands_scene_that_paints_its_person_whole(self):
+        # the owner on Tập 4 scene 4; 142, 144: a person painted whole is seen medium, not as hands from behind
+        from app import sets
+        self.assertTrue(sets.whole_person({"image_prompt": "A thin, angular 26-year-old Vietnamese woman holds a basket of eggs."}))
+        self.assertTrue(sets.whole_person({"image_prompt": "Medium view, both women seen from the waist up, one crouches."}))
+        self.assertFalse(sets.whole_person({"image_prompt": "The thick sunburnt hand of a stocky 55-year-old woman sets a bowl down."}))
+        self.assertFalse(sets.whole_person({"image_prompt": "A small metal hair clip lies in the open palm of an old woman."}))
+
     def test_only_a_room_is_told_its_furniture(self):
         # Tập 4 scene 173: a hands picture in the back garden was told "bare floor and walls"
         import inspect
