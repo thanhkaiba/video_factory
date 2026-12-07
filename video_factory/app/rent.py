@@ -765,8 +765,10 @@ def _wait_ready(prov: Provider, pod_id: str, token: str, log) -> None:
 
 # What a machine boots with, and what it pulls after, in the order the video needs it: the voice is read first (VoxCPM,
 # a few GB: the machine is ready in minutes instead of a quarter of an hour of 40 GB), the pictures' models come while
-# it reads, then the music's and the sounds', then Wan (~30 GB) while the pictures are drawn.
-LATER_ORDER = ({"images"}, {"music", "music_turbo", "sfx", "align"}, {"clips"}, {"lipsync"})
+# it reads, then Wan and InfiniteTalk while the pictures are drawn and reviewed, the sounds' and the music's last: the
+# music is made at the render, after the clips. With the music first, the clips waited 15 minutes for their models after
+# 17 minutes of pulling in the background (Tập 4, 2026-12-07)
+LATER_ORDER = ({"images"}, {"clips"}, {"lipsync"}, {"sfx", "align"}, {"music", "music_turbo"})
 
 
 def boot_plan(feats: set[str]) -> tuple[set[str], list[set[str]]]:
