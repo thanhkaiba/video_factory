@@ -86,6 +86,28 @@ def scan(force: bool = False) -> list[dict]:
     return list(_mem["list"])
 
 
+def board() -> list[dict]:
+    """The home page's machines board: this machine and every one around, each with its numbers (remote.snapshot; None
+    when it does not answer), its state and its page."""
+    from . import remote
+
+    me = card()
+    rows = [{**me, "me": True, "url": "", "stats": remote.snapshot()}]
+
+    def one(p: dict) -> dict:
+        try:
+            st = (_get(f"{p['url']}/api/peer/stats", timeout=6) or {}).get("stats")
+        except Exception:  # noqa: BLE001 - asleep, or an older version without the numbers
+            st = None
+        return {**p, "me": False, "stats": st}
+
+    around = scan()
+    if around:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            rows += list(ex.map(one, around))
+    return rows
+
+
 def helpers() -> list[str]:
     """The ComfyUIs of the machines around that lent themselves to this one now ("Dùng máy phụ" on, pictures ticked):
     a free one is asked for an hour (grant on its side), and asked again when the hour is nearly up."""

@@ -3254,6 +3254,22 @@ def api_peers_tell(body: dict):
         _fail(e)
 
 
+@app.get("/api/peer/stats")
+def api_peer_stats():
+    """This machine's numbers for another of the owner's machines (its home page's machines board)."""
+    from . import peers, remote
+
+    return {**peers.card(), "stats": remote.snapshot()}
+
+
+@app.get("/api/peers/board")
+def api_peers_board():
+    """This machine and every one around with its numbers (the home page)."""
+    from . import peers
+
+    return {"machines": peers.board()}
+
+
 @app.post("/api/peer/lease")
 def api_peer_lease(body: dict):
     """Another of the owner's machines asks to borrow this one's card, by the hour (at most one)."""

@@ -1505,8 +1505,14 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
     # on whichever ComfyUI is free, like the scenes: with the pictures on the owner's other machines ("peer") never here
-    with images.drawing_on():
-        images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
+    for attempt in range(3):   # a peer that fails (out of memory, gone) is left for a while: the next try leases another
+        try:
+            with images.drawing_on():
+                images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
+            break
+        except images.ImageError:
+            if attempt == 2:
+                raise
     if out.suffix.lower() == ".jpg":
         Image.open(tmp).convert("RGB").save(out, "JPEG", quality=92)
         tmp.unlink(missing_ok=True)

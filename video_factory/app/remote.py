@@ -227,6 +227,30 @@ def _gpus() -> list[dict]:
     return rows
 
 
+def snapshot() -> dict:
+    """This machine's numbers now, for a page that shows them (the home page's machines board): the graphics cards (load,
+    temperature, memory), processor load, memory and disk. Nothing counted (metrics() adds the heartbeat's power)."""
+    out: dict = {"gpus": _gpus()}
+    try:
+        d = shutil.disk_usage(config.DATA)
+        out.update(disk_free_gb=round(d.free / 1e9, 1), disk_total_gb=round(d.total / 1e9, 1))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import psutil
+
+        out["cpu"] = psutil.cpu_percent(interval=0.2)
+        vm = psutil.virtual_memory()
+        out.update(ram_used_gb=round((vm.total - vm.available) / 1e9, 1), ram_total_gb=round(vm.total / 1e9, 1))
+        temps = getattr(psutil, "sensors_temperatures", lambda: {})() or {}
+        cpu_t = [t.current for k, v in temps.items() if k in ("coretemp", "k10temp", "cpu_thermal", "zenpower") for t in v if t.current]
+        if cpu_t:
+            out["cpu_temp"] = round(max(cpu_t))
+    except Exception:  # noqa: BLE001
+        out.setdefault("ram_total_gb", None)
+    return out
+
+
 def metrics() -> dict:
     """{cpu, ram_used_gb, ram_total_gb, disk_free_gb, disk_total_gb, cpu_temp, gpus: [...]} - whatever this machine can tell."""
     out: dict = {"gpus": _gpus()}
