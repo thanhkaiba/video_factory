@@ -83,6 +83,32 @@ class SheetsAgainstTheLookTest(unittest.TestCase):
         for word in ("headwear", "colour", "build", "posture"):
             self.assertIn(word, seen["content"])
 
+    def test_a_character_sheet_takes_no_words_about_places(self):
+        # the owner, 2026-12-07: "các nhân vật bị dính background phía sau" - a rule learned for the story's houses
+        # ("small window openings closed by plank shutters") was added to every sheet's prompt: shutters behind Bà Nhung
+        from pathlib import Path
+        from app import sets
+        from app.pipeline import images
+        sb = {"learned": [{"avoid": "glass windows", "instead": "small window openings closed by plank shutters", "where": ["woman", "house"], "hits": 5}],
+              "period_look": "thatched houses and rice fields"}
+        sent = {}
+
+        def gen(prompt, negative, w, h, out, **k):
+            sent["prompt"] = prompt
+            from PIL import Image
+            Image.new("RGB", (8, 8)).save(out)
+
+        out = Path(__file__).with_name("_sheet_test.png")
+        try:
+            with mock.patch.object(images, "generate", side_effect=gen):
+                sets._gen({"id": 1, "config": {"style_prompt": "ink style, simple watercolour backgrounds"}}, sb,
+                          "Full-length reference of a 74-year-old woman of the house, plain light grey studio background", 64, 64, out, plain=True)
+            self.assertNotIn("shutters", sent["prompt"])
+            self.assertNotIn("rice fields", sent["prompt"])
+            self.assertIn("plain light grey studio background", sent["prompt"])
+        finally:
+            out.unlink(missing_ok=True)
+
     def test_the_rehearsal_checks_every_character_of_the_episode(self):
         from pathlib import Path
         from app import dryrun

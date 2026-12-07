@@ -1498,6 +1498,10 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
     cfg = ch["config"]
     if plain:   # a plain studio background: the style's backdrop words left out
         cfg = {**cfg, "style_prompt": plain_style(str(cfg.get("style_prompt") or ""))}
+        # ... and nothing learned about the story's places: "small window openings closed by plank shutters", a rule
+        # for its houses, was added to every character sheet and stood behind Bà Nhung (the owner, 2026-12-07: "các
+        # nhân vật bị dính background phía sau"); every scene then copies that backdrop with the person
+        sb = {**sb, "learned": [], "ref_style": ""}
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
     images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
