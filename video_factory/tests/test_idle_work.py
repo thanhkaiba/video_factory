@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("VF_DATA_DIR", tempfile.mkdtemp(prefix="vf_idle_test_"))
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_idle_test_")   # never the app's real data (tests/isolate.py)
 
 from app import db, gates, jobs  # noqa: E402
 

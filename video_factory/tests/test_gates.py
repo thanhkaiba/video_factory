@@ -9,7 +9,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("VF_DATA_DIR", tempfile.mkdtemp(prefix="vf_gates_test_"))
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_gates_test_")   # never the app's real data (tests/isolate.py)
 
 from app import cast, db, gates, sets  # noqa: E402
 

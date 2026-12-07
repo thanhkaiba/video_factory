@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ["VF_DATA_DIR"] = tempfile.mkdtemp(prefix="vf_regions_test_")
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_regions_test_")   # never the app's real data (tests/isolate.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import cast, db, layout, sets  # noqa: E402
