@@ -1219,8 +1219,9 @@ def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> st
     return layout.layout_table(rows) if rows else ""
 
 
-def same_view(a: Path, b: Path, limit: float = 18.0) -> bool:
-    """Two pictures of one view (a small grey thumbnail differs by less than `limit` of 255 on average)."""
+def same_view(a: Path, b: Path, limit: float = 24.0) -> bool:
+    """Two pictures of one view (a small grey thumbnail differs by less than `limit` of 255 on average). Tập 4: copies
+    of the reference came out at 19 and 21, truly other views at 25-52."""
     from PIL import Image, ImageChops, ImageStat
 
     try:
@@ -1228,6 +1229,27 @@ def same_view(a: Path, b: Path, limit: float = 18.0) -> bool:
     except OSError:
         return False
     return ImageStat.Stat(ImageChops.difference(x, y)).mean[0] < limit
+
+
+def turned_from(plan: dict | None, a: str, b: str) -> float:
+    """How many degrees the camera of angle `a` looks away from that of angle `b` in a floor plan (0 when unknown)."""
+    cams = (plan or {}).get("cams") or {}
+    if a not in cams or b not in cams:
+        return 0.0
+    x, y = cams[a], cams[b]
+    d = math.degrees(math.atan2(x["to_y"] - x["y"], x["to_x"] - x["x"]) - math.atan2(y["to_y"] - y["y"], y["to_x"] - y["x"]))
+    return abs((d + 180) % 360 - 180)
+
+
+def shared_standing(plan: dict | None, a: str, b: str) -> list[str]:
+    """The standing landmarks (a building, a pillar, a pen - not the floor, the yard's bricks or a mat) that the cameras
+    of angles `a` and `b` both see on the floor plan."""
+    cams = (plan or {}).get("cams") or {}
+    if a not in cams or b not in cams:
+        return []
+    tall = {m["what"] for m in plan.get("landmarks") or [] if float(m.get("h") or 0) >= .3}
+    seen = [{t["what"] for t in floorplan.frame(plan, cams[k], {"frame": "wide"}, [], [], 1216 / 832)["things"]} & tall for k in (a, b)]
+    return sorted(seen[0] & seen[1])
 
 
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
@@ -1241,7 +1263,9 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
         entry = lib["places"].setdefault(p["name"], {"look": p["look"], "angles": {}})
         if not entry.get("ok_any"):
             entry["look"] = p["look"]
-        first = next((plate(cid, p["name"], a) for a, x in entry["angles"].items() if x.get("ok") and plate(cid, p["name"], a).exists()), None)
+        first_id = next((a for a, x in entry["angles"].items() if x.get("ok") and plate(cid, p["name"], a).exists()), None)
+        first = plate(cid, p["name"], first_id) if first_id else None
+        fp = (sets.get("plans") or {}).get(p["name"])
         for a in p["angles"]:
             have = entry["angles"].get(a["id"]) or {}
             f = plate(cid, p["name"], a["id"])
@@ -1251,7 +1275,13 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 check()
                 fix = f" Important: {have['fix']}." if have.get("fix") else ""
                 table = plate_boxes(sets, p["name"], a["id"], (1216, 832))
-                if first:
+                # a camera turned round from the reference's, seeing nothing standing that the reference shows: given the
+                # reference, the model drew its house again (Tập 4: "from the veranda" showed the veranda's house, the
+                # room seen from the bed and the kitchen seen from the hearth were the first views copied). Those are
+                # drawn from the plan's words and boxes alone; a turned view that shares a pillar or the duck pen with
+                # the reference keeps it (it came out right)
+                ref = first if first and (turned_from(fp, a["id"], first_id) < 100 or shared_standing(fp, a["id"], first_id)) else None
+                if ref:
                     prompt = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
                               f"materials and colours - from THIS camera position: {a['view']}. {entry['look']} A deserted, quiet, "
                               f"empty place, clear daylight.{fix}")
@@ -1259,13 +1289,13 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
-                _gen(ch, sb, prompt, 1216, 832, f, refs=[first] if first else None, people=False)
-                if first and same_view(first, f):   # the reference copied (Tập 4: both courtyard angles one picture)
+                _gen(ch, sb, prompt, 1216, 832, f, refs=[ref] if ref else None, people=False)
+                if ref and same_view(ref, f):   # the reference copied (Tập 4: both courtyard angles one picture)
                     _gen(ch, sb, prompt.replace(f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
                                                 f"materials and colours - from", f"{p['name']} seen from"), 1216, 832, f, people=False)
                     log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
-            first = first or f
+            first, first_id = first or f, first_id or a["id"]
             entry["angles"][a["id"]] = {**have, "view": a["view"], "view_vi": a["view_vi"], "ok": False, "at": time.time()}
             new.append({"kind": "place", "place": p["name"], "angle": a["id"], "file": f, "title": f"{p['name']} - {a['view_vi'] or a['view']}",
                         "scenes": a["scenes"]})

@@ -186,6 +186,21 @@ class CheckedByCodeTest(unittest.TestCase):
                                 "Huệ (a 26-year-old Vietnamese woman) at the right edge, seen from behind.")
         self.assertEqual(self.sets.blocking_words({**sc, "staged": None}, {}), "")
 
+    def test_a_reverse_angle_is_drawn_without_the_reference(self):
+        # Tập 4's courtyard: "from the veranda" looks south, "toward the veranda" north - given the latter's picture as
+        # reference, the model drew the house again
+        plan = {"cams": {"toward_veranda": {"x": 13.5, "y": 8.5, "to_x": 10, "to_y": 16.5},
+                         "from_veranda": {"x": 9, "y": 15.3, "to_x": 12, "to_y": 2},
+                         "toward_kitchen": {"x": 4, "y": 14, "to_x": 19, "to_y": 12.5}}}
+        self.assertGreater(self.sets.turned_from(plan, "from_veranda", "toward_veranda"), 100)
+        self.assertEqual(self.sets.turned_from(None, "a", "b"), 0.0)
+        plan["landmarks"] = [{"what": "house", "x": 10, "y": 19.5, "w": 14, "d": 5, "h": 4},
+                             {"what": "veranda pillar", "x": 8, "y": 15.6, "w": .4, "d": .4, "h": 2.6},
+                             {"what": "straw mats", "x": 9, "y": 11, "w": 4, "d": 3, "h": .02},
+                             {"what": "gate", "x": 11, "y": 1, "w": 2, "d": .2, "h": 2}]
+        self.assertEqual(self.sets.shared_standing(plan, "from_veranda", "toward_veranda"), [])   # only the mats: no reference
+        self.assertIn("veranda pillar", self.sets.shared_standing(plan, "toward_kitchen", "toward_veranda"))
+
     def test_a_swapped_picture_is_a_hard_fault(self):
         from unittest import mock
         from app.pipeline import script
