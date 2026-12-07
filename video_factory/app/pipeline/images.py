@@ -358,6 +358,21 @@ def _missing_models(base: str, workflow: dict) -> list[str]:
 
 
 def _comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800, client_id: str | None = None, known_pid: str | None = None) -> bytes:
+    """_comfy_run_once; a picture drawn on another machine is shown on the home page's machines board (app/activity)."""
+    base = _base()
+    if base.startswith("hub:") or not on_helper():
+        return _comfy_run_once(workflow, kind, timeout, client_id, known_pid)
+    from .. import activity
+
+    key = f"draw:{base}:{threading.get_ident()}"
+    activity.begin(key, getattr(_tls, "label", None) or "Vẽ 1 ảnh", on=base)
+    try:
+        return _comfy_run_once(workflow, kind, timeout, client_id, known_pid)
+    finally:
+        activity.end(key)
+
+
+def _comfy_run_once(workflow: dict, kind: str = "images", timeout: float = 1800, client_id: str | None = None, known_pid: str | None = None) -> bytes:
     """Queue a workflow and return the bytes of its first output file (`kind`: images | audio). `known_pid`: the run is
     already queued there (a rented machine that had it before this PC lost its answer): wait for it, send nothing."""
     base = _base()

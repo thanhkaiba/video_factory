@@ -86,20 +86,51 @@ def scan(force: bool = False) -> list[dict]:
     return list(_mem["list"])
 
 
+def doing() -> list[dict]:
+    """What this machine is doing now, for the machines board: the video being made (its step and how far, from the
+    queue), the work of every process here (app/activity: a sheet drawn, a picture drawn on a lent machine), and the
+    pictures it draws for another machine. Each {"what", "pct" (None when unknown), "on", "secs"}."""
+    from . import activity, db, jobs
+
+    out = []
+    try:
+        vid = jobs.working()
+        v = db.get_video(vid) if vid else None
+        if v:
+            out.append({"what": f"Video #{vid} {(v.get('topic') or '')[:60]}: {v.get('step') or v.get('stage') or 'đang làm'}",
+                        "pct": round(float(v.get("progress") or 0) * 100), "on": "", "secs": None})
+    except Exception:  # noqa: BLE001
+        pass
+    out += [{k: e.get(k) for k in ("what", "pct", "on", "secs")} for e in activity.now()]
+    try:
+        from .pipeline import images
+
+        s = images.serving(within=60)
+        if s and s.get("worker"):
+            out.append({"what": f"Đang vẽ ảnh cho {s['worker']}", "pct": None, "on": "", "secs": None})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def board() -> list[dict]:
     """The home page's machines board: this machine and every one around, each with its numbers (remote.snapshot; None
     when it does not answer), its state and its page."""
     from . import remote
 
     me = card()
-    rows = [{**me, "me": True, "url": "", "stats": remote.snapshot()}]
+    mine = doing()
+    rows = [{**me, "me": True, "url": "", "stats": remote.snapshot(), "doing": [d for d in mine if not d.get("on")]}]
 
     def one(p: dict) -> dict:
         try:
-            st = (_get(f"{p['url']}/api/peer/stats", timeout=6) or {}).get("stats")
+            got = _get(f"{p['url']}/api/peer/stats", timeout=6) or {}
         except Exception:  # noqa: BLE001 - asleep, or an older version without the numbers
-            st = None
-        return {**p, "me": False, "stats": st}
+            got = {}
+        # what this machine has it draw (known here even when it runs an older version), then its own word
+        here = [{**d, "what": d["what"] + f" (cho {me['name']})"} for d in mine if d.get("on") and d["on"] == p.get("comfy_url")]
+        theirs = [d for d in got.get("doing") or [] if me["name"] not in (d.get("what") or "")]
+        return {**p, "me": False, "stats": got.get("stats"), "doing": here + theirs}
 
     around = scan()
     if around:
