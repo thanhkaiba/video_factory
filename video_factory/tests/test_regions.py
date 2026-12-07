@@ -241,6 +241,15 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual(sb["scenes"][0]["review_notes"], ["no people names people"])
         self.assertEqual(sb["scenes"][1]["image_prompt"], "Thảo stands. No people around.")
 
+    def test_a_sheet_style_has_no_backdrop(self):
+        style = ("2D hand-drawn animated film still, clean confident line art, fresh soft colours with earthy browns and "
+                 "rice-field greens, simple uncluttered watercolour backgrounds with few details, softly blurred behind the "
+                 "people, realistic adult proportions")
+        got = sets.plain_style(style)
+        self.assertNotRegex(got, r"field|background|behind")
+        self.assertIn("clean confident line art", got)
+        self.assertIn("realistic adult proportions", got)
+
     def test_a_flashback_listener_keeps_the_flashback_look(self):
         p = lambda who: {"who": who, "x": .5, "feet": 1, "size": .9, "pose": "stand", "facing": "left"}   # noqa: E731
         scenes = [{"cast": ["Huệ"], "layout": [p("Huệ")]} for _ in range(12)]

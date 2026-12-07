@@ -612,13 +612,24 @@ def plan(ch: dict, sb: dict, log) -> dict:
 
 
 # --- drawing ------------------------------------------------------------------------------------------------------
-def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path] | None = None, people: bool = True) -> None:
+def plain_style(style: str) -> str:
+    """The channel's style without its scene-backdrop words, for a picture on a plain studio background (a character
+    sheet, an object): with 'rice-field greens' and 'watercolour backgrounds... blurred behind the people' every sheet
+    of Tập 4 stood in a rice field and the check had each drawn three times (2026-12-07)."""
+    return ", ".join(c for c in re.split(r",\s*", style or "")
+                     if c and not re.search(r"background|backdrop|field|landscape|scenery|behind the", c, re.I))
+
+
+def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[Path] | None = None, people: bool = True,
+         plain: bool = False) -> None:
     from PIL import Image
 
     from . import jobs
     from .pipeline import images
 
     cfg = ch["config"]
+    if plain:   # a plain studio background: the style's backdrop words left out
+        cfg = {**cfg, "style_prompt": plain_style(str(cfg.get("style_prompt") or ""))}
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
     images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
@@ -639,19 +650,19 @@ def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> Non
         prompt = (f"Head-and-shoulders portrait of {who.get('face') or who['look']}. The face large and sharp, filling most of the "
                   "frame from the top of the head to the collarbones, looking straight at the camera, neutral relaxed expression, "
                   f"plain light grey studio background, soft even light, one person only.{fix}")
-        _gen(ch, sb, prompt, 1024, 1024, head)
+        _gen(ch, sb, prompt, 1024, 1024, head, plain=True)
     elif view == "front":
         prompt = (f"The reference image is the face of {first}. Full-length character reference of this SAME person - identical "
                   f"face, hair colour and hair style, and age - {who['look']}: standing straight, front view, the WHOLE body from "
                   f"the top of the head to the feet in frame, arms relaxed at the sides, plain light grey studio background, soft "
                   f"even light, one person only.{fix}")
-        _gen(ch, sb, prompt, 832, 1216, front, refs=[head])
+        _gen(ch, sb, prompt, 832, 1216, front, refs=[head], plain=True)
     else:
         prompt = (f"The reference images show the face of {first}, then the same person full length from the front. Character "
                   f"turnaround view of this SAME person - identical hair colour and style, body and the very same clothes - "
                   f"{who['look']}: {TURN[view]}, standing straight, the WHOLE body from the top of the head to the feet in frame, "
                   f"plain light grey studio background, soft even light, one person only.{fix}")
-        _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front])
+        _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front], plain=True)
 
 
 CHECK_SCHEMA = {"type": "object", "properties": {"views": {"type": "array", "items": {"type": "object", "properties": {
@@ -761,7 +772,7 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
             # positive words only: the drawing models sample at CFG 1 and draw what is named, "no hands" included (a
             # stake was drawn held in a hand twice, the second time from "remove the hand", 2026-12-06)
             _gen(ch, sb, f"Catalogue illustration of a single object lying alone on a plain light grey studio background: "
-                         f"{o['look']}. The whole object, centred, isolated, soft even light, a still life.{fix}", 1024, 1024, f, people=False)
+                         f"{o['look']}. The whole object, centred, isolated, soft even light, a still life.{fix}", 1024, 1024, f, people=False, plain=True)
             log(f"Vẽ đồ vật chính: {o['name_vi']}.")
         lib["objects"][o["name"]] = {**have, "look": o["look"], "name_vi": o["name_vi"], "ok": False, "at": time.time()}
         new.append({"kind": "object", "name": o["name"], "file": f, "title": o["name_vi"], "scenes": o["scenes"]})
