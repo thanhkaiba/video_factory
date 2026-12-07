@@ -157,6 +157,12 @@ def _startup() -> None:
     ads.start()
     myvoice.start()   # the owner's own voices (Giọng của tôi), fetched from the portal once per machine
     _rent_start()
+    try:   # ComfyUI ran before the update that restarted this app: it runs again (the machines lent to others draw at once)
+        from .setup import comfy as _comfy
+
+        _comfy.resume_after_update()
+    except Exception as _e:  # noqa: BLE001
+        print(f"[comfy] {_e}")
     loginalarm.start()  # Claude Code signed out here: said out loud on this machine's speakers every 10 minutes
     threading.Timer(3, cloud.start).start()  # after the local API is up: the portal's requests are carried to it
     threading.Timer(10, updater.confirm_started).start()   # right after an update: the new version says it works

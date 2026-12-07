@@ -336,7 +336,7 @@ def _swap(root: Path, tag: str = "?") -> None:
     try:  # ComfyUI was started by this app: stop it too so nothing is left running
         from .setup import comfy
 
-        comfy.stop()
+        comfy.stop_for_update()   # started again by the new copy if it was running (comfy.resume_after_update)
         from .setup import jpvoice
 
         jpvoice.stop_all()   # and the Japanese voice engines, so their files are not held either
