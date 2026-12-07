@@ -268,6 +268,9 @@ const etaText = (v) => {
   return `⏳ còn ${mins(e.sec)} (${goal} lúc ${at(e.sec)})${rough}`;
 };
 const chOf = (v) => S.channels.find((c) => c.id === v.channel_id);
+// the channels this machine runs: not the quiet copies a portal once left here (handed_over: another machine runs the
+// channel; its old videos stay on this machine, the channel itself is not listed) - the owner, 2026-12-07
+const myChannels = () => S.channels.filter((c) => !c.config.handed_over);
 const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã xoá)";
 
 // ---------------------------------------------------------------- navigation
@@ -327,11 +330,11 @@ function drawSide() {
   } else {
     if (isWorker()) html += item(WORKER_PAGES.home, "grid", "#/home", route.page === "home") + item(WORKER_PAGES.system, "cpu", "#/system", route.page === "system");
     else {
-    html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${S.channels.length}</span>`);
+    html += item(homeLabel(), "grid", "#/home", route.page === "home", `<span class="badge">${myChannels().length}</span>`);
     html += item(PAGES.queue, "list", "#/queue", route.page === "queue", need ? `<span class="badge warn">${need} chờ duyệt</span>` : busy ? `<span class="badge run">${busy} đang chạy</span>` : "");
     if (S.settings.machine_mode === "rent" || isAdmin()) html += '<div class="sec">Chung</div>' + item(PAGES.usage, "chart", "#/usage", route.page === "usage") + item(PAGES.cleanup, "broom", "#/cleanup", route.page === "cleanup") + item(PAGES.settings, "gear", "#/settings", route.page === "settings");
     else html += '<div class="sec">Máy này</div>' + (S.channels.length ? "" : item(PAGES.setup, "down", "#/setup", route.page === "setup", S.settings.setup_done ? "" : '<span class="badge run">chưa xong</span>')) + item(PAGES.system, "cpu", "#/system", route.page === "system") + item(PAGES.settings, "gear", "#/settings", route.page === "settings") + item(PAGES.selfheal, "heal", "#/selfheal", route.page === "selfheal");
-    if (S.channels.length) html += '<div class="sec">Kênh</div>' + S.channels.map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
+    if (myChannels().length) html += '<div class="sec">Kênh</div>' + myChannels().map((c) => { const n = count(vidsOf(c.id), "review", "script_review", "refs", "music", "gate"); return `<a href="${hashOf("channel", c.id)}" class="side-ch"><span class="side-ava" aria-hidden="true"><img src="/api/channels/${c.id}/yt/avatar.jpg" alt="" width="22" height="22" loading="lazy" onerror="this.remove()">${esc(c.name.slice(0, 1))}</span><span class="label">${esc(c.name)}</span>${n ? `<span class="badge warn">${n}</span>` : ""}</a>`; }).join("");
     }
   }
   html += S.ai_pause?.until
@@ -671,10 +674,10 @@ function renderHome(el) {
       <button class="btn primary" id="mode-rent" style="text-align:left;padding:14px;height:auto"><b>Thuê GPU ngoài theo giờ</b><br><span>Máy này chỉ viết kịch bản, dựng và đăng video; mọi model chạy trên GPU thuê (Vast.ai). Không cài model gì, giao diện chỉ còn kênh và cài đặt.</span></button>
     </div></div>` : "";
   el.innerHTML = `${VFStudio.hero()}${modeCard}${onboard}${S.settings.setup_done || S.settings.gpu_rent ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
-    <div class="kpis">${kpi(S.channels.length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music", "gate"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
+    <div class="kpis">${kpi(myChannels().length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music", "gate"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
-    ${S.channels.length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
-    ${S.channels.map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs", "music", "gate"); return `<tr class="click" data-cid="${c.id}">
+    ${myChannels().length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
+    ${myChannels().map((c) => { const m = vidsOf(c.id), n = count(m, "review", "script_review", "refs", "music", "gate"); return `<tr class="click" data-cid="${c.id}">
       <td><div style="display:flex;gap:12px;align-items:center"><span class="avatar" aria-hidden="true">${esc(c.name.slice(0, 1).toUpperCase())}</span><div><a class="name" href="${hashOf("channel", c.id)}">${esc(c.name)}</a><div class="muted">${esc(langLabel(c.config.language))} · ${c.config.format === "short" ? "Short dọc" : "Video dài " + c.config.duration_min + " phút"}</div></div></div></td>
       <td>${c.yt_connected ? `<span class="badge ok">${esc(c.yt_title || "Đã kết nối")}</span>` : '<span class="badge">Chưa kết nối</span>'}</td>
       <td class="num">${m.length}</td><td class="num">${n ? `<span class="badge warn">${n}</span>` : 0}</td><td class="num">${count(m, "scheduled")}</td><td class="num">${count(m, "published")}</td><td class="num">${nf(views(m))}</td><td class="num">${nf(likes(m))}</td><td class="num">${nf(comments(m))}</td><td class="muted">${ago(Math.max(0, ...m.map((v) => v.updated_at || 0)))}</td></tr>`; }).join("")}</tbody></table></div>`
@@ -4069,7 +4072,7 @@ function renderSettings() {
       <textarea id="peer-prompt" rows="2" style="margin-top:6px" placeholder="Vd: kiểm tra model FLUX 3 Klein trong ComfyUI, thiếu hay hỏng thì tải lại"></textarea>
       <div class="row" style="margin-top:6px"><button class="btn small" id="peer-tell" type="button">Gửi lệnh</button><span id="peer-told" class="muted"></span></div></div>
     <div style="margin-top:10px"><label>Gửi kênh cho máy khác (cấu hình, nhân vật, dàn ý sách; không gửi video, không gửi đăng nhập YouTube/Facebook)</label>
-      <div class="row" style="gap:8px;align-items:center"><select id="peer-ch" class="fit" style="max-width:260px">${S.channels.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+      <div class="row" style="gap:8px;align-items:center"><select id="peer-ch" class="fit" style="max-width:260px">${myChannels().map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
         <select id="peer-ch-to" class="fit" style="max-width:260px"></select><button class="btn small" id="peer-send" type="button">Gửi kênh</button><span id="peer-sent" class="muted"></span></div></div>
     <div id="peers-list" class="muted" style="margin-top:6px">Đang tìm…</div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
