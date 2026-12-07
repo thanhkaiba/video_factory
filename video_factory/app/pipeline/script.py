@@ -1224,8 +1224,10 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "its `places` look, which replaces the period look for the scenes there - "
         "place (architecture, materials, wear, the colours of the era); it is appended to every prompt automatically, "
         "so do not repeat it word for word. `anachronisms`: up to 14 short English phrases naming things an image "
-        "model is likely to add that would be wrong here ('stainless steel pot', 'turned wooden balusters', 'glass "
-        "windows', 'plastic chairs', 'paved road', 'curved upturned eaves', 'Chinese-style barrel roof tiles'). For a present-day setting both are empty.\n\n"
+        "model is likely to add that would be wrong here: only what did not exist yet at that time and place, or what "
+        "the story's own facts rule out (its people light a kerosene lamp: no electric bulb in their house). Never a "
+        "thing that existed then and was merely uncommon or modest - check the year: what the country had by then "
+        "belongs in the pictures - and never a thing the story itself shows. For a present-day setting both are empty.\n\n"
         "ARMS, ARMOUR AND DRESS. Image models fall back on MEDIEVAL EUROPE for anything military or old: a bare 'sword' "
         "comes out as a knight's cross-guard longsword, 'helmet' as a knight's helm, 'armour' as plate, 'shield' as a "
         "heraldic kite shield, 'fortress' as a stone castle. So NEVER write those words bare: give the form of that people "
@@ -2901,8 +2903,14 @@ def period_note(sb: dict, scene_text: str = "") -> str:
     learned = learn.check_note(sb, scene_text)
     if not (sb.get("period_look") or sb.get("anachronisms")):
         return learned
+    # what the story's own words have in this scene is never wrong for it (a story's motorbike, its electric lamp)
+    wrong = [a for a in sb.get("anachronisms") or [] if not learn.named({"avoid": a}, scene_text)]
+    # and only what the story lists: the check, told "late 1980s Vietnam", rejected glass windows, gutters and roof
+    # tiles of its own idea of the period, things a village of the time had (the owner, Tập 4, 2026-12-08)
     return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
-            + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else "")
+            + (f"Wrong for this period: {', '.join(wrong)}\n" if wrong else "")
+            + "Anything else that existed at that time and place is right, however modest the home; do not reject a "
+              "picture for a period detail that is not listed as wrong here.\n"
             + "".join(f"How the {f['name']} look: {f['look']}\n" for f in sb.get("factions") or []) + learned)
 
 

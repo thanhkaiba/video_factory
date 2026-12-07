@@ -41,5 +41,35 @@ class Strike(unittest.TestCase):
         self.assertNotIn("glass-paned windows", [r["avoid"] for r in learn.load(ch, fresh=True)])
 
 
+class PeriodFollowsTheStory(unittest.TestCase):
+    """Tập 4 (2026-12-08), the owner: "rules like these should follow the script, not be hard-coded"."""
+
+    SB = {"setting": "a Red River Delta village, 1990", "period_look": "low tiled houses",
+          "anachronisms": ["motorbike", "electric light bulb", "paved road"]}
+
+    def test_what_the_scene_has_is_not_wrong_for_it(self):
+        from app.pipeline import script
+
+        got = script.period_note(self.SB, "Anh Lâm dắt chiếc xe máy ra ngõ. Lâm wheels his motorbike out of the lane.")
+        line = next(x for x in got.splitlines() if x.startswith("Wrong for this period"))
+        self.assertNotIn("motorbike", line)
+        self.assertIn("electric light bulb", line)
+
+    def test_only_the_story_s_list_is_wrong(self):
+        from app.pipeline import script
+
+        got = script.period_note(self.SB, "a courtyard")
+        self.assertIn("do not reject a picture for a period detail that is not listed", got)
+
+    def test_the_writer_gets_no_fixed_list_of_wrong_things(self):
+        import inspect
+
+        from app.pipeline import script
+
+        src = inspect.getsource(script)
+        self.assertNotIn("'Chinese-style barrel roof tiles'", src)
+        self.assertNotIn("'glass \"\n        \"windows'", src)
+
+
 if __name__ == "__main__":
     unittest.main()
