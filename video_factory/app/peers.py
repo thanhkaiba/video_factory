@@ -28,6 +28,7 @@ IDLE_END = 600
 _lease: dict = {"who": "", "until": 0.0, "at": 0.0}     # this machine lent to `who` until `until`; `at` = last seen in use
 _mine: dict = {}       # borrower: {peer url: until} the leases this machine holds
 _refused: dict = {}    # borrower: {peer url: when to ask again}
+_granted: dict = {}    # borrower: {peer url: when its lease was granted} (a scan older than that still says "not lent")
 
 
 def card() -> dict:
@@ -40,7 +41,16 @@ def card() -> dict:
         comfy = 8188
     return {"app": "video-factory", "name": name, "version": updater.version(), "working": int(jobs.working() or 0),
             "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands")),
-            "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0}
+            "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0, "comfy_up": _comfy_alive()}
+
+
+def _comfy_alive() -> bool:
+    from .pipeline import images
+
+    try:
+        return bool(images.comfy_alive())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _get(url: str, timeout: float = 4) -> dict:
@@ -62,7 +72,7 @@ def _look(p: dict) -> dict | None:
     return {"name": str(c.get("name") or p["host"]), "host": p["host"], "url": url, "ip": p["ip"], "version": str(c.get("version") or ""),
             "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
-            "lent_to": str(c.get("lent_to") or ""),
+            "lent_to": str(c.get("lent_to") or ""), "comfy_up": bool(c.get("comfy_up", True)),
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
 
@@ -81,18 +91,22 @@ def helpers() -> list[str]:
     a free one is asked for an hour (grant on its side), and asked again when the hour is nearly up."""
     if not (config.get("helpers_on") and config.get("help_images")):
         return []
-    now, out = time.time(), []
+    now, out, me = time.time(), [], card()["name"]
     for p in scan():
         url = p["url"]
+        if url in _mine and p.get("lent_to") != me and _mem["at"] >= _granted.get(url, 0):   # the lender no longer counts it (unused, restarted)
+            _mine.pop(url, None)
         if _mine.get(url, 0) - now > 90:
-            out.append(p["comfy_url"])
+            if p.get("comfy_up", True):   # lent, its ComfyUI still starting: not drawn on yet
+                out.append(p["comfy_url"])
             continue
         if not p["free"] or _refused.get(url, 0) > now:
             continue
         try:
             got = _post(f"{url}/api/peer/lease", {"who": card()["name"], "minutes": 60}, {"X-VF-Peer": card()["name"].encode("ascii", "replace").decode()}, timeout=10)
-            _mine[url] = float(got.get("until") or 0)
-            out.append(p["comfy_url"])
+            _mine[url], _granted[url] = float(got.get("until") or 0), time.time()
+            if p.get("comfy_up", True):
+                out.append(p["comfy_url"])
         except Exception:  # noqa: BLE001 - refused (its own video first, lent to another) or gone: asked again in a minute
             _mine.pop(url, None)
             _refused[url] = now + 60
@@ -152,7 +166,26 @@ def grant(who: str, minutes: float) -> dict:
         raise ValueError("Máy này có video của nó đang chờ: video đó làm trước.")
     now = time.time()
     _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, LEASE_MAX), at=now)
+    _comfy_up()
     return {"until": _lease["until"], "who": who}
+
+
+def _comfy_up() -> None:
+    """Lent: its ComfyUI started if it is not running (after an update or a restart it is not), and shared on the
+    tailnet again - in the background; the borrower draws on it once its card says comfy_up."""
+    import threading
+
+    def go() -> None:
+        from .setup import comfy
+
+        try:
+            comfy.ensure_running(log=lambda m: print("[lend] " + str(m)))
+            port = int(str(config.get("comfy_url") or "").rsplit(":", 1)[-1].strip("/") or 8188)
+            tailnet.share(PORT, port)
+        except Exception as e:  # noqa: BLE001 - the borrower sees comfy_up false and draws elsewhere
+            print(f"[lend] ComfyUI không bật được: {e}")
+
+    threading.Thread(target=go, daemon=True).start()
 
 
 def _post(url: str, body: dict, headers: dict, timeout: float = 30) -> dict:
