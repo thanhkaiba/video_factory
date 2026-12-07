@@ -311,10 +311,15 @@ _THING = {"type": "object", "properties": {
     "required": ["what", "x", "y", "w", "h"], "additionalProperties": False}
 REVIEW_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
     "index": {"type": "integer"}, "problem": {"type": "string"}, "image_prompt": {"type": "string"},
-    "people": {"type": "array", "items": _PERSON}, "things": {"type": "array", "items": _THING}},
-    "required": ["index", "problem", "image_prompt", "people", "things"], "additionalProperties": False}}},
+    "people": {"type": "array", "items": _PERSON}, "things": {"type": "array", "items": _THING}, "restage": {"type": "string"}},
+    "required": ["index", "problem", "image_prompt", "people", "things", "restage"], "additionalProperties": False}}},
     "required": ["scenes"], "additionalProperties": False}
 REVIEW_PART = 30
+
+
+def _compass_dir(st: dict) -> str:
+    d = st["camera"]["dir"]
+    return _compass({"x": 0, "y": 0, "to_x": d[0], "to_y": d[1]})
 
 
 def review(ch: dict, sb: dict, log) -> int:
@@ -339,7 +344,9 @@ def review(ch: dict, sb: dict, log) -> int:
                 f"setup={sc.get('setup') or '-'} cast={sc.get('cast') or []} speaks={sc.get('speakers') or []}"
                 + (" RESTAGED" if sc.get("restage") else "")
                 + (f" FLOOR-PLAN({st['time']}, {st['frame']}" + (f" on {st['on']}" if st.get("on") else "")
-                   + (f" over {st['over']}" if st.get("over") else "") + ")" if (st := sc.get("staged")) else ""))
+                   + (f" over {st['over']}" if st.get("over") else "") + f", camera looking {_compass_dir(st)} from "
+                   f"({st['camera']['x']:.0f}, {st['camera']['y']:.0f}) m, angle {st.get('view')})"
+                   if (st := sc.get("staged")) and st.get("camera") else ""))
         if not full:
             return f"{head} | people: {who or 'none'}" + (f" | things: {what}" if what else "")
         return (f"{head}\n  narration: {sc.get('narration', '')}\n  picture (as the drawing model reads it): "
@@ -347,6 +354,7 @@ def review(ch: dict, sb: dict, log) -> int:
                 + (f"\n  clip: {sc['video_prompt']}" if sc.get("video_prompt") else ""))
 
     story = "\n".join(f"{i}: {sc.get('narration', '')[:160]}" for i, sc in enumerate(scenes))
+    site = (sb.get("sets") or {}).get("site") or {}
 
     def part(a: int) -> list[dict]:
         b = min(len(scenes), a + REVIEW_PART) - 1
@@ -375,7 +383,14 @@ def review(ch: dict, sb: dict, log) -> int:
             "rewritten, same style and length, every character's look words kept exactly as written, only positive words "
             "naming what is there), `people` and `things` (the whole corrected lists for that scene, same format as given; "
             "empty lists for nobody / no object boxes). Leave out the scenes that are fine; an empty list when all are.\n\n"
-            f"The cast:\n{cast_rows}\n\nThe whole story (narration by scene):\n{story}\n\n"
+            "6) the staging against the story and THE MAP: the camera looks the wrong way for what the scene is about "
+            "(a thing thrown over the garden fence, and the camera faces the front gate's hedge), the scene is in the "
+            "wrong place, someone who must be seen is behind the camera. The words cannot fix that: give `restage`, "
+            "the change the director must make, in one plain English sentence ('look west toward the bamboo fence to "
+            "the back garden, Thảo in front of it'); '' when the staging is right.\n"
+            + (f"THE MAP of the places: {site['about']}\n" + "\n".join(w for p in (sb.get("sets") or {}).get("plans") or {}
+                                                                    if (w := site_words(site, p))) + "\n\n" if site.get("about") else "")
+            + f"The cast:\n{cast_rows}\n\nThe whole story (narration by scene):\n{story}\n\n"
             f"How the scenes just before are staged:\n{before or '(the first scenes)'}\n\n"
             "The scenes to check:\n" + "\n".join(row(i, True) for i in range(a, b + 1)),
             REVIEW_SCHEMA, max_tokens=50000, role="director")
@@ -400,6 +415,8 @@ def review(ch: dict, sb: dict, log) -> int:
         if objs:
             sc["things"] = objs
         sc.setdefault("review_notes", []).append(str(x.get("problem") or "")[:300])
+        if str(x.get("restage") or "").strip() and sc.get("staged"):   # for the director (stage(..., notes))
+            sc["restage_note"] = " ".join(str(x["restage"]).split())[:400]
         fixed += 1
     breaks = side_breaks([{**sc, "place": "" if sc.get("staged") else sc.get("place")} for sc in scenes],
                          {i: {"people": sc.get("layout"), "restage": sc.get("restage")} for i, sc in enumerate(scenes)})
@@ -530,7 +547,219 @@ def _parse_plans(got: dict, places: list[dict]) -> dict:
     return out
 
 
-def _plans_ask(ch: dict, sb: dict, log) -> dict:
+# --- the site map: every place of the story on one map, and how they connect -------------------------------------
+# Tập 4 (the owner, 2026-12-07, "nên có map, sơ đồ nhà"): each place had a plan of its own and nothing said where the
+# back garden lay from the courtyard. Scene 1's stake "flies over the fence" from the garden where Huệ drives stakes;
+# the director turned the camera to the front gate's hedge, and the stake came in from the lane.
+SITE_SCHEMA = {"type": "object", "properties": {
+    "about": {"type": "string"},
+    "places": {"type": "array", "items": {"type": "object", "properties": {
+        "place": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"},
+        "d": {"type": "number"}, "inside": {"type": "string"}},
+        "required": ["place", "x", "y", "w", "d", "inside"], "additionalProperties": False}},
+    "links": {"type": "array", "items": {"type": "object", "properties": {
+        "from": {"type": "string"}, "to": {"type": "string"}, "what": {"type": "string"},
+        "side": {"type": "string", "enum": ["north", "south", "east", "west"]}, "at": {"type": "number"},
+        "seen": {"type": "string"}},
+        "required": ["from", "to", "what", "side", "at", "seen"], "additionalProperties": False}}},
+    "required": ["about", "places", "links"], "additionalProperties": False}
+SITE_RULES = (
+    "Metres on the ground, x to the EAST, y to the NORTH, the same compass as every place's floor plan. `places`: every "
+    "place of the story that lies near the others (a homestead's yard, house rooms, kitchen, garden, well, the lane, the "
+    "river landing if it is close), each with the south-west corner (`x`, `y`) and size (`w` east-west, `d` "
+    "north-south) of its ground on the map; a room is inside its building (`inside`: the place that holds it, the house "
+    "or '' when none is on the map - then give the room where it lies in the house). A place far away (another village, "
+    "a town) is left out. `links`: every way between two places and every border a thing or a voice crosses in the "
+    "story - a gate, a door, a path along a gable, a bamboo fence between a yard and a garden - one for EACH side: `from` "
+    "the place it is seen from, `to` the place beyond, `what` (a few English words: 'bamboo fence to the back garden', "
+    "'plank back door', 'gap in the hedge to the lane'), `side` the edge of `from` it is on, `at` where along that edge "
+    "(0 = the west or south end, 1 = the east or north end), `seen` how it looks from `from` (English, a few words). "
+    "`about`: the layout in a few plain sentences, as a location manager tells a crew (what is north of what, which way "
+    "the house faces, how one goes from the yard to the garden). Lay it out so that what the story says happens across "
+    "places can happen: a thing thrown over a fence lands in the place on the other side of that fence, someone seen "
+    "through a door is in the place beyond it.")
+
+
+def site_ask(ch: dict, sb: dict, log) -> dict:
+    """The director's map of all the story's nearby places: where each lies and how they connect (SITE_RULES)."""
+    from .pipeline import script
+
+    places = (sb.get("sets") or {}).get("places") or []
+    if len(places) < 2:
+        return {}
+    scenes = sb["scenes"]
+    rows = "\n".join(f"- '{p['name']}': {p.get('look', '')}" for p in places)
+    story = "\n".join(f"{i}: [{sc.get('place') or '-'}] {sc.get('narration', '')[:160]}" for i, sc in enumerate(scenes))
+    got = script._ask(
+        script._system(ch),
+        "You are the director and location manager. Before the floor plan of each place is drawn, draw the MAP of all "
+        f"the story's places that lie together, so every plan and every shot agrees on where things are. {SITE_RULES}\n\n"
+        f"The places:\n{rows}\n\nThe whole story (narration by scene, with the place of each):\n{story}",
+        SITE_SCHEMA, max_tokens=20000, role="director")
+    names = {p["name"] for p in places}
+    out = {"about": " ".join(str(got.get("about") or "").split())[:1200],
+           "places": {x["place"]: {k: (float(x[k]) if k != "inside" else str(x[k])) for k in ("x", "y", "w", "d", "inside")}
+                      for x in got.get("places") or [] if x.get("place") in names},
+           "links": [{"from": x["from"], "to": x["to"], "what": " ".join(str(x["what"]).split())[:60], "side": x["side"],
+                      "at": min(1.0, max(0.0, float(x.get("at") or .5))), "seen": str(x.get("seen") or "")[:160]}
+                     for x in got.get("links") or [] if x.get("from") in names]}
+    log(f"Đạo diễn vẽ sơ đồ khu nhà: {len(out['places'])} địa điểm, {len(out['links'])} lối/rào nối các nơi.")
+    return out
+
+
+def site_words(site: dict, place: str) -> str:
+    """What lies around `place` and how one gets there, for the director's plans and staging and the plan's review."""
+    if not site:
+        return ""
+    ways = [f"on its {x['side']} side ({round(x['at'] * 100)}% along it): {x['what']} to {x['to']} ({x['seen']})"
+            for x in site.get("links") or [] if x["from"] == place]
+    return (f"Around '{place}': " + "; ".join(ways) + ".") if ways else ""
+
+
+def site_links_in(plans: dict, site: dict) -> list[str]:
+    """Each link of the map a place's plan has no landmark for, added on the edge the map puts it (a fence or a door
+    the plan forgot would leave the stake's fence out of every picture). Returns what was added."""
+    added = []
+    for x in (site or {}).get("links") or []:
+        plan = plans.get(x["from"])
+        if not plan:
+            continue
+        s = float(plan.get("size") or 20)
+        # matched by what it is (fence, gate, path), not its stuff: the courtyard's "woven-bamboo gate" is no fence
+        heads = _heads(re.split(r"\b(?:to|into|toward|towards|onto)\b", x["what"].lower())[0])
+        if any(heads & _heads(str(m.get("what") or "")) for m in plan.get("landmarks") or []):
+            continue
+        door = bool(re.search(r"\b(?:door|gate|gap|opening|path)\b", x["what"].lower()))
+        length = 2.0 if door else s * .5
+        along, edge = x["at"] * s, {"north": s - .3, "south": .3, "east": s - .3, "west": .3}[x["side"]]
+        ns = x["side"] in ("north", "south")
+        plan.setdefault("landmarks", []).append({
+            "what": x["what"], "x": round(along if ns else edge, 2), "y": round(edge if ns else along, 2),
+            "w": length if ns else .4, "d": .4 if ns else length, "h": 2.0 if door else 1.8, "z": 0})
+        added.append(f"{x['from']}: {x['what']}")
+    return added
+
+
+def draw_site(sb: dict, out: Path) -> Path | None:
+    """The map for the owner: each place's ground and its landmarks where the map puts it, the links in red."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    sets_ = sb.get("sets") or {}
+    site, plans = sets_.get("site") or {}, sets_.get("plans") or {}
+    if not site.get("places"):
+        return None
+    xs = [v["x"] for v in site["places"].values()] + [v["x"] + v["w"] for v in site["places"].values()]
+    ys = [v["y"] for v in site["places"].values()] + [v["y"] + v["d"] for v in site["places"].values()]
+    x0, y0, span = min(xs) - 2, min(ys) - 2, max(max(xs) - min(xs), max(ys) - min(ys)) + 4
+    px = 1100
+    k = px / span
+    img = Image.new("RGB", (px, px), (245, 240, 228))
+    d = ImageDraw.Draw(img)
+    try:
+        font, big = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 12), ImageFont.truetype("C:/Windows/Fonts/segoeuib.ttf", 16)
+    except OSError:
+        font = big = ImageFont.load_default()
+    P = lambda x, y: ((x - x0) * k, px - (y - y0) * k)   # noqa: E731
+    for name, v in sorted(site["places"].items(), key=lambda kv: bool(kv[1].get("inside"))):
+        a, b = P(v["x"], v["y"] + v["d"]), P(v["x"] + v["w"], v["y"])
+        d.rectangle([a, b], outline=(90, 90, 90), width=2, fill=(232, 226, 210) if not v.get("inside") else (222, 214, 236))
+        plan = plans.get(name) or {}
+        s = float(plan.get("size") or max(v["w"], v["d"]) or 1)
+        for m in plan.get("landmarks") or []:
+            if floorplan.ground(m):
+                continue
+            mx, my = v["x"] + float(m["x"]) * v["w"] / s, v["y"] + float(m["y"]) * v["d"] / s
+            mw, md = float(m.get("w") or .5) * v["w"] / s, float(m.get("d") or .5) * v["d"] / s
+            d.rectangle([P(mx - mw / 2, my + md / 2), P(mx + mw / 2, my - md / 2)], fill=(200, 185, 150), outline=(120, 100, 70))
+            if mw * k > 40 or md * k > 40:
+                d.text(P(mx - mw / 2, my + md / 2), str(m["what"])[:26], fill=(60, 40, 20), font=font)
+        d.text((a[0] + 4, a[1] + 2), name, fill=(20, 20, 120), font=big)
+    for x in site.get("links") or []:
+        v = site["places"].get(x["from"])
+        if not v:
+            continue
+        ns = x["side"] in ("north", "south")
+        lx = v["x"] + (x["at"] * v["w"] if ns else (v["w"] if x["side"] == "east" else 0))
+        ly = v["y"] + ((v["d"] if x["side"] == "north" else 0) if ns else x["at"] * v["d"])
+        c = P(lx, ly)
+        d.ellipse([c[0] - 6, c[1] - 6, c[0] + 6, c[1] + 6], fill=(200, 40, 40))
+        d.text((c[0] + 8, c[1] - 8), x["what"][:30], fill=(160, 20, 20), font=font)
+    d.text((10, px - 20), "Bắc ↑   Đông →", fill=(0, 0, 0), font=big)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    return out
+
+
+def sketch(sb: dict, i: int, out: Path) -> Path | None:
+    """Scene i's storyboard sketch, before it is drawn (the owner, 2026-12-07: "phác thảo từng cảnh", look first, draw
+    after): on the left the place seen from above with everyone there and the shot's camera in red, on the right the
+    frame as the drawing will get it (people as figures, things as blocks), the scene's words under them."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    sc = sb["scenes"][i]
+    st = sc.get("staged") or {}
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
+    if not st or not plan:
+        return None
+    tmp = out.parent / "_parts"
+    tmp.mkdir(parents=True, exist_ok=True)
+    top = floorplan.draw(room_walls(plan), st.get("present") or [], st.get("lying") or [], {}, tmp / f"{i:03d}_top.png", st.get("camera"))
+    img = Image.new("RGB", (640 + 960 + 30, 700), (255, 255, 255))
+    img.paste(Image.open(top).convert("RGB").resize((640, 640)), (10, 10))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 15)
+    except OSError:
+        font = ImageFont.load_default()
+    # the frame: each thing a labelled block, each person a labelled figure box, as the drawing's boxes place them
+    # (drawn on a canvas of its own: a near shoulder's box runs past the frame's edges)
+    full, d = img, None
+    img = Image.new("RGB", (960, 540), (236, 242, 248))
+    d = ImageDraw.Draw(img)
+    fx, fy, fw, fh = 0, 0, 960, 540
+    if sc.get("horizon") is not None:
+        hy = fy + float(sc["horizon"]) * fh
+        d.line([fx, hy, fx + fw, hy], fill=(150, 170, 200), width=1)
+    for t in layout.things(sc.get("things")):
+        box = [fx + t["x"] * fw, fy + t["y"] * fh, fx + (t["x"] + t["w"]) * fw, fy + (t["y"] + t["h"]) * fh]
+        d.rectangle(box, fill=(214, 200, 168), outline=(110, 90, 60), width=2)
+        d.text((box[0] + 4, box[1] + 3), t["what"][:40], fill=(60, 40, 20), font=font)
+    as_ = sc.get("cast_as") or {}
+    for f in layout.people(sc.get("layout")):
+        top_, half = f["feet"] - f["size"], f["size"] * .2
+        box = [fx + (f["x"] - half) * fw, fy + top_ * fh, fx + (f["x"] + half) * fw, fy + f["feet"] * fh]
+        d.rectangle(box, outline=(200, 40, 40), width=3)
+        d.text((max(2, box[0] + 4), max(fy + 2, box[1] + 3)), f"{as_.get(f['who'], f['who'])} ({f['pose']}, {f['facing']})"[:40],
+               fill=(180, 20, 20), font=font)
+    full.paste(img, (660, 10))
+    img = full
+    d = ImageDraw.Draw(img)
+    d.rectangle([660, 10, 660 + 960, 10 + 540], outline=(0, 0, 0), width=2)
+    text = (f"Cảnh {i + 1} · {sc.get('place')} · máy nhìn {_compass_dir(st) if st.get('camera') else '?'} · "
+            f"{st.get('frame', '')}" + (f" vào {st['on']}" if st.get("on") else "") + f"\n{sc.get('narration', '')}")
+    y = 560
+    for line in text.split("\n"):
+        while line and y < 690:
+            d.text((660, y), line[:105], fill=(20, 20, 20), font=font)
+            line, y = line[105:], y + 20
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    return out
+
+
+def sketches(sb: dict, folder: Path) -> int:
+    """Every staged scene's sketch and the map of the places, in `folder` (projects/<vid>/sketch). Returns how many."""
+    n = 0
+    for i in range(len(sb["scenes"])):
+        try:
+            n += bool(sketch(sb, i, folder / f"{i:03d}.png"))
+        except (OSError, KeyError, ValueError, TypeError):
+            continue
+    draw_site(sb, folder / "site.png")
+    return n
+
+
+def _plans_ask(ch: dict, sb: dict, log, site: dict | None = None) -> dict:
     """The director's floor plan of each main place: its fixed landmarks in metres and where each camera angle stands."""
     from .pipeline import script
 
@@ -542,12 +771,15 @@ def _plans_ask(ch: dict, sb: dict, log) -> dict:
                            for a in p["angles"])
         said = "\n".join(f"    {i}: {scenes[i].get('narration', '')[:150]} | picture: {scenes[i].get('image_prompt', '')[:220]}"
                          for i in sorted({i for a in p["angles"] for i in a["scenes"]})[:14])
-        rows.append(f"- place '{p['name']}': {p.get('look', '')}\n{angles}\n  some scenes there:\n{said}")
+        around = site_words(site or {}, p["name"])
+        rows.append(f"- place '{p['name']}': {p.get('look', '')}\n" + (f"  {around}\n" if around else "") + f"{angles}\n  some scenes there:\n{said}")
+    mapped = (f"\n\nTHE MAP of the places (keep it: each link is a landmark of its plan, on the side the map puts it): "
+              f"{site['about']}" if site and site.get("about") else "")
     got = script._ask(
         script._system(ch),
         "You are the director and production designer. Before the episode is shot, draw the FLOOR PLAN (seen from "
         "above) of each main place, as a film crew does for each set, so every shot there keeps the same space: the "
-        f"same house behind, the haystack on the same side, the gate where it was. {PLAN_RULES}\n\nThe places:\n"
+        f"same house behind, the haystack on the same side, the gate where it was. {PLAN_RULES}{mapped}\n\nThe places:\n"
         + "\n".join(rows), PLANS_SCHEMA, max_tokens=50000, role="director")
     out = _parse_plans(got, places)
     same = close_angles(out)
@@ -556,7 +788,7 @@ def _plans_ask(ch: dict, sb: dict, log) -> dict:
         again = _parse_plans(script._ask(
             script._system(ch),
             "YOUR FIRST FLOOR PLANS HAD ANGLES THAT SEE THE SAME VIEW: " + "; ".join(same) + "\n\nYou are the director and production "
-            f"designer. Draw the FLOOR PLAN of each main place again. {PLAN_RULES}\n\nThe places:\n" + "\n".join(rows),
+            f"designer. Draw the FLOOR PLAN of each main place again. {PLAN_RULES}{mapped}\n\nThe places:\n" + "\n".join(rows),
             PLANS_SCHEMA, max_tokens=50000, role="director"), places)
         if len(close_angles(again)) < len(same):
             out = again
@@ -969,17 +1201,33 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
     return staged, notes
 
 
-def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
+def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str] | None = None) -> int:
     """The floor plans and the staging of every scene in them: the director says where people are once, who moves and
-    which angle and frame each shot uses; the blocking is computed (floorplan.frame). Returns the staged scenes."""
+    which angle and frame each shot uses; the blocking is computed (floorplan.frame). Returns the staged scenes.
+    `notes`: the review's changes to the staging of some scenes (review's `restage`): the map and the plans made
+    before are kept, every scene is staged again with those notes."""
     from .pipeline import script
 
     sets = sb.get("sets") or {}
     if not sets.get("places"):
         return 0
-    plans = _plans_ask(ch, sb, log)
-    if not plans:
-        return 0
+    notes = notes or {}
+    if notes and sets.get("plans"):
+        site, plans = sets.get("site") or {}, sets["plans"]
+        log(f"Đạo diễn dàn lại theo {len(notes)} góp ý của review (giữ sơ đồ khu nhà và sơ đồ từng nơi).")
+    else:
+        try:   # the map of the places first: every plan and every shot agrees on what lies beyond each fence and door
+            site = site_ask(ch, sb, log)
+        except script.ScriptError as e:
+            log(f"Chưa vẽ được sơ đồ khu nhà ({str(e)[:120]}); mỗi địa điểm một sơ đồ riêng như trước.")
+            site = {}
+        plans = _plans_ask(ch, sb, log, site)
+        if not plans:
+            return 0
+        added = site_links_in(plans, site)
+        if added:
+            log("Thêm vào sơ đồ các lối/rào mà bản đồ khu nhà có: " + "; ".join(added[:6]) + ".")
+    sets["site"] = site
     for p in sets["places"]:   # a new angle the plan added gets its place in the list (its plate is drawn later)
         for aid, c in (plans.get(p["name"]) or {}).get("cams", {}).items():
             if not any(a["id"] == aid for a in p["angles"]):
@@ -1013,6 +1261,11 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
                           if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
     story = "\n".join(f"{i}: {sc.get('narration', '')[:140]}" for i, sc in enumerate(scenes))
     plan_rows = json.dumps(plans, ensure_ascii=False)
+    if site.get("about"):   # what lies beyond each fence and door: a thing thrown over the garden fence comes from there
+        plan_rows += ("\n\nTHE MAP of the places (where they lie from each other): " + site["about"] + "\n"
+                      + "\n".join(w for p in plans if (w := site_words(site, p))) + "\nStage each scene so what the "
+                      "story says comes from another place comes from ITS side: the camera looks toward that fence, door or "
+                      "path when the scene is about what comes through it.")
     staged: dict[int, dict] = {}
     # an unnamed person (a guest, a neighbour) keeps one look: drawn from a bare 'villager' each time, the stout guest
     # came and went and the thin guest was drawn as Thảo (Tập 4 scenes 9-16)
@@ -1022,7 +1275,8 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
     def row(i: int) -> str:
         sc = scenes[i]
         return (f"{i}: [{sc.get('shot', '')}] {sc.get('clip') or 'still'} place={sc.get('place') or '-'} cast={sc.get('cast') or []} "
-                f"speaks={sc.get('speakers') or []}\n  narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')[:500]}")
+                f"speaks={sc.get('speakers') or []}\n  narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')[:500]}"
+                + (f"\n  THE SCRIPT SUPERVISOR'S NOTE (stage it so): {notes[i]}" if i in notes else ""))
 
     for a in range(0, len(scenes), STAGE_PART):
         b = min(len(scenes), a + STAGE_PART) - 1

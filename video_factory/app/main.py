@@ -1538,7 +1538,8 @@ def api_review(vid: int):
     from . import review
 
     v = _video(vid)
-    return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid)}
+    return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid),
+            "site": review.site(vid)}
 
 
 @app.post("/api/videos/{vid}/pictures_only")
@@ -1571,7 +1572,8 @@ async def api_scene_review_save(vid: int, idx: int, request: Request):
     _video(vid)
     body = await request.json()
     try:
-        return review.save(vid, idx, body.get("comment") or "", body.get("shapes") or [], body.get("png") or "")
+        return review.save(vid, idx, body.get("comment") or "", body.get("shapes") or [], body.get("png") or "",
+                           "sketch" if body.get("of") == "sketch" else "picture")
     except IndexError as e:
         _fail(e, 404)
 

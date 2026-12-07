@@ -896,6 +896,31 @@ def _sets_wanted(ch: dict, cfg: dict, sb: dict, vid: int, n: int) -> bool:
             and any(not scene_files(vid, i)[1].exists() for i in range(n)))
 
 
+def review_and_restage(ch: dict, sb: dict, log) -> None:
+    """The script supervisor's second look at every scene (sets.review); a staging the words cannot fix - the camera
+    turned away from what the scene is about (Tập 4 scene 1: the stake from the garden, the camera on the front gate)
+    - is staged again by the director with the supervisor's note, and looked at once more."""
+    aspect = (lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9"))
+    for round_ in range(2):
+        try:
+            sets.review(ch, sb, log)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the plan stands as the director made it
+            log(f"Chưa review được kế hoạch của đạo diễn ({str(e)[:160]}); vẽ theo kế hoạch như đạo diễn lập.")
+            return
+        notes = {i: sc.pop("restage_note") for i, sc in enumerate(sb["scenes"]) if sc.get("restage_note")}
+        if not notes or round_:
+            return
+        try:
+            sets.stage(ch, sb, log, aspect=aspect, notes=notes)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the first staging stands
+            log(f"Chưa dàn lại được theo góp ý của review ({str(e)[:160]}).")
+            return
+
+
 def _sets_prep(ch: dict, sb: dict, log) -> dict:
     """The director's part of the sets (each character's marks, the places with their camera positions, the objects),
     worked out in the background on a copy of the storyboard; _sets_take puts it in."""
@@ -919,12 +944,7 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
                 raise
             except Exception as e:  # noqa: BLE001 - the director's own blocking stands
                 log(f"Chưa dàn được cảnh trên sơ đồ mặt bằng ({str(e)[:160]}); vẽ theo dàn cảnh của đạo diễn.")
-            try:   # a second look at every scene and its words before anything is drawn (the owner's review step)
-                sets.review(ch, work, log)
-            except llm.QuotaError:
-                raise
-            except Exception as e:  # noqa: BLE001 - the plan stands as the director made it
-                log(f"Chưa review được kế hoạch của đạo diễn ({str(e)[:160]}); vẽ theo kế hoạch như đạo diễn lập.")
+            review_and_restage(ch, work, log)
             try:   # last: the words of every staged scene written from its computed blocking (words and boxes say one thing)
                 sets.reword(ch, work, log)
             except llm.QuotaError:
@@ -1016,6 +1036,11 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
     sb["sets"] = box["sets"]
     sb["sets_key"] = sets.key(sb)
     save_storyboard(vid, sb)
+    try:   # the storyboard sketches and the map, for the owner to look at before anything is drawn (review page)
+        n = sets.sketches(sb, project_dir(vid) / "sketch")
+        log(f"Phác thảo {n} cảnh và sơ đồ khu nhà: xem ở trang review trước khi vẽ.")
+    except Exception as e:  # noqa: BLE001 - the sketches are for looking at, the drawing does not need them
+        log(f"Chưa vẽ được phác thảo cảnh ({str(e)[:120]}).")
     return True
 
 

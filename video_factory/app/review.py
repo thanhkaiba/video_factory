@@ -49,20 +49,23 @@ def _shapes(raw) -> list[dict]:
     return out
 
 
-def save(vid: int, i: int, comment: str, shapes, png: str = "") -> dict:
-    """The owner's notes on scene i; png: the marked picture as a data URL (optional)."""
+def save(vid: int, i: int, comment: str, shapes, png: str = "", of: str = "picture") -> dict:
+    """The owner's notes on scene i; png: the marked picture as a data URL (optional). of="sketch": the notes on the
+    scene's sketch (before drawing), kept beside the picture's notes: sketch_comment, sketch_shapes, NNN_sketch.png."""
     n = len((jobs.load_storyboard(vid) or {}).get("scenes") or [])
     if not 0 <= i < n:
         raise IndexError("Không có cảnh này")
-    rec = {"scene": i, "comment": str(comment or "")[:5000], "shapes": _shapes(shapes), "at": time.time()}
+    pre = "sketch_" if of == "sketch" else ""
+    rec = {**get(vid, i), "scene": i, f"{pre}comment": str(comment or "")[:5000], f"{pre}shapes": _shapes(shapes), "at": time.time()}
     d = _dir(vid)
     (d / f"{i:03d}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    marked = d / f"{i:03d}{'_sketch' if pre else ''}.png"
     if png.startswith("data:image/png;base64,"):
         raw = base64.b64decode(png.split(",", 1)[1], validate=False)
         if len(raw) <= MAX_PNG and raw[:8] == b"\x89PNG\r\n\x1a\n":
-            (d / f"{i:03d}.png").write_bytes(raw)
-    elif not rec["shapes"]:
-        (d / f"{i:03d}.png").unlink(missing_ok=True)
+            marked.write_bytes(raw)
+    elif not rec[f"{pre}shapes"]:
+        marked.unlink(missing_ok=True)
     return rec
 
 
@@ -72,8 +75,16 @@ def scenes(vid: int) -> list[dict]:
     out = []
     for i, sc in enumerate(sb.get("scenes") or []):
         img = jobs.scene_files(vid, i)[1]
+        sk = jobs.project_dir(vid) / "sketch" / f"{i:03d}.png"
         r = get(vid, i)
         out.append({"i": i, "narration": (sc.get("narration") or "")[:300], "shot": sc.get("shot") or "", "place": sc.get("place") or "",
                     "cast": sc.get("cast") or [], "drawn": img.stat().st_mtime if img.exists() else 0,
-                    "comment": r.get("comment", ""), "marks": len(r.get("shapes") or []), "noted": r.get("at", 0)})
+                    "comment": r.get("comment", ""), "marks": len(r.get("shapes") or []), "noted": r.get("at", 0),
+                    "sketch": sk.stat().st_mtime if sk.exists() else 0, "sketch_comment": r.get("sketch_comment", "")})
     return out
+
+
+def site(vid: int) -> float:
+    """When the map of the places (sets.draw_site) was drawn, 0 when there is none."""
+    f = jobs.project_dir(vid) / "sketch" / "site.png"
+    return f.stat().st_mtime if f.exists() else 0
