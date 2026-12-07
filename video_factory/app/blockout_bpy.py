@@ -108,8 +108,13 @@ def person(p, n):
     body = top - .3
     cyl(x, y, base, .2 if pose in ("stand", "walk") else .24, body, rgb, f"P{n}")
     ball(x, y, base + body + .14, .13, (.95, .85, .70), f"P{n}h")
-    # the nose: which way they face
-    ball(x + gx * .13, y + gy * .13, base + body + .14, .05, (.2, .1, .05), f"P{n}n")
+    # the nose, a short cone: which way they face
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=.05, radius2=0, depth=.12,
+                                    location=(x + gx * .16, y + gy * .16, base + body + .14))
+    o = bpy.context.object
+    o.rotation_euler = (-math.pi / 2, 0, math.atan2(gy, gx) - math.pi / 2)   # its tip (+z) turned to +y, then to the facing
+    o.name = f"P{n}n"
+    put(o, (.35, .2, .1))
 
 
 def camera(c, width, height):
