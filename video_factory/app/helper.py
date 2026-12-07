@@ -16,6 +16,7 @@ the main machine stops handing it pictures it is a normal machine again.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import threading
@@ -46,9 +47,19 @@ def _q(s: str) -> str:
 
 # ------------------------------------------------------------------------------------------------- the main machine
 def wanted(kind: str = "images") -> bool:
-    return bool(config.get("helpers_on")) and bool(config.get(f"help_{kind}")) and bool(cloud.pairing())
+    return bool(config.get("helpers_on")) and bool(config.get(f"help_{kind}")) and cloud.can_borrow()
 
 
+def _borrower(fn):
+    """The main machine's side runs signed in as a borrower when the machine has only a borrow code (cloud.borrowing)."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        with cloud.borrowing():
+            return fn(*a, **k)
+    return run
+
+
+@_borrower
 def scan(force: bool = False) -> list[dict]:
     """The owner's other machines, each with whether it may draw a picture for this one now and why not (looked at
     most every 30 s): on, new enough to help (info.lend), making no video of its own, not installing, not drawing for a
@@ -92,6 +103,7 @@ def name_of(wid: str) -> str:
     return str((_scan["free"].get(wid) or {}).get("name") or wid)
 
 
+@_borrower
 def put_ref(p: Path) -> tuple[str, str]:
     """A reference picture for a helper: (its name in the helper's ComfyUI, its name in Storage), put there once."""
     raw = p.read_bytes()
@@ -104,6 +116,7 @@ def put_ref(p: Path) -> tuple[str, str]:
     return name, _refs[md5]
 
 
+@_borrower
 def draw(wid: str, workflow: dict, refs: list[tuple[str, str]], tag: str, check=None, kind: str = "images", wait: float = WAIT_DONE) -> bytes:
     """One picture drawn by helper `wid`: the bytes of its file. Raises RuntimeError when the helper does not take it,
     fails, or lacks a model file (the message says so)."""

@@ -24,7 +24,7 @@ from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
-SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
+SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
 
@@ -725,8 +725,8 @@ def api_helpers():
     """"Dùng máy phụ": the owner's other machines and whether each may draw this machine's pictures now."""
     from . import helper
 
-    if not cloud.pairing():
-        return {"machines": [], "note": "Máy này chưa ghép nối với portal nên không thấy máy nào khác."}
+    if not cloud.can_borrow():
+        return {"machines": [], "note": "Máy này chưa ghép nối với portal và chưa có mã mượn máy nên không thấy máy nào khác."}
     return {"machines": helper.scan(force=True), "on": helper.wanted("images")}
 
 
@@ -867,14 +867,16 @@ def save_settings(patch: dict):
         for k in ("cloud_enabled", "cloud_service_account", "cloud_db_url", "cloud_owner_uid", "cloud_worker_name", "cloud_roles", "cloud_bucket", "cloud_storage_url"):
             patch.pop(k, None)
         clear.discard("cloud_pairing")
-    if patch.get("cloud_pairing"):  # a pairing code is checked before it is stored, so a mistyped one says so at once
+    for name in ("cloud_pairing", "borrow_pairing"):  # a pairing code is checked before it is stored, so a mistyped one says so at once
+        if not patch.get(name):
+            continue
         import base64 as _b64
 
         try:
-            raw = "".join(str(patch["cloud_pairing"]).split())
+            raw = "".join(str(patch[name]).split())
             d = json.loads(_b64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
             assert isinstance(d, dict) and d.get("uid") and d.get("worker") and d.get("key") and d.get("db") and d.get("fn")
-            patch["cloud_pairing"] = raw
+            patch[name] = raw
         except Exception:
             _fail(ValueError("Mã ghép nối không đúng dạng. Chép lại nguyên mã do portal cấp."))
     for k in SECRETS:  # an empty secret field means "keep what is stored"

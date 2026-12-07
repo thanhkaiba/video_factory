@@ -469,7 +469,7 @@ def _report_key() -> str:
 
 def redact(text: str) -> str:
     """Remove saved secrets, e-mail addresses and the Windows user name from text that leaves the machine."""
-    secrets = [config.get(k) for k in ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret")]
+    secrets = [config.get(k) for k in ("anthropic_api_key", "hf_token", "openai_tts_key", "youtube_client_secret", "cloud_pairing", "borrow_pairing")]
     secrets += list((config.get("provider_keys") or {}).values())
     secrets += str(config.get("hf_trial_tokens") or "").replace(",", " ").replace(";", " ").split()
     for s in secrets:
