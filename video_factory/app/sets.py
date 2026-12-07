@@ -942,7 +942,12 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
         if not sc.get("place"):
             before = next((scenes[j].get("place") for j in range(i - 1, max(-1, i - 3), -1) if scenes[j].get("place")), "")
             after = next((scenes[j].get("place") for j in range(i + 1, min(len(scenes), i + 3)) if scenes[j].get("place")), "")
-            if before and before == after and before in plans:
+            prev = next((scenes[j] for j in range(i - 1, max(-1, i - 3), -1) if scenes[j].get("place")), {})
+            # or the hands of the people of the scene just before, going on there (Tập 4 scene 165: the old woman
+            # puts the measure in her daughter's hands, in her room, before the film cuts to the paddies)
+            goes_on = bool(sc.get("cast")) and set(sc["cast"]) <= set(prev.get("cast") or []) | {
+                p["who"] for p in (prev.get("staged") or {}).get("present") or []}
+            if before and (before == after or goes_on) and before in plans:
                 sc["place"] = before
     cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')[:160]}" for c in cast.load(ch["id"])
                           if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
