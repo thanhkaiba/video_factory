@@ -488,6 +488,8 @@ def _manager_may(cfg: dict, who: str, method: str, path: str) -> bool:
 
     from . import db
 
+    if path.startswith("/api/system/tailscale"):   # the owner's own network: the owner alone joins a machine to it
+        return False
     m = re.match(r"^/api/videos/(\d+)(?:/|$|\?)", path)
     if not m:
         return not path.startswith(("/api/videos", "/files/"))

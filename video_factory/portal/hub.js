@@ -3515,6 +3515,10 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
         <div class="card" style="margin:0"><h2>Yêu cầu AI trên máy</h2><div class="muted">Claude Code / Codex trên máy tự đọc và làm (cài thư viện, tải model, sửa cấu hình ComfyUI…). AI có quyền chạy lệnh trên máy; mọi bước hiện trong Lịch sử ở phần Trạng thái.</div>
           <textarea id="md-prompt" rows="3" style="margin-top:6px" placeholder="Vd: cài custom node ComfyUI-GGUF và tải bản Q8 của Wan 2.2 cho card 16 GB"></textarea>
           <div class="row" style="margin-top:8px"><button class="btn small fit" id="md-agent" ${on ? "" : "disabled"}>Gửi cho AI trên máy</button></div></div>
+        <div class="card" style="margin:0"><h2>Tailscale</h2><div class="muted">Nối máy này vào mạng Tailscale của bạn để các máy gọi thẳng nhau (vẽ giúp không qua Firebase). Tạo khoá ở trang quản trị Tailscale → Settings → Keys (nên chọn loại dùng một lần). Khoá chỉ dùng một lần trên máy, không lưu ở đâu.</div>
+          <input id="md-ts-key" type="password" autocomplete="off" spellcheck="false" style="margin-top:6px" placeholder="tskey-auth-…">
+          <div class="row" style="margin-top:8px"><button class="btn small fit" id="md-ts" ${on ? "" : "disabled"}>Nối Tailscale</button><button class="btn small fit" id="md-ts-look" ${on ? "" : "disabled"}>Xem trạng thái</button></div>
+          <div class="muted" id="md-ts-out" style="margin-top:6px"></div></div>
       </div>
       <div class="card" id="md-defaults"></div>
       <div class="card"><h2>Tải model / file từ link</h2>
@@ -3588,6 +3592,15 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
       await R().ask(id, "/api/system/fetch", "POST", { url: q("#md-url").value.trim(), folder: q("#md-folder").value, name: q("#md-fname").value.trim() });
       q("#md-url").value = ""; q("#md-fname").value = ""; H.tasks[id] = now(); pollTasks(id);
     }, "Máy bắt đầu tải.");
+    const tsShow = (r) => { q("#md-ts-out").textContent = !r?.installed ? "Máy này chưa cài Tailscale (bấm Nối Tailscale với một khoá: máy tự cài)." : r.online ? `Đã vào mạng: ${r.ip}${r.name ? " · " + r.name : ""}` : "Đã cài Tailscale nhưng chưa đăng nhập."; };
+    const tsOld = (err) => { throw new Error(/Not Found|404/.test(err.message || "") ? "Máy này chạy bản cũ, chưa biết nối Tailscale. Cập nhật máy lên bản mới rồi thử lại." : err.message); };
+    q("#md-ts").onclick = () => run(async () => {
+      const k = q("#md-ts-key").value.trim();
+      if (!k) throw new Error("Dán khoá Tailscale trước.");
+      q("#md-ts-key").value = "";   // the key leaves the page at once
+      tsShow(await R().ask(id, "/api/system/tailscale", "POST", { key: k }, 700000).catch(tsOld));
+    }, "Máy đã vào mạng Tailscale.");
+    q("#md-ts-look").onclick = () => run(async () => tsShow(await R().ask(id, "/api/system/tailscale", "GET").catch(tsOld)), "");
     q("#md-agent").onclick = () => run(async () => {
       const p = q("#md-prompt").value.trim();
       if (!p) throw new Error("Viết yêu cầu trước.");
@@ -3956,7 +3969,7 @@ Lượt xem, bình luận và đường link của video mất hẳn, không kh�
     const portrait = q("#md-character");
     if (portrait) { const mood = workerMood(id); if (portrait.dataset.mood !== mood) { portrait.dataset.mood = mood; portrait.innerHTML = machineArt(id, mood); q("#md-hero")?.classList.toggle("asleep", mood === "offline"); } }
     const enabled = live(id) && !H.workerReadError && !H.reg[id]?.revoked;
-    ["md-enter", "md-ai", "md-agent", "md-fetch"].forEach(key => { const b = q("#" + key); if (b && !b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
+    ["md-enter", "md-ai", "md-agent", "md-fetch", "md-ts", "md-ts-look"].forEach(key => { const b = q("#" + key); if (b && !b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     qa("[data-install]").forEach(b => { if (!b.hasAttribute("aria-busy")) b.disabled = !enabled || !boss(); });
     if (st) { const [t, cls] = stateOf(id); st.className = `badge ${cls}`; st.textContent = shortState(t); st.title = t; }
     if (box) {
