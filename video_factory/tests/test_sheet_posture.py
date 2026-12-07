@@ -36,5 +36,17 @@ class PostureTest(unittest.TestCase):
         self.assertEqual(sets.posture("A 30-year-old man, tall and straight-backed.", "front"), "")
 
 
+class FaultWordsTest(unittest.TestCase):
+    def test_a_fault_is_written_as_what_to_show(self):
+        """Thảo, Tập 4, 2026-12-07: the check wrote 'reduce the deep forehead wrinkles, the heavy lines from nose to
+        mouth'; the fault goes into the next prompt and the model (CFG 1) draws every word it reads, so three rounds
+        drew her older each time. The check is told to say what the picture must show, never what to take away."""
+        seen = {}
+        from app.pipeline import script
+        with mock.patch.object(script, "_ask", side_effect=lambda sys_, user, *a, **k: seen.setdefault("u", user) and {"views": []}):
+            sets._check_set({"id": 1}, {"name": "x", "look": "a woman"}, {"portrait": Path("p.png")})
+        self.assertIn("never name what to remove", seen["u"])
+
+
 if __name__ == "__main__":
     unittest.main()

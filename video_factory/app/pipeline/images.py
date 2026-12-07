@@ -198,6 +198,52 @@ def helper_name(url: str) -> str:
     return url.split("//")[-1]
 
 
+# Borrowing politely (the owner, 2026-12-07): a lent machine under heavy load is given no picture until it eases, even
+# with the lease granted. Its ComfyUI tells memory and graphics memory (any version); its app (a newer version) tells
+# the card's temperature and the processor's load.
+LOAD_RAM = 0.92        # share of the memory in use
+LOAD_VRAM_FREE = 1.0   # GB of graphics memory left (another program filled the card: the 5070 ran out mid-picture)
+LOAD_TEMP = 85         # °C of the card
+LOAD_CPU = 95          # % of the processor
+_helper_load_at: dict = {}   # url -> (at, why)
+
+
+def _helper_load(url: str) -> str:
+    """Why a lent machine is too loaded to be given a picture now ('' when it is not), asked at most every 15 s."""
+    hit = _helper_load_at.get(url)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    why = []
+    try:
+        st = http.get_json(url + "/system_stats", timeout=5)
+        sy, dev = st.get("system") or {}, (st.get("devices") or [{}])[0]
+        if sy.get("ram_total") and 1 - float(sy.get("ram_free") or 0) / float(sy["ram_total"]) >= LOAD_RAM:
+            why.append(f"RAM {round(100 * (1 - float(sy['ram_free']) / float(sy['ram_total'])))}%")
+        if dev.get("vram_total") and float(dev.get("vram_free") or 0) / 1024 ** 3 < LOAD_VRAM_FREE:
+            why.append(f"VRAM còn {float(dev.get('vram_free') or 0) / 1024 ** 3:.1f} GB")
+    except Exception:  # noqa: BLE001 - not answering is judged by _helper_free
+        pass
+    try:
+        from .. import peers
+
+        app = peers.stats_of(url) or {}
+        t = max((g.get("temp") or 0 for g in app.get("gpus") or []), default=0)
+        if t >= LOAD_TEMP:
+            why.append(f"card {round(t)}°C")
+        if float(app.get("cpu") or 0) >= LOAD_CPU:
+            why.append(f"CPU {round(float(app['cpu']))}%")
+    except Exception:  # noqa: BLE001
+        pass
+    out = ", ".join(why)
+    if out and not (hit and hit[1]):
+        msg = f"Máy {helper_name(url)} đang tải cao ({out}): chưa giao ảnh, chờ máy dịu lại."
+        print(msg, flush=True)
+        if _log_hook:
+            _log_hook(msg)
+    _helper_load_at[url] = (time.time(), out)
+    return out
+
+
 def _helper_free(url: str) -> bool:
     """Up, and its ComfyUI has nothing queued that this machine did not send (asked at most every 15 s)."""
     if _helper_bad.get(url, 0) > time.time():
@@ -212,7 +258,7 @@ def _helper_free(url: str) -> bool:
     try:
         q = http.get_json(url + "/queue", timeout=5)
         ids = [x[1] for x in (q.get("queue_running") or []) + (q.get("queue_pending") or []) if isinstance(x, list) and len(x) > 1]
-        idle = all(i in _ours for i in ids)
+        idle = all(i in _ours for i in ids) and not _helper_load(url)
     except Exception:  # noqa: BLE001 - off, or not reachable from here
         idle = False
         _helper_bad[url] = time.time() + 120
