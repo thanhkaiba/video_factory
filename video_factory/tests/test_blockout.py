@@ -32,6 +32,13 @@ class Spec(unittest.TestCase):
         self.assertEqual(kinds["split-bamboo fence to the back garden"], ("box", "green"))
         self.assertEqual(j["ground"], "brick")
 
+    def test_a_clump_is_leaves_from_the_ground_not_a_ball_on_a_stick(self):
+        # Tập 4 garden from the gable: the banana clump as a tree was drawn as a round basket on a pole
+        self.assertEqual(blockout.kind("banana clump", 3.5, False), "clump")
+        self.assertEqual(blockout.kind("bamboo grove east", 6, False), "clump")
+        self.assertEqual(blockout.kind("old longan tree", 6, False), "tree")
+        self.assertEqual(blockout.kind("tall bamboo hedge north", 5, False), "box")
+
     def test_people_face_and_sit_on_what_is_there(self):
         people = [{"who": "Thảo", "x": 5, "y": 6, "pose": "stand", "faces": "Bà Nhung"},
                   {"who": "Bà Nhung", "x": 6, "y": 10, "pose": "sit", "faces": "south"}]

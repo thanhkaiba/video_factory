@@ -22,6 +22,9 @@ _BUILDING = re.compile(r"\b(?:house|hut|kitchen|shed|cottage|barn|stable|outbuil
 _HAY = re.compile(r"\b(?:haystack|hay\s*stack|straw\s*stack|rick)\b")
 _ROUND = re.compile(r"\b(?:well|jar|jars|tank|pot|basket|urn|drum|barrel|vat|pillar|post|pole|stump)\b")
 _TREE = re.compile(r"\b(?:tree|trees|banana|areca|palm|clump|bush)\b")
+# a clump, a grove, a bush: leaves from the ground up, a mass of blobs - as a tree (a ball on a stick) the garden's banana
+# clump, near the camera, was drawn as a round basket on a pole (Tập 4, 2026-12-08)
+_CLUMP = re.compile(r"\b(?:clumps?|groves?|thickets?|bush(?:es)?|shrubs?|reeds?)\b")
 _COLOR = (("straw", r"\b(?:straw|hay|thatch|thatched|rice)\b"), ("green", r"\b(?:hedge|bamboo clump|tree|bush|vegetables?|greens|mustard|plants?|garden bed|grass)\b"),
           ("water", r"\b(?:water|pond|river|canal|ditch)\b"), ("brick", r"\b(?:brick|bricks)\b"), ("stone", r"\b(?:stone|concrete|cement)\b"),
           ("mat", r"\b(?:mat|mats|rug)\b"), ("wood", r"\b(?:wood|wooden|plank|bed|daybed|bench|table|door|doors|gate|cart|ladder|stake|chest)\b"),
@@ -48,6 +51,8 @@ def kind(what: str, h: float, indoor: bool) -> str:
         return "haystack"
     if _BUILDING.search(w) and h >= 2.0 and not indoor:
         return "building"
+    if _CLUMP.search(w) and h >= .8 and not re.search(r"\b(?:fence|hedge)\b", w):
+        return "clump"
     if _TREE.search(w) and h >= 2.0 and not re.search(r"\b(?:fence|hedge)\b", w):
         return "tree"
     if _ROUND.search(w):

@@ -85,6 +85,12 @@ def landmark(m, n):
         ball(x, y, z + h * .72, r, COLORS["straw"], name + "t", sy=(h * .28) / max(r, .1))
     elif k == "round":
         cyl(x, y, z, min(w, d) / 2, h, rgb, name)
+    elif k == "clump":   # leaves from the ground up: overlapping blobs over the footprint, no trunk
+        r = max(.25, min(w, d) / 2.6)
+        for n2, (fx, fy, fz) in enumerate([(0, 0, .55), (-.3, -.25, .3), (.3, -.2, .35), (-.25, .3, .4), (.28, .28, .3),
+                                           (0, -.1, .8)]):
+            ball(x + fx * w, y + fy * d, z + h * fz, r * (1.15 if fz > .5 else 1.0), COLORS["green"], f"{name}c{n2}",
+                 sy=max(.6, min(1.6, h * .45 / r)))
     elif k == "tree":
         cyl(x, y, z, .15, h * .55, COLORS["wood"], name)
         ball(x, y, z + h * .7, max(w, d) / 2, COLORS["green"], name + "c", sy=.8)
