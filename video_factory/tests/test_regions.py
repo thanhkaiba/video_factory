@@ -295,7 +295,7 @@ class RegionsTest(unittest.TestCase):
         # Tập 4 172-176: the pen pulled up at 125, copied whole from the place picture
         got = sets.lit_by({"image_prompt": "A garden at dusk.", "staged": {"torn": ["split-bamboo duck pen"]}})
         self.assertIn("the open ground is exactly as this scene describes it", got)
-        self.assertNotIn("pen", got)   # positive words: naming the pen at CFG 1 draws it
+        self.assertNotIn("duck pen", got)   # positive words: naming the pen at CFG 1 draws it
         self.assertNotIn(" not ", got)
 
     def test_a_carrying_pole_is_on_the_shoulder(self):
