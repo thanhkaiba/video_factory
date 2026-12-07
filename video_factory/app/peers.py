@@ -100,3 +100,53 @@ def refused(method: str, path: str, headers) -> bool:
     """Another machine's request that changes something here, while this machine takes no commands ("Nhận lệnh từ máy
     khác" off). It is still found and seen (GET), and the owner's own browser is never another machine."""
     return bool(headers.get("x-vf-peer")) and method not in ("GET", "HEAD", "OPTIONS") and not config.get("peer_commands")
+
+
+# ---- a channel sent to another of the owner's machines (the owner, 2026-12-07: "có option gửi kênh, bấm gửi cấu hình
+# kênh cho máy peer"): its settings, characters and book plan. Never its videos, never its YouTube/Facebook logins.
+
+def pack_channel(cid: int) -> dict:
+    from . import db, handover
+
+    ch = db.get_channel(cid)
+    if not ch:
+        raise ValueError("Không có kênh này.")
+    files, skipped = handover._files(cid)
+    cfg = {k: v for k, v in ch["config"].items() if k not in handover.LOCAL_KEYS}
+    return {"name": ch["name"], "config": cfg, "files": files, "skipped": skipped, "from": card()["name"]}
+
+
+def take_channel(pack: dict) -> dict:
+    """A channel another machine sent: a new channel here, or the one of that name updated. Its steps run where this
+    machine runs them: on its own card unless it rents GPUs. Returns {id, name, updated}."""
+    import base64
+
+    from . import db, handover
+    from .pipeline import book
+
+    name = str(pack.get("name") or "").strip()[:200]
+    if not name:
+        raise ValueError("Gói kênh không có tên.")
+    cfg = {k: v for k, v in dict(pack.get("config") or {}).items() if k not in handover.LOCAL_KEYS}
+    if not config.rented():   # a machine on its own card: every step here ("peer"/"rent" were the sender's places)
+        cfg["where"] = {k: "local" for k in (cfg.get("where") or {})}
+        cfg["factory"] = "local"
+    same = next((c for c in db.list_channels() if c["name"] == name and not c["config"].get("hub_key")), None)
+    cid = db.save_channel(same["id"] if same else None, name, {**(same["config"] if same else {}), **cfg})
+    for rel, blob in dict(pack.get("files") or {}).items():
+        kind, _, fname = base64.urlsafe_b64decode(rel + "=" * (-len(rel) % 4)).decode("utf-8", "replace").partition("/")
+        if kind not in ("cast", "books") or not fname or "/" in fname or "\\" in fname or ".." in fname:
+            continue
+        folder = (config.DATA / "cast" / str(cid)) if kind == "cast" else book.folder(cid)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / fname).write_bytes(base64.b64decode(blob))
+    return {"id": cid, "name": name, "updated": bool(same)}
+
+
+def send_channel(cid: int, url: str) -> dict:
+    """Send a channel to a machine found around (only those: never an address typed in)."""
+    peer = next((p for p in scan() if p["url"] == str(url or "").rstrip("/")), None)
+    if not peer:
+        raise ValueError("Không thấy máy này trong các máy xung quanh. Bấm Tìm lại rồi thử lại.")
+    got = _post(f"{peer['url']}/api/peers/channel", pack_channel(cid), {"X-VF-Peer": card()["name"].encode("ascii", "replace").decode()}, timeout=180)
+    return {**got, "to": peer["name"]}

@@ -3604,7 +3604,7 @@ function renderFactory(ch) {
         <span class="fl-label">Kho model</span>${pick("r2", "Cloudflare R2", prov("r2").on(), !prov("r2").on(), prov("r2").on() ? esc(prov("r2").state()) : "chưa nối · Cài đặt")}
         <button type="button" class="btn small" id="fl-auto">Tự trả máy…</button></div><div id="fl-rent" class="fl-rent fl-rent-wide"></div>` : ""}
     </div>
-    <div class="card"><div class="head"><h2>Mẫu xưởng</h2></div><p class="muted">Bấm một mẫu để đấu sẵn cả luồng bên dưới; sau đó vẫn kéo thả từng công đoạn được.</p>
+    <div class="card"><div class="head"><h2>Mẫu xưởng</h2><span class="row" style="gap:6px"><select id="fx-send-to" class="fit" style="max-width:200px"><option value="">Đang tìm máy…</option></select><button type="button" class="btn small" id="fx-send">Gửi kênh này cho máy đó</button></span></div><p class="muted">Bấm một mẫu để đấu sẵn cả luồng bên dưới; sau đó vẫn kéo thả từng công đoạn được.</p>
       <div class="fl-modes">${TEMPLATES.map((t) => `<button type="button" class="fl-mode${t.is() ? " on" : ""}" data-tpl="${t.id}" aria-pressed="${t.is()}"><b>${esc(t.name)}</b><small>${esc(t.sub)}</small></button>`).join("")}</div></div>
     <div class="card fx-map"><svg class="fx-wires" aria-hidden="true"></svg>
       ${bad.length ? `<div class="fx-alert" role="alert">${icon("warn")}<div><b>${bad.length} công đoạn sẽ lỗi khi làm video</b><ul>${bad.map((st) => `<li><b>${esc(st.title)}</b>: ${esc(why(st))}. Kéo sang nơi khác, hoặc <a href="#/settings">nối ở Cài đặt</a>.</li>`).join("")}</ul></div></div>` : ""}
@@ -3636,6 +3636,10 @@ function renderFactory(ch) {
     chSave(ch, { factory: mode, where: { voice: mode, image: mode, clip: mode, music: mode }, ...(r ? { gpu_provider: gpus.find((id) => prov(id).on() && id === gp) || gpus.find((id) => prov(id).on()) || gp } : {}) },
       r ? "Xưởng: mọi công đoạn trên GPU thuê." : "Xưởng: mọi công đoạn trên máy này.");
   }; });
+  api("/api/peers").then((r) => { const sel = $("#fx-send-to"); if (!sel) return;
+    sel.innerHTML = r.machines.filter((m) => m.commands).map((m) => `<option value="${esc(m.url)}">${esc(m.name)}</option>`).join("") || `<option value="">${esc(r.note || "Chưa thấy máy nào khác")}</option>`; }).catch(() => {});
+  $("#fx-send").onclick = () => act(async () => { const url = $("#fx-send-to").value; if (!url) throw new Error("Chưa thấy máy nào khác của bạn để gửi.");
+    const r = await api("/api/peers/send", "POST", { channel_id: ch.id, url }); toast(`${r.updated ? "Đã cập nhật" : "Đã tạo"} kênh ${r.name} trên ${r.to}.`); });
   el.querySelectorAll("[data-tpl]").forEach((b) => { b.onclick = () => { const t = TEMPLATES.find((x) => x.id === b.dataset.tpl); if (!t || t.is()) return;
     chSave(ch, t.patch, `Xưởng: mẫu ${t.name}.`); }; });
   el.querySelectorAll("[data-pick=vast],[data-pick=runpod]").forEach((b) => { b.onclick = () => chSave(ch, { gpu_provider: b.dataset.pick }, `GPU thuê: ${prov(b.dataset.pick).name}.`); });
@@ -4044,6 +4048,9 @@ function renderSettings() {
       <div class="row" style="gap:8px;align-items:center"><select id="peer-to" class="fit" style="max-width:260px"></select></div>
       <textarea id="peer-prompt" rows="2" style="margin-top:6px" placeholder="Vd: kiểm tra model FLUX 3 Klein trong ComfyUI, thiếu hay hỏng thì tải lại"></textarea>
       <div class="row" style="margin-top:6px"><button class="btn small" id="peer-tell" type="button">Gửi lệnh</button><span id="peer-told" class="muted"></span></div></div>
+    <div style="margin-top:10px"><label>Gửi kênh cho máy khác (cấu hình, nhân vật, dàn ý sách; không gửi video, không gửi đăng nhập YouTube/Facebook)</label>
+      <div class="row" style="gap:8px;align-items:center"><select id="peer-ch" class="fit" style="max-width:260px">${S.channels.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+        <select id="peer-ch-to" class="fit" style="max-width:260px"></select><button class="btn small" id="peer-send" type="button">Gửi kênh</button><span id="peer-sent" class="muted"></span></div></div>
     <div id="peers-list" class="muted" style="margin-top:6px">Đang tìm…</div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("fish_url", "Máy chủ Fish Audio S2 Pro (WSL/Docker)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
@@ -4140,6 +4147,7 @@ function renderSettings() {
       const me = `<div>Máy này: <b>${esc(r.me.name)}</b>${r.me.dns ? ` · ${esc(r.me.dns)}` : ""} · bản ${esc(r.me.version)}</div>`;
       box.innerHTML = me + (r.note ? `<div>${esc(r.note)}</div>` : r.machines.length ? r.machines.map((m) =>
         `<div><a href="${esc(m.url)}" target="_blank" rel="noopener"><b>${esc(m.name)}</b></a> (${esc(m.host)}) · bản ${esc(m.version)} · ${m.free ? '<span class="badge ok">rảnh, nhờ được</span>' : `<span class="badge warn">${esc(m.why)}</span>`}${m.commands ? "" : ' · <span class="muted">không nhận lệnh</span>'}</div>`).join("") : "<div>Không thấy máy nào khác đang chạy app.</div>");
+      if ($("#peer-ch-to")) $("#peer-ch-to").innerHTML = r.machines.filter((m) => m.commands).map((m) => `<option value="${esc(m.url)}">${esc(m.name)}</option>`).join("") || '<option value="">(chưa thấy máy nào nhận)</option>';
       if ($("#peer-to")) $("#peer-to").innerHTML = r.machines.filter((m) => m.commands).map((m) => `<option value="${esc(m.url)}">${esc(m.name)}</option>`).join("") || '<option value="">(chưa thấy máy nào nhận lệnh)</option>';
     } catch (err) { box.textContent = err.message || String(err); }
   };
@@ -4149,6 +4157,12 @@ function renderSettings() {
     if (!prompt) throw new Error("Viết yêu cầu trước.");
     await api("/api/peers/tell", "POST", { url, prompt });
     $("#peer-prompt").value = ""; $("#peer-told").innerHTML = `Đã gửi. Xem tiến độ ở <a href="${esc(url)}" target="_blank" rel="noopener">trang của máy đó</a> (Cài đặt → Trạng thái).`;
+  });
+  if ($("#peer-send")) $("#peer-send").onclick = () => act(async () => {
+    const url = $("#peer-ch-to").value; if (!url) throw new Error("Chưa có máy nào để gửi.");
+    $("#peer-sent").textContent = "Đang gửi…";
+    const r = await api("/api/peers/send", "POST", { channel_id: +$("#peer-ch").value, url });
+    $("#peer-sent").textContent = `${r.updated ? "Đã cập nhật" : "Đã tạo"} kênh ${r.name} trên ${r.to}.`;
   });
   if ($("#peers-scan")) { $("#peers-scan").onclick = () => act(() => drawPeers(true)); drawPeers(false); }
   if ($("#helpers-scan")) $("#helpers-scan").onclick = () => act(async () => {
