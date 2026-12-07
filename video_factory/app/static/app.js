@@ -3544,22 +3544,37 @@ function renderFactory(ch) {
     { key: "image_provider", kind: "image", title: "Ảnh", ic: "image", local: [["comfyui", "ComfyUI"]], rent: [["comfyui", "FLUX Klein"]], cur: c.image_provider || s.image_backend || "comfyui" },
     { key: "ai_clips", kind: "clip", title: "Clip", ic: "film", local: [["local", "Wan"]], rent: [["local", "Wan 2.2"]], cur: "local" },
     { key: "music_provider", kind: "music", title: "Nhạc", ic: "music", local: [["comfyui", "ACE-Step"], ["library", "Thư viện nhạc"], ["none", "Không nhạc"]], rent: [["comfyui", "ACE-Step"]], cur: c.music_provider || s.music_backend || "comfyui" },
+    // the character sheets, places and props (sets.py) are drawn where the pictures are; lip sync is made where the clips are
+    { key: "sets", kind: "image", title: "Nhân vật & dàn cảnh", ic: "image", local: [["comfyui", "ComfyUI"]], rent: [["comfyui", "FLUX Klein"]], cur: "comfyui", part: true, off: !(c.owner_gates || c.gates_auto) },
+    { key: "lip_sync", kind: "clip", title: "Nhép miệng", ic: "film", local: [["local", "Wan"]], rent: [["local", "Wan 2.2"]], cur: "local", part: true, off: !c.lip_sync },
   ];
+  // a step taken out of the pipeline (dragged to "Không dùng"): no clips, no sets, no lip sync, no music
+  const isOff = (st) => st.off || (st.key === "ai_clips" && !(+c.ai_clips > 0)) || (st.key === "music_provider" && st.cur === "none");
+  const canOff = (st) => ["ai_clips", "sets", "lip_sync", "music_provider"].includes(st.key);
   const apisOf = (kind) => (P[kind] || []).filter((p) => p.key && apiReady(p));
   const gpuOn = gpus.some((id) => prov(id).on());
   // where a step is: its API, else the place its machine work runs (a step whose choice needs no GPU stays here)
-  const at = (st) => { const p = apisOf(st.kind).find((x) => x.id === st.cur); if (p) return "pk-" + p.key;
+  const at = (st) => { if (isOff(st)) return "off";
+    const p = apisOf(st.kind).find((x) => x.id === st.cur); if (p) return "pk-" + p.key;
+    if (whereOf(st.kind) === "peer" && st.kind === "image") return "peer";
     return whereOf(st.kind) === "rent" && st.rent.some(([v]) => v === st.cur) ? "rent" : "local"; };
-  const NODES = ["local", "rent", ...new Set(["image", "voice", "music"].flatMap((k) => apisOf(k).map((p) => "pk-" + p.key)))];
-  const optsAt = (node, st) => node === "local" ? st.local : node === "rent" ? st.rent : apisOf(st.kind).filter((p) => "pk-" + p.key === node).map((p) => [p.id, p.label]);
-  const accepts = (node, st) => node === "local" ? st.local.length > 0 && may("local") && localOn(st.kind) : node === "rent" ? gpuOn && st.rent.length > 0 && may("rent") : st.kind !== "clip" && optsAt(node, st).length > 0;
-  const nodeName = (id) => id === "local" ? "Máy này" : id === "rent" ? `GPU thuê${gpuOn ? " · " + (prov(gp)?.name || "") : ""}` : prov(id)?.name || id;
-  const nodeLogo = (id) => id === "local" ? `<span class="fl-logo fx-here" aria-hidden="true">${icon("cpu")}</span>` : id === "rent" ? (prov(gp) ? flLogo(prov(gp)) : `<span class="fl-logo fx-here" aria-hidden="true">${icon("cloud")}</span>`) : flLogo(prov(id));
+  const NODES = ["local", "peer", "rent", ...new Set(["image", "voice", "music"].flatMap((k) => apisOf(k).map((p) => "pk-" + p.key))), "off"];
+  const optsAt = (node, st) => node === "local" || node === "peer" ? st.local : node === "rent" ? st.rent : node === "off" ? [] : apisOf(st.kind).filter((p) => "pk-" + p.key === node).map((p) => [p.id, p.label]);
+  // "peer": the owner's other machines draw the pictures and the sets (app/peers.py); "off": the step is not done
+  const accepts = (node, st) => node === "off" ? canOff(st) : node === "peer" ? st.kind === "image" && may("local")
+    : node === "local" ? st.local.length > 0 && may("local") && localOn(st.kind) : node === "rent" ? gpuOn && st.rent.length > 0 && may("rent") : st.kind !== "clip" && !st.part && optsAt(node, st).length > 0;
+  const nodeName = (id) => id === "local" ? "Máy này" : id === "peer" ? "Máy khác của bạn" : id === "off" ? "Không dùng" : id === "rent" ? `GPU thuê${gpuOn ? " · " + (prov(gp)?.name || "") : ""}` : prov(id)?.name || id;
+  const nodeLogo = (id) => id === "local" ? `<span class="fl-logo fx-here" aria-hidden="true">${icon("cpu")}</span>` : id === "peer" ? `<span class="fl-logo fx-here" aria-hidden="true">${icon("users")}</span>` : id === "off" ? `<span class="fl-logo fx-here" aria-hidden="true">${icon("off")}</span>` : id === "rent" ? (prov(gp) ? flLogo(prov(gp)) : `<span class="fl-logo fx-here" aria-hidden="true">${icon("cloud")}</span>`) : flLogo(prov(id));
   const label = (st) => { const where = at(st);
+    if (where === "off") return "không làm";
+    if (st.key === "sets") return `ảnh mẫu nhân vật, địa điểm, đồ vật · cùng nơi với Ảnh${c.gates_auto ? " · tự duyệt" : ""}`;
+    if (st.key === "lip_sync") return "cảnh nói có nhép miệng · cùng nơi với Clip";
+    if (where === "peer") return "Klein int8 trên máy rảnh trong mạng";
     if (st.kind === "clip") return `${+c.ai_clips || 0} cảnh động mỗi video · ${where === "rent" ? "Wan 2.2" : "Wan"}`;
     return optsAt(where, st).find(([v]) => v === st.cur)?.[1] || "chưa chọn"; };
   // a step given to a place that cannot run it (not connected): the video would stop at that step
   const why = (st) => { const n = at(st);
+    if (n === "off" || n === "peer") return "";
     if (n === "local" && !localOn(st.kind)) return `Máy này chưa nối ${st.kind === "voice" ? "giọng đọc" : st.kind === "music" ? "nhạc" : "ảnh & clip"}`;
     if (n === "rent" && !gpuOn) return "GPU thuê chưa nối Vast.ai / RunPod";
     if (n.startsWith("pk-") && !prov(n)?.on()) return `${prov(n)?.name || n} chưa có khoá`;
@@ -3590,6 +3605,7 @@ function renderFactory(ch) {
         <div class="fx-col"><h3 class="fl-coltitle">Làm ở đâu</h3>
           ${NODES.map((id) => { const mine = STEPS.filter((st) => at(st) === id);
             const offNode = (name, what) => `<div class="fx-node off${mine.length ? " has-bad" : ""}" data-node="${id}"><span class="fx-port" aria-hidden="true"></span>${nodeLogo(id)}<span><b>${name}</b><small><span class="fx-no">Chưa nối</span> · ${what}</small></span><a class="btn small fx-connect" href="#/settings">Nối</a></div>`;
+            if (id === "peer" || id === "off") return `<div class="fx-node${id === "off" ? " fx-off" : ""}" data-node="${id}"><span class="fx-port" aria-hidden="true"></span>${nodeLogo(id)}<span><b>${nodeName(id)}</b><small>${mine.length ? mine.map((x) => esc(x.title)).join(" · ") : id === "peer" ? "máy 4090/5070… đang bật, rảnh và cho mượn (Cài đặt › Máy xung quanh)" : "kéo công đoạn vào đây để bỏ nó khỏi xưởng"}</small></span></div>`;
             if (id === "local" && !["image", "voice", "music"].some(localOn)) return offNode("Máy này", "model chạy trên card máy này");
             if (id === "rent" && !gpuOn) return offNode("GPU thuê", "Vast.ai hoặc RunPod");
             return `<button type="button" class="fx-node" data-node="${id}" aria-label="${esc(nodeName(id))}: ${mine.length ? mine.map((x) => x.title).join(", ") : "đã nối, chưa giao công đoạn nào"}. Bấm để chỉnh"><span class="fx-port" aria-hidden="true"></span>${nodeLogo(id)}<span><b>${esc(nodeName(id))}</b><small>${mine.length ? `<span class="fx-ok">Đã nối</span> · ${mine.map((x) => esc(x.title)).join(" · ")}` : id === "local" && !["image", "voice", "music"].some(localOn) ? "chưa nối · bật ở Cài đặt › Tài khoản dịch vụ" : '<span class="fx-ok">Đã nối</span> · chưa giao công đoạn nào'}</small></span></button>`; }).join("")}
@@ -3615,8 +3631,15 @@ function renderFactory(ch) {
   // a step moved to another place: it keeps its current choice if that place has it, else takes the place's first
   const connect = (st, node) => {
     if (!st || at(st) === node || !accepts(node, st)) return;
+    if (node === "off") {
+      const off = { ai_clips: { ai_clips: 0, lip_sync: false }, sets: { owner_gates: false, gates_auto: false }, lip_sync: { lip_sync: false }, music_provider: { music_provider: "none" } }[st.key];
+      return chSave(ch, off, `${st.title}: không dùng.`);
+    }
+    const on = at(st) === "off" ? ({ ai_clips: { ai_clips: 10 }, sets: { gates_auto: true }, lip_sync: { lip_sync: true, ai_clips: Math.max(+c.ai_clips || 0, 10) }, music_provider: { music_provider: "comfyui" } }[st.key] || {}) : {};
+    if (node === "peer") return chSave(ch, { ...on, where: { ...whereAll(), image: "peer" } }, `${st.title}: máy khác của bạn.`);
     const opts = optsAt(node, st), v = opts.some(([x]) => x === st.cur) ? st.cur : opts[0][0];
-    const patch = node === "local" || node === "rent" ? { where: { ...whereAll(), [st.kind]: node } } : {};
+    const patch = { ...on, ...(node === "local" || node === "rent" ? { where: { ...whereAll(), [st.kind]: node } } : {}) };
+    if (st.part) return chSave(ch, patch, `${st.title}: ${nodeName(node)}.`);
     if (st.kind !== "clip" && v !== st.cur) { patch[st.key] = v; if (st.kind === "voice") patch.tts_voice = ""; }
     if (node === "rent" && !c.gpu_provider) patch.gpu_provider = gpus.find((id) => prov(id).on()) || gp;
     chSave(ch, patch, `${st.title}: ${nodeName(node)}.`);
