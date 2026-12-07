@@ -120,7 +120,8 @@ def things(items) -> list[dict]:
         if not what or w <= 0 or h <= 0:
             continue
         x, y = min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
-        out.append({"what": what, "x": x, "y": y, "w": min(1.0 - x, w), "h": min(1.0 - y, h)})
+        out.append({"what": what, "x": x, "y": y, "w": min(1.0 - x, w), "h": min(1.0 - y, h),
+                    **({"front": [str(v) for v in t["front"]]} if isinstance(t.get("front"), list) else {})})
     return out[:6]
 
 

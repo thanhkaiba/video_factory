@@ -253,6 +253,25 @@ class CheckedByCodeTest(unittest.TestCase):
         shoulder = {"who": "Huệ", "x": .11, "feet": 2.39, "size": 3.0, "pose": "stand", "facing": "back"}
         self.assertLess(layout.box(shoulder, 1216, 832, .08)[2], .3 * 1216)
 
+    def test_a_pen_beside_someone_is_not_in_front_of_them(self):
+        # Tập 4 scene 129: Thảo 0.5 m outside the duck pen's corner was drawn inside it
+        from app import floorplan, layout
+        yard = {"size": 18, "indoor": False, "landmarks": [{"what": "duck pen", "x": 9.5, "y": 10, "w": 4, "d": 3, "h": 1}]}
+        people = [{"who": "Thảo", "x": 7.0, "y": 9.5, "pose": "stand", "face": "Lâm"}, {"who": "Lâm", "x": 5.2, "y": 7.8, "pose": "stand", "face": "Thảo"}]
+        out = floorplan.frame(yard, {"x": 12, "y": 16.3, "to_x": 9, "to_y": 3}, {"frame": "over_shoulder", "on": "Thảo", "over": "Lâm"}, people, [], 16 / 9)
+        pen = next(t for t in layout.things(out["things"]) if t["what"] == "duck pen")
+        self.assertEqual(pen["front"], [])
+        out = floorplan.frame(yard, {"x": 9.5, "y": 6, "to_x": 9.5, "to_y": 14}, {"frame": "wide"}, [{"who": "Huệ", "x": 9.5, "y": 12.5, "pose": "stand"}], [], 16 / 9)
+        self.assertEqual(next(t for t in out["things"] if t["what"] == "duck pen")["front"], ["Huệ"])   # behind it: it is in front
+
+    def test_a_gable_is_part_of_its_house(self):
+        # Tập 4 scene 128: the gable wall drawn as a second small house
+        plan = {"landmarks": [{"what": "back of the low house", "x": 9, "y": 1.5, "w": 12, "d": 3, "h": 4.5},
+                              {"what": "mossy gable wall", "x": 3, "y": 1.5, "w": .3, "d": 3, "h": 4.5},
+                              {"what": "duck pen", "x": 9.5, "y": 10, "w": 4, "d": 3, "h": 1}]}
+        self.assertIn("part of the back of the low house", self.sets.part_of(plan, "mossy gable wall"))
+        self.assertEqual(self.sets.part_of(plan, "duck pen"), "")
+
     def test_two_alone_are_seen_square_on(self):
         # Tập 4 scenes 72, 79: from the well's one angle the old woman came out at 0.6 of Huệ's size
         sb = {"sets": {"places": [{"name": "well", "angles": [{"id": "beside_well", "scenes": []}]}]},

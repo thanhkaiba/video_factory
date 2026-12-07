@@ -108,6 +108,28 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     return Camera(base, look, 1.5, hfov, aspect)
 
 
+def infront(objs: list[dict], src: list[dict], people: list[dict], cam: tuple[float, float], seen: set[str]) -> None:
+    """o["front"]: who among those seen the thing stands between the camera and - the line from the camera to their feet
+    crosses its footprint. Tập 4 scene 129: Thảo 0.5 m outside the duck pen's corner; the pen's box came lower in the
+    frame than her feet, the picture said it was in front of her, and she was drawn inside it."""
+    at = {str(t["what"]): t for t in src}
+    for o in objs:
+        t = at.get(o["what"])
+        if not t:
+            continue
+        hw, hd = float(t.get("w") or .5) / 2, float(t.get("d") or .5) / 2
+        front = []
+        for p in people:
+            if p["who"] not in seen or ground(t):
+                continue
+            d = math.hypot(p["x"] - cam[0], p["y"] - cam[1])
+            n = max(2, int(d / .1))
+            if any(abs(cam[0] + (p["x"] - cam[0]) * k / n - float(t["x"])) < hw and abs(cam[1] + (p["y"] - cam[1]) * k / n - float(t["y"])) < hd
+                   for k in range(1, n) if d * (1 - k / n) > .3):
+                front.append(p["who"])
+        o["front"] = front
+
+
 def seats(figs: list[dict], people: list[dict], plan: dict) -> None:
     """Who sits on a bed, a bench or a veranda: f["seat"] = what. Tập 4 scenes 59-64: the old woman sat on her bed,
     the camera behind her looked at the door, the bed was not in the picture's boxes, and she was drawn on the floor."""
@@ -197,6 +219,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
     seats(figs, people, plan)
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
+    infront(objs, [*things, *(plan.get("landmarks") or [])], people, c.pos, {f["who"] for f in figs})
     if str(shot.get("frame") or "wide") != "wide" and on:
         # framed as a camera operator does: the eyes of the one the shot is on on the upper third line (a level camera
         # at their eye height puts the head in the middle and the frame's top half empty) - a slight tilt, as a shift

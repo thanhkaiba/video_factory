@@ -737,7 +737,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             me = [{"who": shot["on"], "pose": s["people"][shot["on"]].get("pose")}]
             floorplan.seats(me, people, plan)
             shot = {**shot, **({"seat": me[0]["seat"]} if me[0].get("seat") else {}), "pose": me[0]["pose"] or "stand"}
-        sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h")} for t in out["things"]]
+        sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h", "front") if k in t} for t in out["things"]]
         if out["horizon"] is None:
             sc.pop("horizon", None)
         else:
@@ -1687,6 +1687,23 @@ def _overlap(t: dict, b: list[float], w: int, h: int) -> bool:
     return t["x"] * w < b[2] and (t["x"] + t["w"]) * w > b[0] and t["y"] * h < b[3] and (t["y"] + t["h"]) * h > b[1]
 
 
+def part_of(plan: dict | None, what: str) -> str:
+    """', part of the low house - one building, not a second one' for a wall or gable that touches a larger building of
+    the floor plan. Tập 4 scene 128: the back garden's gable wall was drawn as a second small house beside the first."""
+    ms = {str(m["what"]): m for m in (plan or {}).get("landmarks") or []}
+    m = ms.get(what)
+    if not m or float(m.get("h") or 0) < 2:
+        return ""
+    box = lambda q: (float(q["x"]) - float(q.get("w") or 0) / 2, float(q["y"]) - float(q.get("d") or 0) / 2,   # noqa: E731
+                     float(q["x"]) + float(q.get("w") or 0) / 2, float(q["y"]) + float(q.get("d") or 0) / 2)
+    a = box(m)
+    for k, q in ms.items():
+        b = box(q)
+        if k != what and float(q.get("h") or 0) >= 2 and (b[2] - b[0]) * (b[3] - b[1]) > 2 * (a[2] - a[0]) * (a[3] - a[1])                 and a[0] <= b[2] + .2 and b[0] <= a[2] + .2 and a[1] <= b[3] + .2 and b[1] <= a[3] + .2                 and re.search(r"house|hut|kitchen|building|shed|barn|temple|hall|room", k.lower()):
+            return f", part of the {k} - one and the same building, not a second one"
+    return ""
+
+
 def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[list[tuple[str, Path]], str, str]:
     """The scene laid out with FLUX 3 Image's own boxes (layout.layout_table): (the references - each blocked person's
     face, then the place -, the caption's head citing every element as <id>, the table to append after the whole
@@ -1699,6 +1716,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         return [], "", ""
     cid, w, h = ch["id"], size[0], size[1]
     as_ = sc.get("cast_as") or {}
+    plan_ = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
     acting = sc.get("acting") or {}
     refs: list[tuple[str, Path]] = []
     rows, cites, seen = [], [], {}
@@ -1748,13 +1766,15 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         # prop on someone the frame cuts at the waist, where nothing can be lower than their feet (Tập 4 scene 1). Not
         # the prop alone: a duck pen the woman faces was put in front of her (scene 5)
         before = [f for f in near if f not in under and (t["y"] + t["h"] >= f["feet"] - 0.005 or (key and f["feet"] > 1.0))]
+        if "front" in t:   # the floor plan knows: only those it really stands between the camera and (scene 129)
+            before = [f for f in near if f not in under and f["who"] in t["front"]]
         where = ((f", in front of {' and '.join(_who(f, as_) for f in before)}, nearer to the viewer than "
                   f"{'them' if len(before) > 1 else 'that person'}, nothing covering it") if before else "") + (
                  f", with {' and '.join(_who(f, as_) for f in under)} on it" if under else "")
         if (sc.get("shot") or "") == "hands" and re.search(r"\bhands?\b", head):   # the director boxed the hand itself
             where += ", a correct left or right hand with five fingers"
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
-                     "desc": f"the {t['what']}{where}" + (", fully visible, the thing this picture is about" if key else "")})
+                     "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}" + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
     if (sc.get("shot") or "") == "hands" and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
         # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
