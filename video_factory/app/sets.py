@@ -949,6 +949,13 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
                 p["who"] for p in (prev.get("staged") or {}).get("present") or []}
             if before and (before == after or goes_on) and before in plans:
                 sc["place"] = before
+            elif sc.get("cast"):
+                # back from a cutaway: the last place these people were together (Tập 4 scenes 169-171, the old
+                # woman and Huệ talking in her room again after three pictures of 1987-1989)
+                back = next((scenes[j] for j in range(i - 1, max(-1, i - 9), -1) if scenes[j].get("place") in plans
+                             and set(sc["cast"]) <= set(scenes[j].get("cast") or []) | {p["who"] for p in (scenes[j].get("staged") or {}).get("present") or []}), None)
+                if back:
+                    sc["place"] = back["place"]
     cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')[:160]}" for c in cast.load(ch["id"])
                           if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
     story = "\n".join(f"{i}: {sc.get('narration', '')[:140]}" for i, sc in enumerate(scenes))
