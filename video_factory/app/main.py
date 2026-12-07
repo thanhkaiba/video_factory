@@ -3242,6 +3242,28 @@ def api_peers_tell(body: dict):
         _fail(e)
 
 
+@app.post("/api/peers/send")
+def api_peers_send(body: dict):
+    """Send one of this machine's channels (settings, characters, book plan; no videos, no logins) to a machine around."""
+    from . import peers
+
+    try:
+        return peers.send_channel(int(body.get("channel_id") or 0), str(body.get("url") or ""))
+    except ValueError as e:
+        _fail(e)
+
+
+@app.post("/api/peers/channel")
+def api_peers_channel(body: dict):
+    """A channel another of the owner's machines sends here (refused while "Nhận lệnh từ máy khác" is off)."""
+    from . import peers
+
+    try:
+        return peers.take_channel(body)
+    except ValueError as e:
+        _fail(e)
+
+
 @app.get("/api/system/tailscale")
 def system_tailscale():
     from . import tailnet
