@@ -2828,6 +2828,21 @@ def cast_voices(cid: int):
     return {"voices": voices, "narrator": str(ch["config"].get("tts_voice") or ""), "recent": jobs.recent_voices(cid), "error": err}
 
 
+def _voice_clip(voice: str):
+    """The recording a cloned voice is copied from (data/voices/<voice>/ with a clip per mood, or one file): its plain
+    telling (kể thường) first. None when there is none."""
+    if not voice or "/" in voice or "\\" in voice or voice.startswith("."):
+        return None
+    d = config.VOICES / voice
+    if d.is_dir():
+        for name in ("ke_thuong", "binh_thuong", "voice", "diu_dang"):
+            for ext in (".mp3", ".wav"):
+                if (d / (name + ext)).is_file():
+                    return d / (name + ext)
+        return next((f for ext in ("*.mp3", "*.wav") for f in sorted(d.glob(ext))), None)
+    return next((config.VOICES / (voice + ext) for ext in (".mp3", ".wav") if (config.VOICES / (voice + ext)).is_file()), None)
+
+
 @app.post("/api/channels/{cid}/cast/{slug}/preview")
 def cast_preview(cid: int, slug: str, body: dict):
     """Hear a character as a video would: the narrator's attribution, then their line, in the voice and tone given here."""
@@ -2843,7 +2858,24 @@ def cast_preview(cid: int, slug: str, body: dict):
         if mine:
             who.update(tts_voice=mine.get("voice", ""), voice_shift=mine.get("shift") or [])
     line = str(body.get("text") or "").strip()[:300] or {"vi": "Ơ hay, sao lại thế được? Tôi đã dặn kỹ rồi cơ mà.", "en": "Oh dear, how could that be? I told you so clearly."}.get(str(ch["config"].get("language") or "vi")[:2], "1, 2, 3.")
-    out = config.DATA / "preview" / f"cast_{cid}_{slug}.wav"
+    import hashlib
+
+    from . import rent
+
+    # one file per voice as heard (voice, tone, shift, line, engine): heard again, it is played, not read again
+    key = hashlib.sha1(json.dumps([who.get("tts_voice"), who.get("timbre"), who.get("voice_shift"), line,
+                                   ch["config"].get("tts_engine"), ch["config"].get("tts_voice")], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    out = config.DATA / "preview" / f"cast_{cid}_{slug}_{key}.wav"
+    if out.exists() and not body.get("b64"):
+        return Response(out.read_bytes(), media_type="audio/wav")
+    if config.step_rented(ch["config"], "voice") and not rent.live():
+        # the owner, 2026-12-07: a voice heard on the characters page rented a GPU - a sample never rents one. The
+        # voice's own recording is played instead ("lấy file mp3 giọng của tôi là được"): the clip it is copied from
+        clip = _voice_clip(str(who.get("tts_voice") or ch["config"].get("tts_voice") or ""))
+        if clip:
+            return Response(clip.read_bytes(), media_type="audio/mpeg" if clip.suffix == ".mp3" else "audio/wav")
+        _fail(ValueError("Giọng kênh này đọc trên GPU thuê và giờ không có máy thuê nào đang chạy: nghe thử không tự thuê máy. "
+                         "Nghe được khi có máy thuê đang chạy (lúc làm video), bản đó được giữ lại để nghe sau."))
     try:
         jobs.preview_character(ch, who, line, out)
         if body.get("b64"):  # through the cloud portal, which carries text only: a small AAC file, as base64
