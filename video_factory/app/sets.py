@@ -451,7 +451,9 @@ STAGE_RULES = (
     "meal sit around the tray on the mat; nobody inside a building's footprint unless the place is that room.\n"
     "- `leaves`: who walks out of the place in this scene. `put` / `take`: movable things that lie there (the tray of "
     "food, the mat, the basket of eggs, the stake on the ground) as landmarks, put or taken away by the story; the "
-    "same name every time.\n"
+    "same name every time. `take` may also name a fixed landmark of the plan that the story tears down or carries "
+    "away (the duck pen pulled up): from that scene on it is gone from the place; `put` what is left of it (one "
+    "leaning stake, stakes lying on the ground).\n"
     "- The first scene of a place at a moment (a restage, coming into a new place) is normally `wide`, so the viewer "
     "sees who is where before the closer shots - unless its line is a strong moment that needs the face.\n"
     "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
@@ -570,6 +572,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
     staged scene's blocking (layout, things, horizon). Returns what was impossible or missing."""
     scenes = sb["scenes"]
     state: dict[tuple[str, str], dict] = {}
+    torn: dict[str, set[str]] = {}   # landmarks the story has torn down, per place, from that scene on
     issues: list[str] = []
     for i, sc in enumerate(scenes):
         x = staged.get(i)
@@ -599,6 +602,10 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             s["things"][str(t["what"])] = {**t}
         for w in x.get("take") or []:
             s["things"].pop(str(w), None)
+            if any(str(m["what"]) == str(w) for m in plan.get("landmarks") or []):
+                torn.setdefault(place, set()).add(str(w))
+        if torn.get(place):   # Tập 4 152-155: the pen pulled up at 125-130 stood whole again in the afternoon
+            plan = {**plan, "landmarks": [m for m in plan.get("landmarks") or [] if str(m["what"]) not in torn[place]]}
         cams = plan["cams"]
         angle = cast.slug(str(x.get("angle") or ""))
         if angle not in cams:

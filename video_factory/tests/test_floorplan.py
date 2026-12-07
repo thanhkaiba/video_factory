@@ -272,6 +272,19 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertIn("part of the back of the low house", self.sets.part_of(plan, "mossy gable wall"))
         self.assertEqual(self.sets.part_of(plan, "duck pen"), "")
 
+    def test_a_landmark_taken_down_stays_gone(self):
+        # Tập 4: the duck pen pulled up at 125-130 was whole again at 152-154
+        sb = {"sets": {"places": [{"name": "garden", "angles": [{"id": "in", "scenes": []}]}]},
+              "scenes": [{"place": "garden", "cast": ["Thảo"]}, {"place": "garden", "cast": ["Bà Nhung"]}]}
+        plans = {"garden": {"size": 18, "indoor": False, "landmarks": [{"what": "duck pen", "x": 9, "y": 10, "w": 4, "d": 3, "h": 1}],
+                            "cams": {"in": {"x": 9, "y": 2, "to_x": 9, "to_y": 12}}}}
+        mk = lambda who, take, t: {"angle": "in", "time": t, "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [],
+                                   "take": take, "moves": [{"who": who, "spot": "", "x": 7, "y": 8, "pose": "stand", "faces": "north"}]}
+        self.sets._apply_stage(sb, plans, {0: mk("Thảo", [], "noon"), 1: mk("Bà Nhung", [], "afternoon")}, 16 / 9)
+        self.assertIn("duck pen", [t["what"] for t in sb["scenes"][1].get("things") or []])
+        self.sets._apply_stage(sb, plans, {0: mk("Thảo", ["duck pen"], "noon"), 1: mk("Bà Nhung", [], "afternoon")}, 16 / 9)
+        self.assertNotIn("duck pen", [t["what"] for t in sb["scenes"][1].get("things") or []])
+
     def test_two_alone_are_seen_square_on(self):
         # Tập 4 scenes 72, 79: from the well's one angle the old woman came out at 0.6 of Huệ's size
         sb = {"sets": {"places": [{"name": "well", "angles": [{"id": "beside_well", "scenes": []}]}]},
