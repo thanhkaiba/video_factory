@@ -1,0 +1,107 @@
+"""Someone behind a haystack is not in the picture. Tập 4 scene 1 (2026-12-08): the courtyard's angle stood beside the
+round haystack and turned to Thảo by the garden fence; the line of sight ran through the stack, the 3D blockout showed
+a wall of straw with her box drawn on it."""
+import copy
+import unittest
+
+from app import floorplan, sets
+
+YARD = {"size": 20, "indoor": False, "spots": {},
+        "landmarks": [{"what": "round golden haystack", "x": 13.5, "y": 10.0, "w": 2.4, "d": 2.4, "h": 3.0},
+                      {"what": "woven-bamboo gate", "x": 10.0, "y": 13.0, "w": 2.0, "d": 2.0, "h": 2.0},
+                      {"what": "straw mat", "x": 6.0, "y": 12.0, "w": 2.0, "d": 2.0, "h": .02}],
+        "cams": {"beside_stack": {"x": 12.8, "y": 7.0, "to_x": 9.0, "to_y": 17.8, "view": "from beside the haystack, north"},
+                 "from_veranda": {"x": 9.0, "y": 17.0, "to_x": 11.0, "to_y": 1.0, "view": "from the veranda, south"},
+                 "north_east": {"x": 11.7, "y": 12.8, "to_x": 15.7, "to_y": 22.0, "view": "from the yard, north-east"}}}
+THAO = {"who": "Thảo", "x": 14.2, "y": 16.6, "pose": "stand", "faces": "north"}
+
+
+def cam(k):
+    c = YARD["cams"][k]
+    return floorplan.Camera((c["x"], c["y"]), (THAO["x"], THAO["y"]), 1.5, 62, 16 / 9)
+
+
+class Hidden(unittest.TestCase):
+    def test_behind_the_haystack(self):
+        self.assertEqual(floorplan.hidden(YARD, cam("beside_stack"), THAO), "round golden haystack")
+
+    def test_in_sight_from_elsewhere(self):
+        self.assertEqual(floorplan.hidden(YARD, cam("north_east"), THAO), "")
+
+    def test_a_gate_or_a_mat_hides_nobody(self):
+        c = floorplan.Camera((10.0, 10.0), (10.0, 16.0), 1.5, 62, 16 / 9)
+        self.assertEqual(floorplan.hidden(YARD, c, {"who": "x", "x": 10.0, "y": 16.0, "pose": "stand"}), "")
+        c = floorplan.Camera((6.0, 9.0), (6.0, 15.0), 1.5, 62, 16 / 9)
+        self.assertEqual(floorplan.hidden(YARD, c, {"who": "x", "x": 6.0, "y": 15.0, "pose": "sit"}), "")
+
+    def test_the_frame_leaves_them_out(self):
+        out = floorplan.frame(YARD, YARD["cams"]["beside_stack"], {"frame": "wide", "on": "Thảo"}, [THAO], [], 16 / 9)
+        self.assertEqual(out["people"], [])
+
+
+class AutofixTurnsLeast(unittest.TestCase):
+    def test_the_angle_looking_most_nearly_the_same_way(self):
+        sb = {"sets": {"places": [{"name": "yard", "look": "", "angles": [{"id": k, "view": "", "scenes": []} for k in YARD["cams"]]}]},
+              "scenes": [{"place": "yard", "cast": ["Thảo"], "narration": "x", "image_prompt": "x"}]}
+        staged = {0: {"angle": "beside_stack", "time": "day", "restage": True, "frame": "wide", "on": "Thảo", "over": "",
+                      "want": ["Thảo"], "moves": [dict(THAO)], "put": [], "take": [], "leaves": []}}
+        got, notes = sets._autofix(sb, {"yard": copy.deepcopy(YARD)}, staged, 16 / 9)
+        # from the veranda she is seen too, but that camera looks the other way, at the gate
+        self.assertEqual(got[0]["angle"], "north_east", notes)
+
+
+class HyphenAngles(unittest.TestCase):
+    """Tập 4 (2026-12-08): the cover angles were named "looking_north-east"; the staging slugged the director's angle
+    into "looking_north_east", did not find it and staged the scene from the place's first angle."""
+
+    def test_a_hyphenated_angle_is_found(self):
+        cams = {"toward_veranda": {}, "looking_north-east": {}}
+        self.assertEqual(sets.cam_id(cams, "looking_north-east"), "looking_north-east")
+        self.assertEqual(sets.cam_id(cams, "looking_north_east"), "looking_north-east")
+        self.assertEqual(sets.cam_id(cams, "nowhere"), "")
+
+    def test_the_scene_is_staged_from_it(self):
+        plan = copy.deepcopy(YARD)
+        plan["cams"] = {"beside_stack": plan["cams"]["beside_stack"], "looking_north-east": plan["cams"]["north_east"]}
+        sb = {"sets": {"places": [{"name": "yard", "look": "", "angles": []}]},
+              "scenes": [{"place": "yard", "cast": ["Thảo"], "narration": "x", "image_prompt": "x"}]}
+        staged = {0: {"angle": "looking_north-east", "time": "day", "restage": True, "frame": "wide", "on": "Thảo",
+                      "over": "", "moves": [dict(THAO)], "put": [], "take": [], "leaves": []}}
+        sets._apply_stage(sb, {"yard": plan}, staged, 16 / 9)
+        self.assertEqual(sb["scenes"][0]["staged"]["angle"], "looking_north-east")
+        self.assertEqual([f["who"] for f in sb["scenes"][0]["layout"]], ["Thảo"])
+
+    def test_a_new_cover_angle_is_a_slug_and_counts_the_old_ones(self):
+        sb = {"sets": {"places": [{"name": "yard", "angles": []}]}}
+        cams = {"looking_north-east": {}}
+        aid = sets._cover_angle(sb, "yard", cams, {"x": 1.0, "y": 1.0, "dir": [.7071, .7071]})
+        self.assertEqual(aid, "looking_north_east_2")
+
+
+class UnusedAnglesNotDrawn(unittest.TestCase):
+    def test_an_angle_no_scene_takes_is_skipped(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        tmp = Path(tempfile.mkdtemp())
+        drawn = []
+        sb = {"sets": {"plans": {"yard": copy.deepcopy(YARD)}, "objects": [],
+                       "places": [{"name": "yard", "look": "a yard", "angles": [
+                           {"id": "beside_stack", "view": "north", "view_vi": "", "scenes": [0]},
+                           {"id": "north_east", "view": "north-east", "view_vi": "", "scenes": []}]}]}, "scenes": [{}]}
+        lib = {"places": {}, "objects": {}}
+
+        def gen(ch, sb_, prompt, w, h, out, **k):
+            drawn.append(out.name)
+            out.write_bytes(b"x")
+        with mock.patch.object(sets, "library", return_value=lib), mock.patch.object(sets, "save_library"), \
+                mock.patch.object(sets, "plate", side_effect=lambda cid, p, a: tmp / f"{a}.png"), \
+                mock.patch.object(sets, "place_blockout", return_value=None), mock.patch.object(sets, "_gen", side_effect=gen):
+            new = sets.draw_places({"id": 1}, sb, lambda m: None)
+        self.assertEqual(drawn, ["beside_stack.png"])
+        self.assertEqual([n["angle"] for n in new], ["beside_stack"])
+
+
+if __name__ == "__main__":
+    unittest.main()

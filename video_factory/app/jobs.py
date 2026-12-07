@@ -1080,7 +1080,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     sets.approve(ch, sb, names=[x for x in new if x in gates.shown(vid, "cast")])
     plan = sb.get("sets") or {}
     lib = sets.library(cid)
-    todo = sum(1 for p in plan.get("places") or [] for a in p["angles"] if not ((lib["places"].get(p["name"]) or {}).get("angles", {}).get(a["id"]) or {}).get("ok"))
+    todo = sum(1 for p in plan.get("places") or [] for a in p["angles"] if a.get("scenes") and not ((lib["places"].get(p["name"]) or {}).get("angles", {}).get(a["id"]) or {}).get("ok"))
     todo += sum(1 for o in plan.get("objects") or [] if not (lib["objects"].get(o["name"]) or {}).get("ok"))
     if not gates.done(vid, "places"):
         gates.expect(vid, "places", PICTURE_S * todo)

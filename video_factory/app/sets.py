@@ -829,14 +829,29 @@ def _compass(cam: dict) -> str:
 COVER_OFF = 35   # degrees a shot's camera may look away from the picture of its place it is drawn on
 
 
+def cam_id(cams: dict, angle) -> str:
+    """The plan's own id of the angle named, '' when it has none: as written, or written another way (the director
+    writes "looking_north_east" for the plan's "looking_north-east"). Tập 4 (2026-12-08): every angle with a hyphen
+    was slugged into an id the plan did not have, and the scene silently took the place's first angle - scene 1's
+    camera stood behind the haystack and Thảo was hidden."""
+    a = str(angle or "").strip()
+    if a in cams:
+        return a
+    s = cast.slug(a) if a else ""
+    return next((k for k in cams if cast.slug(k) == s), "") if s else ""
+
+
 def _cover_angle(sb: dict, place: str, cams: dict, camera: dict) -> str:
     """A new angle of `place` looking the way `camera` looks, from where it stands: added to the plan's cams and to the
     place's angles (its picture is drawn later, like every angle's). Returns its id."""
     d = camera["dir"]
     probe = {"x": camera["x"], "y": camera["y"], "to_x": camera["x"] + d[0] * 10, "to_y": camera["y"] + d[1] * 10}
     way = _compass(probe)
-    n = 1 + sum(1 for k in cams if k == f"looking_{way}" or k.startswith(f"looking_{way}_"))   # not north-east for north
-    aid = f"looking_{way}" + (f"_{n}" if n > 1 else "")
+    # an id as the director's angles are written (a slug): "looking_north-east" was read back as "looking_north_east",
+    # not found, and the scene staged from the place's first angle (cam_id)
+    stem = cast.slug(f"looking_{way}")
+    n = 1 + sum(1 for k in cams if cast.slug(k) == stem or re.fullmatch(re.escape(stem) + r"_\d+", cast.slug(k)))   # not north_east for north
+    aid = stem + (f"_{n}" if n > 1 else "")
     cams[aid] = {**{k: round(float(v), 2) for k, v in probe.items()}, "view": f"{place}, seen looking {way} from inside it"}
     for p in (sb.get("sets") or {}).get("places") or []:
         if p.get("name") == place and not any(a.get("id") == aid for a in p.get("angles") or []):
@@ -884,7 +899,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         if torn.get(place):   # Tập 4 152-155: the pen pulled up at 125-130 stood whole again in the afternoon
             plan = {**plan, "landmarks": [m for m in plan.get("landmarks") or [] if str(m["what"]) not in torn[place]]}
         cams = plan["cams"]
-        angle = cast.slug(str(x.get("angle") or ""))
+        angle = cam_id(cams, x.get("angle"))
         if angle not in cams:
             angle = next(iter(cams), "")
         if not angle:
@@ -1128,10 +1143,21 @@ def staged_breaks(scenes: list[dict], staged: dict[int, dict]) -> list[str]:
     return out
 
 
-def reframe(sb: dict, aspect: float = 16 / 9) -> int:
-    """Each staged scene's blocking computed again from what it keeps (who was where, what lay there, the angle and
-    the frame) - after a change of the projection, with no new staging asked. Returns the scenes reframed."""
+def reframe(sb: dict, aspect: float = 16 / 9, fix: bool = False) -> tuple[int, list[str]]:
+    """Each staged scene's blocking computed again from what it keeps (who was where, what lay there, what was torn
+    down, the angle and the frame) - after a change of the projection, with no new staging asked. fix: what code can
+    correct is corrected first (_autofix: the angle that sees who the scene must show). Returns the scenes reframed and
+    the corrections."""
     plans = (sb.get("sets") or {}).get("plans") or {}
+    raw = (sb.get("sets") or {}).get("staged_raw")
+    if raw:   # the director's own staging, as it was given
+        staged = {int(k): copy.deepcopy(v) for k, v in raw.items()}
+        fixed = []
+        if fix:
+            staged, fixed = _autofix(sb, plans, staged, aspect)
+        _apply_stage(sb, plans, staged, aspect)
+        sb["sets"]["staged_raw"] = {str(i): x for i, x in staged.items()}
+        return sum(1 for sc in sb["scenes"] if sc.get("staged")), fixed
     staged = {}
     for i, sc in enumerate(sb["scenes"]):
         st = sc.get("staged")
@@ -1139,11 +1165,16 @@ def reframe(sb: dict, aspect: float = 16 / 9) -> int:
             staged[i] = {"angle": st["angle"], "time": f"{st['time']}#{i}", "restage": True, "want": st.get("want"),
                          "frame": (st.get("auto") and st.get("was")) or st["frame"],
                          "on": st.get("on") or "", "over": "" if st.get("auto") else st.get("over") or "", "moves": st["present"], "leaves": [],
-                         "put": st["lying"], "take": []}
+                         # (the duck pen pulled down at scene 120 stays down: reframed without it, it stood whole again)
+                         "put": st["lying"], "take": list(st.get("torn") or [])}
+    fixed: list[str] = []
+    if fix:
+        staged, fixed = _autofix(sb, plans, staged, aspect)
     _apply_stage(sb, plans, staged, aspect)
     for i, x in staged.items():   # the moment's own name back (the #i only kept each scene's state its own)
-        sb["scenes"][i]["staged"]["time"] = x["time"].rsplit("#", 1)[0]
-    return len(staged)
+        if sb["scenes"][i].get("staged"):
+            sb["scenes"][i]["staged"]["time"] = x["time"].rsplit("#", 1)[0]
+    return len(staged), fixed
 
 
 def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> tuple[dict[int, dict], list[str]]:
@@ -1188,19 +1219,28 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
         return sum(1 for m in staged_breaks(t["scenes"], staged) if m.startswith(f"scene {k}:")) + \
             sum(1 for w in st.get("want") or [] if w in here and w not in seen)
 
+    def turn(t: dict, k: int, d0: list[float]) -> float:   # degrees between scene k's camera and the way it looked
+        d = ((t["scenes"][k].get("staged") or {}).get("camera") or {}).get("dir") or d0
+        return abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(d0[1], d0[0])) + 180) % 360 - 180)
+
     for i in sorted(staged):
         sc = trial["scenes"][i]
         if not sc.get("staged") or not wrong(trial, i):
             continue
-        best, now = None, wrong(trial, i)
+        # of the angles that do better, the one looking most nearly the way the shot looked: Thảo hidden behind the
+        # haystack (Tập 4 scene 1) is seen from the yard looking the same way at the garden fence the stake came over,
+        # not from the veranda turned round to the gate
+        d0 = ((sc["staged"].get("camera") or {}).get("dir")) or [0.0, 1.0]
+        best, now = None, (wrong(trial, i), 0.0)
         for aid in plans[sc["place"]]["cams"]:
             if aid == sc["staged"]["angle"]:
                 continue
             alt = {**staged, i: {**staged[i], "angle": aid}}
             t2 = copy.deepcopy(sb)
             _apply_stage(t2, copy.deepcopy(plans), alt, aspect)
-            if wrong(t2, i) < now:
-                best, now = aid, wrong(t2, i)
+            got = (wrong(t2, i), turn(t2, i, d0))
+            if got[0] < now[0] or (best and got < now):
+                best, now = aid, got
         if best:
             notes.append(f"scene {i}: use angle '{best}' (from '{sc['staged']['angle']}' it swaps the talk's sides or misses someone it must show)")
             staged[i] = {**staged[i], "angle": best}
@@ -1343,6 +1383,9 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     if fixed:
         log(f"Code tự sửa {len(fixed)} chỗ dàn cảnh: " + "; ".join(fixed[:4]) + ("..." if len(fixed) > 4 else ""))
     issues = _apply_stage(sb, plans, staged, aspect, log)
+    # the director's own staging kept: a later fix of the computing is run again on it (reframe) - rebuilt from the
+    # computed result instead, the code's own changes (a medium turned square on) came back as the director's choice
+    sets["staged_raw"] = {str(i): x for i, x in staged.items()}
     sets["extras"] = extras
     n = sum(1 for sc in scenes if sc.get("staged"))
     breaks = staged_breaks(scenes, staged)
@@ -2121,6 +2164,11 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
             have = entry["angles"].get(a["id"]) or {}
             f = plate(cid, p["name"], a["id"])
             if have.get("ok") and f.exists():
+                continue
+            if not a.get("scenes"):
+                # no scene is taken from it: a camera made for a staging that was later changed (Tập 4, 2026-12-08: 12
+                # of 50 angles - the courtyard looking north-west, the kitchen looking south - would have been drawn
+                # for nothing)
                 continue
             if not f.exists():
                 check()

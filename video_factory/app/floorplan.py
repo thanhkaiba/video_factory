@@ -210,6 +210,40 @@ def lift(t: dict) -> float:
     return 1.4 if "shelf" in w or "altar" in w else 1.0 if "window" in w else 1.8 if "hanging" in w else 0.0
 
 
+HEAD = {"stand": 1.6, "walk": 1.6, "sit": .9, "kneel": 1.1, "crouch": .95, "lie": .4}   # the top of the head, metres
+OPENING = re.compile(r"\b(?:doors?|doorways?|gates?|gateways?|windows?|openings?|arch(?:way)?|paths?|steps?|paving|mats?|trees?)\b")
+
+
+def hidden(plan: dict, c: Camera, p: dict) -> str:
+    """The landmark that stands between the camera and someone's head, '' when they are in sight: a haystack, a house,
+    a hedge taller than the line from the lens to the top of their head where it crosses. Tập 4 scene 1 (2026-12-08):
+    the courtyard's angle stood beside the round haystack and turned to Thảo by the garden fence; the line ran through
+    the stack, the 3D blockout showed a wall of straw and her box on it, and the picture was to draw her there. A
+    door, a gate, a window, a path, a tree (seen past its trunk) hides nobody; nor does what the camera or they stand in."""
+    head = HEAD.get(p.get("pose") or "stand", 1.6)
+    px, py = float(p["x"]), float(p["y"])
+    d = math.hypot(px - c.pos[0], py - c.pos[1])
+    if d < .6:
+        return ""
+    n = max(4, int(d / .1))
+    for m in plan.get("landmarks") or []:
+        h = float(m.get("h") or 0)
+        if h < 1.2 or lift(m) > .05 or ground(m) or inner_part(m, plan) or OPENING.search(str(m.get("what") or "").lower()):
+            continue
+        mx, my = float(m["x"]), float(m["y"])
+        hw, hd = float(m.get("w") or 0) / 2 - .05, float(m.get("d") or 0) / 2 - .05
+        if hw <= 0 or hd <= 0 or (abs(c.pos[0] - mx) < hw and abs(c.pos[1] - my) < hd) or (abs(px - mx) < hw and abs(py - my) < hd):
+            continue
+        for k in range(1, n):
+            f = k / n
+            if d * f < .3 or d * (1 - f) < .35:
+                continue
+            x, y = c.pos[0] + (px - c.pos[0]) * f, c.pos[1] + (py - c.pos[1]) * f
+            if abs(x - mx) < hw and abs(y - my) < hd and h > c.h + (head - c.h) * f:
+                return str(m["what"])
+    return ""
+
+
 def _thing(c: Camera, t: dict) -> dict | None:
     hw, hd, top = float(t.get("w") or .5) / 2, float(t.get("d") or .5) / 2, max(.02, float(t.get("h") or .3))
     z0 = lift(t)
@@ -250,7 +284,9 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"),
                tuple(shot["place"]) if shot.get("place") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
-    figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
+    # (someone behind a haystack or a house is not in the picture: left out, the staging finds an angle that sees them)
+    figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))
+            and (p["who"] == ots or not hidden(plan, c, p))]
     near = next((f for f in figs if f["who"] == ots), None) if ots else None
     if near:
         # whoever is behind the near shoulder is hidden by it: drawn, they were squeezed in at the edge beside that back
@@ -322,7 +358,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
     # (low in the frame and not steeply, so the place and whoever is in it stay in the picture behind)
     pitch = max(0.0, math.atan2(c.h - aim[1], aim[0]) - math.atan(.7 * c.tv))
     c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, math.degrees(2 * math.atan(c.th)), aspect, pitch)
-    figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
+    figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks))) and not hidden(plan, c, p)]
     seats(figs, people, plan)
     objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m) and not inner_part(m, plan))] if (o := _thing(c, t))), key=lambda o: o["depth"])
     resting(objs, things, plan)
