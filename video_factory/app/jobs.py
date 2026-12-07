@@ -256,7 +256,7 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     taught = learn.fixes(sb, prompt, place_look)
     # bodies said right after the scene, in positive words (a negative prompt does nothing at CFG 1): the owner's most
     # common rejection is a face, a hand or a leg drawn wrong
-    body = BODY_WORDS if people and _PEOPLE.search(prompt or "") else ""
+    body = BODY_WORDS if people and _PEOPLE.search(images.positive(prompt or "")) else ""   # "No people." names nobody
     parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         parts = [_no_bodies(str(p)) if p else p for p in parts]
@@ -895,8 +895,10 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
     return box
 
 
-# what the director's sets step writes into each scene (sets.plan)
-SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as")
+# what the director's sets step writes into each scene (sets.plan). The blocking (layout, things, horizon) too: without
+# it no scene had a layout in the real run, FLUX 3's boxes were never sent and every picture placed its people anew
+# (Tập 4, 2026-12-07: the trial sketches read plan.json directly and looked right)
+SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as", "layout", "things", "horizon")
 
 
 def _variants(ch: dict, sb: dict, log) -> None:
@@ -2604,9 +2606,13 @@ def run_pipeline(vid: int) -> None:
 
     def brief(i: int, sc: dict, note: str = "") -> tuple[str, list]:
         """One scene's prompt and reference pictures (who is in it, its place, the sides' dress and arms)."""
+        # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included - with
+        # "No people." read as people, Tập 4's egg basket got "every person drawn whole... two arms, two legs" and a boy
+        # sat down at the table (2026-12-07)
+        anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
         if use_sets:   # the approved sets: two faces at most, the place from this camera position, one main object
             here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-            prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here)
+            prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
             if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
                 got, head, table = sets.scene_boxes(ch, sb, sc, (w, h))
                 if table:
@@ -2622,7 +2628,7 @@ def run_pipeline(vid: int) -> None:
         shown = [x for x in sc.get("factions") or [] if x in side_looks] if martial else []
         dress = " ".join(f"{x} soldiers: {side_looks[x]}." for x in shown)
         here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here)
+        prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {dress}" if dress else "") + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
         whole = bool(bodies) and sc.get("shot") != "close"   # anything wider than a face: the full-length picture
         refs = [(bodies.get(x) if whole else None) or faces[x] for x in who]
         place = sc.get("place") if sc.get("place") in places and sc.get("shot") in PLACE_SHOTS else ""

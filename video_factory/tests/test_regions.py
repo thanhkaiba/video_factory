@@ -173,6 +173,40 @@ class RegionsTest(unittest.TestCase):
                 if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
                     self.assertIn(v[0], wf)
 
+    def test_no_people_draws_nobody(self):
+        # Tập 4's egg basket: "No people." was read as people and the body words brought a boy to the table
+        from app import jobs
+        cfg = {"style_prompt": "2D film still, softly blurred behind the people, natural hands and limbs, expressive faces"}
+        p = jobs._full_prompt(cfg, "A basket of duck eggs on a plank table. No people. Close view.", None, people=False)
+        self.assertNotIn("person", p)
+        self.assertNotRegex(p, r"\b(people|hands|faces|legs)\b")
+        self.assertIn("duck eggs", p)
+        p = jobs._full_prompt({}, "A basket of duck eggs on a plank table. No people.", None)   # even when not told
+        self.assertNotIn("two legs", p)
+        self.assertIn("two legs", jobs._full_prompt({}, "A woman counts duck eggs.", None))
+
+    def test_the_directors_blocking_reaches_the_storyboard(self):
+        # sets.plan works on a copy; _sets_take puts its choices in the real storyboard. The blocking went missing there
+        # (Tập 4, 2026-12-07): no scene had a layout and Klein never got its boxes
+        from unittest import mock
+
+        from app import jobs
+        vid = 9901
+        sb = {"scenes": [{"narration": "a", "image_prompt": "x" * 50, "cast": ["Cường"]}]}
+
+        def plan(ch, work, log):   # what the director's plan writes into the copy
+            work["sets"] = {"places": [], "objects": []}
+            work["scenes"][0].update(layout=self.sc["layout"], horizon=.42, clip="still",
+                                     things=[{"what": "a brass tray", "x": .4, "y": .8, "w": .2, "h": .1}])
+
+        with mock.patch.object(sets, "give_marks", return_value=[]), mock.patch.object(sets, "plan", plan), \
+                mock.patch.object(jobs, "_variants", lambda *a: None):
+            self.assertTrue(jobs._sets_take(jobs._sets_prep(self.ch, sb, lambda m: None), sb, vid, lambda m: None))
+        got = json.loads((jobs.project_dir(vid) / "storyboard.json").read_text(encoding="utf-8"))["scenes"][0]
+        self.assertEqual(got["layout"], self.sc["layout"])
+        self.assertEqual(got["things"][0]["what"], "a brass tray")
+        self.assertEqual(got["horizon"], .42)
+
 
 if __name__ == "__main__":
     unittest.main()
