@@ -57,6 +57,12 @@ class LookForView(unittest.TestCase):
         self.assertNotIn("back wall", got)
         self.assertIn("duck pen", got)
         self.assertEqual(sets._heads("mustard rows near the house"), {"mustard", "row"})
+        # and "behind the house" itself: the garden looking north at its hedge got the house drawn in (Tập 4)
+        self.assertNotIn("house", got)
+        self.assertTrue(got.startswith("The garden: straight rows"), got)
+        # where the house is in view, it stays
+        both = sets.look_for_view(look, garden, ["damp-stained back wall of the house", "mustard rows near the house"])
+        self.assertIn("behind the house", both)
 
     def test_a_wall_shelf_is_a_shelf(self):
         # Tập 4, Bà Nhung's room toward the door: the lamp shelf (by the bed, behind the camera) stayed in the look

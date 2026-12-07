@@ -2094,12 +2094,14 @@ _STUFF = {"brick", "bricks", "bamboo", "stone", "wooden", "wood", "straw", "clay
           "east", "west", "north", "south", "side", "front", "back", "small", "big", "old", "single", "storey", "plain"}
 
 
+_PREP = r"\b(?:with|of|on|around|along|beside|under|in|near|by|behind|across|at|to|from|over|against|into)\b"
+
+
 def _heads(what: str) -> set[str]:
     """The nouns a landmark is called by in a place's look: 'thatched kitchen hut' -> {kitchen, hut}."""
     # (where it is is not what it is: "mustard rows near the house" named the house and "the", and the look's sentence
     # on the house's back wall stayed in the garden's view out from the back door - a house was drawn there, Tập 4)
-    core = re.split(r"\b(?:with|of|on|around|along|beside|under|in|near|by|behind|across|at|to|from|over|against|into)\b",
-                    what.lower())[0]
+    core = re.split(_PREP, what.lower())[0]
     words = [x.rstrip("s") for x in re.findall(r"[a-z]+", core) if x not in _STUFF and x not in ("the", "and") and len(x) > 2]
     return set(words[-2:])
 
@@ -2108,7 +2110,20 @@ def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
     """The place's look less what this camera does not see: a sentence about a landmark out of view is left out, and a
     clause of it where the sentence is also about what is in view. Tập 4: the courtyard's look, "in front of a low
     single-storey house ... veranda pillars", drew the house into the view from the veranda looking out at the gate."""
+    from . import blockout
+
     marks = [m for m in plan.get("landmarks") or [] if not floorplan.ground(m) and not floorplan.inner_part(m, plan)]
+    # where the place lies ("the garden behind the house") said in a view with no building in it: the back garden
+    # looking north at its hedge got the house drawn in (Tập 4). The building's words go with the words placing it
+    unseen_b = {w for m in marks if m["what"] not in seen and blockout.kind(m["what"], float(m.get("h") or 0), bool(plan.get("indoor"))) == "building"
+                for w in re.findall(r"[a-z]+", m["what"].lower()) if w not in ("the", "of", "and", "with")}
+    # (the words of what is in view, up to its first "near/of ...": "mustard rows near the house" is no house in view)
+    unseen_b -= {w for x in seen for w in re.findall(r"[a-z]+", re.split(_PREP, x.lower())[0])}
+    unseen_b &= {"house", "home", "hut", "hall", "building", "cottage", "shed", "kitchen", "barn", "temple", "shrine", "school"}
+    if unseen_b:
+        alts = "|".join(sorted(unseen_b))
+        look = re.sub(rf"\s+(?:behind|beside|next to|near|by|in front of|against|around)\s+(?:the|a|an)\s+(?:[\w-]+\s+){{0,2}}?(?:{alts})s?\b",
+                      "", look, flags=re.I)
     inn =set().union(*(_heads(x) for x in seen)) if seen else set()
     out_ = set().union(*(_heads(m["what"]) for m in marks if m["what"] not in seen)) - inn if marks else set()
     # a word that only says what kind an unseen thing is, and that names part of a thing in view, is no sign of it: the
