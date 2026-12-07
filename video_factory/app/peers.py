@@ -12,6 +12,7 @@ import json
 import socket
 import ssl
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -30,7 +31,7 @@ def card() -> dict:
     except ValueError:
         comfy = 8188
     return {"app": "video-factory", "name": name, "version": updater.version(), "working": int(jobs.working() or 0),
-            "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy}
+            "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands"))}
 
 
 def _get(url: str, timeout: float = 4) -> dict:
@@ -48,6 +49,7 @@ def _look(p: dict) -> dict | None:
         return None
     why = "không cho mượn card" if not c.get("lend") else "đang làm video của nó" if c.get("working") else ""
     return {"name": str(c.get("name") or p["host"]), "host": p["host"], "url": url, "ip": p["ip"], "version": str(c.get("version") or ""),
+            "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
@@ -67,3 +69,34 @@ def helpers() -> list[str]:
     if not (config.get("helpers_on") and config.get("help_images")):
         return []
     return [p["comfy_url"] for p in scan() if p["free"]]
+
+
+def _post(url: str, body: dict, headers: dict, timeout: float = 30) -> dict:
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
+            return json.loads(r.read(500_000) or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read()).get("detail")
+        except Exception:  # noqa: BLE001
+            why = ""
+        raise ValueError(str(why or f"Máy kia trả lời lỗi {e.code}.")) from None
+
+
+def tell(url: str, prompt: str) -> dict:
+    """Send a request to the AI on another of the owner's machines (it runs commands there: download a missing model,
+    repair a broken file...). Only a machine found around, and only when it takes commands. Returns its task."""
+    prompt = str(prompt or "").strip()
+    peer = next((p for p in scan() if p["url"] == str(url or "").rstrip("/")), None)
+    if not peer:
+        raise ValueError("Không thấy máy này trong các máy xung quanh. Bấm Tìm lại rồi thử lại.")
+    if not prompt:
+        raise ValueError("Viết yêu cầu trước.")
+    return _post(f"{peer['url']}/api/system/agent", {"prompt": prompt}, {"X-VF-Peer": card()["name"].encode("ascii", "replace").decode()})
+
+
+def refused(method: str, path: str, headers) -> bool:
+    """Another machine's request that changes something here, while this machine takes no commands ("Nhận lệnh từ máy
+    khác" off). It is still found and seen (GET), and the owner's own browser is never another machine."""
+    return bool(headers.get("x-vf-peer")) and method not in ("GET", "HEAD", "OPTIONS") and not config.get("peer_commands")

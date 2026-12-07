@@ -108,6 +108,10 @@ async def same_origin_only(request: Request, call_next):
         if not accounts.allowed(u, request.method, path, lambda vid: (db.get_video(vid) or {}).get("channel_id")):
             return JSONResponse({"detail": "Tài khoản admin không có quyền ở đây: hỏi admin tổng."}, status_code=403)
         request.state.user = u
+    from . import peers as _peers
+
+    if _peers.refused(request.method, path, request.headers):
+        return JSONResponse({"detail": "Máy này đang tắt nhận lệnh từ máy khác (Cài đặt → Máy xung quanh)."}, status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         site = request.headers.get("sec-fetch-site")
@@ -3225,6 +3229,17 @@ def api_peers(fresh: int = 0):
     st = tailnet.status()
     note = "" if st["online"] else "Máy này chưa vào mạng Tailscale nên không thấy máy nào khác." if st["installed"] else "Máy này chưa cài Tailscale nên không thấy máy nào khác."
     return {"me": {**peers.card(), "ip": st["ip"], "dns": st["name"]}, "machines": peers.scan(force=bool(fresh)) if st["online"] else [], "note": note}
+
+
+@app.post("/api/peers/tell")
+def api_peers_tell(body: dict):
+    """Send a request to the AI on another of the owner's machines (it runs commands there)."""
+    from . import peers
+
+    try:
+        return peers.tell(str(body.get("url") or ""), str(body.get("prompt") or ""))
+    except ValueError as e:
+        _fail(e)
 
 
 @app.get("/api/system/tailscale")

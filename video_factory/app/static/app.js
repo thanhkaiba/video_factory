@@ -4001,7 +4001,12 @@ function renderSettings() {
     <div class="row" style="margin-top:6px"><button class="btn small" id="helpers-scan" type="button">Quét máy phụ (qua portal)</button><span id="helpers-list" class="muted"></span></div>
     <h3>Máy xung quanh</h3>
     <div class="muted" style="margin-bottom:6px">Các máy khác của bạn đang bật trong mạng Tailscale và đang chạy app này. Mỗi máy tự quản hàng đợi của nó; máy nào rảnh và cho mượn thì vẽ giúp máy này khi bật "Dùng máy phụ". Không qua portal.</div>
+    <div class="grid">${chk("peer_commands", "Nhận lệnh từ máy khác của bạn")}</div>
     <div class="row" style="margin-top:6px"><button class="btn small" id="peers-scan" type="button">Tìm lại</button></div>
+    <div style="margin-top:8px"><label>Gửi lệnh cho AI trên một máy khác (vd: tải lại model bị thiếu, sửa file lỗi)</label>
+      <div class="row" style="gap:8px;align-items:center"><select id="peer-to" class="fit" style="max-width:260px"></select></div>
+      <textarea id="peer-prompt" rows="2" style="margin-top:6px" placeholder="Vd: kiểm tra model FLUX 3 Klein trong ComfyUI, thiếu hay hỏng thì tải lại"></textarea>
+      <div class="row" style="margin-top:6px"><button class="btn small" id="peer-tell" type="button">Gửi lệnh</button><span id="peer-told" class="muted"></span></div></div>
     <div id="peers-list" class="muted" style="margin-top:6px">Đang tìm…</div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("fish_url", "Máy chủ Fish Audio S2 Pro (WSL/Docker)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
@@ -4097,9 +4102,17 @@ function renderSettings() {
       const r = await api("/api/peers" + (fresh ? "?fresh=1" : ""));
       const me = `<div>Máy này: <b>${esc(r.me.name)}</b>${r.me.dns ? ` · ${esc(r.me.dns)}` : ""} · bản ${esc(r.me.version)}</div>`;
       box.innerHTML = me + (r.note ? `<div>${esc(r.note)}</div>` : r.machines.length ? r.machines.map((m) =>
-        `<div><a href="${esc(m.url)}" target="_blank" rel="noopener"><b>${esc(m.name)}</b></a> (${esc(m.host)}) · bản ${esc(m.version)} · ${m.free ? '<span class="badge ok">rảnh, nhờ được</span>' : `<span class="badge warn">${esc(m.why)}</span>`}</div>`).join("") : "<div>Không thấy máy nào khác đang chạy app.</div>");
+        `<div><a href="${esc(m.url)}" target="_blank" rel="noopener"><b>${esc(m.name)}</b></a> (${esc(m.host)}) · bản ${esc(m.version)} · ${m.free ? '<span class="badge ok">rảnh, nhờ được</span>' : `<span class="badge warn">${esc(m.why)}</span>`}${m.commands ? "" : ' · <span class="muted">không nhận lệnh</span>'}</div>`).join("") : "<div>Không thấy máy nào khác đang chạy app.</div>");
+      if ($("#peer-to")) $("#peer-to").innerHTML = r.machines.filter((m) => m.commands).map((m) => `<option value="${esc(m.url)}">${esc(m.name)}</option>`).join("") || '<option value="">(chưa thấy máy nào nhận lệnh)</option>';
     } catch (err) { box.textContent = err.message || String(err); }
   };
+  if ($("#peer-tell")) $("#peer-tell").onclick = () => act(async () => {
+    const url = $("#peer-to").value, prompt = $("#peer-prompt").value.trim();
+    if (!url) throw new Error("Chưa có máy nào để gửi.");
+    if (!prompt) throw new Error("Viết yêu cầu trước.");
+    await api("/api/peers/tell", "POST", { url, prompt });
+    $("#peer-prompt").value = ""; $("#peer-told").innerHTML = `Đã gửi. Xem tiến độ ở <a href="${esc(url)}" target="_blank" rel="noopener">trang của máy đó</a> (Cài đặt → Trạng thái).`;
+  });
   if ($("#peers-scan")) { $("#peers-scan").onclick = () => act(() => drawPeers(true)); drawPeers(false); }
   if ($("#helpers-scan")) $("#helpers-scan").onclick = () => act(async () => {
     const r = await api("/api/helpers");

@@ -93,3 +93,53 @@ class PeersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandsTest(unittest.TestCase):
+    """A machine short of a model or with a broken file is told what to do from another one (the owner, 2026-12-07:
+    "có option đẩy lệnh qua các máy, và các máy cũng có setting là nhận lệnh và cho nhờ gen (mặc định bật)")."""
+
+    def setUp(self):
+        peers._mem.update(at=9e12, list=[{"name": "Máy 5070", "host": "clawride", "url": "https://clawride.tail1.ts.net:8765", "ip": "100.101.197.27",
+                                           "version": "x", "working": 0, "lend": True, "free": True, "why": "", "comfy_url": "http://100.101.197.27:8188"}])
+        self.addCleanup(lambda: peers._mem.update(at=0.0, list=[]))
+
+    def test_both_settings_are_on_by_default(self):
+        self.assertTrue(config.DEFAULTS["peer_commands"])
+        self.assertTrue(config.DEFAULTS["lend_gpu"])
+
+    def test_a_command_goes_straight_to_that_machine_and_says_who_sent_it(self):
+        sent = {}
+
+        def post(url, body, headers, timeout=0):
+            sent.update(url=url, body=body, headers=headers)
+            return {"id": 1, "status": "running"}
+
+        with mock.patch.object(peers, "_post", side_effect=post):
+            got = peers.tell("https://clawride.tail1.ts.net:8765", "tải lại model Klein bị hỏng")
+        self.assertEqual(sent["url"], "https://clawride.tail1.ts.net:8765/api/system/agent")
+        self.assertEqual(sent["body"], {"prompt": "tải lại model Klein bị hỏng"})
+        self.assertTrue(sent["headers"]["X-VF-Peer"])
+        self.assertEqual(got["status"], "running")
+
+    def test_only_a_machine_found_around_can_be_told(self):
+        with mock.patch.object(peers, "_post") as post:
+            with self.assertRaises(ValueError):
+                peers.tell("https://evil.example.com:8765", "x")
+            with self.assertRaises(ValueError):
+                peers.tell("https://clawride.tail1.ts.net:8765", "  ")
+            post.assert_not_called()
+
+    def test_a_machine_that_takes_no_commands_refuses_another_machines_request(self):
+        vals = {"peer_commands": False}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))):
+            self.assertTrue(peers.refused("POST", "/api/system/agent", {"x-vf-peer": "JUMP-WINDOWS"}))
+            self.assertFalse(peers.refused("GET", "/api/peer", {"x-vf-peer": "JUMP-WINDOWS"}))   # still found and seen
+            self.assertFalse(peers.refused("POST", "/api/system/agent", {}))                      # the owner's own browser
+            vals["peer_commands"] = True
+            self.assertFalse(peers.refused("POST", "/api/system/agent", {"x-vf-peer": "JUMP-WINDOWS"}))
+
+    def test_the_card_says_whether_it_takes_commands(self):
+        from app import jobs
+        with mock.patch.object(jobs, "working", return_value=0):
+            self.assertIn("commands", peers.card())
