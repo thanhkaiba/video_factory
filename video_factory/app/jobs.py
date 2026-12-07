@@ -4530,6 +4530,10 @@ def _rent_turn() -> bool:
     if rent.live() or _ahead["vid"] or config.get("write_ahead") is False:
         return False
     queued = sorted((x for x in db.list_videos() if x["status"] == "queued"), key=lambda x: (1 if x["meta"].get("later") else 0, x["id"]))
+    # a video waiting only to be drawn on this machine and the lent ones rents nothing: it goes first. Written here
+    # (in this loop, one per turn), the scripts of 42 queued videos would have come before Tập 4's pictures (2026-12-08)
+    if any(pictures_only(x) and not x["meta"].get("later") for x in queued):
+        return False
     for x in queued:
         ch = db.get_channel(x["channel_id"])
         sb = load_storyboard(x["id"])
