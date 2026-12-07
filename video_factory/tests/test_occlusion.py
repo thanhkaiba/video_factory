@@ -103,5 +103,38 @@ class UnusedAnglesNotDrawn(unittest.TestCase):
         self.assertEqual([n["angle"] for n in new], ["beside_stack"])
 
 
+class NoReferenceWithAnUnseenBuilding(unittest.TestCase):
+    def test_the_house_of_the_first_view_is_not_given_to_the_view_without_it(self):
+        # Tập 4: the courtyard toward the kitchen, given the veranda view as image 2, drew the house as a second hut
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        tmp = Path(tempfile.mkdtemp())
+        plan = {"size": 20, "indoor": False, "spots": {}, "landmarks": [
+            {"what": "low tiled house", "x": 10, "y": 18, "w": 14, "d": 4, "h": 4.5},
+            {"what": "thatched kitchen hut", "x": 2, "y": 9, "w": 3, "d": 4, "h": 2.8},
+            {"what": "bamboo hedge west", "x": .3, "y": 10, "w": .6, "d": 18, "h": 3}],
+            "cams": {"toward_veranda": {"x": 10, "y": 6, "to_x": 10, "to_y": 18, "view": "north"},
+                     "toward_kitchen": {"x": 16, "y": 10, "to_x": 2, "to_y": 7, "view": "west"}}}
+        sb = {"sets": {"plans": {"yard": plan}, "objects": [], "places": [{"name": "yard", "look": "a yard", "angles": [
+            {"id": "toward_veranda", "view": "north", "view_vi": "", "scenes": [0]},
+            {"id": "toward_kitchen", "view": "west", "view_vi": "", "scenes": [1]}]}]}, "scenes": [{}, {}]}
+        got = {}
+
+        def gen2(ch, sb_, prompt, w, h, out, refs=None, **k):
+            got[out.stem] = [r.name for r in refs or []]
+            out.write_bytes(b"x")
+        bo = tmp / "bo.png"
+        bo.write_bytes(b"x")
+        with mock.patch.object(sets, "library", return_value={"places": {}, "objects": {}}), mock.patch.object(sets, "save_library"), \
+                mock.patch.object(sets, "plate", side_effect=lambda cid, p, a: tmp / f"{a}.png"), \
+                mock.patch.object(sets, "place_blockout", return_value=bo), mock.patch.object(sets, "same_view", return_value=False), \
+                mock.patch.object(sets, "_gen", side_effect=gen2):
+            sets.draw_places({"id": 1}, sb, lambda m: None)
+        self.assertEqual(got["toward_veranda"], ["bo.png"])
+        self.assertEqual(got["toward_kitchen"], ["bo.png"])   # no veranda picture with its house
+
+
 if __name__ == "__main__":
     unittest.main()

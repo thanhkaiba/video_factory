@@ -270,7 +270,7 @@ def _thing(c: Camera, t: dict) -> dict | None:
 
 
 def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[dict], aspect: float,
-          keep: set[str] | None = None) -> dict:
+          keep: set[str] | None = None, cap: int = 6) -> dict:
     """One scene's blocking from the plan: {people, things, horizon, camera}. `people`: everyone in the place now
     ({who, x, y, pose, faces}); `things`: the movable things lying there now ({what, x, y, w, d, h}); `shot`: {frame, on,
     over}. The landmarks and things in view become object boxes (the scene's own props in `keep` first, then the
@@ -312,7 +312,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
         horizon = .5
     keep = keep or set()
     objs.sort(key=lambda o: (not any(k in o["what"].lower() for k in keep), -(o["w"] * o["h"]) / max(.5, o["depth"])))
-    return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < horizon < .98 else round(horizon, 3),
+    return {"people": figs, "things": objs[:cap], "horizon": None if plan.get("indoor") or not .02 < horizon < .98 else round(horizon, 3),
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
                        "height": c.h, **c.lens(), "shift": round(horizon - .5, 3)}}
 

@@ -2032,7 +2032,21 @@ def plate_view(sets: dict, place: str, angle: str, size: tuple[int, int]) -> lis
     if not cam:
         return []
     w, h = size
-    return floorplan.frame(plan, cam, {"frame": "wide"}, [], [], w / h)["things"]
+    # (an empty place has room for more than a scene's six: the garden's banana clump, seventh from the gable, was
+    # left out of the words and drawn as a mossy boulder where the 3D view had it)
+    return floorplan.frame(plan, cam, {"frame": "wide"}, [], [], w / h, cap=10)["things"]
+
+
+def buildings_seen(plan: dict | None, angle: str) -> set[str]:
+    """The buildings (a house, a hut) an angle's camera sees on the floor plan."""
+    from . import blockout
+
+    cam = ((plan or {}).get("cams") or {}).get(angle)
+    if not cam:
+        return set()
+    return {t["what"] for t in floorplan.frame(plan, cam, {"frame": "wide"}, [], [], 1216 / 832, cap=20)["things"]
+            if any(m["what"] == t["what"] and blockout.kind(m["what"], float(m.get("h") or 0), bool(plan.get("indoor"))) == "building"
+                   for m in plan.get("landmarks") or [])}
 
 
 def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
@@ -2205,6 +2219,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 # where the house, the fences and the haystack stand (Tập 4: the yard's fences drawn at the kitchen door
                 # and against the house from the plan's words and boxes alone; with the blockout, where the plan has them)
                 bo = place_blockout(sb, p["name"], a["id"], f)
+                if bo and ref and buildings_seen(fp, first_id) - buildings_seen(fp, a["id"]):
+                    # the 3D view gives the layout; a reference showing a building this camera does not see brought it
+                    # in anyway (the courtyard toward the kitchen: the veranda's house drawn as a second hut, Tập 4)
+                    ref = None
                 if bo:
                     head = (f"Image 1 is a rough grey-box 3D model of {p['name']} seen from this exact camera ({a['view']}). "
                             "Keep the layout, the perspective and the place and size of every building, roof, fence, hedge, "
