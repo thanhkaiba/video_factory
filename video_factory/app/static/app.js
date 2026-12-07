@@ -2004,8 +2004,16 @@ const tempCls = (t) => t == null ? "" : t >= 83 ? "bad" : t >= 72 ? "warn" : "ok
 const gb = (a, b) => a == null ? "–" : `${a}${b ? ` / ${b}` : ""} GB`;
 function machState(m) {
   if (m.working) return ["Đang làm video", "warn"];
+  if (m.doing?.length && !m.lent_to) return ["Đang làm việc", "warn"];
   if (m.lent_to) return [`Đang cho ${m.lent_to} mượn`, "warn"];
   return [m.lend === false ? "Rảnh · không cho mượn" : "Rảnh", "ok"];
+}
+const secsVi = (n) => n == null ? "" : n < 60 ? `${n} giây` : `${Math.floor(n / 60)} phút`;
+function doingHtml(list) {
+  if (!list?.length) return "";
+  return `<span class="mb-doing">${list.slice(0, 4).map((d) => `<span class="mb-job"><span class="mb-what">${esc(d.what)}</span>${d.pct != null
+    ? `<span class="mb-bar" role="progressbar" aria-valuenow="${d.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(2, Math.min(100, d.pct))}%"></i></span><b>${d.pct}%</b>`
+    : `<small class="muted">${d.secs != null ? "đã " + secsVi(d.secs) : "đang chạy"}</small>`}</span>`).join("")}${list.length > 4 ? `<small class="muted">và ${list.length - 4} việc khác</small>` : ""}</span>`;
 }
 function drawBoard() {
   const box = $("#mach-board .mb-grid"); if (!box) return;
@@ -2015,6 +2023,7 @@ function drawBoard() {
       ${g ? `<span class="mb-gpu">${esc(g.name.replace(/^NVIDIA (GeForce )?/, ""))}</span>
       <span class="mb-nums"><span class="mb-temp ${tempCls(g.temp)}"><b>${g.temp ?? "–"}°C</b><small>nhiệt độ card</small></span><span><b>${g.util ?? "–"}%</b><small>card đang chạy</small></span><span><b>${g.mem_used_gb ?? "–"}/${g.mem_total_gb ?? "–"}</b><small>GB bộ nhớ card</small></span></span>`
         : `<span class="mb-gpu muted">${m.stats ? "Không đọc được card đồ hoạ" : "Online, chưa đọc được thông số (máy đang chạy bản cũ: cập nhật là có)"}</span>`}
+      ${doingHtml(m.doing)}
       ${m.stats ? `<span class="mb-sub">CPU ${st.cpu ?? "–"}%${st.cpu_temp != null ? ` · ${st.cpu_temp}°C` : ""} · RAM ${gb(st.ram_used_gb, st.ram_total_gb)} · ổ trống ${gb(st.disk_free_gb)}</span>` : ""}
     </button>`; }).join("") || '<p class="muted">Chưa thấy máy nào.</p>';
   box.querySelectorAll(".mb-m").forEach((b) => { b.onclick = () => machAsk(boardRows[+b.dataset.i]); });
@@ -2029,7 +2038,7 @@ function machAsk(m) {
   const st = m.stats || {}, row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
   const details = () => `<table class="mb-tbl">${(st.gpus || []).map((g, i) => row(`Card ${(st.gpus.length > 1 ? i + 1 : "")}`, `${esc(g.name)}<br>${g.temp ?? "–"}°C · chạy ${g.util ?? "–"}% · bộ nhớ ${g.mem_used_gb}/${g.mem_total_gb} GB${g.power_w != null ? ` · ${g.power_w} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`)).join("")}
     ${row("CPU", `${st.cpu ?? "–"}%${st.cpu_temp != null ? ` · ${st.cpu_temp}°C` : " · Windows không cho đọc nhiệt độ CPU"}`)}${row("RAM", gb(st.ram_used_gb, st.ram_total_gb))}${row("Ổ dữ liệu", `trống ${gb(st.disk_free_gb, st.disk_total_gb)}`)}
-    ${row("Trạng thái", esc(machState(m)[0]))}${row("Phiên bản", esc(m.version || ""))}</table>`;
+    ${row("Trạng thái", esc(machState(m)[0]))}${m.doing?.length ? row("Đang làm", (m.doing || []).map((d) => `${esc(d.what)}${d.pct != null ? ` — <b>${d.pct}%</b>` : d.secs != null ? ` — đã ${secsVi(d.secs)}` : ""}`).join("<br>")) : ""}${row("Phiên bản", esc(m.version || ""))}</table>`;
   const ask = () => { d.innerHTML = `<form method="dialog"><header><h2>${esc(m.name)}${m.me ? " (máy này)" : ""}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header>
     <div class="mb-btns"><button type="button" class="btn" id="mb-see" ${m.stats ? "" : "disabled"}>Xem thông số</button>${m.me ? `<a class="btn primary" href="#/system">Mở trang Hệ thống</a>` : `<a class="btn primary" href="${esc(m.url)}" target="_blank" rel="noopener">Truy cập trang máy này</a>`}</div></form>`;
     $("#mb-see").onclick = () => { d.querySelector(".mb-btns").outerHTML = details(); }; d.querySelectorAll("a").forEach((a) => { a.onclick = () => d.close(); }); };

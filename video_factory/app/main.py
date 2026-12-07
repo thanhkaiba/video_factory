@@ -3259,7 +3259,7 @@ def api_peer_stats():
     """This machine's numbers for another of the owner's machines (its home page's machines board)."""
     from . import peers, remote
 
-    return {**peers.card(), "stats": remote.snapshot()}
+    return {**peers.card(), "stats": remote.snapshot(), "doing": peers.doing()}
 
 
 @app.get("/api/peers/board")

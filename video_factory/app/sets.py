@@ -22,7 +22,7 @@ import re
 import time
 from pathlib import Path
 
-from . import cast, config, cutout, floorplan, layout, llm
+from . import activity, cast, config, cutout, floorplan, layout, llm
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
@@ -1543,6 +1543,16 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
 
 
 def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> None:
+    from .pipeline import images
+
+    images._tls.label = f"Ảnh mẫu {who['name']} · {VIEW_VI[view]}"   # the machines board says what a lent machine draws
+    try:
+        _draw_view_once(ch, sb, who, view, fault)
+    finally:
+        images._tls.label = None
+
+
+def _draw_view_once(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> None:
     cid = ch["id"]
     head = pic(cid, who["name"], "portrait")
     front = pic(cid, who["name"], "front")
@@ -1612,11 +1622,14 @@ def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa:
             continue
         log(f"Vẽ bộ ảnh nhân vật {name}: " + ", ".join(VIEW_VI[v] for v in missing) + ".")
         faults: dict[str, str] = {}
+        key = f"sheet:{cid}:{name}"
         for attempt in range(3):
-            for v in VIEWS:
-                if v in missing or v in faults:
-                    check()
-                    _draw_view(ch, sb, who, v, faults.get(v, ""))
+            todo = [v for v in VIEWS if v in missing or v in faults]
+            activity.begin(key, f"Vẽ ảnh mẫu {name}" + (f" (lượt {attempt + 1})" if attempt else ""), total=len(todo))
+            for k, v in enumerate(todo):
+                check()
+                _draw_view(ch, sb, who, v, faults.get(v, ""))
+                activity.step(key, k + 1)
             missing = []
             if not qa:
                 break
@@ -1632,6 +1645,7 @@ def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa:
             if "portrait" in faults:   # every other view is drawn from the face: a new face takes them all again
                 faults = {v: faults.get(v, "") for v in VIEWS}
             log(f"Bộ ảnh {name} chưa khớp ({'; '.join(f'{VIEW_VI[k]}: {x}' for k, x in faults.items() if x)}): vẽ lại lượt {attempt + 2}.")
+        activity.end(key)
         new.append(name)
     return new
 
