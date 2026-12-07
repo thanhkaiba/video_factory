@@ -58,6 +58,37 @@ class LookForView(unittest.TestCase):
         self.assertIn("duck pen", got)
         self.assertEqual(sets._heads("mustard rows near the house"), {"mustard", "row"})
 
+    def test_a_wall_shelf_is_a_shelf(self):
+        # Tập 4, Bà Nhung's room toward the door: the lamp shelf (by the bed, behind the camera) stayed in the look
+        # because "wall" of "wall shelf" was read as the wall in view, and the lamp was drawn by the door
+        room = {"landmarks": [{"what": "south plain wall", "x": 2, "y": .1, "w": 4, "d": .1, "h": 2.6},
+                              {"what": "plank door with wooden latch", "x": 2, "y": .15, "w": .9, "d": .1, "h": 1.9},
+                              {"what": "narrow wall shelf with kerosene lamp", "x": 3.8, "y": 3.5, "w": .2, "d": .8, "h": .1, "z": 1.4}]}
+        look = ("A small dim room with a damp-stained yellow lime-washed wall. A narrow wall shelf holds a small glass "
+                "kerosene lamp with a bulbous glass chimney. A weathered plank door with a wooden latch.")
+        got = sets.look_for_view(look, room, ["south plain wall", "plank door with wooden latch"])
+        self.assertNotIn("shelf", got)
+        self.assertNotIn("lamp", got)
+        self.assertIn("door", got)
+
+    def test_a_clause_after_a_semicolon_about_what_is_behind_goes(self):
+        kitchen = {"landmarks": [{"what": "clay hearth with three fire-blackened supports", "x": 1, "y": 3, "w": 1, "d": 1, "h": .4},
+                                 {"what": "bright bamboo-framed doorway", "x": 2, "y": .1, "w": 1, "d": .1, "h": 1.8}]}
+        look = ("A clay hearth of three blackened supports holds dented pots; a low bright doorway with a bamboo frame "
+                "looks out onto the courtyard.")
+        got = sets.look_for_view(look, kitchen, ["clay hearth with three fire-blackened supports"])
+        self.assertIn("hearth", got)
+        self.assertNotIn("doorway", got)
+
+    def test_a_kind_word_of_an_unseen_thing_does_not_take_what_is_seen(self):
+        # the kitchen's rice bin behind the camera took "rice straw ... heaped in a corner" out of the hearth's view
+        kitchen = {"landmarks": [{"what": "heap of rice straw", "x": 1, "y": 3, "w": 1, "d": 1, "h": .8},
+                                 {"what": "rice bin", "x": 2, "y": .3, "w": .6, "d": .6, "h": .7}]}
+        got = sets.look_for_view("Rice straw and firewood are heaped in a corner. A rice bin stands by the door.",
+                                 kitchen, ["heap of rice straw"])
+        self.assertIn("firewood", got)
+        self.assertNotIn("bin", got)
+
     def test_far_words(self):
         self.assertEqual(sets.far_words(2), "close to the camera")
         self.assertIn("about 5 m", sets.far_words(5))

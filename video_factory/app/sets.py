@@ -2065,6 +2065,12 @@ def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
     marks = [m for m in plan.get("landmarks") or [] if not floorplan.ground(m) and not floorplan.inner_part(m, plan)]
     inn =set().union(*(_heads(x) for x in seen)) if seen else set()
     out_ = set().union(*(_heads(m["what"]) for m in marks if m["what"] not in seen)) - inn if marks else set()
+    # a word that only says what kind an unseen thing is, and that names part of a thing in view, is no sign of it: the
+    # kitchen's "rice bin" behind the camera took "rice straw and firewood are heaped in a corner" out of the hearth's view
+    last = {w.rstrip("s") for m in marks if m["what"] not in seen
+            for w in re.findall(r"[a-z]+", re.split(r"\b(?:with|of|on|around|along|beside|under|in|near|by|behind|across|at|to|from|over|against|into)\b",
+                                                    m["what"].lower())[0])[-1:]}
+    out_ -= {w.rstrip("s") for x in seen for w in re.findall(r"[a-z]+", x.lower())} - last
     if not out_:
         return look
     has = lambda text, nouns: any(re.search(rf"\b{n}s?\b", text.lower()) for n in nouns)   # noqa: E731
@@ -2079,7 +2085,9 @@ def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
         # tall round haystack, a thick column of packed straw, ..."), up to the next clause about what is in view: "a
         # woven-bamboo gate in a bamboo hedge" put a gate at the kitchen door of a view that sees the hedge only
         parts, dropping = [], False
-        for x in re.split(r",\s+|\s+(?=(?:in front of|beside|next to|with|and an?)\b)", s.rstrip(". ")):
+        # (and at a semicolon: the kitchen's "...; a low bright doorway looks out onto the courtyard" stayed in the view
+        # of the hearth, the doorway behind the camera)
+        for x in re.split(r",\s+|;\s+|\s+(?=(?:in front of|beside|next to|with|and an?)\b)", s.rstrip(". ")):
             first = _first_named(x, out_ | inn)
             if first in out_:
                 dropping = True
@@ -2093,8 +2101,13 @@ def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
 
 
 def _first_named(text: str, nouns: set[str]) -> str:
-    """Which of `nouns` the text names first ('' for none)."""
-    at = [(m.start(), n) for n in nouns if (m := re.search(rf"\b{n}s?\b", text.lower()))]
+    """Which of `nouns` the text names first ('' for none). A noun that only says what kind the next one is does not
+    count: "a narrow wall shelf holds the lamp" is about the shelf - read as about the wall in view, the shelf stayed in
+    the look of the view to the door and the lamp was drawn by the door (Bà Nhung's room, Tập 4)."""
+    low = text.lower()
+    alts = "|".join(map(re.escape, nouns))
+    at = [(m.start(), n) for n in nouns for m in re.finditer(rf"\b{n}s?\b", low)
+          if not re.match(rf"(?:{alts})s?\b", low[m.end():].lstrip())]
     return min(at)[1] if at else ""
 
 
