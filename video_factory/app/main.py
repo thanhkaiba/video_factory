@@ -135,6 +135,16 @@ async def same_origin_only(request: Request, call_next):
 
 @app.on_event("startup")
 def _startup() -> None:
+    def _share() -> None:   # the owner's other machines find this one on his Tailscale network (app/peers.py)
+        from . import tailnet
+
+        try:
+            port = int(str(config.get("comfy_url") or "").rsplit(":", 1)[-1].strip("/") or 8188)
+        except ValueError:
+            port = 8188
+        tailnet.share(int(getattr(config, "RUN_PORT", 0) or 8765), port)
+
+    threading.Thread(target=_share, daemon=True).start()
     db.init()
     jobs.start()
     selfheal.start()
@@ -3196,6 +3206,24 @@ def system_agent(body: dict):
         return remote.agent(body.get("prompt", ""))
     except Exception as e:
         _fail(e)
+
+
+@app.get("/api/peer")
+def api_peer():
+    """What this machine says about itself to the owner's other machines (app/peers.py)."""
+    from . import peers
+
+    return peers.card()
+
+
+@app.get("/api/peers")
+def api_peers(fresh: int = 0):
+    """The owner's machines around: found on his Tailscale network, each asked directly."""
+    from . import peers, tailnet
+
+    st = tailnet.status()
+    note = "" if st["online"] else "Máy này chưa vào mạng Tailscale nên không thấy máy nào khác." if st["installed"] else "Máy này chưa cài Tailscale nên không thấy máy nào khác."
+    return {"me": {**peers.card(), "ip": st["ip"], "dns": st["name"]}, "machines": peers.scan(force=bool(fresh)) if st["online"] else [], "note": note}
 
 
 @app.get("/api/system/tailscale")

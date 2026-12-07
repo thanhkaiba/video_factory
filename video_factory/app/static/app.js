@@ -3998,7 +3998,11 @@ function renderSettings() {
     <div style="margin-top:8px"><label>Mã mượn máy — cho máy chạy riêng, không ghép với portal (tạo ở portal → Máy → Thêm máy) ${s.borrow_pairing_set ? '<span class="badge ok">đã lưu</span>' : ""}</label>
       <textarea id="s-borrow_pairing" rows="2" spellcheck="false" placeholder='${s.borrow_pairing_set ? "(để trống = giữ nguyên)" : "Dán mã vào đây: máy này chỉ dùng nó để nhờ máy khác vẽ, không thành worker, GPU thuê vẫn chạy"}'></textarea></div>
     <div class="grid">${txt("helper_machines", "Chỉ dùng các máy này (id, cách nhau dấu phẩy; trống = máy nào rảnh)")}${txt("comfy_helpers", "Hoặc ComfyUI trong cùng mạng LAN (vd http://192.168.1.20:8188)")}</div>
-    <div class="row" style="margin-top:6px"><button class="btn small" id="helpers-scan" type="button">Quét máy phụ</button><span id="helpers-list" class="muted"></span></div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="helpers-scan" type="button">Quét máy phụ (qua portal)</button><span id="helpers-list" class="muted"></span></div>
+    <h3>Máy xung quanh</h3>
+    <div class="muted" style="margin-bottom:6px">Các máy khác của bạn đang bật trong mạng Tailscale và đang chạy app này. Mỗi máy tự quản hàng đợi của nó; máy nào rảnh và cho mượn thì vẽ giúp máy này khi bật "Dùng máy phụ". Không qua portal.</div>
+    <div class="row" style="margin-top:6px"><button class="btn small" id="peers-scan" type="button">Tìm lại</button></div>
+    <div id="peers-list" class="muted" style="margin-top:6px">Đang tìm…</div>
     <div class="muted" data-only="img" style="margin-top:6px">Workflow có sẵn: <b>qwen_image_2_1</b> (25 bước), <b>qwen_image_2_1_turbo</b> (8 bước), <b>qwen_image_2_1_bf16</b> (đủ độ chính xác, cần 24 GB), <b>flux3_klein</b> (16 bước) và <b>flux3_klein_base</b> (50 bước), <b>z_image_turbo</b> (card 12-16 GB). Tải model tương ứng ở tab Hệ thống. Muốn dùng model khác: dựng workflow trong ComfyUI, đặt <code>%PROMPT%</code> vào ô prompt, chọn Export (API) và lưu file .json vào thư mục <b>workflows/</b>.</div>
     <h3>Giọng đọc</h3><div class="grid">${txt("aivis_url", "AivisSpeech (tiếng Nhật)")}${txt("fish_url", "Máy chủ Fish Audio S2 Pro (WSL/Docker)")}${txt("voicevox_url", "VOICEVOX (tiếng Nhật)")}${txt("openai_tts_url", "Server TTS OpenAI-compatible tuỳ chọn (vd http://127.0.0.1:8000/v1)")}${secret("openai_tts_key", "API key của server đó (nếu có)")}</div>
     <h3>Dựng video</h3><div class="grid">
@@ -4087,6 +4091,16 @@ function renderSettings() {
     await api("/api/settings", "POST", rent ? { machine_mode: "rent", gpu_rent: true, local_faces_auto: false, setup_done: true } : { machine_mode: "local", gpu_rent: false });
     await loadState(); render();
   }); });
+  const drawPeers = async (fresh) => {
+    const box = $("#peers-list"); if (!box) return;
+    try {
+      const r = await api("/api/peers" + (fresh ? "?fresh=1" : ""));
+      const me = `<div>Máy này: <b>${esc(r.me.name)}</b>${r.me.dns ? ` · ${esc(r.me.dns)}` : ""} · bản ${esc(r.me.version)}</div>`;
+      box.innerHTML = me + (r.note ? `<div>${esc(r.note)}</div>` : r.machines.length ? r.machines.map((m) =>
+        `<div><a href="${esc(m.url)}" target="_blank" rel="noopener"><b>${esc(m.name)}</b></a> (${esc(m.host)}) · bản ${esc(m.version)} · ${m.free ? '<span class="badge ok">rảnh, nhờ được</span>' : `<span class="badge warn">${esc(m.why)}</span>`}</div>`).join("") : "<div>Không thấy máy nào khác đang chạy app.</div>");
+    } catch (err) { box.textContent = err.message || String(err); }
+  };
+  if ($("#peers-scan")) { $("#peers-scan").onclick = () => act(() => drawPeers(true)); drawPeers(false); }
   if ($("#helpers-scan")) $("#helpers-scan").onclick = () => act(async () => {
     const r = await api("/api/helpers");
     $("#helpers-list").innerHTML = r.note ? esc(r.note) : r.machines.length ? r.machines.map((m) => `<b>${esc(m.name)}</b> (${esc(m.id)}): ${m.helping_me ? "đang vẽ cùng máy này" : m.free ? "rảnh, dùng được" : esc(m.why)}`).join(" · ") : "Không thấy máy nào khác của bạn.";

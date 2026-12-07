@@ -175,6 +175,12 @@ def helpers() -> list[str]:
         u = u.strip().rstrip("/")
         if u and u != own:
             out.append(u if u.startswith("http") else "http://" + u)
+    try:   # the owner's machines around, found on his Tailscale network (app/peers.py): asked directly, no hub
+        from .. import peers
+
+        out += [u for u in peers.helpers() if u not in out and u != own]
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from .. import helper
 

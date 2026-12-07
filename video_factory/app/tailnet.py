@@ -63,3 +63,41 @@ def join(key: str) -> dict:
         why = " ".join(f"{r.stderr or ''} {r.stdout or ''}".split()).replace(key, "(khoá)")[:300]
         raise ValueError(f"Tailscale từ chối: {why or 'không rõ lý do'}")
     return status()
+
+
+def around() -> list[dict]:
+    """The other devices of the owner's Tailscale network that are on now: [{host, dns, ip, os}]. [] without Tailscale."""
+    t = exe()
+    if not t:
+        return []
+    try:
+        st = json.loads(_run([t, "status", "--json"], 15).stdout or "{}")
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for p in (st.get("Peer") or {}).values():
+        if not p.get("Online"):
+            continue
+        ip = next((a for a in p.get("TailscaleIPs") or [] if "." in a), "")
+        dns = str(p.get("DNSName") or "").rstrip(".")
+        if ip and dns:
+            out.append({"host": str(p.get("HostName") or dns.split(".")[0]), "dns": dns, "ip": ip, "os": str(p.get("OS") or "")})
+    return out
+
+
+APP_PORT = 8765   # where every machine's app is found on the tailnet, whatever port it runs on locally
+
+
+def share(app_port: int, comfy_port: int = 8188) -> None:
+    """Open this machine's app page and its ComfyUI to the owner's Tailscale network, and to nothing else (tailscale
+    serve: no firewall rule, nothing on the internet). The other machines find this one and may draw on it; the owner
+    opens its page from any of his devices. Asked again at every start: it costs nothing when already set."""
+    t = exe()
+    if not t:
+        return
+    for args in (["serve", "--bg", f"--https={APP_PORT}", f"http://127.0.0.1:{app_port}"],
+                 ["serve", "--bg", "--tcp", str(comfy_port), f"tcp://127.0.0.1:{comfy_port}"]):
+        try:
+            _run([t, *args], 30)
+        except Exception:  # noqa: BLE001 - not signed in, or serve not allowed: the machine works alone
+            pass
