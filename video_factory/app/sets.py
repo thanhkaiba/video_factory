@@ -596,7 +596,7 @@ def _cover_angle(sb: dict, place: str, cams: dict, camera: dict) -> str:
     d = camera["dir"]
     probe = {"x": camera["x"], "y": camera["y"], "to_x": camera["x"] + d[0] * 10, "to_y": camera["y"] + d[1] * 10}
     way = _compass(probe)
-    n = 1 + sum(1 for k in cams if k.startswith(f"looking_{way}"))
+    n = 1 + sum(1 for k in cams if k == f"looking_{way}" or k.startswith(f"looking_{way}_"))   # not north-east for north
     aid = f"looking_{way}" + (f"_{n}" if n > 1 else "")
     cams[aid] = {**{k: round(float(v), 2) for k, v in probe.items()}, "view": f"{place}, seen looking {way} from inside it"}
     for p in (sb.get("sets") or {}).get("places") or []:
