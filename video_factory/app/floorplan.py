@@ -113,6 +113,20 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     return Camera(base, look, 1.5, hfov, aspect)
 
 
+def resting(objs: list[dict], things: list[dict], plan: dict) -> None:
+    """o["on"]: the bed, daybed, bench or veranda a movable thing lies on, from the plan. Tập 4 scene 159: the grain
+    measure on the old woman's bed, seen close, was put on a wooden table the room does not have."""
+    at = {str(t["what"]): t for t in things}
+    for o in objs:
+        t = at.get(o["what"])
+        if not t:
+            continue
+        for m in plan.get("landmarks") or []:
+            if .2 <= float(m.get("h") or 0) <= 1.2 and abs(float(t["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2                     and abs(float(t["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2:
+                o["on"] = str(m["what"])
+                break
+
+
 def infront(objs: list[dict], src: list[dict], people: list[dict], cam: tuple[float, float], seen: set[str]) -> None:
     """o["front"]: who among those seen the thing stands between the camera and - the line from the camera to their feet
     crosses its footprint. Tập 4 scene 129: Thảo 0.5 m outside the duck pen's corner; the pen's box came lower in the
@@ -225,6 +239,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     seats(figs, people, plan)
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
     infront(objs, [*things, *(plan.get("landmarks") or [])], people, c.pos, {f["who"] for f in figs})
+    resting(objs, things, plan)
     if str(shot.get("frame") or "wide") != "wide" and on:
         # framed as a camera operator does: the eyes of the one the shot is on on the upper third line (a level camera
         # at their eye height puts the head in the middle and the frame's top half empty) - a slight tilt, as a shift
@@ -286,6 +301,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
     figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
     seats(figs, people, plan)
     objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))), key=lambda o: o["depth"])
+    resting(objs, things, plan)
     hz = .5 - math.tan(pitch) / (2 * c.tv)   # where the level horizon falls in the tilted frame
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < hz < .98 else round(hz, 3),
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)], "height": c.h}}

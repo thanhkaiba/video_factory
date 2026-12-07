@@ -754,7 +754,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             me = [{"who": shot["on"], "pose": s["people"][shot["on"]].get("pose")}]
             floorplan.seats(me, people, plan)
             shot = {**shot, **({"seat": me[0]["seat"]} if me[0].get("seat") else {}), "pose": me[0]["pose"] or "stand"}
-        sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h", "front") if k in t} for t in out["things"]]
+        sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h", "front", "on") if k in t} for t in out["things"]]
         if out["horizon"] is None:
             sc.pop("horizon", None)
         else:
@@ -1791,7 +1791,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         if (sc.get("shot") or "") == "hands" and re.search(r"\bhands?\b", head):   # the director boxed the hand itself
             where += ", a correct left or right hand with five fingers"
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
-                     "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}" + (", fully visible, the thing this picture is about" if key else "")})
+                     "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}" + (f", lying on the {t['on']}" if t.get("on") else "") + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
     if (sc.get("shot") or "") == "hands" and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
         # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
@@ -1825,6 +1825,10 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
              else "of the hands and objects below, each object in its own box")
     head = (("The reference images show " + "; ".join(f"({k + 1}) {t}" for k, (t, _) in enumerate(refs)) + ". ") if refs else "") + (
         f"One single full-frame illustration {count}: " + ", ".join(cites) + ". The scene:")
+    if (sc.get("shot") or "") in ("hands", "object") and plan_:
+        # a close look at a thing invents a surface for it (Tập 4 scene 159: a wooden table in the old woman's room)
+        head = head.replace(". The scene:", ". Only the furniture named here is in the place: no table, bench, stool or "
+                            "shelf that is not named. The scene:")
     if ((sc.get("staged") or {}).get("frame") or sc.get("shot")) == "close" and figs:
         # the owner, 2026-12-07: "Nếu đã zoom sát người thì góc máy sát hẳn" - a close that still showed half the yard
         # had its people missing and the place turned round (Tập 4 scenes 99, 101, 106: no place picture for a close)

@@ -121,7 +121,8 @@ def things(items) -> list[dict]:
             continue
         x, y = min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
         out.append({"what": what, "x": x, "y": y, "w": min(1.0 - x, w), "h": min(1.0 - y, h),
-                    **({"front": [str(v) for v in t["front"]]} if isinstance(t.get("front"), list) else {})})
+                    **({"front": [str(v) for v in t["front"]]} if isinstance(t.get("front"), list) else {}),
+                    **({"on": str(t["on"])[:60]} if t.get("on") else {})})
     return out[:6]
 
 

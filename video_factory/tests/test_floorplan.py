@@ -285,6 +285,16 @@ class CheckedByCodeTest(unittest.TestCase):
         self.sets._apply_stage(sb, plans, {0: mk("Thảo", ["duck pen"], "noon"), 1: mk("Bà Nhung", [], "afternoon")}, 16 / 9)
         self.assertNotIn("duck pen", [t["what"] for t in sb["scenes"][1].get("things") or []])
 
+    def test_a_thing_on_the_bed_lies_on_it(self):
+        # Tập 4 scene 159: the grain measure on the bed drawn on a table the room does not have
+        from app import floorplan, layout
+        room = {"size": 4.5, "indoor": True, "landmarks": [{"what": "low plank bed", "x": 2.6, "y": 3.5, "w": 2, "d": 1.6, "h": .45}],
+                "cams": {"toward_bed": {"x": 2, "y": -2.5, "to_x": 2.5, "to_y": 3.8}}}
+        measure = {"what": "wooden grain measure", "x": 2.4, "y": 3.2, "w": .3, "d": .3, "h": .2}
+        out = floorplan.frame(room, room["cams"]["toward_bed"], {"frame": "wide"}, [], [measure], 16 / 9)
+        got = next(t for t in layout.things(out["things"]) if t["what"] == "wooden grain measure")
+        self.assertEqual(got["on"], "low plank bed")
+
     def test_two_alone_are_seen_square_on(self):
         # Tập 4 scenes 72, 79: from the well's one angle the old woman came out at 0.6 of Huệ's size
         sb = {"sets": {"places": [{"name": "well", "angles": [{"id": "beside_well", "scenes": []}]}]},
