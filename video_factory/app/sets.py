@@ -1676,10 +1676,36 @@ def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa:
     return new
 
 
+WALL = re.compile(r"\bwalls?\b")
+
+
+def room_walls(plan: dict) -> dict:
+    """An indoor plan closed on all four sides: a wall added along each side no wall of the plan runs along. The
+    director's plans of Tập 4's rooms each had one wall, the one the first angle looks at; a view turned 45 degrees
+    from it had nothing at its side, and Bà Nhung's room was drawn as a porch corner open to the yard. The added walls
+    stand just outside the room, so the door and window on a side stay in front of them. Outdoor plans are left alone."""
+    if not plan.get("indoor"):
+        return plan
+    s = float(plan.get("size") or 5)
+    marks = list(plan.get("landmarks") or [])
+    walls = [m for m in marks if WALL.search(str(m.get("what") or "").lower()) and float(m.get("h") or 0) >= 1.5]
+    stuff = re.sub(r"\b(?:north|south|east|west|back|front|side|rear|left|right)\b\s*", "", str(walls[0]["what"])).strip() if walls else "plain wall"
+    h = max((float(m.get("h") or 0) for m in walls), default=2.8)
+    sides = {"north": (s / 2, s + .1, s + .2, .2), "south": (s / 2, -.1, s + .2, .2),
+             "west": (-.1, s / 2, .2, s + .2), "east": (s + .1, s / 2, .2, s + .2)}
+    for side, (x, y, w, d) in sides.items():
+        along_x = side in ("north", "south")
+        if any((float(m.get("w") or 0) >= float(m.get("d") or 0)) == along_x
+               and abs(float(m["y" if along_x else "x"]) - (y if along_x else x)) <= .6 for m in walls):
+            continue
+        marks.append({"what": f"{side} {stuff}"[:60], "x": x, "y": y, "w": w, "d": d, "h": h})
+    return {**plan, "landmarks": marks}
+
+
 def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
     """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
-    plan): two angles of a place then show it from two sides instead of one picture twice."""
-    plan = (sets.get("plans") or {}).get(place) or {}
+    plan): two angles of a place then show it from two sides instead of one picture twice. A room gets its four walls."""
+    plan = room_walls((sets.get("plans") or {}).get(place) or {})
     cam = (plan.get("cams") or {}).get(angle)
     if not cam:
         return ""
@@ -1768,8 +1794,11 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 on_ = [m["what"] for m in (fp or {}).get("landmarks") or [] if float(m.get("h") or 0) >= .3 and (fp or {}).get("cams", {}).get(a["id"])
                        and under(m, fp["cams"][a["id"]])]
                 if (fp or {}).get("indoor"):   # the kitchen's two views were the hut drawn from outside in a field (Tập 4, 85-89)
-                    prompt += (" Seen from INSIDE the room, the camera standing in it: walls close on both sides and behind "
-                               "what it looks at, the underside of the roof above; never the building seen from outside.")
+                    # positive words only (the models sample at CFG 1: "never the building seen from outside" names it).
+                    # Bà Nhung's room seen north-west was drawn as a porch corner open to the yard (Tập 4, 2026-12-07)
+                    prompt += (" Seen from INSIDE the closed room, the camera standing in it: solid walls close on the left, "
+                               "on the right and behind what it looks at, meeting in the room's corners, the dark underside "
+                               "of the roof above; daylight comes in only through the small window and the doorway.")
                 if on_:   # seen from the bed: its near edge only, the room in front
                     prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
