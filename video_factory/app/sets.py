@@ -1504,7 +1504,9 @@ def _gen(ch: dict, sb: dict, prompt: str, w: int, h: int, out: Path, refs: list[
         sb = {**sb, "learned": [], "ref_style": ""}
     tmp = out.with_suffix(".tmp.png")
     neg = jobs._negative(cfg, sb) + ("" if people else ", people, person, figure")
-    images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
+    # on whichever ComfyUI is free, like the scenes: with the pictures on the owner's other machines ("peer") never here
+    with images.drawing_on():
+        images.generate(jobs._full_prompt(cfg, prompt, sb, era=False, people=people), neg, w, h, tmp, backend="comfyui", refs=refs or None)
     if out.suffix.lower() == ".jpg":
         Image.open(tmp).convert("RGB").save(out, "JPEG", quality=92)
         tmp.unlink(missing_ok=True)

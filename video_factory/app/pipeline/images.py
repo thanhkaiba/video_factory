@@ -864,7 +864,10 @@ def generate(prompt: str, negative: str, width: int, height: int, out: Path, see
                     _log_hook(f"Máy phụ {helper_name(_tls.base)} vẽ ảnh cùng máy này.")
                 return
             except Exception as e:  # noqa: BLE001 - the helper failed (gone, a model missing): drawn here instead
-                lacks, busy = "thiếu" in str(e), "đang làm video" in str(e)
+                if config.get("peer_only"):   # ... unless pictures are never drawn here: the caller tries another machine
+                    _helper_bad[_tls.base] = time.time() + 120
+                    raise ImageError(f"máy {helper_name(_tls.base)} không vẽ được: {str(e)[:200]}") from e
+                lacks, busy ="thiếu" in str(e), "đang làm video" in str(e)
                 _helper_bad[_tls.base] = time.time() + (6 * 3600 if lacks else 120 if busy else 600)
                 msg = f"Máy phụ {helper_name(_tls.base)} " + (f"{str(e).split('máy phụ ', 1)[-1][:200]}: ảnh vẽ trên máy này." if lacks
                                                                else "bắt đầu làm video của nó: không vẽ cùng nữa." if busy

@@ -37,6 +37,40 @@ class PeerStepTest(unittest.TestCase):
                     pass
         self.assertIn("máy", str(e.exception))
 
+    def test_the_character_sheets_go_to_a_free_peer_too(self):
+        """sets._gen drew on this machine's own ComfyUI: on the 1660 (none) every sheet would have failed."""
+        from contextlib import contextmanager
+        from pathlib import Path
+        import tempfile
+
+        from app import jobs, sets
+        seen = []
+
+        @contextmanager
+        def lease(prefer_helper=False):
+            seen.append("leased")
+            yield "http://100.1.1.1:8188"
+
+        def gen(*a, **k):
+            seen.append("drawn")
+            Path(a[4]).write_bytes(b"png")
+
+        out = Path(tempfile.mkdtemp()) / "x.png"
+        with mock.patch.object(images, "drawing_on", lease), mock.patch.object(images, "generate", side_effect=gen),                 mock.patch.object(jobs, "_negative", return_value=""), mock.patch.object(jobs, "_full_prompt", return_value="p"):
+            sets._gen({"config": {}}, {"scenes": []}, "a man", 64, 64, out)
+        self.assertEqual(seen, ["leased", "drawn"])
+
+    def test_a_peer_that_fails_is_not_replaced_by_this_machine(self):
+        vals = {"peer_only": True, "comfy_url": "http://127.0.0.1:8188", "gpu_rent": False}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))),                 mock.patch.object(images, "_comfy_generate", side_effect=RuntimeError("gone")) as draw:
+            images._tls.base = "http://100.1.1.1:8188"
+            try:
+                with self.assertRaises(Exception):
+                    images.generate("a man", "", 64, 64, __import__("pathlib").Path("x.png"), backend="comfyui")
+            finally:
+                images._tls.base = None
+        self.assertEqual(draw.call_count, 1)   # never tried on 127.0.0.1
+
 
 if __name__ == "__main__":
     unittest.main()
