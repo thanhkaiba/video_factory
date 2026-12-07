@@ -1229,7 +1229,7 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    sc = {**sc, "owner_faults": sb.get("_owner_faults") or []}
+    sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {})}
     return {**sc, "image_prompt": f"{sc['image_prompt']} The place: {here}"} if here else sc
 
 
@@ -2536,6 +2536,7 @@ def run_pipeline(vid: int) -> None:
             scenes[i]["image_fault"] = str(n_.get("image") or "").strip() or "the owner found it wrong and asked for it again"
     learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image")])
     sb["_owner_faults"] = learn.owner_faults(ch)
+    sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
     if owner:
         if script.has_key():
             try:

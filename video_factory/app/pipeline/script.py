@@ -108,10 +108,10 @@ CHECK_SCHEMA = {
     "properties": {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
-        "writing": {"type": "boolean"}, "small_flaws": {"type": "string"}, "problem": {"type": "string"},
-        "score": {"type": "integer"},
+        "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "small_flaws": {"type": "string"},
+        "problem": {"type": "string"}, "score": {"type": "integer"},
     },
-    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "small_flaws", "problem", "score"],
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -3003,12 +3003,17 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
         "merely not quite typical, nor anything the intended image itself asks for (the story put it there).\n"
         "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
+        "- `sides_wrong`: (only when a blocking is given) two of its people are on the opposite sides of the picture from "
+        "the blocking, one of its people is missing, or the one it says is seen from behind shows the viewer their full "
+        "face (or the reverse). The scenes around it keep these sides, so a swap breaks the film. NOT sides_wrong: a "
+        "slightly different place along the same side, a three-quarter turn. False when no blocking is given.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
-        "- `problem`: when any of the four is true, one sentence saying exactly what must change, written as an "
+        "- `problem`: when any of these is true, one sentence saying exactly what must change, written as an "
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
         "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+        + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
         + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
             + "; ".join(f'"{x}"' for x in scene["owner_faults"][:12])
             + ". Look HARD for each of them on every person, in front AND in the background (faces, eyes, how many "
@@ -3027,6 +3032,8 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
     except (TypeError, ValueError):
         score = 0
     hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
+        hard.append("sides_wrong")
     if not hard:
         return True, "", max(score, 7)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)

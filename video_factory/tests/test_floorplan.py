@@ -132,5 +132,71 @@ class StagingTest(unittest.TestCase):
         self.assertEqual(self.sb["scenes"][0]["image_prompt"], "x" * 60)
 
 
+class CheckedByCodeTest(unittest.TestCase):
+    """What code finds and corrects in a staging by itself, and what the picture check is told."""
+
+    def setUp(self):
+        from app import sets
+        self.sets = sets
+        self.plans = {"yard": {**YARD, "spots": {"mat_west": {"x": 8, "y": 10, "pose": "sit", "about": ""},
+                                                 "mat_east": {"x": 9.4, "y": 10, "pose": "sit", "about": ""}},
+                               "cams": {"from_gate": GATE, "from_porch": {"x": 10, "y": 15, "to_x": 10, "to_y": 1}}}}
+
+    def test_two_angles_that_see_the_same_view_are_found(self):
+        plans = {"yard": {"cams": {"a": {"x": 10, "y": 1, "to_x": 10, "to_y": 18}, "b": {"x": 11, "y": 2, "to_x": 12, "to_y": 18},
+                                   "c": {"x": 10, "y": 15, "to_x": 10, "to_y": 1}}}}
+        found = self.sets.close_angles(plans)
+        self.assertEqual(len(found), 1)
+        self.assertIn("'a' and 'b'", found[0])
+
+    def test_a_spot_by_name_and_two_people_on_one_spot(self):
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Bà Nhung", "Huệ"]}]}
+        staged = {0: {"angle": "from_gate", "time": "t", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": "Bà Nhung", "spot": "mat_west", "x": 0, "y": 0, "pose": "sit", "faces": "Huệ"},
+                                {"who": "Huệ", "spot": "mat_west", "x": 0, "y": 0, "pose": "sit", "faces": "Bà Nhung"}]}}
+        self.sets._apply_stage(sb, self.plans, staged, 16 / 9)
+        here = {q["who"]: q for q in sb["scenes"][0]["staged"]["present"]}
+        self.assertEqual((here["Bà Nhung"]["x"], here["Bà Nhung"]["y"]), (8, 10))
+        self.assertAlmostEqual(here["Huệ"]["x"], 8.6)   # beside her, not on her
+
+    def test_code_places_the_forgotten_and_turns_the_camera(self):
+        # Tập 4 scene 48: Thảo speaks at the duck pen but the director never placed her; scene 156: the old woman sat
+        # behind the camera
+        sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}, {"id": "from_porch", "scenes": []}]}]},
+              "scenes": [{"place": "yard", "cast": ["Lâm", "Thảo"], "speakers": ["Thảo"]},
+                         {"place": "yard", "cast": ["Bà Nhung"]}]}
+        staged = {0: {"angle": "from_gate", "time": "t", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": "Lâm", "spot": "mat_west", "x": 0, "y": 0, "pose": "sit", "faces": "north"}]},
+                  1: {"angle": "from_porch", "time": "u", "restage": True, "frame": "wide", "on": "", "over": "", "leaves": [], "put": [], "take": [],
+                      "moves": [{"who": "Bà Nhung", "spot": "", "x": 10, "y": 15.5, "pose": "sit", "faces": "south"}]}}
+        fixed, notes = self.sets._autofix(sb, self.plans, staged, 16 / 9)
+        self.assertTrue(any("Thảo must be in the picture" in n and "mat_east" in n for n in notes))
+        self.assertEqual(fixed[1]["angle"], "from_gate")
+        self.sets._apply_stage(sb, self.plans, fixed, 16 / 9)
+        self.assertEqual({f["who"] for f in sb["scenes"][0]["layout"]}, {"Lâm", "Thảo"})
+        self.assertEqual([f["who"] for f in sb["scenes"][1]["layout"]], ["Bà Nhung"])
+
+    def test_the_picture_check_is_told_the_sides(self):
+        sc = {"staged": {"time": "t"}, "layout": [
+            {"who": "Huệ", "x": .9, "feet": 1.4, "size": 2.0, "pose": "stand", "facing": "back"},
+            {"who": "Bà Nhung", "x": .45, "feet": 1.2, "size": 1.0, "pose": "sit", "facing": "front"}]}
+        words = self.sets.blocking_words(sc, {"Huệ": "a 26-year-old Vietnamese woman, tall", "Bà Nhung": "a 74-year-old woman"})
+        self.assertEqual(words, "Left to right: Bà Nhung (a 74-year-old woman) in the middle, facing the viewer; "
+                                "Huệ (a 26-year-old Vietnamese woman) at the right edge, seen from behind.")
+        self.assertEqual(self.sets.blocking_words({**sc, "staged": None}, {}), "")
+
+    def test_a_swapped_picture_is_a_hard_fault(self):
+        from unittest import mock
+        from app.pipeline import script
+        out = {"seen": "x", "story_wrong": False, "anatomy_broken": False, "wrong_period": False, "writing": False,
+               "sides_wrong": True, "small_flaws": "", "problem": "swap them", "score": 6}
+        with mock.patch.object(script, "_ask", return_value=out):
+            ok, problem, _ = script._check_image_scored(None, {"image_prompt": "p", "narration": "n", "blocking": "Left to right: A; B."}, "", [])
+            self.assertFalse(ok)
+            ok, _, _ = script._check_image_scored(None, {"image_prompt": "p", "narration": "n"}, "", [])
+            self.assertTrue(ok)   # no blocking given: the answer is not taken
+
+
 if __name__ == "__main__":
     unittest.main()
