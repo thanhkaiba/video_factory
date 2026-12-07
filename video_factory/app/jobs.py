@@ -1357,7 +1357,9 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
+    sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "channel": sb.get("_channel"),
+          "lessons": learn.lessons(sb["_channel"]) if sb.get("_channel") else [],
+          "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
           "people": people_words(sc, sb.get("_looks") or {}), "faces": faces_seen(sb, sc)}
     said = sets.words(sc)   # the same words the drawing got (those written from the computed blocking, when it has them)
     return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
@@ -2669,6 +2671,7 @@ def run_pipeline(vid: int) -> None:
             scenes[i]["image_fault"] = str(n_.get("image") or "").strip() or "the owner found it wrong and asked for it again"
     learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image")])
     sb["_owner_faults"] = learn.owner_faults(ch)
+    sb["_channel"] = ch["id"]   # (where the picture check's lost arguments are kept: learn.lessons)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}   # for the check of each picture's sides
     sb["_faces"] = face_files(ch["id"])   # ... and of each face against the character's own picture
     if owner:

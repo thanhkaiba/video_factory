@@ -1,0 +1,60 @@
+"""A rejected picture gets an advocate; the reviewer must hold its rejection by what it sees, or withdraw it and learn.
+The owner, Tập 4 (2026-12-08): the check threw out good pictures for gutters, glass windows and roof tiles of its own
+idea of 1990s Vietnam - "a reviewer who drops a picture must argue back or learn"."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from app import config, learn
+from app.pipeline import script
+
+SCENE = {"image_prompt": "Thảo at the veranda of a low tiled house", "narration": "Thảo đứng ở hiên.", "channel": 9}
+CHECK = {"seen": "a woman at a house with a gutter", "story_wrong": False, "anatomy_broken": False, "wrong_period": True,
+         "writing": False, "sides_wrong": False, "people_wrong": False, "small_flaws": "", "problem": "remove the gutter", "score": 4}
+
+
+class Debate(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.p = mock.patch.object(config, "DATA", self.d)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+
+    def run_check(self, *answers, scene=SCENE):
+        with mock.patch.object(script, "_ask", side_effect=list(answers)) as ask:
+            got = script._check_image_scored(Path("x.png"), dict(scene), "Wrong for this period: motorbike\n", [])
+        return got, ask.call_count
+
+    def test_a_rejection_argued_down_keeps_the_picture_and_is_learned(self):
+        got, calls = self.run_check(CHECK, {"concede": False, "rebuttal": "Gutters existed on 1990s village houses."},
+                                    {"uphold": False, "reason": "", "lesson": "gutters on 1990s village houses are right"})
+        self.assertTrue(got[0])
+        self.assertEqual(calls, 3)
+        self.assertEqual(learn.lessons(9), ["gutters on 1990s village houses are right"])
+        # and told to the later checks
+        with mock.patch.object(script, "_ask", side_effect=[{**CHECK, "wrong_period": False}]) as ask:
+            script._check_image_scored(Path("x.png"), {**SCENE, "lessons": learn.lessons(9)}, "", [])
+        self.assertIn("gutters on 1990s village houses are right", ask.call_args[0][1])
+
+    def test_a_held_rejection_stands(self):
+        got, _ = self.run_check(CHECK, {"concede": False, "rebuttal": "It is fine."},
+                                {"uphold": True, "reason": "a metal gutter the brief does not have", "lesson": ""})
+        self.assertFalse(got[0])
+        self.assertEqual(learn.lessons(9), [])
+
+    def test_a_conceded_rejection_stands(self):
+        got, calls = self.run_check(CHECK, {"concede": True, "rebuttal": ""})
+        self.assertFalse(got[0])
+        self.assertEqual(calls, 2)
+
+    def test_a_broken_body_is_not_argued(self):
+        got, calls = self.run_check({**CHECK, "wrong_period": False, "anatomy_broken": True, "problem": "a third arm"})
+        self.assertFalse(got[0])
+        self.assertEqual(calls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

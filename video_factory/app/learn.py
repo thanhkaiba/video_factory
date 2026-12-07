@@ -71,6 +71,31 @@ def strike(ch: dict, phrases: list[str]) -> list[str]:
     return keep
 
 
+def _lessons_file(cid: int):
+    return config.DATA / "learn" / f"check_lessons_{cid}.json"
+
+
+def lessons(cid: int) -> list[str]:
+    """What the picture check learned when it lost an argument: rejections it withdrew, as rules for its later checks
+    (the owner, Tập 4, 2026-12-08: a reviewer who drops a picture must argue back or learn)."""
+    try:
+        got = json.loads(_lessons_file(cid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(x) for x in got if isinstance(x, str) and x.strip()] if isinstance(got, list) else []
+
+
+def add_lesson(cid: int, text: str) -> list[str]:
+    text = " ".join(str(text or "").split())[:200]
+    if not text:
+        return lessons(cid)
+    keep = [text, *[x for x in lessons(cid) if x.lower() != text.lower()]][:24]
+    f = _lessons_file(cid)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return keep
+
+
 def _owner_file(ch: dict, kind: str = ""):
     return config.DATA / "learn" / f"owner_{kind + '_' if kind else ''}faults_{ch['id']}.json"
 

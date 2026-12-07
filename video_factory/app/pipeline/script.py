@@ -3018,9 +3018,11 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "Look at every person one by one. NOT "
         "anatomy_broken: only a finger count that is hard to make out.\n"
         "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
-        "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
-        "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
-        "merely not quite typical, nor anything the intended image itself asks for (the story put it there).\n"
+        "would notice: a thing the period's list names as wrong, a thing not yet made at that time (a phone, a "
+        "television in a story before them), a European sword, helmet or castle in an Asian story, one side dressed as "
+        "the other. NOT wrong_period: a thing that existed then, however modest the home (Tập 4: gutters and glass "
+        "windows on 1990s village houses were rejected wrongly), a hat or tool that is merely not quite typical, nor "
+        "anything the intended image itself asks for (the story put it there).\n"
         "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
         "- `sides_wrong`: (only when a blocking is given) two of its people are on the opposite sides of the picture from "
         "the blocking, one of its people is missing or drawn twice (the same face and clothes in two places - Tập 4 "
@@ -3048,6 +3050,8 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
             "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
            "again is a hard fault." if scene.get("image_fault") else "")
+        + (("\nWhat you learned on this channel when your rejections were argued down (keep to it): "
+            + "; ".join(scene["lessons"][:24])) if scene.get("lessons") else "")
         + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "
            "every person closely (judge the picture, not where the halves are cut)." if halves else "")
         + (("\nThe last " + (f"{len(faces)} images are" if len(faces) > 1 else "image is") + " the character picture"
@@ -3073,7 +3077,70 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         hard.append("face_wrong")
     if not hard:
         return True, "", max(score, 7)
-    return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
+    problem = str(out.get("problem") or out.get("small_flaws") or ", ".join(hard))
+    if _debate(image_path, scene, period, hard, problem, str(out.get("seen") or ""), faces):
+        return True, "", max(score, 7)
+    return False, problem, min(score, 5)
+
+
+ADVOCATE_SCHEMA = {
+    "type": "object",
+    "properties": {"concede": {"type": "boolean"}, "rebuttal": {"type": "string"}},
+    "required": ["concede", "rebuttal"],
+    "additionalProperties": False,
+}
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {"uphold": {"type": "boolean"}, "reason": {"type": "string"}, "lesson": {"type": "string"}},
+    "required": ["uphold", "reason", "lesson"],
+    "additionalProperties": False,
+}
+# (faults a second look cannot argue away: a broken body, a wrong face, writing - they are seen or not)
+_PLAIN = {"anatomy_broken", "writing", "face_wrong"}
+
+
+def _debate(image_path: Path, scene: dict, period: str, hard: list[str], problem: str, seen: str, faces) -> bool:
+    """A rejected picture gets an advocate. It argues against the rejection where that goes beyond the script (the
+    story's words, its period list, its places): the reviewer must answer - hold the rejection, pointing at what it
+    sees, or withdraw it and say what it learned; a withdrawn rejection keeps the picture and the lesson is kept for
+    the channel's later checks (learn.lessons). The owner, Tập 4 (2026-12-08): the check threw out good pictures for
+    gutters, glass windows and roof tiles of its own idea of 1990s Vietnam - "a reviewer who drops a picture must argue
+    back or learn". True when the picture is kept."""
+    from .. import learn
+
+    if not hard or set(hard) <= _PLAIN or not scene.get("channel"):
+        return False
+    brief = (period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+             + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
+             + (f"\nBlocking: {scene['blocking']}" if scene.get("blocking") else "")
+             + f"\nThe reviewer saw: {seen}\nThe reviewer rejected it ({', '.join(hard)}): {problem}")
+    try:
+        adv = _ask(
+            "You are the advocate of an AI-made illustration a reviewer has just rejected. Argue against the rejection "
+            "wherever it goes beyond the script: the intended image, the narration, the story's own period list, its "
+            "places and people. A thing that existed at that time and place, a detail the brief did not ask for, a "
+            "matter of taste, a fault the reviewer cannot point at in the picture, or one a viewer would not notice in "
+            "3-6 seconds on a phone is no reason to throw a picture away. Concede (`concede` true) when the fault is "
+            "real, visible and against the script: the key action or person missing, the wrong person, people on the "
+            "wrong sides, something the story's period list names. `rebuttal`: your argument in 1-3 sentences, "
+            "pointing at the picture and the script.",
+            brief, ADVOCATE_SCHEMA, max_tokens=800, images=[image_path])
+        if adv.get("concede"):
+            return False
+        reply = _ask(
+            "You reviewed an AI-made illustration and rejected it. The picture's advocate answers you. Either hold the "
+            "rejection (`uphold` true) - only by pointing at what you see in the picture that the script forbids or "
+            "misses, in `reason` - or withdraw it (`uphold` false) when the advocate is right. When you withdraw, write "
+            "`lesson`: one short general rule for your later checks of this channel, so you do not make the same "
+            "mistake again ('gutters and glass windows on village houses of the 1990s are right'); '' when you hold.",
+            brief + f"\nThe advocate: {adv.get('rebuttal', '')}", REPLY_SCHEMA, max_tokens=800, images=[image_path])
+    except ScriptError:
+        return False
+    if reply.get("uphold"):
+        return False
+    if reply.get("lesson"):
+        learn.add_lesson(int(scene["channel"]), str(reply["lesson"]))
+    return True
 
 
 CLIP_SCHEMA = {
