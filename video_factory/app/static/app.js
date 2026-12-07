@@ -1450,7 +1450,8 @@ async function loadCast(ch) {
       return act(async () => {
         toast("Đang đọc thử...", 20000);
         const r = await api(`/api/channels/${ch.id}/cast/${t.castHear}/preview`, "POST", { tts_voice: card.querySelector(`[data-ttsvoice="${CSS.escape(name)}"]`).value, timbre: card.querySelector(`[data-timbre="${CSS.escape(name)}"]`).value, b64: !!window.VF_REMOTE });
-        au.src = r.audio || URL.createObjectURL(await r.blob());   // through the portal the sound comes back as text au.hidden = false; au.play().catch(() => {});
+        au.src = r.audio || URL.createObjectURL(await r.blob());   // through the portal the sound comes back as text
+        au.hidden = false; au.play().catch(() => {});
       });
     }
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
