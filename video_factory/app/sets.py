@@ -1535,14 +1535,14 @@ def _draw_view(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -> Non
         _gen(ch, sb, prompt, 1024, 1024, head, plain=True)
     elif view == "front":
         prompt = (f"The reference image is the face of {first}. Full-length character reference of this SAME person - identical "
-                  f"face, hair colour and hair style, and age - {who['look']}: standing straight, front view, the WHOLE body from "
+                  f"face, hair colour and hair style, and age - {who['look']}: standing in the posture the description gives (stooped, hunched or upright), front view, the WHOLE body from "
                   f"the top of the head to the feet in frame, arms relaxed at the sides, plain light grey studio background, soft "
                   f"even light, one person only.{fix}")
         _gen(ch, sb, prompt, 832, 1216, front, refs=[head], plain=True)
     else:
         prompt = (f"The reference images show the face of {first}, then the same person full length from the front. Character "
                   f"turnaround view of this SAME person - identical hair colour and style, body and the very same clothes - "
-                  f"{who['look']}: {TURN[view]}, standing straight, the WHOLE body from the top of the head to the feet in frame, "
+                  f"{who['look']}: {TURN[view]}, standing in that same posture, the WHOLE body from the top of the head to the feet in frame, "
                   f"plain light grey studio background, soft even light, one person only.{fix}")
         _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front], plain=True)
 
