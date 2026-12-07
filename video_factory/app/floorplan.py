@@ -90,7 +90,12 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         pos = (a[0] + u[0] * .9 + n[0] * .45, a[1] + u[1] * .9 + n[1] * .45)
         # a lens that frames the one seen from the waist up, however far: 1.8 m across where they stand (the owner on
         # Tập 4 scenes 95, 108, "người bị bé": Huệ a small whole figure 2.4 m past Thảo's shoulder)
-        hfov = max(24.0, min(hfov, math.degrees(2 * math.atan(.9 / max(.5, math.hypot(*_sub(b, pos)))))))
+        # ... between two who talk; one looking across the yard at a group (Tập 4 scene 149, 7 m to the daybed and the
+        # meal beside it) sees the group, 4.8 m across, as before
+        dist = math.hypot(*_sub(b, pos))
+        hfov = max(24.0, min(hfov, math.degrees(2 * math.atan((.9 if dist <= 3.5 else 2.4) / max(.5, dist)))))
+        if lens:   # widened to keep the group around the one seen (sets._apply_stage)
+            hfov = float(lens)
         return Camera(pos, b, EYE.get(on.get("pose"), 1.5), hfov, aspect)
     if frame in DIST and on and place:   # set where it sees a row square on (sets._apply_stage)
         return Camera((float(place[0]), float(place[1])), at or (on["x"], on["y"]), EYE.get(on.get("pose"), 1.5), hfov, aspect)

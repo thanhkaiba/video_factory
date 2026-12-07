@@ -679,6 +679,16 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                         shot, out = {**shot, "at": at, **t_, "auto": "row kept"}, o2
                         seen = {f["who"] for f in out["people"]}
                         break
+        elif shot["frame"] == "over_shoulder" and shot["on"] in s["people"] and floorplan.apart(people, shot["on"], shot["over"]) > 3.5:
+            # looking across the yard at someone among others: those within 3 m of them stay in the picture (the
+            # owner on Tập 4 scene 149, "thiếu người" - the meal beside the daybed cut out)
+            near = {w for w in s["people"] if w not in seen and w != shot["over"] and floorplan.apart(people, shot["on"], w) <= 3.0}
+            for lens in (46, 60, 72) if near else ():
+                o2 = floorplan.frame(plan, cams[angle], {**shot, "lens": lens}, people, list(s["things"].values()), aspect, keep)
+                if {f["who"] for f in o2["people"]} >= near | {shot["on"]}:
+                    shot, out = {**shot, "lens": lens, "auto": "group kept"}, o2
+                    seen = {f["who"] for f in out["people"]}
+                    break
         elif shot["frame"] == "wide" and not shot["on"]:
             # a wide view shows everyone who is there (the meal's wide shot without Lâm, Tập 4 scene 12): turned to the
             # middle of them, then a wider lens
