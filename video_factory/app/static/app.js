@@ -3582,6 +3582,16 @@ function renderFactory(ch) {
   const bad = STEPS.filter((st) => why(st));
   const anyRent = STEPS.some((st) => at(st) === "rent");
   const preset = (mode) => STEPS.every((st) => at(st) === mode || at(st).startsWith("pk-") || (mode === "rent" && !st.rent.length));
+  // templates: one click wires the whole pipeline (the owner, 2026-12-07: "pipeline cơ bản, bấm vào ra luôn luồng, đấu dây")
+  const TEMPLATES = [
+    { id: "slide", name: "Slide ảnh (cơ bản)", sub: "Ảnh tĩnh, giọng và nhạc chạy trên máy này; không nhân vật, không clip, không nhép miệng",
+      patch: { factory: "local", where: { voice: "local", image: "local", clip: "local", music: "local" }, ai_clips: 0, lip_sync: false, owner_gates: false, gates_auto: false },
+      is: () => !(+c.ai_clips > 0) && !c.lip_sync && !(c.owner_gates || c.gates_auto) && ["voice", "image", "music"].every((k) => whereOf(k) === "local") },
+    { id: "film", name: "Phim nhân vật", sub: "Nhân vật, dàn cảnh và ảnh trên máy khác của bạn; giọng, clip, nhạc, nhép miệng trên GPU thuê; dựng phim ở đây",
+      patch: { factory: "rent", where: { voice: "rent", image: "peer", clip: "rent", music: "rent" }, ai_clips: Math.max(+c.ai_clips || 0, 10), lip_sync: true, gates_auto: true,
+               ...(c.music_provider === "none" ? { music_provider: "comfyui" } : {}) },
+      is: () => +c.ai_clips > 0 && !!c.lip_sync && !!(c.owner_gates || c.gates_auto) && whereOf("image") === "peer" && ["voice", "clip", "music"].every((k) => whereOf(k) === "rent") },
+  ];
   const out = (id, part, name, sub) => { const p = prov(id), on = p.on();
     return `<div class="fl-node${on ? "" : " off"}" data-out="${id}"><button type="button" class="fl-open" data-part="${part}">${flLogo(p)}<span><b>${esc(name)}</b><small>${sub}</small></span></button></div>`; };
   el.innerHTML = `<div class="card"><div class="head"><h2>Xưởng của ${esc(ch.name)} chạy ở đâu?</h2></div>
@@ -3594,6 +3604,8 @@ function renderFactory(ch) {
         <span class="fl-label">Kho model</span>${pick("r2", "Cloudflare R2", prov("r2").on(), !prov("r2").on(), prov("r2").on() ? esc(prov("r2").state()) : "chưa nối · Cài đặt")}
         <button type="button" class="btn small" id="fl-auto">Tự trả máy…</button></div><div id="fl-rent" class="fl-rent fl-rent-wide"></div>` : ""}
     </div>
+    <div class="card"><div class="head"><h2>Mẫu xưởng</h2></div><p class="muted">Bấm một mẫu để đấu sẵn cả luồng bên dưới; sau đó vẫn kéo thả từng công đoạn được.</p>
+      <div class="fl-modes">${TEMPLATES.map((t) => `<button type="button" class="fl-mode${t.is() ? " on" : ""}" data-tpl="${t.id}" aria-pressed="${t.is()}"><b>${esc(t.name)}</b><small>${esc(t.sub)}</small></button>`).join("")}</div></div>
     <div class="card fx-map"><svg class="fx-wires" aria-hidden="true"></svg>
       ${bad.length ? `<div class="fx-alert" role="alert">${icon("warn")}<div><b>${bad.length} công đoạn sẽ lỗi khi làm video</b><ul>${bad.map((st) => `<li><b>${esc(st.title)}</b>: ${esc(why(st))}. Kéo sang nơi khác, hoặc <a href="#/settings">nối ở Cài đặt</a>.</li>`).join("")}</ul></div></div>` : ""}
       <p class="muted fx-tip">Kéo một công đoạn thả vào nơi làm (thả gần là được), hoặc bấm vào công đoạn để chọn. Bấm vào nơi làm để chỉnh chi tiết.</p>
@@ -3624,6 +3636,8 @@ function renderFactory(ch) {
     chSave(ch, { factory: mode, where: { voice: mode, image: mode, clip: mode, music: mode }, ...(r ? { gpu_provider: gpus.find((id) => prov(id).on() && id === gp) || gpus.find((id) => prov(id).on()) || gp } : {}) },
       r ? "Xưởng: mọi công đoạn trên GPU thuê." : "Xưởng: mọi công đoạn trên máy này.");
   }; });
+  el.querySelectorAll("[data-tpl]").forEach((b) => { b.onclick = () => { const t = TEMPLATES.find((x) => x.id === b.dataset.tpl); if (!t || t.is()) return;
+    chSave(ch, t.patch, `Xưởng: mẫu ${t.name}.`); }; });
   el.querySelectorAll("[data-pick=vast],[data-pick=runpod]").forEach((b) => { b.onclick = () => chSave(ch, { gpu_provider: b.dataset.pick }, `GPU thuê: ${prov(b.dataset.pick).name}.`); });
   if ($("[data-pick=r2]")) $("[data-pick=r2]").onclick = () => flowOpen("r2");
   if ($("#fl-auto")) $("#fl-auto").onclick = () => flowOpen("_me");
