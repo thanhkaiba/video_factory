@@ -109,9 +109,11 @@ CHECK_SCHEMA = {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
         "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "people_wrong": {"type": "boolean"},
+        "space_wrong": {"type": "boolean"}, "logic_wrong": {"type": "boolean"},
         "small_flaws": {"type": "string"}, "problem": {"type": "string"}, "score": {"type": "integer"},
     },
-    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong", "small_flaws", "problem", "score"],
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong",
+                 "space_wrong", "logic_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
 
@@ -3003,9 +3005,24 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
         "(who, how many roughly, doing what, where). Then answer each question from what you SEE - true only when you "
         "can point at it:\n"
-        "- `story_wrong`: the picture tells a DIFFERENT story from the intended one - the key action, person or object "
-        "of the scene is missing or reversed, the place is of the wrong kind, people where there must be none (or the "
-        "main figure absent), a person of clearly the wrong gender or age group. NOT story_wrong: one or two people "
+        "What matters most, in this order (the owner, Tập 4: 'review space, the story's context and the logic of people "
+        "and things - not a grey bun'): the space, the story's moment, the logic of people and things. How a person's "
+        "hair, headscarf, jewellery or a clothing detail looks is a small flaw unless it makes them another person.\n"
+        "- `space_wrong`: the picture's space does not hold together: a person or thing of an impossible size against "
+        "the doors, the house, the furniture or the people around it (a man taller than the doorway, a bowl as big as a "
+        "basket, a child the size of a grown man); people or things not standing on the ground or on what holds them "
+        "(floating, sinking into the floor, half inside a wall); a perspective that breaks (a floor that tilts up, a "
+        "house seen from two sides at once); a building, door or path where it cannot be.\n"
+        "- `logic_wrong`: people and things do not work together the way they would: a tool or a load held with no "
+        "hand, held by the wrong part or used the wrong way (a carrying pole across the waist instead of on the "
+        "shoulder, a broom held by the bristles), someone sitting on nothing, two people speaking to each other who "
+        "look away from each other, a door opening into a wall, the same object twice, a thing the person needs for "
+        "the action missing from their hands.\n"
+        "- `story_wrong`: the picture tells a DIFFERENT story from the intended one, or another moment of it - the key "
+        "action, person or object of the scene is missing or reversed, the place is of the wrong kind, people where "
+        "there must be none (or the main figure absent), a person of clearly the wrong gender or age group, the mood "
+        "or the time of day plainly against the narration (laughing at a funeral, noon light in a night scene). "
+        "NOT story_wrong: one or two people "
         "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
         "details the brief did not ask for, an unusual but correct way of showing it.\n"
         "- `anatomy_broken`: on ANY person, in front or in the background, however small: an extra or missing arm, "
@@ -3030,17 +3047,20 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "them, or the one it says is seen from behind shows the viewer their full "
         "face (or the reverse). The scenes around it keep these sides, so a swap breaks the film. NOT sides_wrong: a "
         "slightly different place along the same side, a three-quarter turn. False when no blocking is given.\n"
-        "- `people_wrong`: (only when the people are described) a person in the picture is clearly not as described: "
-        "other clothes or clothes colours (a pink blouse for a maroon one), another age, build or hair, their hat or "
-        "headscarf missing; or sizes against each other that their looks forbid (a tiny hunched old woman drawn bigger "
-        "than a grown man sitting beside her). Look at each described person one by one. False when no people are "
-        "described.\n"
+        "- `people_wrong`: (only when the people are described) a person in the picture would be taken for someone "
+        "else: clothes of another colour or kind (a pink blouse for a maroon one), another age or build; or sizes "
+        "against each other that their looks forbid (a tiny hunched old woman drawn bigger than a grown man sitting "
+        "beside her). NOT people_wrong: how their hair, headscarf, hat, jewellery or a small clothing detail looks - "
+        "a small flaw (Tập 4: Bà Nhung's white bun showing under her scarf was rejected again and again). False when "
+        "no people are described.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
         "- `problem`: when any of these is true, one sentence saying exactly what must change, written as an "
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
         "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+        + (f"\nThe narration just before (the story's moment): {scene['before']}" if scene.get("before") else "")
+        + (f"\nThe narration just after: {scene['after']}" if scene.get("after") else "")
         + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
         + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
         + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
@@ -3068,7 +3088,7 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         score = max(0, min(10, int(out.get("score", 0))))
     except (TypeError, ValueError):
         score = 0
-    hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    hard = [k for k in ("story_wrong", "space_wrong", "logic_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
     if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
         hard.append("sides_wrong")
     if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman

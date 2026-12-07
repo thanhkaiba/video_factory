@@ -63,6 +63,28 @@ class Debate(unittest.TestCase):
         self.assertIn(face, ask.call_args_list[1].kwargs["images"])
         self.assertIn("character pictures", ask.call_args_list[1].args[0])
 
+    def test_space_and_logic_are_hard_faults_and_the_moment_around_is_told(self):
+        # the owner, Tập 4: "review space, the story's context, the logic of people and things - not a grey bun"
+        bad = {**CHECK, "wrong_period": False, "logic_wrong": True, "problem": "put the carrying pole on her shoulder"}
+        with mock.patch.object(script, "_ask", side_effect=[bad, {"concede": True, "rebuttal": ""}]) as ask:
+            got = script._check_image_scored(Path("x.png"), {**SCENE, "before": "Thảo gánh nước về.", "after": "Bà ngồi xuống."}, "", [])
+        self.assertFalse(got[0])
+        first = ask.call_args_list[0]
+        self.assertIn("space_wrong", first.args[0])
+        self.assertIn("NOT people_wrong: how their hair, headscarf", first.args[0])
+        self.assertIn("The narration just before (the story's moment): Thảo gánh nước về.", first.args[1])
+        self.assertIn("space_wrong", script.CHECK_SCHEMA["required"])
+
+    def test_the_check_is_told_the_scenes_around_it(self):
+        from app import jobs
+
+        sb = {"scenes": [{"narration": "một", "image_prompt": "a"}, {"narration": "hai", "image_prompt": "b"},
+                         {"narration": "ba", "image_prompt": "c"}]}
+        with mock.patch.object(jobs.sets, "blocking_words", return_value=""), mock.patch.object(jobs, "people_words", return_value=""), \
+                mock.patch.object(jobs, "faces_seen", return_value=[]), mock.patch.object(jobs.sets, "words", side_effect=lambda sc: sc["image_prompt"]):
+            got = jobs._seen_as(sb, sb["scenes"][1])
+        self.assertEqual((got["before"], got["after"]), ("một", "ba"))
+
     def test_a_broken_body_is_not_argued(self):
         got, calls = self.run_check({**CHECK, "wrong_period": False, "anatomy_broken": True, "problem": "a third arm"})
         self.assertFalse(got[0])
