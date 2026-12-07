@@ -2278,7 +2278,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 if bo:
                     # (no "building, roof" for a view without one: named, a house was drawn into the courtyard's view of
                     # its hedge, Tập 4)
-                    kinds = ("every building, roof, fence, hedge, haystack and well" if (fp or {}).get("indoor") or buildings_seen(fp, a["id"])
+                    # (and none of the yard's words for a room: Bà Nhung's room looking west at its plain wall and side
+                    # door was drawn twice as a house front outside, weeds at its foot, Tập 4)
+                    kinds = ("every wall, doorway, window, bed and piece of furniture of the room" if (fp or {}).get("indoor")
+                             else "every building, roof, fence, hedge, haystack and well" if buildings_seen(fp, a["id"])
                              else "every fence, hedge, haystack, tree and well")
                     head = (f"Image 1 is a rough grey-box 3D model of {p['name']} seen from this exact camera ({a['view']}). "
                             f"Keep the layout, the perspective and the place and size of {kinds} exactly as in image 1; draw "

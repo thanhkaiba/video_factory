@@ -147,6 +147,35 @@ class NoReferenceWithAnUnseenBuilding(unittest.TestCase):
         self.assertIn("The only building in this picture is the thatched kitchen hut.", said["toward_kitchen"])
 
 
+class RoomWords(unittest.TestCase):
+    def test_a_room_s_plate_names_no_yard_things(self):
+        # Tập 4: Bà Nhung's room looking west, told to keep "every building, roof, fence, hedge, haystack and well", was
+        # drawn as a house front outside with weeds at its foot
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        tmp = Path(tempfile.mkdtemp())
+        room = {"size": 5, "indoor": True, "spots": {}, "landmarks": [
+            {"what": "inner side door to the hall", "x": .05, "y": 2.5, "w": .1, "d": .8, "h": 1.8}],
+            "cams": {"looking_west": {"x": 4.6, "y": 1.5, "to_x": -5, "to_y": 3.5, "view": "west"}}}
+        sb = {"sets": {"plans": {"room": room}, "objects": [], "places": [{"name": "room", "look": "A small dim room.", "angles": [
+            {"id": "looking_west", "view": "west", "view_vi": "", "scenes": [0]}]}]}, "scenes": [{}]}
+        said = {}
+
+        def gen(ch, sb_, prompt, w, h, out, refs=None, **k):
+            said[out.stem] = prompt
+            out.write_bytes(b"x")
+        bo = tmp / "bo.png"
+        bo.write_bytes(b"x")
+        with mock.patch.object(sets, "library", return_value={"places": {}, "objects": {}}), mock.patch.object(sets, "save_library"), \
+                mock.patch.object(sets, "plate", side_effect=lambda cid, p, a: tmp / f"{a}.png"), \
+                mock.patch.object(sets, "place_blockout", return_value=bo), mock.patch.object(sets, "_gen", side_effect=gen):
+            sets.draw_places({"id": 1}, sb, lambda m: None)
+        self.assertNotRegex(said["looking_west"], r"\b(?:building|fence|hedge|haystack)\b")   # (the roof above, seen from under it, is said)
+        self.assertIn("every wall, doorway, window", said["looking_west"])
+
+
 class BuildingLooksAsItsOwnPlace(unittest.TestCase):
     def test_the_kitchen_hut_seen_from_the_courtyard_has_the_kitchen_s_look(self):
         # Tập 4: from the courtyard the thatched kitchen came out with a clay-tile roof
