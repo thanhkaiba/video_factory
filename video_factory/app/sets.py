@@ -102,7 +102,8 @@ def give_marks(ch: dict, sb: dict, names: list[str], log, notes: dict[str, str] 
         "màu và kiểu tóc, màu áo chủ đạo, một nét riêng).\n"
         "Rules: no two characters share the main colour of their top, nor the same hair colour AND style, nor the same "
         "build AND height; a sign seen from afar or from behind for each (a bun, a stoop, a bald crown, a big frame, a "
-        "patched shoulder). Keep each person's age, gender, role and the time and place of the story "
+        "patched shoulder). Say how the top is worn (tucked into the trousers, or loose over them) and whether a hat "
+        "is always on, so no picture tucks or uncovers it by chance. Keep each person's age, gender, role and the time and place of the story "
         f"({sb.get('period_look') or sb.get('setting') or ''}): clothes and hair as people there really had them. Keep "
         "what the old look got right; change what clashes with another character. An owner's correction is followed "
         "exactly.\n\nCharacters to write:\n" + rows
@@ -550,6 +551,20 @@ def _state_rows(state: dict) -> str:
     return "\n".join(rows)
 
 
+def _off_angles(camera: dict | None, cams: dict) -> float:
+    """How many degrees a computed camera looks away from the nearest of the place's angles."""
+    if not camera or not cams:
+        return 0.0
+    d = camera["dir"]
+    return min(abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(c["to_y"] - c["y"], c["to_x"] - c["x"])) + 180) % 360 - 180) for c in cams.values())
+
+
+def _compass(cam: dict) -> str:
+    """Which way a camera angle looks: 'east', 'north-west'."""
+    a = math.degrees(math.atan2(float(cam["to_y"]) - float(cam["y"]), float(cam["to_x"]) - float(cam["x"]))) % 360
+    return ("east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east")[int((a + 22.5) // 45) % 8]
+
+
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
     """Run the staging through the scenes in order, keeping who is where in each place and moment, and compute each
     staged scene's blocking (layout, things, horizon). Returns what was impossible or missing."""
@@ -620,6 +635,16 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 shot = {**shot, "frame": "over_shoulder", "over": w, "auto": "rule a", "was": shot["frame"]}
                 out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
                 seen = {f["who"] for f in out["people"]}
+        if shot["frame"] in ("medium", "close") and any(f["who"] == shot["on"] and f["facing"] == "back" for f in out["people"]):
+            # a close of the back of someone's head: from the angle on their face's side (Tập 4 scene 88, Lâm facing
+            # Thảo, away from the hearth angle)
+            for k in cams:
+                o2 = floorplan.frame(plan, cams[k], shot, people, list(s["things"].values()), aspect, keep)
+                if any(f["who"] == shot["on"] and f["facing"] != "back" for f in o2["people"]):
+                    angle, out = k, o2
+                    shot = {**shot, "angle": k, "auto": f"face seen from {k}"}
+                    seen = {f["who"] for f in out["people"]}
+                    break
         if shot["frame"] == "medium" and shot["on"] in s["people"]:
             # a medium of someone in a row keeps the row whole: the one sitting beside them is not cut out of one shot
             # and back in the next (Tập 4 scenes 29-30: the third elder of the groom's side gone in the medium)
@@ -679,7 +704,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                     t_ = {"frame": "medium", "on": a_["who"], "at": at, "lens": lens, "place": [at[0] + n[0] * d, at[1] + n[1] * d]}
                     o2 = floorplan.frame(plan, cams[angle], {**shot, **t_}, people, list(s["things"].values()), aspect, keep)
                     f2 = {f["who"]: f["size"] for f in o2["people"]}
-                    if len(f2) == 2 and max(f2.values()) <= 1.3 * min(f2.values()) and not floorplan.stuck(plan, o2["camera"]):
+                    if len(f2) == 2 and max(f2.values()) <= 1.3 * min(f2.values()) and not floorplan.stuck(plan, o2["camera"])                             and _off_angles(o2["camera"], cams) <= (55 if plan.get("indoor") else 85):   # (a wall some angle has drawn)
                         shot, out = {**shot, **t_, "auto": "two square on", "was": "wide"}, o2
                         seen = set(f2)
                         break
@@ -718,6 +743,14 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         off = lambda k: abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"])) + 180) % 360 - 180)   # noqa: E731
         view = min(cams, key=off)
         view = view if off(angle) - off(view) > 30 else angle
+        # (a room's wall is a different wall; an open yard seen 60 degrees round still shows the yard; a place of one angle
+        # cannot be helped by moving people)
+        if shot["frame"] in ("over_shoulder", "medium", "close") and len(cams) > 1 and off(view) > (55 if plan.get("indoor") else 85):
+            # no picture of the place looks that way: its background is made up and the place changes from the wide
+            # shot (Tập 4 scenes 85-86: Thảo and Lâm stood north-south in a kitchen seen only east and west)
+            dirs = ", ".join(f"{k} looks {_compass(cams[k])}" for k in cams)
+            issues.append(f"scene {i}: the camera on {shot['on']} looks {off(view):.0f} degrees away from every angle of {place} "
+                          f"({dirs}): place the two who talk along the line an angle looks, one nearer its camera")
         sc["setup"] = f"{place}|{view}"
         sc["staged"] = {"angle": angle, "view": view, "time": key_[1], **shot, "camera": out["camera"], "want": want,
                         "present": [dict(p) for p in people], "lying": list(s["things"].values())}
@@ -1401,6 +1434,9 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
                 on_ = [m["what"] for m in (fp or {}).get("landmarks") or [] if float(m.get("h") or 0) >= .3 and (fp or {}).get("cams", {}).get(a["id"])
                        and under(m, fp["cams"][a["id"]])]
+                if (fp or {}).get("indoor"):   # the kitchen's two views were the hut drawn from outside in a field (Tập 4, 85-89)
+                    prompt += (" Seen from INSIDE the room, the camera standing in it: walls close on both sides and behind "
+                               "what it looks at, the underside of the roof above; never the building seen from outside.")
                 if on_:   # seen from the bed: its near edge only, the room in front
                     prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
