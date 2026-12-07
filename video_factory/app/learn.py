@@ -43,6 +43,34 @@ def _local_file(ch: dict):
     return config.DATA / "learn" / f"images_{ch['id']}.json"
 
 
+def _never_file(ch: dict):
+    return config.DATA / "learn" / f"never_{ch['id']}.json"
+
+
+def local_never(ch: dict) -> list[str]:
+    try:
+        got = json.loads(_never_file(ch).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(n) for n in got if isinstance(n, str) and n.strip()] if isinstance(got, list) else []
+
+
+def strike(ch: dict, phrases: list[str]) -> list[str]:
+    """The owner strikes rules out: never used and never learned again on this channel (kept on this machine; the hub,
+    when there was one, had its own "never"). Tập 4 (2026-12-08): "Vietnam in the 1990s was not so poor it had no
+    gutters" - the drainpipe and glass-window rules had the checks reject good pictures."""
+    keep = list(dict.fromkeys([*local_never(ch), *(p.strip() for p in phrases if p and p.strip())]))
+    f = _never_file(ch)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    key = _hub_url(ch) or f"local:{ch['id']}"
+    _never[key] = keep
+    with _cache_lock:
+        _cache.pop(key, None)
+    save(ch, load(ch, fresh=True))
+    return keep
+
+
 def _owner_file(ch: dict, kind: str = ""):
     return config.DATA / "learn" / f"owner_{kind + '_' if kind else ''}faults_{ch['id']}.json"
 
@@ -131,9 +159,11 @@ def load(ch: dict, fresh: bool = False) -> list[dict]:
             rules = clean(got.get("rules"), _never[key])
         except Exception:  # noqa: BLE001 - the server is not reachable: this machine's last copy
             rules = None
+    if not url:   # a channel kept on this machine: the rules the owner struck out, kept beside its rules
+        _never[key] = local_never(ch)
     if rules is None:
         try:
-            rules = clean(json.loads(_local_file(ch).read_text(encoding="utf-8")))
+            rules = clean(json.loads(_local_file(ch).read_text(encoding="utf-8")), _never.get(key))
         except (OSError, ValueError):
             rules = []
     else:

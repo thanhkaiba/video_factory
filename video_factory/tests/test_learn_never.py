@@ -1,0 +1,45 @@
+"""A rule the owner strikes out is never used and never learned again, on a channel kept on this machine. Tập 4
+(2026-12-08): "Vietnam in the 1990s was not so poor it had no gutters" - the channel had learned to reject metal
+drainpipes, gutters and glass windows, and the checks threw out good pictures for them."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from app import config, learn
+
+RULES = [{"avoid": "metal drainpipes and gutters", "instead": "", "where": [], "period": True, "hits": 153, "videos": 1},
+         {"avoid": "glass-paned windows", "instead": "", "where": [], "period": True, "hits": 101, "videos": 1},
+         {"avoid": "garbled letters and numbers", "instead": "", "where": [], "period": False, "hits": 26, "videos": 1}]
+
+
+class Strike(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "learn").mkdir()
+        (self.d / "learn" / "images_7.json").write_text(json.dumps(RULES), encoding="utf-8")
+        self.p = [mock.patch.object(config, "DATA", self.d), mock.patch.object(learn, "_hub_url", lambda ch: None)]
+        for p in self.p:
+            p.start()
+        learn._cache.clear()
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+        learn._cache.clear()
+        learn._never.pop("local:7", None)
+
+    def test_struck_rules_are_gone_and_stay_gone(self):
+        ch = {"id": 7, "config": {}}
+        learn.strike(ch, ["metal drainpipes and gutters", "glass-paned windows"])
+        self.assertEqual([r["avoid"] for r in learn.load(ch, fresh=True)], ["garbled letters and numbers"])
+        # learned again from new rejections: not kept
+        learn.save(ch, [*learn.load(ch), {"avoid": "glass-paned windows", "hits": 5, "videos": 1}])
+        learn._cache.clear()
+        learn._never.clear()   # a new run of the app reads the struck list from disk
+        self.assertNotIn("glass-paned windows", [r["avoid"] for r in learn.load(ch, fresh=True)])
+
+
+if __name__ == "__main__":
+    unittest.main()
