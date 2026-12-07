@@ -659,6 +659,7 @@ async function renderSetup(force = false) {
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
   if (isWorker()) return renderWorkerHome(el);
+  setTimeout(() => { loadBoard(); if (!boardTimer) boardTimer = setInterval(() => { if (!document.hidden) loadBoard(); }, 15000); });
   const all = S.videos;
   const awaiting = all.filter(v => ["review", "script_review", "refs", "music", "gate", "error"].includes(v.status));
   const reviewCard = awaiting.length ? `<section class="card studio-review"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${awaiting.length} video</span></div>${awaiting.slice(0, 3).map(v => `<div class="studio-review-item"><div><strong>${esc(v.title || v.topic || "Video đang sản xuất")}</strong><span class="muted">${esc((STATUS[v.status] || [v.status])[0])} · ${esc(S.channels.find(c => c.id === v.channel_id)?.name || "")}</span></div><button class="btn small primary" data-studio-review="${v.id}">Mở xử lý</button></div>`).join("")}${awaiting.length > 3 ? '<a class="btn small" href="#/queue">Xem toàn bộ hàng đợi</a>' : ""}</section>` : "";
@@ -673,7 +674,7 @@ function renderHome(el) {
       <button class="btn" id="mode-local" style="text-align:left;padding:14px;height:auto"><b>Dùng card đồ hoạ của máy này</b><br><span class="muted">Ảnh, giọng, nhạc, clip chạy trên máy. Cần card mạnh (từ 12 GB VRAM), tải model vài chục GB.</span></button>
       <button class="btn primary" id="mode-rent" style="text-align:left;padding:14px;height:auto"><b>Thuê GPU ngoài theo giờ</b><br><span>Máy này chỉ viết kịch bản, dựng và đăng video; mọi model chạy trên GPU thuê (Vast.ai). Không cài model gì, giao diện chỉ còn kênh và cài đặt.</span></button>
     </div></div>` : "";
-  el.innerHTML = `${VFStudio.hero()}${modeCard}${onboard}${S.settings.setup_done || S.settings.gpu_rent ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
+  el.innerHTML = `<section class="card mb" id="mach-board" aria-label="Máy của bạn"><div class="head"><h2>Máy của bạn</h2><span class="muted" id="mb-at"></span></div><div class="mb-grid">${loading("Đang đọc thông số các máy…")}</div></section><dialog class="mb-dlg" aria-label="Máy"></dialog>${modeCard}${onboard}${S.settings.setup_done || S.settings.gpu_rent ? "" : note('Phần cài đặt ban đầu chưa xong. <a href="#/setup"><b>Mở hướng dẫn cài đặt từng bước</b></a> để chương trình tự cài những gì còn thiếu.')}
     <div class="kpis">${kpi(myChannels().length, "Kênh")}${kpi(count(all, "queued", "running"), "Đang sản xuất")}${kpi(count(all, "review", "script_review", "refs", "music", "gate"), "Chờ bạn duyệt")}${kpi(count(all, "scheduled"), "Đã hẹn giờ")}${kpi(count(all, "published"), "Đã đăng")}${kpi(views(all).toLocaleString(), "Lượt xem")}</div>
     ${reviewCard}<div class="card"><div class="head"><h2>Tất cả kênh</h2><button class="btn primary" id="ch-new">${icon("plus")}Tạo kênh</button></div>
     ${myChannels().length ? `<div class="table-wrap"><table><thead><tr><th>Kênh</th><th>YouTube</th><th class="num">Video</th><th class="num">Chờ duyệt</th><th class="num">Hẹn giờ</th><th class="num">Đã đăng</th><th class="num">Lượt xem</th><th class="num">Thích</th><th class="num">Bình luận</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
@@ -1995,6 +1996,46 @@ function toggleBell(open) {
     if (notes.some((n) => !n.read)) api("/api/notifications/read", "POST").then(() => { notes.forEach((n) => (n.read = 1)); $("#bell-btn").innerHTML = icon("bell"); }).catch(() => {});
   } else $("#bell-btn").focus();
 }
+// Home: the owner's machines (this one and those found on Tailscale), each with its card's temperature and load, its
+// memory and disk (the owner, 2026-12-07: "phần banner to này thay bằng thông số máy và nhiệt độ máy"). A machine
+// clicked asks: see its numbers, or open its own page.
+let boardTimer = null, boardRows = [];
+const tempCls = (t) => t == null ? "" : t >= 83 ? "bad" : t >= 72 ? "warn" : "ok";
+const gb = (a, b) => a == null ? "–" : `${a}${b ? ` / ${b}` : ""} GB`;
+function machState(m) {
+  if (m.working) return ["Đang làm video", "warn"];
+  if (m.lent_to) return [`Đang cho ${m.lent_to} mượn`, "warn"];
+  return [m.lend === false ? "Rảnh · không cho mượn" : "Rảnh", "ok"];
+}
+function drawBoard() {
+  const box = $("#mach-board .mb-grid"); if (!box) return;
+  box.innerHTML = boardRows.map((m, i) => { const st = m.stats || {}, g = (st.gpus || [])[0], [say, cls] = machState(m);
+    return `<button type="button" class="mb-m" data-i="${i}" aria-label="${esc(m.name)}: ${esc(say)}${g?.temp != null ? `, card ${g.temp} độ` : ""}. Bấm để chọn xem thông số hoặc mở trang máy">
+      <span class="mb-top"><b>${esc(m.name)}</b>${m.me ? '<small class="muted">máy này</small>' : ""}<span class="badge ${cls}">${esc(say)}</span></span>
+      ${g ? `<span class="mb-gpu">${esc(g.name.replace(/^NVIDIA (GeForce )?/, ""))}</span>
+      <span class="mb-nums"><span class="mb-temp ${tempCls(g.temp)}"><b>${g.temp ?? "–"}°C</b><small>nhiệt độ card</small></span><span><b>${g.util ?? "–"}%</b><small>card đang chạy</small></span><span><b>${g.mem_used_gb ?? "–"}/${g.mem_total_gb ?? "–"}</b><small>GB bộ nhớ card</small></span></span>`
+        : `<span class="mb-gpu muted">${m.stats ? "Không đọc được card đồ hoạ" : "Online, chưa đọc được thông số (máy đang chạy bản cũ: cập nhật là có)"}</span>`}
+      ${m.stats ? `<span class="mb-sub">CPU ${st.cpu ?? "–"}%${st.cpu_temp != null ? ` · ${st.cpu_temp}°C` : ""} · RAM ${gb(st.ram_used_gb, st.ram_total_gb)} · ổ trống ${gb(st.disk_free_gb)}</span>` : ""}
+    </button>`; }).join("") || '<p class="muted">Chưa thấy máy nào.</p>';
+  box.querySelectorAll(".mb-m").forEach((b) => { b.onclick = () => machAsk(boardRows[+b.dataset.i]); });
+}
+async function loadBoard() {
+  if (!$("#mach-board")) { clearInterval(boardTimer); boardTimer = null; return; }
+  try { boardRows = (await api("/api/peers/board")).machines || []; drawBoard(); $("#mb-at").textContent = "cập nhật " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  catch (e) { const box = $("#mach-board .mb-grid"); if (box && !boardRows.length) box.innerHTML = note(esc(e.message), "warn"); }
+}
+function machAsk(m) {
+  const d = $(".mb-dlg"); if (!d) return;
+  const st = m.stats || {}, row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
+  const details = () => `<table class="mb-tbl">${(st.gpus || []).map((g, i) => row(`Card ${(st.gpus.length > 1 ? i + 1 : "")}`, `${esc(g.name)}<br>${g.temp ?? "–"}°C · chạy ${g.util ?? "–"}% · bộ nhớ ${g.mem_used_gb}/${g.mem_total_gb} GB${g.power_w != null ? ` · ${g.power_w} W` : ""}${g.fan != null ? ` · quạt ${g.fan}%` : ""}`)).join("")}
+    ${row("CPU", `${st.cpu ?? "–"}%${st.cpu_temp != null ? ` · ${st.cpu_temp}°C` : " · Windows không cho đọc nhiệt độ CPU"}`)}${row("RAM", gb(st.ram_used_gb, st.ram_total_gb))}${row("Ổ dữ liệu", `trống ${gb(st.disk_free_gb, st.disk_total_gb)}`)}
+    ${row("Trạng thái", esc(machState(m)[0]))}${row("Phiên bản", esc(m.version || ""))}</table>`;
+  const ask = () => { d.innerHTML = `<form method="dialog"><header><h2>${esc(m.name)}${m.me ? " (máy này)" : ""}</h2><button class="btn icon-only" value="x" aria-label="Đóng">×</button></header>
+    <div class="mb-btns"><button type="button" class="btn" id="mb-see" ${m.stats ? "" : "disabled"}>Xem thông số</button>${m.me ? `<a class="btn primary" href="#/system">Mở trang Hệ thống</a>` : `<a class="btn primary" href="${esc(m.url)}" target="_blank" rel="noopener">Truy cập trang máy này</a>`}</div></form>`;
+    $("#mb-see").onclick = () => { d.querySelector(".mb-btns").outerHTML = details(); }; d.querySelectorAll("a").forEach((a) => { a.onclick = () => d.close(); }); };
+  ask(); d.showModal();
+}
+
 // Góc phải: the owner's machines online now (this one and those found on Tailscale), each a link to its own page
 let peersSeen = null;
 async function loadPeers(fresh) {

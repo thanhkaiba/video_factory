@@ -493,3 +493,25 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .gate audio { width: 100%; height: 32px; }
 .gate .gnote { width: 100%; }
 .vstep.gate-on { color: var(--warn, #b45309); font-weight: 600; }
+
+/* Home: the owner's machines with their card temperature and load (replaces the big cover, 2026-12-07) */
+.mb .mb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s2); }
+.mb-m { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: var(--s3, 14px); border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; }
+.mb-m:hover, .mb-m:focus-visible { border-color: var(--accent, var(--muse, #e33)); }
+.mb-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mb-top b { font-size: 1.1em; }
+.mb-top .badge { margin-left: auto; }
+.mb-gpu { font-weight: 600; }
+.mb-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mb-nums > span { display: flex; flex-direction: column; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface); }
+.mb-nums b { font-size: 1.25em; }
+.mb-nums small, .mb-sub { color: var(--muted); font-size: .85em; }
+.mb-temp.ok b { color: var(--ok, #2ecc71); }
+.mb-temp.warn b { color: var(--warn, #f0a020); }
+.mb-temp.bad b { color: var(--bad, #e74c3c); }
+.mb-dlg { border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); color: var(--text); padding: var(--s3, 14px); width: min(440px, 92vw); }
+.mb-dlg header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mb-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.mb-tbl { width: 100%; margin-top: 10px; border-collapse: collapse; }
+.mb-tbl th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 8px 4px 0; vertical-align: top; white-space: nowrap; }
+.mb-tbl td { padding: 4px 0; }
