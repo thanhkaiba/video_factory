@@ -33,7 +33,17 @@ class Again(Exception):
 
 
 def on(cfg: dict) -> bool:
-    return bool(cfg.get("owner_gates"))
+    """The sets flow (characters' sets, places, the director's blocking) with its four stops; gates_auto alone (the
+    owner reviews nothing) keeps the flow and passes every stop at once."""
+    return bool(cfg.get("owner_gates") or cfg.get("gates_auto"))
+
+
+def auto(vid: int) -> bool:
+    """The video's channel has the stops pass by themselves (channel setting gates_auto; Rơm Vàng's owner, 2026-12-07:
+    'I review nothing more' - the picture and clip checks by the AI stand in)."""
+    v = db.get_video(vid) or {}
+    ch = db.get_channel(v["channel_id"]) if v.get("channel_id") else None
+    return bool(((ch or {}).get("config") or {}).get("gates_auto"))
 
 
 def minutes() -> float:
@@ -105,6 +115,17 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
     prev = (m.get("gates_done") or {}).get(step)
     if prev:   # answered before (the fixes not acted on yet: the caller does it now)
         return prev
+    if auto(vid):   # the owner reviews nothing: passed at once (the AI's checks of each picture and clip are the review)
+        ids = [str(it.get("id")) for it in items]
+        with _lock:
+            m = _meta(vid)
+            gd = dict(m.get("gates_done") or {})
+            gd[step] = {"notes": {}, "ids": ids, "applied": False, "at": time.time(), "auto": True}
+            seen = dict(m.get("gates_seen") or {})
+            seen[step] = sorted(set(seen.get(step) or []) | set(ids))
+            _save(vid, gates_done=gd, gates_seen=seen, gate=None, gate_answer=None, next_gate=None)
+        log(f"{STEPS.get(step, step)} ({len(ids)} mục): chủ kênh không duyệt bước này, AI kiểm thay - đi tiếp.")
+        return gd[step]
     ans = m.get("gate_answer") or {}
     g = m.get("gate") or {}
     if ans.get("step") == step and g.get("step") == step:   # answered while the video was stopped (or the app restarted)

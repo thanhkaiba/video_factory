@@ -594,8 +594,12 @@ def _work_dir(images: list[Path]) -> Path:
 
 
 # --- Claude Code CLI ----------------------------------------------------------
-def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path]) -> dict:
+def _ask_claude_code(system: str, prompt: str, schema: dict, model: str, images: list[Path], max_tokens: int = 32000) -> dict:
     exe = _exe("claude")
+    # the CLI keeps its own cap on an answer's length, not the call's max_tokens: raised to the largest asked for (a
+    # cap only - an answer ends when it is done). The director's plan of an episode part asks for 50000 (owner, 2026-12-07)
+    want = max(int(max_tokens or 0), int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or 0))
+    os.environ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(want)
     if not exe:
         raise LLMError(available("claude_code")[1])
     work = _work_dir(images)
@@ -854,7 +858,7 @@ def ask(system: str, prompt: str, schema: dict, role: str = "writer", images: li
 
     def call(provider: str, model: str) -> dict:
         if provider == "claude_code":
-            return _ask_claude_code(system, prompt, schema, model, imgs)
+            return _ask_claude_code(system, prompt, schema, model, imgs, max_tokens)
         if provider == "codex":
             return _ask_codex(system, prompt, schema, _codex_model(model), imgs)
         return _ask_anthropic(system, prompt, schema, model, imgs, max_tokens)

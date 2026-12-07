@@ -156,8 +156,8 @@ SETS_SCHEMA = {"type": "object", "properties": {
         "things": {"type": "array", "items": {"type": "object", "properties": {
             "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
             "required": ["what", "x", "y", "w", "h"], "additionalProperties": False}},
-        "horizon": {"type": "number"}},
-        "required": ["index", "clip", "camera", "video_prompt", "acting", "people", "things", "horizon"], "additionalProperties": False}}},
+        "horizon": {"type": "number"}, "restage": {"type": "boolean"}},
+        "required": ["index", "clip", "camera", "video_prompt", "acting", "people", "things", "horizon", "restage"], "additionalProperties": False}}},
     "required": ["places", "objects", "fixes", "variants", "shots"], "additionalProperties": False}
 
 # how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
@@ -205,7 +205,9 @@ SHOT_RULES = (
     "a person's body unless it is held or lies in front of them, nearer to the camera (lower in the frame than their "
     "feet); an object lying on the ground by someone's feet needs their feet in the frame (`feet` at most 0.95, a "
     "full-figure or wider shot). `horizon`: where the eye level / horizon line crosses the frame (0-1 from "
-    "the top), or -1 when no horizon shows (a close view, a wall behind).")
+    "the top), or -1 when no horizon shows (a close view, a wall behind). `restage`: true only when this scene places "
+    "the people of its place anew on purpose (another day, they have moved, a new conversation), so they may take new "
+    "sides; false when it runs on from how the place was last seen (rules h and k).")
 
 # a character seen at another time of life (young, old) is drawn as a look of its own, approved once and kept
 VARIANT_RULES = (
@@ -238,23 +240,29 @@ SCENE_RULES = (
     "(Tập 4: Thảo and Huệ swapped sides from one line to the next); "
     "i) what the words put behind, in front of or beside a person is drawn there as the camera sees it: 'behind Thảo are "
     "sixty ducks' shows Thảo facing the camera (front or three-quarter) with the ducks beyond her, never Thảo seen from "
-    "behind looking at them.")
+    "behind looking at them; "
+    "j) a scene in another place shows only that place: nothing of the scene before (its people, food, objects, light) "
+    "comes along unless the story brings it; "
+    "k) back in a place seen before, the people and things are where they were left there, as the story left them, "
+    "even after scenes elsewhere - unless the story has moved them (another day, someone got up, walked off).")
 
 
 def side_breaks(scenes: list[dict], shots: dict[int, dict]) -> list[str]:
     """Where two named people swap sides of the picture between scenes of the same place (the 180-degree line, rule h).
-    `shots`: the director's entries by scene index, each with its `people`. The first scene of a place where both are
-    seen sets their sides; a run ends when the story moves to another place."""
+    `shots`: the director's entries by scene index, each with its `people`. Each place remembers its sides through the
+    scenes elsewhere (back in the yard, the people are where they were: rule k); a shot with `restage` (the director
+    places them anew on purpose: another day, they moved) starts that place's sides again."""
     out: list[str] = []
-    side: dict[tuple[str, str], tuple[bool, int]] = {}
-    here = None
+    sides: dict[str, dict[tuple[str, str], tuple[bool, int]]] = {}
     for i, sc in enumerate(scenes):
         place = sc.get("place") or ""
-        figs = [f for f in layout.people((shots.get(i) or {}).get("people")) if f["who"] != "extra"]
-        if not place or not figs and place == here:
+        shot = shots.get(i) or {}
+        figs = [f for f in layout.people(shot.get("people")) if f["who"] != "extra"]
+        if not place:
             continue
-        if place != here:
-            here, side = place, {}
+        if shot.get("restage") or place not in sides:
+            sides[place] = {}
+        side = sides[place]
         xs = {f["who"]: f["x"] for f in figs}
         for a in sorted(xs):
             for b in sorted(xs):
@@ -267,6 +275,74 @@ def side_breaks(scenes: list[dict], shots: dict[int, dict]) -> list[str]:
                     first = side[(a, b)][1]
                     l_, r_ = (a, b) if side[(a, b)][0] else (b, a)
                     out.append(f"scene {i}: {r_} is on the left of {l_}, but in scene {first} {l_} was on the left of {r_}")
+    return out
+
+
+PLAN_ALL = 40   # scenes the director plans in one answer; a whole episode (~180) is planned in parts of PART
+PART = 30
+
+
+def _staging(shots: list[dict], scenes: list[dict], before: int) -> str:
+    """How the scenes before `before` were staged, for the next part to continue from: for each place the scene that
+    set its sides (the first, or the last restaged) and the last time it was seen (a return finds people where they
+    were left), and the last 40 scenes."""
+    by = {int(x.get("index", -1)): x for x in shots}
+    first: dict[str, int] = {}
+    last: dict[str, int] = {}
+    for i in sorted(by):
+        place = scenes[i].get("place") if i < len(scenes) else ""
+        if i < before and place and layout.people(by[i].get("people")):
+            if place not in first or by[i].get("restage"):
+                first[place] = i
+            last[place] = i
+    keep = sorted({*first.values(), *last.values(), *[i for i in by if before - 40 <= i < before]})
+    rows = []
+    for i in keep:
+        x = by[i]
+        who = "; ".join(f"{f['who']} {f['pose']} facing {f['facing']} at x={f['x']:.2f}" for f in layout.people(x.get("people")))
+        what = "; ".join(f"{t['what']} at x={t['x']:.2f} y={t['y']:.2f}" for t in layout.things(x.get("things")))
+        rows.append(f"{i}: place={scenes[i].get('place') or '-'} [{scenes[i].get('shot', '')}] {x.get('clip', '')}"
+                    + (" RESTAGED" if x.get("restage") else "") + f" | people: {who or 'none'}"
+                    + (f" | things: {what}" if what else ""))
+    return "HOW THE SCENES BEFORE THIS PART ARE STAGED (continue from it):\n" + "\n".join(rows) + "\n" if rows else ""
+
+
+def _plan_parts(ask, scenes: list[dict], by, swap_note: str, log) -> dict:
+    """A whole episode: the places, angles and objects first, from every scene; then the shots part after part, each
+    reading the whole script (the story's intent), the decided places and how the scenes before it were staged, so the
+    blocking runs on from scene to scene as one director's (the owner, 2026-12-07: a scene's logic is the script's
+    intent, the scenes before it and the space)."""
+    n = len(scenes)
+    log(f"Đạo diễn đọc cả {n} cảnh: chọn địa điểm, góc máy và đồ vật trước, rồi dàn cảnh từng phần {PART} cảnh nối tiếp nhau.")
+    out = ask("THIS CALL: the whole episode's `places`, `objects` and `variants` only. Give `fixes` and `shots` as empty "
+              "lists: they are asked part by part next, with these places fixed.\n\n")
+    out["shots"], out["fixes"] = [], []
+    decided = json.dumps({k: out.get(k) or [] for k in ("places", "objects", "variants")}, ensure_ascii=False)
+    for a in range(0, n, PART):
+        b = min(n, a + PART) - 1
+
+        def part(extra: str = "", a: int = a, b: int = b) -> dict:
+            got = ask(extra + f"THIS CALL: one part of the episode. The places, their camera angles and the objects are "
+                      f"DECIDED (use them as they are): {decided}\n{_staging(out['shots'], scenes, a)}"
+                      f"Give `shots` (one per scene) and `fixes` ONLY for scenes {a} to {b}. They continue the scenes "
+                      "before them: in the same place the same people stay where they were (who sits or stands where, "
+                      "on which side, what lies on the ground) unless the story moves them, and the camera keeps to its "
+                      "side of them, as one director keeps continuity from shot to shot; the story's intent decides "
+                      "what each picture shows. Give `places`, `objects` and `variants` as empty lists.\n\n")
+            return {k: [x for x in got.get(k) or [] if a <= int(x.get("index", -1)) <= b] for k in ("shots", "fixes")}
+
+        got = part()
+        inside = lambda g, a=a, b=b: [x for x in side_breaks(scenes, by({"shots": out["shots"] + g["shots"]}))   # noqa: E731
+                                      if a <= int(x.split()[1].rstrip(":")) <= b]
+        br = inside(got)
+        if br:
+            log(f"Cảnh {a + 1}-{b + 1}: nhân vật đổi bên khung hình ở {len(br)} chỗ (sai trục 180°): dàn lại phần này.")
+            again = part(swap_note.format("; ".join(br[:12])))
+            if len(inside(again)) < len(br):
+                got = again
+        out["shots"] += got["shots"]
+        out["fixes"] += got["fixes"]
+        log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {n}.")
     return out
 
 
@@ -310,22 +386,27 @@ def plan(ch: dict, sb: dict, log) -> dict:
         f"5) `shots`: one entry per scene, every scene. {SHOT_RULES}\n\n"
         f"The episode's places as written: \n{places}\n\nThe channel's library:\n{known.strip() or '(empty)'}\n\n"
         f"The cast:\n{cast_rows}\n\nScenes:\n{rows}",
-        SETS_SCHEMA, max_tokens=32000, role="director")
-    out = ask()
+        SETS_SCHEMA, max_tokens=50000, role="director")
     # the 180-degree line checked in code (rule h): a plan that swaps two people's sides is made once more with the
     # swaps named, and the one with fewer swaps is kept
     by = lambda o: {int(x.get("index", -1)): x for x in o.get("shots") or []}   # noqa: E731
-    breaks = side_breaks(scenes, by(out))
-    if breaks:
-        log(f"Đạo diễn để nhân vật đổi bên khung hình ở {len(breaks)} chỗ (sai quy tắc trục 180°): lập lại kế hoạch.")
-        again = ask("YOUR FIRST PLAN BROKE RULE h) (the 180-degree line): " + "; ".join(breaks[:12]) + ". Keep every "
-                    "person on their side of the picture in all the scenes of a place, in the `people` x and in the "
-                    "description's words (rewrite those scenes in `fixes`).\n\n")
-        left = side_breaks(scenes, by(again))
-        if len(left) < len(breaks):
-            out, breaks = again, left
+    swap_note = ("YOUR FIRST PLAN BROKE RULE h) (the 180-degree line): {}. Keep every person on their side of the picture "
+                 "in all the scenes of a place, in the `people` x and in the description's words (rewrite those scenes in "
+                 "`fixes`).\n\n")
+    if len(scenes) <= PLAN_ALL:
+        out = ask()
+        breaks = side_breaks(scenes, by(out))
         if breaks:
-            log("Còn đổi bên: " + "; ".join(breaks[:6]))
+            log(f"Đạo diễn để nhân vật đổi bên khung hình ở {len(breaks)} chỗ (sai quy tắc trục 180°): lập lại kế hoạch.")
+            again = ask(swap_note.format("; ".join(breaks[:12])))
+            left = side_breaks(scenes, by(again))
+            if len(left) < len(breaks):
+                out, breaks = again, left
+    else:
+        out = _plan_parts(ask, scenes, by, swap_note, log)
+        breaks = side_breaks(scenes, by(out))
+    if breaks:
+        log("Còn đổi bên: " + "; ".join(breaks[:6]))
     sets = {"places": [], "objects": []}
     setup: dict[int, str] = {}
     props: dict[int, list[str]] = {}

@@ -176,15 +176,56 @@ class RegionsTest(unittest.TestCase):
     def test_two_people_keep_their_sides(self):
         # Tập 4's back garden: Thảo left of Huệ, then over Huệ's shoulder with Huệ on the left (the 180-degree line)
         p = lambda who, x: {"who": who, "x": x, "feet": 1.2, "size": 1.3, "pose": "stand", "facing": "front"}   # noqa: E731
-        scenes = [{"place": "garden"}, {"place": "garden"}, {"place": "garden"}, {"place": "yard"}, {"place": "yard"}]
+        scenes = [{"place": "garden"}, {"place": "garden"}, {"place": "garden"}, {"place": "yard"}, {"place": "yard"},
+                  {"place": "garden"}, {"place": "garden"}, {"place": "garden"}]
         shots = {0: {"people": [p("Thảo", .15), p("Huệ", .62)]},
                  1: {"people": [p("Huệ", .3), p("Thảo", .72)]},          # swapped
                  2: {"people": [p("Thảo", .2), p("Huệ", .7), p("extra", .05)]},
-                 3: {"people": [p("Huệ", .2), p("Thảo", .8)]},           # another place: new sides
-                 4: {"people": [p("Huệ", .3), p("Thảo", .7)]}}
+                 3: {"people": [p("Huệ", .2), p("Thảo", .8)]},           # another place: its own sides
+                 4: {"people": [p("Huệ", .3), p("Thảo", .7)]},
+                 5: {"people": [p("Huệ", .3), p("Thảo", .7)]},           # back in the garden: swapped from how it was left
+                 6: {"people": [p("Huệ", .3), p("Thảo", .7)], "restage": True},   # the director places them anew
+                 7: {"people": [p("Huệ", .25), p("Thảo", .75)]}}
         got = sets.side_breaks(scenes, shots)
-        self.assertEqual(len(got), 1)
+        self.assertEqual([g.split(":")[0] for g in got], ["scene 1", "scene 5"])
         self.assertTrue(got[0].startswith("scene 1: Huệ is on the left of Thảo"))
+
+    def test_a_long_episode_is_staged_in_parts_that_run_on(self):
+        # ~180 scenes do not fit one answer: places first, then parts, each told how the scenes before it are staged
+        calls = []
+        p = lambda who, x: {"who": who, "x": x, "feet": 1.0, "size": .9, "pose": "sit", "facing": "front"}   # noqa: E731
+
+        def ask(note=""):
+            calls.append(note)
+            if "whole episode's" in note:
+                return {"places": [{"name": "yard"}], "objects": [], "variants": [], "shots": [{"index": 0}], "fixes": []}
+            a, b = map(int, note.split("ONLY for scenes ")[1].split(".")[0].split(" to "))
+            swap = "BROKE RULE h" in note or a == 0
+            return {"places": [{"name": "junk"}], "objects": [], "variants": [], "fixes": [{"index": a, "image_prompt": "y" * 50}],
+                    "shots": [{"index": i, "clip": "still", "people": [p("Thảo", .2 if swap else .8), p("Huệ", .8 if swap else .2)]}
+                              for i in range(a - 1, b + 2)]}   # one scene too many each side: dropped
+
+        scenes = [{"place": "yard"} for _ in range(70)]
+        by = lambda o: {int(x.get("index", -1)): x for x in o.get("shots") or []}   # noqa: E731
+        out = sets._plan_parts(ask, scenes, by, "BROKE RULE h): {}.\n\n", lambda m: None)
+        self.assertEqual(sorted(by(out)), list(range(70)))
+        self.assertEqual(out["places"], [{"name": "yard"}])
+        self.assertEqual(len(out["fixes"]), 3)
+        self.assertEqual(sets.side_breaks(scenes, by(out)), [])   # the parts that swapped sides were staged again
+        self.assertIn("HOW THE SCENES BEFORE THIS PART ARE STAGED", calls[2])
+        self.assertIn("29: place=yard", calls[2])
+        self.assertTrue(any("BROKE RULE h" in c for c in calls))
+
+    def test_auto_stops_pass_without_the_owner(self):
+        from app import gates
+        cid = db.save_channel(None, "auto", {"gates_auto": True})
+        vid = db.create_video(cid, "t")
+        self.assertTrue(gates.on({"gates_auto": True}))
+        got = gates.ask(vid, "cast", [{"id": "Thảo"}], lambda m: None)
+        self.assertEqual(got["notes"], {})
+        self.assertIn("Thảo", gates.shown(vid, "cast"))
+        gates.stop(vid, "pictures", [{"id": "0"}], lambda m: None, fix=lambda n: "")
+        self.assertIn("pictures", gates._meta(vid)["gates_done"])
 
     def test_no_people_draws_nobody(self):
         # Tập 4's egg basket: "No people." was read as people and the body words brought a boy to the table

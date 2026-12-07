@@ -104,6 +104,8 @@ CHANNEL_DEFAULTS = {
     "script_min_score": 0,  # the review score (1-10) a script must reach before anything is produced; 0 = no minimum
     "script_review": True,  # pause after the script is written until the owner approves it
     "owner_gates": False,  # review stops while the rented GPU waits: character sets, places, pictures with voices, first two clips (gates.py)
+    "gates_auto": False,   # the same flow (sets, places, the director's blocking) with every stop passed at once: the AI's checks review
+
     "script_first": False,  # the script of every video asked for is written at once, one after another, while the GPU makes another video
     "image_learn": True,  # what the picture checks keep rejecting becomes a rule for the channel's next pictures (learn.py)
     # Per-channel provider overrides. Empty = use the global default from Settings.
