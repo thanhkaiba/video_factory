@@ -239,7 +239,8 @@ def _no_bodies(text: str) -> str:
     return " ".join(keep).strip(" ,;")
 
 
-def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True) -> str:
+def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str = "", era: bool = True, people: bool = True,
+                 named: bool = False) -> str:
     """The channel's art style FIRST, then the picture, the owner's reference look and the period look.
 
     The style leads because image models weigh the start of a prompt most and cut a long one off at the
@@ -256,7 +257,8 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     taught = learn.fixes(sb, prompt, place_look)
     # bodies said right after the scene, in positive words (a negative prompt does nothing at CFG 1): the owner's most
     # common rejection is a face, a hand or a leg drawn wrong
-    body = BODY_WORDS if people and _PEOPLE.search(images.positive(prompt or "")) else ""   # "No people." names nobody
+    # (`named`: the words name the people of a staged scene by name only - "Thảo stands", no "woman" in them)
+    body = BODY_WORDS if people and (named or _PEOPLE.search(images.positive(prompt or ""))) else ""   # "No people." names nobody
     parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         parts = [_no_bodies(str(p)) if p else p for p in parts]
@@ -898,6 +900,12 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
                 raise
             except Exception as e:  # noqa: BLE001 - the plan stands as the director made it
                 log(f"Chưa review được kế hoạch của đạo diễn ({str(e)[:160]}); vẽ theo kế hoạch như đạo diễn lập.")
+            try:   # last: the words of every staged scene written from its computed blocking (words and boxes say one thing)
+                sets.reword(ch, work, log)
+            except llm.QuotaError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the director's words stand
+                log(f"Chưa viết lại được lời tả theo bố cục ({str(e)[:160]}); vẽ theo lời tả của đạo diễn.")
             box["sets"] = work["sets"]
             box["fields"] = [{k_: sc.get(k_) for k_ in SET_FIELDS} for sc in work["scenes"]]
         except llm.QuotaError as e:
@@ -914,7 +922,7 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
 # it no scene had a layout in the real run, FLUX 3's boxes were never sent and every picture placed its people anew
 # (Tập 4, 2026-12-07: the trial sketches read plan.json directly and looked right)
 SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as", "layout", "things", "horizon",
-              "restage", "review_notes", "staged")
+              "restage", "review_notes", "staged", "staged_prompt", "staged_for", "shot", "place")
 
 
 def _variants(ch: dict, sb: dict, log) -> None:
@@ -1225,7 +1233,7 @@ def _usable(path: Path) -> bool:
 def _asks(sb: dict, sc: dict) -> str:
     """What a scene's picture is asked to show: its prompt and its place's look (both go into what is drawn)."""
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    return f"{sc.get('image_prompt') or ''} {here}"
+    return f"{sets.words(sc)} {here}"
 
 
 def people_words(sc: dict, looks: dict[str, str]) -> str:
@@ -1247,7 +1255,8 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
     sc = {**sc, "owner_faults": sb.get("_owner_faults") or [], "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
           "people": people_words(sc, sb.get("_looks") or {})}
-    return {**sc, "image_prompt": f"{sc['image_prompt']} The place: {here}"} if here else sc
+    said = sets.words(sc)   # the same words the drawing got (those written from the computed blocking, when it has them)
+    return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
 
 
 def _sheet_brief(what: str, intended: str, sb: dict) -> dict:
@@ -2647,6 +2656,10 @@ def run_pipeline(vid: int) -> None:
             if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
                 got, head, table = sets.scene_boxes(ch, sb, sc, (w, h))
                 if table:
+                    # the words written from that same blocking (sets.reword): one truth for the model
+                    said = sets.words(sc)
+                    named = bool(sc.get("layout")) and said != sc["image_prompt"]
+                    prompt = _full_prompt(cfg, said + (f" {note}" if note else ""), sb, place_look=here, people=anyone, named=named)
                     return f"{head} {prompt} {table}", [f for _, f in got]
             got, lead = sets.scene_refs(ch, sb, sc, (w, h))
             return (f"{lead} {prompt}" if lead else prompt), [f for _, f in got]

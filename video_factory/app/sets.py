@@ -1028,6 +1028,9 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
             got, bad = again, left
         staged.update({int(x["index"]): x for x in got})
         log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {len(scenes)} trên sơ đồ.")
+    filled = fill_unstaged(sb, plans, staged)   # every scene of a planned place is staged
+    if filled:
+        log(f"Code dàn thêm {len(filled)} cảnh đạo diễn bỏ sót trong các địa điểm có sơ đồ.")
     staged, fixed = _autofix(sb, plans, staged, aspect)   # what is still wrong, corrected by code
     if fixed:
         log(f"Code tự sửa {len(fixed)} chỗ dàn cảnh: " + "; ".join(fixed[:4]) + ("..." if len(fixed) > 4 else ""))
@@ -1038,6 +1041,191 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
     log(f"Dàn cảnh trên sơ đồ: {n}/{len(scenes)} cảnh tính từ vị trí máy quay" + (f"; còn {len(issues)} chỗ: {'; '.join(issues[:3])}" if issues else "")
         + (f"; đổi bên: {len(breaks)}" if breaks else "") + ".")
     return n
+
+
+# --- one truth per picture: every scene of a planned place staged, its words written from the computed blocking -------
+# (Tập 4, 2026-12-07: the owner asked for the whole flow to be reviewed. All 181 briefs rebuilt: in 37 scenes the
+# director's words, written before the staging, painted other people, another view or another hour than the boxes
+# computed from the floor plan; 22 scenes of planned places were never staged and drawn from words alone)
+def fill_unstaged(sb: dict, plans: dict, staged: dict[int, dict]) -> list[int]:
+    """A scene in a planned place the director left out (or framed `none`) is staged from where everyone already is
+    there: hands -> an insert on their owner, a thing -> an insert on it where it lies, a face -> a close, an empty
+    view -> a wide. Its people do not move. Returns the scenes added. Left as written: a scene whose cast is not in
+    the place at that moment (a memory of another time)."""
+    scenes = sb["scenes"]
+    trial = copy.deepcopy(sb)
+    _apply_stage(trial, plans, staged, 16 / 9)
+    added = []
+    for i, sc in enumerate(scenes):
+        place = sc.get("place") or ""
+        if place not in plans or (staged.get(i) and staged[i].get("frame") != "none"):
+            continue
+        j = next((j for j in [*range(i - 1, -1, -1), *range(i + 1, len(scenes))]
+                  if scenes[j].get("place") == place and trial["scenes"][j].get("staged")), None)
+        if j is None:
+            continue
+        st = trial["scenes"][j]["staged"]
+        here = [p["who"] for p in st.get("present") or []]
+        if any(w not in here for w in sc.get("cast") or []):
+            continue
+        who = next(iter(sc.get("cast") or []), "")
+        names = [str(t["what"]) for t in st.get("lying") or []] + [str(m["what"]) for m in plans[place].get("landmarks") or []
+                                                                     if str(m["what"]) not in (st.get("torn") or [])]
+        what = ""
+        for p in sc.get("props") or []:
+            q = re.sub(r"^(the|a|an)\s+", "", str(p).lower()).strip()
+            what = next((n for n in names if q and (q in n.lower() or n.lower() in q)), "")
+            if what:
+                break
+        shot = sc.get("shot") or ""
+        if shot == "hands" and who:
+            frame, on = "insert", who
+        elif shot in ("hands", "object") and what:
+            frame, on = "insert", what
+        elif shot == "close" and who:
+            frame, on = "close", who
+        elif who and shot not in ("wide", "establishing", "aerial", "pov", "object"):
+            frame, on = "medium", who
+        else:
+            frame, on = "wide", ""
+        x = {"index": i, "angle": st.get("angle") or "", "time": str(st.get("time") or ""), "restage": False, "frame": frame,
+             "on": on, "over": "", "moves": [], "leaves": [], "put": [], "take": [], "filled": True}
+        if j > i:   # the place is first seen here: its people and things as the next scene there has them
+            x["moves"] = [{"who": p["who"], "spot": "", "x": p["x"], "y": p["y"], "pose": p.get("pose") or "stand",
+                           "faces": p.get("faces") or ""} for p in st.get("present") or []]
+            x["put"] = [dict(t) for t in st.get("lying") or []]
+        staged[i] = x
+        added.append(i)
+    return added
+
+
+def blocking_key(sc: dict) -> str:
+    """What the words of a staged scene were written for: its frame, who is in view and how, what was taken down."""
+    st = sc.get("staged") or {}
+    rows = sorted((f["who"], f.get("pose"), f.get("facing"), f.get("seat") or "", round(float(f.get("x") or 0), 1))
+                  for f in layout.people(sc.get("layout")))
+    return json.dumps([st.get("frame"), st.get("on"), st.get("over"), rows, sorted(st.get("torn") or [])], ensure_ascii=False)
+
+
+def words(sc: dict) -> str:
+    """The words the drawing model and the picture check read for this scene: those written from its computed
+    blocking (reword) while that blocking stands, else the director's own."""
+    if sc.get("staged") and sc.get("staged_prompt") and sc.get("staged_for") == blocking_key(sc):
+        return sc["staged_prompt"]
+    return sc.get("image_prompt") or ""
+
+
+_NEG = re.compile(r"\b(?:no|not|never|without|nobody|none|neither|nor)\b|n't\b", re.I)
+_CLOSE = re.compile(r"\b(?:close-?up|tight close|extreme close)\b", re.I)
+_HIGH = re.compile(r"\b(?:aerial|bird'?s[- ]eye|high view|from above|seen from behind and above)\b", re.I)
+
+
+def words_off(sc: dict, text: str, names: list[str] | None = None) -> list[str]:
+    """Where a staged scene's words disagree with its computed blocking ([] when they fit): a person of the picture
+    the words leave out, one the words name who is not in view, negative words (the model draws what they name), a view
+    the frame is not, a look said again (the box rows carry each person's look)."""
+    st = sc.get("staged") or {}
+    figs = layout.people(sc.get("layout"))
+    inview = {f["who"] for f in figs} | ({st["on"]} if st.get("frame") == "insert" and st.get("on") else set())
+    must = {w for w in [*(sc.get("cast") or []), *(sc.get("speakers") or []), st.get("on") or "", st.get("over") or ""] if w in inview}
+    has = lambda n: bool(re.search(r"(?<![\w])" + re.escape(n) + r"(?![\w])", text))   # noqa: E731
+    off = [f"{w} is in the picture but not in the words" for w in sorted(must) if not has(w)]
+    off += [f"{n} is in the words but not in the picture" for n in (names if names is not None else sc.get("cast") or [])
+            if n not in inview and has(n)]
+    neg = sorted({m.group(0).lower() for m in _NEG.finditer(text)})
+    if neg:
+        off.append("negative words (" + ", ".join(neg) + "): say only what is there")
+    frame = st.get("frame")
+    if frame in ("wide", "medium", "over_shoulder") and _CLOSE.search(text):
+        off.append(f"the words ask a close view, the picture is {frame}")
+    if frame and frame != "wide" and _HIGH.search(text):
+        off.append(f"the words ask a high view, the picture is {frame} at eye level")
+    if re.search(r"\b\d{1,3}-year-old\b", text):
+        off.append("a person's look is said again in the words: name them only")
+    return off
+
+
+REWORD_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "image_prompt": {"type": "string"}}, "required": ["index", "image_prompt"],
+    "additionalProperties": False}}}, "required": ["scenes"], "additionalProperties": False}
+REWORD_PART = 15
+_FRAME_WORDS = {"wide": "a wide view of the place with everyone listed", "medium": "a medium view, people from the knees or waist up",
+                "close": "a tight close-up of one face", "over_shoulder": "a look over the near person's shoulder at the one faced",
+                "insert": "a close picture of hands or a thing, the place soft behind"}
+
+
+def _picture_row(i: int, sc: dict, plans: dict) -> str:
+    """One staged scene as computed, for the writer of its words."""
+    st = sc["staged"]
+    where = lambda x: "far left" if x < .2 else "left" if x < .42 else "middle" if x < .58 else "right" if x < .8 else "far right"   # noqa: E731
+    face = {"front": "facing the viewer", "back": "seen from behind", "left": "turned to the left", "right": "turned to the right"}
+    ppl = "; ".join(f"{f['who']} - {f['pose']}" + (f" on the {f['seat']}" if f.get("seat") else "") + f", {face[f['facing']]}, {where(f['x'])}"
+                    + (", near the camera" if f["size"] >= 2.4 else ", far" if f["size"] < .45 else "") for f in layout.people(sc.get("layout")))
+    things = "; ".join(str(t["what"]) + (f" (on the {t['on']})" if t.get("on") else "") for t in layout.things(sc.get("things")))
+    hands = f" The hands are {st['on']}'s, seen from just behind them." if st.get("frame") == "insert" and any(p["who"] == st.get("on") for p in st.get("present") or []) else ""
+    return (f"{i}: {_FRAME_WORDS.get(st.get('frame'), st.get('frame'))}" + (f", on {st['on']}" if st.get("on") else "")
+            + (f", over {st['over']}'s shoulder" if st.get("over") else "") + f". Place: {sc.get('place')}, moment: {str(st.get('time') or '').split('#')[0]}."
+            + hands + f"\n  people in view (ONLY these): {ppl or 'nobody'}\n  things in view: {things or 'none'}"
+            + (f"\n  taken down, gone from the place: {', '.join(st['torn'])}" if st.get("torn") else "")
+            + f"\n  narration: {sc.get('narration', '')}\n  the director's earlier words (for the action, mood, props and light only): {(sc.get('image_prompt') or '')[:900]}")
+
+
+def reword(ch: dict, sb: dict, log, only: set[int] | None = None) -> int:
+    """The words of every staged scene written again FROM its computed blocking, so words and boxes say one thing: the
+    people in view by name only (their looks are in the box rows), what each does, the things, the light; positive
+    words only. Kept as `staged_prompt` (the director's `image_prompt` stays for every other use) with the blocking it
+    was written for; words that do not fit (words_off) are asked again once, then left out. Returns how many were kept."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .pipeline import script
+
+    scenes = sb["scenes"]
+    plans = (sb.get("sets") or {}).get("plans") or {}
+    todo = [i for i, sc in enumerate(scenes) if sc.get("staged") and (only is None or i in only)]
+    if not todo:
+        return 0
+    names = [c["name"] for c in cast.load(ch["id"])]
+
+    def ask(part: list[int], note: str = "") -> dict[int, str]:
+        got = script._ask(
+            script._system(ch),
+            note + "You write the picture descriptions an image model draws from. Each scene below is already STAGED: who "
+            "is in view, where, in which pose and which way they face was computed from the place's floor plan, and the "
+            "model gets that as boxes. Write each scene's description so that it says exactly the same picture:\n"
+            "- name ONLY the people listed in view, each by their name exactly as given (their looks are supplied "
+            "separately: say nothing of age, face, hair or clothes); everyone listed who matters to the moment is named;\n"
+            "- say what each one does, their pose as listed (sitting where listed, standing, walking), their expression "
+            "and gaze, what is in their hands - taken from the narration and the director's earlier words;\n"
+            "- the view is the one given (wide, medium, close-up, over a shoulder, hands or a thing): no other view words;\n"
+            "- the things in view that matter, where they lie; a thing listed as taken down is gone: describe what is "
+            "left in its place (holes, a pile of stakes) only if the earlier words do;\n"
+            "- the hour and light of the moment;\n"
+            "- only positive words that name what IS there: the model draws everything named, even after 'no', 'not' "
+            "or 'without';\n"
+            "- 40-90 words, plain concrete English, one moment, nothing readable or written in the picture.\n"
+            "Give `index` and `image_prompt` for EVERY scene listed.\n\nThe scenes:\n" + "\n".join(_picture_row(i, scenes[i], plans) for i in part),
+            REWORD_SCHEMA, max_tokens=30000, role="director")
+        return {int(x["index"]): " ".join(str(x.get("image_prompt") or "").split()) for x in got.get("scenes") or [] if int(x.get("index", -1)) in part}
+
+    def part(part_: list[int]) -> dict[int, str]:
+        got = ask(part_)
+        bad = {i: words_off(scenes[i], t, names) for i, t in got.items() if words_off(scenes[i], t, names)}
+        bad.update({i: ["no description given"] for i in part_ if len(got.get(i, "")) < 30})
+        if bad:
+            again = ask(sorted(bad), "YOUR DESCRIPTIONS OF THESE SCENES HAD THESE PROBLEMS - write them again: "
+                        + "; ".join(f"scene {i}: {', '.join(m)}" for i, m in sorted(bad.items())) + "\n\n")
+            got.update({i: t for i, t in again.items() if len(t) >= 30})
+        return {i: t for i, t in got.items() if len(t) >= 30 and not words_off(scenes[i], t, names)}
+
+    log(f"Viết lại lời tả ảnh theo đúng bố cục đã tính: {len(todo)} cảnh.")
+    parts = [todo[k:k + REWORD_PART] for k in range(0, len(todo), REWORD_PART)]
+    with ThreadPoolExecutor(4) as ex:
+        kept = {i: t for got in ex.map(part, parts) for i, t in got.items()}
+    for i, t in kept.items():
+        scenes[i]["staged_prompt"], scenes[i]["staged_for"] = t, blocking_key(scenes[i])
+    left = [i + 1 for i in todo if i not in kept]
+    log(f"Lời tả khớp bố cục: {len(kept)}/{len(todo)} cảnh" + (f"; chưa khớp, giữ lời cũ: {left[:20]}" if left else "") + ".")
+    return len(kept)
 
 
 def fill_variants(scenes: list[dict], variants: list[dict], gap: int = 4) -> int:
@@ -1786,7 +1974,7 @@ def part_of(plan: dict | None, what: str) -> str:
     for k, q in ms.items():
         b = box(q)
         if k != what and float(q.get("h") or 0) >= 2 and (b[2] - b[0]) * (b[3] - b[1]) > 2 * (a[2] - a[0]) * (a[3] - a[1])                 and a[0] <= b[2] + .2 and b[0] <= a[2] + .2 and a[1] <= b[3] + .2 and b[1] <= a[3] + .2                 and re.search(r"house|hut|kitchen|building|shed|barn|temple|hall|room", k.lower()):
-            return f", part of the {k} - one and the same building, not a second one"
+            return f", part of the {k}: one single building with it"
     return ""
 
 
@@ -1906,8 +2094,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         # the owner, 2026-12-07: "Nếu đã zoom sát người thì góc máy sát hẳn" - a close that still showed half the yard
         # had its people missing and the place turned round (Tập 4 scenes 99, 101, 106: no place picture for a close)
         head = head.replace(". The scene:", ". A TIGHT close-up: the face and shoulders fill the picture; behind them only a "
-                            "soft, out-of-focus blur of the place's colours - no other person, no building, nothing readable "
-                            "in it. The scene:")
+                            "soft, out-of-focus blur of the place's colours, a plain quiet backdrop. The scene:")
     return refs, head, layout.layout_table(rows)
 
 

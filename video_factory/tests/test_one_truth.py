@@ -1,0 +1,174 @@
+"""One truth per picture: the words the drawing model reads say the same as the computed blocking.
+
+Tập 4, 2026-12-07 (the owner: "review full luồng đi, tôi quá chán việc sửa đi sửa lại"): an audit of all 181 briefs found
+the scene's words (written before the staging) painting other people, another view or another time than the boxes
+computed from the floor plan in 23 + 14 scenes, 22 scenes of planned places never staged, and negative words in 39."""
+import copy
+import re
+import unittest
+from unittest import mock
+
+YARD = {"size": 20, "indoor": False,
+        "landmarks": [{"what": "low house", "x": 10, "y": 18, "w": 12, "d": 3, "h": 4.5, "z": 0},
+                      {"what": "straw mats on the bricks", "x": 9, "y": 10, "w": 4, "d": 3, "h": .02, "z": 0}],
+        "cams": {"from_gate": {"x": 10, "y": 1, "to_x": 10, "to_y": 16}, "from_porch": {"x": 10, "y": 15, "to_x": 10, "to_y": 1}}}
+NEG = re.compile(r"\b(no|not|never|without|nobody)\b", re.I)
+
+
+def staged_sb():
+    from app import sets
+    sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}, {"id": "from_porch", "scenes": []}]}],
+                   "plans": {"yard": copy.deepcopy(YARD)}},
+          "scenes": [
+              {"place": "yard", "cast": ["Bà Nhung", "Huệ"], "shot": "wide", "narration": "n0",
+               "image_prompt": "A 74-year-old woman sits on a mat; a 26-year-old woman stands before her."},
+              {"place": "yard", "cast": ["Bà Nhung"], "shot": "hands", "narration": "n1",
+               "image_prompt": "The wrinkled hands of an old woman turn a betel box."},
+              {"place": "yard", "cast": [], "shot": "object", "props": ["the grain measure"], "narration": "n2",
+               "image_prompt": "A wooden grain measure on the mat."},
+              {"place": "yard", "cast": [], "shot": "establishing", "narration": "n3", "image_prompt": "The empty yard at dusk."},
+              {"place": "yard", "cast": ["Huệ"], "shot": "close", "narration": "n4", "image_prompt": "Her face."},
+              {"place": "far away", "cast": [], "shot": "wide", "narration": "n5", "image_prompt": "A river."}]}
+    moves = [{"who": "Bà Nhung", "spot": "", "x": 9, "y": 10.5, "pose": "sit", "faces": "Huệ"},
+             {"who": "Huệ", "spot": "", "x": 9.5, "y": 8.5, "pose": "stand", "faces": "Bà Nhung"}]
+    measure = {"what": "wooden grain measure", "x": 9.4, "y": 10.2, "w": .3, "d": .3, "h": .2}
+    staged = {0: {"angle": "from_gate", "time": "day 1", "restage": True, "frame": "wide", "on": "", "over": "",
+                  "leaves": [], "put": [measure], "take": [], "moves": moves}}
+    return sets, sb, staged
+
+
+class EveryPlannedSceneIsStaged(unittest.TestCase):
+    """A scene in a planned place the director left out is staged by code from where everyone already is: left to
+    words alone, hands and things were drawn in another village (Tập 4: 22 such scenes)."""
+
+    def test_the_left_out_scenes_get_a_staging_from_their_neighbour(self):
+        sets, sb, staged = staged_sb()
+        added = sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
+        self.assertEqual(sorted(added), [1, 2, 3, 4])
+        self.assertEqual((staged[1]["frame"], staged[1]["on"]), ("insert", "Bà Nhung"))          # her hands
+        self.assertEqual((staged[2]["frame"], staged[2]["on"]), ("insert", "wooden grain measure"))   # the thing, where it lies
+        self.assertEqual(staged[3]["frame"], "wide")
+        self.assertEqual((staged[4]["frame"], staged[4]["on"]), ("close", "Huệ"))
+        self.assertNotIn(5, staged)   # a place with no plan stays as written
+        issues = sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
+        self.assertEqual(issues, [])
+        self.assertTrue(all(sb["scenes"][i].get("staged") for i in range(5)))
+        self.assertEqual({p["who"] for p in sb["scenes"][3]["staged"]["present"]}, {"Bà Nhung", "Huệ"})   # nobody moved
+
+    def test_what_the_director_staged_is_kept(self):
+        sets, sb, staged = staged_sb()
+        before = copy.deepcopy(staged[0])
+        sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
+        self.assertEqual(staged[0], before)
+
+    def test_a_thing_scene_with_nothing_to_find_shows_the_place(self):
+        sets, sb, staged = staged_sb()
+        sb["scenes"][2]["props"] = ["the red banner"]
+        sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
+        self.assertEqual(staged[2]["frame"], "wide")
+
+
+class TheWordsFitTheBlocking(unittest.TestCase):
+    def setUp(self):
+        self.sets, self.sb, staged = staged_sb()
+        self.sets.fill_unstaged(self.sb, self.sb["sets"]["plans"], staged)
+        self.sets._apply_stage(self.sb, self.sb["sets"]["plans"], staged, 16 / 9)
+
+    def test_words_that_fit(self):
+        sc = self.sb["scenes"][0]
+        self.assertEqual(self.sets.words_off(sc, "Bà Nhung sits cross-legged on the straw mat, eyes lowered. Huệ stands before her, lips tight."), [])
+
+    def test_a_person_of_the_picture_left_out_of_the_words(self):
+        sc = self.sb["scenes"][0]
+        self.assertTrue(any("Huệ" in m for m in self.sets.words_off(sc, "Bà Nhung sits on the straw mat.")))
+
+    def test_a_person_in_the_words_who_is_not_in_the_picture(self):
+        sc = self.sb["scenes"][0]
+        off = self.sets.words_off(sc, "Bà Nhung sits on the mat, Huệ stands, and Lâm watches from the gate.", names=["Bà Nhung", "Huệ", "Lâm"])
+        self.assertTrue(any("Lâm" in m for m in off))
+
+    def test_negative_words(self):
+        sc = self.sb["scenes"][0]
+        self.assertTrue(any("negative" in m for m in self.sets.words_off(sc, "Bà Nhung sits on the mat, not looking at Huệ.")))
+
+    def test_a_close_view_asked_of_a_wide_picture(self):
+        sc = self.sb["scenes"][0]
+        self.assertTrue(any("view" in m for m in self.sets.words_off(sc, "Tight close-up of Bà Nhung's face. Huệ beside her.")))
+
+    def test_the_old_words_of_a_look_are_gone(self):
+        # looks are in the box rows: said again in the words they doubled a 7-person brief to 8900 characters
+        sc = self.sb["scenes"][0]
+        self.assertTrue(any("look" in m for m in self.sets.words_off(sc, "Bà Nhung, a 74-year-old woman, sits on the mat. Huệ stands.")))
+
+    def test_reword_writes_the_staged_scenes_and_keeps_only_words_that_fit(self):
+        good = {0: "Bà Nhung sits cross-legged on the straw mat. Huệ stands before her.", 4: "Huệ, close: her jaw set, eyes wet."}
+        bad = {3: "The empty yard at dusk, not a soul."}
+
+        def ask(system, content, schema, **k):
+            self.assertIn("Bà Nhung", content)
+            self.assertIn("sit", content)
+            return {"scenes": [{"index": i, "image_prompt": t} for i, t in {**good, **bad}.items()]}
+
+        from app.pipeline import script
+        with mock.patch.object(script, "_ask", side_effect=ask), mock.patch.object(script, "_system", return_value=""), \
+                mock.patch.object(self.sets.cast, "load", return_value=[{"name": "Bà Nhung", "look": "old"}, {"name": "Huệ", "look": "young"}]):
+            n = self.sets.reword({"id": 1}, self.sb, lambda m: None)
+        S = self.sb["scenes"]
+        self.assertEqual(S[0]["staged_prompt"], good[0])
+        self.assertEqual(S[4]["staged_prompt"], good[4])
+        self.assertNotIn("staged_prompt", S[3])        # words that do not fit are not taken
+        self.assertNotIn("staged_prompt", S[5])        # not staged: its own words
+        self.assertEqual(S[0]["image_prompt"][:4], "A 74")   # the director's words stay for every other use
+        self.assertEqual(n, 2)
+
+    def test_a_new_staging_drops_the_old_words(self):
+        sc = self.sb["scenes"][0]
+        sc["staged_prompt"], sc["staged_for"] = "old words", "something else"
+        self.assertEqual(self.sets.words(sc), sc["image_prompt"])
+        sc["staged_for"] = self.sets.blocking_key(sc)
+        self.assertEqual(self.sets.words(sc), "old words")
+
+
+class OnlyPositiveWords(unittest.TestCase):
+    def test_the_box_rows_and_head_name_only_what_is_there(self):
+        sets, sb, staged = staged_sb()
+        sb["scenes"][4]["cast"] = ["Huệ"]
+        sets.fill_unstaged(sb, sb["sets"]["plans"], staged)
+        sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
+        with mock.patch.object(sets.cast, "find", return_value=None):
+            for i in (0, 4):
+                _, head, table = sets.scene_boxes({"id": 1}, sb, sb["scenes"][i], (1216, 832))
+                self.assertEqual(NEG.findall(head + " " + table), [], f"scene {i}")
+        self.assertEqual(NEG.findall(sets.part_of({"landmarks": [{"what": "low house", "x": 10, "y": 18, "w": 12, "d": 3, "h": 4.5},
+                                                                 {"what": "gable wall", "x": 4.2, "y": 18, "w": .3, "d": 3, "h": 4.5}]}, "gable wall")), [])
+
+
+class TheDrawingAndTheCheckReadTheSameWords(unittest.TestCase):
+    def setUp(self):
+        self.sets, self.sb, staged = staged_sb()
+        self.sets._apply_stage(self.sb, self.sb["sets"]["plans"], staged, 16 / 9)
+        self.sc = self.sb["scenes"][0]
+        self.sc["staged_prompt"], self.sc["staged_for"] = "Bà Nhung sits on the straw mat. Huệ stands before her.", self.sets.blocking_key(self.sc)
+
+    def test_the_check_reads_the_staged_words_and_each_look(self):
+        from app import jobs
+        sb = {**self.sb, "_looks": {"Bà Nhung": "tiny, hunched, indigo blouse", "Huệ": "tall, maroon blouse"}}
+        seen = jobs._seen_as(sb, self.sc)
+        self.assertTrue(seen["image_prompt"].startswith("Bà Nhung sits on the straw mat."))
+        self.assertIn("maroon blouse", seen["people"])
+        self.assertIn("Bà Nhung sits", jobs._asks(sb, self.sc))
+
+    def test_bodies_are_asked_whole_though_the_words_name_no_woman_or_man(self):
+        from app import jobs
+        cfg = {"style_prompt": "style"}
+        self.assertIn(jobs.BODY_WORDS, jobs._full_prompt(cfg, self.sets.words(self.sc), {}, people=True, named=True))
+        self.assertNotIn(jobs.BODY_WORDS, jobs._full_prompt(cfg, "A wooden measure on a mat.", {}, people=False, named=False))
+
+    def test_the_staging_fields_travel_with_the_scene(self):
+        from app import jobs
+        self.assertIn("staged_prompt", jobs.SET_FIELDS)
+        self.assertIn("staged_for", jobs.SET_FIELDS)
+
+
+if __name__ == "__main__":
+    unittest.main()
