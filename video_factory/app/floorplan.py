@@ -1,0 +1,216 @@
+"""A place's floor plan and the camera that looks at it: where each person and thing of a scene falls in the frame,
+computed instead of guessed scene by scene.
+
+The owner (Tập 4, 2026-12-07): scenes 9-16 are one meal in one yard, but the old woman sat in four places, the tray
+changed, Cường vanished and the haystacks moved - each picture's blocking was written on its own. Film crews draw a
+floor plan of the set (top view: the house, the haystack, the gate, who sits where) and put each camera on it; the
+picture then follows from where the camera stands (FilmAgent, arXiv 2501.12909: fixed actor positions and camera
+setups per location). Here the director gives the plan in metres and, scene by scene, only who moves and from which
+angle and how close the shot is; this module turns that into the frame's blocking (layout.people / layout.things).
+
+Coordinates: metres on the ground, x to the east, y to the north. The camera is level (eye-level shots), a pinhole
+whose horizon is the middle of the frame."""
+from __future__ import annotations
+
+import math
+
+POSES = ("stand", "walk", "sit", "kneel", "crouch", "lie")
+FRAMES = ("wide", "medium", "close", "over_shoulder")
+TALL = 1.6                                   # a standing adult, metres: layout's `size` is that height in the frame
+EYE = {"stand": 1.5, "walk": 1.5, "sit": .75, "kneel": .85, "crouch": .7, "lie": .35}   # camera height for a shot on them
+HFOV = {"wide": 62.0, "medium": 46.0, "close": 40.0, "over_shoulder": 46.0}            # degrees across the frame
+DIST = {"medium": 3.0, "close": 1.6}         # metres from the person the shot is on
+COMPASS = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
+
+
+def _unit(v: tuple[float, float]) -> tuple[float, float]:
+    n = math.hypot(v[0], v[1])
+    return (v[0] / n, v[1] / n) if n > 1e-9 else (0.0, 1.0)
+
+
+def _sub(a, b) -> tuple[float, float]:
+    return (a[0] - b[0], a[1] - b[1])
+
+
+def _dot(a, b) -> float:
+    return a[0] * b[0] + a[1] * b[1]
+
+
+def facing_vec(p: dict, people: dict[str, dict], marks: dict[str, tuple[float, float]]) -> tuple[float, float]:
+    """Which way a person looks on the ground: at a person or a landmark by name, a compass word, or north."""
+    f = str(p.get("faces") or "").strip()
+    here = (p["x"], p["y"])
+    if f in people and people[f] is not p:
+        return _unit(_sub((people[f]["x"], people[f]["y"]), here))
+    if f in marks:
+        return _unit(_sub(marks[f], here))
+    low = f.lower()
+    for k, v in COMPASS.items():
+        if k in low:
+            return v
+    return (0.0, 1.0)
+
+
+class Camera:
+    def __init__(self, pos, look, height: float, hfov: float, aspect: float):
+        self.pos, self.h = pos, height
+        self.dir = _unit(_sub(look, pos))
+        self.right = (self.dir[1], -self.dir[0])
+        self.th = math.tan(math.radians(hfov) / 2)
+        self.tv = self.th / aspect
+
+    def project(self, pt: tuple[float, float], z: float = 0.0) -> tuple[float, float, float]:
+        """(x 0-1 across the frame, y 0-1 down it, depth in metres) of a point on the ground plan at height z."""
+        rel = _sub(pt, self.pos)
+        f = _dot(rel, self.dir)
+        if f <= 1e-6:
+            return (-9.0, -9.0, f)
+        return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - (z - self.h) / (2 * f * self.tv), f)
+
+
+def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float) -> Camera:
+    """The camera of one shot. `cam`: the angle's position and the point it looks at ({x, y, to_x, to_y}); a medium or
+    close shot moves in along the line from there to the person it is on (so it stays on the angle's side of them); an
+    over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
+    base, look = (float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"]))
+    frame = frame if frame in FRAMES else "wide"
+    hfov = HFOV[frame]
+    if frame == "over_shoulder" and on and over:
+        a, b = (over["x"], over["y"]), (on["x"], on["y"])
+        u = _unit(_sub(a, b))                      # from the one seen to the one whose shoulder we look over
+        n = (-u[1], u[0])
+        if _dot(_sub(base, a), n) < 0:             # the angle's side of the line between them (the 180-degree line)
+            n = (-n[0], -n[1])
+        pos = (a[0] + u[0] * .9 + n[0] * .45, a[1] + u[1] * .9 + n[1] * .45)
+        return Camera(pos, b, EYE.get(on.get("pose"), 1.5), hfov, aspect)
+    if frame in DIST and on:
+        p = (on["x"], on["y"])
+        gap = math.hypot(*_sub(p, base))
+        d = _unit(_sub(p, base))
+        back = min(DIST[frame], gap) if gap > .3 else DIST[frame]
+        pos = (p[0] - d[0] * back, p[1] - d[1] * back)
+        return Camera(pos, p, EYE.get(on.get("pose"), 1.5), hfov, aspect)
+    if on:   # a wide shot of someone: from the angle's place, turned towards them
+        look = (on["x"], on["y"])
+    return Camera(base, look, 1.5, hfov, aspect)
+
+
+def _person(c: Camera, p: dict, g: tuple[float, float]) -> dict | None:
+    x, feet, depth = c.project((p["x"], p["y"]), 0.0)
+    if depth < .35 or not -.08 < x < 1.08:
+        return None
+    size = TALL / (2 * depth * c.tv)
+    if size > 1.6 or feet > 1.2:   # very near: keep where the head is, as layout clamps the size and the feet
+        head = feet - .93 * size
+        size = min(1.6, size)
+        feet = min(1.2, head + .93 * size)
+    to_cam = _unit(_sub(c.pos, (p["x"], p["y"])))
+    cos = _dot(g, to_cam)
+    facing = "front" if cos > .7 else "back" if cos < -.7 else ("right" if _dot(g, c.right) > 0 else "left")
+    return {"who": p["who"], "x": round(x, 3), "feet": round(feet, 3), "size": round(size, 3),
+            "pose": p.get("pose") if p.get("pose") in POSES else "stand", "facing": facing, "depth": round(depth, 2)}
+
+
+def _thing(c: Camera, t: dict) -> dict | None:
+    hw, hd, top = float(t.get("w") or .5) / 2, float(t.get("d") or .5) / 2, max(.02, float(t.get("h") or .3))
+    pts = []
+    for dx in (-hw, hw):
+        for dy in (-hd, hd):
+            for z in (0.0, top):
+                x, y, depth = c.project((float(t["x"]) + dx, float(t["y"]) + dy), z)
+                if depth > .25:
+                    pts.append((x, y, depth))
+    if len(pts) < 4:   # mostly behind the camera
+        return None
+    l_, r_ = max(0.0, min(p[0] for p in pts)), min(1.0, max(p[0] for p in pts))
+    t_, b_ = max(0.0, min(p[1] for p in pts)), min(1.0, max(p[1] for p in pts))
+    if r_ - l_ < .03 or b_ - t_ < .02:
+        return None
+    return {"what": str(t["what"]), "x": round(l_, 3), "y": round(t_, 3), "w": round(r_ - l_, 3), "h": round(b_ - t_, 3),
+            "depth": round(min(p[2] for p in pts), 2)}
+
+
+def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[dict], aspect: float,
+          keep: set[str] | None = None) -> dict:
+    """One scene's blocking from the plan: {people, things, horizon, camera}. `people`: everyone in the place now
+    ({who, x, y, pose, faces}); `things`: the movable things lying there now ({what, x, y, w, d, h}); `shot`: {frame, on,
+    over}. The landmarks and things in view become object boxes (the scene's own props in `keep` first, then the
+    nearer and larger), at most six; the people in view become figures."""
+    by = {p["who"]: p for p in people}
+    marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
+    marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
+    on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
+    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect)
+    figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks)))]
+    objs = [o for t in [*things, *(plan.get("landmarks") or [])] if (o := _thing(c, t))]
+    keep = keep or set()
+    objs.sort(key=lambda o: (not any(k in o["what"].lower() for k in keep), -(o["w"] * o["h"]) / max(.5, o["depth"])))
+    return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") else 0.5,
+            "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
+                       "height": c.h}}
+
+
+def check(plan: dict, people: list[dict]) -> list[str]:
+    """What is impossible in a plan: someone outside the place, inside a tall landmark's footprint, two people on the
+    same spot."""
+    out = []
+    size = float(plan.get("size") or 30)
+    for p in people:
+        if not (-1 <= p["x"] <= size + 1 and -1 <= p["y"] <= size + 1):
+            out.append(f"{p['who']} at ({p['x']:.1f}, {p['y']:.1f}) is outside the place ({size:.0f} m)")
+        for m in plan.get("landmarks") or []:
+            if float(m.get("h") or 0) > 1.0 and abs(p["x"] - float(m["x"])) < float(m.get("w") or 0) / 2 - .1 \
+                    and abs(p["y"] - float(m["y"])) < float(m.get("d") or 0) / 2 - .1:
+                out.append(f"{p['who']} stands inside {m['what']}")
+    for i, a in enumerate(people):
+        for b in people[i + 1:]:
+            if math.hypot(a["x"] - b["x"], a["y"] - b["y"]) < .35:
+                out.append(f"{a['who']} and {b['who']} are on the same spot")
+    return out
+
+
+def draw(plan: dict, people: list[dict], things: list[dict], cams: dict[str, dict], out, shot_cam: dict | None = None):
+    """The plan seen from above, for the owner and for checking: landmarks, things, people with the way they face,
+    the angles' cameras."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    size = float(plan.get("size") or 30)
+    px = 640
+    s = px / size
+    img = Image.new("RGB", (px, px), (245, 240, 228))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 13)
+    except OSError:
+        font = ImageFont.load_default()
+    P = lambda x, y: (x * s, px - y * s)   # noqa: E731
+    for m in plan.get("landmarks") or []:
+        x, y, w, dd = float(m["x"]), float(m["y"]), float(m.get("w") or 1), float(m.get("d") or 1)
+        a, b = P(x - w / 2, y + dd / 2), P(x + w / 2, y - dd / 2)
+        d.rectangle([a, b], fill=(200, 185, 150), outline=(120, 100, 70))
+        d.text((a[0] + 2, a[1] + 1), m["what"][:28], fill=(60, 40, 20), font=font)
+    for t in things:
+        x, y, w, dd = float(t["x"]), float(t["y"]), float(t.get("w") or .5), float(t.get("d") or .5)
+        d.rectangle([P(x - w / 2, y + dd / 2), P(x + w / 2, y - dd / 2)], fill=(170, 200, 160), outline=(70, 110, 60))
+        d.text(P(x - w / 2, y - dd / 2), t["what"][:22], fill=(40, 80, 30), font=font)
+    for aid, c in cams.items():
+        a, b = P(float(c["x"]), float(c["y"])), P(float(c["to_x"]), float(c["to_y"]))
+        d.line([a, b], fill=(120, 120, 220), width=1)
+        d.rectangle([a[0] - 5, a[1] - 5, a[0] + 5, a[1] + 5], fill=(60, 60, 200))
+        d.text((a[0] + 6, a[1] - 6), aid[:24], fill=(40, 40, 160), font=font)
+    if shot_cam:
+        a = P(shot_cam["x"], shot_cam["y"])
+        dx, dy = shot_cam["dir"]
+        d.line([a, P(shot_cam["x"] + dx * 3, shot_cam["y"] + dy * 3)], fill=(220, 40, 40), width=3)
+        d.ellipse([a[0] - 6, a[1] - 6, a[0] + 6, a[1] + 6], fill=(220, 40, 40))
+    by = {p["who"]: p for p in people}
+    marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
+    for p in people:
+        g = facing_vec(p, by, marks)
+        a = P(p["x"], p["y"])
+        d.line([a, P(p["x"] + g[0] * .9, p["y"] + g[1] * .9)], fill=(30, 30, 30), width=2)
+        r = 7 if p.get("pose") in ("stand", "walk") else 9
+        d.ellipse([a[0] - r, a[1] - r, a[0] + r, a[1] + r], fill=(200, 60, 60) if p.get("pose") in ("stand", "walk") else (230, 140, 40))
+        d.text((a[0] + 9, a[1] + 2), f"{p['who'][:18]} ({p.get('pose', '')})", fill=(0, 0, 0), font=font)
+    img.save(out)
+    return out

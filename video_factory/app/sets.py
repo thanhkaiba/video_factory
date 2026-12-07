@@ -14,13 +14,14 @@ The scenes are then drawn from these: at most two characters' faces, the place f
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
 import time
 from pathlib import Path
 
-from . import cast, config, layout, llm
+from . import cast, config, floorplan, layout, llm
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
@@ -314,7 +315,9 @@ def review(ch: dict, sb: dict, log) -> int:
         what = "; ".join(f"{t['what']} x={t['x']:.2f} y={t['y']:.2f} w={t['w']:.2f} h={t['h']:.2f}" for t in layout.things(sc.get("things")))
         head = (f"{i}: [{sc.get('shot', '')}] {sc.get('clip') or 'still'} place={sc.get('place') or '-'} "
                 f"setup={sc.get('setup') or '-'} cast={sc.get('cast') or []} speaks={sc.get('speakers') or []}"
-                + (" RESTAGED" if sc.get("restage") else ""))
+                + (" RESTAGED" if sc.get("restage") else "")
+                + (f" FLOOR-PLAN({st['time']}, {st['frame']}" + (f" on {st['on']}" if st.get("on") else "")
+                   + (f" over {st['over']}" if st.get("over") else "") + ")" if (st := sc.get("staged")) else ""))
         if not full:
             return f"{head} | people: {who or 'none'}" + (f" | things: {what}" if what else "")
         return (f"{head}\n  narration: {sc.get('narration', '')}\n  picture (as the drawing model reads it): "
@@ -343,6 +346,9 @@ def review(ch: dict, sb: dict, log) -> int:
             "blocking or in the blocking but not described; two moments or two places in one picture; things out of the "
             "story's time and place; a description too vague to draw;\n"
             f"5) the director's rules: {SCENE_RULES}\n"
+            "A scene marked FLOOR-PLAN has its people and things COMPUTED from the place's floor plan and camera: "
+            "that blocking is right and fixed (who is in view, their sides, sizes); when its words contradict it, rewrite "
+            "the words to match the blocking, and give its `people` and `things` as empty lists.\n"
             "For each scene found wrong: `index`, `problem` (short English), `image_prompt` (the whole description "
             "rewritten, same style and length, every character's look words kept exactly as written, only positive words "
             "naming what is there), `people` and `things` (the whole corrected lists for that scene, same format as given; "
@@ -363,17 +369,282 @@ def review(ch: dict, sb: dict, log) -> int:
         if len(str(x.get("image_prompt") or "")) > 40:
             sc["image_prompt"] = " ".join(str(x["image_prompt"]).split())
         figs, objs = layout.people(x.get("people")), layout.things(x.get("things"))
+        if sc.get("staged"):   # computed from the floor plan: only the words are corrected
+            figs, objs = [], []
         if figs:
             sc["layout"] = figs
-        elif not sc.get("cast"):   # (an empty list for a scene with its cast is a words-only fix: the blocking stays)
+        elif not sc.get("cast") and not sc.get("staged"):   # (an empty list for a scene with its cast is a words-only fix)
             sc.pop("layout", None)
         if objs:
             sc["things"] = objs
         sc.setdefault("review_notes", []).append(str(x.get("problem") or "")[:300])
         fixed += 1
-    breaks = side_breaks(scenes, {i: {"people": sc.get("layout"), "restage": sc.get("restage")} for i, sc in enumerate(scenes)})
+    breaks = side_breaks([{**sc, "place": "" if sc.get("staged") else sc.get("place")} for sc in scenes],
+                         {i: {"people": sc.get("layout"), "restage": sc.get("restage")} for i, sc in enumerate(scenes)})
     log(f"Review sửa {fixed} cảnh" + (f"; còn đổi bên khung hình: {'; '.join(breaks[:4])}" if breaks else "; không còn ai đổi bên khung hình") + ".")
     return fixed
+
+
+# --- the floor plan: one space per place, the blocking computed from it (floorplan.py) -----------------------------
+_LANDMARK = {"type": "object", "properties": {
+    "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "d": {"type": "number"},
+    "h": {"type": "number"}}, "required": ["what", "x", "y", "w", "d", "h"], "additionalProperties": False}
+PLANS_SCHEMA = {"type": "object", "properties": {"plans": {"type": "array", "items": {"type": "object", "properties": {
+    "place": {"type": "string"}, "size": {"type": "number"}, "indoor": {"type": "boolean"},
+    "landmarks": {"type": "array", "items": _LANDMARK},
+    "cams": {"type": "array", "items": {"type": "object", "properties": {
+        "angle": {"type": "string"}, "view": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
+        "to_x": {"type": "number"}, "to_y": {"type": "number"}},
+        "required": ["angle", "view", "x", "y", "to_x", "to_y"], "additionalProperties": False}}},
+    "required": ["place", "size", "indoor", "landmarks", "cams"], "additionalProperties": False}}},
+    "required": ["plans"], "additionalProperties": False}
+_MOVE = {"type": "object", "properties": {
+    "who": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
+    "pose": {"type": "string", "enum": list(floorplan.POSES)}, "faces": {"type": "string"}},
+    "required": ["who", "x", "y", "pose", "faces"], "additionalProperties": False}
+STAGE_SCHEMA = {"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+    "index": {"type": "integer"}, "angle": {"type": "string"}, "time": {"type": "string"}, "restage": {"type": "boolean"},
+    "frame": {"type": "string", "enum": [*floorplan.FRAMES, "none"]}, "on": {"type": "string"}, "over": {"type": "string"},
+    "moves": {"type": "array", "items": _MOVE}, "leaves": {"type": "array", "items": {"type": "string"}},
+    "put": {"type": "array", "items": _LANDMARK}, "take": {"type": "array", "items": {"type": "string"}}},
+    "required": ["index", "angle", "time", "restage", "frame", "on", "over", "moves", "leaves", "put", "take"],
+    "additionalProperties": False}}}, "required": ["scenes"], "additionalProperties": False}
+STAGE_PART = 30
+PLAN_RULES = (
+    "Metres on the ground: x to the EAST, y to the NORTH, the place inside 0..size on both. A yard is about 15-25 m, a "
+    "room 4-6 m. `landmarks`: everything fixed that a picture of the place shows and that must stay where it is from "
+    "shot to shot - buildings and their doors, verandas, the haystacks, the gate, fences and hedges, the well, beds "
+    "and daybeds, a kitchen hearth: `what` (a few English words, the same name every time), the centre `x`, `y`, the "
+    "footprint `w` (east-west) and `d` (north-south) and the height `h`, all in metres. Long fences or walls are long "
+    "thin boxes. `cams`: the place's camera angles, one for each angle id given (same id), each the spot where the "
+    "camera stands (`x`, `y`) and the point it looks at (`to_x`, `to_y`), and `view` (what it sees, in English, as the "
+    "angle describes it; correct it if the plan shows otherwise). Two angles of one place look from clearly different "
+    "spots and directions (the reverse angle sees the other side: the gate instead of the house). `indoor`: true for a "
+    "room.")
+STAGE_RULES = (
+    "For every scene give how it is staged in its place's floor plan; the picture is then computed from it, so where "
+    "people are is said ONCE and stays until someone moves:\n"
+    "- `time`: a short English label of the moment ('day 1 noon feast', 'night of day 1', '1986 wedding'); scenes of the "
+    "same moment in the same place use EXACTLY the same label, so a flashback and the present keep separate stagings "
+    "and coming back to the present finds everyone where they were left.\n"
+    "- `restage`: true when this place at this time is set anew (the first scene of a new conversation there, another "
+    "day): everyone there is then given in `moves`.\n"
+    "- `moves`: each person who arrives, gets up, sits down, walks somewhere or turns to someone in this scene: "
+    "`who` (the cast name exactly, or a short English label for an unnamed person, kept the same every time: 'elderly "
+    "male guest'), `x`, `y` (metres in the plan), `pose`, `faces` (the name of the person or landmark they look at, or "
+    "north/south/east/west). Everyone else stays as they were. People talking stand or sit 1-2.5 m apart; people at a "
+    "meal sit around the tray on the mat; nobody inside a building's footprint unless the place is that room.\n"
+    "- `leaves`: who walks out of the place in this scene. `put` / `take`: movable things that lie there (the tray of "
+    "food, the mat, the basket of eggs, the stake on the ground) as landmarks, put or taken away by the story; the "
+    "same name every time.\n"
+    "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
+    "people: keep one angle's side for a whole conversation - the 180-degree line). `frame`: `wide` (the place and "
+    "everyone there), `medium` (`on` one person, from the knees or waist up, with whoever is near them), `close` (`on` "
+    "one face), `over_shoulder` (looking at `on` over the shoulder of `over`, who is near the camera, their back seen) "
+    "- for a talk, over the listener's shoulder at the speaker, or medium on the speaker. `none` for a picture outside "
+    "the floor plans: hands only, an object, a memory far from any planned place, a place without a plan. `on` and "
+    "`over` are '' when not used.\n"
+    "Who is in a picture follows from the plan: everyone in the place within the camera's view is drawn, so a person "
+    "the scene's story needs in the picture must be placed where this angle and frame see them, and a person who has "
+    "left must be in `leaves`.")
+
+
+def _plans_ask(ch: dict, sb: dict, log) -> dict:
+    """The director's floor plan of each main place: its fixed landmarks in metres and where each camera angle stands."""
+    from .pipeline import script
+
+    places = (sb.get("sets") or {}).get("places") or []
+    scenes = sb["scenes"]
+    rows = []
+    for p in places:
+        angles = "\n".join(f"    angle '{a['id']}': {a.get('view', '')} (scenes {', '.join(str(i) for i in a['scenes'][:12])})"
+                           for a in p["angles"])
+        said = "\n".join(f"    {i}: {scenes[i].get('narration', '')[:150]} | picture: {scenes[i].get('image_prompt', '')[:220]}"
+                         for i in sorted({i for a in p["angles"] for i in a["scenes"]})[:14])
+        rows.append(f"- place '{p['name']}': {p.get('look', '')}\n{angles}\n  some scenes there:\n{said}")
+    got = script._ask(
+        script._system(ch),
+        "You are the director and production designer. Before the episode is shot, draw the FLOOR PLAN (seen from "
+        "above) of each main place, as a film crew does for each set, so every shot there keeps the same space: the "
+        f"same house behind, the haystack on the same side, the gate where it was. {PLAN_RULES}\n\nThe places:\n"
+        + "\n".join(rows), PLANS_SCHEMA, max_tokens=50000, role="director")
+    out = {}
+    for x in got.get("plans") or []:
+        p = next((q for q in places if q["name"] == x.get("place")), None)
+        if not p:
+            continue
+        cams = {cast.slug(str(c.get("angle") or "")): {k: float(c[k]) for k in ("x", "y", "to_x", "to_y")} | {"view": str(c.get("view") or "")[:300]}
+                for c in x.get("cams") or []}
+        out[p["name"]] = {"size": float(x.get("size") or 20), "indoor": bool(x.get("indoor")),
+                          "landmarks": [{**m, "what": " ".join(str(m["what"]).split())[:60]} for m in x.get("landmarks") or []],
+                          "cams": cams}
+    log(f"Đạo diễn vẽ sơ đồ mặt bằng cho {len(out)}/{len(places)} địa điểm chính (vị trí nhà, đống rơm, cổng... và chỗ đặt máy).")
+    return out
+
+
+def _state_rows(state: dict) -> str:
+    rows = []
+    for (place, t), s in state.items():
+        who = "; ".join(f"{p['who']} {p['pose']} at ({p['x']:.1f}, {p['y']:.1f}) facing {p['faces']}" for p in s["people"].values())
+        what = "; ".join(f"{m['what']} at ({m['x']:.1f}, {m['y']:.1f})" for m in s["things"].values())
+        rows.append(f"- {place} / '{t}': {who or 'nobody'}" + (f" | lying there: {what}" if what else ""))
+    return "\n".join(rows)
+
+
+def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
+    """Run the staging through the scenes in order, keeping who is where in each place and moment, and compute each
+    staged scene's blocking (layout, things, horizon). Returns what was impossible or missing."""
+    scenes = sb["scenes"]
+    state: dict[tuple[str, str], dict] = {}
+    issues: list[str] = []
+    for i, sc in enumerate(scenes):
+        x = staged.get(i)
+        place = sc.get("place") or ""
+        if not x or place not in plans or x.get("frame") == "none":
+            sc.pop("staged", None)
+            continue
+        plan = plans[place]
+        key_ = (place, str(x.get("time") or "").strip() or "-")
+        if x.get("restage") or key_ not in state:
+            state[key_] = {"people": {}, "things": {}}
+        s = state[key_]
+        for m in x.get("moves") or []:
+            who = " ".join(str(m.get("who") or "").split())[:40]
+            if who:
+                s["people"][who] = {"who": who, "x": float(m["x"]), "y": float(m["y"]), "pose": m.get("pose") or "stand",
+                                    "faces": str(m.get("faces") or "")}
+        for who in x.get("leaves") or []:
+            s["people"].pop(str(who), None)
+        for t in x.get("put") or []:
+            s["things"][str(t["what"])] = {**t}
+        for w in x.get("take") or []:
+            s["things"].pop(str(w), None)
+        cams = plan["cams"]
+        angle = cast.slug(str(x.get("angle") or ""))
+        if angle not in cams:
+            angle = next(iter(cams), "")
+        if not angle:
+            continue
+        people = list(s["people"].values())
+        for msg in floorplan.check(plan, people):
+            issues.append(f"scene {i}: {msg}")
+        shot = {"frame": x.get("frame") or "wide", "on": x.get("on") or "", "over": x.get("over") or ""}
+        for k in ("on", "over"):
+            if shot[k] and shot[k] not in s["people"]:
+                issues.append(f"scene {i}: `{k}` {shot[k]} is not in {place} at '{key_[1]}' (place them in `moves`)")
+        props = {w_[-1] for p in sc.get("props") or [] if (w_ := re.findall(r"[a-z]{3,}", str(p).lower()))}
+        words = (sc.get("image_prompt") or "").lower()
+        keep = props | {w for t in s["things"] for w in re.findall(r"[a-z]{4,}", t.lower()) if w in words}
+        out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
+        seen = {f["who"] for f in out["people"]}
+        for who in sc.get("cast") or []:
+            if who not in s["people"]:
+                issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
+            elif who not in seen and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
+                issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
+        sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing")} for f in out["people"]]
+        sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h")} for t in out["things"]]
+        if out["horizon"] is None:
+            sc.pop("horizon", None)
+        else:
+            sc["horizon"] = out["horizon"]
+        if not sc["layout"]:
+            sc.pop("layout")
+        if not sc["things"]:
+            sc.pop("things")
+        sc["setup"] = f"{place}|{angle}"
+        sc["staged"] = {"angle": angle, "time": key_[1], **shot, "camera": out["camera"],
+                        "present": [dict(p) for p in people], "lying": list(s["things"].values())}
+    for p in (sb.get("sets") or {}).get("places") or []:   # the angles' scenes follow the staging (the plates' captions)
+        for a in p["angles"]:
+            a["scenes"] = sorted({*[i for i in a["scenes"] if not scenes[i].get("staged")],
+                                  *[i for i, sc in enumerate(scenes) if sc.get("staged") and sc.get("setup") == f"{p['name']}|{a['id']}"]})
+    return issues
+
+
+def staged_breaks(scenes: list[dict], staged: dict[int, dict]) -> list[str]:
+    """side_breaks over the computed blockings, each place and moment ('1986 wedding') remembering its own sides: two
+    angles on opposite sides of a conversation cross the 180-degree line."""
+    view = [{"place": f"{sc.get('place')}/{(sc.get('staged') or {}).get('time')}" if sc.get("staged") else ""} for sc in scenes]
+    return side_breaks(view, {i: {"people": sc.get("layout"), "restage": bool((staged.get(i) or {}).get("restage"))}
+                              for i, sc in enumerate(scenes) if sc.get("staged")})
+
+
+def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:
+    """The floor plans and the staging of every scene in them: the director says where people are once, who moves and
+    which angle and frame each shot uses; the blocking is computed (floorplan.frame). Returns the staged scenes."""
+    from .pipeline import script
+
+    sets = sb.get("sets") or {}
+    if not sets.get("places"):
+        return 0
+    plans = _plans_ask(ch, sb, log)
+    if not plans:
+        return 0
+    for p in sets["places"]:   # a new angle the plan added gets its place in the list (its plate is drawn later)
+        for aid, c in (plans.get(p["name"]) or {}).get("cams", {}).items():
+            if not any(a["id"] == aid for a in p["angles"]):
+                p["angles"].append({"id": aid, "view": c["view"], "view_vi": "", "scenes": []})
+            else:
+                a = next(a for a in p["angles"] if a["id"] == aid)
+                a["view"] = c["view"] or a["view"]
+    sets["plans"] = plans
+    scenes = sb["scenes"]
+    cast_rows = "\n".join(f"- {c['name']}: {c.get('look', '')[:160]}" for c in cast.load(ch["id"])
+                          if c["name"] in {x for sc in scenes for x in sc.get("cast") or []}) or "(none)"
+    story = "\n".join(f"{i}: {sc.get('narration', '')[:140]}" for i, sc in enumerate(scenes))
+    plan_rows = json.dumps(plans, ensure_ascii=False)
+    staged: dict[int, dict] = {}
+    log(f"Đạo diễn dàn cảnh trên sơ đồ mặt bằng: {len(scenes)} cảnh, từng phần {STAGE_PART} cảnh nối tiếp nhau.")
+
+    def row(i: int) -> str:
+        sc = scenes[i]
+        return (f"{i}: [{sc.get('shot', '')}] {sc.get('clip') or 'still'} place={sc.get('place') or '-'} cast={sc.get('cast') or []} "
+                f"speaks={sc.get('speakers') or []}\n  narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')[:500]}")
+
+    for a in range(0, len(scenes), STAGE_PART):
+        b = min(len(scenes), a + STAGE_PART) - 1
+
+        def ask(note: str = "", a: int = a, b: int = b) -> list[dict]:
+            done = {i: x for i, x in staged.items() if i < a}
+            trial = copy.deepcopy(sb)
+            _apply_stage(trial, plans, done, aspect)
+            state: dict = {}
+            for i in sorted(done):
+                st = trial["scenes"][i].get("staged")
+                if st:
+                    state[(trial["scenes"][i]["place"], st["time"])] = {"people": {p["who"]: p for p in st["present"]},
+                                                                         "things": {t["what"]: t for t in st["lying"]}}
+            got = script._ask(
+                script._system(ch),
+                note + "You are the film's director. Every main place has its floor plan (below). " + STAGE_RULES
+                + f"\n\nGive one entry for EVERY scene from {a} to {b}.\n\nThe floor plans:\n{plan_rows}\n\nThe cast:\n{cast_rows}\n\n"
+                f"The whole story (narration by scene):\n{story}\n\nWho is where now, by place and moment (continue from "
+                f"it):\n{_state_rows(state) or '(nobody placed yet)'}\n\nThe scenes to stage:\n"
+                + "\n".join(row(i) for i in range(a, b + 1)), STAGE_SCHEMA, max_tokens=50000, role="director")
+            return [x for x in got.get("scenes") or [] if a <= int(x.get("index", -1)) <= b]
+
+        def problems(got: list[dict], a: int = a, b: int = b) -> list[str]:
+            trial = copy.deepcopy(sb)
+            issues = _apply_stage(trial, plans, {**{i: x for i, x in staged.items() if i < a}, **{int(x["index"]): x for x in got}}, aspect)
+            inside = [m for m in issues if a <= int(m.split()[1].rstrip(":")) <= b]
+            return inside + [m for m in staged_breaks(trial["scenes"], staged | {int(x["index"]): x for x in got}) if a <= int(m.split()[1].rstrip(":")) <= b]
+
+        got = ask()
+        bad = problems(got)
+        if bad:
+            log(f"Cảnh {a + 1}-{b + 1}: {len(bad)} chỗ chưa hợp lý trên sơ đồ ({bad[0][:120]}...): dàn lại phần này.")
+            again = ask("YOUR FIRST STAGING OF THESE SCENES HAD THESE PROBLEMS - fix them: " + "; ".join(bad[:20]) + "\n\n")
+            if len(problems(again)) < len(bad):
+                got = again
+        staged.update({int(x["index"]): x for x in got})
+        log(f"Đạo diễn dàn xong cảnh {a + 1}-{b + 1} / {len(scenes)} trên sơ đồ.")
+    issues = _apply_stage(sb, plans, staged, aspect, log)
+    n = sum(1 for sc in scenes if sc.get("staged"))
+    breaks = staged_breaks(scenes, staged)
+    log(f"Dàn cảnh trên sơ đồ: {n}/{len(scenes)} cảnh tính từ vị trí máy quay" + (f"; còn {len(issues)} chỗ: {'; '.join(issues[:3])}" if issues else "")
+        + (f"; đổi bên: {len(breaks)}" if breaks else "") + ".")
+    return n
 
 
 def fill_variants(scenes: list[dict], variants: list[dict], gap: int = 4) -> int:
@@ -728,6 +999,31 @@ def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa:
     return new
 
 
+def plate_boxes(sets: dict, place: str, angle: str, size: tuple[int, int]) -> str:
+    """The place's landmarks as FLUX 3 layout boxes, seen from this angle's camera on the floor plan ('' without a
+    plan): two angles of a place then show it from two sides instead of one picture twice."""
+    plan = (sets.get("plans") or {}).get(place) or {}
+    cam = (plan.get("cams") or {}).get(angle)
+    if not cam:
+        return ""
+    w, h = size
+    out = floorplan.frame(plan, cam, {"frame": "wide"}, [], [], w / h)
+    rows = [{"id": _slug(t["what"], n), "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
+             "desc": t["what"]} for n, t in enumerate(out["things"], 1)]
+    return layout.layout_table(rows) if rows else ""
+
+
+def same_view(a: Path, b: Path, limit: float = 18.0) -> bool:
+    """Two pictures of one view (a small grey thumbnail differs by less than `limit` of 255 on average)."""
+    from PIL import Image, ImageChops, ImageStat
+
+    try:
+        x, y = (Image.open(p).convert("L").resize((48, 27)) for p in (a, b))
+    except OSError:
+        return False
+    return ImageStat.Stat(ImageChops.difference(x, y)).mean[0] < limit
+
+
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The planned places from their camera positions, and the main objects: what the library has approved is taken
     as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
@@ -748,13 +1044,20 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
             if not f.exists():
                 check()
                 fix = f" Important: {have['fix']}." if have.get("fix") else ""
+                table = plate_boxes(sets, p["name"], a["id"], (1216, 832))
                 if first:
-                    prompt = (f"The reference image shows {p['name']}. Draw this SAME place - same layout, buildings, materials, colours "
-                              f"and objects - from another camera position: {a['view']}. {entry['look']} A deserted, quiet, "
+                    prompt = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
+                              f"materials and colours - from THIS camera position: {a['view']}. {entry['look']} A deserted, quiet, "
                               f"empty place, clear daylight.{fix}")
                 else:
                     prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
+                if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
+                    prompt += " Where each thing stands in this picture: " + table
                 _gen(ch, sb, prompt, 1216, 832, f, refs=[first] if first else None, people=False)
+                if first and same_view(first, f):   # the reference copied (Tập 4: both courtyard angles one picture)
+                    _gen(ch, sb, prompt.replace(f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
+                                                f"materials and colours - from", f"{p['name']} seen from"), 1216, 832, f, people=False)
+                    log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
             first = first or f
             entry["angles"][a["id"]] = {**have, "view": a["view"], "view_vi": a["view_vi"], "ok": False, "at": time.time()}

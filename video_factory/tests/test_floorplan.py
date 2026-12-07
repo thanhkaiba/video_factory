@@ -1,0 +1,136 @@
+"""The floor plan turns into each shot's blocking: sides, sizes and who is in view follow from where the camera stands."""
+import unittest
+
+from app import floorplan
+
+YARD = {"size": 20, "landmarks": [{"what": "the house", "x": 10, "y": 18, "w": 10, "d": 4, "h": 4},
+                                  {"what": "the haystack", "x": 4, "y": 12, "w": 2, "d": 2, "h": 2}]}
+# the camera at the gate (south), looking north at the house
+GATE = {"x": 10, "y": 1, "to_x": 10, "to_y": 18}
+# Bà Nhung sits on the west, Huệ stands on the east, facing each other; Cường sits by the tray
+PEOPLE = [{"who": "Bà Nhung", "x": 8, "y": 10, "pose": "sit", "faces": "Huệ"},
+          {"who": "Huệ", "x": 11, "y": 10, "pose": "stand", "faces": "Bà Nhung"},
+          {"who": "Cường", "x": 9.5, "y": 11.5, "pose": "sit", "faces": "south"}]
+TRAY = [{"what": "brass tray of food", "x": 9.5, "y": 10.6, "w": .7, "d": .7, "h": .15}]
+
+
+def shot(**kw):
+    return floorplan.frame(YARD, GATE, kw, PEOPLE, TRAY, 16 / 9, keep={"tray"})
+
+
+def at(out, who):
+    return next(f for f in out["people"] if f["who"] == who)
+
+
+class FloorPlanTest(unittest.TestCase):
+    def test_wide_from_the_gate(self):
+        out = shot(frame="wide")
+        self.assertEqual({f["who"] for f in out["people"]}, {"Bà Nhung", "Huệ", "Cường"})
+        self.assertLess(at(out, "Bà Nhung")["x"], at(out, "Huệ")["x"])   # west is on the left seen from the south
+        self.assertEqual(at(out, "Bà Nhung")["facing"], "right")
+        self.assertEqual(at(out, "Huệ")["facing"], "left")
+        self.assertEqual(at(out, "Cường")["facing"], "front")
+        whats = [t["what"] for t in out["things"]]
+        self.assertEqual(whats[0], "brass tray of food")   # the scene's own prop first
+        self.assertIn("the house", whats)
+        house = next(t for t in out["things"] if t["what"] == "the house")
+        self.assertLess(house["y"] + house["h"], at(out, "Huệ")["feet"])   # the house stands behind them
+
+    def test_close_shots_keep_the_sides(self):
+        # over Huệ's shoulder and over the old woman's, the camera stays on the gate's side: she is always the left one
+        a = shot(frame="over_shoulder", on="Bà Nhung", over="Huệ")
+        b = shot(frame="over_shoulder", on="Huệ", over="Bà Nhung")
+        self.assertGreater(at(a, "Huệ")["x"], at(a, "Bà Nhung")["x"])
+        self.assertEqual(at(a, "Huệ")["facing"], "back")
+        self.assertLess(at(b, "Bà Nhung")["x"], at(b, "Huệ")["x"])
+        self.assertEqual(at(b, "Bà Nhung")["facing"], "back")
+        self.assertIn(at(b, "Huệ")["facing"], ("front", "left"))
+
+    def test_a_close_shot_is_large_and_level_with_a_seated_face(self):
+        out = shot(frame="close", on="Bà Nhung")
+        f = at(out, "Bà Nhung")
+        self.assertGreater(f["size"], 1.2)
+        self.assertAlmostEqual(f["x"], .5, delta=.05)
+        self.assertEqual(out["camera"]["height"], floorplan.EYE["sit"])
+
+    def test_someone_behind_the_camera_is_not_drawn(self):
+        behind = [*PEOPLE, {"who": "Lâm", "x": 10, "y": .3, "pose": "stand", "faces": "north"}]
+        out = floorplan.frame(YARD, GATE, {"frame": "wide"}, behind, TRAY, 16 / 9)
+        self.assertNotIn("Lâm", {f["who"] for f in out["people"]})
+        near = floorplan.frame(YARD, GATE, {"frame": "close", "on": "Huệ"}, behind, TRAY, 16 / 9)
+        self.assertEqual([f["who"] for f in near["people"]], ["Huệ"])   # a close view leaves the others out of frame
+
+    def test_check_finds_impossible_spots(self):
+        bad = [{"who": "A", "x": 10, "y": 18, "pose": "stand"}, {"who": "B", "x": 3, "y": 3, "pose": "stand"},
+               {"who": "C", "x": 3.1, "y": 3.1, "pose": "sit"}]
+        msgs = floorplan.check(YARD, bad)
+        self.assertTrue(any("inside the house" in m for m in msgs))
+        self.assertTrue(any("same spot" in m for m in msgs))
+
+
+class StagingTest(unittest.TestCase):
+    """The staging runs through the scenes: people stay where they were put, a flashback keeps its own staging, a
+    return finds everyone where they were left."""
+
+    def setUp(self):
+        from app import sets
+        self.sets = sets
+        self.plans = {"yard": {**YARD, "cams": {"from_gate": GATE, "from_porch": {"x": 10, "y": 15, "to_x": 10, "to_y": 1}}}}
+        sit = lambda who, x, y, faces: {"who": who, "x": x, "y": y, "pose": "sit", "faces": faces}   # noqa: E731
+        self.sb = {"sets": {"places": [{"name": "yard", "angles": [{"id": "from_gate", "scenes": []}, {"id": "from_porch", "scenes": []}]}]},
+                   "scenes": [{"place": "yard", "cast": ["Bà Nhung", "Huệ"]}, {"place": "yard", "cast": ["Huệ"], "speakers": ["Huệ"]},
+                              {"place": "yard", "cast": ["Huệ"]}, {"place": "garden", "cast": ["Thảo"]},
+                              {"place": "yard", "cast": ["Bà Nhung"], "speakers": ["Bà Nhung"]}]}
+        self.staged = {
+            0: {"angle": "from_gate", "time": "feast", "restage": True, "frame": "wide", "on": "", "over": "",
+                "moves": [sit("Bà Nhung", 8, 10, "Huệ"), {"who": "Huệ", "x": 11, "y": 10, "pose": "stand", "faces": "Bà Nhung"},
+                          sit("Cường", 9.5, 11.5, "south")],
+                "leaves": [], "put": TRAY, "take": []},
+            1: {"angle": "from_gate", "time": "feast", "restage": False, "frame": "over_shoulder", "on": "Huệ", "over": "Bà Nhung",
+                "moves": [], "leaves": [], "put": [], "take": []},
+            2: {"angle": "from_gate", "time": "1986 wedding", "restage": True, "frame": "wide", "on": "", "over": "",
+                "moves": [{"who": "Huệ", "x": 10, "y": 8, "pose": "stand", "faces": "south"}], "leaves": [], "put": [], "take": []},
+            4: {"angle": "from_gate", "time": "feast", "restage": False, "frame": "wide", "on": "", "over": "",
+                "moves": [], "leaves": [], "put": [], "take": []}}
+
+    def test_one_meal_stays_one_meal(self):
+        issues = self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
+        self.assertEqual(issues, [])
+        sc = self.sb["scenes"]
+        first = {f["who"]: f for f in sc[0]["layout"]}
+        back = {f["who"]: f for f in sc[4]["layout"]}
+        self.assertEqual(first, back)   # after the flashback and the garden: everyone where they were left
+        self.assertEqual(sc[4]["things"], sc[0]["things"])   # the same tray, in the same place
+        self.assertEqual([f["who"] for f in sc[2]["layout"]], ["Huệ"])   # the wedding is staged on its own
+        self.assertNotIn("staged", sc[3])   # the garden has no plan: the director's own blocking stays
+        ots = {f["who"]: f for f in sc[1]["layout"]}
+        self.assertLess(ots["Bà Nhung"]["x"], ots["Huệ"]["x"])   # the old woman keeps the left side
+        self.assertEqual(sc[0]["setup"], "yard|from_gate")
+        self.assertEqual(self.sb["sets"]["places"][0]["angles"][0]["scenes"], [0, 1, 2, 4])
+        self.assertEqual(self.sets.staged_breaks(sc, self.staged), [])
+
+    def test_a_missing_person_and_a_crossed_line_are_found(self):
+        self.staged[2]["restage"] = False
+        self.staged[2]["time"] = "feast"
+        self.staged[2]["moves"] = []
+        self.staged[4]["angle"] = "from_porch"   # the reverse angle in the middle of the meal: sides swap
+        self.sb["scenes"][4]["cast"] = ["Bà Nhung", "Lâm"]
+        issues = self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
+        self.assertTrue(any("Lâm is in the scene's cast but not placed" in m for m in issues))
+        self.assertTrue(self.sets.staged_breaks(self.sb["scenes"], self.staged))
+
+    def test_review_keeps_a_computed_blocking(self):
+        from unittest import mock
+        self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
+        before = [dict(f) for f in self.sb["scenes"][0]["layout"]]
+        wrong = {"scenes": [{"index": 0, "problem": "words say she stands on the left", "image_prompt": "x" * 60,
+                             "people": [{"who": "Huệ", "x": .1, "feet": .9, "size": .5, "pose": "stand", "facing": "front"}], "things": []}]}
+        with mock.patch("app.pipeline.script._ask", return_value=wrong), mock.patch("app.pipeline.script._system", return_value=""), \
+                mock.patch("app.cast.load", return_value=[]):
+            self.sets.review({"id": 1}, self.sb, lambda m: None)
+        self.assertEqual(self.sb["scenes"][0]["layout"], before)
+        self.assertEqual(self.sb["scenes"][0]["image_prompt"], "x" * 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

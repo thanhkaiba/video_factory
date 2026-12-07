@@ -883,6 +883,12 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
             box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
             sets.plan(ch, work, log)
             _variants(ch, work, log)
+            try:   # the floor plan of each main place and every scene staged on it (the blocking is computed)
+                sets.stage(ch, work, log, aspect=(lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9")))
+            except llm.QuotaError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the director's own blocking stands
+                log(f"Chưa dàn được cảnh trên sơ đồ mặt bằng ({str(e)[:160]}); vẽ theo dàn cảnh của đạo diễn.")
             try:   # a second look at every scene and its words before anything is drawn (the owner's review step)
                 sets.review(ch, work, log)
             except llm.QuotaError:
@@ -905,7 +911,7 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
 # it no scene had a layout in the real run, FLUX 3's boxes were never sent and every picture placed its people anew
 # (Tập 4, 2026-12-07: the trial sketches read plan.json directly and looked right)
 SET_FIELDS = ("setup", "props", "image_prompt", "clip", "motion", "video_prompt", "acting", "cast_as", "layout", "things", "horizon",
-              "restage", "review_notes")
+              "restage", "review_notes", "staged")
 
 
 def _variants(ch: dict, sb: dict, log) -> None:
