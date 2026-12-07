@@ -20,6 +20,14 @@ from . import config, tailnet
 
 PORT = tailnet.APP_PORT
 _mem: dict = {"at": 0.0, "list": []}
+# Borrowing is by the hour (the owner, 2026-12-07): a lender lends to one machine at a time, at most LEASE_MAX; while
+# lent it keeps its own videos waiting; when the time is up a video of its own goes first, and with none waiting the
+# borrower must ask again. A lease no picture has used for IDLE_END ends early (the borrower is done).
+LEASE_MAX = 3600
+IDLE_END = 600
+_lease: dict = {"who": "", "until": 0.0, "at": 0.0}     # this machine lent to `who` until `until`; `at` = last seen in use
+_mine: dict = {}       # borrower: {peer url: until} the leases this machine holds
+_refused: dict = {}    # borrower: {peer url: when to ask again}
 
 
 def card() -> dict:
@@ -31,7 +39,8 @@ def card() -> dict:
     except ValueError:
         comfy = 8188
     return {"app": "video-factory", "name": name, "version": updater.version(), "working": int(jobs.working() or 0),
-            "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands"))}
+            "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands")),
+            "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0}
 
 
 def _get(url: str, timeout: float = 4) -> dict:
@@ -47,10 +56,13 @@ def _look(p: dict) -> dict | None:
         return None
     if not isinstance(c, dict) or c.get("app") != "video-factory":
         return None
-    why = "không cho mượn card" if not c.get("lend") else "đang làm video của nó" if c.get("working") else ""
+    me = card()["name"]
+    why = ("không cho mượn card" if not c.get("lend") else "đang làm video của nó" if c.get("working")
+           else f"đang cho {c.get('lent_to')} mượn" if c.get("lent_to") and c.get("lent_to") != me else "")
     return {"name": str(c.get("name") or p["host"]), "host": p["host"], "url": url, "ip": p["ip"], "version": str(c.get("version") or ""),
             "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
+            "lent_to": str(c.get("lent_to") or ""),
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
 
@@ -65,10 +77,82 @@ def scan(force: bool = False) -> list[dict]:
 
 
 def helpers() -> list[str]:
-    """The ComfyUIs of the machines around that may draw for this one now ("Dùng máy phụ" on, pictures ticked)."""
+    """The ComfyUIs of the machines around that lent themselves to this one now ("Dùng máy phụ" on, pictures ticked):
+    a free one is asked for an hour (grant on its side), and asked again when the hour is nearly up."""
     if not (config.get("helpers_on") and config.get("help_images")):
         return []
-    return [p["comfy_url"] for p in scan() if p["free"]]
+    now, out = time.time(), []
+    for p in scan():
+        url = p["url"]
+        if _mine.get(url, 0) - now > 90:
+            out.append(p["comfy_url"])
+            continue
+        if not p["free"] or _refused.get(url, 0) > now:
+            continue
+        try:
+            got = _post(f"{url}/api/peer/lease", {"who": card()["name"], "minutes": 60}, {"X-VF-Peer": card()["name"].encode("ascii", "replace").decode()}, timeout=10)
+            _mine[url] = float(got.get("until") or 0)
+            out.append(p["comfy_url"])
+        except Exception:  # noqa: BLE001 - refused (its own video first, lent to another) or gone: asked again in a minute
+            _mine.pop(url, None)
+            _refused[url] = now + 60
+    return out
+
+
+# ---- the lender's side ----
+
+def _busy() -> int:
+    from . import jobs
+
+    return int(jobs.working() or 0)
+
+
+def _own_waiting() -> bool:
+    """A video of this machine's own waits in its queue (and the queue is not paused by hand)."""
+    from . import db, jobs
+
+    return not jobs.HOLD.exists() and bool(db.next_queued())
+
+
+def _drawing_for_others() -> bool:
+    from .pipeline import images
+
+    try:
+        return bool(images.serving(within=120))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def lent() -> str:
+    """Who this machine is lent to now ("" = nobody): the lease runs, and was used lately."""
+    now = time.time()
+    if not _lease["who"] or _lease["until"] <= now:
+        return ""
+    if _drawing_for_others():
+        _lease["at"] = now
+    if now - _lease["at"] > IDLE_END:
+        _lease.update(who="", until=0.0, at=0.0)
+        return ""
+    return _lease["who"]
+
+
+def grant(who: str, minutes: float) -> dict:
+    """Another machine asks to borrow this one for `minutes` (at most an hour). Returns {"until"}; ValueError: refused."""
+    who = str(who or "").strip()[:80]
+    if not who:
+        raise ValueError("Thiếu tên máy mượn.")
+    if not config.get("lend_gpu") or config.rented():
+        raise ValueError("Máy này không cho mượn card.")
+    if _busy():
+        raise ValueError("Máy này đang làm video của nó.")
+    held = lent()
+    if held and held != who:
+        raise ValueError(f"Máy này đang cho {held} mượn.")
+    if _own_waiting():
+        raise ValueError("Máy này có video của nó đang chờ: video đó làm trước.")
+    now = time.time()
+    _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, LEASE_MAX), at=now)
+    return {"until": _lease["until"], "who": who}
 
 
 def _post(url: str, body: dict, headers: dict, timeout: float = 30) -> dict:

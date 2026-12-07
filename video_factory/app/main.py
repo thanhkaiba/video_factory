@@ -3248,6 +3248,17 @@ def api_peers_tell(body: dict):
         _fail(e)
 
 
+@app.post("/api/peer/lease")
+def api_peer_lease(body: dict):
+    """Another of the owner's machines asks to borrow this one's card, by the hour (at most one)."""
+    from . import peers
+
+    try:
+        return peers.grant(str(body.get("who") or ""), float(body.get("minutes") or 60))
+    except ValueError as e:
+        _fail(e, 409)
+
+
 @app.post("/api/peers/send")
 def api_peers_send(body: dict):
     """Send one of this machine's channels (settings, characters, book plan; no videos, no logins) to a machine around."""

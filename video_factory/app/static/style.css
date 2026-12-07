@@ -242,6 +242,14 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .toast button { background: none; border: 0; color: inherit; cursor: pointer; min-width: 24px; min-height: 24px; font-size: 18px; line-height: 1; }
 .pop { position: relative; }
 .pop .count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: var(--surface); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+#peers-panel { position: absolute; right: 0; top: 44px; width: min(360px, 92vw); max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); z-index: var(--z-drawer); padding: var(--s2); }
+#peers-panel .pm { display: flex; gap: var(--s2); align-items: center; padding: var(--s2); border-radius: var(--r-sm); color: var(--text); text-decoration: none; }
+#peers-panel a.pm:hover { background: var(--surface-2); }
+#peers-panel .pm small { display: block; color: var(--muted); }
+#peers-panel .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--ok, #2ecc71); }
+#peers-panel .dot.busy { background: var(--warn, #f0a020); }
+#peers-btn { position: relative; }
+#peers-btn .count { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; background: var(--ok, #2ecc71); color: #000; }
 #bell-panel { position: absolute; right: 0; top: 44px; width: min(380px, 92vw); max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); z-index: var(--z-drawer); padding: var(--s2); animation: rise var(--t-fast) var(--ease-out); }
 #bell-panel button.item { display: flex; gap: var(--s2); width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: var(--s2); border-radius: var(--r-sm); cursor: pointer; }
 #bell-panel button.item:hover { background: var(--surface-2); }
