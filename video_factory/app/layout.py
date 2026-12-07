@@ -92,8 +92,10 @@ def people(layout) -> list[dict]:
             x, feet, size = float(f.get("x")), float(f.get("feet")), float(f.get("size"))
         except (TypeError, ValueError, AttributeError):
             continue
-        out.append({"who": str(f.get("who") or "extra")[:40], "x": min(.97, max(.03, x)), "feet": min(1.2, max(.1, feet)),
-                    "size": min(1.6, max(.04, size)), "pose": f.get("pose") if f.get("pose") in POSES else "stand",
+        # feet below the frame and a size past its height: a person the frame cuts (a medium or close view computed
+        # from the floor plan keeps the true scale; clamped at 1.2 / 1.6 a waist-up figure became a small whole one)
+        out.append({"who": str(f.get("who") or "extra")[:40], "x": min(.97, max(.03, x)), "feet": min(2.5, max(.1, feet)),
+                    "size": min(3.0, max(.04, size)), "pose": f.get("pose") if f.get("pose") in POSES else "stand",
                     "facing": f.get("facing") if f.get("facing") in FACINGS else "front"})
     return out
 

@@ -542,13 +542,21 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         seen = {f["who"] for f in out["people"]}
         # rule a: the one spoken to is in the picture - a medium or close view of the speaker that leaves out someone of
         # the scene's cast near them becomes a look over that person's shoulder
-        gone = [w for w in sc.get("cast") or [] if w in s["people"] and w not in seen and w != shot["on"]]
+        # who the picture is meant to show: the scene's cast and the people of the director's own blocking (a line said
+        # to Thảo has Thảo in it even when only the speaker is in the cast)
+        want = x.get("want") or sorted({*(sc.get("cast") or []), *(f["who"] for f in layout.people(sc.get("layout")) if f["who"] != "extra")})
+        gone = [w for w in want if w in s["people"] and w not in seen and w != shot["on"]]
         if shot["frame"] in ("medium", "close") and shot["on"] in s["people"] and gone:
             w = min(gone, key=lambda w: floorplan.apart(people, shot["on"], w))
             if floorplan.apart(people, shot["on"], w) <= 6:
-                shot = {**shot, "frame": "over_shoulder", "over": w, "auto": f"{x.get('frame')} -> over_shoulder (rule a)"}
+                shot = {**shot, "frame": "over_shoulder", "over": w, "auto": "rule a", "was": shot["frame"]}
                 out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
                 seen = {f["who"] for f in out["people"]}
+        elif shot["frame"] == "wide" and not shot["on"] and gone:   # a wide view turned to the middle of who it must show
+            them = [s["people"][w] for w in want if w in s["people"]]
+            shot = {**shot, "at": [sum(p["x"] for p in them) / len(them), sum(p["y"] for p in them) / len(them)], "auto": "turned"}
+            out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
+            seen = {f["who"] for f in out["people"]}
         for who in sc.get("cast") or []:
             if who not in s["people"]:
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
@@ -565,7 +573,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         if not sc["things"]:
             sc.pop("things")
         sc["setup"] = f"{place}|{angle}"
-        sc["staged"] = {"angle": angle, "time": key_[1], **shot, "camera": out["camera"],
+        sc["staged"] = {"angle": angle, "time": key_[1], **shot, "camera": out["camera"], "want": want,
                         "present": [dict(p) for p in people], "lying": list(s["things"].values())}
     for p in (sb.get("sets") or {}).get("places") or []:   # the angles' scenes follow the staging (the plates' captions)
         for a in p["angles"]:
@@ -608,8 +616,9 @@ def reframe(sb: dict, aspect: float = 16 / 9) -> int:
     for i, sc in enumerate(sb["scenes"]):
         st = sc.get("staged")
         if st and sc.get("place") in plans:
-            staged[i] = {"angle": st["angle"], "time": f"{st['time']}#{i}", "restage": True, "frame": st["frame"],
-                         "on": st.get("on") or "", "over": st.get("over") or "", "moves": st["present"], "leaves": [],
+            staged[i] = {"angle": st["angle"], "time": f"{st['time']}#{i}", "restage": True, "want": st.get("want"),
+                         "frame": (st.get("auto") and st.get("was")) or st["frame"],
+                         "on": st.get("on") or "", "over": "" if st.get("auto") else st.get("over") or "", "moves": st["present"], "leaves": [],
                          "put": st["lying"], "take": []}
     _apply_stage(sb, plans, staged, aspect)
     for i, x in staged.items():   # the moment's own name back (the #i only kept each scene's state its own)

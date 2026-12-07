@@ -68,7 +68,7 @@ class Camera:
         return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - (z - self.h) / (2 * f * self.tv), f)
 
 
-def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float) -> Camera:
+def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None) -> Camera:
     """The camera of one shot. `cam`: the angle's position and the point it looks at ({x, y, to_x, to_y}); a medium or
     close shot moves in along the line from there to the person it is on (so it stays on the angle's side of them); an
     over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
@@ -94,6 +94,8 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         return Camera(pos, p, EYE.get(on.get("pose"), 1.5), hfov, aspect)
     if on:   # a wide shot of someone: from the angle's place, turned towards them
         look = (on["x"], on["y"])
+    elif at:   # a wide shot of a group: turned towards the middle of them
+        look = at
     return Camera(base, look, 1.5, hfov, aspect)
 
 
@@ -101,15 +103,15 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
     """`edge`: the one whose shoulder the camera looks over - their centre may lie past the frame's edge, their
     shoulder and back still fill that side."""
     x, feet, depth = c.project((p["x"], p["y"]), 0.0)
-    if depth < (.2 if edge else .35) or not (-.4 < x < 1.4 if edge else -.08 < x < 1.08):
+    if depth < (.2 if edge else .35) or not (edge or -.08 < x < 1.08):
         return None
     if edge:
         x = min(.94, max(.06, x))
     size = TALL / (2 * depth * c.tv)
-    if size > 1.6 or feet > 1.2:   # the frame cuts them: keep where the head is, the figure reaching the bottom edge
+    if size > 3.0 or feet > 2.5:   # nearer than any shot frames: keep where the head is, at layout's largest scale
         head = feet - .93 * size
-        feet = min(1.2, feet)
-        size = min(1.6, max(.05, (feet - head) / .93))
+        size = 3.0
+        feet = min(2.5, head + .93 * size)
     to_cam = _unit(_sub(c.pos, (p["x"], p["y"])))
     cos = _dot(g, to_cam)
     facing = "front" if cos > .7 else "back" if cos < -.7 else ("right" if _dot(g, c.right) > 0 else "left")
@@ -146,13 +148,27 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
     marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
     on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
-    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect)
+    c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
+    if str(shot.get("frame") or "wide") != "wide" and on:
+        # framed as a camera operator does: the eyes of the one the shot is on on the upper third line (a level camera
+        # at their eye height puts the head in the middle and the frame's top half empty) - a slight tilt, as a shift
+        eye = c.project((on["x"], on["y"]), EYE.get(on.get("pose"), 1.5) + .05)[1]
+        dy = .36 - eye if -1 < eye < 2 else 0.0
+        for f in figs:
+            f["feet"] = round(f["feet"] + dy, 3)
+        for o in objs:
+            top, bot = max(0.0, o["y"] + dy), min(1.0, o["y"] + o["h"] + dy)
+            o["y"], o["h"] = round(top, 3), round(max(0.0, bot - top), 3)
+        objs = [o for o in objs if o["h"] >= .02]
+        horizon = .5 + dy
+    else:
+        horizon = .5
     keep = keep or set()
     objs.sort(key=lambda o: (not any(k in o["what"].lower() for k in keep), -(o["w"] * o["h"]) / max(.5, o["depth"])))
-    return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") else 0.5,
+    return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < horizon < .98 else round(horizon, 3),
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
                        "height": c.h}}
 
