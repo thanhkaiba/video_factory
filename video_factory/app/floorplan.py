@@ -82,6 +82,8 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         if _dot(_sub(base, a), n) < 0:             # the angle's side of the line between them (the 180-degree line)
             n = (-n[0], -n[1])
         pos = (a[0] + u[0] * .9 + n[0] * .45, a[1] + u[1] * .9 + n[1] * .45)
+        # across a yard a longer lens, so the one seen stays a medium figure (a long-lens over-the-shoulder)
+        hfov = min(hfov, math.degrees(2 * math.atan(2.4 / max(.5, math.hypot(*_sub(b, pos))))))
         return Camera(pos, b, EYE.get(on.get("pose"), 1.5), hfov, aspect)
     if frame in DIST and on:
         p = (on["x"], on["y"])
@@ -95,15 +97,19 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     return Camera(base, look, 1.5, hfov, aspect)
 
 
-def _person(c: Camera, p: dict, g: tuple[float, float]) -> dict | None:
+def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> dict | None:
+    """`edge`: the one whose shoulder the camera looks over - their centre may lie past the frame's edge, their
+    shoulder and back still fill that side."""
     x, feet, depth = c.project((p["x"], p["y"]), 0.0)
-    if depth < .35 or not -.08 < x < 1.08:
+    if depth < (.2 if edge else .35) or not (-.4 < x < 1.4 if edge else -.08 < x < 1.08):
         return None
+    if edge:
+        x = min(.94, max(.06, x))
     size = TALL / (2 * depth * c.tv)
-    if size > 1.6 or feet > 1.2:   # very near: keep where the head is, as layout clamps the size and the feet
+    if size > 1.6 or feet > 1.2:   # the frame cuts them: keep where the head is, the figure reaching the bottom edge
         head = feet - .93 * size
-        size = min(1.6, size)
-        feet = min(1.2, head + .93 * size)
+        feet = min(1.2, feet)
+        size = min(1.6, max(.05, (feet - head) / .93))
     to_cam = _unit(_sub(c.pos, (p["x"], p["y"])))
     cos = _dot(g, to_cam)
     facing = "front" if cos > .7 else "back" if cos < -.7 else ("right" if _dot(g, c.right) > 0 else "left")
@@ -141,13 +147,26 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in things})
     on, over = by.get(str(shot.get("on") or "")), by.get(str(shot.get("over") or ""))
     c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect)
-    figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks)))]
-    objs = [o for t in [*things, *(plan.get("landmarks") or [])] if (o := _thing(c, t))]
+    ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
+    figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
+    objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
     keep = keep or set()
     objs.sort(key=lambda o: (not any(k in o["what"].lower() for k in keep), -(o["w"] * o["h"]) / max(.5, o["depth"])))
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") else 0.5,
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
                        "height": c.h}}
+
+
+def ground(m: dict) -> bool:
+    """The floor itself (a brick yard, a beaten-earth floor): not an object of the picture."""
+    return float(m.get("h") or 0) < .15 and float(m.get("w") or 0) * float(m.get("d") or 0) > 25
+
+
+def apart(people: list[dict], a: str, b: str) -> float:
+    by = {p["who"]: p for p in people}
+    if a not in by or b not in by:
+        return 0.0
+    return math.hypot(by[a]["x"] - by[b]["x"], by[a]["y"] - by[b]["y"])
 
 
 def check(plan: dict, people: list[dict]) -> list[str]:

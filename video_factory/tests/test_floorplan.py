@@ -113,7 +113,7 @@ class StagingTest(unittest.TestCase):
         self.staged[2]["restage"] = False
         self.staged[2]["time"] = "feast"
         self.staged[2]["moves"] = []
-        self.staged[4]["angle"] = "from_porch"   # the reverse angle in the middle of the meal: sides swap
+        self.staged[4].update(angle="from_porch", frame="over_shoulder", on="Bà Nhung", over="Huệ")   # across the line
         self.sb["scenes"][4]["cast"] = ["Bà Nhung", "Lâm"]
         issues = self.sets._apply_stage(self.sb, self.plans, self.staged, 16 / 9)
         self.assertTrue(any("Lâm is in the scene's cast but not placed" in m for m in issues))

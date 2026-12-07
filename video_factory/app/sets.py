@@ -532,11 +532,23 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         for k in ("on", "over"):
             if shot[k] and shot[k] not in s["people"]:
                 issues.append(f"scene {i}: `{k}` {shot[k]} is not in {place} at '{key_[1]}' (place them in `moves`)")
+        if shot["frame"] == "over_shoulder" and floorplan.apart(people, shot["on"], shot["over"]) > 12:
+            issues.append(f"scene {i}: {shot['on']} and {shot['over']} are {floorplan.apart(people, shot['on'], shot['over']):.0f} m apart "
+                          "for an over-the-shoulder shot (people talking stand 1-2.5 m apart: move one of them, or frame it medium)")
         props = {w_[-1] for p in sc.get("props") or [] if (w_ := re.findall(r"[a-z]{3,}", str(p).lower()))}
         words = (sc.get("image_prompt") or "").lower()
         keep = props | {w for t in s["things"] for w in re.findall(r"[a-z]{4,}", t.lower()) if w in words}
         out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
         seen = {f["who"] for f in out["people"]}
+        # rule a: the one spoken to is in the picture - a medium or close view of the speaker that leaves out someone of
+        # the scene's cast near them becomes a look over that person's shoulder
+        gone = [w for w in sc.get("cast") or [] if w in s["people"] and w not in seen and w != shot["on"]]
+        if shot["frame"] in ("medium", "close") and shot["on"] in s["people"] and gone:
+            w = min(gone, key=lambda w: floorplan.apart(people, shot["on"], w))
+            if floorplan.apart(people, shot["on"], w) <= 6:
+                shot = {**shot, "frame": "over_shoulder", "over": w, "auto": f"{x.get('frame')} -> over_shoulder (rule a)"}
+                out = floorplan.frame(plan, cams[angle], shot, people, list(s["things"].values()), aspect, keep)
+                seen = {f["who"] for f in out["people"]}
         for who in sc.get("cast") or []:
             if who not in s["people"]:
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
@@ -565,9 +577,44 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
 def staged_breaks(scenes: list[dict], staged: dict[int, dict]) -> list[str]:
     """side_breaks over the computed blockings, each place and moment ('1986 wedding') remembering its own sides: two
     angles on opposite sides of a conversation cross the 180-degree line."""
-    view = [{"place": f"{sc.get('place')}/{(sc.get('staged') or {}).get('time')}" if sc.get("staged") else ""} for sc in scenes]
-    return side_breaks(view, {i: {"people": sc.get("layout"), "restage": bool((staged.get(i) or {}).get("restage"))}
-                              for i, sc in enumerate(scenes) if sc.get("staged")})
+    # the line is kept from one shot to the next of the same place and moment (within 3 scenes): a long meal has many
+    # talks, and the camera may go round to another group between them, as a director does
+    out, last = [], {}
+    for i, sc in enumerate(scenes):
+        st = sc.get("staged")
+        if not st:
+            continue
+        k = (sc.get("place"), st["time"])
+        # the people of the talk (the one seen, whose shoulder, who speaks): someone in the background may pass from
+        # one side to the other in a reverse shot, as in any film
+        talk = {st.get("on"), st.get("over"), *(sc.get("speakers") or [])} - {"", None}
+        figs = {f["who"]: f["x"] for f in sc.get("layout") or [] if f["size"] >= .3 and f["who"] in talk}
+        if k in last and i - last[k][0] <= 3 and not (staged.get(i) or {}).get("restage"):
+            j, prev = last[k]
+            for a in sorted(figs):
+                for b in sorted(figs):
+                    if a < b and a in prev and b in prev and min(abs(figs[a] - figs[b]), abs(prev[a] - prev[b])) >= .08                             and (figs[a] < figs[b]) != (prev[a] < prev[b]):
+                        out.append(f"scene {i}: {a} and {b} swap sides from scene {j}")
+        if len(figs) >= 2:
+            last[k] = (i, figs)
+    return out
+
+
+def reframe(sb: dict, aspect: float = 16 / 9) -> int:
+    """Each staged scene's blocking computed again from what it keeps (who was where, what lay there, the angle and
+    the frame) - after a change of the projection, with no new staging asked. Returns the scenes reframed."""
+    plans = (sb.get("sets") or {}).get("plans") or {}
+    staged = {}
+    for i, sc in enumerate(sb["scenes"]):
+        st = sc.get("staged")
+        if st and sc.get("place") in plans:
+            staged[i] = {"angle": st["angle"], "time": f"{st['time']}#{i}", "restage": True, "frame": st["frame"],
+                         "on": st.get("on") or "", "over": st.get("over") or "", "moves": st["present"], "leaves": [],
+                         "put": st["lying"], "take": []}
+    _apply_stage(sb, plans, staged, aspect)
+    for i, x in staged.items():   # the moment's own name back (the #i only kept each scene's state its own)
+        sb["scenes"][i]["staged"]["time"] = x["time"].rsplit("#", 1)[0]
+    return len(staged)
 
 
 def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9) -> int:

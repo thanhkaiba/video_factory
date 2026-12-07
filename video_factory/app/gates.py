@@ -93,7 +93,11 @@ def applied(vid: int, step: str) -> None:
 
 
 def expect(vid: int, step: str, seconds: float) -> None:
-    """When the next gate should open (the page counts down to it)."""
+    """When the next gate should open (the page counts down to it). None when the stops pass by themselves: the page
+    showed 'next review in 80 minutes' to an owner who reviews nothing (Tập 4, 2026-12-07)."""
+    if auto(vid):
+        _save(vid, next_gate=None)
+        return
     _save(vid, next_gate={"step": step, "title": STEPS.get(step, step), "at": time.time() + max(0.0, seconds)})
 
 
