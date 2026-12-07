@@ -271,6 +271,17 @@ class CheckedByCodeTest(unittest.TestCase):
         self.assertIn(basket["what"], [t["what"] for t in sb["scenes"][1]["things"]])
         self.assertEqual(sb["scenes"][1]["setup"].split("|")[0], "yard")
 
+    def test_who_sits_on_a_bed_says_so(self):
+        from app import floorplan, layout
+        room = {"size": 4.5, "indoor": True, "landmarks": [{"what": "low wide plank bed", "x": 2.6, "y": 3.5, "w": 2, "d": 1.6, "h": .45},
+                                                           {"what": "door", "x": 2, "y": .05, "w": .9, "d": .1, "h": 1.9}],
+                "cams": {"toward_door": {"x": 2.8, "y": 3.1, "to_x": 2, "to_y": .1}}}
+        people = [{"who": "Bà Nhung", "x": 2.2, "y": 3.0, "pose": "sit", "face": "Thảo"}, {"who": "Thảo", "x": 2.7, "y": 1.0, "pose": "stand"}]
+        out = floorplan.frame(room, room["cams"]["toward_door"], {"frame": "over_shoulder", "on": "Thảo", "over": "Bà Nhung"}, people, [], 16 / 9)
+        seat = {f["who"]: f.get("seat") for f in layout.people(out["people"])}
+        self.assertEqual(seat["Bà Nhung"], "low wide plank bed")   # the bed is behind the camera, she is still on it
+        self.assertIsNone(seat["Thảo"])
+
     def test_a_camera_never_stands_in_a_wall(self):
         from app import floorplan
         room = {"size": 4, "indoor": True, "landmarks": [{"what": "wall", "x": 2, "y": 3.9, "w": 4, "d": .2, "h": 3},

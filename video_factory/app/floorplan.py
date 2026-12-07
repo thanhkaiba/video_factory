@@ -107,6 +107,20 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
     return Camera(base, look, 1.5, hfov, aspect)
 
 
+def seats(figs: list[dict], people: list[dict], plan: dict) -> None:
+    """Who sits on a bed, a bench or a veranda: f["seat"] = what. Tập 4 scenes 59-64: the old woman sat on her bed,
+    the camera behind her looked at the door, the bed was not in the picture's boxes, and she was drawn on the floor."""
+    at = {p["who"]: p for p in people}
+    for f in figs:
+        p = at.get(f["who"])
+        if not p or f.get("pose") != "sit":
+            continue
+        for m in plan.get("landmarks") or []:
+            if .2 <= float(m.get("h") or 0) <= 1.0 and abs(float(p["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2 + .15                     and abs(float(p["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2 + .15:
+                f["seat"] = str(m["what"])
+                break
+
+
 def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> dict | None:
     """`edge`: the one whose shoulder the camera looks over - their centre may lie past the frame's edge, their
     shoulder and back still fill that side."""
@@ -169,6 +183,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
                tuple(shot["place"]) if shot.get("place") else None)
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))]
+    seats(figs, people, plan)
     objs = [o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))]
     if str(shot.get("frame") or "wide") != "wide" and on:
         # framed as a camera operator does: the eyes of the one the shot is on on the upper third line (a level camera
@@ -228,6 +243,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
     pitch = max(0.0, math.atan2(c.h - aim[1], aim[0]) - math.atan(.7 * c.tv))
     c = Camera(c.pos, (c.pos[0] + c.dir[0], c.pos[1] + c.dir[1]), c.h, HFOV["insert"], aspect, pitch)
     figs = [f for p in others if (f := _person(c, p, facing_vec(p, by, marks)))]
+    seats(figs, people, plan)
     objs = sorted((o for t in [*things, *(m for m in plan.get("landmarks") or [] if not ground(m))] if (o := _thing(c, t))), key=lambda o: o["depth"])
     hz = .5 - math.tan(pitch) / (2 * c.tv)   # where the level horizon falls in the tilted frame
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < hz < .98 else round(hz, 3),

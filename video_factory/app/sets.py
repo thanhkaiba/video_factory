@@ -1324,13 +1324,20 @@ def turned_from(plan: dict | None, a: str, b: str) -> float:
     return abs((d + 180) % 360 - 180)
 
 
+def under(m: dict, cam: dict) -> bool:
+    """The camera stands on (or in) this landmark's footprint."""
+    return abs(float(cam["x"]) - float(m["x"])) < float(m.get("w") or 0) / 2 and abs(float(cam["y"]) - float(m["y"])) < float(m.get("d") or 0) / 2
+
+
 def shared_standing(plan: dict | None, a: str, b: str) -> list[str]:
     """The standing landmarks (a building, a pillar, a pen - not the floor, the yard's bricks or a mat) that the cameras
     of angles `a` and `b` both see on the floor plan."""
     cams = (plan or {}).get("cams") or {}
     if a not in cams or b not in cams:
         return []
-    tall = {m["what"] for m in plan.get("landmarks") or [] if float(m.get("h") or 0) >= .3}
+    # (not one a camera stands on: from the old woman's bed looking at the door, the bed is under the camera, and the
+    # reference of the bed seen from the door was copied - Tập 4 scenes 59-64 then had her sitting on the floor)
+    tall = {m["what"] for m in plan.get("landmarks") or [] if float(m.get("h") or 0) >= .3 and not any(under(m, cams[k]) for k in (a, b))}
     seen = [{t["what"] for t in floorplan.frame(plan, cams[k], {"frame": "wide"}, [], [], 1216 / 832)["things"]} & tall for k in (a, b)]
     return sorted(seen[0] & seen[1])
 
@@ -1370,6 +1377,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                               f"empty place, clear daylight.{fix}")
                 else:
                     prompt = f"{p['name']}, {a['view']}: {entry['look']} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
+                on_ = [m["what"] for m in (fp or {}).get("landmarks") or [] if float(m.get("h") or 0) >= .3 and (fp or {}).get("cams", {}).get(a["id"])
+                       and under(m, fp["cams"][a["id"]])]
+                if on_:   # seen from the bed: its near edge only, the room in front
+                    prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
                 _gen(ch, sb, prompt, 1216, 832, f, refs=[ref] if ref else None, people=False)
@@ -1641,7 +1652,8 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
             # the one who speaks looks at the one spoken to, not at the audience (Tập 4 scene 6)
             o = min(others, key=lambda o: abs(o["x"] - f["x"]))
             facing = f"turned three-quarter towards {_who(o, as_)} on the {'right' if o['x'] > f['x'] else 'left'}, looking at them as they speak, face and mouth seen"
-        desc = f"{tie}{look}, {POSE_WORDS[f['pose']]}, {facing}" + (f", {feel}" if feel else "")
+        pose = f"sitting on the edge of the {f['seat']}" if f.get("seat") else POSE_WORDS[f["pose"]]
+        desc = f"{tie}{look}, {pose}, {facing}" + (f", {feel}" if feel else "")
         rows.append({"id": rid, "bbox": layout.grid(layout.box(f, w, h, 0.08), w, h), "desc": desc})
         cites.append(f"{label} <{rid}>")
     # the scene's own props by their head noun ("the bamboo stake": stake) - by any word, "bamboo hedge with gate" was

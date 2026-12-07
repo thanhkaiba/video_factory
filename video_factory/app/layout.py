@@ -96,7 +96,8 @@ def people(layout) -> list[dict]:
         # from the floor plan keeps the true scale; clamped at 1.2 / 1.6 a waist-up figure became a small whole one)
         out.append({"who": str(f.get("who") or "extra")[:40], "x": min(.97, max(.03, x)), "feet": min(2.5, max(.1, feet)),
                     "size": min(3.0, max(.04, size)), "pose": f.get("pose") if f.get("pose") in POSES else "stand",
-                    "facing": f.get("facing") if f.get("facing") in FACINGS else "front"})
+                    "facing": f.get("facing") if f.get("facing") in FACINGS else "front",
+                    **({"seat": str(f["seat"])[:60]} if f.get("seat") else {})})
     return out
 
 
