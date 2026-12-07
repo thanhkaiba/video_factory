@@ -258,7 +258,26 @@ class Vast(Provider):
         if not text:
             return None
         m = re.findall(r"VF_GPU_URL=(https://[A-Za-z0-9.-]+|http://127\.0\.0\.1:\d+)", text)   # (plain http only for a local test)
-        return m[-1] if m else None
+        if m:
+            return m[-1]
+        if "cloudflared gave no address" in text:   # the quick tunnel failed on this host (Ontario, 2026-12-06): the
+            return self.direct(pod_id)               # machine was ready and dropped as stalled; its own port instead
+        return None
+
+    def direct(self, pod_id: str) -> str | None:
+        """The machine's own address, http://<ip>:<port mapped to 8000> (the "-p 8000:8000" of create). Plain http:
+        the token and the files cross the internet unencrypted - used only when the tunnel gave no address."""
+        try:
+            d = self._req("GET", f"{VAST_API}/instances/{pod_id}/", timeout=30)
+        except http.HttpError:
+            return None
+        inst = d.get("instances") or {}
+        if isinstance(inst, list):
+            inst = inst[0] if inst else {}
+        ip = str(inst.get("public_ipaddr") or "").strip()
+        ports = (inst.get("ports") or {}).get("8000/tcp") or []
+        port = str((ports[0] or {}).get("HostPort") or "") if ports else ""
+        return f"http://{ip}:{port}" if ip and port.isdigit() else None
 
     def destroy(self, pod_id: str) -> None:
         try:

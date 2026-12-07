@@ -924,3 +924,19 @@ class OfferByWholeCostTest(unittest.TestCase):
 
         n = rent.rental_need({"tts", "images"})
         self.assertEqual(n["down_gb"], rent.IMAGE_GB + 45)
+
+
+class VastDirectPortTest(unittest.TestCase):
+    """When the cloudflared tunnel gives no address, the machine's own mapped port is used."""
+
+    def test_no_tunnel_falls_back_to_the_mapped_port(self):
+        from unittest import mock
+        from app import rent
+
+        v = rent.Vast.__new__(rent.Vast)
+        log = "[boot] tunnel\n[boot] cloudflared gave no address (see x)\n[boot] ready\n"
+        inst = {"instances": {"public_ipaddr": "1.2.3.4", "ports": {"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "41234"}]}}}
+        with mock.patch.object(rent.Vast, "logs", return_value=log), mock.patch.object(rent.Vast, "_req", return_value=inst):
+            self.assertEqual(v.url("9"), "http://1.2.3.4:41234")
+        with mock.patch.object(rent.Vast, "logs", return_value="[boot] tunnel\n"):
+            self.assertIsNone(v.url("9"))   # still waiting for the tunnel
