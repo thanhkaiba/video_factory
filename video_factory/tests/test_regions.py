@@ -302,6 +302,9 @@ class RegionsTest(unittest.TestCase):
         self.assertIn("slender: about 1.2 m tall and only 5 cm thick", sets.sized(sc, None, "one upright bamboo stake"))
         self.assertIn("small: about 6 cm across", sets.sized(sc, None, "duck egg"))
         self.assertEqual(sets.sized(sc, {"landmarks": [{"what": "banana clump", "w": 2.5, "d": 2.5, "h": 4}]}, "banana clump"), "")
+        pen = {"landmarks": [{"what": "split-bamboo duck pen", "w": 4, "d": 3, "h": 1}, {"what": "rows of mustard greens", "w": 12, "d": 9, "h": .3}]}
+        self.assertIn("large: about 4 m long and 3 m wide", sets.sized({}, pen, "split-bamboo duck pen"))   # scene 4
+        self.assertEqual(sets.sized({}, pen, "rows of mustard greens"), "")
 
     def test_dusk_takes_the_place_layout_not_its_light(self):
         from app import sets

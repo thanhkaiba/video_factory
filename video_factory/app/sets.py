@@ -1754,6 +1754,9 @@ def sized(sc: dict, plan: dict | None, what: str) -> str:
         return f", slender: about {h:.1f} m tall and only {max(1, round(thick * 100))} cm thick"
     if max(thick, h) <= .5:
         return f", small: about {max(1, round(max(thick, h) * 100))} cm across, in true scale to the people and things around it"
+    if min(w, d) >= 1.5 and h <= 1.5 and not re.search(r"\b(?:wall|house|hut|hedge|fence|path|courtyard|yard|field|rows?|bed of|pond|river)\b", what.lower()):
+        # a low wide thing drawn as a toy: the owner on Tập 4 scene 4, "chuồng vịt quá bé" (a 4 x 3 m pen for sixty ducks)
+        return f", large: about {max(w, d):.0f} m long and {min(w, d):.0f} m wide, as big as that beside the people"
     return ""
 
 
