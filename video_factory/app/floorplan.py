@@ -60,6 +60,10 @@ class Camera:
         self.th = math.tan(math.radians(hfov) / 2)
         self.tv = self.th / aspect
 
+    def lens(self) -> dict:
+        """The lens, for a 3D render of the same shot (blockout.py): degrees across the frame, the downward tilt."""
+        return {"hfov": round(math.degrees(2 * math.atan(self.th)), 2), "pitch": round(self.pitch, 4)}
+
     def project(self, pt: tuple[float, float], z: float = 0.0) -> tuple[float, float, float]:
         """(x 0-1 across the frame, y 0-1 down it, depth in metres) of a point on the ground plan at height z."""
         rel = _sub(pt, self.pos)
@@ -274,7 +278,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     objs.sort(key=lambda o: (not any(k in o["what"].lower() for k in keep), -(o["w"] * o["h"]) / max(.5, o["depth"])))
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < horizon < .98 else round(horizon, 3),
             "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)],
-                       "height": c.h}}
+                       "height": c.h, **c.lens(), "shift": round(horizon - .5, 3)}}
 
 
 def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspect: float, by: dict, marks: dict) -> dict:
@@ -324,7 +328,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
     resting(objs, things, plan)
     hz = .5 - math.tan(pitch) / (2 * c.tv)   # where the level horizon falls in the tilted frame
     return {"people": figs, "things": objs[:6], "horizon": None if plan.get("indoor") or not .02 < hz < .98 else round(hz, 3),
-            "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)], "height": c.h}}
+            "camera": {"x": round(c.pos[0], 2), "y": round(c.pos[1], 2), "dir": [round(c.dir[0], 3), round(c.dir[1], 3)], "height": c.h, **c.lens(), "shift": 0.0}}
 
 
 def stuck(plan: dict, cam: dict | None) -> str:

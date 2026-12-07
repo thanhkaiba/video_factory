@@ -119,6 +119,8 @@ DEFAULTS: dict = {
     "keep_cool_hot": 85,
     "keep_cool_ok": 78,
     "image_steps": 0,  # sampling steps for local pictures; 0 = what the workflow says
+    # each staged scene's place rendered in 3D (blockout.py, Blender) from the shot's camera, given as the layout reference
+    "blockout_refs": True,
     "ref_megapixels_max": 0.6,  # the most one reference picture gets (a full megapixel doubled a picture's time)
     "image_sec_per_scene": 110,  # the picture stage's time budget per scene still to draw; past it, rejected pictures are not drawn again
     "image_qa_retries": 2,  # how many times to re-generate an image the QA rejects (bad hands etc.)

@@ -690,10 +690,11 @@ def draw_site(sb: dict, out: Path) -> Path | None:
     return out
 
 
-def sketch(sb: dict, i: int, out: Path) -> Path | None:
+def sketch(sb: dict, i: int, out: Path, render: Path | None = None) -> Path | None:
     """Scene i's storyboard sketch, before it is drawn (the owner, 2026-12-07: "phác thảo từng cảnh", look first, draw
     after): on the left the place seen from above with everyone there and the shot's camera in red, on the right the
-    frame as the drawing will get it (people as figures, things as blocks), the scene's words under them."""
+    frame as the drawing will get it - the 3D blockout seen from the shot's camera when there is one (`render`,
+    blockout.py), else people as figure boxes and things as blocks - the people's names on it, the scene's words under."""
     from PIL import Image, ImageDraw, ImageFont
 
     sc = sb["scenes"][i]
@@ -715,12 +716,16 @@ def sketch(sb: dict, i: int, out: Path) -> Path | None:
     # (drawn on a canvas of its own: a near shoulder's box runs past the frame's edges)
     full, d = img, None
     img = Image.new("RGB", (960, 540), (236, 242, 248))
+    if render and render.exists():
+        img = Image.open(render).convert("RGB").resize((960, 540))
     d = ImageDraw.Draw(img)
     fx, fy, fw, fh = 0, 0, 960, 540
-    if sc.get("horizon") is not None:
+    if render and render.exists():
+        pass
+    elif sc.get("horizon") is not None:
         hy = fy + float(sc["horizon"]) * fh
         d.line([fx, hy, fx + fw, hy], fill=(150, 170, 200), width=1)
-    for t in layout.things(sc.get("things")):
+    for t in ([] if render and render.exists() else layout.things(sc.get("things"))):
         box = [fx + t["x"] * fw, fy + t["y"] * fh, fx + (t["x"] + t["w"]) * fw, fy + (t["y"] + t["h"]) * fh]
         d.rectangle(box, fill=(214, 200, 168), outline=(110, 90, 60), width=2)
         d.text((box[0] + 4, box[1] + 3), t["what"][:40], fill=(60, 40, 20), font=font)
@@ -728,7 +733,7 @@ def sketch(sb: dict, i: int, out: Path) -> Path | None:
     for f in layout.people(sc.get("layout")):
         top_, half = f["feet"] - f["size"], f["size"] * .2
         box = [fx + (f["x"] - half) * fw, fy + top_ * fh, fx + (f["x"] + half) * fw, fy + f["feet"] * fh]
-        d.rectangle(box, outline=(200, 40, 40), width=3)
+        d.rectangle(box, outline=(200, 40, 40), width=1 if render and render.exists() else 3)
         d.text((max(2, box[0] + 4), max(fy + 2, box[1] + 3)), f"{as_.get(f['who'], f['who'])} ({f['pose']}, {f['facing']})"[:40],
                fill=(180, 20, 20), font=font)
     full.paste(img, (660, 10))
@@ -747,12 +752,14 @@ def sketch(sb: dict, i: int, out: Path) -> Path | None:
     return out
 
 
-def sketches(sb: dict, folder: Path) -> int:
-    """Every staged scene's sketch and the map of the places, in `folder` (projects/<vid>/sketch). Returns how many."""
+def sketches(sb: dict, folder: Path, renders: dict[int, Path] | None = None) -> int:
+    """Every staged scene's sketch and the map of the places, in `folder` (projects/<vid>/sketch). Returns how many.
+    `renders`: each scene's 3D blockout (blockout.scenes), shown as its frame."""
     n = 0
+    renders = renders or {}
     for i in range(len(sb["scenes"])):
         try:
-            n += bool(sketch(sb, i, folder / f"{i:03d}.png"))
+            n += bool(sketch(sb, i, folder / f"{i:03d}.png", renders.get(i)))
         except (OSError, KeyError, ValueError, TypeError):
             continue
     draw_site(sb, folder / "site.png")
@@ -2083,6 +2090,17 @@ def shared_standing(plan: dict | None, a: str, b: str) -> list[str]:
     return sorted(seen[0] & seen[1])
 
 
+def place_blockout(sb: dict, place: str, angle: str, plate_file: Path) -> Path | None:
+    """The angle's 3D blockout (blockout.angle_job) beside its plate, None without Blender or a plan camera."""
+    from . import blockout
+
+    try:
+        job = blockout.angle_job(sb, place, angle, 1216, 832, plate_file.with_name(plate_file.stem + ".blockout.png"))
+        return next(iter(blockout.render([job] if job else [])), None)
+    except (OSError, ValueError, KeyError, TypeError) as e:   # noqa: F841 - drawn from the plan's words and boxes then
+        return None
+
+
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The planned places from their camera positions, and the main objects: what the library has approved is taken
     as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
@@ -2115,12 +2133,21 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 # the look less what this camera does not see (the house drawn into the view out to the gate, Tập 4)
                 seen = [t["what"] for t in plate_view(sets, p["name"], a["id"], (1216, 832))]
                 look = look_for_view(entry["look"], fp, seen) if fp and seen else entry["look"]
-                if ref:
-                    prompt = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
-                              f"materials and colours - from THIS camera position: {a['view']}. {look} A deserted, quiet, "
-                              f"empty place, clear daylight.{fix}")
+                # the place built in 3D from its plan and seen from this angle's camera (blockout.py): the model keeps
+                # where the house, the fences and the haystack stand (Tập 4: the yard's fences drawn at the kitchen door
+                # and against the house from the plan's words and boxes alone; with the blockout, where the plan has them)
+                bo = place_blockout(sb, p["name"], a["id"], f)
+                if bo:
+                    head = (f"Image 1 is a rough grey-box 3D model of {p['name']} seen from this exact camera ({a['view']}). "
+                            "Keep the layout, the perspective and the place and size of every building, roof, fence, hedge, "
+                            "haystack and well exactly as in image 1; draw them as the real things, finished. "
+                            + ("Image 2 shows this same place from another side: the same buildings, materials and colours. " if ref else ""))
+                elif ref:
+                    head = (f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
+                            f"materials and colours - from THIS camera position: {a['view']}. ")
                 else:
-                    prompt = f"{p['name']}, {a['view']}: {look} A deserted, quiet, empty place, eye-level, clear daylight.{fix}"
+                    head = f"{p['name']}, {a['view']}: "
+                prompt = f"{head}{look} A deserted, quiet, empty place, {'' if bo or ref else 'eye-level, '}clear daylight.{fix}"
                 on_ = [m["what"] for m in (fp or {}).get("landmarks") or [] if float(m.get("h") or 0) >= .3 and (fp or {}).get("cams", {}).get(a["id"])
                        and under(m, fp["cams"][a["id"]])]
                 if (fp or {}).get("indoor"):   # the kitchen's two views were the hut drawn from outside in a field (Tập 4, 85-89)
@@ -2133,10 +2160,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
-                _gen(ch, sb, prompt, 1216, 832, f, refs=[ref] if ref else None, people=False)
+                _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
                 if ref and same_view(ref, f):   # the reference copied (Tập 4: both courtyard angles one picture)
-                    _gen(ch, sb, prompt.replace(f"The reference image shows {p['name']} from another side: draw this SAME place - same buildings, "
-                                                f"materials and colours - from", f"{p['name']} seen from"), 1216, 832, f, people=False)
+                    _gen(ch, sb, prompt.replace(head, (head.split("Image 2")[0] if bo else f"{p['name']} seen from {a['view']}: ")),
+                         1216, 832, f, refs=[bo] if bo else None, people=False)
                     log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
             first, first_id = first or f, first_id or a["id"]
@@ -2546,8 +2573,17 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         rows.append({"id": "hands_1", "bbox": layout.grid(box, w, h),
                      "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}{sat}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
         cites.insert(0, "the two hands <hands_1>" + (f" holding the {held['what']}" if held and "held" not in held["what"] else ""))
+    # the place in 3D from this shot's own camera, nobody in it (blockout.py): where the house, the fences and the
+    # haystack stand in THIS frame. The plate is the angle's camera, not the shot's: a medium shot 3 m from Thảo saw the
+    # plate's whole yard re-arranged around her (Tập 4, 2026-12-07)
+    lay = None
+    if config.get("blockout_refs") and (sc.get("shot") or "") not in ("hands", "object"):
+        from . import blockout
+        lay = blockout.scene_ref(sb, sc, w, h)
+        if lay:
+            refs.append((blockout.LAYOUT_REF.format(place=sc.get("place") or "the place"), lay))
     setup = sc.get("setup") or ""
-    if setup and (sc.get("shot") or "") not in ("hands", "object") and len(refs) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a hands view
+    if setup and (sc.get("shot") or "") not in ("hands", "object") and len(refs) - bool(lay) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a hands view
         place, angle = setup.split("|", 1)
         f = plate(cid, place, angle)
         if f.exists():
@@ -2557,7 +2593,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
                          else f"{place}, the place where this scene happens{lit_by(sc)}", f))
     for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
-        if f.exists() and len(refs) < 4:
+        if f.exists() and len(refs) - bool(lay) < 4:
             bare = re.sub(r"^(?i:the)\s+", "", name)
             refs.append((f"the {bare}, how it looks", f))
             break

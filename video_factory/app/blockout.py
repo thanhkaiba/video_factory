@@ -1,0 +1,198 @@
+"""The 3D blockout of each scene (the owner, 2026-12-07: "dùng blender"): the place built from its floor plan as plain
+shapes in Blender - the house with its roof, the round haystack, the well, every fence where the plan puts it - and the
+people as mannequins where the staging put them, rendered from the shot's own computed camera (floorplan.frame: the
+same position, direction, lens, tilt and framing as the boxes). The picture model is then given what a real camera
+sees, not words: the house cannot wander to another side of the yard from one shot to the next.
+
+Blender runs headless (blockout_bpy.py), all the jobs of a call in one Blender process."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from . import floorplan
+
+BPY = Path(__file__).with_name("blockout_bpy.py")
+_BUILDING = re.compile(r"\b(?:house|hut|kitchen|shed|cottage|barn|stable|outbuilding|shrine|temple|pagoda|hall)\b")
+_HAY = re.compile(r"\b(?:haystack|hay\s*stack|straw\s*stack|rick)\b")
+_ROUND = re.compile(r"\b(?:well|jar|jars|tank|pot|basket|urn|drum|barrel|vat|pillar|post|pole|stump)\b")
+_TREE = re.compile(r"\b(?:tree|trees|banana|areca|palm|clump|bush)\b")
+_COLOR = (("straw", r"\b(?:straw|hay|thatch|thatched|rice)\b"), ("green", r"\b(?:hedge|bamboo clump|tree|bush|vegetables?|greens|mustard|plants?|garden bed|grass)\b"),
+          ("water", r"\b(?:water|pond|river|canal|ditch)\b"), ("brick", r"\b(?:brick|bricks)\b"), ("stone", r"\b(?:stone|concrete|cement)\b"),
+          ("mat", r"\b(?:mat|mats|rug)\b"), ("wood", r"\b(?:wood|wooden|plank|bed|daybed|bench|table|door|doors|gate|cart|ladder|stake|chest)\b"),
+          ("green", r"\b(?:bamboo|fence)\b"), ("wall", r"\b(?:wall|walls|lime|veranda)\b"))
+
+
+def blender() -> str:
+    """The Blender program: $VF_BLENDER, on the PATH, the portable one in tools/ or where the Windows installer puts it; '' when there is none."""
+    for c in (os.environ.get("VF_BLENDER", ""), shutil.which("blender") or ""):
+        if c and Path(c).exists():
+            return c
+    from . import config
+
+    # the portable zip beside the data folder (D:/VideoFactory/tools, no admin rights needed), then the installer's place
+    found = sorted((config.DATA.parent / "tools").glob("blender*/blender.exe"), reverse=True)
+    base = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Blender Foundation"
+    found += sorted(base.glob("Blender*/blender.exe"), reverse=True) if base.exists() else []
+    return str(found[0]) if found else ""
+
+
+def kind(what: str, h: float, indoor: bool) -> str:
+    w = what.lower()
+    if _HAY.search(w):
+        return "haystack"
+    if _BUILDING.search(w) and h >= 2.0 and not indoor:
+        return "building"
+    if _TREE.search(w) and h >= 2.0 and not re.search(r"\b(?:fence|hedge)\b", w):
+        return "tree"
+    if _ROUND.search(w):
+        return "round"
+    return "box"
+
+
+def color(what: str) -> str:
+    w = what.lower()
+    return next((c for c, rx in _COLOR if re.search(rx, w)), "other")
+
+
+def _seat_height(p: dict, plan: dict) -> float:
+    if p.get("pose") != "sit":
+        return 0.0
+    for m in plan.get("landmarks") or []:
+        h = float(m.get("h") or 0)
+        if .2 <= h <= 1.0 and floorplan.SURFACE.search(str(m["what"]).lower()) \
+                and abs(float(p["x"]) - float(m["x"])) <= float(m.get("w") or 0) / 2 + .15 \
+                and abs(float(p["y"]) - float(m["y"])) <= float(m.get("d") or 0) / 2 + .15:
+            return h
+    return 0.0
+
+
+def job(plan: dict, people: list[dict], lying: list[dict], cam: dict, width: int, height: int, out: Path) -> dict:
+    """One render: the plan's landmarks and the things lying there as shapes, the people as mannequins facing where
+    they face, the camera as computed."""
+    indoor = bool(plan.get("indoor"))
+    marks = {m["what"]: (float(m["x"]), float(m["y"])) for m in plan.get("landmarks") or []}
+    marks.update({t["what"]: (float(t["x"]), float(t["y"])) for t in lying})
+    by = {p["who"]: p for p in people}
+    lm = []
+    for m in [*(plan.get("landmarks") or []), *lying]:
+        if floorplan.ground(m) and not re.search(r"\b(?:mat|mats|rug)\b", str(m["what"]).lower()):
+            continue   # the floor itself: the ground plane is it
+        if floorplan.inner_part(m, plan):
+            continue   # the haystack's pole is inside the haystack
+        h = float(m.get("h") or .3)
+        lm.append({"what": str(m["what"]), "x": float(m["x"]), "y": float(m["y"]), "w": float(m.get("w") or .5),
+                   "d": float(m.get("d") or .5), "h": h, "z": floorplan.lift(m), "kind": kind(str(m["what"]), h, indoor),
+                   "color": color(str(m["what"]))})
+    ppl = []
+    for p in people:
+        g = floorplan.facing_vec(p, by, marks)
+        ppl.append({"who": p["who"], "x": float(p["x"]), "y": float(p["y"]), "gx": g[0], "gy": g[1],
+                    "pose": p.get("pose") or "stand", "base": _seat_height(p, plan)})
+    ground = "brick" if any("brick" in str(m["what"]).lower() and floorplan.ground(m) for m in plan.get("landmarks") or []) else "earth"
+    c = {"x": float(cam["x"]), "y": float(cam["y"]), "dir": list(cam["dir"]), "height": float(cam.get("height") or 1.5),
+         "hfov": float(cam.get("hfov") or floorplan.HFOV["wide"]), "pitch": float(cam.get("pitch") or 0), "shift": float(cam.get("shift") or 0)}
+    return {"size": float(plan.get("size") or 20), "indoor": indoor, "landmarks": lm, "people": ppl, "camera": c,
+            "ground": ground, "width": int(width), "height": int(height), "out": str(out)}
+
+
+def scene_job(sb: dict, i: int, width: int, height: int, out: Path) -> dict | None:
+    """Scene i's render job, None when it is not staged on a plan (no camera, no place)."""
+    from .sets import room_walls
+
+    sc = sb["scenes"][i]
+    st = sc.get("staged") or {}
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
+    if not st.get("camera") or not plan:
+        return None
+    return job(room_walls(plan), st.get("present") or [], st.get("lying") or [], st["camera"], width, height, out)
+
+
+def angle_job(sb: dict, place: str, angle: str, width: int, height: int, out: Path) -> dict | None:
+    """A place's angle with nobody there (its plate's blockout)."""
+    from .sets import room_walls
+
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(place)
+    cam = ((plan or {}).get("cams") or {}).get(angle)
+    if not cam:
+        return None
+    c = floorplan.Camera((float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"])), 1.5,
+                         floorplan.HFOV["wide"], width / height)
+    return job(room_walls(plan), [], [], {"x": c.pos[0], "y": c.pos[1], "dir": list(c.dir), "height": 1.5,
+                                          **c.lens(), "shift": 0.0}, width, height, out)
+
+
+def render(jobs: list[dict], timeout: float = 1800) -> list[Path]:
+    """All the jobs in one Blender run; returns the pictures made. Nothing (and no error) without Blender."""
+    exe = blender()
+    jobs = [j for j in jobs if j]
+    if not exe or not jobs:
+        return []
+    for j in jobs:
+        Path(j["out"]).parent.mkdir(parents=True, exist_ok=True)
+    spec = Path(jobs[0]["out"]).parent / "_blockout_spec.json"
+    spec.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False), encoding="utf-8")
+    try:
+        got = subprocess.run([exe, "-b", "--factory-startup", "--python", str(BPY), "--", str(spec)], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    finally:
+        spec.unlink(missing_ok=True)
+    made = [Path(x.split(" ", 1)[1].strip()) for x in got.stdout.splitlines() if x.startswith("BLOCKOUT_OK ")]
+    return [f for f in made if f.exists()]
+
+
+def scenes(sb: dict, folder: Path, width: int, height: int, only: list[int] | None = None) -> dict[int, Path]:
+    """Every staged scene's blockout, folder/NNN.png. Returns {scene: picture}."""
+    want = only if only is not None else range(len(sb["scenes"]))
+    jobs = {i: scene_job(sb, i, width, height, folder / f"{i:03d}.png") for i in want}
+    made = {Path(f).resolve() for f in render([j for j in jobs.values() if j])}
+    return {i: Path(j["out"]) for i, j in jobs.items() if j and Path(j["out"]).resolve() in made}
+
+
+# --- as a reference picture of the drawing: the place alone (no mannequins - the people come from their own boxes and
+# pictures, and a mannequin given to the model is drawn as one) from the shot's camera, made once per content
+LAYOUT_REF = ("the layout of this exact view: a rough grey-box 3D model of {place} seen from this very camera - every "
+              "building, roof, fence, hedge, haystack and well stands where it stands in it, at its size, in its perspective; "
+              "drawn finished, as the real things")
+
+
+def _cache(j: dict) -> Path:
+    from . import config
+
+    key = hashlib.sha1(json.dumps({k: v for k, v in j.items() if k != "out"}, sort_keys=True).encode()).hexdigest()[:16]
+    return config.DATA / "tmp" / "blockout" / f"{key}.png"
+
+
+def scene_ref_job(sb: dict, sc: dict, width: int, height: int) -> dict | None:
+    """The job of a scene's layout reference (no people), named by its content; None when the scene has no staging."""
+    from .sets import room_walls
+
+    st = sc.get("staged") or {}
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
+    if not st.get("camera") or not plan or (sc.get("shot") or "") in ("hands", "object"):
+        return None
+    j = job(room_walls(plan), [], st.get("lying") or [], st["camera"], width, height, Path("x.png"))
+    j["out"] = str(_cache(j))
+    return j
+
+
+def scene_ref(sb: dict, sc: dict, width: int, height: int, make: bool = True) -> Path | None:
+    """The scene's layout reference picture: made now when it is not there yet (make), None without Blender."""
+    j = scene_ref_job(sb, sc, width, height)
+    if not j:
+        return None
+    f = Path(j["out"])
+    if not f.exists() and make:
+        render([j])
+    return f if f.exists() else None
+
+
+def prepare(sb: dict, width: int, height: int) -> int:
+    """Every scene's layout reference made in one Blender run before the drawing (one start instead of 181)."""
+    todo = [j for sc in sb["scenes"] if (j := scene_ref_job(sb, sc, width, height)) and not Path(j["out"]).exists()]
+    return len(render(todo))

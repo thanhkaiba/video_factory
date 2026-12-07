@@ -1,0 +1,179 @@
+"""Run inside Blender (blender -b --factory-startup --python blockout_bpy.py -- spec.json): each job of the spec builds
+a place from its floor plan as plain shapes, puts the people there as mannequins and renders the shot's camera.
+Blender's own Python: no app imports here. The spec is written by blockout.py."""
+import json
+import math
+import sys
+
+import bpy
+
+COLORS = {"roof": (.55, .33, .26), "wall": (.86, .80, .62), "straw": (.86, .72, .35), "green": (.36, .55, .26),
+          "brick": (.62, .34, .27), "wood": (.45, .30, .18), "water": (.30, .45, .60), "stone": (.55, .55, .52),
+          "mat": (.78, .68, .45), "earth": (.52, .42, .30), "other": (.70, .66, .58)}
+PEOPLE = [(.85, .15, .15), (.15, .35, .85), (.10, .65, .30), (.85, .55, .05), (.60, .20, .70), (.05, .65, .70),
+          (.80, .30, .55), (.40, .40, .40)]
+
+
+def mat(rgb):
+    key = "c_%d_%d_%d" % tuple(int(c * 255) for c in rgb)
+    m = bpy.data.materials.get(key) or bpy.data.materials.new(key)
+    m.diffuse_color = (*rgb, 1.0)
+    return m
+
+
+def put(obj, rgb):
+    obj.data.materials.clear()
+    obj.data.materials.append(mat(rgb))
+    obj.color = (*rgb, 1.0)
+    return obj
+
+
+def box(x, y, z, w, d, h, rgb, name):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z + h / 2))
+    o = bpy.context.object
+    o.scale = (max(w, .02), max(d, .02), max(h, .02))
+    o.name = name
+    return put(o, rgb)
+
+
+def cyl(x, y, z, r, h, rgb, name, verts=24):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=max(r, .02), depth=max(h, .02), location=(x, y, z + h / 2))
+    o = bpy.context.object
+    o.name = name
+    return put(o, rgb)
+
+
+def ball(x, y, z, r, rgb, name, sy=1.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=r, location=(x, y, z))
+    o = bpy.context.object
+    o.scale = (1, 1, sy)
+    o.name = name
+    return put(o, rgb)
+
+
+def gable(x, y, z, w, d, h, rgb, name):
+    """A two-slope roof over a w x d footprint, its ridge along the longer side, h high."""
+    along_x = w >= d
+    hw, hd = w / 2 + .3, d / 2 + .3
+    if along_x:
+        v = [(-hw, -hd, 0), (hw, -hd, 0), (hw, hd, 0), (-hw, hd, 0), (-hw, 0, h), (hw, 0, h)]
+        f = [(0, 1, 5, 4), (2, 3, 4, 5), (0, 4, 3), (1, 2, 5), (0, 3, 2, 1)]
+    else:
+        v = [(-hw, -hd, 0), (hw, -hd, 0), (hw, hd, 0), (-hw, hd, 0), (0, -hd, h), (0, hd, h)]
+        f = [(1, 2, 5, 4), (3, 0, 4, 5), (0, 1, 4), (2, 3, 5), (0, 3, 2, 1)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(v, [], f)
+    o = bpy.data.objects.new(name, me)
+    o.location = (x, y, z)
+    bpy.context.collection.objects.link(o)
+    return put(o, rgb)
+
+
+def landmark(m, n):
+    x, y, z = m["x"], m["y"], m.get("z") or 0.0
+    w, d, h = m["w"], m["d"], m["h"]
+    rgb = COLORS.get(m["color"], COLORS["other"])
+    name = f"L{n}"
+    k = m["kind"]
+    if k == "building":
+        wall = max(1.6, h * .55)
+        box(x, y, z, w, d, wall, COLORS["wall"] if m["color"] in ("other", "wall", "brick") else rgb, name)
+        gable(x, y, z + wall, w, d, h - wall, COLORS["straw"] if m["color"] == "straw" else COLORS["roof"], name + "r")
+    elif k == "haystack":
+        r = min(w, d) / 2
+        cyl(x, y, z, r, h * .72, COLORS["straw"], name)
+        ball(x, y, z + h * .72, r, COLORS["straw"], name + "t", sy=(h * .28) / max(r, .1))
+    elif k == "round":
+        cyl(x, y, z, min(w, d) / 2, h, rgb, name)
+    elif k == "tree":
+        cyl(x, y, z, .15, h * .55, COLORS["wood"], name)
+        ball(x, y, z + h * .7, max(w, d) / 2, COLORS["green"], name + "c", sy=.8)
+    else:
+        box(x, y, z, w, d, h, rgb, name)
+
+
+def person(p, n):
+    x, y, gx, gy = p["x"], p["y"], p["gx"], p["gy"]
+    rgb = PEOPLE[n % len(PEOPLE)]
+    base = p.get("base", 0.0)
+    pose = p.get("pose", "stand")
+    if pose == "lie":
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=.18, depth=1.5, location=(x, y, base + .2))
+        o = bpy.context.object
+        o.rotation_euler = (math.pi / 2, 0, math.atan2(gy, gx) - math.pi / 2)
+        put(o, rgb)
+        ball(x + gx * .85, y + gy * .85, base + .22, .12, (.95, .85, .70), f"P{n}h")
+        return
+    top = {"stand": 1.6, "walk": 1.6, "sit": .9, "kneel": 1.15, "crouch": .95}.get(pose, 1.6)
+    body = top - .3
+    cyl(x, y, base, .2 if pose in ("stand", "walk") else .24, body, rgb, f"P{n}")
+    ball(x, y, base + body + .14, .13, (.95, .85, .70), f"P{n}h")
+    # the nose: which way they face
+    ball(x + gx * .13, y + gy * .13, base + body + .14, .05, (.2, .1, .05), f"P{n}n")
+
+
+def camera(c, width, height):
+    cam = bpy.data.cameras.new("cam")
+    cam.sensor_fit = "HORIZONTAL"
+    cam.angle = math.radians(c["hfov"])
+    cam.shift_y = c.get("shift", 0.0) * height / width
+    cam.clip_start, cam.clip_end = .05, 400
+    o = bpy.data.objects.new("cam", cam)
+    bpy.context.collection.objects.link(o)
+    o.location = (c["x"], c["y"], c["height"])
+    yaw = math.atan2(c["dir"][1], c["dir"][0]) - math.pi / 2
+    o.rotation_euler = (math.pi / 2 - c.get("pitch", 0.0), 0, yaw)
+    bpy.context.scene.camera = o
+
+
+def clear():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for me in list(bpy.data.meshes):
+        bpy.data.meshes.remove(me)
+    for c in list(bpy.data.cameras):
+        bpy.data.cameras.remove(c)
+
+
+def job(j):
+    clear()
+    s = j["size"]
+    box(s / 2, s / 2, -.02, s + 60 if not j["indoor"] else s, s + 60 if not j["indoor"] else s, .02,
+        COLORS[j.get("ground", "earth")], "ground")
+    for n, m in enumerate(j["landmarks"]):
+        landmark(m, n)
+    if j["indoor"]:
+        top = max([m["h"] for m in j["landmarks"] if m["kind"] == "box"] or [2.8])
+        box(s / 2, s / 2, top, s, s, .05, COLORS["wall"], "ceiling")
+    for n, p in enumerate(j["people"]):
+        person(p, n)
+    camera(j["camera"], j["width"], j["height"])
+    sc = bpy.context.scene
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = j["width"], j["height"], 100
+    sc.render.filepath = j["out"]
+    bpy.ops.render.render(write_still=True)
+
+
+def main():
+    spec = json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sh = sc.display.shading
+    sh.light, sh.color_type = "STUDIO", "OBJECT"
+    sh.show_object_outline, sh.object_outline_color = True, (0.05, 0.05, 0.05)
+    sh.show_cavity = True
+    sh.show_shadows = True
+    sc.display.light_direction = (-.4, -.5, .8)
+    sc.world = sc.world or bpy.data.worlds.new("w")
+    sc.world.color = (.62, .78, .92)
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.film_transparent = False
+    for j in spec["jobs"]:
+        try:
+            job(j)
+            print("BLOCKOUT_OK", j["out"], flush=True)
+        except Exception as e:  # noqa: BLE001 - one job's fault does not stop the others
+            print("BLOCKOUT_FAIL", j["out"], repr(e)[:200], flush=True)
+
+
+main()

@@ -17,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -1037,7 +1037,10 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
     sb["sets_key"] = sets.key(sb)
     save_storyboard(vid, sb)
     try:   # the storyboard sketches and the map, for the owner to look at before anything is drawn (review page)
-        n = sets.sketches(sb, project_dir(vid) / "sketch")
+        folder = project_dir(vid) / "sketch"
+        w_, h_ = 960, 540
+        renders = blockout.scenes(sb, folder / "3d", w_, h_)   # with the people as mannequins, for the owner's eye
+        n = sets.sketches(sb, folder, renders)
         log(f"Phác thảo {n} cảnh và sơ đồ khu nhà: xem ở trang review trước khi vẽ.")
     except Exception as e:  # noqa: BLE001 - the sketches are for looking at, the drawing does not need them
         log(f"Chưa vẽ được phác thảo cảnh ({str(e)[:120]}).")
@@ -2710,6 +2713,13 @@ def run_pipeline(vid: int) -> None:
     # 2026-12-07). Other models keep the references and words (scene_refs)
     boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
     if use_sets:
+        if boxes and config.get("blockout_refs"):   # every scene's 3D layout in one Blender run (blockout.py)
+            try:
+                k = blockout.prepare(sb, *images.size_for(cfg.get("format") or "16:9"))
+                if k:
+                    log(f"Dựng bối cảnh 3D (Blender) cho {k} cảnh: mỗi cảnh vẽ theo đúng góc máy của nó.")
+            except Exception as e:  # noqa: BLE001 - drawn from the plate and the boxes as before
+                log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); vẽ theo ảnh nền và khung như cũ.")
         stale_pictures(vid, ch, cfg, sb, boxes, log)
     faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
