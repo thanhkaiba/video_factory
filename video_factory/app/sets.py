@@ -666,7 +666,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 tries += [{"lens": lens} if lens else {} for lens in (None, 60, 72)]
                 for t_ in tries:
                     o2 = floorplan.frame(plan, cams[angle], {**shot, "at": at, **t_}, people, list(s["things"].values()), aspect, keep)
-                    if {f["who"] for f in o2["people"]} >= {shot["on"], *row}:
+                    # (never from inside the house behind them: scene 30's square-on camera stood in the house, the
+                    # guard then fell back to the angle's wide view and lost the stout elder)
+                    if {f["who"] for f in o2["people"]} >= {shot["on"], *row} and not floorplan.stuck(plan, o2["camera"]):
                         shot, out = {**shot, "at": at, **t_, "auto": "row kept"}, o2
                         seen = {f["who"] for f in out["people"]}
                         break
@@ -729,6 +731,12 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             elif who not in seen and shot["frame"] != "insert" and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
                 issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
+        if shot["frame"] == "insert" and shot["on"] in s["people"]:
+            # whose hands they are sits on the daybed's edge, knees bent and feet down, the book on the lap (Tập 4 scene
+            # 112: Ông Khoát's legs drawn straight out along the daybed under the book)
+            me = [{"who": shot["on"], "pose": s["people"][shot["on"]].get("pose")}]
+            floorplan.seats(me, people, plan)
+            shot = {**shot, **({"seat": me[0]["seat"]} if me[0].get("seat") else {}), "pose": me[0]["pose"] or "stand"}
         sc["things"] = [{k: t[k] for k in ("what", "x", "y", "w", "h")} for t in out["things"]]
         if out["horizon"] is None:
             sc.pop("horizon", None)
@@ -1757,8 +1765,11 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
                if held else [.25 * w, .45 * h, .75 * w, h])
         owner = cast.find(cid, as_.get(c, c)) if (c := next(iter(sc.get("cast") or []), None)) else None
         whose = ((owner or {}).get("look") or "").split(",")[0].strip()
+        st_ = sc.get("staged") or {}
+        sat = (f", sitting on the edge of the {st_['seat']}, knees bent over its edge and feet on the ground, the thing held over "
+               f"the lap" if st_.get("seat") else ", sitting, knees bent" if st_.get("pose") == "sit" else "")
         rows.append({"id": "hands_1", "bbox": layout.grid(box, w, h),
-                     "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
+                     "desc": f"the two hands and forearms{' of ' + whose[0].lower() + whose[1:] if whose else ''}{sat}, " + HANDS_VIEW[0].lower() + HANDS_VIEW[1:-1]})
         cites.insert(0, "the two hands <hands_1>" + (f" holding the {held['what']}" if held and "held" not in held["what"] else ""))
     setup = sc.get("setup") or ""
     if setup and (sc.get("shot") or "") not in ("close", "hands", "object") and len(refs) < 4:   # as scene_refs: no wide place for a close view
