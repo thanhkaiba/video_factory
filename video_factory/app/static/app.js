@@ -1991,7 +1991,8 @@ function drawBell() {
   $("#bell-panel").innerHTML = `<div class="head" style="padding:4px 8px;margin:0"><b>Thông báo</b><span>
       ${perm === "default" ? '<button class="btn small" id="bell-allow">Bật thông báo màn hình</button>' : perm === "granted" ? '<span class="badge ok">Thông báo màn hình đang bật</span>' : perm === "denied" ? '<span class="badge">Trình duyệt đang chặn thông báo</span>' : ""}
       <button class="btn small" id="bell-sound" aria-pressed="${sound}">${sound ? "Âm báo: bật" : "Âm báo: tắt"}</button></span></div>
-    ${notes.map((n) => `<button class="item ${n.read ? "" : "unread"}" data-vid="${n.video_id || ""}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span><span>${esc(n.text)}</span><br><span class="muted">${ago(n.ts)}</span></span></button>`).join("") || emptyState("Chưa có thông báo nào. Khi một video dựng xong, cần duyệt, bị lỗi hoặc được đăng, bạn sẽ thấy ở đây.")}`;
+    ${notes.map((n) => { const [head, ...why] = String(n.text || "").split("\n");   // "Video lỗi: <title>\n<what went wrong>"
+      return `<button class="item ${n.read ? "" : "unread"}" data-vid="${n.video_id || ""}" title="${n.video_id ? "Mở video để xem chi tiết lỗi và nhật ký" : ""}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span><span>${esc(head)}</span>${why.length ? `<br><span class="err note-why">${esc(why.join(" "))}</span>` : ""}<br><span class="muted">${ago(n.ts)}${n.video_id && n.kind === "error" ? " · bấm để xem chi tiết" : ""}</span></span></button>`; }).join("") || emptyState("Chưa có thông báo nào. Khi một video dựng xong, cần duyệt, bị lỗi hoặc được đăng, bạn sẽ thấy ở đây.")}`;
   if ($("#bell-allow")) $("#bell-allow").onclick = async () => { await Notification.requestPermission(); drawBell(); };
   $("#bell-sound").onclick = () => { localStorage.setItem("vf-sound", sound ? "off" : "on"); if (!sound) chime("done"); drawBell(); };
 }

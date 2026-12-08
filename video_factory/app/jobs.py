@@ -2256,6 +2256,30 @@ def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) ->
         strip.unlink(missing_ok=True)
 
 
+_WIN_PATH = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^\\/\s:*?\"<>|]+[\\/])+([^\\/\s:*?\"<>|]+)")
+
+
+def err_brief(e) -> str:
+    """What went wrong in one readable line, for the bell: the owner (2026-12-08) saw only "Video lỗi: <title>". The
+    last line of a failed command is its cause ("…\\audio\\042.wav: No such file or directory"); long paths are cut
+    to their file name."""
+    lines = [x.strip() for x in str(e).splitlines() if x.strip()]
+    if not lines:
+        return type(e).__name__ if not isinstance(e, str) else ""
+    cause = lines[-1] if len(lines) > 1 else lines[0]
+    head = lines[0] if len(lines) > 1 and not lines[0].startswith("Lệnh lỗi") else ""
+    out = (f"{head} {cause}" if head and head != cause else cause)
+    return _WIN_PATH.sub(lambda m: m.group(1), out)[:240]
+
+
+def alt_scenes(vid: int, scenes: list[dict]) -> list[int]:
+    """The scenes that get a second camera position: a tense one long enough to hold two pictures. A scene with no
+    voice yet (drawn before the voices, "chỉ vẽ ảnh") waits for its length: Tập 4 stopped on ffprobe of a missing
+    audio/042.wav once its 181 pictures were drawn."""
+    return [i for i, sc in enumerate(scenes) if sc.get("alt_prompt") and not alt_ready(vid, i, sc)
+            and scene_files(vid, i)[0].exists() and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
+
+
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
                    budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
@@ -2294,7 +2318,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             late["said"] = True
             left = len({i for i, _ in work}) + len(waiting)
             log(f"Bước vẽ ảnh đã quá thời gian dự tính ({round(budget / 60)} phút): {left} cảnh còn lại chỉ vẽ một lần, ảnh bị loại giữ bản tốt nhất.")
-            if over:
+            if over and left:   # ("0 cảnh còn lại không vẽ lại nữa" told the owner nothing)
                 over(left)
         return True
 
@@ -2926,8 +2950,7 @@ def run_pipeline(vid: int) -> None:
             draw(i, scenes[i], scene_files(vid, i)[1])
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = [i for i in range(n) if scenes[i].get("alt_prompt") and not alt_ready(vid, i, scenes[i])
-           and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
+    alt = alt_scenes(vid, scenes)
     for i in alt:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
@@ -4747,7 +4770,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.log(vid, f"LỖI: {e}")
         db.log(vid, traceback.format_exc()[-1500:])
         db.update_video(vid, status="error", error=str(e)[:1000])
-        db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}")
+        db.notify(vid, "error", f"Video lỗi: {v['title'] or v['topic']}\n{err_brief(e)}")
     finally:
         if gated:   # the owner answered "go" in the moment the stop was being made: it is taken now
             ans = ((db.get_video(vid) or {}).get("meta") or {}).get("gate_answer") or {}
