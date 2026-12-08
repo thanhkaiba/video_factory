@@ -186,7 +186,8 @@ def board(vid: int) -> dict:
 # --- the versions of a scene's picture (jobs.keep_version; the owner, 2026-12-08: "bấm vào sẽ hiện ra nhiều phiên bản,
 # tôi có thể chọn lại version cũ được nếu thích")
 LABELS = {"thay-bang-ban-moi": "trước khi vẽ lại", "cat-di-ve-lai": "cất đi để vẽ lại", "chu-kenh-bao-sua": "trước khi sửa theo góp ý",
-          "thay-bang-anh-tai-len": "trước ảnh tải lên", "doi-sang-ban-khac": "trước khi bạn chọn bản khác", "nhap": "bản cũ"}
+          "thay-bang-anh-tai-len": "trước ảnh tải lên", "doi-sang-ban-khac": "trước khi bạn chọn bản khác", "nhap": "bản cũ",
+          "ban-tot-nhat-cu": "bản tốt nhất (bị loại)", "truoc-khi-cat": "trước khi cắt gần"}
 
 
 def _vdir(vid: int, i: int) -> Path:
