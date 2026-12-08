@@ -50,6 +50,20 @@ class Review(unittest.TestCase):
             self.assertEqual(preflight.review(self.ch, sb, [0, 1], lambda m: None)["read"], 2)
             self.assertIn("State the season's sky", rv.call_args.args[2])
 
+    def test_a_mend_stays_positive_and_keeps_the_people(self):
+        # Tập 4's first review: "with no sun and no blue" written into 30 scenes; scene 90 moved to a kitchen without
+        # Bà Nhung and Cường, who stayed placed in the courtyard
+        cast.save(CID, [{"name": "Bà Nhung", "look": "a 74-year-old woman"}, {"name": "Cường", "look": "a man of 50"}])
+        sb = {"scenes": [{"narration": "n", "image_prompt": "A yard; Bà Nhung sits, Cường frowns.", "shot": "wide"},
+                         {"narration": "n", "image_prompt": "A yard at noon.", "shot": "wide"}]}
+        ans = [{"scene": 1, "ok": False, "problem": "x", "words": "A dim kitchen; Lâm nods."},
+               {"scene": 2, "ok": False, "problem": "winter", "words": "A yard under a low grey overcast sky with no sun and no blue, cold mist."}]
+        with mock.patch.object(script, "review_briefs", return_value=ans):
+            got = preflight.review(self.ch, sb, [0, 1], lambda m: None)
+        self.assertEqual(sb["scenes"][0]["image_prompt"], "A yard; Bà Nhung sits, Cường frowns.")
+        self.assertEqual(sb["scenes"][1]["image_prompt"], "A yard under a low grey overcast sky, cold mist.")
+        self.assertEqual([i for i, _ in got["mended"]], [1])
+
     def test_the_words_the_drawing_reads_are_the_ones_mended(self):
         sc = {"image_prompt": "director's words", "staged": {"x": 1}, "staged_prompt": "staged words"}
         sc["staged_for"] = sets.blocking_key(sc)

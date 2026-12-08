@@ -11,6 +11,7 @@ was found only after its picture had been drawn and paid for. This costs AI call
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -30,6 +31,22 @@ def set_words(sc: dict, text: str) -> None:
         sc["image_prompt"] = text
 
 
+# "under a low grey sky with no sun and no blue": the model draws what is named, even after "no" (CFG 1). The review's
+# first run on Tập 4 wrote it into 30 scenes, copied from a lesson that said it.
+_NO_CLAUSE = re.compile(r",?\s+(?:with|and)\s+no\s+[^.,;]*|,?\s+without\s+[^.,;]*", re.I)
+_PEOPLE_NAMES = ("Thảo", "Huệ", "Bà Nhung", "Ông Khoát", "Cường", "Lâm")
+
+
+def positive(words: str) -> str:
+    return _NO_CLAUSE.sub("", words)
+
+
+def keeps_people(old: str, new: str, names: list[str]) -> bool:
+    """A mend may not take a named person out of the picture: who is in it, where, comes from the floor plan and the
+    references (the review moved Tập 4 scene 90 into a kitchen and left out Bà Nhung and Cường, still placed there)."""
+    return all(n in new for n in names if n in old)
+
+
 def _mark(sc: dict, lessons: list[str]) -> str:
     return hashlib.sha1((sets.words(sc) + "\n" + "\n".join(lessons)).encode()).hexdigest()[:12]
 
@@ -43,7 +60,9 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
     due = [i for i in todo if 0 <= i < len(scenes) and scenes[i].get("brief_ok") != _mark(scenes[i], lessons)]
     if not due:
         return {"read": 0, "mended": []}
-    people = "; ".join(f"{c['name']}: {(c.get('look') or '')[:140]}" for c in cast.load(cid) if c.get("look"))
+    who = cast.load(cid)
+    names = [c["name"] for c in who] or list(_PEOPLE_NAMES)
+    people = "; ".join(f"{c['name']}: {(c.get('look') or '')[:140]}" for c in who if c.get("look"))
     note = learn.brief_note(cid)
     log(f"Soát lời tả {len(due)} cảnh trước khi vẽ" + (f", với {len(lessons)} bài học của kênh" if lessons else "") + "...")
 
@@ -76,8 +95,8 @@ def review(ch: dict, sb: dict, todo: list[int], log=print) -> dict:
                 if i not in ans:
                     continue
                 s, sc = ans[i], scenes[i]
-                words = " ".join(str(s.get("words") or "").split())
-                if not s.get("ok") and words and words != sets.words(sc):
+                words = positive(" ".join(str(s.get("words") or "").split()))
+                if not s.get("ok") and words and words != sets.words(sc) and keeps_people(sets.words(sc), words, names):
                     sc.setdefault("words_before_review", sets.words(sc))
                     set_words(sc, words)
                     sc["brief_review"] = str(s.get("problem") or "")[:300]

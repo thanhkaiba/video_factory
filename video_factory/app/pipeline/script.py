@@ -2986,7 +2986,9 @@ def learn_brief_faults(rows: list[dict], known: list[str]) -> list[str]:
         "slips (a sixth finger, garbled letters, a floating arm the words never asked for) teach the writer nothing.\n"
         "Write a lesson only for a cause that can recur in other scenes and other videos: one general rule for writing "
         "a picture's words, in at most 30 English words, saying what to write (positive: 'State the season's sky and "
-        "light in every outdoor picture of a story moment in winter.'). Never a rule about one scene. Skip a lesson "
+        "light in every outdoor picture of a story moment in winter.'); an example phrase in it never holds 'no', 'not' "
+        "or 'without' (the review copies it into the picture's words, where the model draws what is named: 'with no "
+        "sun' brought sunshine). Never a rule about one scene. Skip a lesson "
         "the KNOWN LESSONS already say. At most 5. [] when there is nothing general to learn.",
         f"KNOWN LESSONS:\n{json.dumps(known, ensure_ascii=False) if known else '(none)'}\n\n"
         f"REJECTED PICTURES:\n{json.dumps(rows, ensure_ascii=False)[:30000]}",
@@ -3020,7 +3022,9 @@ def review_briefs(rows: list[dict], story: str, lessons: str) -> list[dict]:
         "shows a person's face describes that person in full;\n"
         "- the reading: a viewer reads the picture as the narration means it (an own-eye view of hands holding a "
         "thing out reads as handing it to someone).\n"
-        "Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
+        "The place, the people in the picture and where each stands are fixed by the scene's floor plan and reference "
+        "pictures: never move the scene to another place, never take a named person out or add one; mend within "
+        "them. Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
         "says the fault in one sentence and `words` is the whole corrected text in the same style and about the same "
         "length, positive words only (the model draws whatever is named, even after 'no', 'not', 'never', 'without'), "
         "keeping every person's description as it is. When ok, `problem` and `words` are ''.\n\n" + lessons,
