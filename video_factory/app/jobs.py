@@ -111,6 +111,7 @@ def clip_file(vid: int, i: int) -> Path:
 # into the empty lanes, yards and doorways (Tập 3 of Rơm Vàng: 50 of 66 clips rejected, nearly all for strangers who
 # came in). Those scenes keep their still with a camera move; a clip is made where people already fill the picture.
 WAN_SKIP_SHOTS = ("wide", "establishing", "aerial")
+HELPER_REST = 300   # s a helper that failed a picture is given none (draw_pipelined.draw_one)
 
 
 def wan_fits(sc: dict) -> bool:
@@ -2325,18 +2326,34 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             finish(i, best_file)
 
     def draw_one(i: int, attempt: int, f: Path, fault: str) -> None:
-        """One try of scene i into f, on whichever ComfyUI is free (this machine's or a helper's: images.drawing_on)."""
-        with images.drawing_on():
-            mended = False
-            if fault:
+        """One try of scene i into f, on whichever ComfyUI is free (this machine's or a helper's: images.drawing_on).
+        A helper that fails (2026-12-08: the 4090 dropped off the network mid-picture and failed the whole stage) is set
+        aside for a while and the picture is drawn again on another machine; only this machine's own failure stops."""
+        for _ in range(4):
+            with images.drawing_on() as on:
                 try:
-                    mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
+                    return draw_on(i, f, fault)
                 except (Cancelled, llm.QuotaError):
                     raise
-                except Exception:  # noqa: BLE001 - not repaired: drawn again
-                    mended = False
-            if not mended:
-                paint(*briefs[i], f)
+                except Exception as e:  # noqa: BLE001
+                    if not on or on == config.get("comfy_url").rstrip("/"):
+                        raise
+                    images._helper_bad[on] = time.time() + HELPER_REST
+                    log(f"Cảnh {i + 1}: máy {images.helper_name(on)} không vẽ được ({str(e)[:120]}), "
+                        f"vẽ lại trên máy khác; máy đó nghỉ {HELPER_REST // 60} phút.")
+        raise images.ImageError(f"Cảnh {i + 1}: không máy nào vẽ được.")
+
+    def draw_on(i: int, f: Path, fault: str) -> None:
+        mended = False
+        if fault:
+            try:
+                mended = bool(repair(i, img_of(i).with_suffix(".best.png"), fault, f)) and f.exists()
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception:  # noqa: BLE001 - not repaired: drawn again
+                mended = False
+        if not mended:
+            paint(*briefs[i], f)
 
     # Pictures are drawn on as many machines as are free (this one, and helpers on the network: images.helpers), each
     # try handed to the checks as soon as it is drawn. With no helper this is the same one-at-a-time drawing as before.
