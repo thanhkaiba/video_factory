@@ -1395,7 +1395,10 @@ def faces_seen(sb: dict, sc: dict) -> list[tuple[str, str]]:
     return out[:2]
 
 
-def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=None) -> list[int]:
+STATE_PLATE = re.compile(r"__(gone_[0-9a-f]{8}|night|dusk)(__|$)")   # sets.plate's state and hour pictures
+
+
+def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=None, recheck=None) -> list[int]:
     """Scene pictures drawn before what they are drawn from now - their place's picture, a character's picture (face,
     body), an object's - are put aside in images/old/ and drawn again. Tập 4 (the owner, 2026-12-07): 163 pictures
     drawn on a rented GPU with the characters and places of that time were kept as "passed", against the new Thảo,
@@ -1417,7 +1420,20 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
             n = (sc.get("cast_as") or {}).get(name, name)
             refs += [f for f in (cast.portrait(ch["id"], n), cast.body(ch["id"], n)) if f.exists()]
         at = img.stat().st_mtime
-        if any(not f.exists() or f.stat().st_mtime > at for f in refs):
+        newer = [f for f in refs if not f.exists() or f.stat().st_mtime > at]
+        # a place's state or hour picture (the pen pulled down, the room at night) drawn after the scene's picture: the
+        # picture is looked at again for that (recheck: the picture check, no GPU), not drawn again blind. Tập 4,
+        # 2026-12-08: 40 pictures were put aside when those were first drawn - the night rooms of Bà Nhung were already
+        # lamp-lit ("mất công thật", "tạm chấp nhận"), while Thảo's room with a daylit doorway still had to be drawn again
+        if newer and all(STATE_PLATE.search(f.stem) for f in newer):
+            try:
+                keep = recheck is not None and bool(recheck(i, img))
+            except Exception:  # noqa: BLE001 - not looked at: kept, as before the state pictures existed
+                keep = True
+            if recheck is None or keep:
+                img.touch()   # (looked at against them: not asked again)
+                continue
+        if newer:
             old = img.parent / "old"
             old.mkdir(exist_ok=True)
             img.replace(old / img.name)
@@ -2925,7 +2941,8 @@ def run_pipeline(vid: int) -> None:
                     log(f"Dựng bối cảnh 3D (Blender) cho {k} cảnh: mỗi cảnh vẽ theo đúng góc máy của nó.")
             except Exception as e:  # noqa: BLE001 - drawn from the plate and the boxes as before
                 log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); vẽ theo ảnh nền và khung như cũ.")
-        stale_pictures(vid, ch, cfg, sb, boxes, log)
+        stale_pictures(vid, ch, cfg, sb, boxes, log, recheck=(lambda i, f: script.check_image_scored(
+            f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))[0]) if qa else None)
     faces = _portraits(ch, sb, scenes, img_backend, log) if not use_sets and any(not scene_files(vid, i)[1].exists() for i in range(n)) else {}
     # Reference portraits (the costly model) only for close shots of recurring characters, a few per video;
     # storyboards from before shot planning keep the old rule (every scene with a known face).
