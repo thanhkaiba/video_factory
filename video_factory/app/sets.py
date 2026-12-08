@@ -2432,7 +2432,9 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     # a face and a whole garden for "only the hands", the picture came out as those references pasted together (Tập 4
     # scene 18); the object's own picture is what it needs
     shot = sc.get("shot") or ""
-    faceless = shot in ("hands", "object")
+    # - unless the picture's words show a character's face all the same (Tập 4 scene 28: Bà Nhung sits behind the betel
+    # box facing the viewer; with no picture of her, a young woman in green was drawn in her place, twice)
+    faceless = shot in ("hands", "object") and not seen
     for base in ([] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]):
         name = as_.get(base, base)
         who = cast.find(cid, name)
@@ -2459,7 +2461,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     for name in sc.get("props") or []:
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
-            refs.append((f"the {name}", f))
+            refs.append((name if name.lower().startswith(("the ", "a ", "an ")) else f"the {name}", f))
             break
     if not refs:
         return [], (HANDS_VIEW + " The scene:" if shot == "hands" and not body_shown(sc) else "")

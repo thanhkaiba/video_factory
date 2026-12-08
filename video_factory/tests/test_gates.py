@@ -186,6 +186,21 @@ class SetsTest(unittest.TestCase):
         sb2 = {"scenes": [{"cast": ["Huệ"]}, {"cast": ["Lành"]}, {"cast": ["Thảo"]}]}
         self.assertEqual(sets.described(self.cid, sb2, sc["image_prompt"]), ["Thảo"])
 
+    def test_an_object_view_that_shows_a_face_gets_that_face(self):
+        # Tập 4 scene 28: a close view of the betel box with Bà Nhung sitting behind it facing the viewer; the object view
+        # gave no portrait and a young woman in green was drawn in her place, twice
+        look = "A 74-year-old Vietnamese woman, tiny and sharply hunched, her back bent forward at the shoulders"
+        cast.save(self.cid, [{"name": "Bà Nhung", "look": look}])
+        sets.pic(self.cid, "Bà Nhung", "portrait").write_bytes(b"x")
+        sb = {"scenes": [{"cast": ["Bà Nhung"]}]}
+        sc = {"cast": [], "shot": "object", "image_prompt": f"A betel box on a mat. Close behind it sits {look[0].lower() + look[1:]}, facing the camera."}
+        refs, lead = sets.scene_refs(self.ch, sb, sc)
+        self.assertEqual([p.name for _, p in refs], [sets.pic(self.cid, "Bà Nhung", "portrait").name])
+        self.assertIn("Bà Nhung appears exactly once", lead)
+        # an object alone stays faceless
+        refs, _ = sets.scene_refs(self.ch, sb, {**sc, "image_prompt": "A betel box on a mat."})
+        self.assertEqual(refs, [])
+
     def test_the_blocking_sketch_and_the_blocked_peoples_faces(self):
         # the director's blocking (sc["layout"]) names everyone the picture shows: each named one gets a face, and with
         # the channel's layout_sketch on, the stick figures come as one more picture, before the place and the object
