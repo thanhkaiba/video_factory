@@ -266,7 +266,12 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
     # common rejection is a face, a hand or a leg drawn wrong
     # (`named`: the words name the people of a staged scene by name only - "Thảo stands", no "woman" in them)
     body = BODY_WORDS if people and (named or _PEOPLE.search(images.positive(prompt or ""))) else ""   # "No people." names nobody
-    parts = [cfg.get("style_prompt"), prompt, body, sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
+    # the style's light and words said after the scene come from data/rules/prompt.json, read live (rules.py): a night
+    # room drawn as bright day by the style's "natural light" is mended there, mid-run, without a restart
+    from . import rules
+
+    parts = [rules.style_for(cfg.get("style_prompt") or "", prompt), prompt, body, rules.after_scene(prompt),
+             sb.get("ref_style"), taught, place_look or (sb.get("period_look") if era else "")]
     if not people:   # a place or an object alone: nothing that names a body (see _no_bodies)
         parts = [_no_bodies(str(p)) if p else p for p in parts]
         # and its stillness said in words that name no one: Tập 4 scene 121 (the back garden, the pen, the ducks, no
