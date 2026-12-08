@@ -281,6 +281,15 @@ def _full_prompt(cfg: dict, prompt: str, sb: dict | None = None, place_look: str
 
 
 def set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], boxes: bool, note: str = "") -> tuple[str, list]:
+    """_set_brief, then data/rules/hooks.py's brief() (read live: rules.py), which may mend the prompt and the refs."""
+    from . import rules
+
+    prompt, refs = _set_brief(ch, cfg, sb, sc, size, boxes, note)
+    got = rules.hook("brief", (prompt, refs), prompt, list(refs), sc, sb)
+    return (str(got[0]), list(got[1])) if isinstance(got, (tuple, list)) and len(got) == 2 else (prompt, refs)
+
+
+def _set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], boxes: bool, note: str = "") -> tuple[str, list]:
     """One scene's whole prompt and its reference pictures [(what, file)] when the episode is drawn from approved sets.
     Module-level so the rehearsal on this PC (dryrun.py) builds exactly what the drawing gets."""
     # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included
@@ -1373,6 +1382,9 @@ def _seen_as(sb: dict, sc: dict) -> dict:
           "lessons": learn.lessons(sb["_channel"]) if sb.get("_channel") else [],
           "blocking": sets.blocking_words(sc, sb.get("_looks") or {}),
           "people": people_words(sc, sb.get("_looks") or {}), "faces": faces_seen(sb, sc)}
+    from . import rules
+
+    sc["live_note"] = str(rules.hook("check_note", "", sc) or "")   # data/rules/hooks.py, read live
     said = sets.words(sc)   # the same words the drawing got (those written from the computed blocking, when it has them)
     return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
 

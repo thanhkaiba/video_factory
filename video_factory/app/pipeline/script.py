@@ -3057,9 +3057,14 @@ def _halves(image_path: Path) -> list[Path]:
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
     """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails). People are looked
     at closely: the whole picture, then its two halves enlarged."""
+    from .. import rules
+
     halves = _halves(image_path)
     try:
-        return _check_image_scored(image_path, scene, period, halves)
+        got = _check_image_scored(image_path, scene, period, halves)
+        # data/rules/hooks.py's verdict(), read live: a fault the owner said is none is let through mid-run
+        fixed = rules.hook("verdict", got, *got, scene)
+        return tuple(fixed) if isinstance(fixed, (tuple, list)) and len(fixed) == 3 else got
     finally:
         for f in halves:
             f.unlink(missing_ok=True)
@@ -3137,6 +3142,7 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
             "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
            "again is a hard fault." if scene.get("image_fault") else "")
+        + (f"\nAlso for this picture: {scene['live_note']}" if scene.get("live_note") else "")
         + (("\nWhat you learned on this channel when your rejections were argued down (keep to it): "
             + "; ".join(scene["lessons"][:24])) if scene.get("lessons") else "")
         + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "

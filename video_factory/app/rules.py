@@ -92,3 +92,83 @@ def style_for(style: str, words: str) -> str:
 def after_scene(words: str) -> str:
     return ". ".join(str(r["add"]).strip().rstrip(".") for r in load().get("after_scene") or []
                      if isinstance(r, dict) and r.get("add") and r.get("when") and _hit(r["when"], words))
+
+
+# ---- logic, read live: data/rules/hooks.py ----
+# The owner (2026-12-08): "a file in Python, code that makes logic - the rules for drawing and for the review - and an
+# update of that logic must not need a restart of the app". The file is loaded again whenever it changes; each function
+# it defines is called at its point of the run. A file that fails to load keeps the last good one; a hook that raises is
+# skipped for that call (the run goes on as without it), and both are written to the app's log.
+
+HOOKS_TEMPLATE = '''"""Live rules in Python: the app loads this file again whenever it changes - no restart.
+Define any of these; leave out the ones not needed. Each gets plain values and returns the same kind.
+A hook that raises is skipped for that call; a file that does not load keeps the last good one (see the app's log).
+
+def brief(prompt: str, refs: list, scene: dict, sb: dict) -> tuple[str, list]:
+    \\"\\"\\"A picture's whole prompt and its reference pictures [(what, file)], just before drawing.\\"\\"\\"
+
+def check_note(scene: dict) -> str:
+    \\"\\"\\"More to tell the picture check about this scene (scene: the scene as the check reads it).\\"\\"\\"
+
+def verdict(ok: bool, problem: str, score: int, scene: dict) -> tuple[bool, str, int]:
+    \\"\\"\\"The picture check's answer, to correct (e.g. a fault the owner said is no fault).\\"\\"\\"
+
+def review_note(rows: list[dict]) -> str:
+    \\"\\"\\"More to tell the review of the picture words before drawing (rows: scene, shot, narration, words).\\"\\"\\"
+"""
+import re
+'''
+
+_hooks: dict = {"mtime": None, "mod": None}
+
+
+def hooks_file():
+    return config.DATA / "rules" / "hooks.py"
+
+
+def _log(msg: str) -> None:
+    import logging
+
+    logging.getLogger("vf.rules").warning(msg)
+    print(msg, flush=True)
+
+
+def _module():
+    import importlib.util
+
+    f = hooks_file()
+    with _lock:
+        try:
+            m = f.stat().st_mtime
+        except OSError:
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(HOOKS_TEMPLATE, encoding="utf-8")
+            except OSError:
+                pass
+            return _hooks["mod"]
+        if m == _hooks["mtime"]:
+            return _hooks["mod"]
+        _hooks["mtime"] = m   # (tried once per change: a broken file is not loaded again at every picture)
+        try:
+            spec = importlib.util.spec_from_file_location(f"vf_live_hooks_{int(m * 1000)}", f)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except Exception as e:  # noqa: BLE001 - a broken file: the last good one stays
+            _log(f"Luật trực tiếp {f.name} lỗi, giữ bản trước: {type(e).__name__}: {str(e)[:200]}")
+            return _hooks["mod"]
+        _hooks["mod"] = mod
+        return mod
+
+
+def hook(name: str, default, *args):
+    """Call data/rules/hooks.py's `name`(*args); `default` when it is not defined or fails."""
+    fn = getattr(_module(), name, None)
+    if not callable(fn):
+        return default
+    try:
+        got = fn(*args)
+    except Exception as e:  # noqa: BLE001 - the run goes on as without the hook
+        _log(f"Luật trực tiếp {name}() lỗi, bỏ qua lần này: {type(e).__name__}: {str(e)[:200]}")
+        return default
+    return default if got is None else got
