@@ -2306,6 +2306,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
         else:
             state["qa_fail"] = 0
         if ok:
+            state["first" if attempt == 0 else "later"] = state.get("first" if attempt == 0 else "later", 0) + 1
             return finish(i, f)
         if rejected and problem:   # read for what the image model keeps getting wrong (learn.Learner)
             rejected(i, problem)
@@ -2323,6 +2324,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             work.appendleft((i, attempt + 1))
         else:
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
+            state["kept"] = state.get("kept", 0) + 1
             finish(i, best_file)
 
     def draw_one(i: int, attempt: int, f: Path, fault: str) -> None:
@@ -2402,6 +2404,10 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             raise
         finally:
             painter.shutdown(wait=False, cancel_futures=True)
+    checked = state.get("first", 0) + state.get("later", 0) + state.get("kept", 0)
+    if checked:   # how well this video's words and lessons served: the share passed at the first try (the owner, Tập 4)
+        log(f"Ảnh đạt ngay lần đầu: {state.get('first', 0)}/{checked} cảnh ({round(100 * state.get('first', 0) / checked)}%), "
+            f"đạt sau khi vẽ lại: {state.get('later', 0)}, giữ bản lỗi: {state.get('kept', 0)}.")
     return state["qa"]
 
 
@@ -2876,6 +2882,14 @@ def run_pipeline(vid: int) -> None:
             tmp.unlink(missing_ok=True)
 
     todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
+    if qa and todo and cfg.get("brief_review", True) is not False:
+        # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
+        # picture not drawn twice (the owner, Tập 4: 7 $ of a rented GPU spent on pictures drawn again and again)
+        from . import preflight
+
+        _check(vid)
+        preflight.review(ch, sb, todo, log)
+        save_storyboard(vid, sb)
     qa = draw_pipelined(
         todo, lambda i: scene_files(vid, i)[1], lambda i: brief(i, scenes[i]), paint,
         (lambda i, f: script.check_image_scored(f, _seen_as(sb, scenes[i]), script.period_note(sb, _asks(sb, scenes[i])))) if qa else None,   # (with what was learned so far)

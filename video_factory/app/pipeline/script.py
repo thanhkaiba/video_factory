@@ -1168,7 +1168,7 @@ def _learned_block(ch: dict) -> str:
     from .. import learn
 
     try:
-        return learn.director_note(learn.load(ch))
+        return learn.director_note(learn.load(ch)) + learn.brief_note(ch.get("id"))
     except Exception:  # noqa: BLE001 - the direction goes on without it
         return ""
 
@@ -2964,6 +2964,69 @@ def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list
         role="reviewer",
     )
     return out.get("rules") or []
+
+
+BRIEF_LESSONS_SCHEMA = {
+    "type": "object", "properties": {"lessons": {"type": "array", "items": {"type": "string"}}},
+    "required": ["lessons"], "additionalProperties": False,
+}
+
+
+def learn_brief_faults(rows: list[dict], known: list[str]) -> list[str]:
+    """Lessons on WRITING a picture's words, from pictures rejected because of what their words said or left out (the
+    owner, Tập 4: "check and learn at once, so a rented GPU does not draw again and again"). [] when the rejections were
+    the image model's own slips (those are learn_image_faults' rules)."""
+    out = _ask(
+        "You teach the writer of an AI image model's prompts for one video channel. Below are pictures a checker "
+        "rejected, each with the words the model was given and why it was rejected. For each, decide whether the WORDS "
+        "caused it: they left out what the moment needs (the season, the weather, the time of day, the object the "
+        "action turns on, which way a thing faces), contradicted themselves, set the camera where it cannot see the "
+        "action (a fence between the camera and the hands), described a known character's face for a view that gives "
+        "no face, or invited a misreading (an own-eye view that looks like handing something over). The model's own "
+        "slips (a sixth finger, garbled letters, a floating arm the words never asked for) teach the writer nothing.\n"
+        "Write a lesson only for a cause that can recur in other scenes and other videos: one general rule for writing "
+        "a picture's words, in at most 30 English words, saying what to write (positive: 'State the season's sky and "
+        "light in every outdoor picture of a story moment in winter.'). Never a rule about one scene. Skip a lesson "
+        "the KNOWN LESSONS already say. At most 5. [] when there is nothing general to learn.",
+        f"KNOWN LESSONS:\n{json.dumps(known, ensure_ascii=False) if known else '(none)'}\n\n"
+        f"REJECTED PICTURES:\n{json.dumps(rows, ensure_ascii=False)[:30000]}",
+        BRIEF_LESSONS_SCHEMA, max_tokens=1500, role="reviewer")
+    return [str(x) for x in out.get("lessons") or [] if str(x).strip()][:5]
+
+
+BRIEF_REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+        "scene": {"type": "integer"}, "ok": {"type": "boolean"}, "problem": {"type": "string"}, "words": {"type": "string"}},
+        "required": ["scene", "ok", "problem", "words"], "additionalProperties": False}}},
+    "required": ["scenes"], "additionalProperties": False,
+}
+
+
+def review_briefs(rows: list[dict], story: str, lessons: str) -> list[dict]:
+    """The words for each picture read against its story moment before anything is drawn: [{scene, ok, problem,
+    words}], `words` rewritten when not ok. Each fault found here is a picture not paid for twice (preflight.py)."""
+    out = _ask(
+        "You check the words an AI image model will be given for the pictures of a narrated story video, BEFORE any "
+        "picture is drawn: each fault you find here saves a picture drawn, checked and thrown away. For each scene read "
+        "its words against the narration of the moment, the narration just before and after, and the story so far:\n"
+        "- the moment: the words show what this moment of the story shows - who is there, what they do, the object the "
+        "action turns on and which way it faces (a measure turned upside down to hide it), the mood;\n"
+        "- the time: the season, the weather and the time of day the story is at are written out (a winter morning's "
+        "grey sky), never left to the model, which then copies a sunny reference picture;\n"
+        "- the space: the camera can see the action - nothing stands between the camera and the hands or the object "
+        "the scene is about; everyone stands or sits on something; sizes and places hold together;\n"
+        "- the people: each person in the picture is described once, as themself; a view of hands or an object that "
+        "shows a person's face describes that person in full;\n"
+        "- the reading: a viewer reads the picture as the narration means it (an own-eye view of hands holding a "
+        "thing out reads as handing it to someone).\n"
+        "Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
+        "says the fault in one sentence and `words` is the whole corrected text in the same style and about the same "
+        "length, positive words only (the model draws whatever is named, even after 'no', 'not', 'never', 'without'), "
+        "keeping every person's description as it is. When ok, `problem` and `words` are ''.\n\n" + lessons,
+        f"THE STORY SO FAR (in brief): {story[:3000]}\n\nSCENES:\n{json.dumps(rows, ensure_ascii=False)}",
+        BRIEF_REVIEW_SCHEMA, max_tokens=12000, role="reviewer")
+    return [s for s in out.get("scenes") or [] if isinstance(s, dict)]
 
 
 def _halves(image_path: Path) -> list[Path]:
