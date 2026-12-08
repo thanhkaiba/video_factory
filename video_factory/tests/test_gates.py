@@ -200,6 +200,10 @@ class SetsTest(unittest.TestCase):
         # an object alone stays faceless
         refs, _ = sets.scene_refs(self.ch, sb, {**sc, "image_prompt": "A betel box on a mat."})
         self.assertEqual(refs, [])
+        # FLUX 3 Klein's boxes give way to the faces too (the drawing that rejected scene 28 went this way)
+        boxed = {**sc, "things": [{"what": "betel box", "x": .5, "y": .7, "w": .2, "h": .2}]}
+        self.assertEqual(sets.scene_boxes(self.ch, sb, boxed, (672, 384)), ([], "", ""))
+        self.assertNotEqual(sets.scene_boxes(self.ch, sb, {**boxed, "image_prompt": "A betel box on a mat."}, (672, 384))[2], "")
 
     def test_the_blocking_sketch_and_the_blocked_peoples_faces(self):
         # the director's blocking (sc["layout"]) names everyone the picture shows: each named one gets a face, and with

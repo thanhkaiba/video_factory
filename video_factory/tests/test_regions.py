@@ -318,6 +318,15 @@ class RegionsTest(unittest.TestCase):
         self.assertNotIn("duck pen", got)   # positive words: naming the pen at CFG 1 draws it
         self.assertNotIn(" not ", got)
 
+    def test_winter_mist_takes_the_place_layout_not_its_sky(self):
+        # Tập 4 scene 29: a cold misty winter morning came out twice under the place picture's blue sky
+        from app import sets
+        got = sets.lit_by({"image_prompt": "A village courtyard on a cold misty winter morning in 1986, grey light."})
+        self.assertIn("the sky, weather and light are this scene's own: cold misty winter", got)
+        self.assertTrue(got.startswith(" (its layout and buildings") and got.endswith(")"))
+        dusk = sets.lit_by({"image_prompt": "A garden at dusk in the rain."})
+        self.assertIn("dusk light; the sky, weather and light are this scene's own: rain)", dusk)
+
     def test_a_carrying_pole_is_on_the_shoulder(self):
         # the owner on Tập 4 scene 167: the pole held at the waist
         from app import learn

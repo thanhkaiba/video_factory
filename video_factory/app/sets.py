@@ -2406,6 +2406,18 @@ def note_place(ch: dict, kind: str, key: str, note: str) -> None:
 
 
 # --- the scenes, drawn from them -----------------------------------------------------------------------------------
+def described_in(cid: int, sb: dict, sc: dict) -> list[str]:
+    """The characters the picture's words describe though the scene does not list them in its cast."""
+    prompt, listed = sc.get("image_prompt") or "", sc.get("cast") or []
+    seen = [c["name"] for c in cast.load(cid) if c.get("look") and c["name"] not in listed
+            and any(len(t) >= 40 and t in prompt for t in (c["look"][:60], (c.get("face") or "")[:60]))]
+    # the director rarely copies a look word for word ("a burly, thick-necked 50-year-old man" for Cường): a character
+    # of this episode is also known by the age their look gives, when no one else in the episode has that age. Without
+    # their face the drawing model gave them the one face it had (Tập 4: a second Thảo, Bà Nhung three times, Cường
+    # with another face)
+    return seen + [n for n in described(cid, sb, prompt) if n not in seen and n not in listed]
+
+
 def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None) -> tuple[list[tuple[str, Path]], str]:
     """(labelled references, lead text) for one scene: at most two characters' faces (who speaks first), the place
     from this scene's camera position, one main object; never more than four pictures."""
@@ -2416,14 +2428,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     speak = [w for w in sc.get("speakers") or [] if w in (sc.get("cast") or [])]
     # a character the picture's words describe though the scene does not list them (Huệ standing behind Thảo in Tập 4's
     # scene 6) gets their face too: drawn from words alone she came out as a second Thảo
-    prompt = sc.get("image_prompt") or ""
-    seen = [c["name"] for c in cast.load(cid) if c.get("look") and c["name"] not in (sc.get("cast") or [])
-            and any(len(t) >= 40 and t in prompt for t in (c["look"][:60], (c.get("face") or "")[:60]))]
-    # the director rarely copies a look word for word ("a burly, thick-necked 50-year-old man" for Cường): a character
-    # of this episode is also known by the age their look gives, when no one else in the episode has that age. Without
-    # their face the drawing model gave them the one face it had (Tập 4: a second Thảo, Bà Nhung three times, Cường
-    # with another face)
-    seen += [n for n in described(cid, sb, prompt) if n not in seen and n not in (sc.get("cast") or [])]
+    seen = described_in(cid, sb, sc)
     # the director's blocking names everyone the picture shows: each named one gets their face too
     figs = layout.people(sc.get("layout"))
     seen += [f["who"] for f in figs if f["who"] not in seen and f["who"] not in (sc.get("cast") or []) and cast.find(cid, f["who"])]
@@ -2605,6 +2610,11 @@ def lit_by(sc: dict) -> str:
     # positive words only: the image models sample at CFG 1, where "no longer standing" or "not daylight" draws the thing
     # named (the owner, 2026-12-07: "không còn đứng nữa là negative")
     out = f" (its layout and buildings, lit by this scene's own {m.group(1)} light)" if m else ""
+    # the weather too: Tập 4 scene 29 (a cold misty winter morning) came out twice under the place picture's blue sky
+    w = list(dict.fromkeys(x.lower() for x in re.findall(r"\b(winter|misty|mist|foggy|fog|overcast|rainy|rain|drizzle|"
+                                                          r"stormy|storm|cloudy|snowy|cold)\b", (sc.get("image_prompt") or ""), re.I)))
+    if w:
+        out = (out[:-1] + "; " if out else " (its layout and buildings; ") + f"the sky, weather and light are this scene's own: {' '.join(w[:4])})"
     gone = (sc.get("staged") or {}).get("torn") or []
     if gone:   # Tập 4 172-176: the duck pen pulled up at 125 stood whole again, copied from the place picture
         out = (out[:-1] + "; " if out else " (") + "its house, walls and trees only; the open ground is exactly as this scene describes it)"
@@ -2635,6 +2645,8 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     object of the blocking gets its own box. ([], "", "") when the scene is not blocked."""
     figs, objs = layout.people(sc.get("layout")), layout.things(sc.get("things"))
     if (sc.get("shot") or "") in ("hands", "object"):
+        if described_in(ch["id"], sb, sc):   # a face in it all the same: drawn with that face (scene_refs; Tập 4 scene 28)
+            return [], "", ""
         figs = []   # a close shot of hands or a thing: only the objects are placed
     if not figs and not objs:
         return [], "", ""
