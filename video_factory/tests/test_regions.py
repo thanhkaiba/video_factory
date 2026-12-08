@@ -324,6 +324,8 @@ class RegionsTest(unittest.TestCase):
         got = sets.lit_by({"image_prompt": "A village courtyard on a cold misty winter morning in 1986, grey light."})
         self.assertIn("the sky, weather and light are this scene's own: cold misty winter", got)
         self.assertTrue(got.startswith(" (its layout and buildings") and got.endswith(")"))
+        # Tập 4 41, 45, 53: a room lit by its kerosene lamp drawn with the daylight window of the room's picture
+        self.assertIn("lit by this scene's own kerosene lamp light", sets.lit_by({"image_prompt": "A dim room; the kerosene lamp is the only light."}))
         dusk = sets.lit_by({"image_prompt": "A garden at dusk in the rain."})
         self.assertIn("dusk light; the sky, weather and light are this scene's own: rain)", dusk)
 

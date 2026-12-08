@@ -2604,7 +2604,10 @@ def positive_only(text: str) -> str:
 def lit_by(sc: dict) -> str:
     """For the place's daylight picture used in a scene at dusk or night: take its layout, not its light. Tập 4 scene
     172 (Huệ alone in the garden at dusk) came out in bright noon light, like the place picture."""
-    m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn)\b", (sc.get("image_prompt") or "").lower()) \
+    # (a lamp lit in a room says night as well: Tập 4 scenes 41, 45 and 53, "the kerosene lamp is the only light", came
+    # out with a sunlit green window behind the flame, like the room's daylight picture)
+    m = re.search(r"\b(dusk|night|evening|twilight|lamplight|moonlight|dawn|kerosene lamp|oil lamp|lamp flame|candlelight|candle)\b",
+                  (sc.get("image_prompt") or "").lower()) \
         or re.search(r"(dusk|night|evening|twilight|lamp|moon|dawn)", str((sc.get("staged") or {}).get("time") or "").lower())
     # (the staged moment too: "day 1 lamp-lighting" - words written from the blocking may leave the hour out)
     # positive words only: the image models sample at CFG 1, where "no longer standing" or "not daylight" draws the thing
