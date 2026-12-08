@@ -535,15 +535,31 @@ def _repair(who: str) -> bool:
         return False
 
 
+# The CLI being installed again by its own updater (npm moves the package aside, then writes it back: a few seconds to a
+# minute with no claude.exe, or an old copy that refuses the model). 2026-12-08: at 08:47 and 10:47 every call of that
+# moment failed - nine batches of the brief review at once, and picture checks, three of which turn the checks off.
+_UPDATING = re.compile(r"is not recognized as an internal or external command|The system cannot find the (?:path|file) specified|"
+                       r"ENOENT|No such file or directory|does not support this model; version [\d.]+ or newer is required", re.I)
+UPDATE_WAIT = (15, 30, 45, 60)   # s between tries while the CLI is being written back
+
+
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
-    try:
-        p = _run_cli_once(cmd, stdin, cwd, who)
-    except OSError as e:   # the program file itself would not start
-        if _BROKEN.search(str(e)) and _repair(who):
+    for wait in (*UPDATE_WAIT, None):
+        try:
+            p = _run_cli_once(cmd, stdin, cwd, who)
+        except OSError as e:   # the program file itself would not start
+            if _BROKEN.search(str(e)) and _repair(who):
+                return _run_cli_once(cmd, stdin, cwd, who)
+            if wait is not None and (isinstance(e, FileNotFoundError) or _UPDATING.search(str(e))):
+                time.sleep(wait)
+                continue
+            raise
+        if p.returncode != 0 and _BROKEN.search((p.stderr or "") + (p.stdout or "")) and _repair(who):
             return _run_cli_once(cmd, stdin, cwd, who)
-        raise
-    if p.returncode != 0 and _BROKEN.search((p.stderr or "") + (p.stdout or "")) and _repair(who):
-        p = _run_cli_once(cmd, stdin, cwd, who)
+        if wait is not None and p.returncode != 0 and _UPDATING.search(((p.stderr or "") + (p.stdout or ""))[-2000:]):
+            time.sleep(wait)
+            continue
+        return p
     return p
 
 
