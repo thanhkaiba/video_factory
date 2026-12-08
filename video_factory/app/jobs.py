@@ -1100,7 +1100,8 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     if not gates.done(vid, "places"):
         gates.expect(vid, "places", PICTURE_S * todo)
     newp = sets.draw_places(ch, sb, log, check=lambda: _check(vid))
-    items = [{"id": (f"place:{it['place']}|{it['angle']}" if it["kind"] == "place" else f"object:{it['name']}"),
+    sets.draw_state_plates(ch, sb, log, check=lambda: _check(vid))   # the place as the story leaves it (the pen pulled up)
+    items =[{"id": (f"place:{it['place']}|{it['angle']}" if it["kind"] == "place" else f"object:{it['name']}"),
               "title": ("Địa điểm: " if it["kind"] == "place" else "Đồ vật: ") + it["title"],
               "text": "Dùng ở cảnh " + ", ".join(str(i + 1) for i in it["scenes"][:12]),
               "pics": [{"url": _set_url(cid, it["file"]), "label": ""}]} for it in newp]

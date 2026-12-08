@@ -110,6 +110,13 @@ def job(plan: dict, people: list[dict], lying: list[dict], cam: dict, width: int
             "ground": ground, "width": int(width), "height": int(height), "out": str(out)}
 
 
+def standing(plan: dict, gone=()) -> dict:
+    """The plan less the landmarks the story has torn down by then (staged "torn"): Tập 4's duck pen, pulled up at
+    scene 131, stood whole in every 3D layout after it, and the pictures drew it from there."""
+    gone = set(map(str, gone or ()))
+    return {**plan, "landmarks": [m for m in plan.get("landmarks") or [] if str(m["what"]) not in gone]} if gone else plan
+
+
 def scene_job(sb: dict, i: int, width: int, height: int, out: Path) -> dict | None:
     """Scene i's render job, None when it is not staged on a plan (no camera, no place)."""
     from .sets import room_walls
@@ -119,11 +126,11 @@ def scene_job(sb: dict, i: int, width: int, height: int, out: Path) -> dict | No
     plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
     if not st.get("camera") or not plan:
         return None
-    return job(room_walls(plan), st.get("present") or [], st.get("lying") or [], st["camera"], width, height, out)
+    return job(room_walls(standing(plan, st.get("torn"))), st.get("present") or [], st.get("lying") or [], st["camera"], width, height, out)
 
 
-def angle_job(sb: dict, place: str, angle: str, width: int, height: int, out: Path) -> dict | None:
-    """A place's angle with nobody there (its plate's blockout)."""
+def angle_job(sb: dict, place: str, angle: str, width: int, height: int, out: Path, gone=()) -> dict | None:
+    """A place's angle with nobody there (its plate's blockout); `gone`: in the state after those were torn down."""
     from .sets import room_walls
 
     plan = ((sb.get("sets") or {}).get("plans") or {}).get(place)
@@ -132,7 +139,7 @@ def angle_job(sb: dict, place: str, angle: str, width: int, height: int, out: Pa
         return None
     c = floorplan.Camera((float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"])), 1.5,
                          floorplan.HFOV["wide"], width / height)
-    return job(room_walls(plan), [], [], {"x": c.pos[0], "y": c.pos[1], "dir": list(c.dir), "height": 1.5,
+    return job(room_walls(standing(plan, gone)), [], [], {"x": c.pos[0], "y": c.pos[1], "dir": list(c.dir), "height": 1.5,
                                           **c.lens(), "shift": 0.0}, width, height, out)
 
 
@@ -185,7 +192,7 @@ def scene_ref_job(sb: dict, sc: dict, width: int, height: int) -> dict | None:
     plan = ((sb.get("sets") or {}).get("plans") or {}).get(sc.get("place") or "")
     if not st.get("camera") or not plan or (sc.get("shot") or "") in ("hands", "object"):
         return None
-    j = job(room_walls(plan), [], st.get("lying") or [], st["camera"], width, height, Path("x.png"))
+    j = job(room_walls(standing(plan, st.get("torn"))), [], st.get("lying") or [], st["camera"], width, height, Path("x.png"))
     j["out"] = str(_cache(j))
     return j
 

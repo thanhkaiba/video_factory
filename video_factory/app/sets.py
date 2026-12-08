@@ -74,8 +74,23 @@ def save_library(cid: int, lib: dict) -> None:
     (_lib_dir(cid) / "library.json").write_text(json.dumps(lib, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def plate(cid: int, place: str, angle: str) -> Path:
-    return _lib_dir(cid) / f"{cast.slug(place)}__{cast.slug(angle)}.png"
+def plate(cid: int, place: str, angle: str, gone=()) -> Path:
+    """A place's picture from one angle; with `gone`, the place after the story tore those landmarks down (its own
+    picture: Tập 4's garden scenes after the duck pen was pulled up copied the pen, whole, from the one plate)."""
+    tail = ("__gone_" + hashlib.sha1("|".join(sorted(map(str, gone))).encode()).hexdigest()[:8]) if gone else ""
+    return _lib_dir(cid) / f"{cast.slug(place)}__{cast.slug(angle)}{tail}.png"
+
+
+def scene_plate(cid: int, sc: dict) -> Path | None:
+    """The place picture a scene is drawn from: its angle, in the state the story has left the place in by then (the
+    torn-down landmarks' picture when it is drawn, else the place as built). None without a setup."""
+    setup = sc.get("setup") or ""
+    if "|" not in setup:
+        return None
+    place, angle = setup.split("|", 1)
+    gone = (sc.get("staged") or {}).get("torn") or []
+    f = plate(cid, place, angle, gone) if gone else None
+    return f if f and f.exists() else plate(cid, place, angle)
 
 
 def thing(cid: int, name: str) -> Path:
@@ -489,8 +504,10 @@ STAGE_RULES = (
     "- `leaves`: who walks out of the place in this scene. `put` / `take`: movable things that lie there (the tray of "
     "food, the mat, the basket of eggs, the stake on the ground) as landmarks, put or taken away by the story; the "
     "same name every time. `take` may also name a fixed landmark of the plan that the story tears down or carries "
-    "away (the duck pen pulled up): from that scene on it is gone from the place; `put` what is left of it (one "
-    "leaning stake, stakes lying on the ground).\n"
+    "away (the duck pen pulled up): from that scene on it is gone from the place, and the place is drawn again in "
+    "that state; `put` what is left of it (one leaning stake, stakes lying on the ground). A flashback to before it "
+    "was built takes it too; it stands again by itself when the story comes back to a moment it was there; `put` it "
+    "by its own name when the story builds it again.\n"
     "- The first scene of a place at a moment (a restage, coming into a new place) is normally `wide`, so the viewer "
     "sees who is where before the closer shots - unless its line is a strong moment that needs the face.\n"
     "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
@@ -875,6 +892,12 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
     scenes = sb["scenes"]
     state: dict[tuple[str, str], dict] = {}
     torn: dict[str, set[str]] = {}   # landmarks the story has torn down, per place, from that scene on
+    # ...taken in which moment: a moment's first scene. Tập 4: the 1986 wedding (a flashback, before the duck pen was
+    # built) took the pen away at scene 35, and every garden scene after it - the pen standing, full of ducks, until
+    # it is pulled up at 131 - was staged without it. Coming back to a moment seen before that one ends the flashback
+    # and stands its takes up again.
+    torn_at: dict[tuple[str, str], int] = {}
+    first_seen: dict[str, int] = {}
     issues: list[str] = []
     for i, sc in enumerate(scenes):
         x = staged.get(i)
@@ -883,7 +906,12 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             sc.pop("staged", None)
             continue
         plan = plans[place]
-        key_ = (place, str(x.get("time") or "").strip() or "-")
+        moment = str(x.get("time") or "").strip() or "-"
+        here_ = first_seen.setdefault(moment, i)
+        for p_, w in [k for k, at in torn_at.items() if here_ < at]:   # back in the present, in any place
+            torn.get(p_, set()).discard(w)
+            torn_at.pop((p_, w), None)
+        key_ = (place, moment)
         if x.get("restage") or key_ not in state:
             state[key_] = {"people": {}, "things": {}}
         s = state[key_]
@@ -901,11 +929,16 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         for who in x.get("leaves") or []:
             s["people"].pop(str(who), None)
         for t in x.get("put") or []:
+            if str(t["what"]) in torn.get(place, set()):   # built again (the pen put up when the ducks came back)
+                torn[place].discard(str(t["what"]))
+                torn_at.pop((place, str(t["what"])), None)
+                continue
             s["things"][str(t["what"])] = {**t}
         for w in x.get("take") or []:
             s["things"].pop(str(w), None)
             if any(str(m["what"]) == str(w) for m in plan.get("landmarks") or []):
                 torn.setdefault(place, set()).add(str(w))
+                torn_at[(place, str(w))] = here_
         if torn.get(place):   # Tập 4 152-155: the pen pulled up at 125-130 stood whole again in the afternoon
             plan = {**plan, "landmarks": [m for m in plan.get("landmarks") or [] if str(m["what"]) not in torn[place]]}
         cams = plan["cams"]
@@ -2230,6 +2263,50 @@ def place_blockout(sb: dict, place: str, angle: str, plate_file: Path) -> Path |
         return None
 
 
+def state_plates(sb: dict) -> dict[tuple[str, str, tuple[str, ...]], list[int]]:
+    """Each place picture the story's changes call for: (place, angle, the landmarks torn down by then) -> its scenes."""
+    out: dict[tuple[str, str, tuple[str, ...]], list[int]] = {}
+    for i, sc in enumerate(sb.get("scenes") or []):
+        gone = tuple(sorted((sc.get("staged") or {}).get("torn") or []))
+        if gone and "|" in (sc.get("setup") or "") and (sc.get("shot") or "") not in ("hands", "object"):
+            place, angle = sc["setup"].split("|", 1)
+            out.setdefault((place, angle, gone), []).append(i)
+    return out
+
+
+def draw_state_plates(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
+    """The place as the story has left it, from each angle a scene after the change looks from (the owner, 2026-12-08:
+    "khi dựng địa điểm ban đầu thì dựng cả địa điểm trong tình trạng thay đổi nếu có"). Drawn from the place as built,
+    from the same camera, with the 3D layout of what still stands: the same buildings and trees, the torn-down
+    landmarks' ground bare. Returns the pictures drawn."""
+    cid, new = ch["id"], []
+    for (place, angle, gone), idx in state_plates(sb).items():
+        base, f = plate(cid, place, angle), plate(cid, place, angle, gone)
+        if f.exists() or not base.exists():
+            continue
+        check()
+        view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
+        bo = None
+        try:
+            from . import blockout
+
+            job = blockout.angle_job(sb, place, angle, 1216, 832, f.with_name(f.stem + ".blockout.png"), gone)
+            bo = next(iter(blockout.render([job] if job else [])), None)
+        except (OSError, ValueError, KeyError, TypeError):
+            bo = None
+        names = " and the ".join(gone)
+        # positive words only (CFG 1): what the ground there IS, not what is missing
+        head = (f"Image 1 is a rough grey-box 3D model of {place} seen from this exact camera{f' ({view})' if view else ''}: "
+                "keep its layout and perspective. Image 2 is " if bo else "The reference image is ")
+        prompt = (f"{head}this same place from this same camera: draw it again exactly - the same buildings, hedges, trees, "
+                  f"materials, colours, light and drawing style. Where the {names} stood, the ground is now bare, trampled "
+                  "earth with a little scattered straw, open and flat. A deserted, quiet, empty place.")
+        _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + [base], people=False)
+        log(f"Vẽ {place} - góc {view or angle} sau khi {', '.join(gone)} bị dỡ (cảnh {', '.join(str(i + 1) for i in idx[:8])}).")
+        new.append({"place": place, "angle": angle, "gone": list(gone), "file": f, "scenes": idx})
+    return new
+
+
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The planned places from their camera positions, and the main objects: what the library has approved is taken
     as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
@@ -2459,7 +2536,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     setup = sc.get("setup") or ""
     if setup and shot not in ("hands", "object") and len(refs) < 4:
         place, angle = setup.split("|", 1)
-        f = plate(cid, place, angle)
+        f = scene_plate(cid, sc)
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
         if f.exists():   # a close view: for the drawing style (scene_boxes)
             refs.append((CLOSE_PLACE.format(place=place) if shot == "close" else f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
@@ -2541,7 +2618,7 @@ def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[
     setup = sc.get("setup") or ""
     if setup and (sc.get("shot") or "") != "close":
         place, angle = setup.split("|", 1)
-        f = plate(cid, place, angle)
+        f = scene_plate(cid, sc)
         if f.exists():
             base.append((f"{place}, the place where this scene happens{lit_by(sc)}", f))
     for name in sc.get("props") or []:
@@ -2760,7 +2837,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     setup = sc.get("setup") or ""
     if setup and (sc.get("shot") or "") not in ("hands", "object") and len(refs) - bool(lay) < len(tied) + 1 + (len(tied) < 3):   # as scene_refs: no wide place for a hands view
         place, angle = setup.split("|", 1)
-        f = plate(cid, place, angle)
+        f = scene_plate(cid, sc)
         if f.exists():
             # a close view gets it too, for the drawing style alone: with only a face to go by, Tập 4 scene 6 came out
             # in another, softer and more painted style than the scenes around it (the owner, 2026-12-07)
