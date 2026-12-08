@@ -532,6 +532,9 @@ STAGE_RULES = (
     "that state; `put` what is left of it (one leaning stake, stakes lying on the ground). A flashback to before it "
     "was built takes it too; it stands again by itself when the story comes back to a moment it was there; `put` it "
     "by its own name when the story builds it again.\n"
+    "- Never three or more people in view for more than two shots in a row: crowded shots one after another come out "
+    "with wrong faces and people moving seats between them. After two, frame the one who speaks or acts alone "
+    "(`medium`/`close`) or show hands or a thing (`insert`, with nobody else behind it).\n"
     "- The first scene of a place at a moment (a restage, coming into a new place) is normally `wide`, so the viewer "
     "sees who is where before the closer shots - unless its line is a strong moment that needs the face.\n"
     "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
@@ -911,6 +914,8 @@ def _cover_angle(sb: dict, place: str, cams: dict, camera: dict, plan: dict | No
 
 
 FACE_MIN = 0.36   # a figure this share of the frame's height has a face of ~40 px in a 768 px picture: drawn, not smeared
+CROWD_N = 3       # named people in view that make a crowded shot
+CROWD_RUN = 2     # crowded shots in a row before the next is framed on one person
 
 
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
@@ -927,6 +932,7 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
     first_seen: dict[str, int] = {}
     framed_keys: set[tuple[str, str]] = set()   # (place, moment) already shown once (rule f keeps the first one wide)
     framed_keys_last: dict[str, tuple[str, str]] = {}   # the (place, moment) of the shot before
+    crowd_run = {"n": 0}   # crowded shots in a row so far
     issues: list[str] = []
     for i, sc in enumerate(scenes):
         x = staged.get(i)
@@ -1131,6 +1137,14 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         crowd = [f for f in out["people"] if f["who"] not in about and f["facing"] != "back" and f["size"] < FACE_MIN]
         if len(about) == 1 and crowd and shot["frame"] == "wide" and not small:
             small = [f for f in out["people"] if f["who"] == about[0]]
+        # ... and a run of crowded shots is broken (the owner, 2026-12-08: "ảnh nhiều người mà lại dồn theo nhiều scene
+        # khác nhau thì nên tránh các layout nhiều người liên tục quá nhiều cảnh liên tiếp, rất dễ gây sai" - Tập 4
+        # 108-120, three or four people in nearly every shot: faces wrong, a stranger, seats changing from shot to shot):
+        # from the third crowded shot in a row, the one the scene is about is framed alone
+        many = len([f for f in out["people"] if f["who"] != "extra"]) >= CROWD_N
+        crowd_run["n"] = crowd_run["n"] + 1 if many else 0
+        if many and crowd_run["n"] > CROWD_RUN and not small and shot["frame"] != "insert":
+            small = [f for f in out["people"] if f["who"] in about][:1]
         near_on = str(x.get("closer") or "") if str(x.get("closer") or "") in s["people"] else ""
         if (small and not first_here or near_on) and shot["frame"] != "insert":
             who = near_on or min(small, key=lambda f: f["size"])["who"]
@@ -1142,6 +1156,8 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 if got_ and got_["size"] >= max(FACE_MIN, had * 1.3) and not floorplan.stuck(plan, o2["camera"]):
                     shot, out = {**shot, "frame": fr, "on": who, "over": "", "auto": "face to read", "was": shot["frame"]}, o2
                     seen = {f["who"] for f in out["people"]}
+                    if len([f for f in out["people"] if f["who"] != "extra"]) < CROWD_N:
+                        crowd_run["n"] = 0
                     break
             if shot.get("auto") == "face to read" and fr != (sc.get("shot") or "") and sc.get("shot") not in ("hands", "object"):
                 sc["shot"] = shot["frame"]
@@ -1150,6 +1166,13 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
             elif who not in seen and shot["frame"] != "insert" and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
                 issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
+        if shot["frame"] == "insert":
+            # a look at hands or a thing has nobody behind it but whose hands they are: Tập 4's inserts 100, 114, 118 and
+            # 120 kept four or five people of the meal behind the tray - the mat drawn standing over them, wrong faces, a
+            # stranger, two arms from nobody
+            # (but the one whose hands they are looks at stays: Tập 4 22, Thảo's hands with Huệ at the gate behind)
+            faces_ = str((s["people"].get(shot["on"]) or {}).get("faces") or "")
+            out = {**out, "people": [f for f in out["people"] if f["who"] in (shot["on"], faces_)]}
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
         if shot["frame"] == "insert" and shot["on"] in s["people"]:
             # whose hands they are sits on the daybed's edge, knees bent and feet down, the book on the lap (Tập 4 scene
