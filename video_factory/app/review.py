@@ -80,7 +80,8 @@ def scenes(vid: int) -> list[dict]:
         out.append({"i": i, "narration": (sc.get("narration") or "")[:300], "shot": sc.get("shot") or "", "place": sc.get("place") or "",
                     "cast": sc.get("cast") or [], "drawn": img.stat().st_mtime if img.exists() else 0,
                     "comment": r.get("comment", ""), "marks": len(r.get("shapes") or []), "noted": r.get("at", 0),
-                    "sketch": sk.stat().st_mtime if sk.exists() else 0, "sketch_comment": r.get("sketch_comment", "")})
+                    "sketch": sk.stat().st_mtime if sk.exists() else 0, "sketch_comment": r.get("sketch_comment", ""),
+                    "versions": count(vid, i)})
     return out
 
 
@@ -180,3 +181,70 @@ def board(vid: int) -> dict:
     return {"id": vid, "status": v.get("status"), "rows": rows,
             "gate": {k: g.get(k) for k in ("step", "opened", "stopped")} if g.get("step") == "board" else None,
             "site": site(vid)}
+
+
+# --- the versions of a scene's picture (jobs.keep_version; the owner, 2026-12-08: "bấm vào sẽ hiện ra nhiều phiên bản,
+# tôi có thể chọn lại version cũ được nếu thích")
+LABELS = {"thay-bang-ban-moi": "trước khi vẽ lại", "cat-di-ve-lai": "cất đi để vẽ lại", "chu-kenh-bao-sua": "trước khi sửa theo góp ý",
+          "thay-bang-anh-tai-len": "trước ảnh tải lên", "doi-sang-ban-khac": "trước khi bạn chọn bản khác", "nhap": "bản cũ"}
+
+
+def _vdir(vid: int, i: int) -> Path:
+    return jobs.scene_files(vid, i)[1].parent / "versions" / f"{i:03d}"
+
+
+def versions(vid: int, i: int) -> list[dict]:
+    """The picture in use, then every kept version newest first (images/versions/NNN, and images/old/NNN.png): {name,
+    url, at, label, current}. The same picture is listed once."""
+    img = jobs.scene_files(vid, i)[1]
+    files = [img] if img.exists() else []
+    d = _vdir(vid, i)
+    files += sorted(d.glob("*.png"), key=lambda f: f.stat().st_mtime, reverse=True) if d.exists() else []
+    old = img.parent / "old" / img.name
+    if old.exists():
+        files.append(old)
+    seen, out = {}, []
+    for f in files:
+        size = f.stat().st_size
+        raw = None
+        if size in seen:
+            raw = f.read_bytes()
+            if any(raw == g.read_bytes() for g in seen[size]):
+                continue
+        seen.setdefault(size, []).append(f)
+        rel = f.relative_to(jobs.project_dir(vid)).as_posix()
+        tag = f.stem.split("_", 1)[1] if f.parent == d and "_" in f.stem else ("" if f == img else "cat-di-ve-lai")
+        out.append({"name": "" if f == img else rel, "url": f"/files/{vid}/{rel}?{int(f.stat().st_mtime)}",
+                    "at": f.stat().st_mtime, "label": "đang dùng" if f == img else LABELS.get(tag, tag.replace("-", " ")),
+                    "current": f == img})
+    return out
+
+
+def count(vid: int, i: int) -> int:
+    """How many kept versions a scene has (cheap: the grid shows it on every card)."""
+    d = _vdir(vid, i)
+    old = jobs.scene_files(vid, i)[1].parent / "old" / f"{i:03d}.png"
+    return (len(list(d.glob("*.png"))) if d.exists() else 0) + old.exists()
+
+
+def choose(vid: int, i: int, name: str, running: bool = False) -> dict:
+    """Put a kept version back in use: the one in use now is kept as a version, the clip made from it dropped. While
+    the video runs, only a scene that has a picture now (one not being drawn) can be changed."""
+    n = len((jobs.load_storyboard(vid) or {}).get("scenes") or [])
+    if not 0 <= i < n:
+        raise IndexError("Không có cảnh này")
+    root = jobs.project_dir(vid).resolve()
+    src = (root / name).resolve()
+    img = jobs.scene_files(vid, i)[1]
+    ok_dirs = {_vdir(vid, i).resolve(), (img.parent / "old").resolve()}
+    if not name or src.parent not in ok_dirs or not src.is_file() or src.suffix != ".png":
+        raise ValueError("Không tìm thấy phiên bản này của cảnh.")
+    if running and not img.exists():
+        raise ValueError("Cảnh này đang được vẽ: đợi vẽ xong rồi chọn lại.")
+    jobs.keep_version(img, "doi-sang-ban-khac")
+    import shutil
+    shutil.copyfile(src, img)
+    img.touch()   # (newer than its references: not put aside as stale)
+    jobs.clip_file(vid, i).unlink(missing_ok=True)   # the clip is made from the picture
+    tag = src.stem.split("_", 1)[1] if "_" in src.stem else ""
+    return {"label": LABELS.get(tag, tag.replace("-", " ") or "bản cũ"), "versions": versions(vid, i)}

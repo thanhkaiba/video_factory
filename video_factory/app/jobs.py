@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import re
@@ -1395,6 +1396,28 @@ def faces_seen(sb: dict, sc: dict) -> list[tuple[str, str]]:
     return out[:2]
 
 
+def keep_version(img: Path, label: str) -> Path | None:
+    """A scene picture about to be replaced or put aside, kept as one of the scene's versions: images/versions/NNN/
+    <when drawn>_<label>.png (the owner, 2026-12-08: "trang review có hiện được các version của một cảnh, tôi có thể
+    chọn lại version cũ nếu thích"). The same picture is kept once. Returns the kept file, None when nothing was kept."""
+    try:
+        if not img.is_file():
+            return None
+        d = img.parent / "versions" / img.stem.split(".")[0]
+        d.mkdir(parents=True, exist_ok=True)
+        raw = img.read_bytes()
+        for f in d.glob("*.png"):
+            if f.stat().st_size == len(raw) and f.read_bytes() == raw:
+                return f
+        at = img.stat().st_mtime
+        out = d / f"{dt.datetime.fromtimestamp(at).strftime('%m%d-%H%M%S')}_{re.sub(r'[^a-z0-9-]+', '-', label.lower())[:30]}.png"
+        out.write_bytes(raw)
+        os.utime(out, (at, at))
+        return out
+    except OSError:
+        return None   # a version not kept never stops the drawing
+
+
 STATE_PLATE = re.compile(r"__(gone_[0-9a-f]{8}|night|dusk)(__|$)")   # sets.plate's state and hour pictures
 
 
@@ -1434,6 +1457,7 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
                 img.touch()   # (looked at against them: not asked again)
                 continue
         if newer:
+            keep_version(img, "cat-di-ve-lai")
             old = img.parent / "old"
             old.mkdir(exist_ok=True)
             img.replace(old / img.name)
@@ -2456,6 +2480,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
 
     def finish(i: int, keep: Path) -> None:
         img = img_of(i)
+        keep_version(img, "thay-bang-ban-moi")
         keep.replace(img)
         img.with_suffix(".best.png").unlink(missing_ok=True)
         state["done"] += 1
@@ -3064,6 +3089,7 @@ def run_pipeline(vid: int) -> None:
                 best_score = score
                 tmp.replace(best_file)
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), " + ("sinh lại." if attempt + 1 < tries else f"giữ lần thử tốt nhất ({best_score}/10)."))
+        keep_version(img, "thay-bang-ban-moi")
         if accepted:
             tmp.replace(img)
             best_file.unlink(missing_ok=True)

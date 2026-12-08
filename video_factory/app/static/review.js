@@ -94,7 +94,7 @@
     return `<button type="button" class="rvw-card ${has(r) ? "" : "rvw-empty"}" data-i="${r.i}" aria-label="Cảnh ${r.i + 1}${has(r) ? "" : " (chưa có)"}">
       ${has(r) ? `<img loading="lazy" alt="" src="${src(r)}">` : `<span class="rvw-wait">${sk() ? "Chưa phác thảo" : "Chưa vẽ"}</span>`}
       <span class="rvw-n">Cảnh ${r.i + 1}${r.shot ? ` · ${esc(r.shot)}` : ""}</span>
-      ${sk() ? "" : badge(r)}${fresh ? '<span class="rvw-new">mới</span>' : ""}${note ? `<span class="rvw-note" title="${esc(sk() ? r.sketch_comment : r.comment)}">💬${!sk() && r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
+      ${sk() ? "" : badge(r)}${fresh ? '<span class="rvw-new">mới</span>' : ""}${!sk() && r.versions ? `<span class="rvw-ver" title="${r.versions} phiên bản cũ: mở cảnh để xem và chọn lại">🗂${r.versions}</span>` : ""}${note ? `<span class="rvw-note" title="${esc(sk() ? r.sketch_comment : r.comment)}">💬${!sk() && r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
     </button>`;
   }
 
@@ -221,7 +221,8 @@
       <div class="rvw-stage"><div class="rvw-layer"><img alt="Ảnh cảnh ${i + 1}" src="${src(r)}"><canvas></canvas></div></div>
       <div class="rvw-side"><p class="rvw-said">${esc(r.narration)}</p><p class="muted">${esc(r.place)}${r.cast.length ? ` · ${r.cast.map(esc).join(", ")}` : ""}</p>
         <label for="rvw-c">${ofSketch ? "Góp ý cho phác thảo (vị trí, hướng máy, ai ở đâu)" : "Bình luận cho cảnh này"}</label><textarea id="rvw-c" rows="4" placeholder="Sai gì, cần sửa thế nào…"></textarea>
-        <div class="rvw-save"><button type="button" class="btn primary" data-act="save">Lưu ghi chú</button><span class="muted" id="rvw-saved"></span></div></div>`;
+        <div class="rvw-save"><button type="button" class="btn primary" data-act="save">Lưu ghi chú</button><span class="muted" id="rvw-saved"></span></div>
+        ${ofSketch ? "" : '<div class="rvw-vers"><b>Phiên bản</b> <span class="muted" id="rvw-vnote"></span><div class="rvw-vlist" id="rvw-vlist"></div><div class="row" id="rvw-vact" hidden><button type="button" class="btn primary small" data-act="use">Dùng bản này</button><button type="button" class="btn small" data-act="back">Về bản đang dùng</button></div></div>'}</div>`;
     document.body.append(v);
     const stage = v.querySelector(".rvw-stage"), layer = v.querySelector(".rvw-layer"), img = layer.querySelector("img"), cv = layer.querySelector("canvas"), ctx = cv.getContext("2d");
     let tool = "pen", color = COLORS[0], shapes = [], cur = null, z = 1, px = 0, py = 0, dirty = false;
@@ -257,11 +258,30 @@
     }
     const redraw = () => { ctx.clearRect(0, 0, cv.width, cv.height); [...shapes, ...(cur ? [cur] : [])].forEach((s) => paint(ctx, s, cv.width, cv.height)); };
     const at = (e) => { const b = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+    let fitted = false;
     img.onload = () => {
       cv.width = img.naturalWidth; cv.height = img.naturalHeight; layer.style.width = img.naturalWidth + "px"; layer.style.height = img.naturalHeight + "px";
+      if (fitted) { redraw(); return; }
+      fitted = true;
       fit();
       api(`/api/videos/${state.vid}/scenes/${i}/review`).then((d) => { shapes = (ofSketch ? d.sketch_shapes : d.shapes) || []; v.querySelector("#rvw-c").value = (ofSketch ? d.sketch_comment : d.comment) || ""; redraw(); }).catch(() => {});
     };
+    let vers = [], peek = null;   // the kept versions; the one shown on the stage instead of the picture in use
+    const vlist = v.querySelector("#rvw-vlist");
+    function drawVers() {
+      if (!vlist) return;
+      vlist.innerHTML = vers.map((x, k) => `<button type="button" class="rvw-vthumb ${(peek ? peek === x : x.current) ? "on" : ""}" data-v="${k}" title="${esc(x.label)} · ${new Date(x.at * 1000).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}">
+        <img loading="lazy" alt="" src="${x.url}"><small>${x.current ? "đang dùng" : esc(x.label)}</small></button>`).join("") || '<span class="muted">Chưa có bản cũ nào.</span>';
+      v.querySelector("#rvw-vnote").textContent = vers.length > 1 ? `${vers.length - 1} bản cũ` : "";
+      v.querySelector("#rvw-vact").hidden = !peek;
+      vlist.querySelectorAll("[data-v]").forEach((b) => { b.onclick = () => { const x = vers[+b.dataset.v]; showVer(x.current ? null : x); }; });
+    }
+    function showVer(x) {
+      peek = x; cv.style.visibility = x ? "hidden" : "";   // the marks belong to the picture in use
+      img.src = x ? x.url : src(state.rows[i]); drawVers();
+    }
+    const loadVers = () => vlist && api(`/api/videos/${state.vid}/scenes/${i}/versions`).then((d) => { vers = d.versions; drawVers(); }).catch(() => {});
+    loadVers();
     stage.addEventListener("wheel", (e) => { e.preventDefault(); const b = stage.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - b.left, e.clientY - b.top); }, { passive: false });
     let pinch = null, pan = null;
     stage.addEventListener("pointerdown", (e) => {
@@ -323,7 +343,16 @@
     v.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => goTo(+b.dataset.go); });
     const acts = { undo: () => { shapes.pop(); dirty = true; redraw(); }, clear: () => { shapes = []; dirty = true; redraw(); }, fit,
       in: () => { const b = stage.getBoundingClientRect(); zoomAt(1.3, b.width / 2, b.height / 2); }, out: () => { const b = stage.getBoundingClientRect(); zoomAt(1 / 1.3, b.width / 2, b.height / 2); },
-      save, close };
+      save, close, back: () => showVer(null),
+      use: async () => {
+        if (!peek) return;
+        try {
+          const d = await api(`/api/videos/${state.vid}/scenes/${i}/versions`, { method: "POST", body: JSON.stringify({ name: peek.name }) });
+          vers = d.versions; state.rows[i].drawn = Date.now() / 1000; state.rows[i].versions = vers.length - 1;
+          peek = null; cv.style.visibility = ""; img.src = src(state.rows[i]) + "&v=" + Date.now(); drawVers(); drawGrid();
+          v.querySelector("#rvw-saved").textContent = "Đã đổi sang bản đã chọn (bản trước được giữ lại).";
+        } catch (e) { v.querySelector("#rvw-saved").textContent = "Chưa đổi được: " + e.message; }
+      } };
     v.querySelectorAll("[data-act]").forEach((b) => { b.onclick = () => acts[b.dataset.act](); });
     function key(e) {
       if (e.target.tagName === "TEXTAREA") return;

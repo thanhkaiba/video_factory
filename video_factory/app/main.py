@@ -1526,6 +1526,7 @@ def upload_scene_image(vid: int, idx: int, file: UploadFile):
     if v["status"] not in ("review", "refs", "error", "cancelled"):
         _fail(ValueError("Chỉ đổi ảnh được khi video đang chờ ảnh tham khảo, chờ duyệt, hoặc đã dừng."))
     ch = db.get_channel(v["channel_id"])
+    jobs.keep_version(jobs.scene_files(vid, idx)[1], "thay-bang-anh-tai-len")
     _save_picture(file, jobs.scene_files(vid, idx)[1], images.size_for(ch["config"]["format"] if ch else "long"))
     jobs.clip_file(vid, idx).unlink(missing_ok=True)
     db.update_video(vid)
@@ -1554,6 +1555,31 @@ def api_pictures_only(vid: int):
     db.update_video(vid, status="queued", error="", meta={**(v.get("meta") or {}), "pictures_only": True})
     db.log(vid, "Chỉ vẽ ảnh: vẽ trên máy này và máy mượn, không thuê GPU, xong ảnh thì dừng.")
     return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/scenes/{idx}/versions")
+def api_scene_versions(vid: int, idx: int):
+    """Every version of a scene's picture kept so far, the one in use first (review.versions)."""
+    from . import review
+
+    _video(vid)
+    return {"versions": review.versions(vid, idx)}
+
+
+@app.post("/api/videos/{vid}/scenes/{idx}/versions")
+async def api_scene_version_choose(vid: int, idx: int, request: Request):
+    """The owner picks an older version of a scene's picture: it is put back in use, the one it replaces kept."""
+    from . import review
+
+    v = _video(vid)
+    body = await request.json()
+    try:
+        got = review.choose(vid, idx, str(body.get("name") or ""), running=v["status"] == "running")
+    except (ValueError, IndexError) as e:
+        _fail(e)
+    db.log(vid, f"Cảnh {idx + 1}: bạn chọn lại phiên bản ảnh {got['label']}.")
+    db.update_video(vid)
+    return {"ok": True, **got}
 
 
 @app.get("/api/videos/{vid}/board")
@@ -2097,6 +2123,7 @@ def video_fix(vid: int, body: dict):
             sc.pop("emoted", None)
             voice = True
         if "image" in what:
+            jobs.keep_version(img, "chu-kenh-bao-sua")
             img.unlink(missing_ok=True)
             jobs.alt_file(vid, i).unlink(missing_ok=True)
             sc.pop("alt_prompt", None)

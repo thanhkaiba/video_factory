@@ -605,3 +605,12 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .bd-note { color: #0a84ff; }
 .bd-text .btn { align-self: flex-start; }
 @media (max-width: 640px) { .bd-board { grid-template-columns: 1fr; } .bd-panel { grid-template-columns: 1fr; } }
+
+/* a scene's kept versions in the review viewer (review.js) */
+.rvw-ver { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; }
+.rvw-vers { margin-top: 12px; }
+.rvw-vlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 6px 0; max-height: 40vh; overflow: auto; }
+.rvw-vthumb { padding: 0; border: 2px solid transparent; border-radius: 4px; background: var(--surface-2); cursor: pointer; color: var(--text); font: inherit; text-align: left; }
+.rvw-vthumb.on { border-color: #0a84ff; }
+.rvw-vthumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 2px; }
+.rvw-vthumb small { display: block; padding: 2px 4px; font-size: 11px; line-height: 1.2; }
