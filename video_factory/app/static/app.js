@@ -177,6 +177,7 @@ const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000
 function gateLine(v) {
   const g = v.meta?.gate, nx = v.meta?.next_gate;
   if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
+  if (g && g.stopped && v.status === "gate" && g.step === "board") return `<div class="vstep" role="status">Chờ bạn duyệt <b>kịch bản hình ảnh</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
   if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
   if (nx && ["running", "queued"].includes(v.status) && nx.at > Date.now() / 1000 - 600) return `<div class="vstep muted" role="status">Lượt duyệt tới: ${esc(nx.title)} · khoảng <span data-count-to="${nx.at}">${mmssLeft(nx.at)}</span> nữa (ước tính)</div>`;
   return "";
@@ -184,6 +185,10 @@ function gateLine(v) {
 function gateCard(v) {
   const g = v.meta?.gate;
   if (!g || !["running", "queued", "gate"].includes(v.status)) return "";
+  if (g.step === "board")   // the storyboard: read on its own page (review.js), panel by panel
+    return `<div class="card gate"><b>Đạo diễn đã dàn xong ${(g.items || []).length} cảnh: mời bạn duyệt kịch bản hình ảnh.</b>
+      <p class="muted">Video đứng chờ đến khi bạn duyệt, không giữ máy GPU. Góp ý hay khoanh vùng trên cảnh nào thì đạo diễn dàn lại cảnh đó rồi mời bạn xem lại.</p>
+      <div class="row"><a class="btn primary" href="#/review/${v.id}/board">Mở kịch bản hình ảnh</a></div></div>`;
   const items = (g.items || []).map((it) => {
     const pics = (it.pics || []).map((p) => `<figure class="gpic"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" alt="${esc(p.label || it.title)}"></a>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ""}</figure>`).join("");
     const media = pics + (it.video ? `<video src="${it.video}" controls preload="metadata" class="gvid"></video>` : "") + (it.audio ? `<audio src="${it.audio}" controls preload="none"></audio>` : "");
@@ -310,7 +315,7 @@ function go(page, cid = null, sub = "overview") {
 function show(t) { go(t); }  // used by links inside pages
 function parseHash() {
   const p = location.hash.replace(/^#\/?/, "").split("/");
-  if (p[0] === "review" && +p[1]) return { page: "review", cid: null, sub: "overview", vid: +p[1] };   // the owner's review of a video's scenes
+  if (p[0] === "review" && +p[1]) return { page: "review", cid: null, sub: p[2] === "board" ? "board" : "overview", vid: +p[1] };   // the owner's review of a video's scenes
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
@@ -496,7 +501,7 @@ function render() {
   const el = $("#view");
   el.onclick = null;
   if (route.page === "home") renderHome(el);
-  else if (route.page === "review") { if (window.VFReview && route.vid) VFReview.render(el, route.vid); else location.replace("#/home"); }
+  else if (route.page === "review") { if (window.VFReview && route.vid) VFReview.render(el, route.vid, route.sub === "board" ? "board" : ""); else location.replace("#/home"); }
   else if (route.page === "queue") { listFilter = { cid: null, status: "work" }; renderQueue(el); }
   else if (route.page === "setup" && S.channels.length) { location.replace("#/home"); }   // the first-install guide: gone once there is a channel
   else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }

@@ -535,6 +535,11 @@ STAGE_RULES = (
     "- Never three or more people in view for more than two shots in a row: crowded shots one after another come out "
     "with wrong faces and people moving seats between them. After two, frame the one who speaks or acts alone "
     "(`medium`/`close`) or show hands or a thing (`insert`, with nobody else behind it).\n"
+    "- What the drawing gets wrong, so stage around it: a face under a third of the frame's height is smeared (come "
+    "closer on whom the line is about); five or more people in one frame come out with wrong faces and strangers; a "
+    "close-up of one with others beside them at a slant draws them at different sizes on the same bench (frame the "
+    "one alone); a look at hands seen from a person's own eyes stands the mat or the floor up over the others (show "
+    "the hands from the side, nobody behind); whoever speaks turns toward the camera, not their back.\n"
     "- The first scene of a place at a moment (a restage, coming into a new place) is normally `wide`, so the viewer "
     "sees who is where before the closer shots - unless its line is a strong moment that needs the face.\n"
     "- `angle`: the camera angle id of the place this scene is seen from (the shot then stays on that side of the "
@@ -783,6 +788,8 @@ def sketch(sb: dict, i: int, out: Path, render: Path | None = None) -> Path | No
         d.rectangle(box, outline=(200, 40, 40), width=1 if render and render.exists() else 3)
         d.text((max(2, box[0] + 4), max(fy + 2, box[1] + 3)), f"{as_.get(f['who'], f['who'])} ({f['pose']}, {f['facing']})"[:40],
                fill=(180, 20, 20), font=font)
+    (out.parent / "frame").mkdir(parents=True, exist_ok=True)
+    img.save(out.parent / "frame" / out.name)   # the frame alone, the board's panel (review.js)
     full.paste(img, (660, 10))
     img = full
     d = ImageDraw.Draw(img)
@@ -916,6 +923,7 @@ def _cover_angle(sb: dict, place: str, cams: dict, camera: dict, plan: dict | No
 FACE_MIN = 0.36   # a figure this share of the frame's height has a face of ~40 px in a 768 px picture: drawn, not smeared
 CROWD_N = 3       # named people in view that make a crowded shot
 CROWD_RUN = 2     # crowded shots in a row before the next is framed on one person
+CLOSE_KEEP = 0.6  # in a close-up, others under this share of its person's size are left out of the frame
 
 
 def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, log=None) -> list[str]:
@@ -1173,6 +1181,12 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # (but the one whose hands they are looks at stays: Tập 4 22, Thảo's hands with Huệ at the gate behind)
             faces_ = str((s["people"].get(shot["on"]) or {}).get("faces") or "")
             out = {**out, "people": [f for f in out["people"] if f["who"] in (shot["on"], faces_)]}
+        elif shot["frame"] == "close" and shot["on"] and not shot.get("over"):
+            # a close-up is of its one person: someone beside them, seen from a slant, comes out a third of their size on
+            # the same bench (Tập 4 106: Cường close, Bà Nhung and Ông Khoát beside him on the daybed - "ông Cường to quá")
+            big = next((f["size"] for f in out["people"] if f["who"] == shot["on"]), 0.0)
+            if big:
+                out = {**out, "people": [f for f in out["people"] if f["who"] == shot["on"] or f["size"] >= CLOSE_KEEP * big]}
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
         if shot["frame"] == "insert" and shot["on"] in s["people"]:
             # whose hands they are sits on the daybed's edge, knees bent and feet down, the book on the lap (Tập 4 scene
@@ -1223,6 +1237,53 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
 
 
 STAGED_KEYS = ("staged", "layout", "things", "horizon", "setup", "shot")
+
+
+def risks(sb: dict, i: int) -> list[str]:
+    """What in scene i's staging is known to come out wrong in the drawing (Tập 4's redraws, 2026-12-08), in a few
+    words for the owner's storyboard review (the owner: "đạo diễn nên né các pattern mà ảnh gen dễ lỗi"). The staging
+    already steers around most (rule f, the crowd run, inserts and close-ups of one); what is left is shown."""
+    scenes = sb.get("scenes") or []
+    sc = scenes[i]
+    st = sc.get("staged") or {}
+    if not st:
+        return []
+    def named(s_):
+        return [f for f in s_.get("layout") or [] if isinstance(f, dict) and f.get("who") and f["who"] != "extra"]
+    ppl, frame, out = named(sc), st.get("frame") or "", []
+    about = set(sc.get("speakers") or []) | set(sc.get("cast") or [])
+    if len(ppl) >= 5:
+        out.append(f"{len(ppl)} người trong khung: dễ sai mặt, thêm người lạ")
+    small = [f["who"] for f in ppl if f["who"] in about and f.get("facing") != "back" and float(f.get("size") or 0) < FACE_MIN]
+    if small and frame != "insert":
+        out.append("mặt nhỏ, dễ méo: " + ", ".join(small[:4]))
+    run = 0
+    for s_ in reversed(scenes[:i + 1]):
+        if len(named(s_)) < CROWD_N:
+            break
+        run += 1
+    if run > CROWD_RUN:
+        out.append(f"cảnh đông người thứ {run} liền nhau: dễ lệch chỗ ngồi giữa các cảnh")
+    looks_at = next((str(x.get("faces") or "") for x in st.get("present") or [] if x.get("who") == st.get("on")), "")
+    if frame == "insert" and any(f["who"] not in (st.get("on"), looks_at) for f in ppl):
+        out.append("cảnh cận tay mà vẫn có người phía sau")
+    sizes = [(f["who"], float(f.get("size") or 0)) for f in ppl if f.get("facing") != "back"]
+    if frame not in ("over_shoulder", "insert", "wide") and len(sizes) >= 2:
+        hi, lo = max(sizes, key=lambda x: x[1]), min(sizes, key=lambda x: x[1])
+        if lo[1] > .25 and hi[1] > 2.2 * lo[1]:
+            out.append(f"{hi[0]} to gấp {hi[1] / lo[1]:.0f} lần {lo[0]} trong cùng khung")
+    back = [w for w in sc.get("speakers") or [] if any(f["who"] == w and f.get("facing") == "back" for f in ppl)
+            and not (frame == "over_shoulder" and st.get("over") == w)]
+    if back:
+        out.append("người nói quay lưng: " + ", ".join(back))
+    seen = {f["who"] for f in ppl}
+    gone = [w for w in sc.get("cast") or [] if w not in seen]
+    if gone and frame not in ("insert",) and (sc.get("shot") or "") not in ("hands", "object"):
+        out.append("không thấy trong khung: " + ", ".join(gone[:4]))
+    extras = sum(1 for f in sc.get("layout") or [] if isinstance(f, dict) and f.get("who") == "extra")
+    if extras >= 3:
+        out.append(f"{extras} người qua đường: dễ thành nhân vật lạ")
+    return out
 
 
 def come_closer(sb: dict, wants: dict[int, str], aspect: float = 16 / 9) -> list[int]:

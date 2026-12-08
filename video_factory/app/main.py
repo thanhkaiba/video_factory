@@ -1556,6 +1556,40 @@ def api_pictures_only(vid: int):
     return {"ok": True}
 
 
+@app.get("/api/videos/{vid}/board")
+def api_board(vid: int):
+    """The storyboard as a board of panels, before anything is drawn (review.board)."""
+    from . import review
+
+    _video(vid)
+    return review.board(vid)
+
+
+@app.post("/api/videos/{vid}/board")
+async def api_board_answer(vid: int, request: Request):
+    """The owner's answer to the storyboard: "go" - approved, with the notes written on the board (the director stages
+    those scenes again and shows the board once more), or approved as it is."""
+    from . import review
+
+    v = _video(vid)
+    body = await request.json()
+    notes = review.board_notes(vid)
+    g = (v.get("meta") or {}).get("gate") or {}
+    if g.get("step") != "board":
+        _fail(ValueError("Video này không đang chờ duyệt kịch bản."))
+    try:
+        got = gates.answer(vid, "go", notes, "board", float(body["opened"]) if body.get("opened") is not None else None)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, f"Bạn gửi {len(notes)} góp ý cho kịch bản: đạo diễn dàn lại rồi mời bạn xem lại." if notes
+           else "Bạn duyệt kịch bản hình ảnh: bắt đầu vẽ.")
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)
+    return {"ok": True, "notes": len(notes), **got}
+
+
 @app.get("/api/videos/{vid}/scenes/{idx}/review")
 def api_scene_review(vid: int, idx: int):
     from . import review

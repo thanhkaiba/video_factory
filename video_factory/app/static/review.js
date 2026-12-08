@@ -85,7 +85,7 @@
   }
 
   // the sketches (projects/<vid>/sketch, sets.sketches): each scene's plan from above and its frame, before drawing
-  const sk = () => state.filter === "sketch";
+  const sk = () => state.filter === "sketch" || state.filter === "board";
   const has = (r) => (sk() ? r.sketch : r.drawn);
   const src = (r) => (sk() ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : `/files/${state.vid}/images/${pad(r.i)}.png?${Math.round(r.drawn)}`);
   function card(r) {
@@ -98,9 +98,60 @@
     </button>`;
   }
 
+  // ------------------------------------------------------------------ the storyboard board (review.board)
+  // the owner, 2026-12-08: "màn review kịch bản như truyện tranh, vượt qua từng scene, có thoại, có sắp xếp nhân vật
+  // tham gia, có cảnh đã dựng bằng blender, có các công cụ để comment khoanh vùng ... tôi duyệt thì mới tiếp đến bước gen ảnh"
+  const FRAME = { wide: "Toàn cảnh", medium: "Trung cảnh", close: "Cận cảnh", over_shoulder: "Qua vai", insert: "Cận tay / đồ vật", hands: "Cận tay", object: "Cận đồ vật" };
+  const FACE = { front: "nhìn ra", back: "quay lưng", left: "nghiêng trái", right: "nghiêng phải" };
+  function panel(r) {
+    const said = r.speakers.length ? `<p class="bd-line"><b>${r.speakers.map(esc).join(", ")}:</b> ${esc(r.narration)}</p>` : `<p class="bd-line bd-narr"><i>Lời dẫn:</i> ${esc(r.narration)}</p>`;
+    const who = r.people.filter((p) => p.who !== "extra").map((p) => `<span class="bd-chip${r.speakers.includes(p.who) ? " bd-talk" : ""}">${esc(p.who)}<small> · ${esc(FACE[p.facing] || p.facing || "")}</small></span>`).join("");
+    const extras = r.people.filter((p) => p.who === "extra").length;
+    const pic = r.img ? `/files/${state.vid}/sketch/frame/${pad(r.i)}.png?${Math.round(r.img)}` : r.sketch ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : "";
+    const note = r.comment || r.marks ? `<p class="bd-note">💬 ${esc(r.comment || "")}${r.marks ? ` <span class="muted">✎ ${r.marks} vùng khoanh</span>` : ""}</p>` : "";
+    return `<article class="bd-panel${r.changed ? " bd-changed" : ""}${r.comment || r.marks ? " bd-noted" : ""}" data-i="${r.i}">
+      <button type="button" class="bd-pic" data-open="${r.i}" aria-label="Mở cảnh ${r.i + 1} để góp ý, khoanh vùng">${pic ? `<img loading="lazy" alt="" src="${pic}">` : '<span class="rvw-wait">Chưa có phác thảo</span>'}
+        ${r.top ? `<img class="bd-map" loading="lazy" alt="Sơ đồ từ trên xuống" src="/files/${state.vid}/sketch/_parts/${pad(r.i)}_top.png?${Math.round(r.top)}">` : ""}
+        <span class="rvw-n">${r.i + 1}</span>${r.changed ? '<span class="rvw-new">đã dàn lại</span>' : ""}</button>
+      <div class="bd-text">
+        <p class="bd-head"><b>${esc(FRAME[r.frame] || r.frame || "")}</b>${r.on ? ` vào ${esc(r.on)}` : ""}${r.over ? ` (qua vai ${esc(r.over)})` : ""} <span class="muted">· ${esc(r.place)}${r.time ? ` · ${esc(r.time)}` : ""}</span></p>
+        ${said}
+        <div class="bd-who">${who || '<span class="muted">Không có người trong khung</span>'}${extras ? `<span class="bd-chip bd-extra">+${extras} người qua đường</span>` : ""}</div>
+        ${r.risks.length ? `<ul class="bd-risk">${r.risks.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+        ${note}
+        <button type="button" class="btn small" data-open="${r.i}">${r.comment || r.marks ? "Sửa góp ý" : "Góp ý / khoanh vùng"}</button>
+      </div></article>`;
+  }
+  function drawBoard(box) {
+    const rows = state.rows;
+    const g = state.gate, noted = rows.filter((r) => r.comment || r.marks).length, risky = rows.filter((r) => r.risks.length).length;
+    const bar = g ? `<div class="bd-bar card gate"><b>${g.stopped ? "Video đang chờ bạn duyệt kịch bản" : "Kịch bản"} · ${rows.length} cảnh · ⚠ ${risky} cảnh có chỗ dễ lỗi · 💬 ${noted} cảnh có góp ý</b>
+        <p class="muted">Bấm vào ảnh của cảnh để khoanh vùng, viết góp ý. ${noted ? "Gửi góp ý: đạo diễn dàn lại những cảnh đó rồi mời bạn xem lại." : "Không có góp ý: duyệt là app bắt đầu vẽ ảnh."}</p>
+        <div class="row"><button type="button" class="btn primary" id="bd-go">${noted ? `Gửi ${noted} góp ý, dàn lại` : "Duyệt kịch bản, bắt đầu vẽ"}</button>
+        <button type="button" class="btn small" data-bf="${state.bf === "risk" ? "all" : "risk"}">${state.bf === "risk" ? "Hiện mọi cảnh" : "Chỉ cảnh có ⚠ / 💬 / đã dàn lại"}</button></div></div>`
+      : `<p class="muted">Video không ở bước duyệt kịch bản: xem để tham khảo, góp ý lúc này chỉ được lưu lại.</p>`;
+    const shown = state.bf === "risk" ? rows.filter((r) => r.risks.length || r.comment || r.marks || r.changed) : rows;
+    box.className = "bd-board";
+    box.innerHTML = bar + (shown.map(panel).join("") || '<p class="muted">Không có cảnh nào.</p>');
+    box.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => openViewer(+b.dataset.open); });
+    box.querySelectorAll("[data-bf]").forEach((b) => { b.onclick = () => { state.bf = b.dataset.bf; drawBoard(box); }; });
+    const go = box.querySelector("#bd-go");
+    if (go) go.onclick = async () => {
+      go.disabled = true;
+      try {
+        const d = await api(`/api/videos/${state.vid}/board`, { method: "POST", body: JSON.stringify({ opened: g.opened }) });
+        go.textContent = d.notes ? `Đã gửi ${d.notes} góp ý: đạo diễn đang dàn lại…` : "Đã duyệt: app bắt đầu vẽ.";
+      } catch (e) { go.disabled = false; go.textContent = "Chưa gửi được: " + e.message; }
+    };
+    document.querySelector("#rvw-count").textContent = `${rows.length} cảnh`;
+    return true;
+  }
+
   function drawGrid() {
     const box = document.querySelector("#rvw-grid");
     if (!box) return false;
+    if (state.filter === "board") return drawBoard(box);
+    box.className = "rvw-grid";
     const rows = state.rows.filter((r) => ["all", "sketch"].includes(state.filter)
       || (state.filter === "drawn" ? r.drawn : state.filter === "kept" ? verdict(r).st === "kept" : state.filter === "again" ? verdict(r).rej > 0 : r.comment || r.marks));
     box.innerHTML = (sk() && state.site ? `<a class="rvw-card" href="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}"><span class="rvw-n">Sơ đồ khu nhà</span></a>` : "")
@@ -115,6 +166,17 @@
 
   async function load() {
     if (!document.querySelector("#rvw-grid")) { clearInterval(state.timer); state.timer = null; return; }
+    if (state.filter === "board") {
+      try {
+        const d = await api(`/api/videos/${state.vid}/board`);
+        const k = JSON.stringify([d.gate, d.rows.map((r) => [r.img, r.comment, r.marks, r.changed, r.risks.length])]);
+        if (k !== state.boardKey || !state.rows.length || state.rows[0].risks === undefined) {
+          state.boardKey = k; state.rows = d.rows.map((r) => ({ ...r, sketch_comment: r.comment })); state.gate = d.gate; drawGrid();
+        }
+        document.querySelector("#rvw-step").textContent = d.gate ? "" : d.status || "";
+      } catch (e) { document.querySelector("#rvw-grid").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+      return;
+    }
     try {
       const key = () => JSON.stringify([state.site, state.rows.map((r) => [r.drawn, r.comment, r.marks, r.sketch, r.sketch_comment]), state.logAfter, Object.keys(state.words).length]);
       const before = key();
@@ -125,16 +187,17 @@
     } catch (e) { document.querySelector("#rvw-grid").innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
   }
 
-  function render(el, vid) {
-    state = { ...state, vid, rows: [], opened: Date.now() / 1000, hist: {}, logAfter: 0, words: {}, histAt: 0, rejs: [], passId: 0 };
+  function render(el, vid, mode) {
+    state = { ...state, vid, rows: [], opened: Date.now() / 1000, hist: {}, logAfter: 0, words: {}, histAt: 0, rejs: [], passId: 0, boardKey: "", gate: null, bf: state.bf || "all",
+      filter: mode === "board" ? "board" : state.filter === "board" ? "all" : state.filter };
     el.innerHTML = `<section class="card rvw"><div class="head"><h2>Duyệt cảnh · video #${vid}</h2><span class="muted" id="rvw-count"></span></div>
       <p class="muted" id="rvw-step"></p>
       <div class="rvw-sum" id="rvw-sum"></div>
-      <div class="rvw-bar2"><div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "🖼 Đã vẽ"], ["again", "↻ Bị vẽ lại"], ["kept", "⚠ Giữ bản lỗi"], ["noted", "💬 Có ghi chú"], ["sketch", "✏️ Phác thảo"]].map(([k, t]) => `<button type="button" class="btn small ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div class="rvw-bar2"><div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "🖼 Đã vẽ"], ["again", "↻ Bị vẽ lại"], ["kept", "⚠ Giữ bản lỗi"], ["noted", "💬 Có ghi chú"], ["sketch", "✏️ Phác thảo"], ["board", "📖 Kịch bản"]].map(([k, t]) => `<button type="button" class="btn small ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
       <div class="seg rvw-scope" role="group" aria-label="Tính từ">${[["pass", "Lượt này"], ["all", "Mọi lượt"]].map(([k, t]) => `<button type="button" data-scope="${k}" aria-pressed="${state.scope === k}">${t}</button>`).join("")}</div></div>
       <div id="rvw-grid" class="rvw-grid"><p class="muted">Đang tải…</p></div></section>`;
     el.querySelectorAll("[data-scope]").forEach((b) => { b.onclick = () => { state.scope = b.dataset.scope; localStorage.setItem("vf-rvw-scope", state.scope); el.querySelectorAll("[data-scope]").forEach((x) => x.setAttribute("aria-pressed", x === b)); readLogs([]); drawGrid(); }; });
-    el.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { state.filter = b.dataset.f; el.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("primary", x === b)); drawGrid(); }; });
+    el.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const was = state.filter; state.filter = b.dataset.f; el.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("primary", x === b)); if ((was === "board") !== (state.filter === "board")) { state.rows = []; state.boardKey = ""; load(); } else drawGrid(); }; });
     load();
     clearInterval(state.timer);
     state.timer = setInterval(() => { if (!document.hidden) load(); }, 8000);   // a scene shows as soon as it is drawn
@@ -242,10 +305,12 @@
       try {
         await api(`/api/videos/${state.vid}/scenes/${i}/review`, { method: "POST", body: JSON.stringify({ comment, shapes, of: ofSketch ? "sketch" : "picture", png: shapes.length ? out.toDataURL("image/png") : "" }) });
         dirty = false; v.querySelector("#rvw-saved").textContent = "Đã lưu " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-        Object.assign(state.rows[i], ofSketch ? { sketch_comment: comment } : { comment, marks: shapes.length }); drawGrid();
+        Object.assign(state.rows[i], ofSketch ? { sketch_comment: comment } : { comment, marks: shapes.length });
+        if (state.filter === "board") Object.assign(state.rows[i], { comment, marks: shapes.length });
+        drawGrid();
       } catch (e) { v.querySelector("#rvw-saved").textContent = "Chưa lưu được: " + e.message; }
     }
-    const said = () => (ofSketch ? state.rows[i].sketch_comment : state.rows[i].comment) || "";
+    const said = () => (state.filter === "board" ? state.rows[i].comment : ofSketch ? state.rows[i].sketch_comment : state.rows[i].comment) || "";
     const close = async () => { if (dirty || v.querySelector("#rvw-c").value !== said()) await save(); v.remove(); document.removeEventListener("keydown", key); };
     const goTo = async (d) => {
       const drawn = state.rows.filter((x) => (ofSketch ? x.sketch : x.drawn)).map((x) => x.i), k = drawn.indexOf(i), n = drawn[k + d];

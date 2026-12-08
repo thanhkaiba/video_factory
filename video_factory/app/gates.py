@@ -20,7 +20,7 @@ import time
 from . import config, db
 
 POLL = 2   # seconds between looks at the owner's answer
-STEPS = {"cast": "Bộ ảnh nhân vật", "places": "Địa điểm và đồ vật chính", "pictures": "Ảnh các cảnh và lồng tiếng",
+STEPS = {"board": "Kịch bản hình ảnh", "cast": "Bộ ảnh nhân vật", "places": "Địa điểm và đồ vật chính", "pictures": "Ảnh các cảnh và lồng tiếng",
          "clips": "Hai clip đầu"}
 
 
@@ -108,7 +108,8 @@ def _idle_run(idle, ev: threading.Event, log) -> None:
         log(f"Việc làm tranh thủ lúc chờ duyệt chưa xong ({str(e)[:200]}): làm tiếp sau.")
 
 
-def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_text=lambda t: None, idle=None) -> dict:
+def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_text=lambda t: None, idle=None,
+        hold: bool = False) -> dict:
     """Open the gate and wait for the owner. Returns {"notes": {id: text}, "ids": [...]} once they press "Duyệt và đi
     tiếp" (notes may be empty). Raises GateStop on "Dừng" or after minutes() without an answer. An answer given while
     the video was stopped at this gate is taken at once. `check` is called while waiting (a cancel ends the wait).
@@ -119,6 +120,19 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
     prev = (m.get("gates_done") or {}).get(step)
     if prev:   # answered before (the fixes not acted on yet: the caller does it now)
         return prev
+    if hold:
+        # a stop that waits as long as the owner likes (the storyboard, before any picture: the owner, 2026-12-08 "tôi
+        # duyệt thì mới tiếp đến bước gen ảnh"): never passed by gates_auto, no GPU held - the video stops here at once
+        # and the owner's answer on the page queues it again
+        ans, g = m.get("gate_answer") or {}, m.get("gate") or {}
+        if ans.get("step") == step and g.get("step") == step and ans.get("action") == "go":
+            return _accept(vid, step, ans)
+        if not (g.get("step") == step and g.get("stopped")):
+            _save(vid, gate={"step": step, "title": STEPS.get(step, step), "items": items, "opened": time.time(),
+                             "deadline": 0, "stopped": True, "why": "chờ bạn duyệt"}, gate_answer=None, next_gate=None)
+            db.notify(vid, "review", f"Đến lượt bạn duyệt: {STEPS.get(step, step)} ({len(items)} cảnh). Video chờ đến khi "
+                                     f"bạn duyệt, không giữ máy GPU.")
+        raise GateStop(f"Chờ bạn duyệt {STEPS.get(step, step)} ({len(items)} cảnh) trước khi vẽ ảnh.")
     if auto(vid):   # the owner reviews nothing: passed at once (the AI's checks of each picture and clip are the review)
         ids = [str(it.get("id")) for it in items]
         with _lock:
@@ -242,6 +256,15 @@ def answer(vid: int, action: str, notes: dict, step: str = "", opened: float | N
             raise LookupError("Trang đang hiện một bước duyệt đã qua: tải lại để thấy bước hiện tại.")
         _save(vid, gate_answer={"step": g["step"], "action": action, "notes": notes or {}, "at": time.time()})
         return {"step": g["step"], "resume": bool(g.get("stopped")) and action == "go"}
+
+
+def again(vid: int, step: str) -> None:
+    """The owner's notes on a stop that waits (hold) were acted on: the stop is asked again, with what changed."""
+    with _lock:
+        m = _meta(vid)
+        d = dict(m.get("gates_done") or {})
+        d.pop(step, None)
+        _save(vid, gates_done=d)
 
 
 def clear(vid: int) -> None:

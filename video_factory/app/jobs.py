@@ -1062,6 +1062,65 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
     return True
 
 
+def _board_gate(vid: int, ch: dict, sb: dict, log) -> None:
+    """The storyboard review (the owner, 2026-12-08: "báo tôi review kịch bản, làm một màn review kịch bản như truyện
+    tranh ... tôi duyệt thì mới tiếp đến bước gen ảnh"): once the director has staged every scene, the video stops and
+    waits - as long as it takes, no GPU held - while the owner reads the board (review.js: each scene's line, who is
+    in it and where, its 3D blockout, what is known to come out wrong) and notes or marks scenes. Notes go back to
+    the director, who stages those scenes again; the board is shown again with them; "Duyệt" lets the drawing start.
+    Channel setting board_review (on unless set false). A video that has pictures already began before this stop."""
+    from . import review
+
+    if (ch.get("config") or {}).get("board_review") is False:
+        return
+    n = len(sb["scenes"])
+    staged = [i for i, sc in enumerate(sb["scenes"]) if sc.get("staged")]
+    if not staged:
+        return
+    if gates.done(vid, "board") is None and any(scene_files(vid, i)[1].exists() for i in range(n)):
+        return
+    for _round in range(20):   # each round: the owner's notes acted on, the board shown again
+        g = gates.done(vid, "board")
+        if g and g.get("applied"):
+            return
+        if not g:
+            changed = {int(x) for x in ((_meta_of(vid).get("board_changed")) or [])}
+            items = [{"id": str(i), "changed": i in changed} for i in staged]
+            g = gates.ask(vid, "board", items, log, check=lambda: _check(vid), hold=True)
+        notes = {int(k): v for k, v in (g.get("notes") or {}).items() if str(k).isdigit() and int(k) < n}
+        if not notes:
+            gates.applied(vid, "board")
+            log("Bạn đã duyệt kịch bản hình ảnh: bắt đầu vẽ.")
+            return
+        log(f"Đạo diễn dàn lại {len(notes)} cảnh theo góp ý của bạn trên kịch bản.")
+        before = {i: sets.blocking_key(sc) for i, sc in enumerate(sb["scenes"])}
+        aspect = (lambda w_, h_: w_ / h_)(*images.size_for(ch["config"].get("format") or "16:9"))
+        sets.stage(ch, sb, log, aspect=aspect, notes={i: f"THE OWNER, reading the storyboard: {t}" for i, t in notes.items()})
+        changed = {i for i, sc in enumerate(sb["scenes"]) if sets.blocking_key(sc) != before.get(i)} | set(notes)
+        try:
+            sets.reword(ch, sb, log, only=changed)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the director's words stand
+            log(f"Chưa viết lại được lời tả theo bố cục mới ({str(e)[:160]}).")
+        save_storyboard(vid, sb)
+        try:
+            folder = project_dir(vid) / "sketch"
+            renders = blockout.scenes(sb, folder / "3d", 960, 540, only=sorted(changed))
+            for i in sorted(changed):
+                sets.sketch(sb, i, folder / f"{i:03d}.png", renders.get(i))
+        except Exception as e:  # noqa: BLE001 - the board shows the words without a new sketch
+            log(f"Chưa vẽ lại được phác thảo ({str(e)[:120]}).")
+        review.board_done(vid, list(notes))
+        db.update_video(vid, meta={**_meta_of(vid), "board_changed": sorted(changed)})
+        gates.again(vid, "board")
+        log(f"Đã dàn lại {len(changed)} cảnh: mời bạn xem lại kịch bản.")
+
+
+def _meta_of(vid: int) -> dict:
+    return dict(((db.get_video(vid) or {}).get("meta") or {}))
+
+
 PICTURE_S = 50   # about how long one picture takes on the rented card (with its check): the page's countdown
 
 
@@ -2852,6 +2911,7 @@ def run_pipeline(vid: int) -> None:
         if prep is not None and not _sets_take(prep, sb, vid, log):
             use_sets = False
     if use_sets:
+        _board_gate(vid, ch, sb, log)   # the owner reads the storyboard before anything is drawn
         _sets_gates(vid, ch, sb, log, qa)
     # FLUX 3 Klein draws the blocked scenes from its own layout boxes (sets.scene_boxes): on the rented 4090 it gave the
     # right number of people, where and how big the director put them, where words alone added people (Tập 4 trial,

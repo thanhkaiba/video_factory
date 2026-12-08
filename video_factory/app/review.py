@@ -88,3 +88,95 @@ def site(vid: int) -> float:
     """When the map of the places (sets.draw_site) was drawn, 0 when there is none."""
     f = jobs.project_dir(vid) / "sketch" / "site.png"
     return f.stat().st_mtime if f.exists() else 0
+
+
+# --- the storyboard board (the owner, 2026-12-08: "màn review kịch bản như truyện tranh, vượt qua từng scene, có
+# thoại, có sắp xếp nhân vật tham gia, có cảnh đã dựng bằng blender, có các công cụ để comment khoanh vùng")
+SKETCH_FRAME = (660, 10, 960, 540, 1630, 700)   # the frame's box inside sets.sketch's picture, and that picture's size
+
+
+def where(shapes: list[dict]) -> str:
+    """The owner's marks on a sketch, in words for the director: which part of the frame (or of the map) each covers,
+    and the words written on it."""
+    fx, fy, fw, fh, W, H = SKETCH_FRAME
+    out = []
+    for s in shapes or []:
+        pts = s.get("pts") or []
+        if s.get("tool") == "text":
+            out.append(f'wrote "{s.get("text", "")}"')
+            continue
+        if len(pts) < 2:
+            continue
+        xs, ys = [p[0] * W for p in pts], [p[1] * H for p in pts]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        if cx < fx:
+            out.append("marked a spot on the map seen from above")
+            continue
+        u, v = (cx - fx) / fw, (cy - fy) / fh
+        side = "left" if u < 1 / 3 else "right" if u > 2 / 3 else "middle"
+        hight = "top" if v < 1 / 3 else "bottom" if v > 2 / 3 else "middle"
+        out.append(f"{'circled' if s.get('tool') in ('rect', 'ellipse') else 'marked'} the {hight}-{side} of the frame"
+                   if (side, hight) != ("middle", "middle") else "marked the middle of the frame")
+    return "; ".join(dict.fromkeys(out))
+
+
+def board_notes(vid: int) -> dict[str, str]:
+    """The owner's notes on the board not acted on yet: {scene: the comment and where the marks are}."""
+    sb = jobs.load_storyboard(vid) or {}
+    out = {}
+    for i in range(len(sb.get("scenes") or [])):
+        r = get(vid, i)
+        text, marks = str(r.get("sketch_comment") or "").strip(), where(r.get("sketch_shapes") or [])
+        if text or marks:
+            out[str(i)] = (text + (f" (the owner {marks})" if marks else "")).strip()
+    return out
+
+
+def board_done(vid: int, scenes: list[int]) -> None:
+    """Notes acted on: kept as history, off the board (the next approval does not send them again)."""
+    d = _dir(vid)
+    for i in scenes:
+        r = get(vid, i)
+        if not (r.get("sketch_comment") or r.get("sketch_shapes")):
+            continue
+        hist = list(r.get("sketch_done") or [])
+        hist.append({"comment": r.get("sketch_comment", ""), "shapes": r.get("sketch_shapes") or [], "at": time.time()})
+        r.update(sketch_comment="", sketch_shapes=[], sketch_done=hist[-10:])
+        (d / f"{i:03d}.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        (d / f"{i:03d}_sketch.png").unlink(missing_ok=True)
+
+
+def board(vid: int) -> dict:
+    """Every scene as a panel of the board: its line and who says it, who is in view and where they face, the shot,
+    the place and the hour, the 3D frame and the map, what is known to come out wrong, the owner's notes."""
+    from . import sets
+
+    sb = jobs.load_storyboard(vid) or {}
+    root = jobs.project_dir(vid) / "sketch"
+    v = (jobs.db.get_video(vid) or {})
+    m = v.get("meta") or {}
+    g = m.get("gate") or {}
+    changed = set(m.get("board_changed") or []) if g.get("step") == "board" else set()
+    rows = []
+    for i, sc in enumerate(sb.get("scenes") or []):
+        st = sc.get("staged") or {}
+        r = get(vid, i)
+        fr, sk, top = root / "frame" / f"{i:03d}.png", root / f"{i:03d}.png", root / "_parts" / f"{i:03d}_top.png"
+        try:
+            risk = sets.risks(sb, i)
+        except Exception:  # noqa: BLE001 - the board shows without it
+            risk = []
+        rows.append({"i": i, "narration": sc.get("narration") or "", "speakers": sc.get("speakers") or [],
+                     "cast": sc.get("cast") or [], "place": sc.get("place") or "", "time": st.get("time") or "",
+                     "frame": st.get("frame") or sc.get("shot") or "", "on": st.get("on") or "", "over": st.get("over") or "",
+                     "view": st.get("view") or "", "chapter": sc.get("chapter") or "",
+                     "people": [{"who": f.get("who"), "pose": f.get("pose"), "facing": f.get("facing")}
+                                for f in sc.get("layout") or [] if isinstance(f, dict)],
+                     "risks": risk, "changed": i in changed,
+                     "img": fr.stat().st_mtime if fr.exists() else 0, "sketch": sk.stat().st_mtime if sk.exists() else 0,
+                     "top": top.stat().st_mtime if top.exists() else 0,
+                     "comment": r.get("sketch_comment", ""), "marks": len(r.get("sketch_shapes") or []),
+                     "done": len(r.get("sketch_done") or [])})
+    return {"id": vid, "status": v.get("status"), "rows": rows,
+            "gate": {k: g.get(k) for k in ("step", "opened", "stopped")} if g.get("step") == "board" else None,
+            "site": site(vid)}
