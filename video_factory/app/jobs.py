@@ -295,13 +295,17 @@ def _set_brief(ch: dict, cfg: dict, sb: dict, sc: dict, size: tuple[int, int], b
     Module-level so the rehearsal on this PC (dryrun.py) builds exactly what the drawing gets."""
     # a picture with nobody in it (an object, a place): no words about bodies at all, the style's included
     anyone = bool(sc.get("cast")) or bool(_PEOPLE.search(images.positive(sc.get("image_prompt") or "")))
-    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    prompt = _full_prompt(cfg, sc["image_prompt"] + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
+    # the place as the story has left it (a pulled-down pen not named), none for an insert; an insert's words without
+    # the people around it (sets.drawn_words)
+    here = sets.place_look(sb, sc)
+    own = sets.only_what_is_close(sc["image_prompt"], [c["name"] for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")
+                                                        and c["name"] != (sc.get("staged") or {}).get("on")]) if sets.close_only(sc) else sc["image_prompt"]
+    prompt = _full_prompt(cfg, own + (f" {note}" if note else ""), sb, place_look=here, people=anyone)
     if boxes:   # FLUX 3 Klein: the director's blocking as the model's own layout boxes, each person with their face
         got, head, table = sets.scene_boxes(ch, sb, sc, size)
         if table:
             # the words written from that same blocking (sets.reword): one truth for the model
-            said = sets.words(sc)
+            said = sets.drawn_words(sc, sb)
             named = bool(sc.get("layout")) and said != sc["image_prompt"]
             prompt = _full_prompt(cfg, said + (f" {note}" if note else ""), sb, place_look=here, people=anyone, named=named)
             return f"{head} {prompt} {table}", got
@@ -1361,8 +1365,7 @@ def _usable(path: Path) -> bool:
 
 def _asks(sb: dict, sc: dict) -> str:
     """What a scene's picture is asked to show: its prompt and its place's look (both go into what is drawn)."""
-    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
-    return f"{sets.words(sc)} {here}"
+    return f"{sets.drawn_words(sc, sb)} {sets.place_look(sb, sc)}"
 
 
 def people_words(sc: dict, looks: dict[str, str]) -> str:
@@ -1471,7 +1474,7 @@ def stale_pictures(vid: int, ch: dict, cfg: dict, sb: dict, boxes: bool, log=Non
 def _seen_as(sb: dict, sc: dict) -> dict:
     """The scene as its picture check reads it: with its place's look, which is drawn into the picture too (the check
     saw the prompt alone, and a thing the place's look asked for came out as a fault no one wanted)."""
-    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+    here = sets.place_look(sb, sc)   # as it is drawn: what is pulled down by now left out, none for an insert
     # the moment around it: the check judged each picture alone and missed a scene's place in the story (the owner,
     # Tập 4: "review the story's context")
     all_ = sb.get("scenes") or []
@@ -1485,7 +1488,7 @@ def _seen_as(sb: dict, sc: dict) -> dict:
     from . import rules
 
     sc["live_note"] = str(rules.hook("check_note", "", sc) or "")   # data/rules/hooks.py, read live
-    said = sets.words(sc)   # the same words the drawing got (those written from the computed blocking, when it has them)
+    said = sets.drawn_words(sc, sb)   # the same words the drawing got (those written from the computed blocking, when it has them)
     return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
 
 
@@ -3070,7 +3073,10 @@ def run_pipeline(vid: int) -> None:
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
         tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
         for attempt in range(tries):
-            paint(prompt, refs, tmp)
+            # on whichever ComfyUI is free, like the main pass: with the pictures on the owner's other machines this one
+            # has no ComfyUI running, and the continuity pass's redraw of Tập 4's scene 90 failed on 127.0.0.1:8188
+            with images.drawing_on():
+                paint(prompt, refs, tmp)
             if not qa:
                 accepted = True
                 break

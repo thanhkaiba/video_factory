@@ -1283,7 +1283,23 @@ def risks(sb: dict, i: int) -> list[str]:
     extras = sum(1 for f in sc.get("layout") or [] if isinstance(f, dict) and f.get("who") == "extra")
     if extras >= 3:
         out.append(f"{extras} người qua đường: dễ thành nhân vật lạ")
+    other = elsewhere(sb, sc)
+    if other:
+        out.append(f"lời tả ở {other} nhưng cảnh đặt ở {sc.get('place') or '?'}")
     return out
+
+
+def elsewhere(sb: dict, sc: dict) -> str:
+    """Another of the story's places that the scene's own words open in, when the scene is set somewhere else: Tập 4's
+    scene 90 said "Inside a dim smoke-blackened thatched kitchen hut" but was set in the courtyard, and was drawn there
+    with the whole family around (the owner, 2026-12-08). '' when the words fit the place."""
+    first = re.split(r"(?<=[.!?])\s+", words(sc).strip(), maxsplit=1)[0].lower()
+    core = lambda n: re.sub(r"^(?:the|a|an)\s+", "", str(n or "").lower()).strip()   # noqa: E731
+    here = core(sc.get("place"))
+    if not first or (here and here in first):
+        return ""
+    return next((p["name"] for p in sb.get("places") or [] if isinstance(p, dict) and p.get("name")
+                 and core(p["name"]) != here and len(core(p["name"])) > 4 and core(p["name"]) in first), "")
 
 
 def come_closer(sb: dict, wants: dict[int, str], aspect: float = 16 / 9) -> list[int]:
@@ -1697,6 +1713,74 @@ def words(sc: dict) -> str:
     return sc.get("image_prompt") or ""
 
 
+_HANDS = re.compile(r"\b(?:hands?|fingers?|palms?|fists?|knuckles?|forearms?|thumbs?|wrists?)\b", re.I)
+_SOMEONE = re.compile(r"\b\d+-year-old\b|\b(?:man|woman|men|women|boy|girl|people|crowd|villagers?|family|guests?|figures?)\b", re.I)
+BLUR_BEHIND = "Behind, only a soft out-of-focus blur of the place's colours."
+
+
+def close_only(sc: dict) -> bool:
+    """A view of hands or a thing up close (an insert): what it is about fills the frame, nobody else is in it."""
+    return (sc.get("shot") or "") in ("hands", "object") or (sc.get("staged") or {}).get("frame") == "insert"
+
+
+def hands_words(sc: dict) -> bool:
+    """The picture's words show hands: only then the owner's-eye hands view and a box of hands (Tập 4 scene 39, a foot
+    stepping onto a boat, got two hands from the bottom edge three times)."""
+    return bool(_HANDS.search(words(sc)))
+
+
+def only_what_is_close(text: str, names: list[str] | None = None) -> str:
+    """An insert's words without the people around: the director wrote the whole New Year meal behind a hand on a basket
+    (Tập 4 scenes 100, 103, 114, 118, 120: the owner, "toàn nhân vật lạ, nên tập trung vào đôi tay và thúng"), and every
+    one of them was drawn, faces and all, looking at the camera. A sentence about the hands' owner (it names the hands)
+    stays; one about anyone else goes, and the background is said to be a soft blur."""
+    named = re.compile(r"(?<![\w])(?:" + "|".join(re.escape(n) for n in names) + r")(?![\w])") if names else None
+    parts = re.split(r"(?<=[.!?])\s+", str(text or "").strip())
+    keep = [p for p in parts if _HANDS.search(p) or not (_SOMEONE.search(p) or (named and named.search(p)))]
+    if len(keep) == len(parts):
+        return str(text or "")
+    return " ".join(keep + [BLUR_BEHIND]).strip()
+
+
+def without_torn(text: str, gone: list[str] | tuple[str, ...]) -> str:
+    """A place's words without what the story has pulled down by this scene: the back garden's look still said "a duck
+    pen ... in the middle, full of rice-straw nests" after the pen was dismantled, and Tập 4's scenes 141, 155, 172 and
+    176 drew it again however their own words put it. The clause naming the landmark goes (', with a duck pen of ...')."""
+    out = str(text or "")
+    for name in gone or []:
+        head = re.split(r"\s+(?:with|of|and|for|in|on)\s+", str(name).lower().strip())[0].split()
+        noun = " ".join(head[-2:]) if len(head) >= 2 else " ".join(head)
+        if not noun:
+            continue
+        out = re.sub(r",?\s*(?:with\s+|and\s+)?(?:(?:a|an|the|one|its)\s+)?[^,.;:]*?\b" + re.escape(noun) + r"s?\b[^.;]*", "", out, flags=re.I)
+    return re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
+
+
+def place_look(sb: dict, sc: dict) -> str:
+    """The words for the scene's place that go with its picture: the place as the story has left it (what is pulled down
+    by then left out), and none for an insert (the whole yard's look made a hand on a basket a wide view of the yard)."""
+    if close_only(sc):
+        return ""
+    here = next((p.get("look", "") for p in sb.get("places") or [] if p.get("name") == sc.get("place")), "")
+    return without_torn(here, (sc.get("staged") or {}).get("torn") or [])
+
+
+def props_now(sc: dict) -> list[str]:
+    """The scene's main objects that still stand: a prop the story has pulled down by now is not drawn from its picture."""
+    gone = (sc.get("staged") or {}).get("torn") or []
+    return [x for x in sc.get("props") or [] if not gone or without_torn(x, gone) == x]
+
+
+def drawn_words(sc: dict, sb: dict | None = None) -> str:
+    """words(sc) as the picture is drawn and checked: an insert's without the people around it."""
+    text = words(sc)
+    if not close_only(sc):
+        return text
+    owner = (sc.get("staged") or {}).get("on") or ""
+    others = [c["name"] for c in (sb or {}).get("cast") or [] if isinstance(c, dict) and c.get("name") and c["name"] != owner]
+    return only_what_is_close(text, others)
+
+
 _NEG = re.compile(r"\b(?:no|not|never|without|nobody|none|neither|nor)\b|n't\b", re.I)
 _CLOSE = re.compile(r"\b(?:close-?up|tight close|extreme close)\b", re.I)
 _HIGH = re.compile(r"\b(?:aerial|bird'?s[- ]eye|high view|from above|seen from behind and above)\b", re.I)
@@ -1779,6 +1863,8 @@ def reword(ch: dict, sb: dict, log, only: set[int] | None = None) -> int:
             "- say what each one does, their pose as listed (sitting where listed, standing, walking), their expression "
             "and gaze, what is in their hands - taken from the narration and the director's earlier words;\n"
             "- the view is the one given (wide, medium, close-up, over a shoulder, hands or a thing): no other view words;\n"
+            "- hands or a thing up close: only those hands (whose they are, in a few words) and that thing fill the frame; "
+            "nobody else is described, behind them only a soft blur of the place's colours;\n"
             "- the things in view that matter, where they lie; a thing listed as taken down is gone: describe what is "
             "left in its place (holes, a pile of stakes) only if the earlier words do;\n"
             "- the hour and light of the moment;\n"
@@ -2466,6 +2552,86 @@ HOUR_LOOK = {
 }
 
 
+def _where(pic: Path, gone, hint: list[float]) -> list[float] | None:
+    """[left, top, right, bottom] (parts of the width and height) of the pulled-down things in a place picture, as the AI
+    sees them; None when it cannot say or finds nothing."""
+    from .pipeline import script
+
+    what = " and the ".join(gone)
+    schema = {"type": "object", "properties": {"found": {"type": "boolean"}, "left": {"type": "number"}, "top": {"type": "number"},
+                                               "right": {"type": "number"}, "bottom": {"type": "number"}},
+              "required": ["found", "left", "top", "right", "bottom"]}
+    try:
+        out = script._ask(
+            "You locate one thing in an illustration. Answer with the tightest box around ALL of it - every post, rail, "
+            "gate, net, nest and animal that belongs to it - as parts of the picture's width and height (0 = left or top "
+            "edge, 1 = right or bottom edge). Nothing else around it: not the hedge, the house, the trees or the rows.",
+            f"Where is the {what} in this picture? A rough 3D layout puts it near left {hint[0]:.2f}, top {hint[1]:.2f}, "
+            f"right {hint[2]:.2f}, bottom {hint[3]:.2f}, but the picture may have it a little elsewhere: look at the picture. "
+            "found = false if it is not in the picture at all.", schema, max_tokens=2000, images=[pic])
+    except Exception:  # noqa: BLE001 - no AI now: the layout's box
+        return None
+    box = [float(out.get(k) or 0) for k in ("left", "top", "right", "bottom")]
+    if not out.get("found") or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+        return None
+    return box
+
+
+def _painted_out(sb: dict, place: str, angle: str, gone, base: Path, out: Path) -> Path:
+    """The built place picture with what was pulled down covered by the ground around it: where it stood is where the
+    3D layout of the place changes once it is gone (rendered with and without it), widened a little; that area is
+    filled with the earth's own colour (the brown around it, not the green rows or hedges), with grain, its edges
+    feathered. Returns `out` (or `base` when the layouts show no change)."""
+    import random
+    import statistics
+
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    from . import blockout
+
+    pic = Image.open(base).convert("RGB")
+    w, h = pic.size
+    with_it = out.with_name(out.stem + ".with.png")
+    without = out.with_name(out.stem + ".without.png")
+    jobs_ = [j for j in (blockout.angle_job(sb, place, angle, w, h, with_it), blockout.angle_job(sb, place, angle, w, h, without, tuple(gone))) if j]
+    if len(jobs_) < 2:
+        return base
+    blockout.render(jobs_)
+    if not (with_it.exists() and without.exists()):
+        return base
+    diff = ImageChops.difference(Image.open(with_it).convert("RGB").resize((w, h)), Image.open(without).convert("RGB").resize((w, h)))
+    box = diff.convert("L").point(lambda v: 255 if v > 24 else 0).getbbox()
+    for x in (with_it, without):
+        x.unlink(missing_ok=True)
+    if not box:
+        return base
+    # the picture was drawn FROM the layout, not on it: the pen stood a little apart from where the layout has it (the
+    # back door view's patch missed half of it, the hedge view's covered the house). The AI finds it in the picture
+    # itself, told roughly where the layout puts it; the layout's own box only when it cannot
+    seen = _where(base, gone, [box[0] / w, box[1] / h, box[2] / w, box[3] / h])
+    if seen:
+        box = (int(seen[0] * w), int(seen[1] * h), int(seen[2] * w), int(seen[3] * h))
+    mx, my = int((box[2] - box[0]) * .04) + 6, int((box[3] - box[1]) * .05) + 6
+    x0, y0, x1, y1 = max(0, box[0] - mx), max(0, box[1] - my), min(w, box[2] + mx), min(h, box[3] + my)
+    px = pic.load()
+    ring = [px[x, y] for y in range(y0, min(h, y1 + 40), 3) for x in list(range(max(0, x0 - 60), x0)) + list(range(x1, min(w, x1 + 60)))]
+    ring += [px[x, y] for y in range(y1, min(h, y1 + 25)) for x in range(x0, x1, 3)]
+    earth = [c for c in ring if c[0] > c[1] + 8 and c[0] < 200] or ring
+    if not earth:
+        return base
+    col = tuple(int(statistics.median(c[k] for c in earth)) for k in range(3))
+    fill = Image.new("RGB", (w, h), col)
+    fp, rnd = fill.load(), random.Random(1)
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            n = rnd.randint(-18, 18)
+            fp[x, y] = tuple(max(0, min(255, col[k] + n)) for k in range(3))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rectangle((x0, y0, x1, y1), fill=255)
+    Image.composite(fill.filter(ImageFilter.GaussianBlur(1.2)), pic, mask.filter(ImageFilter.GaussianBlur(8))).save(out)
+    return out
+
+
 def draw_state_plates(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The place as the story has left it and in the hour of its scenes, from each angle a scene looks from (the owner,
     2026-12-08: "khi dựng địa điểm ban đầu thì dựng cả địa điểm trong tình trạng thay đổi nếu có"). Drawn from the place
@@ -2481,17 +2647,17 @@ def draw_state_plates(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]
             continue
         check()
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
-        bo = None
-        if gone:
+        ref = base
+        if gone and not hour:
+            # what is pulled down is painted out of the built picture first (where it stood found by the 3D layout with
+            # and without it), then that picture is drawn again: given the picture with the pen in it and words saying
+            # bare ground, the model drew the pen again (Tập 4's back door view); given the 3D layout as well, the bamboo
+            # hedge drawn as grey boxes came out as plastered walls (the gable view). Neither is given any more.
             try:
-                from . import blockout
-
-                job = blockout.angle_job(sb, place, angle, 1216, 832, f.with_name(f.stem + ".blockout.png"), gone)
-                bo = next(iter(blockout.render([job] if job else [])), None)
+                ref = _painted_out(sb, place, angle, gone, base, f.with_name(f.stem + ".cleaned.png"))
             except (OSError, ValueError, KeyError, TypeError):
-                bo = None
-        head = (f"Image 1 is a rough grey-box 3D model of {place} seen from this exact camera{f' ({view})' if view else ''}: "
-                "keep its layout and perspective. Image 2 is " if bo else "The reference image is ")
+                ref = base
+        head = "The reference image is "
         if hour:
             light = HOUR_LOOK[hour]["in" if (plans.get(place) or {}).get("indoor") else "out"]
             prompt = (f"{head}this same place from this same camera: draw it again exactly - the same buildings, walls, "
@@ -2501,11 +2667,11 @@ def draw_state_plates(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]
         else:
             # positive words only (CFG 1): what the ground there IS, not what is missing
             prompt = (f"{head}this same place from this same camera: draw it again exactly - the same buildings, hedges, "
-                      f"trees, materials, colours, light and drawing style. Where the {' and the '.join(gone)} stood, the "
-                      "ground is now bare, trampled earth with a little scattered straw, open and flat. A deserted, quiet, "
-                      "empty place.")
+                      f"trees, materials, colours, light and drawing style, each thing where it stands. The plain smeared "
+                      "patch is bare, flat, trampled earth with a little scattered straw, open and empty. A deserted, "
+                      "quiet, empty place.")
             what = f"sau khi {', '.join(gone)} bị dỡ"
-        _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + [base], people=False)
+        _gen(ch, sb, prompt, 1216, 832, f, refs=[ref], people=False)
         log(f"Vẽ {place} - góc {view or angle} {what}" + (f" (cảnh {', '.join(str(i + 1) for i in idx[:8])})." if idx else "."))
         new.append({"place": place, "angle": angle, "gone": list(gone), "hour": hour, "file": f, "scenes": idx})
     return new
@@ -2709,10 +2875,11 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
     speak = [w for w in sc.get("speakers") or [] if w in (sc.get("cast") or [])]
     # a character the picture's words describe though the scene does not list them (Huệ standing behind Thảo in Tập 4's
     # scene 6) gets their face too: drawn from words alone she came out as a second Thảo
-    seen = described_in(cid, sb, sc)
+    # ... but an insert is the hands or the thing alone: nobody else's face (Tập 4 group A, the owner, 2026-12-08)
+    seen = [] if close_only(sc) else described_in(cid, sb, sc)
     # the director's blocking names everyone the picture shows: each named one gets their face too
     figs = layout.people(sc.get("layout"))
-    seen += [f["who"] for f in figs if f["who"] not in seen and f["who"] not in (sc.get("cast") or []) and cast.find(cid, f["who"])]
+    seen += [f["who"] for f in figs if not close_only(sc) and f["who"] not in seen and f["who"] not in (sc.get("cast") or []) and cast.find(cid, f["who"])]
     feel = []
     # a view with no face in it (hands at work, an object up close): no portrait and no wide view of the place - given
     # a face and a whole garden for "only the hands", the picture came out as those references pasted together (Tập 4
@@ -2744,13 +2911,13 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
         if f.exists():   # a close view: for the drawing style (scene_boxes)
             refs.append((CLOSE_PLACE.format(place=place) if shot == "close" else f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
-    for name in sc.get("props") or []:
+    for name in props_now(sc):
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
             refs.append((name if name.lower().startswith(("the ", "a ", "an ")) else f"the {name}", f))
             break
     if not refs:
-        return [], (HANDS_VIEW + " The scene:" if shot == "hands" and not body_shown(sc) else "")
+        return [], (HANDS_VIEW + " The scene:" if shot == "hands" and not body_shown(sc) and hands_words(sc) else "")
     # Positive words only. The drawing models sample at CFG 1: "never copy a portrait's framing" and "never add anyone"
     # gave pictures that were the references pasted side by side and the same woman drawn three times (Tập 4, 2026-12-06)
     names = [] if faceless else list(dict.fromkeys(speak + list(sc.get("cast") or []) + seen))[:3]
@@ -2762,7 +2929,7 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
             + ("The setting and the object look as in their references. " if len(refs) > len(feel) else ""))
     if feel:
         lead += "Expressions in this picture: " + "; ".join(feel) + ". "
-    if shot == "hands" and not body_shown(sc):
+    if shot == "hands" and not body_shown(sc) and hands_words(sc):
         lead += HANDS_VIEW + " "
     return refs, lead + "The scene:"
 
@@ -2825,7 +2992,7 @@ def scene_regions(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[
         f = scene_plate(cid, sc)
         if f.exists():
             base.append((f"{place}, the place where this scene happens{lit_by(sc)}", f))
-    for name in sc.get("props") or []:
+    for name in props_now(sc):
         f = thing(cid, name)
         if f.exists():
             base.append((f"the {name}", f))
@@ -3014,7 +3181,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
         rows.append({"id": rid, "bbox": layout.grid([t["x"] * w, t["y"] * h, (t["x"] + t["w"]) * w, (t["y"] + t["h"]) * h], w, h),
                      "desc": f"the {t['what']}{where}{part_of(plan_, t['what'])}{sized(sc, plan_, t['what'])}" + (f", lying on the {t['on']}" if t.get("on") else "") + (", fully visible, the thing this picture is about" if key else "")})
         cites.append(f"the {t['what']} <{rid}>" + (f" in front of {' and '.join(_who(f, as_) for f in before)}" if before else ""))
-    if (sc.get("shot") or "") == "hands" and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
+    if (sc.get("shot") or "") == "hands" and hands_words(sc) and not any(re.search(r"\bhands?\b", x) for x in heads.values()):
         # the hands get a box of their own, from the bottom edge up to the thing they hold: without one the arms came in
         # from the top, mirrored (Tập 4 scene 18)
         held = next((t for t in objs if re.search(r"\b(?:held|holding|grip\w*)\b", t["what"].lower())), None) or next(
@@ -3047,7 +3214,7 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
             # in another, softer and more painted style than the scenes around it (the owner, 2026-12-07)
             refs.append((CLOSE_PLACE.format(place=place) if (sc.get("shot") or "") == "close"
                          else f"{place}, the place where this scene happens{lit_by(sc)}", f))
-    for name in sc.get("props") or []:   # the main object's own picture, as scene_refs gives it
+    for name in props_now(sc):   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
         if f.exists() and len(refs) - bool(lay) < 4:
             bare = re.sub(r"^(?i:the)\s+", "", name)

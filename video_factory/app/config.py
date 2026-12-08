@@ -279,6 +279,8 @@ def channel_overrides(cfg: dict, step: str = "") -> dict:
         out["gpu_provider"] = cfg["gpu_provider"]
     if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)
         out["image_qa"] = cfg["image_qa"] == "on"
+    if cfg.get("clip_quality") in CLIP_QUALITY:   # "mid": Wan 2.2 at 720p, its first steps without the speed LoRA
+        out.update(clip_quality=cfg["clip_quality"], clip_height=CLIP_QUALITY[cfg["clip_quality"]][1])
     return out
 
 
@@ -312,6 +314,10 @@ RENTED = {"image_workflow": "flux3_klein.json", "video_workflow": "video_wan2_2_
 REMOTE: dict = {}
 # "gpu_image_model": the pictures' model on the rented machine (it pulls only that one: VF_IMAGE_MODEL)
 RENTED_IMAGE = {"flux3": "flux3_klein.json", "qwen21": "qwen_image_2_1_bf16.json"}
+# A channel's "clip_quality" (owner, 2026-12-08: "đổi cấu hình sang trung gian"): the clip workflow and height. "mid" runs
+# Wan 2.2's first 2 of 8 steps without the 4-step LoRA at CFG 3.5 (the motion is set in the early high-noise steps, and
+# the LoRA at CFG 1 is what makes clips stand still), then the LoRA for the rest; same model files, ~3x the GPU time.
+CLIP_QUALITY = {"fast": ("video_wan2_2_i2v.json", 480), "mid": ("video_wan2_2_i2v_hybrid.json", 720)}
 
 
 def rented_image_model() -> str:
@@ -332,6 +338,9 @@ def get(key: str):
             return REMOTE[key]
         if key == "image_workflow":
             return RENTED_IMAGE[rented_image_model()]
+        if key == "video_workflow":
+            q = (getattr(_run, "vals", None) or {}).get("clip_quality") or settings.get("clip_quality")
+            return CLIP_QUALITY.get(str(q or ""), (RENTED[key],))[0]
         if key in RENTED:
             return RENTED[key]
     vals = getattr(_run, "vals", None)

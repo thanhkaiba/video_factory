@@ -186,17 +186,18 @@ class SetsTest(unittest.TestCase):
         sb2 = {"scenes": [{"cast": ["Huệ"]}, {"cast": ["Lành"]}, {"cast": ["Thảo"]}]}
         self.assertEqual(sets.described(self.cid, sb2, sc["image_prompt"]), ["Thảo"])
 
-    def test_an_object_view_that_shows_a_face_gets_that_face(self):
-        # Tập 4 scene 28: a close view of the betel box with Bà Nhung sitting behind it facing the viewer; the object view
-        # gave no portrait and a young woman in green was drawn in her place, twice
+    def test_an_object_view_is_the_object_alone(self):
+        # Tập 4 scene 28: a close view of the betel box with Bà Nhung sitting behind it facing the viewer. Given her
+        # portrait it came out as her sitting behind the box, which the owner put among the inserts to redo (2026-12-08:
+        # "nên tập trung vào đôi tay và thúng"); an object view now gets no face and its words lose the person
         look = "A 74-year-old Vietnamese woman, tiny and sharply hunched, her back bent forward at the shoulders"
         cast.save(self.cid, [{"name": "Bà Nhung", "look": look}])
         sets.pic(self.cid, "Bà Nhung", "portrait").write_bytes(b"x")
         sb = {"scenes": [{"cast": ["Bà Nhung"]}]}
         sc = {"cast": [], "shot": "object", "image_prompt": f"A betel box on a mat. Close behind it sits {look[0].lower() + look[1:]}, facing the camera."}
         refs, lead = sets.scene_refs(self.ch, sb, sc)
-        self.assertEqual([p.name for _, p in refs], [sets.pic(self.cid, "Bà Nhung", "portrait").name])
-        self.assertIn("Bà Nhung appears exactly once", lead)
+        self.assertEqual(refs, [])
+        self.assertEqual(sets.drawn_words(sc, sb), "A betel box on a mat. " + sets.BLUR_BEHIND)
         # an object alone stays faceless
         refs, _ = sets.scene_refs(self.ch, sb, {**sc, "image_prompt": "A betel box on a mat."})
         self.assertEqual(refs, [])
