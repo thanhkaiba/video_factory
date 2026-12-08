@@ -2383,6 +2383,41 @@ def alt_scenes(vid: int, scenes: list[dict]) -> list[int]:
             and scene_files(vid, i)[0].exists() and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
 
 
+ALT_DROPS = ("layout", "staged", "staged_prompt", "staged_for", "things", "horizon", "image_fault", "review_notes",
+             "words_before_review", "brief_review", "brief_ok", "cast_as", "alt_prompt", "alt_cast")
+
+
+def alt_view(sb: dict, sc: dict) -> dict:
+    """A scene's second camera position as a scene of its own, to draw and to check: its words, another shot size, and
+    its OWN people. Scene 107 of Tập 4 was a close view of Thảo while the scene carried Bà Mận and Bà Sửu: their faces
+    went to the drawing and the check judged it against them, so a stranger came out and was rejected twice. Who is in
+    it comes from the editor (alt_cast); a plan made before that is read from the ages its words give ("a 32-year-old
+    woman": the one of CAST whose look says so), else the scene's people. The first picture's blocking (layout, staging)
+    belongs to the other camera and is left out."""
+    cast_ = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    if isinstance(sc.get("alt_cast"), list):
+        who = [x for x in sc["alt_cast"] if any(c["name"] == x for c in cast_)]
+    else:
+        ages = re.findall(r"\b(\d{1,3})-year-old\b", sc.get("alt_prompt") or "")
+        by_age = {}
+        for c in cast_:
+            m = re.search(r"\b(\d{1,3})-year-old\b", str(c.get("look") or ""))
+            if m:
+                by_age.setdefault(m.group(1), []).append(c["name"])
+        who = [by_age[a][0] for a in dict.fromkeys(ages) if len(by_age.get(a, [])) == 1]
+        if not who:
+            who = list(sc.get("cast") or [])
+    # what belongs to the first picture only: its blocking and camera, the things placed in it, and what the owner and
+    # the reviews said about it ("Bà Mận and Bà Sửu exchanging a glance" judged the close view of Thảo a fault)
+    view = {k: v for k, v in sc.items() if k not in ALT_DROPS}
+    view["acting"] = {k: v for k, v in (sc.get("acting") or {}).items() if k in who}
+    # the shot size its own words open with ("Close view of the face..."), else the other size than the first picture's
+    opening = " ".join((sc.get("alt_prompt") or "").lower().split()[:6])
+    shot = "close" if "close" in opening else "wide" if "wide" in opening else "close" if sc.get("shot") in ("wide", "aerial", "group_back") else "wide"
+    view.update(image_prompt=sc["alt_prompt"], cast=who, speakers=[s for s in sc.get("speakers") or [] if s in who], shot=shot)
+    return view
+
+
 ZOOM_MIN = 0.42   # the smallest cut, as a share of the picture's height: enlarged at most ~2.4 times, still sharp enough
 
 
@@ -3138,7 +3173,7 @@ def run_pipeline(vid: int) -> None:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
         log(f"Vẽ góc máy thứ hai cho {len(alt)} cảnh cao trào...")
-        second = {i: {**scenes[i], "image_prompt": scenes[i]["alt_prompt"], "shot": "close" if scenes[i].get("shot") in ("wide", "aerial", "group_back") else "wide"} for i in alt}
+        second = {i: alt_view(sb, scenes[i]) for i in alt}
         try:
             draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
                            (lambda i, f: script.check_image_scored(f, _seen_as(sb, second[i]), script.period_note(sb, _asks(sb, second[i])))) if qa else None,

@@ -2051,8 +2051,8 @@ RHYTHM_SCHEMA = {
     "properties": {
         "scenes": {"type": "array", "items": {"type": "object", "properties": {
             "i": {"type": "integer"}, "tension": {"type": "string", "enum": ["calm", "rising", "peak"]},
-            "alt_prompt": {"type": "string"}, "callout": {"type": "string"}},
-            "required": ["i", "tension", "alt_prompt", "callout"], "additionalProperties": False}},
+            "alt_prompt": {"type": "string"}, "alt_cast": {"type": "array", "items": {"type": "string"}}, "callout": {"type": "string"}},
+            "required": ["i", "tension", "alt_prompt", "alt_cast", "callout"], "additionalProperties": False}},
         "routes": {"type": "array", "items": {"type": "object", "properties": {
             "i": {"type": "integer"}, "from": {"type": "string"}, "from_lat": {"type": "number"}, "from_lon": {"type": "number"},
             "to": {"type": "string"}, "to_lat": {"type": "number"}, "to_lon": {"type": "number"}},
@@ -2112,7 +2112,9 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         f"2. `alt_prompt` for at most {max_alt} PEAK scenes (the tensest, never two in a row), else '': a SECOND picture of "
         "the SAME moment in the SAME place from another camera position and another shot size (a close detail after a "
         "wide view, a low angle after an eye-level one), 40-70 words of English, complete on its own: every person by "
-        "their full look as in the scene's picture, the place, the light. No text in the picture.\n"
+        "their full look as in the scene's picture, the place, the light. No text in the picture. With it `alt_cast`: "
+        "the names, exactly as in CAST, of everyone seen in that second picture (it may show someone the first one does "
+        "not: the one the line is about), [] when nobody of CAST is in it.\n"
         f"3. `callout` for at most {max_call} scenes, else '': the ONE fact the narration of that scene says that is worth "
         f"reading on screen - a number, a year, a distance, a name of a thing - in {lang}, AT MOST FOUR WORDS, exactly "
         "as the narration supports it (\"400 warships\", \"April 1288\"). Never on a scene that has a date label, never "
@@ -2121,7 +2123,10 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
            "fleet's voyage, a retreat) - the scene `i` where it is told, both places' short names in "
            f"{lang} and their real coordinates in decimal degrees. Places 20 to 2500 km apart. Empty when the story has "
            "none or you are not sure of the coordinates.\n" if max_route else "4. `routes`: always empty.\n"),
-        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\nSCENES:\n{listing}",
+        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\n"
+        + ("CAST:\n" + "\n".join(f"- {c['name']}: {str(c.get('look') or '')[:120]}" for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")) + "\n\n"
+           if sb.get("cast") else "")
+        + f"SCENES:\n{listing}",
         RHYTHM_SCHEMA, max_tokens=20000,
     )
     by = {m.get("i"): m for m in out.get("scenes") or [] if isinstance(m, dict)}
@@ -2133,8 +2138,12 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         peaks += sc["tension"] == "peak"
         alt = str(m.get("alt_prompt") or "").strip()
         sc.pop("alt_prompt", None)
+        sc.pop("alt_cast", None)
         if sc["tension"] == "peak" and len(alt.split()) >= 20 and alts < max_alt and i - last_alt > 1:
             sc["alt_prompt"], alts, last_alt = alt[:700], alts + 1, i
+            # who the second picture shows: their faces are drawn and checked, not the first picture's people
+            names = {str(c.get("name")) for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+            sc["alt_cast"] = [x for x in dict.fromkeys(str(x).strip() for x in m.get("alt_cast") or []) if x in names]
         call = " ".join(str(m.get("callout") or "").split())
         sc.pop("callout", None)
         if call and len(call.split()) <= 4 and len(call) <= 32 and not sc.get("mark") and i > 0 and calls < max_call and i - last_call > 1:
