@@ -52,9 +52,60 @@ class PlaceStates(unittest.TestCase):
         try:
             self.assertEqual(sets.scene_plate(1, sc), after)
             sb = {"scenes": [sc, {"setup": "garden|from_south"}, {**sc, "shot": "hands"}]}
-            self.assertEqual(sets.state_plates(sb), {("garden", "from_south", (PEN,)): [0]})
+            self.assertEqual(sets.state_plates(sb), {("garden", "from_south", (PEN,), ""): [0]})
         finally:
             after.unlink()
+
+    def test_a_night_scene_has_the_place_at_night(self):
+        # Tập 4's night rooms (53-71) were drawn from the rooms' daylight pictures: sunny windows behind the lamp
+        night = {"setup": "garden|from_south", "image_prompt": "Thảo by the kerosene lamp", "staged": {"time": "day 1"}}
+        self.assertEqual(sets.hour_of(night), "night")
+        self.assertEqual(sets.hour_of({"image_prompt": "a garden at dusk"}), "dusk")
+        self.assertEqual(sets.hour_of({"image_prompt": "noon", "staged": {"time": "day 1 lamp-lighting"}}), "night")
+        self.assertEqual(sets.hour_of({"image_prompt": "a sunny yard"}), "")
+        lit = sets.plate(1, "garden", "from_south", (), "night")
+        self.assertEqual(sets.scene_plate(1, night), sets.plate(1, "garden", "from_south"))   # not drawn yet
+        lit.parent.mkdir(parents=True, exist_ok=True)
+        lit.write_bytes(b"x")
+        try:
+            self.assertEqual(sets.scene_plate(1, night), lit)
+            both = {**night, "staged": {"time": "night", "torn": [PEN]}}
+            keys = list(sets.state_plates({"scenes": [both]}))
+            self.assertEqual(keys, [("garden", "from_south", (PEN,), ""), ("garden", "from_south", (PEN,), "night")])
+        finally:
+            lit.unlink()
+
+
+class FaceToRead(unittest.TestCase):
+    """A face of a few dozen pixels is smeared (Tập 4: 39, 54, 109, 147, 166): the one the scene is about comes closer."""
+
+    def scenes(self, n: int, steps: dict, closer: dict | None = None) -> list[dict]:
+        plan = {"size": 20, "indoor": False, "spots": {}, "landmarks": [],
+                "cams": {"from_south": {"x": 10, "y": .5, "to_x": 10, "to_y": 19, "view": "looking north"}}}
+        sb = {"sets": {"places": [{"name": "yard", "look": "", "angles": [{"id": "from_south", "view": "", "scenes": []}]}],
+                       "plans": {"yard": plan}},
+              "scenes": [{"place": "yard", "cast": ["Huệ"], "narration": "x", "image_prompt": "x"} for _ in range(n)]}
+        raw = {}
+        for i in range(n):
+            raw[str(i)] = {"angle": "from_south", "time": "day", "restage": i == 0, "frame": "wide", "on": "", "over": "",
+                           "leaves": [], "put": [], "take": [], "want": [],
+                           "moves": [{"who": "Huệ", "spot": "", "x": 10, "y": 16, "pose": "stand", "faces": "south"},
+                                     *steps.get(i, [])]}
+        sb["sets"]["staged_raw"] = raw
+        sets.reframe(sb)
+        if closer:
+            self.assertEqual(sets.come_closer(sb, closer), list(closer))
+        return sb["scenes"]
+
+    def test_the_first_shot_stays_wide_and_the_next_comes_in_on_her(self):
+        sc = self.scenes(2, {})
+        self.assertEqual(sc[0]["staged"]["frame"], "wide")
+        self.assertEqual((sc[1]["staged"]["frame"], sc[1]["staged"].get("auto")), ("medium", "face to read"))
+
+    def test_the_owner_asks_closer_on_the_first_shot(self):
+        sc = self.scenes(1, {}, closer={0: "Huệ"})
+        self.assertEqual(sc[0]["staged"]["frame"], "medium")
+        self.assertGreaterEqual(sc[0]["layout"][0]["size"], sets.FACE_MIN)
 
 
 if __name__ == "__main__":

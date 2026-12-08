@@ -1526,8 +1526,9 @@ PEOPLE_RULE = ("People in `image_prompt`: at most THREE people in clear view (th
 OWNER_FIX_SCHEMA = {
     "type": "object",
     "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
-        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
-        "required": ["index", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"},
+        "closer": {"type": "string"}},
+        "required": ["index", "image_prompt", "video_prompt", "closer"], "additionalProperties": False}}},
     "required": ["scenes"],
     "additionalProperties": False,
 }
@@ -1606,6 +1607,13 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
                 if attempt:
                     log(f"Chưa viết lại được mô tả của {len(rows[k:k + OWNER_FIX_BATCH])} cảnh theo góp ý ({str(e)[:120]}).")
     changed = 0
+    # a note about framing (a face too small, too many people around one) is staged again, not only reworded: the 3D
+    # layout of Tập 4's scene 39 kept it wide after the words asked for a waist-up view of Huệ
+    closer = {int(r.get("index", -1)): str(r.get("closer") or "").strip() for r in got
+              if str(r.get("closer") or "").strip() and int(r.get("index", -1)) in notes and notes[int(r.get("index", -1))].get("image") is not None}
+    moved = set(sets.come_closer(sb, closer)) if closer else set()
+    if moved:
+        log("Dàn cảnh lại cho gần hơn theo góp ý: " + ", ".join(f"cảnh {i + 1} ({closer[i]})" for i in sorted(moved)) + ".")
     for row in got:
         i = int(row.get("index", -1))
         if i not in notes or not 0 <= i < len(scenes):
@@ -1613,7 +1621,9 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
         sc = scenes[i]
         if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
             new_ = str(row["image_prompt"]).strip()
-            if sc.get("staged_prompt") and sets.words(sc) == sc["staged_prompt"]:
+            if i in moved:   # written for the closer view: the words of the new blocking
+                sc["staged_prompt"], sc["staged_for"] = new_, sets.blocking_key(sc)
+            elif sc.get("staged_prompt") and sets.words(sc) == sc["staged_prompt"]:
                 sc["staged_prompt"] = new_
             else:
                 sc["image_prompt"] = new_
@@ -1638,7 +1648,9 @@ def _owner_fix_batch(ch: dict, rows: list[str]) -> list[dict]:
         "means 'make it again, it looked wrong'. Return every flagged scene with both fields; a field that was not "
         "flagged comes back exactly as it was. A picture that was wrong about a person's body (a face, hands, arms, legs, "
         "a pose, someone in the background) is usually wrong because the picture held too much: rewrite it with fewer "
-        "people and a simpler pose. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
+        "people and a simpler pose. `closer`: the cast name of the one person the camera must come in on (a medium "
+        "view of them) when the note is about a face too small or smeared, a shot too wide, or other people to leave out "
+        "around one person; otherwise ''. Write the picture for that closer view then. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
         OWNER_FIX_SCHEMA,
         max_tokens=4000,
     )
