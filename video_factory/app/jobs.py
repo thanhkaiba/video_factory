@@ -2281,8 +2281,64 @@ def alt_scenes(vid: int, scenes: list[dict]) -> list[int]:
             and scene_files(vid, i)[0].exists() and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
 
 
+ZOOM_MIN = 0.42   # the smallest cut, as a share of the picture's height: enlarged at most ~2.4 times, still sharp enough
+
+
+def zoom_views(sc: dict, size: tuple[int, int]) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """Closer views to cut from a scene's picture, nearest first: the one the scene is about (who speaks, whom the
+    camera is on, its cast) from the waist up, then whole. (who, (left, top, right, bottom)) in the picture's pixels,
+    at its shape; none for a view of hands or a thing, or a person too large to come closer on."""
+    w, h = size
+    figs = {f["who"]: f for f in layout.people(sc.get("layout")) if f["who"] != "extra"}
+    st = sc.get("staged") or {}
+    order = [x for x in dict.fromkeys([*(sc.get("speakers") or []), st.get("on") or "", *(sc.get("cast") or [])]) if x in figs]
+    if (sc.get("shot") or "") in ("hands", "object") or not order:
+        return []
+    out = []
+    for who in order[:2]:
+        f = figs[who]
+        l_, t_, r_, b_ = layout.box(f, w, h, 0.1)
+        tall = max(1.0, b_ - t_)
+        for share, lift in ((0.62, 0.08), (1.15, 0.0)):   # waist up (head at the top), the whole figure
+            ch = max(ZOOM_MIN * h, share * tall)
+            if ch >= 0.9 * h:
+                continue
+            cw = ch * w / h
+            cx = (l_ + r_) / 2
+            top = (t_ - lift * ch) if lift else (t_ + b_) / 2 - ch / 2
+            left = min(max(0.0, cx - cw / 2), w - cw)
+            top = min(max(0.0, top), h - ch)
+            out.append((who, (int(left), int(top), int(left + cw), int(top + ch))))
+    return out
+
+
+def zoom_in(sc: dict, best: Path, check, size: tuple[int, int]) -> Path | None:
+    """The first closer view cut from `best` that passes the check (check(file, scene) -> (ok, problem, score)), the
+    scene judged as that view: only that person needs to be in it. None when none does."""
+    from PIL import Image, ImageFilter
+
+    pic = Image.open(best).convert("RGB")
+    w, h = pic.size
+    sx, sy = w / size[0], h / size[1]
+    for k, (who, (l_, t_, r_, b_)) in enumerate(zoom_views(sc, size)):
+        out = best.with_name(best.stem.replace(".best", "") + f".zoom{k}.png")
+        pic.crop((int(l_ * sx), int(t_ * sy), int(r_ * sx), int(b_ * sy))).resize((w, h), Image.LANCZOS) \
+            .filter(ImageFilter.UnsharpMask(radius=1.6, percent=60, threshold=2)).save(out)
+        fig = next(f for f in layout.people(sc.get("layout")) if f["who"] == who)
+        view = {**sc, "cast": [who], "speakers": [x for x in sc.get("speakers") or [] if x == who],
+                "layout": [fig], "zoomed": who,
+                "image_prompt": (f"A closer view of {who}, cut from this scene - only {who} needs to be in it; the others "
+                                 f"and the things around are out of view: " + (sets.words(sc) or ""))}
+        view.pop("staged_prompt", None)
+        ok, _, _ = check(out, view)
+        if ok:
+            return out
+        out.unlink(missing_ok=True)
+    return None
+
+
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
-                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True) -> bool:
+                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -2358,6 +2414,21 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             f.replace(best_file)
         else:
             f.unlink(missing_ok=True)
+        # drawn again and still wrong: a closer view cut from the best try, when the fault lies outside the one the scene is
+        # about (the owner, 2026-12-08: "ý tưởng cắt cảnh và zoom gần cho những cảnh phải vẽ đi vẽ lại ... giúp xử lý từ
+        # vấn đề khó thành dễ" - Tập 4 148, Bà Sửu eating with no tray under her, cut to her waist up)
+        if zoom is not None and attempt >= 1 and state["qa"] and best_file.exists():
+            try:
+                near = zoom(i, best_file, problem)
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception as e:  # noqa: BLE001 - drawn again as before
+                log(f"Cảnh {i + 1}: không cắt gần được ({str(e)[:100]}).")
+                near = None
+            if near:
+                state["zoomed"] = state.get("zoomed", 0) + 1
+                log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), dùng khung cắt gần từ bản tốt nhất (đạt kiểm tra).")
+                return finish(i, near)
         if attempt + 1 < tries and state["qa"] and not out_of_time():
             mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem) and can_repair()
             if mend:
@@ -2944,7 +3015,9 @@ def run_pipeline(vid: int) -> None:
         rejected=learner.add if learner else None,
         # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
         # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
-        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs())
+        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(),
+        zoom=(lambda i, best_, _p: zoom_in(scenes[i], best_, lambda f, v: script.check_image_scored(
+            f, _seen_as(sb, v), script.period_note(sb, _asks(sb, scenes[i]))), (w, h))) if qa and config.get("zoom_redraws") is not False else None)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way
         if not scene_files(vid, i)[1].exists():
             _check(vid)

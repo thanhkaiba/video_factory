@@ -52,6 +52,38 @@ class AfterPictures(unittest.TestCase):
         self.assertEqual(scenes[3]["staged_prompt"], "new 3")
         self.assertEqual(scenes[3]["image_prompt"], "old 3")
 
+    def test_a_scene_drawn_again_and_still_wrong_is_cut_closer(self):
+        # the owner, 2026-12-08: crop and zoom in for the scenes drawn again and again (148: no tray under Bà Sửu)
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        sc = {"cast": ["Bà Sửu"], "speakers": [], "shot": "medium",
+              "layout": [{"who": "Bà Sửu", "x": .5, "feet": .65, "size": .58, "pose": "sit", "facing": "front"},
+                         {"who": "Bà Mận", "x": .06, "feet": 1.2, "size": 3.0, "pose": "sit", "facing": "right"}]}
+        views = jobs.zoom_views(sc, (1344, 768))
+        self.assertEqual({v[0] for v in views}, {"Bà Sửu"})
+        l_, t_, r_, b_ = views[0][1]
+        self.assertAlmostEqual((r_ - l_) / (b_ - t_), 1344 / 768, places=1)
+        self.assertGreaterEqual(b_ - t_, jobs.ZOOM_MIN * 768 - 1)
+        self.assertEqual(jobs.zoom_views({**sc, "shot": "hands"}, (1344, 768)), [])
+        with tempfile.TemporaryDirectory() as d:
+            imgs = [Path(d) / f"{k:03d}.png" for k in range(1)]
+            asked = []
+
+            def paint(prompt, refs, out):
+                Image.new("RGB", (1344, 768), "gray").save(out)
+
+            def zoom(i, best, problem):
+                asked.append((i, problem))
+                near = Path(d) / "near.png"
+                Image.new("RGB", (1344, 768), "white").save(near)
+                return near
+
+            jobs.draw_pipelined([0], lambda i: imgs[i], lambda i: ("p", []), paint, lambda i, f: (False, "no tray", 5), 3,
+                                lambda m: None, lambda n: None, lambda: None, zoom=zoom)
+            self.assertEqual(asked, [(0, "no tray")])   # after the second try, before a third
+            self.assertEqual(Image.open(imgs[0]).getpixel((5, 5)), (255, 255, 255))
+
 
 if __name__ == "__main__":
     unittest.main()
