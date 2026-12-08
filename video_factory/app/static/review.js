@@ -57,21 +57,31 @@
     const st = !r.drawn ? (h.rej ? "redo" : "none") : kept ? "kept" : h.rej ? "later" : "first";
     return { st, rej: h.rej, score: h.score, why: h.why, words: (state.words[r.i] ? 1 : 0) + h.rej, mended: state.words[r.i] || "" };
   }
-  const ST = { first: ["✓ Đạt ngay", "rvw-ok"], later: ["✓ Đạt sau vẽ lại", "rvw-ok"], kept: ["⚠ Giữ bản lỗi", "rvw-bad"], redo: ["↻ Đang vẽ lại", "rvw-wip"], none: ["", ""] };
+  // on each picture: one small icon pill (its full story on hover), the numbers only when there are some
+  const ST = { first: ["✓", "rvw-ok", "Đạt ngay lần đầu"], later: ["✓", "rvw-ok", "Đạt sau khi vẽ lại"], kept: ["⚠", "rvw-bad", "Giữ bản lỗi (hết lượt thử)"],
+    redo: ["⏳", "rvw-wip", "Đang vẽ lại"], none: ["", "", ""] };
   function badge(r) {
     const d = verdict(r);
     if (d.st === "none" && !d.mended) return "";
-    const tip = [d.rej ? `Bị loại ${d.rej} lần; lần cuối: ${d.why}` : "", d.mended ? `Lời tả được soát và sửa trước khi vẽ: ${d.mended}` : ""].filter(Boolean).join("\n\n");
-    const [t, c] = ST[d.st];
-    return `<span class="rvw-st ${c}" title="${esc(tip)}">${t}${d.st === "kept" && d.score != null ? ` ${d.score}/10` : ""}${d.rej ? ` · vẽ lại ${d.rej}` : ""}${d.words ? ` · đổi lời tả ${d.words}` : ""}</span>`;
+    const [icon, c, label] = ST[d.st];
+    const tip = [label + (d.st === "kept" && d.score != null ? ` · ${d.score}/10` : ""), d.rej ? `Vẽ lại ${d.rej} lần. Lần cuối bị loại vì: ${d.why}` : "",
+      d.mended ? `Lời tả được soát và sửa trước khi vẽ: ${d.mended}` : ""].filter(Boolean).join("\n\n");
+    return `<span class="rvw-st ${c}" title="${esc(tip)}">${icon ? `<b>${icon}</b>` : ""}${d.st === "kept" && d.score != null ? `<i>${d.score}/10</i>` : ""}`
+      + `${d.rej ? `<i>↻${d.rej}</i>` : ""}${d.words ? `<i>✎${d.words}</i>` : ""}</span>`;
   }
   function summary() {
     const ds = state.rows.map(verdict), n = (k) => ds.filter((d) => d.st === k).length;
-    const drawn = n("first") + n("later") + n("kept"), again = n("later") + n("kept"), rej = ds.reduce((a, d) => a + d.rej, 0);
+    const total = state.rows.length, drawn = n("first") + n("later") + n("kept"), again = n("later") + n("kept"), rej = ds.reduce((a, d) => a + d.rej, 0);
     const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
-    return `<b>Đã vẽ ${drawn}/${state.rows.length}</b> · đạt ngay lần đầu <b>${n("first")}</b> (${pct(n("first"), drawn)}%) · đạt sau khi vẽ lại <b>${n("later")}</b>`
-      + ` · giữ bản lỗi <b>${n("kept")}</b> · đang vẽ lại ${n("redo")}<br>Tỉ lệ phải vẽ lại: <b>${pct(again, drawn)}%</b> số cảnh đã vẽ · tổng ${rej} lần vẽ lại`
-      + ` (trung bình ${drawn ? (rej / drawn).toFixed(1) : 0} lần mỗi cảnh) · lời tả được soát sửa trước khi vẽ: ${Object.keys(state.words).length} cảnh`;
+    const tile = (icon, big, small, cls = "", tip = "") => `<div class="rvw-tile ${cls}" title="${esc(tip)}"><span class="rvw-ti">${icon}</span><b>${big}</b><small>${small}</small></div>`;
+    return `<div class="rvw-prog" title="Đã vẽ ${drawn}/${total} cảnh"><span style="width:${pct(drawn, total)}%"></span></div><div class="rvw-tiles">`
+      + tile("🖼", `${drawn}<em>/${total}</em>`, "đã vẽ")
+      + tile("✓", n("first"), `đạt ngay · ${pct(n("first"), drawn)}%`, "ok", "Đạt ở lần vẽ đầu tiên")
+      + tile("↻", n("later"), "đạt sau vẽ lại", "", "Bị loại rồi vẽ lại mới đạt")
+      + tile("⚠", n("kept"), "giữ bản lỗi", n("kept") ? "bad" : "", "Hết lượt thử, giữ bản tốt nhất: cần vẽ lại sau")
+      + tile("%", `${pct(again, drawn)}%`, "phải vẽ lại", "", `${rej} lần vẽ lại, trung bình ${drawn ? (rej / drawn).toFixed(1) : 0} lần mỗi cảnh`)
+      + tile("✎", Object.keys(state.words).length, "lời tả đã soát", "", "Số cảnh có lời tả được soát và sửa trước khi vẽ")
+      + `</div>`;
   }
 
   // the sketches (projects/<vid>/sketch, sets.sketches): each scene's plan from above and its frame, before drawing
@@ -97,7 +107,7 @@
       + (rows.map(card).join("") || '<p class="muted">Không có cảnh nào.</p>');
     box.querySelectorAll("button.rvw-card").forEach((b) => { b.onclick = () => { const r = state.rows[+b.dataset.i]; if (has(r)) openViewer(r.i); }; });
     const drawn = state.rows.filter((r) => r.drawn).length, noted = state.rows.filter((r) => r.comment || r.marks).length;
-    document.querySelector("#rvw-count").textContent = `Đã vẽ ${drawn}/${state.rows.length} cảnh · ${noted} cảnh có ghi chú`;
+    document.querySelector("#rvw-count").textContent = noted ? `💬 ${noted} cảnh có ghi chú` : `${drawn}/${state.rows.length}`;
     const sum = document.querySelector("#rvw-sum");
     if (sum) sum.innerHTML = summary();
     return true;
@@ -119,11 +129,11 @@
     state = { ...state, vid, rows: [], opened: Date.now() / 1000, hist: {}, logAfter: 0, words: {}, histAt: 0, rejs: [], passId: 0 };
     el.innerHTML = `<section class="card rvw"><div class="head"><h2>Duyệt cảnh · video #${vid}</h2><span class="muted" id="rvw-count"></span></div>
       <p class="muted" id="rvw-step"></p>
-      <div class="rvw-filter" role="group" aria-label="Tính từ">${[["pass", "Lượt vẽ này"], ["all", "Tất cả các lượt"]].map(([k, t]) => `<button type="button" class="btn small ${state.scope === k ? "primary" : ""}" data-scope="${k}">${t}</button>`).join("")}</div>
-      <p class="rvw-sum" id="rvw-sum"></p>
-      <div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "Đã vẽ"], ["again", "Bị vẽ lại"], ["kept", "Giữ bản lỗi"], ["noted", "Có ghi chú"], ["sketch", "Phác thảo"]].map(([k, t]) => `<button type="button" class="btn ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div class="rvw-sum" id="rvw-sum"></div>
+      <div class="rvw-bar2"><div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "🖼 Đã vẽ"], ["again", "↻ Bị vẽ lại"], ["kept", "⚠ Giữ bản lỗi"], ["noted", "💬 Có ghi chú"], ["sketch", "✏️ Phác thảo"]].map(([k, t]) => `<button type="button" class="btn small ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div class="seg rvw-scope" role="group" aria-label="Tính từ">${[["pass", "Lượt này"], ["all", "Mọi lượt"]].map(([k, t]) => `<button type="button" data-scope="${k}" aria-pressed="${state.scope === k}">${t}</button>`).join("")}</div></div>
       <div id="rvw-grid" class="rvw-grid"><p class="muted">Đang tải…</p></div></section>`;
-    el.querySelectorAll("[data-scope]").forEach((b) => { b.onclick = () => { state.scope = b.dataset.scope; localStorage.setItem("vf-rvw-scope", state.scope); el.querySelectorAll("[data-scope]").forEach((x) => x.classList.toggle("primary", x === b)); readLogs([]); drawGrid(); }; });
+    el.querySelectorAll("[data-scope]").forEach((b) => { b.onclick = () => { state.scope = b.dataset.scope; localStorage.setItem("vf-rvw-scope", state.scope); el.querySelectorAll("[data-scope]").forEach((x) => x.setAttribute("aria-pressed", x === b)); readLogs([]); drawGrid(); }; });
     el.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { state.filter = b.dataset.f; el.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("primary", x === b)); drawGrid(); }; });
     load();
     clearInterval(state.timer);
