@@ -13,7 +13,66 @@
   const TOOLS = [["hand", "✋", "Di chuyển / phóng to"], ["pen", "✏️", "Bút vẽ tay"], ["line", "／", "Kẻ đường thẳng"], ["arrow", "➚", "Mũi tên"],
     ["rect", "▭", "Khoanh vùng chữ nhật"], ["ellipse", "◯", "Khoanh tròn"], ["text", "T", "Viết chữ lên ảnh"]];
   const COLORS = ["#ff3b30", "#ffd60a", "#34c759", "#0a84ff", "#ffffff"];
-  let state = { vid: 0, rows: [], opened: Date.now() / 1000, timer: null, filter: "all" };
+  let state = { vid: 0, rows: [], opened: Date.now() / 1000, timer: null, filter: "all", hist: {}, logAfter: 0, words: {}, histAt: 0, rejs: [], passId: 0, scope: localStorage.getItem("vf-rvw-scope") || "pass" };
+
+  // Each scene's road to its picture, read from the video's own log and storyboard (the owner, Tập 4: "show whether
+  // a scene passed or not, how many times it was drawn again, how many times its words changed, and on top the total
+  // and the share that had to be drawn again"): "Cảnh N: ảnh bị loại (why), sửa chỗ sai | sinh lại | giữ lần thử
+  // tốt nhất (s/10)." Each rejection is one more drawing (a repair or a new one) with its own instruction.
+  const REJ = /^Cảnh (\d+): ảnh bị loại \((.*)\), (sửa chỗ sai|sinh lại|giữ lần thử tốt nhất \((\d+)\/10\))/s;
+  // This drawing pass: from the first "Chỉ vẽ ảnh: vẽ trên..." after the place pictures were last drawn (Tập 4 was
+  // drawn before on a rented GPU and those pictures set aside: their rejections are not this pass's), else the whole log.
+  function readLogs(logs) {
+    for (const l of logs) {
+      state.logAfter = Math.max(state.logAfter, l.id);
+      const msg = l.msg || "";
+      if (/^Vẽ ảnh bối cảnh chuẩn/.test(msg)) { state.placeId = l.id; state.passId = 0; }
+      else if (/^Chỉ vẽ ảnh: vẽ trên/.test(msg) && !state.passId) state.passId = l.id;
+      const m = REJ.exec(msg);
+      if (m) state.rejs.push({ id: l.id, ts: l.ts, i: +m[1] - 1, why: m[2], score: m[4] != null ? +m[4] : null });
+    }
+    const from = state.scope === "all" ? 0 : state.passId || 0;
+    state.hist = {};
+    for (const r of state.rejs) {
+      if (r.id < from) continue;
+      const h = (state.hist[r.i] ||= { rej: 0, kept: 0, score: null, why: "" });
+      h.rej++; h.why = r.why;
+      if (r.score != null) { h.kept = r.ts; h.score = r.score; } else h.kept = 0;   // drawn again after a kept one
+    }
+  }
+  async function loadHistory(force) {
+    if (!force && Date.now() - state.histAt < 20000) return;
+    state.histAt = Date.now();
+    try {
+      const v = await api(`/api/videos/${state.vid}?after=${state.logAfter}`);
+      readLogs(v.logs || []);
+      state.words = {};
+      (v.storyboard?.scenes || []).forEach((s, i) => { if (s.words_before_review) state.words[i] = s.brief_review || "soát lại trước khi vẽ"; });
+    } catch { /* the grid shows without it */ }
+  }
+  // passed (at the first try or later), kept with a fault (the best try, its score), being drawn again, not drawn
+  function verdict(r) {
+    const h = state.hist[r.i] || { rej: 0, kept: 0 };
+    const kept = h.kept && !(r.drawn && r.drawn > h.kept + 5);   // a picture made after the kept one passed
+    const st = !r.drawn ? (h.rej ? "redo" : "none") : kept ? "kept" : h.rej ? "later" : "first";
+    return { st, rej: h.rej, score: h.score, why: h.why, words: (state.words[r.i] ? 1 : 0) + h.rej, mended: state.words[r.i] || "" };
+  }
+  const ST = { first: ["✓ Đạt ngay", "rvw-ok"], later: ["✓ Đạt sau vẽ lại", "rvw-ok"], kept: ["⚠ Giữ bản lỗi", "rvw-bad"], redo: ["↻ Đang vẽ lại", "rvw-wip"], none: ["", ""] };
+  function badge(r) {
+    const d = verdict(r);
+    if (d.st === "none" && !d.mended) return "";
+    const tip = [d.rej ? `Bị loại ${d.rej} lần; lần cuối: ${d.why}` : "", d.mended ? `Lời tả được soát và sửa trước khi vẽ: ${d.mended}` : ""].filter(Boolean).join("\n\n");
+    const [t, c] = ST[d.st];
+    return `<span class="rvw-st ${c}" title="${esc(tip)}">${t}${d.st === "kept" && d.score != null ? ` ${d.score}/10` : ""}${d.rej ? ` · vẽ lại ${d.rej}` : ""}${d.words ? ` · đổi lời tả ${d.words}` : ""}</span>`;
+  }
+  function summary() {
+    const ds = state.rows.map(verdict), n = (k) => ds.filter((d) => d.st === k).length;
+    const drawn = n("first") + n("later") + n("kept"), again = n("later") + n("kept"), rej = ds.reduce((a, d) => a + d.rej, 0);
+    const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
+    return `<b>Đã vẽ ${drawn}/${state.rows.length}</b> · đạt ngay lần đầu <b>${n("first")}</b> (${pct(n("first"), drawn)}%) · đạt sau khi vẽ lại <b>${n("later")}</b>`
+      + ` · giữ bản lỗi <b>${n("kept")}</b> · đang vẽ lại ${n("redo")}<br>Tỉ lệ phải vẽ lại: <b>${pct(again, drawn)}%</b> số cảnh đã vẽ · tổng ${rej} lần vẽ lại`
+      + ` (trung bình ${drawn ? (rej / drawn).toFixed(1) : 0} lần mỗi cảnh) · lời tả được soát sửa trước khi vẽ: ${Object.keys(state.words).length} cảnh`;
+  }
 
   // the sketches (projects/<vid>/sketch, sets.sketches): each scene's plan from above and its frame, before drawing
   const sk = () => state.filter === "sketch";
@@ -25,28 +84,31 @@
     return `<button type="button" class="rvw-card ${has(r) ? "" : "rvw-empty"}" data-i="${r.i}" aria-label="Cảnh ${r.i + 1}${has(r) ? "" : " (chưa có)"}">
       ${has(r) ? `<img loading="lazy" alt="" src="${src(r)}">` : `<span class="rvw-wait">${sk() ? "Chưa phác thảo" : "Chưa vẽ"}</span>`}
       <span class="rvw-n">Cảnh ${r.i + 1}${r.shot ? ` · ${esc(r.shot)}` : ""}</span>
-      ${fresh ? '<span class="rvw-new">mới</span>' : ""}${note ? `<span class="rvw-note" title="${esc(sk() ? r.sketch_comment : r.comment)}">💬${!sk() && r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
+      ${sk() ? "" : badge(r)}${fresh ? '<span class="rvw-new">mới</span>' : ""}${note ? `<span class="rvw-note" title="${esc(sk() ? r.sketch_comment : r.comment)}">💬${!sk() && r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
     </button>`;
   }
 
   function drawGrid() {
     const box = document.querySelector("#rvw-grid");
     if (!box) return false;
-    const rows = state.rows.filter((r) => ["all", "sketch"].includes(state.filter) || (state.filter === "drawn" ? r.drawn : r.comment || r.marks));
+    const rows = state.rows.filter((r) => ["all", "sketch"].includes(state.filter)
+      || (state.filter === "drawn" ? r.drawn : state.filter === "kept" ? verdict(r).st === "kept" : state.filter === "again" ? verdict(r).rej > 0 : r.comment || r.marks));
     box.innerHTML = (sk() && state.site ? `<a class="rvw-card" href="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}"><span class="rvw-n">Sơ đồ khu nhà</span></a>` : "")
       + (rows.map(card).join("") || '<p class="muted">Không có cảnh nào.</p>');
     box.querySelectorAll("button.rvw-card").forEach((b) => { b.onclick = () => { const r = state.rows[+b.dataset.i]; if (has(r)) openViewer(r.i); }; });
     const drawn = state.rows.filter((r) => r.drawn).length, noted = state.rows.filter((r) => r.comment || r.marks).length;
     document.querySelector("#rvw-count").textContent = `Đã vẽ ${drawn}/${state.rows.length} cảnh · ${noted} cảnh có ghi chú`;
+    const sum = document.querySelector("#rvw-sum");
+    if (sum) sum.innerHTML = summary();
     return true;
   }
 
   async function load() {
     if (!document.querySelector("#rvw-grid")) { clearInterval(state.timer); state.timer = null; return; }
     try {
-      const d = await api(`/api/videos/${state.vid}/review`);
-      const key = () => JSON.stringify([state.site, state.rows.map((r) => [r.drawn, r.comment, r.marks, r.sketch, r.sketch_comment])]);
+      const key = () => JSON.stringify([state.site, state.rows.map((r) => [r.drawn, r.comment, r.marks, r.sketch, r.sketch_comment]), state.logAfter, Object.keys(state.words).length]);
       const before = key();
+      const [d] = await Promise.all([api(`/api/videos/${state.vid}/review`), loadHistory(!state.rows.length)]);
       state.rows = d.scenes; state.site = d.site || 0;
       document.querySelector("#rvw-step").textContent = d.step || "";
       if (before !== key()) drawGrid();
@@ -54,11 +116,14 @@
   }
 
   function render(el, vid) {
-    state = { ...state, vid, rows: [], opened: Date.now() / 1000 };
+    state = { ...state, vid, rows: [], opened: Date.now() / 1000, hist: {}, logAfter: 0, words: {}, histAt: 0, rejs: [], passId: 0 };
     el.innerHTML = `<section class="card rvw"><div class="head"><h2>Duyệt cảnh · video #${vid}</h2><span class="muted" id="rvw-count"></span></div>
       <p class="muted" id="rvw-step"></p>
-      <div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "Đã vẽ"], ["noted", "Có ghi chú"], ["sketch", "Phác thảo"]].map(([k, t]) => `<button type="button" class="btn ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <div class="rvw-filter" role="group" aria-label="Tính từ">${[["pass", "Lượt vẽ này"], ["all", "Tất cả các lượt"]].map(([k, t]) => `<button type="button" class="btn small ${state.scope === k ? "primary" : ""}" data-scope="${k}">${t}</button>`).join("")}</div>
+      <p class="rvw-sum" id="rvw-sum"></p>
+      <div class="rvw-filter" role="group" aria-label="Lọc cảnh">${[["all", "Tất cả"], ["drawn", "Đã vẽ"], ["again", "Bị vẽ lại"], ["kept", "Giữ bản lỗi"], ["noted", "Có ghi chú"], ["sketch", "Phác thảo"]].map(([k, t]) => `<button type="button" class="btn ${state.filter === k ? "primary" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
       <div id="rvw-grid" class="rvw-grid"><p class="muted">Đang tải…</p></div></section>`;
+    el.querySelectorAll("[data-scope]").forEach((b) => { b.onclick = () => { state.scope = b.dataset.scope; localStorage.setItem("vf-rvw-scope", state.scope); el.querySelectorAll("[data-scope]").forEach((x) => x.classList.toggle("primary", x === b)); readLogs([]); drawGrid(); }; });
     el.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { state.filter = b.dataset.f; el.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("primary", x === b)); drawGrid(); }; });
     load();
     clearInterval(state.timer);

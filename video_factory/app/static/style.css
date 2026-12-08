@@ -530,6 +530,11 @@ pre.log { background: #0d1118; color: #cfd6e4; padding: var(--s3); border-radius
 .rvw-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 .rvw-n { position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-size: .85em; }
 .rvw-new { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: #34c759; color: #000; font-weight: 700; font-size: .8em; }
+.rvw-sum { margin: 0 0 10px; line-height: 1.6; }
+.rvw-st { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 60px); padding: 2px 8px; border-radius: 999px; font-size: .78em; font-weight: 600; background: rgba(0, 0, 0, .7); color: #fff; }
+.rvw-st.rvw-ok { background: #1f7a3a; }
+.rvw-st.rvw-bad { background: #c0392b; }
+.rvw-st.rvw-wip { background: #b36b00; }
 .rvw-note { position: absolute; right: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; background: #ffd60a; color: #000; font-size: .8em; }
 .rvw-view { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr 320px; background: #0b0b0e; color: #fff; }
 .rvw-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px; border-bottom: 1px solid #2a2a30; }
