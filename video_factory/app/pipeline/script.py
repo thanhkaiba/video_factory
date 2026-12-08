@@ -1578,17 +1578,49 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
     """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
     flagged scene's picture description and/or AI motion is rewritten so the fault cannot come back. The narration is
     never touched. Returns how many scenes changed."""
+    from .. import sets
+
     scenes = sb["scenes"]
     rows = []
     for i, n in sorted(notes.items()):
         if 0 <= i < len(scenes):
             sc = scenes[i]
-            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')}\n"
+            # the words the scene is really drawn from: a staged scene's own (Tập 4: the owner's notes rewrote
+            # image_prompt while the drawing read staged_prompt)
+            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sets.words(sc)}\n"
                         f"  motion: {sc.get('video_prompt', '')}\n"
                         + (f"  OWNER SAYS THE PICTURE IS WRONG: {n['image']}\n" if n.get("image") is not None else "")
                         + (f"  OWNER SAYS THE AI CLIP IS WRONG: {n['clip']}\n" if n.get("clip") is not None else ""))
     if not rows:
         return 0
+    got: list[dict] = []
+    # a few scenes a call: 37 at once ran past the answer's 4000 tokens and none was rewritten (Tập 4, 2026-12-08)
+    for k in range(0, len(rows), OWNER_FIX_BATCH):
+        got += _owner_fix_batch(ch, rows[k:k + OWNER_FIX_BATCH])
+    changed = 0
+    for row in got:
+        i = int(row.get("index", -1))
+        if i not in notes or not 0 <= i < len(scenes):
+            continue
+        sc = scenes[i]
+        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
+            new_ = str(row["image_prompt"]).strip()
+            if sc.get("staged_prompt") and sets.words(sc) == sc["staged_prompt"]:
+                sc["staged_prompt"] = new_
+            else:
+                sc["image_prompt"] = new_
+            changed += 1
+        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
+            sc["video_prompt"] = str(row["video_prompt"]).strip()
+            changed += 1
+    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
+    return changed
+
+
+OWNER_FIX_BATCH = 8
+
+
+def _owner_fix_batch(ch: dict, rows: list[str]) -> list[dict]:
     out = _ask(
         _system(ch),
         "The channel owner watched the finished video and flagged these scenes. For each one, rewrite only what was "
@@ -1602,20 +1634,7 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
         OWNER_FIX_SCHEMA,
         max_tokens=4000,
     )
-    changed = 0
-    for row in out.get("scenes") or []:
-        i = int(row.get("index", -1))
-        if i not in notes or not 0 <= i < len(scenes):
-            continue
-        sc = scenes[i]
-        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
-            sc["image_prompt"] = str(row["image_prompt"]).strip()
-            changed += 1
-        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
-            sc["video_prompt"] = str(row["video_prompt"]).strip()
-            changed += 1
-    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
-    return changed
+    return list(out.get("scenes") or [])
 
 
 @llm.acting("visual")

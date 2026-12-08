@@ -28,6 +28,30 @@ class AfterPictures(unittest.TestCase):
                                  lambda n: None, lambda: None, budget=0.001, over=told.append)
         self.assertEqual(told, [])
 
+    def test_the_owners_notes_are_rewritten_a_few_at_a_time_into_the_words_drawn(self):
+        # Tập 4: 37 notes in one call ran past the answer's length and none was applied; and the rewrite went to
+        # image_prompt while a staged scene is drawn from staged_prompt
+        from app import sets
+        from app.pipeline import script
+        scenes = [{"narration": "n", "image_prompt": f"old {k}", "staged_prompt": f"staged {k}", "staged": {"camera": {}}}
+                  for k in range(20)]
+        sb = {"scenes": scenes}
+        calls = []
+
+        def ask(system, prompt, schema, max_tokens):
+            got = [int(x) for x in __import__("re").findall(r"Scene (\d+):", prompt)]
+            calls.append(got)
+            return {"scenes": [{"index": i, "image_prompt": f"new {i}", "video_prompt": ""} for i in got]}
+
+        with mock.patch.object(script, "_ask", ask), mock.patch.object(script, "_system", lambda ch: ""),                 mock.patch.object(sets, "blocking_key", lambda sc: "k"):
+            for sc in scenes:
+                sc["staged_for"] = "k"
+            n = script.apply_owner_fixes({"id": 1, "config": {}}, sb, {k: {"image": "wrong"} for k in range(20)}, lambda m: None)
+        self.assertEqual(n, 20)
+        self.assertTrue(all(len(c) <= script.OWNER_FIX_BATCH for c in calls))
+        self.assertEqual(scenes[3]["staged_prompt"], "new 3")
+        self.assertEqual(scenes[3]["image_prompt"], "old 3")
+
 
 if __name__ == "__main__":
     unittest.main()
