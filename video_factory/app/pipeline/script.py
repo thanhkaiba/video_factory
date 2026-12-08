@@ -1595,8 +1595,16 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
         return 0
     got: list[dict] = []
     # a few scenes a call: 37 at once ran past the answer's 4000 tokens and none was rewritten (Tập 4, 2026-12-08)
+    # ... and a batch whose answer comes back broken is asked again alone, then left: one bad answer no longer drops
+    # every scene's rewrite (Tập 4: "không trả về JSON hợp lệ" on 8 long descriptions)
     for k in range(0, len(rows), OWNER_FIX_BATCH):
-        got += _owner_fix_batch(ch, rows[k:k + OWNER_FIX_BATCH])
+        for attempt in range(2):
+            try:
+                got += _owner_fix_batch(ch, rows[k:k + OWNER_FIX_BATCH])
+                break
+            except ScriptError as e:
+                if attempt:
+                    log(f"Chưa viết lại được mô tả của {len(rows[k:k + OWNER_FIX_BATCH])} cảnh theo góp ý ({str(e)[:120]}).")
     changed = 0
     for row in got:
         i = int(row.get("index", -1))
@@ -1617,7 +1625,7 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
     return changed
 
 
-OWNER_FIX_BATCH = 8
+OWNER_FIX_BATCH = 4
 
 
 def _owner_fix_batch(ch: dict, rows: list[str]) -> list[dict]:
