@@ -119,6 +119,38 @@ def wan_fits(sc: dict) -> bool:
     return bool(sc.get("cast")) and str(sc.get("shot") or "") not in WAN_SKIP_SHOTS
 
 
+def fit_motion(vid: int, sb: dict, scenes: list[dict], todo: list[int], log) -> list[int]:
+    """Before any clip is made: each clip's motion words read against its final picture, and rewritten for it when they
+    name what the picture does not have (a redraw changes a picture after the director wrote its motion: Tập 4 scenes
+    65 and 135 went to the GPU moving a lamp and a basket that were not there). The scenes rewritten."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(i: int):
+        pic = scene_files(vid, i)[1]
+        if not scenes[i].get("video_prompt") or not pic.exists():
+            return i, True, "", ""
+        try:
+            return (i, *script.motion_fits(pic, scenes[i]))
+        except llm.QuotaError:
+            raise
+        except Exception:  # noqa: BLE001 - not read: the clip check after it still looks
+            return i, True, "", ""
+
+    if not script.has_key():
+        return []
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="motionfit") as pool:
+        got = list(pool.map(one, todo))
+    fixed = []
+    for i, ok, wrong, new in got:
+        if not ok:
+            log(f"Cảnh {i + 1}: lời tả chuyển động không khớp ảnh ({wrong}) - viết lại: {new}")
+            scenes[i]["video_prompt"] = new
+            fixed.append(i)
+    if fixed:
+        save_storyboard(vid, sb)
+    return fixed
+
+
 def scene_files(vid: int, i: int) -> tuple[Path, Path]:
     p = project_dir(vid)
     (p / "audio").mkdir(exist_ok=True)
@@ -3244,6 +3276,7 @@ def run_pipeline(vid: int) -> None:
         # the card loads that model once before Wan's
         talk = {i for i in todo_clips if talks(scenes[i])}
         todo_clips.sort(key=lambda i: (i not in talk, i))
+        fit_motion(vid, sb, scenes, todo_clips, log)
         if config.rented():   # "GPU thuê": Wan was pulled in the background while the pictures were drawn; waited for here
             from . import rent
 

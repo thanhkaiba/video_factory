@@ -3289,6 +3289,41 @@ def _debate(image_path: Path, scene: dict, period: str, hard: list[str], problem
     return True
 
 
+MOTION_FIT_SCHEMA = {
+    "type": "object",
+    "properties": {"fits": {"type": "boolean"}, "wrong": {"type": "string"}, "video_prompt": {"type": "string"}},
+    "required": ["fits", "wrong", "video_prompt"],
+    "additionalProperties": False,
+}
+
+
+def motion_fits(picture: Path, scene: dict) -> tuple[bool, str, str]:
+    """The clip's motion words read against the FINAL picture, before the GPU makes the clip. The director writes the
+    motion with the first words of a picture; a redraw can change the picture after that (Tập 4 scene 65: 'the old
+    hand turns the lamp's brass knob' over a picture where her hand shuts a betel box and the lamp is in another
+    woman's hand - Wan turned the box into a lamp; scene 135: 'the basket sinks in her hands' over empty hands).
+    (fits, what is wrong, motion words rewritten for this picture or '')."""
+    talk = scene.get("clip") == "lipsync"
+    out = _ask(
+        "You check the one-sentence motion an image-to-video model will be given for this picture. The model animates "
+        "exactly this picture and draws whatever the sentence names: a thing the sentence moves that is not in the "
+        "picture, or is in someone else's hand, gets invented or turned out of something else. `fits` is false when the "
+        "sentence names a person, object, part or action the picture does not have (a lamp knob where the hand holds a "
+        "box, a basket in hands that are empty, a person not in the frame), or moves a thing with no hand on it that does "
+        "not come in from the frame's edge. Small differences of wording are not a fault. When it does not fit, "
+        "`wrong` says what in one sentence and `video_prompt` is the rewritten sentence: the same moment of the story "
+        "told with only what this picture shows, " + ("how the speaker's body acts the line (one or two movements), "
+        if talk else "who moves and how, ") + "and the camera steady or slowly pushing in. When it fits, both are ''.",
+        f"Motion sentence: {scene.get('video_prompt', '')}\nNarration: {scene.get('narration', '')}\n"
+        f"The picture's own words: {scene.get('image_prompt', '')}",
+        MOTION_FIT_SCHEMA, max_tokens=1200, role="visual", images=[picture],
+    )
+    new = " ".join(str(out.get("video_prompt") or "").split())
+    if out.get("fits", True) or len(new) < 15:
+        return True, "", ""
+    return False, str(out.get("wrong") or "").strip(), new
+
+
 CLIP_SCHEMA = {
     "type": "object",
     "properties": {"seen": {"type": "string"}, "new_people": {"type": "boolean"}, "things_move": {"type": "boolean"},
