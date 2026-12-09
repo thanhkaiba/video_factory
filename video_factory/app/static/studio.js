@@ -14,7 +14,7 @@
     return `<section class="studio-welcome" aria-labelledby="studio-title"><div class="welcome-copy"><span class="studio-eyebrow">監督のアトリエ / YOUR CREATIVE WORLD</span><h1 id="studio-title">Hôm nay, mình tạo gì nhỉ?</h1><p>Một ý tưởng nhỏ. Một thế giới của riêng bạn.</p></div><div class="studio-actions"><a class="btn primary" href="${hub ? '#/hub/new' : '#/c/new/settings'}">＋ Tạo kênh</a><a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi</a></div></section>`;
   }
   function brand() {
-    return '<div class="brand"><span class="logo" aria-hidden="true">✦</span><div>Video Factory<small>監督のアトリエ · YOUR STUDIO</small></div></div>';
+    return '<div class="brand"><span class="logo" aria-hidden="true">✦</span><div>Mochi Film<small>監督のアトリエ · XƯỞNG PHIM NHỎ XINH</small></div></div>';
   }
   function companion() { return ''; }
   // Move existing nodes, never clone/recreate inputs: values, files and listeners survive navigation.
