@@ -174,6 +174,14 @@ def apply(cfg: dict, step: str, machine: str) -> dict:
     keeps using the same dict), so config.use_step and everything under it run the step there."""
     wk = WHERE_KEY.get(step)
     kind = kind_of(machine)
+    if step == "voice" and kind == "api":
+        name = machine.partition(":")[2]
+        if name and name != tts_engine_of(cfg):   # read with ElevenLabs on this machine, each character a new voice
+            cfg["tts_engine"] = name
+            cfg["voice_api"] = True
+            cfg["tts_voice"] = ""   # the narrator is the channel's ElevenLabs one (voicedesign.narrator)
+            cfg["where"] = {**(cfg.get("where") if isinstance(cfg.get("where"), dict) else {}), "voice": "local"}
+        return cfg
     if not wk or kind not in ("local", "rent", "peer"):
         return cfg
     where = dict(cfg.get("where") or {}) if isinstance(cfg.get("where"), dict) else {}
@@ -187,6 +195,12 @@ def apply(cfg: dict, step: str, machine: str) -> dict:
         picks.pop(wk, None)
     cfg["where_peer"] = picks
     return cfg
+
+
+def tts_engine_of(cfg: dict) -> str:
+    from .pipeline import tts
+
+    return tts.engine_for(cfg)
 
 
 def effective(cfg: dict, meta: dict) -> dict:
@@ -391,7 +405,7 @@ def label(machine: str, me: str = "") -> str:
     if kind == "peer":
         return "máy phụ bất kỳ đang rảnh" if name in ("", "*") else name
     if kind == "api":
-        return f"API {name}"
+        return "ElevenLabs API (giọng mới cho từng vai)" if name.startswith("elevenlabs") else f"API {name}"
     return machine or "chưa chọn"
 
 
@@ -417,7 +431,8 @@ def needs(step: str, cfg: dict, settings: dict) -> dict:
     if step == "voice":
         engine = tts.engine_for(cfg)
         if engine == "voxcpm":
-            return {"kinds": ["local", "peer", "rent"], "engine": "voxcpm", "api": "", "peer_job": ["tts"]}
+            el = voice_api(cfg)   # ElevenLabs as well, with a new voice designed for each character (voicedesign.py)
+            return {"kinds": ["local", "peer", "rent"] + (["api"] if el else []), "engine": "voxcpm", "api": el, "peer_job": ["tts"]}
         if tts._provider(engine) or engine == "openai":
             return {"kinds": ["api"], "engine": engine, "api": engine, "peer_job": []}
         return {"kinds": ["local"], "engine": engine, "api": "", "peer_job": []}
@@ -435,6 +450,19 @@ def needs(step: str, cfg: dict, settings: dict) -> dict:
             return {"kinds": ["api"], "engine": music, "api": music, "peer_job": []}
         return {"kinds": ["local", "peer", "rent"], "engine": "mmaudio" if cfg.get("sfx", True) else music, "api": "", "peer_job": jobs_}
     return {"kinds": ["local"], "engine": "", "api": "", "peer_job": []}
+
+
+def voice_api(cfg: dict) -> str:
+    """The ElevenLabs voice engine the voice step may run on instead of the channel's own (owner, 2026-12-09: "thêm
+    option chạy bằng ElevenLabs API"): its provider id when its key is there, else ""."""
+    from . import providers
+
+    pid = str(cfg.get("voice_api_engine") or "elevenlabs_v4")
+    try:
+        p = providers.get(pid)
+        return pid if p and p.get("driver") == "elevenlabs" and providers.key_for(p) else ""
+    except Exception:  # noqa: BLE001 - no key: no option
+        return ""
 
 
 def here_can() -> dict:

@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, sets, steps
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -2096,10 +2096,13 @@ def _people(ch: dict, sb: dict | None = None) -> dict:
     """The channel's cast by name, each with the voice they speak in for THIS video: one the owner chose by
     hand for the character, else the one the casting gave them for this video (kept in the video's storyboard)."""
     out = {}
+    el = (ch.get("config") or {}).get("voice_api")
     for c in cast.load(ch.get("id")):
         c = dict(c)
         if c.get("voice_auto"):  # a voice an older version stored for all episodes: casting is per video now
             c.update(tts_voice="", voice_shift=[], voice_name="")
+        if el and c.get("tts_voice") and not voicedesign.is_el_voice(c["tts_voice"]):
+            c.update(tts_voice="", voice_shift=[], voice_name="")   # a VoxCPM voice: not one ElevenLabs has
         mine = ((sb or {}).get("voices") or {}).get(cast.slug(c["name"]))
         if mine and not c.get("tts_voice"):
             c.update(tts_voice=mine["voice"], voice_shift=mine.get("shift") or [], voice_name=mine.get("name", ""))
@@ -2124,6 +2127,25 @@ def cast_voices(ch: dict, sb: dict, scenes: list[dict], log) -> None:
     need = [c for k, c in people.items() if k in speaking and not c.get("tts_voice")]
     if not need or not script.has_key():
         return
+    if cfg.get("voice_api"):
+        # read with ElevenLabs: each speaking character gets a voice made for them, not one of the old ones (owner,
+        # 2026-12-09: Tập 5 was cast with Tập 4's vx4 voices and older ones)
+        vid_ = int(sb.get("_video") or 0)
+        folder = project_dir(vid_) / "voice_design" if vid_ else config.DATA / "voice_design"
+        made = voicedesign.make(ch, vid_, tts.engine_for(cfg), need, scenes, folder, log,
+                                keep={str(x.get("voice")) for x in (sb.get("voices") or {}).values()})
+        told = []
+        for c in need:
+            m = made.get(c["name"])
+            if m:
+                sb.setdefault("voices", {})[cast.slug(c["name"])] = {"voice": m["voice"], "name": m["name"], "shift": [],
+                                                                    "designed": {k: m[k] for k in ("description", "previews")}}
+                told.append(f"{c['name']} → giọng mới")
+        if told:
+            log("Phân vai giọng cho video này: " + "; ".join(told) + f" (nghe thử trong thư mục voice_design).")
+        need = [c for c in need if c["name"] not in made]
+        if not need:
+            return
     voices = tts.voice_catalog(cfg)
     narrator = str(cfg.get("tts_voice") or "")
     if len([v for v in voices if str(v["id"]) != narrator]) < 2:
@@ -3149,6 +3171,12 @@ def run_pipeline(vid: int) -> None:
                 db.update_video(vid, **({} if late else {"progress": 0.10 + 0.20 * k / len(todo)}), step=f"Đọc giọng: xong {k}/{len(todo)} cảnh")
 
             tts.ensure_engine(cfg, log)   # an engine the app installs by itself (Kokoro), the first time a channel needs it
+            if cfg.get("voice_api") and not cfg.get("tts_voice"):   # the step runs on ElevenLabs: its narrator
+                sb["_video"] = vid
+                cfg["tts_voice"] = voicedesign.narrator(ch, vid, tts.engine_for(cfg), scenes, project_dir(vid) / "voice_design", log)
+                if not cfg["tts_voice"]:
+                    raise RuntimeError("Chưa tạo được giọng người kể ElevenLabs (xem nhật ký); chọn máy khác cho bước Giọng.")
+            sb["_video"] = vid
             cast_voices(ch, sb, scenes, log)
             save_storyboard(vid, sb)  # the voices of this video, before the first line is read
             try:
