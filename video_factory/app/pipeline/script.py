@@ -3135,6 +3135,10 @@ def _halves(image_path: Path) -> list[Path]:
     return out
 
 
+# A picture or clip that failed only the director's tests (no fault of the check's own list): redrawn once, not again
+TEST_HINT = "Director's tests failed (hint): "
+
+
 def review_limit(times: float = 1.0) -> float:
     """Seconds a review may take (owner, 2026-12-09: "Để tránh agent review ảnh lan man hoặc quá tiểu tiết thì nên có cơ
     chế timeout review"): past it the reviewer is stopped and what it checked is kept. Setting review_timeout (s)."""
@@ -3273,12 +3277,15 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
     if out.get("face_wrong") and faces:   # the owner on Tập 4 scene 6: Thảo not her picture's face, another style
         hard.append("face_wrong")
-    must, _soft = scenetests.failed(tests, out.get("tests"))   # a must the director wrote, failed: the picture is redrawn
-    if must:
-        hard.append("tests")
+    must, _soft = scenetests.failed(tests, out.get("tests"))
+    if not hard and must:
+        # only the director's tests failed: a hint, not a rule (owner, 2026-12-09, after the Tập 4 trial: with the tests
+        # as rules the check rejected twice as many of the pictures he kept, half of them for small things) - drawn
+        # again once for them, then the better of the two is kept (jobs.draw_pipelined, TEST_HINT)
+        return False, TEST_HINT + scenetests.fault_words(must), score
     if not hard:
         return True, "", max(score, 7)
-    if must:
+    if must:   # a real fault: the director's failed tests go into the words of the redraw too
         said = str(out.get("problem") or "").strip()
         return False, (said + " " if said else "") + "Director's tests failed: " + scenetests.fault_words(must), min(score, 5)
     # One reviewer: a rejected picture is rejected. (Tập 4 had an advocate argue back and the check answer it - two
@@ -3388,7 +3395,9 @@ def _check_clip(strip: Path, scene: dict, rules: list[str] | None, tests: list[d
         images=[strip],
     )
     hard = [k for k in ("new_people", "things_move", "melts") if out.get(k)]
-    must, _soft = scenetests.failed(tests, out.get("tests"))   # a must the director wrote, failed: the clip is made again
+    must, _soft = scenetests.failed(tests, out.get("tests"))
+    if must and not hard:   # only the director's tests failed: a hint, made again once (jobs, TEST_HINT)
+        return False, TEST_HINT + scenetests.fault_words(must)
     if must:
         said = str(out.get("problem") or "").strip()
         return False, (said + " " if said else "") + "Director's tests failed: " + scenetests.fault_words(must)

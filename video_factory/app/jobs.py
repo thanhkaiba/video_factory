@@ -2746,6 +2746,7 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
     work = deque((i, 0) for i in todo)
     waiting: deque = deque()   # (i, attempt, file, future), in the order they were drawn
     best: dict[int, int] = {}
+    hinted: set[int] = set()   # scenes drawn again once for the director's tests alone
     briefs: dict[int, tuple] = {}
     state = {"qa": qa, "done": 0}
     # repair(i, picture, problem, out): the same picture with only the named fault changed. The first try a check
@@ -2794,10 +2795,20 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             state["qa_fail"] = 0
             if ledger is not None:   # (redraws.Ledger: the scene's checked tries, kept across restarts)
                 ledger.spend(i)
+        # failed only the director's tests (script.TEST_HINT): a hint, drawn again once - a second such try ends it, and
+        # the better-scored of the two is kept (owner, 2026-12-09: "luật xuống gợi ý")
+        hint = not ok and str(problem).startswith(script.TEST_HINT)
+        if hint and i in hinted:
+            ok = True
+            if best.get(i, -1) > score and img.with_suffix(".best.png").exists():
+                f.unlink(missing_ok=True)
+                f = img.with_suffix(".best.png")
         if ok:
             state["first" if attempt == 0 else "later"] = state.get("first" if attempt == 0 else "later", 0) + 1
             return finish(i, f)
-        if rejected and problem:   # read for what the image model keeps getting wrong (learn.Learner)
+        if hint:
+            hinted.add(i)
+        if rejected and problem and not hint:   # read for what the image model keeps getting wrong (learn.Learner)
             rejected(i, problem)
         best_file = img.with_suffix(".best.png")
         if score > best.get(i, -1):  # keep the least bad try, not simply the last one
@@ -3399,7 +3410,7 @@ def run_pipeline(vid: int) -> None:
         nonlocal qa
         tmp = img.with_suffix(".tmp.png")
         prompt, refs = brief(i, sc, note)
-        best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
+        best_file, best_score, accepted, hinted_once = img.with_suffix(".best.png"), -1, False, False
         tries = ledger.tries(i, 1 + (int(config.get("image_qa_retries") or 0) if qa else 0))
         for attempt in range(tries):
             # on whichever ComfyUI is free, like the main pass: with the pictures on the owner's other machines this one
@@ -3418,6 +3429,12 @@ def run_pipeline(vid: int) -> None:
                 accepted = True
                 break
             ledger.spend(i)
+            if not ok and str(problem).startswith(script.TEST_HINT):   # the director's tests alone: one more try only
+                if hinted_once:
+                    if score > best_score:
+                        accepted = True
+                    break
+                hinted_once = True
             if ok:
                 accepted = True
                 break
@@ -3626,6 +3643,8 @@ def run_pipeline(vid: int) -> None:
             nonlocal passed, redone, dropped
             i, attempt, f, fut = p
             ok, problem = fut.result()
+            if not ok and attempt and str(problem).startswith(script.TEST_HINT):
+                ok = True   # made again once for the director's tests alone (a hint, not a rule): kept, not a still
             clock["tries"] += 1
             try:
                 pace(len(work) + (0 if ok or attempt else 1))

@@ -66,11 +66,40 @@ class CheckTest(unittest.TestCase):
             return out
         return ask
 
-    def test_a_failed_must_redraws_with_its_words(self):
+    def test_a_failed_must_alone_is_a_hint_with_its_words(self):
+        # owner, 2026-12-09, after the Tập 4 trial: "luật xuống gợi ý" - drawn again once, the score kept to compare
         with mock.patch.object(script, "_ask", side_effect=self._answer(False)):
             ok, why, score = script.check_image_scored(self.pic, self._scene())
         self.assertFalse(ok)
+        self.assertTrue(why.startswith(script.TEST_HINT))
         self.assertIn("Hạnh is on the left (seen: she is on the right)", why)
+        self.assertEqual(score, 9)
+
+    def test_a_hint_is_drawn_again_once_and_the_better_try_kept(self):
+        from app import jobs
+        img = self.tmp / "000.png"
+        scores, drawn = iter([8, 6, 3]), []
+
+        def paint(prompt, refs, out):
+            drawn.append(out)
+            Image.new("RGB", (64, 48), (len(drawn) * 60, 0, 0)).save(out)
+
+        jobs.draw_pipelined([0], lambda i: img, lambda i: ("p", []), paint,
+                            lambda i, f: (False, script.TEST_HINT + "Hạnh is on the left", next(scores)), 3,
+                            lambda m: None, lambda n: None, lambda: None)
+        self.assertEqual(len(drawn), 2)
+        self.assertEqual(Image.open(img).getpixel((1, 1)), (60, 0, 0))   # the first try, scored 8
+
+    def test_a_real_fault_still_rejects_with_the_failed_tests(self):
+        def ask(system, prompt, schema, **kw):
+            out = self._answer(False)(system, prompt, schema, **kw)
+            out.update(story_wrong=True, problem="the lamp is missing", score=4)
+            return out
+        with mock.patch.object(script, "_ask", side_effect=ask):
+            ok, why, score = script.check_image_scored(self.pic, self._scene())
+        self.assertFalse(ok)
+        self.assertFalse(why.startswith(script.TEST_HINT))
+        self.assertIn("Director's tests failed: ", why)
         self.assertLessEqual(score, 5)
 
     def test_a_failed_test_that_is_not_a_must_passes(self):
@@ -87,6 +116,7 @@ class CheckTest(unittest.TestCase):
         with mock.patch.object(script, "_ask", side_effect=ask):
             ok, why = script.check_clip(self.pic, sc)
         self.assertFalse(ok)
+        self.assertTrue(why.startswith(script.TEST_HINT))   # made again once, then kept (jobs: not a still)
         self.assertIn("the receiver is handed over", why)
 
 
