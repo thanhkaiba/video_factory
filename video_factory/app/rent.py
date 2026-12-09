@@ -610,6 +610,24 @@ def restart_comfy(log=print, wait: float = 300) -> bool:
     return False
 
 
+def wait_back(wait: float = 300, every: float = 10, log=print) -> bool:
+    """The rented machine stopped answering mid-work (its tunnel dropped, Cloudflare's "error 1033"): True once it
+    answers its health check again within `wait` seconds. The machine keeps working meanwhile; only the way to it
+    was gone."""
+    if not live():
+        return False
+    log(f"Mất kết nối với máy GPU thuê: chờ tối đa {int(wait // 60)} phút để nó trả lời lại.")
+    end = time.time() + wait
+    while time.time() < end and live():
+        try:
+            _health(_s["base"], _s["token"], timeout=15)
+            log("Máy GPU thuê trả lời lại: làm tiếp.")
+            return True
+        except Exception:  # noqa: BLE001 - still gone
+            time.sleep(every)
+    return False
+
+
 def _health(base: str, token: str, timeout: float = 15) -> dict:
     return http.get_json(base.rstrip("/") + "/health", headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
 

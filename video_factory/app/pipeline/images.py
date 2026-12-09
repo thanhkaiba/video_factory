@@ -555,6 +555,25 @@ def _rented_running(workflow: dict) -> str | None:
     return str(row.get("prompt_id") or "") or None
 
 
+def _comfy_run_back(workflow: dict, kind: str, timeout: float, tries: int = 3) -> bytes:
+    """"GPU thuê": the workflow on the rented machine, taken up again when the way to it drops for a while (Tập 4,
+    2026-12-09: the Cloudflare tunnel answered "error 1033" for a minute and the clip step gave up its last 4 clips
+    while the machine itself kept working and finished the clip it had). When the machine answers again, its
+    result comes from R2 or from the same prompt still running there; one that stays gone is the error it was."""
+    from .. import rent
+
+    for n in range(tries):
+        try:
+            return _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+        except http.HttpError:
+            if n + 1 >= tries or not rent.wait_back():
+                raise
+            saved = _rented_saved(workflow, kind)
+            if saved is not None:
+                return saved
+    raise AssertionError("unreachable")
+
+
 def _stat(what: str, workflow: dict) -> tuple[str, dict]:
     """How a piece of rented GPU work goes in the rental's record (rent_log.jsonl, read by app/estimate.py): a speaking
     clip apart from the motion clips, with its InfiniteTalk windows; a motion clip at 720p counted as such."""
@@ -583,7 +602,7 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             t0 = time.time()
             with rent.doing(what):
                 try:
-                    got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+                    got = _comfy_run_back(workflow, kind, timeout)
                 except ImageError as e:
                     # hours of clips can leave ComfyUI's CUDA state broken (the music after them failed with "CUDA
                     # driver version is insufficient" twice, where a fresh process makes it fine): a fresh ComfyUI on
