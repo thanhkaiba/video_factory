@@ -172,6 +172,22 @@ const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
 const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", frame: "dựng khung (dàn cảnh, kịch bản hình ảnh)", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
+// the picture's camera move, shown as an icon (owner, 2026-12-09: the names meant nothing)
+const MOTION_ICON = { zoom_in: "🔍＋", zoom_out: "🔍－", pan_left: "⬅️", pan_right: "➡️", pan_up: "⬆️", pan_down: "⬇️" };
+const MOTION_TIP = { zoom_in: "Phóng to dần", zoom_out: "Thu nhỏ dần", pan_left: "Lia sang trái", pan_right: "Lia sang phải", pan_up: "Lia lên", pan_down: "Lia xuống" };
+// how a line is read (script.DELIVERIES): the voice picks its recording of that feeling
+const FEELS = [["", "😐", "Bình thường"], ["soft", "🙂", "Nhẹ nhàng"], ["tender", "🥰", "Âu yếm"], ["whispers", "🤫", "Thì thầm"],
+  ["curious", "🤔", "Tò mò"], ["playful", "😜", "Tinh nghịch"], ["laughs", "😄", "Cười"], ["excited", "🤩", "Phấn khích"],
+  ["tense", "😬", "Căng thẳng"], ["scared", "😱", "Sợ hãi"], ["sad", "😢", "Buồn"], ["sighs", "😮‍💨", "Thở dài"], ["crying", "😭", "Khóc"],
+  ["loud", "📢", "To"], ["shouts", "🗣️", "Hét"], ["angry", "😠", "Giận"]];
+const PACES = [["slow", "🐢 Chậm"], ["normal", "▶️ Vừa"], ["fast", "⚡ Nhanh"]];
+const feelSel = (cls, val, k) => `<select class="${cls}" data-k="${k}" aria-label="Cảm xúc">${FEELS.map(([v, e, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${e} ${t}</option>`).join("")}</select>`;
+function feelRow(s) {
+  const sp = Array.isArray(s.speech) ? s.speech : [];
+  const who = sp.map((x, k) => `<span class="feel"><b>${esc(x.who)}</b>${feelSel("s-feel", x.delivery, k)}</span>`);
+  if (!sp.length || s.delivery) who.unshift(`<span class="feel"><b>Người kể</b>${feelSel("s-feel", s.delivery, -1)}</span>`);
+  return `<div class="feels">${who.join("")}<span class="feel"><b>Nhịp</b><select class="s-pace" aria-label="Nhịp đọc">${PACES.map(([v, t]) => `<option value="${v}" ${v === (s.pace || "normal") ? "selected" : ""}>${t}</option>`).join("")}</select></span></div>`;
+}
 // the owner's review stops (gates.py): the open one with its countdown, or the next one's estimate
 const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function gateLine(v) {
@@ -2749,10 +2765,10 @@ async function drawDetail() {
       <div>${s.has_image ? `<img alt="" sizes="(max-width: 640px) 90vw, 240px" ${thumbSet(v.id, `images/${String(i).padStart(3, "0")}.png`, v.stamp)}>` : '<div class="ph"></div>'}
         ${s.has_audio ? `<audio controls preload="none" style="width:200px;margin-top:6px" src="/files/${v.id}/audio/${String(i).padStart(3, "0")}.wav?${v.stamp}"></audio>` : ""}</div>
       <div><label>Cảnh ${i + 1}${s.chapter ? " · " + esc(s.chapter) : ""}: lời hiện trên phụ đề</label><textarea class="s-narr" rows="2">${esc(s.narration)}</textarea>
-        <label>Lời đưa cho giọng đọc (số viết thành chữ, từ khó viết theo cách đọc)</label><textarea class="s-spoken" rows="2">${esc(s.spoken)}</textarea>
-        <label>Mô tả ảnh (tiếng Anh)</label><textarea class="s-prompt" rows="2">${esc(s.image_prompt)}</textarea>
-        <label>Chuyển động AI cho cảnh này (tiếng Anh; để trống = zoom/pan trên ảnh tĩnh)${s.has_clip ? ' <span class="badge ok">đã có clip</span>' : ""}</label><input class="s-video" value="${esc(s.video_prompt || "")}">
-        <div class="row" style="margin-top:6px"><select class="s-motion fit">${MOTIONS.map((m) => `<option ${m === s.motion ? "selected" : ""}>${m}</option>`).join("")}</select>
+        <label>Lời giọng đọc${s.has_clip ? ' <span class="badge ok">có clip</span>' : ""}</label><textarea class="s-spoken" rows="2">${esc(s.spoken)}</textarea>
+        ${feelRow(s)}
+        <textarea class="s-prompt" hidden>${esc(s.image_prompt)}</textarea><input class="s-video" hidden value="${esc(s.video_prompt || "")}">
+        <div class="row" style="margin-top:6px"><select class="s-motion fit" aria-label="Chuyển động khung hình" title="Chuyển động khung hình">${MOTIONS.map((m) => `<option value="${m}" title="${MOTION_TIP[m]}" ${m === s.motion ? "selected" : ""}>${MOTION_ICON[m]}</option>`).join("")}</select>
           <button class="btn small fit" data-save="${i}" ${editable ? "" : "disabled"}>Lưu cảnh</button>
           ${scriptStage ? `<button class="btn small fit danger" data-drop="${i}">Xoá cảnh</button>` : `<button class="btn small fit" data-regen="${i}" ${editable ? "" : "disabled"}>Sinh lại ảnh</button>
           <label class="btn small fit" style="margin:0;color:var(--text)" ${editable ? "" : "hidden"}>Dùng ảnh của tôi<input type="file" accept="image/*" class="sr-only s-own" data-own="${i}"></label>`}<span></span></div></div>
@@ -2760,8 +2776,9 @@ async function drawDetail() {
   const typedFb = $("#modal-box").dataset.vid === String(v.id) ? $("#f-text")?.value || "" : "";
   $("#modal-box").dataset.vid = v.id;
   $("#modal-box").innerHTML = `
-    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</h2>
-      <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span><button class="btn fit" id="d-close">Đóng</button></div>
+    <div class="d-xbar"><button class="btn d-x" id="d-close" aria-label="Đóng">✕</button></div>
+    <div class="row d-head" style="margin-bottom:12px"><h2 style="margin:0">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</h2>
+      <span class="fit"><span class="badge ${cls}" id="d-status">${label}</span></span></div>
     ${v.error ? note(`<span class="err">${esc(v.error)}</span>`, "warn") : ""}
     ${onAir ? `<div class="card d-air"><div class="row" style="align-items:center;gap:12px">
         ${v.youtube_id ? `<a class="btn primary" href="https://youtu.be/${esc(v.youtube_id)}" target="_blank" rel="noopener">▶ Xem trên YouTube</a>` : ""}
@@ -2917,7 +2934,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   const rewrite = async () => { if (await sure("Xoá kịch bản, giọng, ảnh hiện tại và làm lại từ đầu?")) act(async () => { await api(`/api/videos/${id}/rewrite`, "POST"); await pollVideos(); await drawDetail(); }); };
   $("#d-rewrite").onclick = rewrite;
   if ($("#d-purge")) $("#d-purge").onclick = async () => { if (await sure("Xoá file nặng (video, ảnh, giọng) của video này để nhẹ ổ? Video vẫn hiện trong danh sách; muốn có lại file thì bấm \"Dựng lại\".")) act(async () => { await keep(); const r = await api(`/api/videos/${id}/purge`, "POST"); await pollVideos(); await drawDetail(); toast(`Đã giải phóng ${r.freed_mb} MB.`, 4000); }); };
-  const sceneBody = (box, extra = {}) => ({ narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, video_prompt: $(".s-video", box).value, motion: $(".s-motion", box).value, ...extra });
+  const sceneBody = (box, extra = {}) => ({ narration: $(".s-narr", box).value, spoken: $(".s-spoken", box).value, image_prompt: $(".s-prompt", box).value, video_prompt: $(".s-video", box).value, motion: $(".s-motion", box).value,
+    delivery: $('.s-feel[data-k="-1"]', box)?.value ?? null, speech: [...box.querySelectorAll('.s-feel:not([data-k="-1"])')].map((x) => x.value),
+    pace: $(".s-pace", box)?.value || null, ...extra });
   // Saves every scene as typed (the server ignores unchanged ones), so approving or sending back never drops an edit.
   // Returns how many scenes had their subtitle text changed while the voice text was left as it was.
   const saveAllScenes = async () => {

@@ -1084,3 +1084,16 @@ details.dv-fold > summary.dv-sum::after { content: "›"; font-size: 22px; color
 details.dv-fold[open] > summary.dv-sum::after { transform: rotate(90deg); }
 details.dv-fold[open] { padding: 0 var(--s4, 16px) var(--s4, 16px); }
 details.dv-fold[open] > summary.dv-sum { padding: 0; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+
+/* a line's feeling */
+.feels { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 6px; }
+.feel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.feel b { font-weight: 600; }
+.feel select { width: auto; min-height: 36px; padding: 4px 8px; font-size: 14px; }
+select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex: none !important; }
+
+/* the video window's close button stays at the top while scrolling */
+.d-xbar { position: sticky; top: 8px; height: 0; z-index: 20; display: flex; justify-content: flex-end; }
+.d-x { width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; font-size: 20px; justify-content: center;
+  background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.d-head { padding-right: 56px; }

@@ -1612,6 +1612,19 @@ def update_scene(vid: int, idx: int, body: dict):
         jobs.clip_file(vid, idx).unlink(missing_ok=True)
     if body.get("motion"):
         sc["motion"] = body["motion"]
+    # how the lines are read: a new feeling or pace is a new reading, so the scene's voice is made again
+    reread = False
+    if body.get("delivery") is not None and body["delivery"] in script.DELIVERIES and body["delivery"] != (sc.get("delivery") or ""):
+        sc["delivery"], reread = body["delivery"], True
+    feels = body.get("speech")
+    if isinstance(feels, list) and isinstance(sc.get("speech"), list):
+        for line, feel in zip(sc["speech"], feels):
+            if feel in script.DELIVERIES and feel != (line.get("delivery") or ""):
+                line["delivery"], reread = feel, True
+    if body.get("pace") in ("slow", "normal", "fast") and body["pace"] != (sc.get("pace") or "normal"):
+        sc["pace"], reread = body["pace"], True
+    if reread:
+        audio.unlink(missing_ok=True)
     jobs.save_storyboard(vid, sb)
     return {"ok": True, "stale_reading": stale_reading}
 
