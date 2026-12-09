@@ -1126,3 +1126,5 @@ select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex
 .dv-art { width: 40px; height: 40px; }
 /* the drawn faces on a light round badge: black hair vanished on the dark theme */
 .feel img, .feel-pop img { background: radial-gradient(circle at 50% 40%, #fffaf0, #f3e4c8); border-radius: 50%; padding: 2px; box-sizing: border-box; }
+/* the small mascot pictures on a light round badge, like the feelings (black hair vanished on the dark theme) */
+.bell-art, .dv-art, .sp-m-art, .ph-art .ui-art { background: radial-gradient(circle at 50% 40%, #fffaf0, #f3e4c8); border-radius: 50%; padding: 3px; box-sizing: border-box; }

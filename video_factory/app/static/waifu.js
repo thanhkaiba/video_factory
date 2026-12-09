@@ -585,9 +585,10 @@
   }
   function runTour(steps) {
     tourBusy = true;
-    const m = current(), pic = gifOf(m) || srcOf(m);
+    // the app's own mascot guides now (one look since 2026-12-09, no anime characters)
+    const m = { ...current(), name: 'Hướng dẫn', color: '#e0412f', cut: true }, pic = '/static/art/ui/note_info.webp';
     const box = document.createElement('div'); box.className = 'tg'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Hướng dẫn');
-    box.innerHTML = `<div class="tg-hole"></div><div class="tg-guide" style="--muse:${m.color}"><figure class="tg-pic ${gifOf(m) ? 'gif' : m.cut ? 'cut' : 'framed'}"><img src="${esc(pic)}" alt=""></figure>
+    box.innerHTML = `<div class="tg-hole"></div><div class="tg-guide" style="--muse:${m.color}"><figure class="tg-pic cut"><img src="${esc(pic)}" alt=""></figure>
       <div class="tg-bubble"><b>${esc(m.name)}</b><p></p><div class="tg-nav"><span class="tg-count"></span><button type="button" class="btn small" data-tg="skip">Bỏ qua</button><button type="button" class="btn small" data-tg="back">‹</button><button type="button" class="btn small primary" data-tg="next">Tiếp ▸</button></div></div>
       <span class="tg-hand" aria-hidden="true">👉</span></div>`;
     document.body.append(box);
