@@ -176,7 +176,7 @@ const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_
 const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function gateLine(v) {
   const g = v.meta?.gate, nx = v.meta?.next_gate, sw = v.meta?.step_wait?.step;
-  if (sw && v.status === "gate") return `<div class="vstep" role="status">Dừng trước bước <b>${esc(STEP_TITLE[sw] || sw)}</b>: mở video, chọn máy rồi bấm "Chạy bước này".</div>`;
+  if (sw && v.status === "gate") return `<div class="vstep" role="status">Video đang đợi bạn cho chạy bước <b>${esc(STEP_TITLE[sw] || sw)}</b>: bấm <b>Chọn máy & chạy</b>, xem lại bước trước, chọn máy rồi bấm "Chạy bước này".</div>`;
   if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
   if (g && g.stopped && v.status === "gate" && g.step === "board") return `<div class="vstep" role="status">Chờ bạn duyệt <b>kịch bản hình ảnh</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
   if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
@@ -2043,7 +2043,9 @@ function drawVideoList() {
   if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên."); return; }
   el.innerHTML = list.map((v) => {
     // a video waiting on the rented GPU it is booting is at work, not just waiting its turn
-    const [label, cls] = v.status === "queued" && /^GPU thuê/.test(v.step || "") ? ["Đang thuê GPU", "run"] : STATUS[v.status] || [v.status, ""];
+    const sw = v.status === "gate" && v.meta?.step_wait?.step;   // a per-step stop: the owner picks the machine and runs it
+    const [label, cls] = sw ? [`Chờ bạn: bước ${STEP_TITLE[sw] || sw}`, "warn"] : v.status === "queued" && S.ai_pause?.manual ? ["Chờ: hàng đợi tạm dừng", "warn"]
+      : v.status === "queued" && /^GPU thuê/.test(v.step || "") ? ["Đang thuê GPU", "run"] : STATUS[v.status] || [v.status, ""];
     const busy = v.status === "running" || v.status === "uploading";
     const pct = Math.round((v.progress || 0) * 100);
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
@@ -2054,11 +2056,11 @@ function drawVideoList() {
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${mmss(v.meta.duration)}` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
-        ${gateLine(v) || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
+        ${gateLine(v) || (v.status === "queued" && S.ai_pause?.manual ? '<div class="vstep" role="status">Hàng đợi đang tạm dừng: bấm <b>Chạy tiếp</b> ở trên để video làm tiếp.</div>' : "") || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
         ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
-        <button class="btn small ${["script_review", "refs"].includes(v.status) ? "primary" : ""}" data-open="${v.id}">${v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : v.status === "refs" ? "Ảnh tham khảo" : "Chi tiết"}</button>
+        <button class="btn small ${["script_review", "refs", "gate"].includes(v.status) ? "primary" : ""}" data-open="${v.id}">${sw ? "Chọn máy & chạy" : v.status === "gate" ? "Mở & duyệt" : v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : v.status === "refs" ? "Ảnh tham khảo" : "Chi tiết"}</button>
         ${["error", "cancelled"].includes(v.status) ? `<button class="btn small" data-do="retry" data-id="${v.id}">Thử lại</button>` : ""}
         ${["queued", "running"].includes(v.status) ? `<button class="btn small" data-do="cancel" data-id="${v.id}" ${v.stopping ? "disabled" : ""}>${v.stopping ? "Đang dừng…" : "Huỷ"}</button>` : ""}
         ${v.has_thumb ? `<a class="btn small" href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}
