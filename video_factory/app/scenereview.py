@@ -135,7 +135,9 @@ def _gate(meta: dict, step: str) -> dict | None:
     g = meta.get("gate") or {}
     if not g or (g.get("step") not in GATE_OF.get(step, ()) and g.get("step") != step):
         return None
-    return {k: g.get(k) for k in ("step", "title", "opened", "deadline", "stopped")}
+    ans = meta.get("gate_answer") or {}
+    return {**{k: g.get(k) for k in ("step", "title", "opened", "deadline", "stopped")},
+            "answered": ans.get("step") == g.get("step") and ans.get("action") == "go"}   # sent, the run not there yet
 
 
 def build(vid: int, step: str = "final") -> dict:

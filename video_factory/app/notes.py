@@ -4,7 +4,9 @@ notifications for one episode, "Video lỗi: <title>" ten times over as the queu
 
 The rule: one notification per thing the owner must act on or wants to know has ended -
   review     a stop is waiting for the owner (a step to review, a script, the music, reference pictures)
-  error      something stopped a video, or needs the owner's hand (money left on a rented machine, a pull request)
+  step       a step is done and the next waits for the owner to choose its machine and go (the per-step flow;
+             its own voice, sounds/notify_step.m4a; pass link= to the stop's page)
+  error     something stopped a video, or needs the owner's hand (money left on a rented machine, a pull request)
   done       a video is made and waits to be watched
   published  a video went out
 Everything routine (a step slower than planned, a cover picture's warning, a rental given back on purpose, a story
@@ -18,9 +20,9 @@ from __future__ import annotations
 
 import re
 
-KINDS = ("review", "error", "done", "published", "info")
+KINDS = ("review", "step", "error", "done", "published", "info")
 # seconds a notification takes in the same thing again (by kind)
-WINDOW = {"error": 12 * 3600, "review": 3 * 3600, "done": 3600, "published": 3600, "info": 6 * 3600}
+WINDOW = {"error": 12 * 3600, "review": 3 * 3600, "step": 3 * 3600, "done": 3600, "published": 3600, "info": 6 * 3600}
 
 # (kind or "*", the start of the text) -> written in the log, not notified
 ROUTINE = (

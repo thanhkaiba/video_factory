@@ -418,7 +418,7 @@ def notify(video_id: int | None, kind: str, text: str, link: str | None = None) 
             c.execute("UPDATE notifications SET read=1 WHERE video_id=? AND kind='error' AND read=0", (video_id,))
         same = c.execute("SELECT id, count, first_ts FROM notifications WHERE video_id IS ? AND kind=? AND key=? AND ts>=? ORDER BY id DESC LIMIT 1",
                          (video_id, kind, p["key"], now - p["window"])).fetchone()
-        if same and kind == "review":   # a stop asked again waits for the owner again: one row, but a new pop-up
+        if same and kind in ("review", "step"):   # a stop asked again waits for the owner again: one row, but a new pop-up
             c.execute("DELETE FROM notifications WHERE id=?", (same["id"],))
             cur = c.execute("INSERT INTO notifications(video_id, ts, kind, text, link, key, count, first_ts) VALUES(?,?,?,?,?,?,?,?)",
                             (video_id, now, kind, text, p["link"], p["key"], (same["count"] or 1) + 1, same["first_ts"] or now))

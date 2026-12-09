@@ -95,6 +95,14 @@ class NotesTest(unittest.TestCase):
         db.notify(self.vid, "review", "Đến lượt bạn duyệt: Giọng mới (3 mục).", link=f"#/review/{self.vid}?step=voice")
         self.assertEqual(self.rows()[0]["link"], f"#/review/{self.vid}?step=voice")
 
+    def test_a_step_waiting_for_its_machine_is_its_own_kind(self):
+        a = db.notify(self.vid, "step", "Xong bước Giọng đọc: chọn máy cho bước Ảnh rồi bấm chạy.")
+        b = db.notify(self.vid, "step", "Xong bước Giọng đọc: chọn máy cho bước Ảnh rồi bấm chạy.")
+        rows = self.rows()
+        self.assertEqual((len(rows), rows[0]["kind"], rows[0]["count"]), (1, "step", 2))
+        self.assertGreater(b, a)   # asked again: a new pop-up (and one voice)
+        self.assertEqual(rows[0]["link"], f"#/v/{self.vid}")
+
     def test_rows_of_an_older_app_still_read(self):
         with db.conn() as c:   # written by the old notify: no link, no key, no count
             c.execute("INSERT INTO notifications(video_id, ts, kind, text) VALUES(?,?,?,?)", (self.vid, time.time(), "done", "Video đã dựng xong: x"))
