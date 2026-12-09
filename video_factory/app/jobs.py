@@ -2857,6 +2857,8 @@ def run_pipeline(vid: int) -> None:
                     raise llm.QuotaError(str(e), llm._reset_time(str(e)[-700:])) from e
                 if auto:
                     raise RuntimeError(f"AI chưa chọn được chủ đề ({e}). Bấm Thử lại, hoặc xoá video này và nhập chủ đề.") from e
+                if steps.stepwise(v["meta"]) or steps.stepwise(db.get_video(vid)["meta"]):   # the owner reviews the topic step's work: never an empty one
+                    raise RuntimeError(f"Bước Chủ đề chưa làm được phần tìm hiểu và dàn ý ({e}). Bấm Thử lại.") from e
                 log(f"Bỏ qua bước tìm hiểu trên web: {e}")
         elif auto:
             if script.has_key():

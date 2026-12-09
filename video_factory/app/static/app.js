@@ -1128,6 +1128,8 @@ const OVI = {
   eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   user: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
   up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 10v11H3V10h4Zm0 0 4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7"/></svg>',
+  cmt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12Z"/></svg>',
 };
 // ---- a channel's overview: its YouTube face, this month's numbers, its videos and Shorts, how its videos get made
 const ovDur = (s) => { s = Math.round(+s || 0); if (s < 60) return `${s} giây`; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} giờ${m ? ` ${m} phút` : ""}` : `${m} phút`; };
@@ -1184,6 +1186,8 @@ async function drawOverview(ch) {
     + row(OVI.eye, "Tổng lượt xem", ovNum(y.views))
     + row(OVI.eye, "Lượt xem hôm nay", ovNum(y.today), { up: y.today > 0 })
     + row(OVI.eye, "Lượt xem tháng này", ovNum(y.month), { up: y.month > 0 })
+    + (y.likes != null ? row(OVI.like, "Lượt thích", ovNum(y.likes)) : "")
+    + (y.comments != null ? row(OVI.cmt, "Bình luận", ovNum(y.comments)) : "")
     + `<div class="ov-m"><span class="ov-m-ic" aria-hidden="true">${OVI.yt}</span><span class="ov-m-l">Đăng tháng này</span><b class="ov-m-v">${posted(OVI.yt, "yt", mu.long || 0, "video")}${posted(OVI.sh, "sh", mu.short || 0, "short")}</b></div>`;
   const fbViews = onFb.reduce((a, v) => a + (+(v.meta.fb.stats?.views ?? v.meta.fb.views ?? 0) || 0), 0);
   const fbRows = fb ? (fb.followers != null ? row(OVI.user, "Người theo dõi", ovNum(fb.followers)) : "")

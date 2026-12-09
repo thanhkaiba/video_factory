@@ -899,6 +899,9 @@ def research(system: str, prompt: str, role: str = "writer") -> tuple[str, bool]
     return _with_fallback(provider, model_for(role, provider), lambda p, m: _research(system, prompt, p, m))
 
 
+RESEARCH_MAX_OUT = 32000   # Claude Code's cap on the length of a research brief's answer
+
+
 def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str, bool]:
     """A free-text answer written after searching the web. Returns (text, used_web_search).
 
@@ -909,6 +912,9 @@ def _research(system: str, prompt: str, provider: str, model: str) -> tuple[str,
         exe = _exe("claude")
         if not exe:
             raise LLMError(available("claude_code")[1])
+        # the CLI's own cap on an answer is 4000 tokens unless raised; a research brief (an episode's outline) is longer,
+        # and the first call of a fresh app is often this one (2026-12-09: Tập 5's outline was cut and skipped)
+        os.environ["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(max(RESEARCH_MAX_OUT, int(os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") or 0)))
         work = _work_dir([])
         try:
             (work / "system.txt").write_text(system, encoding="utf-8")

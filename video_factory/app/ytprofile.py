@@ -209,6 +209,8 @@ def view(cid: int) -> dict:
                shorts=[i for i in items if i.get("short")], longs=[i for i in items if not i.get("short")],
                all_shorts=[i for i in d.get("items") or [] if i.get("short")], all_longs=[i for i in d.get("items") or [] if not i.get("short")],   # the owner's list: private ones too
                month_uploads={"long": sum(1 for i in pub if not i.get("short")), "short": sum(1 for i in pub if i.get("short"))},
+               likes=sum(int(i.get("likes") or 0) for i in d.get("items") or []) if d.get("items") else d.get("likes"),
+               comments=sum(int(i.get("comments") or 0) for i in d.get("items") or []) if d.get("items") else d.get("comments"),
                top_long=best([i for i in pub if not i.get("short")]) or best([i for i in items if not i.get("short")]),
                top_short=best([i for i in pub if i.get("short")]) or best([i for i in items if i.get("short")]))
     return out
