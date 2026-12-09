@@ -1198,3 +1198,13 @@ html body #side .brand .logo.logo-pic { width: 44px !important; height: 44px !im
 .nv-pick::after { content: "▾"; position: absolute; right: 11px; pointer-events: none; font-size: 11px; opacity: .7; }
 .nv-pick:focus-within { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .nv-pick select option { color: #111; }
+
+/* the queue's live line: what the running video is doing right now, blinked when a new log line comes */
+.vlast { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: 13px; line-height: 1.35; color: var(--text); }
+.vlast .vlast-msg { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.vlast small { white-space: nowrap; }
+.vlast-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; transform: translateY(-1px); animation: vlast-pulse 1.6s ease-in-out infinite; }
+@keyframes vlast-pulse { 50% { opacity: .25; } }
+.vlast-new .vlast-msg { animation: vlast-flash 1.2s ease-out; }
+@keyframes vlast-flash { 0% { background: rgb(250 204 21 / .55); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .vlast-dot, .vlast-new .vlast-msg { animation: none; } }

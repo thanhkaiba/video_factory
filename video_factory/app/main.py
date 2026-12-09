@@ -1313,6 +1313,12 @@ def list_videos(request: Request, active: int = 0):
     return {"videos": out, "notifications": db.list_notifications()}
 
 
+@app.get("/api/videos/{vid}/last")
+def video_last(vid: int):
+    """The newest log line of a video being made: the queue shows what is being done right now (owner, 2026-12-09)."""
+    return {"last": db.last_log(vid)}
+
+
 @app.get("/api/notifications")
 def api_notifications(limit: int = 40):
     """The bell: the newest notifications (each with its page, `link`, and how many times it came, `count`) and how

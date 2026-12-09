@@ -2186,6 +2186,7 @@ function drawVideoList() {
         <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${mmss(v.meta.duration)}` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${gateLine(v) || (v.status === "queued" && S.ai_pause?.manual ? '<div class="vstep" role="status">Hàng đợi đang tạm dừng: bấm <b>Chạy tiếp</b> ở trên để video làm tiếp.</div>' : "") || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
+        ${v.status === "running" ? `<div class="vlast" data-last="${v.id}" aria-live="polite">${lastLine(v.id)}</div>` : ""}
         ${v.status === "uploading" ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
@@ -2195,6 +2196,7 @@ function drawVideoList() {
         ${v.has_thumb || !["running", "uploading"].includes(v.status) ? `<details class="v-more"><summary class="btn small" aria-label="Thêm">⋯</summary><div class="v-more-menu">${v.has_thumb ? `<a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}${["running", "uploading"].includes(v.status) ? "" : `<button type="button" class="danger" data-del="${v.id}">Xoá video</button>`}</div></details>` : ""}
       </div></div>`;
   }).join("");
+  startLast();
   el.onclick = async (e) => {
     const d = e.target.dataset;
     if (!e.target.closest("button, a, summary, .v-more, select, input")) { const r = e.target.closest("[data-row]"); if (r) return openDetail(+r.dataset.row); }
@@ -2225,6 +2227,34 @@ function stopTicker() {
 // only the videos being made or waiting are asked (a few hundred bytes), the whole list every 3 minutes or as soon as
 // one of them finishes or a new one appears.
 let fullAt = 0;
+// The queue's live line: the running video's newest log line, read every 4 s and blinked when it changes (owner,
+// 2026-12-09: "Cụ thể đạo diễn đang làm gì, ghi ra đây đc k, nháy theo log cũng đc")
+const LAST = {};   // video id -> {id, msg, ts}
+let lastTimer = null;
+const lastAgo = (ts) => { const s = Math.max(0, Math.round(Date.now() / 1000 - ts)); return s < 60 ? `${s} giây trước` : `${Math.floor(s / 60)} phút trước`; };
+const lastLine = (vid) => { const l = LAST[vid]; return l ? `<i class="vlast-dot" aria-hidden="true"></i><span class="vlast-msg">${esc(l.msg)}</span><small class="muted"> · ${lastAgo(l.ts)}</small>` : ""; };
+async function readLast(vid) {
+  try { const r = await api(`/api/videos/${vid}/last`); return r.last; }
+  catch {   // an app not yet restarted on this version: the video's log after the last line seen
+    const after = +(localStorage.getItem("vf-last-" + vid) || 0);
+    const r = await api(`/api/videos/${vid}?lite=1&after=${after}`); const l = (r.logs || []).at(-1);
+    if (l) { try { localStorage.setItem("vf-last-" + vid, String(l.id - 1)); } catch {} }
+    return l || LAST[vid] || null;
+  }
+}
+async function tickLast() {
+  const boxes = [...document.querySelectorAll("[data-last]")];
+  if (!boxes.length) { clearInterval(lastTimer); lastTimer = null; return; }
+  if (document.hidden) return;
+  for (const b of boxes) {
+    const vid = +b.dataset.last, l = await readLast(vid); if (!l) continue;
+    const fresh = !LAST[vid] || LAST[vid].id !== l.id; LAST[vid] = l;
+    const now = document.querySelector(`[data-last="${vid}"]`); if (!now) continue;
+    now.innerHTML = lastLine(vid);
+    if (fresh) { now.classList.remove("vlast-new"); void now.offsetWidth; now.classList.add("vlast-new"); }
+  }
+}
+function startLast() { if (!lastTimer && document.querySelector("[data-last]")) { tickLast(); lastTimer = setInterval(tickLast, 4000); } }
 async function pollVideos(full = false) {
   try {
     const sig = JSON.stringify(S.videos.map((v) => [v.id, v.status, v.stage, v.progress, v.stamp, !!v.stopping]));

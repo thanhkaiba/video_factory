@@ -488,6 +488,13 @@ def log(video_id: int | None, msg: str) -> None:
         c.execute("INSERT INTO logs(video_id, ts, msg) VALUES(?,?,?)", (video_id, time.time(), msg))
 
 
+def last_log(video_id: int) -> dict | None:
+    """The video's newest log line (the queue's live line of what is being done)."""
+    with conn() as c:
+        r = c.execute("SELECT * FROM logs WHERE video_id=? ORDER BY id DESC LIMIT 1", (video_id,)).fetchone()
+        return dict(r) if r else None
+
+
 def get_logs(video_id: int, after: int = 0) -> list[dict]:
     with conn() as c:
         return [dict(r) for r in c.execute("SELECT * FROM logs WHERE video_id=? AND id>? ORDER BY id", (video_id, after))]
