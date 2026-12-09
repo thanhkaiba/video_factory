@@ -315,6 +315,15 @@ const costLine = (c) => {
 };
 const usd = (n) => (n ? "$" + (n < 0.1 ? n.toFixed(4) : n.toFixed(2)) : "—");
 const provLabel = (pid) => S.spend?.providers.find((p) => p.id === pid)?.label || pid;
+// The owner sees one plain line (time and money spent); tokens, calls and the step-by-step table stay folded away
+// under "Chi tiết kỹ thuật" (owner, 2026-12-09: no token counts in the generation flow).
+const costSummary = (c) => {
+  if (!c || (!c.work_sec && !c.ai_calls && !Object.keys(c.steps || {}).length)) return "";
+  const money = Object.values(c.steps || {}).reduce((a, s) => a + (s.ai_usd || 0) + (s.api_usd || 0), 0) || c.ai_cost_usd || 0;
+  const said = [c.work_sec ? `máy làm ${fmtDur(c.work_sec)}` : "", money ? `tốn khoảng ${usd(money)}` : ""].filter(Boolean).join(" · ");
+  return `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${said ? `Đã ${said}.` : ""}
+    <details style="margin-top:4px"><summary>Chi tiết kỹ thuật</summary>${costLine(c)}${costTable(c)}</details></div>`;
+};
 // Cost of one video, step by step: AI tokens and money, API units and money.
 const costTable = (c) => {
   const steps = c?.steps || {};
@@ -2734,8 +2743,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <div class="muted" style="margin-top:8px">${ch?.yt_connected ? `Đăng lên: <b>${esc(ch.yt_title || "")}</b> · chế độ <b>${esc(({ private: "Riêng tư (chỉ bạn xem được)", unlisted: "Không công khai (ai có link mới xem được)", public: "Công khai" })[ch.config.privacy] || ch.config.privacy)}</b>` : "Kênh chưa kết nối YouTube: mở trang của kênh và bấm Kết nối YouTube. Bạn vẫn có thể tải file final.mp4 về."}
           ${v.meta.delete_old && (v.meta.youtube_before?.length || v.meta.fb_before?.length) ? ` · <b style="color:var(--danger,#e5484d)">Đăng xong sẽ xoá bản cũ</b> (muốn giữ: bấm "Đăng lại" và chọn giữ)` : ""}
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
-        ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
-        ${costTable(v.meta.cost)}
+        ${costSummary(v.meta.cost)}
         ${!isSub && !["review", "scheduled", "published"].includes(v.status) ? '<div class="muted" id="d-est" style="margin-top:6px"></div>' : ""}
       </div>
       <div class="card">
