@@ -33,7 +33,7 @@ SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tok
 # that video's PIN, which the portal shows to the people allowed to see the video. Typed once, the browser keeps a
 # signed mark for 12 hours. The portal's own requests carry PORTAL_KEY and are not asked. The files on the disk are not
 # covered: that is what the Windows account is for.
-_LOCKED = re.compile(r"^/(?:api/videos|files)/(\d+)(?:/|$)")
+_LOCKED = re.compile(r"^/(?:api/videos|files|thumb)/(\d+)(?:/|$)")
 PIN_HOURS = 12
 
 
@@ -101,7 +101,7 @@ async def same_origin_only(request: Request, call_next):
     # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
     path = request.url.path
     request.state.user = None
-    if path.startswith(("/api/", "/files/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
+    if path.startswith(("/api/", "/files/", "/thumb/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
         u = accounts.user_for(request.cookies.get("vf_session"))
         if not u:
             return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
@@ -1277,10 +1277,24 @@ def list_videos(request: Request, active: int = 0):
     return {"videos": out, "notifications": db.list_notifications()}
 
 
+@app.get("/api/notifications")
+def api_notifications(limit: int = 40):
+    """The bell: the newest notifications (each with its page, `link`, and how many times it came, `count`) and how
+    many are unread (notes.py)."""
+    return {"notifications": db.list_notifications(max(1, min(200, limit))), "unread": db.unread_notifications()}
+
+
 @app.post("/api/notifications/read")
-def read_notifications():
-    db.mark_notifications_read()
-    return {"ok": True}
+async def read_notifications(request: Request):
+    """No body: every one read. {"ids": [...], "read": false}: only those, read or unread again."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    ids = body.get("ids") if isinstance(body, dict) else None
+    db.mark_notifications_read([int(i) for i in ids if str(i).isdigit()] if isinstance(ids, list) else None,
+                               bool(body.get("read", True)) if isinstance(body, dict) else True)
+    return {"ok": True, "unread": db.unread_notifications()}
 
 
 # --- first-run onboarding: import data + models from a previous install --------
@@ -1623,6 +1637,82 @@ def api_review(vid: int):
     v = _video(vid)
     return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid),
             "site": review.site(vid)}
+
+
+# --- the review of a step's work, scene by scene (scenereview.py, static/scenes.js) -----------------------------------
+@app.get("/review/{vid}")
+def review_page(vid: int, step: str = "final"):
+    """/review/<video>?step=voice|images|clips|sound|final: the app's page for that review (a link for a stop's
+    notification or another page)."""
+    from fastapi.responses import RedirectResponse
+    from . import scenereview
+
+    st = scenereview.step_of(step)
+    return RedirectResponse(f"/#/review/{vid}?step={st if st in scenereview.STEPS else 'final'}", status_code=307)
+
+
+@app.get("/api/videos/{vid}/scenes")
+def api_scenes(vid: int, step: str = "final"):
+    """Every scene for the review of one step: its words, its voice / picture / clip / sound (and the version before),
+    what the AI checks said, the owner's marks; the stop waiting for it (scenereview.build)."""
+    from . import scenereview
+
+    _video(vid)
+    try:
+        return scenereview.build(vid, step)
+    except ValueError as e:
+        _fail(e)
+
+
+@app.post("/api/videos/{vid}/scenes/mark")
+def api_scene_mark(vid: int, body: dict):
+    """{"step", "i", "what": "image"|"clip"|"voice"|"sound" (or a list), "note", "off"}: the owner marks a scene to be
+    made again (off: unmarked). A clip marked while the clip step runs is made again at once (jobs.flag_clip)."""
+    from . import scenereview
+
+    _video(vid)
+    step = scenereview.step_of(str(body.get("step") or ""))
+    try:
+        i = int(body.get("i", -1))
+        marks = scenereview.mark(vid, step, i, body.get("what"), str(body.get("note") or ""), bool(body.get("off")))
+    except (ValueError, IndexError, TypeError) as e:
+        _fail(e if not isinstance(e, TypeError) else ValueError("Thiếu số cảnh."))
+    now = False
+    mk = marks.get(str(i)) or {}
+    if "clip" in (mk.get("what") or []) or (body.get("off") and step in ("clips", "final")):
+        now = jobs.flag_clip(vid, i, " ".join(str(body.get("note") or "").split())[:300], bool(body.get("off")))
+    if not body.get("off"):
+        what = ", ".join(scenereview.WHAT.get(w, w) for w in mk.get("what") or [])
+        db.log(vid, f"Bạn đánh dấu cảnh {i + 1}: {what}" + (f" ({mk.get('note')})" if mk.get("note") else "") + (": làm lại ngay." if now else "."))
+    return {"ok": True, "marks": marks, "now": now}
+
+
+@app.post("/api/videos/{vid}/scenes/approve")
+def api_scenes_approve(vid: int, body: dict):
+    """{"step"}: the owner approves the step's work. A stop open for it goes on, its marked scenes made again first
+    (gates.py); the final review sends the marks to /fix ({"replace": true|false} as there) and the video is made again."""
+    from . import scenereview
+
+    v = _video(vid)
+    step = scenereview.step_of(str(body.get("step") or ""))
+    if step == "final":
+        marks = scenereview.redo(vid, "final")
+        if not marks:
+            return {"ok": True, "fixed": 0}
+        items = [{"i": i, "what": mk.get("what") or [], "note": mk.get("note") or ""} for i, mk in sorted(marks.items())]
+        got = video_fix(vid, {"items": items, "replace": bool(body.get("replace", True))})
+        scenereview.taken(vid, "final")
+        return {"ok": True, "fixed": got.get("scenes", 0)}
+    try:
+        got = scenereview.approve(vid, step)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, f"Bạn duyệt {scenereview.STEPS[step].lower()}" + (f" với {got['notes']} cảnh cần làm lại." if got["notes"] else "."))
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)
+    return {"ok": True, **got}
 
 
 @app.post("/api/videos/{vid}/pictures_only")
@@ -2161,7 +2251,7 @@ def video_clip_flag(vid: int, body: dict):
     return {"ok": True, "now": now}
 
 
-FIX_KINDS = ("clip", "image", "voice")
+FIX_KINDS = ("clip", "image", "voice", "sound")
 
 
 def _unlink_soon(f: Path, tries: int = 12) -> None:
@@ -2176,9 +2266,16 @@ def _unlink_soon(f: Path, tries: int = 12) -> None:
             time.sleep(0.5)
 
 
+def _sfx_found(vid: int) -> dict:
+    try:
+        return json.loads((jobs.project_dir(vid) / "sfx" / "found.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 @app.post("/api/videos/{vid}/fix")
 def video_fix(vid: int, body: dict):
-    """The owner watched the video and flagged scenes: {"items": [{"i": scene, "what": ["clip"|"image"|"voice"],
+    """The owner watched the video and flagged scenes: {"items": [{"i": scene, "what": ["clip"|"image"|"voice"|"sound"],
     "note": "..."}], "replace": true}. Only those parts are made again (a flagged picture takes its clip with it; the
     note rewrites the picture / motion description first), then the video is rendered again; on YouTube the new
     render goes up as a new video and, with "replace", the old one is deleted once it is up (YouTube cannot swap
@@ -2190,7 +2287,8 @@ def video_fix(vid: int, body: dict):
     sb = jobs.load_storyboard(vid) or _fail(KeyError("Chưa có kịch bản"), 404)
     items = [it for it in (body.get("items") or []) if isinstance(it, dict)]
     picked: list[str] = []
-    voice = False
+    voice = sound = False
+    found = _sfx_found(vid)
     for it in items:
         i = int(it.get("i", -1))
         what = {w for w in (it.get("what") or []) if w in FIX_KINDS}
@@ -2214,18 +2312,29 @@ def video_fix(vid: int, body: dict):
             jobs.clip_file(vid, i).unlink(missing_ok=True)
             if note:
                 sc["clip_fault"] = note
+        if "sound" in what:   # the sound found for it set aside and forgotten: the sound editor looks again
+            sfx = jobs.project_dir(vid) / "sfx" / f"{i:03d}.mp3"
+            if sfx.exists():
+                (sfx.parent / "_flagged").mkdir(exist_ok=True)
+                sfx.replace(sfx.parent / "_flagged" / f"{i:03d}.{time.strftime('%m%d_%H%M%S')}.mp3")
+            found.pop(str(i), None)
+            if note:
+                sc["sfx_fault"] = note
+            sound = True
         if {"image", "clip"} & what:
             sc["owner_fix"] = {k: note for k in ("image", "clip") if k in what}
-        picked.append(f"cảnh {i + 1} ({', '.join({'clip': 'clip', 'image': 'ảnh', 'voice': 'giọng'}[w] for w in sorted(what))})")
+        picked.append(f"cảnh {i + 1} ({', '.join({'clip': 'clip', 'image': 'ảnh', 'voice': 'giọng', 'sound': 'tiếng động'}[w] for w in sorted(what))})")
     music = bool(body.get("music"))
     if not picked and not music:
         _fail(ValueError("Chưa đánh dấu cảnh nào."))
     jobs.save_storyboard(vid, sb)
     proj = jobs.project_dir(vid)
+    if sound:
+        (proj / "sfx" / "found.json").write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
     if music:   # a new background track with the same pass (one rental for both)
         (proj / "music.mp3").unlink(missing_ok=True)
         picked.append("nhạc nền mới")
-    for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ())):
+    for name in ("final.mp4", "final.key", *(("voice.wav", "mix.wav", "subs.ass", "subs.srt") if voice else ("mix.wav",) if sound else ())):
         _unlink_soon(proj / name)
     meta = dict(v["meta"])
     if meta.get("fb"):
@@ -2581,6 +2690,24 @@ def project_file(vid: int, path: str):
     if root not in f.parents or not f.is_file():
         raise HTTPException(404)
     return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/thumb/{vid}/{path:path}")
+def project_thumb(vid: int, path: str, w: int = 480):
+    """A small WebP of a project picture (or of a clip's first moment), for the lists of the review pages (thumbs.py):
+    the full picture only when the owner opens one."""
+    from . import thumbs
+
+    if not db.get_video(vid):
+        raise HTTPException(404)
+    try:
+        f = thumbs.thumb(jobs.project_dir(vid), path, w)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404) from None
+    except Exception as e:  # noqa: BLE001 - a picture that cannot be read: the page shows the full one instead
+        raise HTTPException(500, str(e)[:200]) from None
+    # the page asks with the picture's time in the address (?t=...): a new picture is a new address
+    return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
 
 
 # --- YouTube ----------------------------------------------------------------

@@ -88,11 +88,14 @@
   const sk = () => state.filter === "sketch" || state.filter === "board";
   const has = (r) => (sk() ? r.sketch : r.drawn);
   const src = (r) => (sk() ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : `/files/${state.vid}/images/${pad(r.i)}.png?${Math.round(r.drawn)}`);
+  // the grid shows small WebPs (thumbs.py); the viewer opens the full picture
+  const small = (url, w = 480) => url.replace(/^\/files\//, "/thumb/").replace("?", `?w=${w}&t=`);
+  const smallSet = (url) => `src="${small(url, 320)}" srcset="${small(url, 320)} 320w, ${small(url, 480)} 480w" sizes="(max-width: 700px) 50vw, 240px" loading="lazy" decoding="async"`;
   function card(r) {
     const fresh = !sk() && r.drawn && r.drawn > state.opened;
     const note = sk() ? r.sketch_comment : r.comment || r.marks;
     return `<button type="button" class="rvw-card ${has(r) ? "" : "rvw-empty"}" data-i="${r.i}" aria-label="Cảnh ${r.i + 1}${has(r) ? "" : " (chưa có)"}">
-      ${has(r) ? `<img loading="lazy" alt="" src="${src(r)}">` : `<span class="rvw-wait">${sk() ? "Chưa phác thảo" : "Chưa vẽ"}</span>`}
+      ${has(r) ? `<img alt="" ${smallSet(src(r))}>` : `<span class="rvw-wait">${sk() ? "Chưa phác thảo" : "Chưa vẽ"}</span>`}
       <span class="rvw-n">Cảnh ${r.i + 1}${r.shot ? ` · ${esc(r.shot)}` : ""}</span>
       ${sk() ? "" : badge(r)}${fresh ? '<span class="rvw-new">mới</span>' : ""}${!sk() && r.versions ? `<span class="rvw-ver" title="${r.versions} phiên bản cũ: mở cảnh để xem và chọn lại">🗂${r.versions}</span>` : ""}${note ? `<span class="rvw-note" title="${esc(sk() ? r.sketch_comment : r.comment)}">💬${!sk() && r.marks ? ` ✎${r.marks}` : ""}</span>` : ""}
     </button>`;
@@ -110,8 +113,8 @@
     const pic = r.img ? `/files/${state.vid}/sketch/frame/${pad(r.i)}.png?${Math.round(r.img)}` : r.sketch ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : "";
     const note = r.comment || r.marks ? `<p class="bd-note">💬 ${esc(r.comment || "")}${r.marks ? ` <span class="muted">✎ ${r.marks} vùng khoanh</span>` : ""}</p>` : "";
     return `<article class="bd-panel${r.changed ? " bd-changed" : ""}${r.comment || r.marks ? " bd-noted" : ""}" data-i="${r.i}">
-      <button type="button" class="bd-pic" data-open="${r.i}" aria-label="Mở cảnh ${r.i + 1} để góp ý, khoanh vùng">${pic ? `<img loading="lazy" alt="" src="${pic}">` : '<span class="rvw-wait">Chưa có phác thảo</span>'}
-        ${r.top ? `<img class="bd-map" loading="lazy" alt="Sơ đồ từ trên xuống" src="/files/${state.vid}/sketch/_parts/${pad(r.i)}_top.png?${Math.round(r.top)}">` : ""}
+      <button type="button" class="bd-pic" data-open="${r.i}" aria-label="Mở cảnh ${r.i + 1} để góp ý, khoanh vùng">${pic ? `<img alt="" ${smallSet(pic)}>` : '<span class="rvw-wait">Chưa có phác thảo</span>'}
+        ${r.top ? `<img class="bd-map" loading="lazy" decoding="async" alt="Sơ đồ từ trên xuống" src="${small(`/files/${state.vid}/sketch/_parts/${pad(r.i)}_top.png?${Math.round(r.top)}`, 320)}">` : ""}
         <span class="rvw-n">${r.i + 1}</span>${r.changed ? '<span class="rvw-new">đã dàn lại</span>' : ""}</button>
       <div class="bd-text">
         <p class="bd-head"><b>${esc(FRAME[r.frame] || r.frame || "")}</b>${r.on ? ` vào ${esc(r.on)}` : ""}${r.over ? ` (qua vai ${esc(r.over)})` : ""} <span class="muted">· ${esc(r.place)}${r.time ? ` · ${esc(r.time)}` : ""}</span></p>
@@ -154,7 +157,7 @@
     box.className = "rvw-grid";
     const rows = state.rows.filter((r) => ["all", "sketch"].includes(state.filter)
       || (state.filter === "drawn" ? r.drawn : state.filter === "kept" ? verdict(r).st === "kept" : state.filter === "again" ? verdict(r).rej > 0 : r.comment || r.marks));
-    box.innerHTML = (sk() && state.site ? `<a class="rvw-card" href="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}" target="_blank" rel="noopener"><img loading="lazy" alt="" src="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}"><span class="rvw-n">Sơ đồ khu nhà</span></a>` : "")
+    box.innerHTML = (sk() && state.site ? `<a class="rvw-card" href="/files/${state.vid}/sketch/site.png?${Math.round(state.site)}" target="_blank" rel="noopener"><img alt="" ${smallSet(`/files/${state.vid}/sketch/site.png?${Math.round(state.site)}`)}><span class="rvw-n">Sơ đồ khu nhà</span></a>` : "")
       + (rows.map(card).join("") || '<p class="muted">Không có cảnh nào.</p>');
     box.querySelectorAll("button.rvw-card").forEach((b) => { b.onclick = () => { const r = state.rows[+b.dataset.i]; if (has(r)) openViewer(r.i); }; });
     const drawn = state.rows.filter((r) => r.drawn).length, noted = state.rows.filter((r) => r.comment || r.marks).length;
@@ -271,7 +274,7 @@
     function drawVers() {
       if (!vlist) return;
       vlist.innerHTML = vers.map((x, k) => `<button type="button" class="rvw-vthumb ${(peek ? peek === x : x.current) ? "on" : ""}" data-v="${k}" title="${esc(x.label)} · ${new Date(x.at * 1000).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}">
-        <img loading="lazy" alt="" src="${x.url}"><small>${x.current ? "đang dùng" : esc(x.label)}</small></button>`).join("") || '<span class="muted">Chưa có bản cũ nào.</span>';
+        <img loading="lazy" decoding="async" alt="" src="${small(x.url, 160)}"><small>${x.current ? "đang dùng" : esc(x.label)}</small></button>`).join("") || '<span class="muted">Chưa có bản cũ nào.</span>';
       v.querySelector("#rvw-vnote").textContent = vers.length > 1 ? `${vers.length - 1} bản cũ` : "";
       v.querySelector("#rvw-vact").hidden = !peek;
       vlist.querySelectorAll("[data-v]").forEach((b) => { b.onclick = () => { const x = vers[+b.dataset.v]; showVer(x.current ? null : x); }; });

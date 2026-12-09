@@ -243,6 +243,12 @@ def init() -> None:
         # what the running step has done, in words ("Vẽ ảnh: xong 40/187 cảnh"); emptied when the step or status changes
         if "step" not in {r[1] for r in c.execute("PRAGMA table_info(videos)")}:
             c.execute("ALTER TABLE videos ADD COLUMN step TEXT DEFAULT ''")
+        # a notification's page, what makes repeats "the same thing", how many times it came, when it first came
+        # (notes.py); an older app reading the table sees the columns it knows
+        have = {r[1] for r in c.execute("PRAGMA table_info(notifications)")}
+        for col, typ in (("link", "TEXT DEFAULT ''"), ("key", "TEXT DEFAULT ''"), ("count", "INTEGER DEFAULT 1"), ("first_ts", "REAL")):
+            if col not in have:
+                c.execute(f"ALTER TABLE notifications ADD COLUMN {col} {typ}")
 
 
 def directed(cfg: dict) -> dict:
@@ -383,8 +389,22 @@ def next_queued(later: bool = False) -> dict | None:
         return _video(r) if r else None
 
 
-def notify(video_id: int | None, kind: str, text: str) -> None:
-    """kind: done | review | error | published. Shown in the bell menu and as a desktop notification."""
+def notify(video_id: int | None, kind: str, text: str, link: str | None = None) -> int | None:
+    """kind: review | error | done | published (| info). Shown in the bell menu and as a desktop notification - only
+    what the owner must act on (notes.py): routine news goes to the video's log, a repeat of the same thing updates the
+    one already there. link: the page to open ("" = none; None = chosen from the kind and the text). Returns the
+    notification's id (None when it went to the log only)."""
+    from . import notes
+
+    p = notes.plan(video_id, kind, text, link)
+    if p is None:
+        if video_id:
+            with conn() as c:
+                last = c.execute("SELECT msg FROM logs WHERE video_id=? ORDER BY id DESC LIMIT 1", (video_id,)).fetchone()
+                if not last or last["msg"] != text:
+                    c.execute("INSERT INTO logs(video_id, ts, msg) VALUES(?,?,?)", (video_id, time.time(), text))
+        return None
+    kind = p["kind"]
     if kind in ("error", "published"):  # a video that failed or went out belongs in the machine's history too
         try:
             from . import remote
@@ -392,18 +412,53 @@ def notify(video_id: int | None, kind: str, text: str) -> None:
             remote.audit("video", text, kind)
         except Exception:  # noqa: BLE001
             pass
+    now = time.time()
     with conn() as c:
-        c.execute("INSERT INTO notifications(video_id, ts, kind, text) VALUES(?,?,?,?)", (video_id, time.time(), kind, text))
+        if video_id and kind in ("done", "published"):   # it went on: its earlier faults are over
+            c.execute("UPDATE notifications SET read=1 WHERE video_id=? AND kind='error' AND read=0", (video_id,))
+        same = c.execute("SELECT id, count, first_ts FROM notifications WHERE video_id IS ? AND kind=? AND key=? AND ts>=? ORDER BY id DESC LIMIT 1",
+                         (video_id, kind, p["key"], now - p["window"])).fetchone()
+        if same and kind in ("review", "step"):   # a stop asked again waits for the owner again: one row, but a new pop-up
+            c.execute("DELETE FROM notifications WHERE id=?", (same["id"],))
+            cur = c.execute("INSERT INTO notifications(video_id, ts, kind, text, link, key, count, first_ts) VALUES(?,?,?,?,?,?,?,?)",
+                            (video_id, now, kind, text, p["link"], p["key"], (same["count"] or 1) + 1, same["first_ts"] or now))
+            return cur.lastrowid
+        if same:
+            c.execute("UPDATE notifications SET text=?, ts=?, read=0, count=COALESCE(count, 1)+1, link=? WHERE id=?",
+                      (text, now, p["link"], same["id"]))
+            return same["id"]
+        cur = c.execute("INSERT INTO notifications(video_id, ts, kind, text, link, key, count, first_ts) VALUES(?,?,?,?,?,?,1,?)",
+                        (video_id, now, kind, text, p["link"], p["key"], now))
+        return cur.lastrowid
 
 
 def list_notifications(limit: int = 30) -> list[dict]:
+    """The newest first; a row written by an older app gets its page and kind as notes.py would give them."""
+    from . import notes
+
     with conn() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", (limit,))]
+        rows = [dict(r) for r in c.execute("SELECT * FROM notifications ORDER BY ts DESC, id DESC LIMIT ?", (limit,))]
+    for r in rows:
+        if r.get("link") is None or (r.get("link") == "" and not r.get("key")):
+            r["link"] = notes.link_of(r.get("video_id"), notes.kind_of(r.get("kind") or "", r.get("text") or ""), r.get("text") or "")
+        r["count"] = r.get("count") or 1
+    return rows
 
 
-def mark_notifications_read() -> None:
+def unread_notifications() -> int:
     with conn() as c:
-        c.execute("UPDATE notifications SET read=1 WHERE read=0")
+        return c.execute("SELECT COUNT(*) FROM notifications WHERE read=0").fetchone()[0]
+
+
+def mark_notifications_read(ids: list[int] | None = None, read: bool = True) -> None:
+    """Every unread one (ids None), or only these, as read (or unread again)."""
+    with conn() as c:
+        if ids is None:
+            c.execute("UPDATE notifications SET read=1 WHERE read=0")
+        else:
+            ids = [int(i) for i in ids][:500]
+            if ids:
+                c.execute(f"UPDATE notifications SET read=? WHERE id IN ({','.join('?' * len(ids))})", (1 if read else 0, *ids))
 
 
 def log(video_id: int | None, msg: str) -> None:
