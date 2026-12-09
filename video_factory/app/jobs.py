@@ -36,6 +36,30 @@ _clip_taken: dict[int, dict[int, str]] = {}   # flagged clips the step took and 
 _clip_watch: dict[int, float] = {}   # when the page last looked at a video's clips: the owner is watching them now
 
 
+def _flags_file(vid: int) -> Path:
+    return project_dir(vid) / "clip_flags.json"
+
+
+def _save_flags(vid: int) -> None:
+    """The flags waiting for the clip step, on disk (caller holds _flag_lock): a job that stops on an error lost every
+    flag held only in memory (Tập 4, 2026-12-09) - the next run of the clip step takes them from here."""
+    try:
+        flags = _clip_flags.get(vid) or {}
+        if flags:
+            _flags_file(vid).write_text(json.dumps({str(k): v for k, v in flags.items()}, ensure_ascii=False), encoding="utf-8")
+        else:
+            _flags_file(vid).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _load_flags(vid: int) -> dict[int, str]:
+    try:
+        return {int(k): str(v) for k, v in json.loads(_flags_file(vid).read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def flag_clip(vid: int, i: int, note: str, off: bool = False) -> bool:
     """True = it will be made again in the clip step running now; False = that step is over (or not reached)."""
     with _flag_lock:
@@ -46,6 +70,7 @@ def flag_clip(vid: int, i: int, note: str, off: bool = False) -> bool:
             flags.pop(i, None)
         else:
             flags[i] = note
+        _save_flags(vid)
         return True
 
 
@@ -2458,11 +2483,16 @@ def err_brief(e) -> str:
     return _WIN_PATH.sub(lambda m: m.group(1), out)[:240]
 
 
+def _alt_key(sc: dict) -> str:
+    return hashlib.sha1((sc.get("alt_prompt") or "").encode()).hexdigest()
+
+
 def alt_scenes(vid: int, scenes: list[dict]) -> list[int]:
     """The scenes that get a second camera position: a tense one long enough to hold two pictures. A scene with no
     voice yet (drawn before the voices, "chỉ vẽ ảnh") waits for its length: Tập 4 stopped on ffprobe of a missing
     audio/042.wav once its 181 pictures were drawn."""
     return [i for i, sc in enumerate(scenes) if sc.get("alt_prompt") and not alt_ready(vid, i, sc)
+            and sc.get("alt_rejected") != _alt_key(sc)
             and scene_files(vid, i)[0].exists() and media_duration(scene_files(vid, i)[0]) >= render.SECOND_SHOT - 0.6]
 
 
@@ -2558,7 +2588,7 @@ def zoom_in(sc: dict, best: Path, check, size: tuple[int, int]) -> Path | None:
 
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
-                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None) -> bool:
+                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None, kept=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -2660,6 +2690,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
             state["kept"] = state.get("kept", 0) + 1
             finish(i, best_file)
+            if kept:
+                kept(i)   # the caller may set a faulty picture aside (a second camera position is better left out)
 
     def draw_one(i: int, attempt: int, f: Path, fault: str) -> None:
         """One try of scene i into f, on whichever ComfyUI is free (this machine's or a helper's: images.drawing_on).
@@ -3257,18 +3289,28 @@ def run_pipeline(vid: int) -> None:
     if alt and img_backend != "placeholder":
         log(f"Vẽ góc máy thứ hai cho {len(alt)} cảnh cao trào...")
         second = {i: alt_view(sb, scenes[i]) for i in alt}
+        failed: set[int] = set()
         try:
             draw_pipelined(alt, lambda i: alt_file(vid, i), lambda i: brief(i, second[i]), paint,
                            (lambda i, f: script.check_image_scored(f, _seen_as(sb, second[i]), script.period_note(sb, _asks(sb, second[i])))) if qa else None,
                            1 + (min(1, int(config.get("image_qa_retries") or 0)) if qa else 0), log, lambda k: None, lambda: _check(vid),
-                           rejected=learner.add if learner else None)
+                           rejected=learner.add if learner else None, kept=failed.add)
         except (Cancelled, llm.QuotaError):
             raise
         except Exception as e:  # noqa: BLE001
             log(f"Bỏ qua góc máy thứ hai: {str(e)[:200]}")
         for i in alt:
-            if alt_file(vid, i).exists():
-                alt_file(vid, i).with_suffix(".key").write_text(hashlib.sha1(scenes[i]["alt_prompt"].encode()).hexdigest(), encoding="utf-8")
+            if i in failed and alt_file(vid, i).exists():
+                # a second camera position that failed its check is left out (the scene keeps its one picture) and is
+                # not drawn again by the next run: Tập 4's scene 107 was redrawn wrong, and used, after every restart
+                aside = alt_file(vid, i).parent / "alt_rejected"
+                aside.mkdir(exist_ok=True)
+                alt_file(vid, i).replace(aside / f"{alt_file(vid, i).stem}.{time.strftime('%m%d_%H%M%S')}.png")
+                scenes[i]["alt_rejected"] = _alt_key(scenes[i])
+                log(f"Cảnh {i + 1}: góc máy thứ hai không đạt - bỏ, cảnh giữ một ảnh.")
+                save_storyboard(vid, sb)
+            elif alt_file(vid, i).exists():
+                alt_file(vid, i).with_suffix(".key").write_text(_alt_key(scenes[i]), encoding="utf-8")
     if learner:
         learner.finish()   # what is still unread is learned now, for the channel's next video
         save_storyboard(vid, sb)
@@ -3394,18 +3436,30 @@ def run_pipeline(vid: int) -> None:
         for i in todo_clips:   # tries left by a run that was stopped
             for old in clip_file(vid, i).parent.glob(f"{clip_file(vid, i).stem}.try*.mp4"):
                 old.unlink(missing_ok=True)
-        work, pend, made = deque((i, 0) for i in todo_clips), None, {"n": 0}
+        # a clip rejected once before a restart keeps that try: a restart gave every rejected clip a fresh pair of tries
+        work, pend, made = deque((i, min(1, int(scenes[i].get("clip_tries") or 0))) for i in todo_clips), None, {"n": 0}
+
+        clock = {"t0": time.time(), "tries": 0}
 
         def settle(p) -> None:
             nonlocal passed, redone, dropped
             i, attempt, f, fut = p
             ok, problem = fut.result()
+            clock["tries"] += 1
+            try:
+                pace(len(work) + (0 if ok or attempt else 1))
+            except Exception:  # noqa: BLE001 - only a log line
+                pass
             if ok:
                 f.replace(clip_file(vid, i))
+                if scenes[i].pop("clip_tries", None) is not None:
+                    save_storyboard(vid, sb)
                 passed += 1
             elif attempt == 0:
                 redone += 1
                 f.unlink(missing_ok=True)
+                scenes[i]["clip_tries"] = 1
+                save_storyboard(vid, sb)
                 work.append((i, 1))
                 log(f"Cảnh {i + 1}: clip AI bị loại ({problem}), tạo lại sau.")
                 return
@@ -3413,6 +3467,7 @@ def run_pipeline(vid: int) -> None:
                 f.unlink(missing_ok=True)
                 scenes[i]["video_prompt"] = ""
                 scenes[i]["clip"] = "still"   # not tried again by a later run
+                scenes[i].pop("clip_tries", None)
                 save_storyboard(vid, sb)
                 dropped += 1
                 log(f"Cảnh {i + 1}: clip AI vẫn sai ({problem}), dùng ảnh tĩnh có chuyển động máy.")
@@ -3422,6 +3477,22 @@ def run_pipeline(vid: int) -> None:
 
         owner_redo, last_done = {"n": 0}, {"at": time.time()}
 
+        def pace(left: int) -> None:
+            """Time and money left, measured on the machine doing the clips (after the first clip, then every 5th):
+            the paper estimate before Tập 4's clips was far off (lip sync ran at 720p, 292 s a window)."""
+            n_ = clock["tries"]
+            if n_ != 1 and n_ % 5:
+                return
+            per = (time.time() - clock["t0"]) / n_
+            hours = left * per / 3600
+            price = 0.0
+            if config.rented():
+                from . import rent
+
+                price = float(rent._s.get("price") or 0.0)
+            log(f"Đo trên máy: {per / 60:.1f} phút mỗi clip; còn {left} clip ≈ {hours:.1f} giờ"
+                + (f", ~${hours * price:.2f} tiền GPU thuê (${price:.2f}/giờ)." if price else "."))
+
         def take_flags() -> bool:
             """The clips the owner flagged on the video page while this step runs: made again here, after their
             motion is described anew from the owner's words. True = some were taken."""
@@ -3430,6 +3501,7 @@ def run_pipeline(vid: int) -> None:
                 queued = {j for j, _ in work} | ({pend[0]} if pend else set())
                 mine = {j: flags.pop(j) for j in list(flags) if j in wanted and j not in queued and clip_file(vid, j).exists()}
                 _clip_taken.setdefault(vid, {}).update(mine)
+                _save_flags(vid)
             if not mine:
                 return False
             if script.has_key():
@@ -3443,11 +3515,13 @@ def run_pipeline(vid: int) -> None:
             for j, n_ in list(mine.items()):
                 if n_:
                     scenes[j]["clip_fault"] = n_
+                scenes[j].pop("clip_tries", None)   # made again because the owner asked: a fresh pair of tries
                 if not set_clip_aside(clip_file(vid, j)):
                     # the page is playing it (Windows will not move an open file): asked again on the next pass.
                     # Tập 4: the unlink raised here and stopped the whole video, losing every flag held in memory
                     with _flag_lock:
                         _clip_flags.setdefault(vid, {}).setdefault(j, n_)
+                        _save_flags(vid)
                     mine.pop(j)
                     continue
                 work.append((j, 0))
@@ -3487,7 +3561,7 @@ def run_pipeline(vid: int) -> None:
 
         with _flag_lock:
             _clips_open.add(vid)
-            _clip_flags.pop(vid, None)
+            _clip_flags[vid] = _load_flags(vid)   # flags a stopped run had not taken yet
             _clip_taken.pop(vid, None)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="clipqa") as pool:
             try:
@@ -3513,6 +3587,8 @@ def run_pipeline(vid: int) -> None:
                         with _flag_lock:   # the last look: a flag sent from now on goes to the finished video's review
                             if not any(j in wanted and clip_file(vid, j).exists() for j in _clip_flags.get(vid, {})):
                                 _clips_open.discard(vid)
+                                _clip_flags.pop(vid, None)
+                                _save_flags(vid)   # the step is over: what is left goes to the finished video's review
                                 break
                         continue
                     if not work:
