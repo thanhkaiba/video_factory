@@ -2366,6 +2366,37 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
     return out, sure
 
 
+JUMP_SHARE = 0.25   # Tập 4: the clips that jumped to a close-up changed 30-48% of their pixels in 0.2 s, moving hands 14% at most
+
+
+def frame_jump(frames) -> tuple[float, int]:
+    """(biggest share of pixels that changed a lot between two frames in a row, the index of that change) for grey
+    frames as an array (n, h, w)."""
+    import numpy as np
+
+    if len(frames) < 2:
+        return 0.0, 0
+    share = (np.abs(np.diff(frames.astype(float), axis=0)) > 25).mean(axis=(1, 2))
+    k = int(share.argmax())
+    return float(share[k]), k
+
+
+def clip_jump(clip: Path) -> str:
+    """'' or the fault of a clip whose framing jumps halfway (a sudden close-up, a cut): the six-frame look misses it
+    when the jump falls between two of its frames (Tập 4 scenes 32, 37 and 86 passed that way)."""
+    import numpy as np
+
+    try:
+        raw = subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-i", str(clip), "-vf", "fps=5,scale=64:36,format=gray",
+                              "-f", "rawvideo", "-"], capture_output=True, timeout=120).stdout
+        share, k = frame_jump(np.frombuffer(raw, np.uint8).reshape(-1, 36, 64))
+    except Exception:  # noqa: BLE001 - not measured: the look at the frames still runs
+        return ""
+    if share < JUMP_SHARE:
+        return ""
+    return f"the framing jumps at {(k + 1) / 5:.1f} s (a sudden close-up or cut: {share:.0%} of the picture changes in 0.2 s)"
+
+
 def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) -> tuple[bool, str]:
     """An AI clip judged from six of its frames, first to last, side by side (script.check_clip). A check that cannot
     be made keeps the clip: it is no worse than before the check existed."""
@@ -2379,6 +2410,9 @@ def _check_clip(clip: Path, scene: dict, log, rules: list[str] | None = None) ->
         # six frames about a second apart: a stranger who walks through the picture in the middle of the clip is
         # caught (four frames missed the ones who crossed between them)
         picks = "+".join(f"eq(n\\,{round(k * (n - 1) / 5)})" for k in range(6))
+        jump = clip_jump(clip)
+        if jump:
+            return False, jump
         run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vf", f"select='{picks}',scale=400:-2,tile=6x1:padding=6",
              "-frames:v", "1", "-q:v", "3", str(strip)])
         return script.check_clip(strip, scene, rules)

@@ -81,6 +81,20 @@ def _heard(audio: Path, span: tuple[float, float], out: Path) -> float:
     return dur
 
 
+_CAMERA_MOVE = re.compile(r"[,;]?\s*(the\s+)?camera\s+(is\s+)?(slowly\s+)?(push(es|ing)?|zoom(s|ing)?|mov(es|ing)|dolly(ing)?|track(s|ing)?)"
+                          r"(\s+(slowly|gently))?(\s+(in|forward|closer|toward[^,.;]*))?|[,;]?\s*slow(ly)?\s+push(ing)?\s+in", re.I)
+
+
+def steady_camera(motion: str) -> str:
+    """A lip-sync clip's words with any camera move made 'the camera steady': InfiniteTalk turns 'the camera slowly
+    pushing in' into a sudden jump to a close-up halfway through (Tập 4 scenes 2, 32, 37, 86, 171; none of the 16
+    clips with a steady camera jumped)."""
+    if not motion or not _CAMERA_MOVE.search(motion):
+        return motion
+    out = _CAMERA_MOVE.sub("", motion).rstrip(" ,;.")
+    return (out + ", the camera steady.") if out else "The camera steady."
+
+
 def masks(people: list[dict] | None, speaker: str, width: int, height: int, folder: Path) -> tuple[Path, Path] | None:
     """Where the speaker is and where everyone else whose face shows is, as two mask pictures (white = there), from
     the director's blocking. In single-speaker mode InfiniteTalk moves every mouth it sees: Huệ spoke and Bà Nhung, by
@@ -200,11 +214,13 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
         # The body acts the line, not only the mouth: "small head movements, everything else exactly as in the first
         # frame" gave clips that stood still apart from the lips (owner, Tập 4, 2026-12-07); InfiniteTalk animates the
         # whole body with the voice when the words ask for it (Wan guides: name the movement, its speed and direction)
+        motion = steady_camera(motion)
         prompt = ((positive(motion).rstrip(". ") + ". ") if motion else "") + ("The person speaks with their whole body, as an actor says this "
                   "line: the mouth moving clearly with the words, the head and shoulders moving with the feeling of each phrase, a "
                   "lean, or a hand gesture when the hands are in the picture, where the words push, the eyes towards the one they talk to, blinking; the face, hair, "
                   "clothes and drawing style stay as in the picture; anyone else in it listens with the mouth closed, breathing "
-                  "and blinking; leaves, smoke or cloth stir a little; 2D hand-drawn animation.")
+                  "and blinking; leaves, smoke or cloth stir a little; the camera holds still, the framing exactly as in the "
+                  "picture from the first frame to the last; 2D hand-drawn animation.")
         two = None
         mk = masks(people, speaker, w, h, config.DATA / "tmp" / "talk_masks" / stem) if people and speaker else None
         if mk:
