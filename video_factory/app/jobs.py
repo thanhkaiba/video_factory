@@ -3355,6 +3355,7 @@ def run_pipeline(vid: int) -> None:
                     raise
                 except Exception as e:  # noqa: BLE001 - made again from the same motion: still a new try
                     log(f"Chưa viết lại được chuyển động theo góp ý ({e}).")
+            clip_rules[:] = learn.add_owner_faults(ch, [n_ for n_ in mine.values() if n_], "clip")   # the next checks, and the channel's later ones, look for it
             for j, n_ in mine.items():
                 if n_:
                     scenes[j]["clip_fault"] = n_
