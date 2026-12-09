@@ -1265,10 +1265,24 @@ def list_videos(request: Request, active: int = 0):
     return {"videos": out, "notifications": db.list_notifications()}
 
 
+@app.get("/api/notifications")
+def api_notifications(limit: int = 40):
+    """The bell: the newest notifications (each with its page, `link`, and how many times it came, `count`) and how
+    many are unread (notes.py)."""
+    return {"notifications": db.list_notifications(max(1, min(200, limit))), "unread": db.unread_notifications()}
+
+
 @app.post("/api/notifications/read")
-def read_notifications():
-    db.mark_notifications_read()
-    return {"ok": True}
+async def read_notifications(request: Request):
+    """No body: every one read. {"ids": [...], "read": false}: only those, read or unread again."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    ids = body.get("ids") if isinstance(body, dict) else None
+    db.mark_notifications_read([int(i) for i in ids if str(i).isdigit()] if isinstance(ids, list) else None,
+                               bool(body.get("read", True)) if isinstance(body, dict) else True)
+    return {"ok": True, "unread": db.unread_notifications()}
 
 
 # --- first-run onboarding: import data + models from a previous install --------
