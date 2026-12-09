@@ -35,6 +35,17 @@ def card_name() -> str:
     return str(config.get("cloud_worker_name") or "").strip() or socket.gethostname()
 
 
+def gpu_short() -> str:
+    """The graphics card as the owner names the machine ("NVIDIA GeForce RTX 5070" -> "RTX 5070"); "" without one."""
+    from . import remote
+
+    try:
+        name = str((remote._gpus() or [{}])[0].get("name") or "")
+    except Exception:  # noqa: BLE001 - a card without its graphics card name still answers
+        return ""
+    return name.replace("NVIDIA", "").replace("GeForce", "").replace("Laptop GPU", "Laptop").strip()
+
+
 def card() -> dict:
     from . import jobs, peerjob, updater
 
@@ -46,7 +57,7 @@ def card() -> dict:
     return {"app": "video-factory", "name": name, "version": updater.version(), "working": int(jobs.working() or 0),
             "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands")),
             "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0, "comfy_up": _comfy_alive(),
-            "jobs": peerjob.VERSION, "can": _can()}
+            "jobs": peerjob.VERSION, "can": _can(), "gpu": gpu_short()}
 
 
 def _can() -> dict:
@@ -88,7 +99,7 @@ def _look(p: dict) -> dict | None:
             "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
             "lent_to": str(c.get("lent_to") or ""), "comfy_up": bool(c.get("comfy_up", True)),
-            "jobs": int(c.get("jobs") or 0), "can": dict(c.get("can") or {}),
+            "jobs": int(c.get("jobs") or 0), "can": dict(c.get("can") or {}), "gpu": str(c.get("gpu") or "")[:24],
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
 

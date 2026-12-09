@@ -225,49 +225,59 @@ const stepArt = (k) => `/static/art/steps/${STEP_ART[k] || k}.webp`;
 const STEP_STATE = { done: ["xong", "ok"], running: ["đang chạy", "run"], queued: ["chờ lượt", ""], confirmed: ["đã cho chạy", ""], waiting: ["chờ bạn", "warn"], skip: ["không có", ""], todo: ["", ""] };
 const stepWaitKey = (v) => (v.meta?.steps ? `${v.meta.step_wait?.step || ""}:${!!v.meta.steps_auto?.on}` : "");
 let stepsShown = "";
-const fmtH = (h) => (h == null ? "" : h < 0.1 ? "dưới 6 phút" : `~${h} giờ`);
-const optText = (o) => {
+const fmtH = (h) => (h == null ? "" : h < 0.1 ? "< 6 phút" : h < 1 ? `~${Math.round(h * 60)} phút` : `~${Math.round(h * 10) / 10} giờ`);
+// a peer is named by its graphics card ("RTX 5070"), the way the owner calls it; its host name under it
+const optName = (o) => (o.kind === "local" ? "Máy này" : o.kind === "rent" ? "GPU thuê" : o.gpu ? o.gpu.replace(/^RTX\s*/, "") : o.label);
+// one short line under a machine: why it cannot, else free/busy, time, money
+const optSub = (o) => {
+  if (!o.ok) return o.why || "không dùng được";
   const bits = [];
-  if (!o.ok) bits.push(o.why || "không dùng được");
-  else {
-    if (o.kind === "peer") bits.push(o.free ? "đang rảnh" : "bận");
-    if (o.kind === "rent") bits.push(o.online ? "máy thuê đang chạy" : "phải thuê máy");
-    if (o.installed === true && o.kind !== "api") bits.push("đã cài");
-    if (o.hours != null) bits.push(fmtH(o.hours));
-    if (o.usd != null) bits.push(o.usd ? estUsd(o.usd) : "không tốn tiền");
-  }
-  return `${o.label} — ${bits.join(" · ")}`;
+  if (o.kind === "peer") bits.push(o.free ? "rảnh" : "bận");
+  if (o.kind === "rent") bits.push(o.online ? "đang bật" : "phải thuê");
+  if (o.hours != null) bits.push(fmtH(o.hours));
+  if (o.usd != null) bits.push(o.usd ? estUsd(o.usd) : "miễn phí");
+  return bits.join(" · ");
 };
+const RAIL_T = { frame: "Khung", sound: "Âm thanh", render: "Ghép", thumb: "Short" };
 const optLabel = (opts, id) => opts.find((o) => o.id === id)?.label || (id === "rent" ? "GPU thuê" : id === "local" ? "máy này" : String(id || "").replace(/^peer:/, ""));
+// The video's steps (app/steps.py): a row of steps, the step now (running or waiting for the owner), the machine to
+// run it on as tap targets, one button, and the auto switch (its warning only in the confirm). Few words.
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;
-  const list = s.steps.filter((x) => x.state !== "skip").map((x) => { const [t, c] = STEP_STATE[x.state] || ["", ""];
-    return `<li class="${x.key === w?.step ? "on" : ""}" title="${esc(x.machine_label)}">${esc(x.title)}${t ? ` <span class="badge ${c}">${t}</span>` : ""}</li>`; }).join("");
-  let body = "";
-  if (w && w.step === "publish") {
-    body = `<p class="muted">Video đã ghép xong. Xem video bên dưới rồi bấm <b>Duyệt &amp; đăng YouTube</b> (hoặc "Chạy bước này").</p>
-      <div class="row"><button class="btn primary fit" id="st-run" data-step="publish" data-m="local">Chạy bước này: Đăng</button><span></span></div>`;
-  } else if (w) {
-    const prev = w.prev?.review, opts = w.options || [], ref = w.refused || {};
-    const bad = opts.filter((o) => (o.problems || []).length);
-    body = `${(ref.problems || []).length ? note(`Bước này chưa chạy được trên <b>${esc(optLabel(opts, ref.machine))}</b>:<ul class="steps-problems">${ref.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>Chọn máy khác hoặc cài cho đủ rồi bấm "Chạy bước này".`, "warn") : ""}
-      ${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.${w.prev.marks ? ` <b>${w.prev.marks} cảnh bạn đánh dấu làm lại</b>: làm lại trước khi chạy bước này.` : w.prev.approved ? " Bạn đã duyệt." : ""}</p>` : ""}
-      <label for="st-m">Chạy bước ${esc(w.title)} ở đâu</label>
-      <select id="st-m">${opts.map((o) => `<option value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === w.default && o.ok ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select>
-      ${bad.length ? `<details class="est-more"><summary>Máy nào thiếu gì cho bước này</summary>${bad.map((o) => `<b>${esc(o.label)}</b><ul class="steps-problems">${o.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`).join("")}</details>` : ""}
-      <div class="row" style="margin-top:8px"><button class="btn primary fit" id="st-run" data-step="${esc(w.step)}" ${opts.some((o) => o.ok) ? "" : "disabled"}>Chạy bước này</button><span></span></div>`;
+  const shown = s.steps.filter((x) => x.state !== "skip");
+  const run = shown.find((x) => ["running", "queued", "confirmed"].includes(x.state));
+  const cur = w?.step || run?.key;
+  const rail = shown.map((x) => {
+    const st = x.key === w?.step ? "wait" : x.state === "done" ? "done" : x.key === run?.key ? "now" : "";
+    return `<li class="${st}" title="${esc(x.title)}${x.machine_label ? " · " + esc(x.machine_label) : ""}"><span class="sr-dot">${st === "done" ? "✓" : ""}</span><span class="sr-t">${esc(RAIL_T[x.key] || x.title)}</span></li>`;
+  }).join("");
+  let hero, body = "";
+  if (w) {
+    const prev = w.prev || {}, rv = prev.review || {};
+    hero = `<div class="sp-kicker">Tới lượt bạn</div><div class="sp-title">${esc(w.title)}</div>
+      ${prev.step && rv.href ? `<a class="sp-prev" href="${rv.href}">Xem lại ${esc(prev.title)}${prev.marks ? ` · ${prev.marks} cảnh làm lại` : ""} ›</a>` : ""}`;
+    if (w.step === "publish") body = `<button class="btn primary sp-go" id="st-run" data-step="publish" data-m="local">Đăng video</button>`;
+    else {
+      const opts = w.options || [], ref = w.refused || {};
+      const pick = (opts.find((o) => o.id === w.default && o.ok) || opts.find((o) => o.ok) || {}).id;
+      body = `${(ref.problems || []).length ? `<div class="sp-warn">${esc(optLabel(opts, ref.machine))} chưa chạy được: ${ref.problems.map(esc).join("; ")}</div>` : ""}
+        <div class="sp-machines" role="radiogroup" aria-label="Chạy ở máy nào">${opts.map((o) => `<label class="sp-m${o.ok ? "" : " off"}"${o.problems?.length ? ` title="${esc(o.problems.join("\n"))}"` : ""}>
+          <input type="radio" name="st-m" value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === pick ? "checked" : ""}>
+          <b>${esc(optName(o))}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
+        <button class="btn primary sp-go" id="st-run" data-step="${esc(w.step)}" ${pick ? "" : "disabled"}>Chạy ${esc(w.title)}</button>`;
+    }
+  } else if (run) {
+    hero = `<div class="sp-kicker"><span class="sp-pulse" aria-hidden="true"></span>Đang làm</div><div class="sp-title">${esc(run.title)}</div><div class="sp-sub">${esc(run.machine_label || "")}</div>`;
   } else {
-    const run = s.steps.find((x) => ["running", "queued", "confirmed"].includes(x.state));
-    body = `<p class="muted">${run ? `Đang làm bước <b>${esc(run.title)}</b> trên ${esc(run.machine_label)}. Xong bước này video dừng lại chờ bạn.` : "Video chưa tới bước nào cần bạn cho chạy."}</p>`;
+    const all = shown.every((x) => x.state === "done");
+    hero = `<div class="sp-kicker">${all ? "Xong" : "Chưa chạy"}</div><div class="sp-title">${all ? "Đủ các bước" : esc(shown.find((x) => x.state !== "done")?.title || "")}</div>`;
   }
-  const rem = s.remaining;
-  const head = w ? `Bước tiếp theo: ${esc(w.title)}` : "Các bước của video";
-  return `<div class="card steps-card"><div class="steps-head">${w ? `<img class="steps-art" src="${stepArt(w.step)}" alt="" width="84" height="84" onerror="this.remove()">` : ""}
-      <div><h2 style="margin:0">${head}</h2><ol class="steps-list">${list}</ol></div></div>
+  return `<div class="card steps-card">
+    <ol class="sp-rail">${rail}</ol>
+    <div class="sp-now">${cur ? `<img class="steps-art" src="${stepArt(cur)}" alt="" width="88" height="88" onerror="this.remove()">` : ""}<div class="sp-hero">${hero}</div></div>
     ${body}
-    <label class="steps-auto"><input type="checkbox" id="st-auto" ${auto ? "checked" : ""}> Tự chạy hết các bước còn lại (không dừng chờ duyệt)</label>
-    ${auto ? `<div class="muted">Đang tự chạy: các bước còn lại chạy liền trên máy mặc định của kênh, không ai duyệt ở giữa.</div>`
-      : rem ? `<div class="muted">Nếu bật: ${esc(rem.warning)}</div>` : ""}
+    <label class="sp-auto"><span><b>Tự chạy</b><small>${auto ? "Đang bật: không dừng chờ bạn" : "Tắt: dừng trước mỗi bước"}</small></span>
+      <input type="checkbox" role="switch" id="st-auto" ${auto ? "checked" : ""}><i aria-hidden="true"></i></label>
   </div>`;
 }
 async function loadSteps(id, v) {
@@ -277,19 +287,22 @@ async function loadSteps(id, v) {
   try { s = await api(`/api/videos/${id}/steps`); } catch { el.innerHTML = ""; return; }
   if (!el.isConnected || !s.stepwise) { el.innerHTML = ""; return; }
   el.innerHTML = stepsPanel(s, v);
+  const on = el.querySelector(".sp-rail .wait, .sp-rail .now");
+  if (on) on.scrollIntoView({ block: "nearest", inline: "center" });
   if ($("#st-run")) $("#st-run").onclick = (e) => act(async () => {
-    const step = e.currentTarget.dataset.step, machine = e.currentTarget.dataset.m || $("#st-m")?.value;
-    if (!machine) throw new Error("Chọn máy chạy bước này.");
-    if (machine === "rent" && !(await sure(`Bước ${STEP_TITLE[step]} sẽ chạy trên GPU thuê (tính tiền theo giờ, kể cả lúc khởi động máy). Tiếp tục?`, "Thuê và chạy"))) return;
+    const step = e.currentTarget.dataset.step, machine = e.currentTarget.dataset.m || el.querySelector('input[name="st-m"]:checked')?.value;
+    if (!machine) throw new Error("Chọn máy trước.");
+    if (machine === "rent" && !(await sure(`Chạy ${STEP_TITLE[step]} trên GPU thuê? Tính tiền theo giờ, kể cả lúc khởi động máy.`, "Thuê và chạy"))) return;
     await api(`/api/videos/${id}/steps/run`, "POST", { step, machine });
-    toast(`Đã cho chạy bước ${STEP_TITLE[step]}.`);
+    toast(`Đang chạy: ${STEP_TITLE[step]}.`);
     await pollVideos(); await drawDetail();
   });
   $("#st-auto").onchange = (e) => act(async () => {
-    const on = e.target.checked;
-    if (on && !(await sure(`${s.remaining?.warning || "Các bước còn lại chạy liền nhau, không ai duyệt ở giữa."}\n\nBật tự chạy cho video này?`, "Bật tự chạy", true))) { e.target.checked = false; return; }
+    const on = e.target.checked, r = s.remaining;
+    const cost = r ? `Ước tính ${fmtH(r.hours)}, GPU thuê ${estUsd(r.gpu_usd || 0)}, AI/API ${estUsd(r.api_usd || 0)}.` : "";
+    if (on && !(await sure(`Các bước còn lại chạy liền, không ai duyệt ở giữa. ${cost}`, "Bật tự chạy", true))) { e.target.checked = false; return; }
     await api(`/api/videos/${id}/steps/auto`, "POST", { on });
-    toast(on ? "Đã bật tự chạy: video đi hết các bước." : "Đã tắt tự chạy: video dừng trước mỗi bước.");
+    toast(on ? "Đã bật tự chạy." : "Đã tắt tự chạy.");
     await pollVideos(); await drawDetail();
   });
 }
@@ -1949,7 +1962,7 @@ function renderVideos(el, ch) {
         <label for="nv-notes">Ghi chú thêm cho lần này <span class="muted">(không bắt buộc)</span></label>
         <input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay, tránh nói về giá cả"}">
         <div id="nv-sugg" class="chips"></div>
-        <label class="steps-auto"><input type="checkbox" id="nv-steps-auto"> Tự chạy hết các bước <span class="muted">(mặc định tắt: video dừng trước mỗi bước để bạn xem kết quả và chọn máy)</span></label>
+        <label class="sp-auto"><span><b>Tự chạy</b><small>Tắt: dừng trước mỗi bước để bạn xem và chọn máy</small></span><input type="checkbox" role="switch" id="nv-steps-auto"><i aria-hidden="true"></i></label>
         <div class="nv-go-row">
           <button class="btn" type="button" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
           <span class="nv-count"><label for="nv-auto">Số video</label><input id="nv-auto" type="number" min="1" max="20" value="1"></span>

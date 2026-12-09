@@ -505,7 +505,7 @@ def options(step: str, cfg: dict, settings: dict, here: dict, around: list[dict]
             if not p.get("free") and not why:
                 why = p.get("why") or "đang bận"
             put(f"peer:{p.get('name')}", "peer", online=True, free=bool(p.get("free")), installed=inst,
-                ok=not why, why=why)
+                ok=not why, why=why, gpu=str(p.get("gpu") or ""))
         if not around:
             rows.append({"id": "peer:*", "kind": "peer", "label": "Máy phụ", "ok": False, "online": False, "free": False,
                          "installed": None, "why": "không thấy máy nào khác đang bật", "hours": None, "usd": None})
