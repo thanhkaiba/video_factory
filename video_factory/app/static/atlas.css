@@ -1128,3 +1128,43 @@ select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex
 .feel img, .feel-pop img { background: radial-gradient(circle at 50% 40%, #fffaf0, #f3e4c8); border-radius: 50%; padding: 2px; box-sizing: border-box; }
 /* the small mascot pictures on a light round badge, like the feelings (black hair vanished on the dark theme) */
 .bell-art, .dv-art, .sp-m-art, .ph-art .ui-art { background: radial-gradient(circle at 50% 40%, #fffaf0, #f3e4c8); border-radius: 50%; padding: 3px; box-sizing: border-box; }
+
+/* Xưởng on a phone: a list with one picker per step instead of the wires (the labels were cut: "Máy n…") */
+.fx-list { display: none; }
+@media (max-width: 640px) {
+  .fx-map .fx-cols, .fx-map .fx-wires, .fx-map .fx-tip { display: none !important; }
+  .fx-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .fx-li { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-lg, 14px); margin: 0; }
+  .fx-li.bad { border-color: var(--warn, #d9a400); }
+  .fx-li-t { display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: center; min-width: 0; }
+  .fx-li-t .icon { grid-row: span 2; }
+  .fx-li-t small { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fx-li select { width: auto; max-width: 46%; min-height: 40px; }
+  .fx-li.fixed { opacity: .7; }
+}
+
+/* a video row: the whole row opens it; download and delete wait behind ⋯ */
+.video.click { cursor: pointer; }
+.video.click:hover { background: var(--surface-2, rgba(0,0,0,.03)); }
+.v-more { position: relative; display: inline-block; }
+.v-more > summary { list-style: none; min-width: 40px; }
+.v-more > summary::-webkit-details-marker { display: none; }
+.v-more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 160px; display: flex; flex-direction: column; padding: 6px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+.v-more-menu a, .v-more-menu button { display: block; text-align: left; padding: 10px 12px; border: 0; background: none; border-radius: 8px; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+.v-more-menu a:hover, .v-more-menu button:hover { background: var(--surface-2, rgba(0,0,0,.05)); }
+.v-more-menu .danger { color: var(--bad, #d33); }
+
+/* the channel page: Facebook not connected is one slim line; the top video wears a star in its own list */
+.ov-cols:has(.ov-col.fb.slim) { grid-template-columns: 1fr; }
+.ov-col.fb.slim #ov-fb-kpis { min-height: 0; padding-top: 0; }
+.ov-col.fb.slim { padding-bottom: 10px; }
+.ov-star { position: absolute; left: 8px; top: 8px; z-index: 2; padding: 3px 8px; border-radius: 999px; background: #ffd34d; color: #3a2a00; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.ov-pic { position: relative; }
+.ov-banner-acts.v-more { opacity: 1; position: absolute; right: 12px; bottom: 12px; left: auto; top: auto; }
+.ov-banner-acts .v-more-menu { top: auto; bottom: calc(100% + 6px); }
+.ov-banner-acts .v-more-menu label { display: block; padding: 10px 12px; border-radius: 8px; cursor: pointer; color: var(--text); }
+.ov-banner-acts .v-more-menu label:hover { background: var(--surface-2, rgba(0,0,0,.05)); }
+
+.video .acts:has(> .v-more:only-child) { justify-content: flex-end; }
+.fx-sendbox { margin-top: 12px; color: var(--text-2); }
+.fx-sendbox > summary { cursor: pointer; }

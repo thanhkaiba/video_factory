@@ -1953,9 +1953,6 @@ details.d-adv[open] > summary { margin-bottom:14px; }
    (focus mode: no art at all). "none" also sets data-focus, so every focus rule above applies to it. */
 :root[data-show="calm"] :is(.fx-side, .fxl, .fx-hit, .fx-lock, .cutin, .op, .wf-sakura, .mg-spark, .kv-tape) { display:none!important; }
 :root[data-show="calm"] :is(.kv, .kv *), :root[data-show="calm"] .kv::before, :root[data-show="calm"] .kv::after, :root[data-show="calm"] .kv *::before, :root[data-show="calm"] .kv *::after { animation:none!important; }
-:root[data-show="calm"] .kv2 .kv-fig, :root[data-show="calm"] .kv2 .kv-kana { transform:none!important; transition:none!important; }
-:root[data-show="calm"] #view.mg-turn, :root[data-show="calm"] #view.fx-enter * { animation:none!important; }
-:root[data-show="calm"] :root::after { display:none; }
 #show-btn { font-size:16px; line-height:1; }
 #show-btn[data-level="calm"] { box-shadow:inset 0 0 0 2px var(--warning); } #show-btn[data-level="none"] { box-shadow:inset 0 0 0 2px var(--text-2); opacity:.8; }
 
@@ -2248,7 +2245,6 @@ dialog.gt::backdrop { background:radial-gradient(circle at 50% 40%,#2a0f3a,#0704
 /* the "funny" look: every picture of a character is a funny anime reaction (art/funny), filling the frame it is put in */
 :root[data-show="funny"] img[src*="/static/art/funny/"]:not(.mx-card):not(.mx-photo):not(.md-zoom-img):not(.sp-dot):not(.av-img):not(.ll-pic) { left:0!important; top:0!important; width:100%!important; height:100%!important; max-width:none!important; object-fit:cover!important; object-position:50% 35%!important;
   transform:none!important; translate:none!important; rotate:none!important; scale:none!important; -webkit-mask-image:none!important; mask-image:none!important; }
-:root[data-show="funny"] .vcard .vc-l.b img { filter:blur(18px) brightness(.4)!important; }
 /* ---- the theme library page (portal, hub.js drawMedia) */
 .md-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .md-tabs button { padding:8px 14px; border:2px solid var(--border); border-radius:10px; background:var(--surface-2); color:var(--text); font:700 .92rem var(--font); cursor:pointer; }

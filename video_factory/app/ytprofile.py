@@ -194,6 +194,18 @@ def seed(cid: int, portal: dict) -> dict:
     return d
 
 
+def brief(cid: int) -> dict:
+    """The few numbers the home page shows per channel, from YouTube itself (the home page used to add up only the
+    long videos made here: "Lượt xem 7" for a channel with 9 756)."""
+    d = load(cid)
+    if not d or d.get("views") is None:
+        return {}
+    items = d.get("items") or []
+    return {"views": d.get("views"), "subs": d.get("subs"), "today": gains(d).get("today"),
+            "likes": sum(int(i.get("likes") or 0) for i in items) if items else d.get("likes"),
+            "comments": sum(int(i.get("comments") or 0) for i in items) if items else d.get("comments")}
+
+
 def view(cid: int) -> dict:
     """What the channel page shows."""
     d = load(cid)

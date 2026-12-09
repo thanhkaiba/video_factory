@@ -26,6 +26,15 @@ app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
 
 
+def _yt_brief(cid: int) -> dict:
+    from . import ytprofile
+
+    try:
+        return ytprofile.brief(cid)
+    except Exception:  # noqa: BLE001 - a channel with no profile yet
+        return {}
+
+
 class _GzipText:
     """The page's data and scripts compressed on the way out (owner, 2026-12-09: the app over Tailscale was slow: a
     video's page was 1.4 MB of JSON, the scripts 1.3 MB). Only text: pictures, clips and sounds pass untouched, so a
@@ -722,7 +731,7 @@ def _empty_use() -> dict:
 def state(request: Request):
     return {
         "settings": _public_settings(),
-        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"])} for c in _channels() if _mine(request, c["id"])],
+        "channels": [{**c, "fb": facebook.info(c["id"]), "boost_month": ads.month_committed(c["id"]), "yt": _yt_brief(c["id"])} for c in _channels() if _mine(request, c["id"])],
         "me": _me(request),
         "channel_defaults": db.CHANNEL_DEFAULTS,
         "engines": tts.ENGINES,
