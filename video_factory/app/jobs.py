@@ -3037,6 +3037,8 @@ def run_pipeline(vid: int) -> None:
             if changed:
                 save_storyboard(vid, sb)
 
+    if stepwise:   # the scenes the owner marked on a step's scene page while the video waited: made again first
+        _take_marks(vid, sb, log)
     defer_voice = gates.on(cfg) and not _ahead_only() and _sets_wanted(ch, cfg, sb, vid, n)         and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui"
     if stepwise:   # the voices are a step of their own: read now, on the machine the owner chose for them
         defer_voice = False
@@ -3828,6 +3830,79 @@ def run_pipeline(vid: int) -> None:
             steps.wait_at(vid, "publish")
         if _wants_short(cfg):   # held for the owner: the Short is cut now too, so both are watched before anything goes up
             threading.Thread(target=_cut_short_safe, args=(vid,), daemon=True).start()
+
+
+def _take_marks(vid: int, sb: dict, log) -> int:
+    """The owner's "làm lại" marks left on the scene pages (scenereview.redo: a step approved with no review stop open,
+    the video waiting at the stop after it): those scenes' voice, picture, clip or sound are set aside so the steps
+    below make them again (a picture takes its clip with it; the owner's words go to the picture / motion description
+    and the sound editor), and the render kept for the thumbnail's stop no longer counts. Returns how many scenes."""
+    from . import scenereview
+
+    proj = project_dir(vid)
+    scenes = sb.get("scenes") or []
+    done: dict[str, list[int]] = {}
+    voice = sound = False
+    found_f = proj / "sfx" / "found.json"
+    try:
+        found = json.loads(found_f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    for step in ("voice", "images", "clips", "sound"):
+        for i, mk in scenereview.redo(vid, step).items():
+            if not 0 <= i < len(scenes):
+                continue
+            what = set(mk.get("what") or []) or set(scenereview.STEP_WHAT[step][:1])
+            note = " ".join(str(mk.get("note") or "").split())[:300]
+            sc = scenes[i]
+            audio, img = scene_files(vid, i)
+            if "voice" in what:
+                audio.unlink(missing_ok=True)
+                sc.pop("paced", None)
+                sc.pop("emoted", None)
+                voice = True
+            if "image" in what:
+                keep_version(img, "chu-kenh-bao-sua")
+                img.unlink(missing_ok=True)
+                alt_file(vid, i).unlink(missing_ok=True)
+                sc.pop("alt_prompt", None)
+                clip_file(vid, i).unlink(missing_ok=True)   # the clip is made from the picture
+            if "clip" in what:
+                clip_file(vid, i).unlink(missing_ok=True)
+                if note:
+                    sc["clip_fault"] = note
+            if "sound" in what:
+                f = proj / "sfx" / f"{i:03d}.mp3"
+                if f.exists():
+                    (f.parent / "_flagged").mkdir(exist_ok=True)
+                    f.replace(f.parent / "_flagged" / f"{i:03d}.{time.strftime('%m%d_%H%M%S')}.mp3")
+                found.pop(str(i), None)
+                if note:
+                    sc["sfx_fault"] = note
+                sound = True
+            if {"image", "clip"} & what:
+                sc["owner_fix"] = {**(sc.get("owner_fix") if isinstance(sc.get("owner_fix"), dict) else {}),
+                                   **{k: note for k in ("image", "clip") if k in what}}
+            done.setdefault(step, []).append(i)
+    if not done:
+        return 0
+    save_storyboard(vid, sb)
+    if sound:
+        try:
+            found_f.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    for name in ("final.mp4", "final.key", "mix.wav", *(("voice.wav", "subs.ass", "subs.srt") if voice else ())):
+        (proj / name).unlink(missing_ok=True)
+    meta = dict(db.get_video(vid)["meta"])
+    if meta.pop("rendered", None) is not None:
+        db.update_video(vid, meta=meta)
+    for step, idx in done.items():
+        scenereview.taken(vid, step, idx)
+    n = sum(len(x) for x in done.values())
+    log(f"Làm lại {n} cảnh bạn đánh dấu: " + "; ".join(f"{scenereview.STEPS[s].lower()} cảnh {', '.join(str(i + 1) for i in sorted(x))}"
+                                                     for s, x in done.items()) + ".")
+    return n
 
 
 def _render_key(meta: dict) -> list:

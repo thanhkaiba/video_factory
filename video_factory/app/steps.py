@@ -38,6 +38,8 @@ STAGE_STEP = {"research": "topic", "script": "script", "voice": "voice", "frame"
               "sheets": "images", "handoff": "images", "clips": "clips", "sound": "sound", "render": "render",
               "thumbnail": "thumb", "upload": "publish", "short": "publish"}
 GPU_STEPS = ("voice", "images", "clips", "sound", "thumb")   # the steps whose machine is a real choice
+# the scene-by-scene review page (scenereview.py, /review/<video>?step=) of what a step made
+REVIEW = {"voice": "voice", "images": "images", "clips": "clips", "sound": "sound", "render": "final"}
 # the step of app/preflight_steps.py checked at a step's stop, on the machine chosen for it
 PRE = {"voice": "voice", "images": "image", "clips": "clip", "sound": "music", "render": "render", "thumb": "image"}
 
@@ -239,7 +241,8 @@ def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
                 st = dict(_meta(vid).get("steps") or {})
                 st[step] = {"machine": machine, "refused_at": time.time()}
                 _save(vid, steps=st, step_wait={"step": step, "at": time.time(), "problems": got, "machine": machine}, next_gate=None)
-            db.notify(vid, "review", msg[:300])
+            v = db.get_video(vid) or {}
+            db.notify(vid, "step", f"{v.get('title') or v.get('topic') or f'Video {vid}'}: {msg}"[:300], link=f"#/v/{vid}")
             raise StepStop(msg)
     with _lock:
         m = _meta(vid)
@@ -256,10 +259,7 @@ def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
             _mark_done_before(st, step, now)
             wait = m.get("step_wait") or {}
             if wait.get("step") != step:
-                _save(vid, steps=st, step_wait={"step": step, "at": now}, next_gate=None)
-                prev = _prev(step)
-                db.notify(vid, "review", f"Video dừng trước bước {TITLE[step]}"
-                                         + (f" ({MADE[prev]} đã xong)" if prev else "") + ": chọn máy rồi bấm Chạy bước này.")
+                _stop_note(vid, step, _save(vid, steps=st, step_wait={"step": step, "at": now}, next_gate=None))
             raise StepStop(f"Dừng trước bước {TITLE[step]}: chờ bạn chọn máy và bấm Chạy bước này.")
         _mark_done_before(st, step, now)
         st[step] = {**st[step], "started_at": st[step].get("started_at") or now}
@@ -576,14 +576,53 @@ def _step_state(step: str, meta: dict, v: dict, cfg: dict, settings: dict) -> st
 
 
 def review_link(vid: int, step: str) -> dict | None:
-    """Where the owner looks at what a step made."""
-    if step in ("script", "voice", "images", "clips"):
-        return {"label": "Xem " + MADE[step], "href": f"#/review/{vid}"}
+    """Where the owner looks at what a step made: the scene-by-scene page (scenereview.py) for what it lists."""
+    if step in REVIEW:
+        return {"label": "Duyệt " + MADE[step] + " từng cảnh", "href": f"#/review/{vid}?step={REVIEW[step]}"}
     if step == "frame":
         return {"label": "Xem kịch bản hình ảnh", "href": f"#/review/{vid}/board"}
-    if step in ("topic", "sound", "render", "thumb"):
+    if step in ("topic", "script", "thumb"):
         return {"label": "Xem " + MADE[step], "href": ""}   # on the video's own window
     return None
+
+
+def _last_run(meta: dict, step: str) -> str:
+    """The step before `step` that this video really ran (a step the channel does not have is passed over)."""
+    st = meta.get("steps") or {}
+    for k in reversed(ORDER[:ORDER.index(step)]):
+        if (st.get(k) or {}).get("confirmed_at"):
+            return k
+    return ""
+
+
+def _stop_note(vid: int, step: str, meta: dict) -> None:
+    """The bell at a step's stop: 'Tập 5: xong Giọng — chọn máy cho bước Dựng khung'. A review: the step before has a
+    scene page the owner has not approved yet."""
+    v = db.get_video(vid) or {}
+    prev = _last_run(meta, step)
+    name = v.get("title") or v.get("topic") or f"Video {vid}"
+    review = prev in REVIEW and not (meta.get("review_ok") or {}).get(REVIEW[prev])
+    db.notify(vid, "review" if review else "step",
+              f"{name}: " + (f"xong {TITLE[prev]} — " if prev else "") + f"chọn máy cho bước {TITLE[step]}", link=f"#/v/{vid}")
+
+
+def approved(vid: int, review_step: str) -> dict:
+    """The owner approved a step's work on the scene page (scenereview.approve, review_step: voice/images/clips/sound/
+    final) while the video waits at the stop after that step: the next step runs on the machine the panel would pick
+    (the chosen or the channel's one), as "Chạy bước này" would. Returns {"step", "resume"} ({} when it waits elsewhere)."""
+    m = _meta(vid)
+    wait = (m.get("step_wait") or {}).get("step")
+    if not stepwise(m) or not wait or wait == "publish":
+        return {}
+    prev = _last_run(m, wait)
+    if REVIEW.get(prev) != review_step:
+        return {}
+    ch = db.get_channel((db.get_video(vid) or {}).get("channel_id") or 0) or {}
+    machine = chosen(m, wait) or default_machine(ch.get("config") or {}, wait)   # (a lack of it stops it at its stop again)
+    try:
+        return confirm(vid, wait, machine)
+    except (LookupError, ValueError):
+        return {}
 
 
 def view(vid: int, with_options: bool = True) -> dict:
@@ -625,7 +664,7 @@ def view(vid: int, with_options: bool = True) -> dict:
             around = []
     here = here_can() if with_options else {}
     if wait:
-        prev = _prev(wait)
+        prev = _last_run(meta, wait) or _prev(wait)
         opts = options(wait, cfg, settings, here, around, rentinfo,
                        _est_fn(wait, cfg, ctx, rentinfo["live"]) if ctx else None, me,
                        pre=lambda mid, s=wait: problems(s, cfg, mid)) if with_options else []
@@ -636,7 +675,9 @@ def view(vid: int, with_options: bool = True) -> dict:
                           "refused": {"machine": (meta.get("step_wait") or {}).get("machine") or "",
                                       "problems": list((meta.get("step_wait") or {}).get("problems") or [])},
                           "prev": {"step": prev, "title": TITLE.get(prev, ""), "made": MADE.get(prev, ""),
-                                   "review": review_link(vid, prev) if prev else None},
+                                   "review": review_link(vid, prev) if prev else None,
+                                   "approved": bool((meta.get("review_ok") or {}).get(REVIEW.get(prev, ""))),
+                                   "marks": len(((meta.get("redo") or {}).get(REVIEW.get(prev, "")) or {}))},
                           "options": opts, "default": pick}
     if with_options and out["stepwise"] and ctx:
         out["remaining"] = remaining(vid, cfg, meta, ctx, rentinfo["live"], settings)

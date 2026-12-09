@@ -1710,6 +1710,12 @@ def api_scenes_approve(vid: int, body: dict):
     except ValueError as e:
         _fail(e)
     db.log(vid, f"Bạn duyệt {scenereview.STEPS[step].lower()}" + (f" với {got['notes']} cảnh cần làm lại." if got["notes"] else "."))
+    if not got["gate"]:   # the video waits at the stop after this step (app/steps.py): approving it lets the next step run
+        nxt = steps.approved(vid, step)
+        if nxt:
+            db.log(vid, f"Bước {steps.TITLE[nxt['step']]} chạy tiếp (máy đã chọn cho nó)"
+                        + (f"; {got['left']} cảnh đánh dấu được làm lại trước." if got.get("left") else "."))
+            got = {**got, "step": nxt["step"], "resume": nxt["resume"]}
     if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
         jobs.enqueue(vid)
     return {"ok": True, **got}

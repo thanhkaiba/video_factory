@@ -290,6 +290,82 @@ class Preflight(unittest.TestCase):
             self.assertTrue(peerjob.preflight("may-4090", "voice", {}))       # but it cannot take the voice
 
 
+class SceneReview(unittest.TestCase):
+    """The scene-by-scene page (scenereview.py) at a step's stop: its link, its bell, its approve, its marks."""
+
+    def test_the_stop_after_the_voices_links_their_scene_page_and_rings(self):
+        vid = _video()
+        steps.before(vid, "topic", {})
+        st = dict(_meta(vid)["steps"])
+        st["voice"] = {"machine": "local", "confirmed_at": time.time()}
+        db.update_video(vid, title="Tập 5", meta={**_meta(vid), "steps": st})
+        with mock.patch.object(db, "notify") as bell:
+            with self.assertRaises(steps.StepStop):
+                steps.before(vid, "frame", {})
+        kind, text = bell.call_args[0][1:3]
+        self.assertEqual(kind, "review")   # the voices wait for the owner's ears
+        self.assertEqual(text, "Tập 5: xong Giọng — chọn máy cho bước Dựng khung")
+        self.assertEqual(bell.call_args[1]["link"], f"#/v/{vid}")
+        with mock.patch.object(steps, "here_can", return_value={}), mock.patch.object(steps, "_rent_info", return_value={"enabled": False, "live": False}), \
+                mock.patch("app.peers.scan", return_value=[]), mock.patch.object(steps, "_context", side_effect=RuntimeError):
+            w = steps.view(vid)["waiting"]
+        self.assertEqual(w["prev"]["review"]["href"], f"#/review/{vid}?step=voice")
+        # approved there: the next stop only says "chọn máy"
+        db.update_video(vid, meta={**_meta(vid), "review_ok": {"voice": time.time()}, "step_wait": None})
+        with mock.patch.object(db, "notify") as bell:
+            with self.assertRaises(steps.StepStop):
+                steps.before(vid, "frame", {})
+        self.assertEqual(bell.call_args[0][1], "step")
+
+    def test_approving_the_scene_page_lets_the_next_step_run(self):
+        vid = _video({"where": {"image": "rent"}})
+        st = {"topic": {"machine": "local", "confirmed_at": 1}, "voice": {"machine": "local", "confirmed_at": 2}}
+        db.update_video(vid, meta={**_meta(vid), "steps": st})
+        with mock.patch.object(db, "notify"), self.assertRaises(steps.StepStop):
+            steps.before(vid, "images", {})   # (no Dựng khung for this channel: the stop after the voices is the pictures')
+        db.update_video(vid, status="gate")
+        self.assertEqual(steps.approved(vid, "images"), {})   # another step's page: not this stop
+        got = steps.approved(vid, "voice")
+        self.assertEqual(got, {"step": "images", "resume": True})
+        self.assertEqual(_meta(vid)["steps"]["images"]["machine"], "rent")   # the channel's machine for it
+
+    def test_marked_scenes_are_set_aside_to_be_made_again(self):
+        from app import scenereview
+
+        vid = _video()
+        proj = jobs.project_dir(vid)
+        sb = {"title": "t", "scenes": [{"narration": "a"}, {"narration": "b", "sfx": "door"}]}
+        jobs.save_storyboard(vid, sb)
+        for i in range(2):
+            audio, img = jobs.scene_files(vid, i)
+            audio.parent.mkdir(parents=True, exist_ok=True)
+            img.parent.mkdir(parents=True, exist_ok=True)
+            audio.write_bytes(b"RIFF")
+            img.write_bytes(b"PNG")
+        (proj / "sfx").mkdir(exist_ok=True)
+        (proj / "sfx" / "001.mp3").write_bytes(b"ID3")
+        (proj / "final.mp4").write_bytes(b"x")
+        db.update_video(vid, meta={**_meta(vid), "rendered": {"at": 1}})
+        scenereview.mark(vid, "voice", 0, ["voice"], "đọc chậm lại")
+        scenereview.mark(vid, "images", 1, ["image"], "thiếu con chó")
+        scenereview.mark(vid, "sound", 1, ["sound"], "tiếng cửa gỗ")
+        sb = jobs.load_storyboard(vid)
+        lines = []
+        self.assertEqual(jobs._take_marks(vid, sb, lines.append), 3)
+        self.assertFalse(jobs.scene_files(vid, 0)[0].exists())
+        self.assertTrue(jobs.scene_files(vid, 1)[0].exists())
+        self.assertFalse(jobs.scene_files(vid, 1)[1].exists())
+        self.assertFalse((proj / "sfx" / "001.mp3").exists())
+        self.assertFalse((proj / "final.mp4").exists())
+        sb = jobs.load_storyboard(vid)
+        self.assertEqual(sb["scenes"][1]["owner_fix"], {"image": "thiếu con chó"})
+        self.assertEqual(sb["scenes"][1]["sfx_fault"], "tiếng cửa gỗ")
+        self.assertNotIn("rendered", _meta(vid))
+        self.assertEqual(scenereview.redo(vid, "voice"), {})
+        self.assertIn("Làm lại 3 cảnh", lines[0])
+        self.assertEqual(jobs._take_marks(vid, sb, lines.append), 0)   # taken once
+
+
 class Machines(unittest.TestCase):
     peer_new = {"name": "may-4090", "free": True, "lend": True, "jobs": 1, "can": {"voxcpm": True, "mmaudio": True, "comfy": True}}
     peer_old = {"name": "may-5070", "free": True, "lend": True}   # an app from before the job API

@@ -251,7 +251,7 @@ function stepsPanel(s, v) {
     const prev = w.prev?.review, opts = w.options || [], ref = w.refused || {};
     const bad = opts.filter((o) => (o.problems || []).length);
     body = `${(ref.problems || []).length ? note(`Bước này chưa chạy được trên <b>${esc(optLabel(opts, ref.machine))}</b>:<ul class="steps-problems">${ref.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>Chọn máy khác hoặc cài cho đủ rồi bấm "Chạy bước này".`, "warn") : ""}
-      ${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.</p>` : ""}
+      ${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.${w.prev.marks ? ` <b>${w.prev.marks} cảnh bạn đánh dấu làm lại</b>: làm lại trước khi chạy bước này.` : w.prev.approved ? " Bạn đã duyệt." : ""}</p>` : ""}
       <label for="st-m">Chạy bước ${esc(w.title)} ở đâu</label>
       <select id="st-m">${opts.map((o) => `<option value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === w.default && o.ok ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select>
       ${bad.length ? `<details class="est-more"><summary>Máy nào thiếu gì cho bước này</summary>${bad.map((o) => `<b>${esc(o.label)}</b><ul class="steps-problems">${o.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`).join("")}</details>` : ""}
