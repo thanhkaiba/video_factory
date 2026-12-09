@@ -165,6 +165,7 @@ CHANNEL_DEFAULTS = {
     "characters": "",
     "ai_clips": 0,  # max scenes per video animated by the AI video model (0 = off)
     "lip_sync": False,  # a character's line is a speaking clip, the mouth on the words (InfiniteTalk on the rented GPU)
+    "clip_quality": "",  # "" fast (480p, 4 steps) | "mid": 720p, the first steps without the speed LoRA (config.CLIP_QUALITY)
     "image_qa": "",   # "on" / "off": the AI looks at each picture and clip and has the bad ones made again; "": the machine's setting
     "layout_sketch": False,   # the director's blocking drawn as stick figures and given with each scene's picture (sets.scene_refs)
     "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links

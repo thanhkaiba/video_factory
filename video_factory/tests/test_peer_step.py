@@ -20,6 +20,29 @@ class PeerStepTest(unittest.TestCase):
         self.assertTrue(config.channel_overrides(cfg, "clip")["gpu_rent"])
         self.assertNotIn("peer_only", config.channel_overrides(cfg, "clip"))
 
+    def test_the_middle_clip_quality(self):
+        # the owner, 2026-12-08: clips on the rented GPU "đổi cấu hình sang trung gian": 720p, Wan 2.2's first steps
+        # without the 4-step LoRA at real CFG, then the LoRA; the fast 480p 4-step clip stays the default
+        cfg = {"factory": "rent", "where": {"image": "peer"}, "clip_quality": "mid"}
+        o = config.channel_overrides(cfg, "clip")
+        self.assertEqual((o["clip_quality"], o["clip_height"]), ("mid", 720))
+        prev = getattr(config._run, "vals", {})
+        try:
+            config._run.vals = o
+            self.assertEqual(config.get("video_workflow"), "video_wan2_2_i2v_hybrid.json")
+            wf = images._clip_workflow("x.png", "She lifts the basket.", "long", 7)
+            self.assertEqual((wf["12"]["inputs"]["width"], wf["12"]["inputs"]["height"]), (1280, 720))
+            steps = sorted((n["inputs"]["start_at_step"], n["inputs"]["end_at_step"], n["inputs"]["cfg"], n["inputs"]["model"][0])
+                           for n in wf.values() if n["class_type"] == "KSamplerAdvanced")
+            self.assertEqual(steps, [(0, 2, 3.5, "18"), (2, 4, 1.0, "5"), (4, 10000, 1.0, "6")])
+            self.assertEqual(wf["18"]["inputs"]["model"], ["1", 0])            # the high-noise model, no LoRA
+            self.assertEqual(wf["5"]["inputs"]["model"], ["3", 0])             # then with it
+            self.assertEqual(wf["13"]["inputs"]["noise_seed"], 7)
+            config._run.vals = config.channel_overrides({**cfg, "clip_quality": ""}, "clip")
+            self.assertEqual(config.get("video_workflow"), "video_wan2_2_i2v.json")
+        finally:
+            config._run.vals = prev
+
     def test_a_picture_for_the_peers_is_never_drawn_here(self):
         vals = {"peer_only": True, "comfy_url": "http://127.0.0.1:8188", "gpu_rent": False}
         with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \

@@ -109,11 +109,17 @@ CHECK_SCHEMA = {
         "seen": {"type": "string"},
         "story_wrong": {"type": "boolean"}, "anatomy_broken": {"type": "boolean"}, "wrong_period": {"type": "boolean"},
         "writing": {"type": "boolean"}, "sides_wrong": {"type": "boolean"}, "people_wrong": {"type": "boolean"},
+        "space_wrong": {"type": "boolean"}, "logic_wrong": {"type": "boolean"},
         "small_flaws": {"type": "string"}, "problem": {"type": "string"}, "score": {"type": "integer"},
     },
-    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong", "small_flaws", "problem", "score"],
+    "required": ["seen", "story_wrong", "anatomy_broken", "wrong_period", "writing", "sides_wrong", "people_wrong",
+                 "space_wrong", "logic_wrong", "small_flaws", "problem", "score"],
     "additionalProperties": False,
 }
+
+# the check with the character pictures of the people facing the viewer: their faces against those pictures
+FACE_SCHEMA = {**CHECK_SCHEMA, "properties": {**CHECK_SCHEMA["properties"], "face_wrong": {"type": "boolean"}},
+               "required": [*CHECK_SCHEMA["required"], "face_wrong"]}
 
 ScriptError = llm.LLMError
 
@@ -1162,7 +1168,7 @@ def _learned_block(ch: dict) -> str:
     from .. import learn
 
     try:
-        return learn.director_note(learn.load(ch))
+        return learn.director_note(learn.load(ch)) + learn.brief_note(ch.get("id"))
     except Exception:  # noqa: BLE001 - the direction goes on without it
         return ""
 
@@ -1208,8 +1214,9 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "barrel tiles - that is the Chinese look image models fall into) of small flat mossy clay tiles or faded red flat "
         "tiles, plastered brick gable walls, square brick veranda pillars, some roofs of thick rice-straw thatch; yellow "
         "lime-washed walls stained by damp, a separate thatched kitchen with a clay hearth blackened by smoke and dented "
-        "soot-blackened aluminium pots, packed-earth or worn red-brick yards, bamboo hedges, a round haystack built up "
-        "around a bamboo pole, kerosene lamps, enamel mugs, bamboo beds and woven baskets. Put the specific period "
+        "soot-blackened aluminium pots, packed-earth or worn red-brick yards, bamboo hedges, a tall round haystack (a thick "
+        "column of tightly packed golden rice straw taller than a man, rounded on top, only the tip of the bamboo pole "
+        "it is built around poking out of the very top), kerosene lamps, enamel mugs, bamboo beds and woven baskets. Put the specific period "
         "objects of each scene into its prompt. The image model does not know local names: describe every local or "
         "period object by shape, material and colour, never by name alone (not 'a pith helmet' but 'an olive-green "
         "pith helmet, a rigid rounded dome with a broad brim sloping down all the way around'; not 'a conical hat' "
@@ -1219,8 +1226,10 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "its `places` look, which replaces the period look for the scenes there - "
         "place (architecture, materials, wear, the colours of the era); it is appended to every prompt automatically, "
         "so do not repeat it word for word. `anachronisms`: up to 14 short English phrases naming things an image "
-        "model is likely to add that would be wrong here ('stainless steel pot', 'turned wooden balusters', 'glass "
-        "windows', 'plastic chairs', 'paved road', 'curved upturned eaves', 'Chinese-style barrel roof tiles'). For a present-day setting both are empty.\n\n"
+        "model is likely to add that would be wrong here: only what did not exist yet at that time and place, or what "
+        "the story's own facts rule out (its people light a kerosene lamp: no electric bulb in their house). Never a "
+        "thing that existed then and was merely uncommon or modest - check the year: what the country had by then "
+        "belongs in the pictures - and never a thing the story itself shows. For a present-day setting both are empty.\n\n"
         "ARMS, ARMOUR AND DRESS. Image models fall back on MEDIEVAL EUROPE for anything military or old: a bare 'sword' "
         "comes out as a knight's cross-guard longsword, 'helmet' as a knight's helm, 'armour' as plate, 'shield' as a "
         "heraldic kite shield, 'fortress' as a stone castle. So NEVER write those words bare: give the form of that people "
@@ -1517,8 +1526,9 @@ PEOPLE_RULE = ("People in `image_prompt`: at most THREE people in clear view (th
 OWNER_FIX_SCHEMA = {
     "type": "object",
     "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
-        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"}},
-        "required": ["index", "image_prompt", "video_prompt"], "additionalProperties": False}}},
+        "index": {"type": "integer"}, "image_prompt": {"type": "string"}, "video_prompt": {"type": "string"},
+        "closer": {"type": "string"}},
+        "required": ["index", "image_prompt", "video_prompt", "closer"], "additionalProperties": False}}},
     "required": ["scenes"],
     "additionalProperties": False,
 }
@@ -1569,17 +1579,66 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
     """The owner watched the video and flagged scenes ({index: {"image": note, "clip": note}}, in their words): each
     flagged scene's picture description and/or AI motion is rewritten so the fault cannot come back. The narration is
     never touched. Returns how many scenes changed."""
+    from .. import sets
+
     scenes = sb["scenes"]
     rows = []
     for i, n in sorted(notes.items()):
         if 0 <= i < len(scenes):
             sc = scenes[i]
-            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sc.get('image_prompt', '')}\n"
+            # the words the scene is really drawn from: a staged scene's own (Tập 4: the owner's notes rewrote
+            # image_prompt while the drawing read staged_prompt)
+            rows.append(f"Scene {i}: narration: {sc.get('narration', '')}\n  picture: {sets.words(sc)}\n"
                         f"  motion: {sc.get('video_prompt', '')}\n"
                         + (f"  OWNER SAYS THE PICTURE IS WRONG: {n['image']}\n" if n.get("image") is not None else "")
                         + (f"  OWNER SAYS THE AI CLIP IS WRONG: {n['clip']}\n" if n.get("clip") is not None else ""))
     if not rows:
         return 0
+    got: list[dict] = []
+    # a few scenes a call: 37 at once ran past the answer's 4000 tokens and none was rewritten (Tập 4, 2026-12-08)
+    # ... and a batch whose answer comes back broken is asked again alone, then left: one bad answer no longer drops
+    # every scene's rewrite (Tập 4: "không trả về JSON hợp lệ" on 8 long descriptions)
+    for k in range(0, len(rows), OWNER_FIX_BATCH):
+        for attempt in range(2):
+            try:
+                got += _owner_fix_batch(ch, rows[k:k + OWNER_FIX_BATCH])
+                break
+            except ScriptError as e:
+                if attempt:
+                    log(f"Chưa viết lại được mô tả của {len(rows[k:k + OWNER_FIX_BATCH])} cảnh theo góp ý ({str(e)[:120]}).")
+    changed = 0
+    # a note about framing (a face too small, too many people around one) is staged again, not only reworded: the 3D
+    # layout of Tập 4's scene 39 kept it wide after the words asked for a waist-up view of Huệ
+    closer = {int(r.get("index", -1)): str(r.get("closer") or "").strip() for r in got
+              if str(r.get("closer") or "").strip() and int(r.get("index", -1)) in notes and notes[int(r.get("index", -1))].get("image") is not None}
+    moved = set(sets.come_closer(sb, closer)) if closer else set()
+    if moved:
+        log("Dàn cảnh lại cho gần hơn theo góp ý: " + ", ".join(f"cảnh {i + 1} ({closer[i]})" for i in sorted(moved)) + ".")
+    for row in got:
+        i = int(row.get("index", -1))
+        if i not in notes or not 0 <= i < len(scenes):
+            continue
+        sc = scenes[i]
+        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
+            new_ = str(row["image_prompt"]).strip()
+            if i in moved:   # written for the closer view: the words of the new blocking
+                sc["staged_prompt"], sc["staged_for"] = new_, sets.blocking_key(sc)
+            elif sc.get("staged_prompt") and sets.words(sc) == sc["staged_prompt"]:
+                sc["staged_prompt"] = new_
+            else:
+                sc["image_prompt"] = new_
+            changed += 1
+        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
+            sc["video_prompt"] = str(row["video_prompt"]).strip()
+            changed += 1
+    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
+    return changed
+
+
+OWNER_FIX_BATCH = 4
+
+
+def _owner_fix_batch(ch: dict, rows: list[str]) -> list[dict]:
     out = _ask(
         _system(ch),
         "The channel owner watched the finished video and flagged these scenes. For each one, rewrite only what was "
@@ -1589,24 +1648,13 @@ def apply_owner_fixes(ch: dict, sb: dict, notes: dict[int, dict], log=print) -> 
         "means 'make it again, it looked wrong'. Return every flagged scene with both fields; a field that was not "
         "flagged comes back exactly as it was. A picture that was wrong about a person's body (a face, hands, arms, legs, "
         "a pose, someone in the background) is usually wrong because the picture held too much: rewrite it with fewer "
-        "people and a simpler pose. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
+        "people and a simpler pose. `closer`: the cast name of the one person the camera must come in on (a medium "
+        "view of them) when the note is about a face too small or smeared, a shot too wide, or other people to leave out "
+        "around one person; otherwise ''. Write the picture for that closer view then. " + PEOPLE_RULE + "\n\n" + "\n".join(rows),
         OWNER_FIX_SCHEMA,
         max_tokens=4000,
     )
-    changed = 0
-    for row in out.get("scenes") or []:
-        i = int(row.get("index", -1))
-        if i not in notes or not 0 <= i < len(scenes):
-            continue
-        sc = scenes[i]
-        if notes[i].get("image") is not None and str(row.get("image_prompt") or "").strip():
-            sc["image_prompt"] = str(row["image_prompt"]).strip()
-            changed += 1
-        if notes[i].get("clip") is not None and sc.get("video_prompt") and str(row.get("video_prompt") or "").strip():
-            sc["video_prompt"] = str(row["video_prompt"]).strip()
-            changed += 1
-    log(f"Sửa theo góp ý của bạn: viết lại mô tả của {changed} phần ở {len(notes)} cảnh.")
-    return changed
+    return list(out.get("scenes") or [])
 
 
 @llm.acting("visual")
@@ -2003,8 +2051,8 @@ RHYTHM_SCHEMA = {
     "properties": {
         "scenes": {"type": "array", "items": {"type": "object", "properties": {
             "i": {"type": "integer"}, "tension": {"type": "string", "enum": ["calm", "rising", "peak"]},
-            "alt_prompt": {"type": "string"}, "callout": {"type": "string"}},
-            "required": ["i", "tension", "alt_prompt", "callout"], "additionalProperties": False}},
+            "alt_prompt": {"type": "string"}, "alt_cast": {"type": "array", "items": {"type": "string"}}, "callout": {"type": "string"}},
+            "required": ["i", "tension", "alt_prompt", "alt_cast", "callout"], "additionalProperties": False}},
         "routes": {"type": "array", "items": {"type": "object", "properties": {
             "i": {"type": "integer"}, "from": {"type": "string"}, "from_lat": {"type": "number"}, "from_lon": {"type": "number"},
             "to": {"type": "string"}, "to_lat": {"type": "number"}, "to_lon": {"type": "number"}},
@@ -2064,7 +2112,9 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         f"2. `alt_prompt` for at most {max_alt} PEAK scenes (the tensest, never two in a row), else '': a SECOND picture of "
         "the SAME moment in the SAME place from another camera position and another shot size (a close detail after a "
         "wide view, a low angle after an eye-level one), 40-70 words of English, complete on its own: every person by "
-        "their full look as in the scene's picture, the place, the light. No text in the picture.\n"
+        "their full look as in the scene's picture, the place, the light. No text in the picture. With it `alt_cast`: "
+        "the names, exactly as in CAST, of everyone seen in that second picture (it may show someone the first one does "
+        "not: the one the line is about), [] when nobody of CAST is in it.\n"
         f"3. `callout` for at most {max_call} scenes, else '': the ONE fact the narration of that scene says that is worth "
         f"reading on screen - a number, a year, a distance, a name of a thing - in {lang}, AT MOST FOUR WORDS, exactly "
         "as the narration supports it (\"400 warships\", \"April 1288\"). Never on a scene that has a date label, never "
@@ -2073,7 +2123,10 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
            "fleet's voyage, a retreat) - the scene `i` where it is told, both places' short names in "
            f"{lang} and their real coordinates in decimal degrees. Places 20 to 2500 km apart. Empty when the story has "
            "none or you are not sure of the coordinates.\n" if max_route else "4. `routes`: always empty.\n"),
-        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\nSCENES:\n{listing}",
+        f"TITLE: {sb.get('title', '')}\nSETTING: {sb.get('setting', '')}\n\n"
+        + ("CAST:\n" + "\n".join(f"- {c['name']}: {str(c.get('look') or '')[:120]}" for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")) + "\n\n"
+           if sb.get("cast") else "")
+        + f"SCENES:\n{listing}",
         RHYTHM_SCHEMA, max_tokens=20000,
     )
     by = {m.get("i"): m for m in out.get("scenes") or [] if isinstance(m, dict)}
@@ -2085,8 +2138,12 @@ def rhythm_pass(ch: dict, sb: dict, log=print) -> None:
         peaks += sc["tension"] == "peak"
         alt = str(m.get("alt_prompt") or "").strip()
         sc.pop("alt_prompt", None)
+        sc.pop("alt_cast", None)
         if sc["tension"] == "peak" and len(alt.split()) >= 20 and alts < max_alt and i - last_alt > 1:
             sc["alt_prompt"], alts, last_alt = alt[:700], alts + 1, i
+            # who the second picture shows: their faces are drawn and checked, not the first picture's people
+            names = {str(c.get("name")) for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+            sc["alt_cast"] = [x for x in dict.fromkeys(str(x).strip() for x in m.get("alt_cast") or []) if x in names]
         call = " ".join(str(m.get("callout") or "").split())
         sc.pop("callout", None)
         if call and len(call.split()) <= 4 and len(call) <= 32 and not sc.get("mark") and i > 0 and calls < max_call and i - last_call > 1:
@@ -2896,8 +2953,14 @@ def period_note(sb: dict, scene_text: str = "") -> str:
     learned = learn.check_note(sb, scene_text)
     if not (sb.get("period_look") or sb.get("anachronisms")):
         return learned
+    # what the story's own words have in this scene is never wrong for it (a story's motorbike, its electric lamp)
+    wrong = [a for a in sb.get("anachronisms") or [] if not learn.named({"avoid": a}, scene_text)]
+    # and only what the story lists: the check, told "late 1980s Vietnam", rejected glass windows, gutters and roof
+    # tiles of its own idea of the period, things a village of the time had (the owner, Tập 4, 2026-12-08)
     return (f"Setting: {sb.get('setting', '')}\nLook of the period: {sb.get('period_look', '')}\n"
-            + (f"Wrong for this period: {', '.join(sb['anachronisms'])}\n" if sb.get("anachronisms") else "")
+            + (f"Wrong for this period: {', '.join(wrong)}\n" if wrong else "")
+            + "Anything else that existed at that time and place is right, however modest the home; do not reject a "
+              "picture for a period detail that is not listed as wrong here.\n"
             + "".join(f"How the {f['name']} look: {f['look']}\n" for f in sb.get("factions") or []) + learned)
 
 
@@ -2951,6 +3014,73 @@ def learn_image_faults(problems: list[str], known: list[dict], sb: dict) -> list
     return out.get("rules") or []
 
 
+BRIEF_LESSONS_SCHEMA = {
+    "type": "object", "properties": {"lessons": {"type": "array", "items": {"type": "string"}}},
+    "required": ["lessons"], "additionalProperties": False,
+}
+
+
+def learn_brief_faults(rows: list[dict], known: list[str]) -> list[str]:
+    """Lessons on WRITING a picture's words, from pictures rejected because of what their words said or left out (the
+    owner, Tập 4: "check and learn at once, so a rented GPU does not draw again and again"). [] when the rejections were
+    the image model's own slips (those are learn_image_faults' rules)."""
+    out = _ask(
+        "You teach the writer of an AI image model's prompts for one video channel. Below are pictures a checker "
+        "rejected, each with the words the model was given and why it was rejected. For each, decide whether the WORDS "
+        "caused it: they left out what the moment needs (the season, the weather, the time of day, the object the "
+        "action turns on, which way a thing faces), contradicted themselves, set the camera where it cannot see the "
+        "action (a fence between the camera and the hands), described a known character's face for a view that gives "
+        "no face, or invited a misreading (an own-eye view that looks like handing something over). The model's own "
+        "slips (a sixth finger, garbled letters, a floating arm the words never asked for) teach the writer nothing.\n"
+        "Write a lesson only for a cause that can recur in other scenes and other videos: one general rule for writing "
+        "a picture's words, in at most 30 English words, saying what to write (positive: 'State the season's sky and "
+        "light in every outdoor picture of a story moment in winter.'); an example phrase in it never holds 'no', 'not' "
+        "or 'without' (the review copies it into the picture's words, where the model draws what is named: 'with no "
+        "sun' brought sunshine). Never a rule about one scene. Skip a lesson "
+        "the KNOWN LESSONS already say. At most 5. [] when there is nothing general to learn.",
+        f"KNOWN LESSONS:\n{json.dumps(known, ensure_ascii=False) if known else '(none)'}\n\n"
+        f"REJECTED PICTURES:\n{json.dumps(rows, ensure_ascii=False)[:30000]}",
+        BRIEF_LESSONS_SCHEMA, max_tokens=1500, role="reviewer")
+    return [str(x) for x in out.get("lessons") or [] if str(x).strip()][:5]
+
+
+BRIEF_REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {"scenes": {"type": "array", "items": {"type": "object", "properties": {
+        "scene": {"type": "integer"}, "ok": {"type": "boolean"}, "problem": {"type": "string"}, "words": {"type": "string"}},
+        "required": ["scene", "ok", "problem", "words"], "additionalProperties": False}}},
+    "required": ["scenes"], "additionalProperties": False,
+}
+
+
+def review_briefs(rows: list[dict], story: str, lessons: str) -> list[dict]:
+    """The words for each picture read against its story moment before anything is drawn: [{scene, ok, problem,
+    words}], `words` rewritten when not ok. Each fault found here is a picture not paid for twice (preflight.py)."""
+    out = _ask(
+        "You check the words an AI image model will be given for the pictures of a narrated story video, BEFORE any "
+        "picture is drawn: each fault you find here saves a picture drawn, checked and thrown away. For each scene read "
+        "its words against the narration of the moment, the narration just before and after, and the story so far:\n"
+        "- the moment: the words show what this moment of the story shows - who is there, what they do, the object the "
+        "action turns on and which way it faces (a measure turned upside down to hide it), the mood;\n"
+        "- the time: the season, the weather and the time of day the story is at are written out (a winter morning's "
+        "grey sky), never left to the model, which then copies a sunny reference picture;\n"
+        "- the space: the camera can see the action - nothing stands between the camera and the hands or the object "
+        "the scene is about; everyone stands or sits on something; sizes and places hold together;\n"
+        "- the people: each person in the picture is described once, as themself; a view of hands or an object that "
+        "shows a person's face describes that person in full;\n"
+        "- the reading: a viewer reads the picture as the narration means it (an own-eye view of hands holding a "
+        "thing out reads as handing it to someone).\n"
+        "The place, the people in the picture and where each stands are fixed by the scene's floor plan and reference "
+        "pictures: never move the scene to another place, never take a named person out or add one; mend within "
+        "them. Fix only real faults, keeping everything that is right; most scenes are ok. When a scene is not ok, `problem` "
+        "says the fault in one sentence and `words` is the whole corrected text in the same style and about the same "
+        "length, positive words only (the model draws whatever is named, even after 'no', 'not', 'never', 'without'), "
+        "keeping every person's description as it is. When ok, `problem` and `words` are ''.\n\n" + lessons,
+        f"THE STORY SO FAR (in brief): {story[:3000]}\n\nSCENES:\n{json.dumps(rows, ensure_ascii=False)}",
+        BRIEF_REVIEW_SCHEMA, max_tokens=12000, role="reviewer")
+    return [s for s in out.get("scenes") or [] if isinstance(s, dict)]
+
+
 def _halves(image_path: Path) -> list[Path]:
     """The picture's left and right halves, enlarged: small people in the background are looked at as closely as the
     ones in front (a body missing behind the main figure was let through at the whole picture's size)."""
@@ -2975,23 +3105,44 @@ def _halves(image_path: Path) -> list[Path]:
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
     """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails). People are looked
     at closely: the whole picture, then its two halves enlarged."""
+    from .. import rules
+
     halves = _halves(image_path)
     try:
-        return _check_image_scored(image_path, scene, period, halves)
+        got = _check_image_scored(image_path, scene, period, halves)
+        # data/rules/hooks.py's verdict(), read live: a fault the owner said is none is let through mid-run
+        fixed = rules.hook("verdict", got, *got, scene)
+        return tuple(fixed) if isinstance(fixed, (tuple, list)) and len(fixed) == 3 else got
     finally:
         for f in halves:
             f.unlink(missing_ok=True)
 
 
 def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list[Path]) -> tuple[bool, str, int]:
+    faces = [(n, f) for n, f in scene.get("faces") or [] if Path(f).exists()]
     out = _ask(
         "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
         "(who, how many roughly, doing what, where). Then answer each question from what you SEE - true only when you "
         "can point at it:\n"
-        "- `story_wrong`: the picture tells a DIFFERENT story from the intended one - the key action, person or object "
-        "of the scene is missing or reversed, the place is of the wrong kind, people where there must be none (or the "
-        "main figure absent), a person of clearly the wrong gender or age group. NOT story_wrong: one or two people "
+        "What matters most, in this order (the owner, Tập 4: 'review space, the story's context and the logic of people "
+        "and things - not a grey bun'): the space, the story's moment, the logic of people and things. How a person's "
+        "hair, headscarf, jewellery or a clothing detail looks is a small flaw unless it makes them another person.\n"
+        "- `space_wrong`: the picture's space does not hold together: a person or thing of an impossible size against "
+        "the doors, the house, the furniture or the people around it (a man taller than the doorway, a bowl as big as a "
+        "basket, a child the size of a grown man); people or things not standing on the ground or on what holds them "
+        "(floating, sinking into the floor, half inside a wall); a perspective that breaks (a floor that tilts up, a "
+        "house seen from two sides at once); a building, door or path where it cannot be.\n"
+        "- `logic_wrong`: people and things do not work together the way they would: a tool or a load held with no "
+        "hand, held by the wrong part or used the wrong way (a carrying pole across the waist instead of on the "
+        "shoulder, a broom held by the bristles), someone sitting on nothing, two people speaking to each other who "
+        "look away from each other, a door opening into a wall, the same object twice, a thing the person needs for "
+        "the action missing from their hands.\n"
+        "- `story_wrong`: the picture tells a DIFFERENT story from the intended one, or another moment of it - the key "
+        "action, person or object of the scene is missing or reversed, the place is of the wrong kind, people where "
+        "there must be none (or the main figure absent), a person of clearly the wrong gender or age group, the mood "
+        "or the time of day plainly against the narration (laughing at a funeral, noon light in a night scene). "
+        "NOT story_wrong: one or two people "
         "more or fewer in a group or crowd, another camera angle, a different pose that still shows the action, "
         "details the brief did not ask for, an unusual but correct way of showing it.\n"
         "- `anatomy_broken`: on ANY person, in front or in the background, however small: an extra or missing arm, "
@@ -3004,9 +3155,11 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "Look at every person one by one. NOT "
         "anatomy_broken: only a finger count that is hard to make out.\n"
         "- `wrong_period`: (only when a period is given) something plainly of another era or culture that a viewer "
-        "would notice: modern objects, glass windows, lamp posts, a European sword, helmet or castle in an Asian "
-        "story, a building of a later age, one side dressed as the other. NOT wrong_period: a hat or tool that is "
-        "merely not quite typical, nor anything the intended image itself asks for (the story put it there).\n"
+        "would notice: a thing the period's list names as wrong, a thing not yet made at that time (a phone, a "
+        "television in a story before them), a European sword, helmet or castle in an Asian story, one side dressed as "
+        "the other. NOT wrong_period: a thing that existed then, however modest the home (Tập 4: gutters and glass "
+        "windows on 1990s village houses were rejected wrongly), a hat or tool that is merely not quite typical, nor "
+        "anything the intended image itself asks for (the story put it there).\n"
         "- `writing`: readable or garbled writing, characters, a signature or a watermark that a viewer can see.\n"
         "- `sides_wrong`: (only when a blocking is given) two of its people are on the opposite sides of the picture from "
         "the blocking, one of its people is missing or drawn twice (the same face and clothes in two places - Tập 4 "
@@ -3014,17 +3167,20 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         "them, or the one it says is seen from behind shows the viewer their full "
         "face (or the reverse). The scenes around it keep these sides, so a swap breaks the film. NOT sides_wrong: a "
         "slightly different place along the same side, a three-quarter turn. False when no blocking is given.\n"
-        "- `people_wrong`: (only when the people are described) a person in the picture is clearly not as described: "
-        "other clothes or clothes colours (a pink blouse for a maroon one), another age, build or hair, their hat or "
-        "headscarf missing; or sizes against each other that their looks forbid (a tiny hunched old woman drawn bigger "
-        "than a grown man sitting beside her). Look at each described person one by one. False when no people are "
-        "described.\n"
+        "- `people_wrong`: (only when the people are described) a person in the picture would be taken for someone "
+        "else: clothes of another colour or kind (a pink blouse for a maroon one), another age or build; or sizes "
+        "against each other that their looks forbid (a tiny hunched old woman drawn bigger than a grown man sitting "
+        "beside her). NOT people_wrong: how their hair, headscarf, hat, jewellery or a small clothing detail looks - "
+        "a small flaw (Tập 4: Bà Nhung's white bun showing under her scarf was rejected again and again). False when "
+        "no people are described.\n"
         "- `small_flaws`: anything else that is a little off, in a few words ('' when nothing).\n"
         "- `problem`: when any of these is true, one sentence saying exactly what must change, written as an "
         "instruction a painter could follow ('remove the two soldiers in front', 'put the riders on horses'); else ''.\n"
         "- `score` 0-10: 10 perfect, 8 small flaws only, 5 one clear fault, 2 several faults, 0 unusable.\n"
         "When you are not sure a fault is really there, it is not a hard fault: put it in small_flaws.",
         period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+        + (f"\nThe narration just before (the story's moment): {scene['before']}" if scene.get("before") else "")
+        + (f"\nThe narration just after: {scene['after']}" if scene.get("after") else "")
         + (f"\nBlocking (where each person must be, from the scene's floor plan): {scene['blocking']}" if scene.get("blocking") else "")
         + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
         + (("\nThe channel owner watched earlier videos and rejected pictures for these faults (their words): "
@@ -3034,24 +3190,138 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
             "can see is a hard fault (anatomy_broken), however small the person.") if scene.get("owner_faults") else "")
         + (f"\nThe owner rejected the earlier picture of THIS scene for: \"{scene['image_fault']}\". The same fault "
            "again is a hard fault." if scene.get("image_fault") else "")
+        + (f"\nAlso for this picture: {scene['live_note']}" if scene.get("live_note") else "")
+        + (("\nWhat you learned on this channel when your rejections were argued down (keep to it): "
+            + "; ".join(scene["lessons"][:24])) if scene.get("lessons") else "")
         + ("\nThe first image is the whole picture; the next two are its left and right halves enlarged, to look at "
-           "every person closely (judge the picture, not where the halves are cut)." if halves else ""),
-        CHECK_SCHEMA,
+           "every person closely (judge the picture, not where the halves are cut)." if halves else "")
+        + (("\nThe last " + (f"{len(faces)} images are" if len(faces) > 1 else "image is") + " the character picture"
+            + ("s" if len(faces) > 1 else "") + " of " + " and ".join(n for n, _ in faces) + " (in that order): every "
+            "picture of the story draws them with THESE faces. `face_wrong`: one of them, facing the viewer, has clearly "
+            "another face than their character picture - another face shape, another age (younger and smoother, or "
+            "older), other features or brows - or another drawing style than the rest of the picture. A changed "
+            "expression is not face_wrong.") if faces else ""),
+        FACE_SCHEMA if faces else CHECK_SCHEMA,
         max_tokens=2000,
-        images=[image_path, *halves],
+        images=[image_path, *halves, *(Path(f) for _, f in faces)],
     )
     try:
         score = max(0, min(10, int(out.get("score", 0))))
     except (TypeError, ValueError):
         score = 0
-    hard = [k for k in ("story_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
+    hard = [k for k in ("story_wrong", "space_wrong", "logic_wrong", "anatomy_broken", "wrong_period", "writing") if out.get(k)]
     if out.get("sides_wrong") and scene.get("blocking"):   # a picture that swaps the people the scenes around it keep
         hard.append("sides_wrong")
     if out.get("people_wrong") and scene.get("people"):   # the owner on Tập 4 scene 14: Huệ in pink, the tiny old woman
         hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
+    if out.get("face_wrong") and faces:   # the owner on Tập 4 scene 6: Thảo not her picture's face, another style
+        hard.append("face_wrong")
     if not hard:
         return True, "", max(score, 7)
-    return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
+    problem = str(out.get("problem") or out.get("small_flaws") or ", ".join(hard))
+    if _debate(image_path, scene, period, hard, problem, str(out.get("seen") or ""), faces):
+        return True, "", max(score, 7)
+    return False, problem, min(score, 5)
+
+
+ADVOCATE_SCHEMA = {
+    "type": "object",
+    "properties": {"concede": {"type": "boolean"}, "rebuttal": {"type": "string"}},
+    "required": ["concede", "rebuttal"],
+    "additionalProperties": False,
+}
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {"uphold": {"type": "boolean"}, "reason": {"type": "string"}, "lesson": {"type": "string"}},
+    "required": ["uphold", "reason", "lesson"],
+    "additionalProperties": False,
+}
+# (faults a second look cannot argue away: a broken body, a wrong face, writing - they are seen or not)
+_PLAIN = {"anatomy_broken", "writing", "face_wrong"}
+
+
+def _debate(image_path: Path, scene: dict, period: str, hard: list[str], problem: str, seen: str, faces) -> bool:
+    """A rejected picture gets an advocate. It argues against the rejection where that goes beyond the script (the
+    story's words, its period list, its places): the reviewer must answer - hold the rejection, pointing at what it
+    sees, or withdraw it and say what it learned; a withdrawn rejection keeps the picture and the lesson is kept for
+    the channel's later checks (learn.lessons). The owner, Tập 4 (2026-12-08): the check threw out good pictures for
+    gutters, glass windows and roof tiles of its own idea of 1990s Vietnam - "a reviewer who drops a picture must argue
+    back or learn". True when the picture is kept."""
+    from .. import learn
+
+    if not hard or set(hard) <= _PLAIN or not scene.get("channel"):
+        return False
+    brief = (period + f"Intended image: {scene['image_prompt']}\nNarration it illustrates: {scene['narration']}"
+             + (f"\nThe people of this picture and how each one looks: {scene['people']}" if scene.get("people") else "")
+             + (f"\nBlocking: {scene['blocking']}" if scene.get("blocking") else "")
+             + f"\nThe reviewer saw: {seen}\nThe reviewer rejected it ({', '.join(hard)}): {problem}")
+    try:
+        adv = _ask(
+            "You are the advocate of an AI-made illustration a reviewer has just rejected. Argue against the rejection "
+            "wherever it goes beyond the script: the intended image, the narration, the story's own period list, its "
+            "places and people. A thing that existed at that time and place, a detail the brief did not ask for, a "
+            "matter of taste, a fault the reviewer cannot point at in the picture, or one a viewer would not notice in "
+            "3-6 seconds on a phone is no reason to throw a picture away. Concede (`concede` true) when the fault is "
+            "real, visible and against the script: the key action or person missing, the wrong person, people on the "
+            "wrong sides, something the story's period list names. `rebuttal`: your argument in 1-3 sentences, "
+            "pointing at the picture and the script."
+            # (the character pictures are what every scene copies: Bà Nhung's shows white hair under her scarf, her
+            # words said none, and the check rejected every picture of her for it, Tập 4)
+            + (" The last images are the character pictures of the people in it: a person drawn as their character "
+               "picture shows them is drawn rightly, even where the words describe them a little differently." if faces else ""),
+            brief, ADVOCATE_SCHEMA, max_tokens=800, images=[image_path, *(Path(f) for _, f in faces)])
+        if adv.get("concede"):
+            return False
+        reply = _ask(
+            "You reviewed an AI-made illustration and rejected it. The picture's advocate answers you. Either hold the "
+            "rejection (`uphold` true) - only by pointing at what you see in the picture that the script forbids or "
+            "misses, in `reason` - or withdraw it (`uphold` false) when the advocate is right. When you withdraw, write "
+            "`lesson`: one short general rule for your later checks of this channel, so you do not make the same "
+            "mistake again ('gutters and glass windows on village houses of the 1990s are right'); '' when you hold.",
+            brief + f"\nThe advocate: {adv.get('rebuttal', '')}" + ("\nThe last images are the character pictures." if faces else ""),
+            REPLY_SCHEMA, max_tokens=800, images=[image_path, *(Path(f) for _, f in faces)])
+    except ScriptError:
+        return False
+    if reply.get("uphold"):
+        return False
+    if reply.get("lesson"):
+        learn.add_lesson(int(scene["channel"]), str(reply["lesson"]))
+    return True
+
+
+MOTION_FIT_SCHEMA = {
+    "type": "object",
+    "properties": {"fits": {"type": "boolean"}, "wrong": {"type": "string"}, "video_prompt": {"type": "string"}},
+    "required": ["fits", "wrong", "video_prompt"],
+    "additionalProperties": False,
+}
+
+
+def motion_fits(picture: Path, scene: dict) -> tuple[bool, str, str]:
+    """The clip's motion words read against the FINAL picture, before the GPU makes the clip. The director writes the
+    motion with the first words of a picture; a redraw can change the picture after that (Tập 4 scene 65: 'the old
+    hand turns the lamp's brass knob' over a picture where her hand shuts a betel box and the lamp is in another
+    woman's hand - Wan turned the box into a lamp; scene 135: 'the basket sinks in her hands' over empty hands).
+    (fits, what is wrong, motion words rewritten for this picture or '')."""
+    talk = scene.get("clip") == "lipsync"
+    out = _ask(
+        "You check the one-sentence motion an image-to-video model will be given for this picture. The model animates "
+        "exactly this picture and draws whatever the sentence names: a thing the sentence moves that is not in the "
+        "picture, or is in someone else's hand, gets invented or turned out of something else. `fits` is false when the "
+        "sentence names a person, object, part or action the picture does not have (a lamp knob where the hand holds a "
+        "box, a basket in hands that are empty, a person not in the frame), or moves a thing with no hand on it that does "
+        "not come in from the frame's edge. Small differences of wording are not a fault. When it does not fit, "
+        "`wrong` says what in one sentence and `video_prompt` is the rewritten sentence: the same moment of the story "
+        "told with only what this picture shows, " + ("how the speaker's body acts the line (one or two movements), "
+        if talk else "who moves and how, ") + "and the camera steady or slowly pushing in. When it fits, both are ''.",
+        f"Motion sentence: {scene.get('video_prompt', '')}\nNarration: {scene.get('narration', '')}\n"
+        f"The picture's own words: {scene.get('image_prompt', '')}",
+        MOTION_FIT_SCHEMA, max_tokens=1200, role="visual", images=[picture],
+    )
+    new = " ".join(str(out.get("video_prompt") or "").split())
+    if out.get("fits", True) or len(new) < 15:
+        return True, "", ""
+    return False, str(out.get("wrong") or "").strip(), new
 
 
 CLIP_SCHEMA = {
@@ -3078,7 +3348,9 @@ def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tupl
         "- `things_move`: an object that should stay put moved, slid, floated, appeared or vanished by itself (a basket, a "
         "pot, a table, a house, a tree, a tool nobody is holding); a building or the ground warps. NOT things_move: wind "
         "in leaves or cloth, smoke, water, fire, light, an object a person in the picture is holding or using, the "
-        "camera moving slowly.\n"
+        "camera moving slowly. An object that falls, rises, rolls or bounces with no hand on it and that did not come in "
+        "from the frame's edge is things_move EVEN WHEN the intended motion asks for it (a stake jumping up off the "
+        "ground by itself).\n"
         "- `melts`: a face changes into another face, a body or a limb melts, bends wrongly or doubles, two people merge.\n"
         "`seen`: one sentence on what happens across the four frames. `problem`: when any is true, one sentence saying "
         "what goes wrong and in which frame; else ''. When you are not sure, it is not a fault - except a person who was "

@@ -9,7 +9,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("VF_DATA_DIR", tempfile.mkdtemp(prefix="vf_gates_test_"))
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_gates_test_")   # never the app's real data (tests/isolate.py)
 
 from app import cast, db, gates, sets  # noqa: E402
 
@@ -183,6 +185,26 @@ class SetsTest(unittest.TestCase):
         # an age two of the episode's people share says nobody for sure
         sb2 = {"scenes": [{"cast": ["Huệ"]}, {"cast": ["Lành"]}, {"cast": ["Thảo"]}]}
         self.assertEqual(sets.described(self.cid, sb2, sc["image_prompt"]), ["Thảo"])
+
+    def test_an_object_view_is_the_object_alone(self):
+        # Tập 4 scene 28: a close view of the betel box with Bà Nhung sitting behind it facing the viewer. Given her
+        # portrait it came out as her sitting behind the box, which the owner put among the inserts to redo (2026-12-08:
+        # "nên tập trung vào đôi tay và thúng"); an object view now gets no face and its words lose the person
+        look = "A 74-year-old Vietnamese woman, tiny and sharply hunched, her back bent forward at the shoulders"
+        cast.save(self.cid, [{"name": "Bà Nhung", "look": look}])
+        sets.pic(self.cid, "Bà Nhung", "portrait").write_bytes(b"x")
+        sb = {"scenes": [{"cast": ["Bà Nhung"]}]}
+        sc = {"cast": [], "shot": "object", "image_prompt": f"A betel box on a mat. Close behind it sits {look[0].lower() + look[1:]}, facing the camera."}
+        refs, lead = sets.scene_refs(self.ch, sb, sc)
+        self.assertEqual(refs, [])
+        self.assertEqual(sets.drawn_words(sc, sb), "A betel box on a mat. " + sets.BLUR_BEHIND)
+        # an object alone stays faceless
+        refs, _ = sets.scene_refs(self.ch, sb, {**sc, "image_prompt": "A betel box on a mat."})
+        self.assertEqual(refs, [])
+        # FLUX 3 Klein's boxes give way to the faces too (the drawing that rejected scene 28 went this way)
+        boxed = {**sc, "things": [{"what": "betel box", "x": .5, "y": .7, "w": .2, "h": .2}]}
+        self.assertEqual(sets.scene_boxes(self.ch, sb, boxed, (672, 384)), ([], "", ""))
+        self.assertNotEqual(sets.scene_boxes(self.ch, sb, {**boxed, "image_prompt": "A betel box on a mat."}, (672, 384))[2], "")
 
     def test_the_blocking_sketch_and_the_blocked_peoples_faces(self):
         # the director's blocking (sc["layout"]) names everyone the picture shows: each named one gets a face, and with

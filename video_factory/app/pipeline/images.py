@@ -449,9 +449,20 @@ def _comfy_run_once(workflow: dict, kind: str = "images", timeout: float = 1800,
         hint = " (thiếu file model? Xem tab Hệ thống)" if "not in" in str(e) or "value_not_in_list" in str(e) else ""
         raise ImageError(f"ComfyUI từ chối workflow{hint}: {e}") from e
     deadline = time.time() + timeout
+    lost = 0.0   # since when the machine has not answered (0: it answers)
     while time.time() < deadline:
         time.sleep(1.0)
-        hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
+        try:
+            hist = http.get_json(f"{base}/history/{pid}", timeout=30).get(pid)
+        except http.HttpError:
+            # the picture goes on being drawn there: a network blip is waited out, not a failed picture. Tập 4 (2026-12-07):
+            # one unanswered look at the 4090's history over a Tailscale relay stopped the whole drawing stage, twice
+            lost = lost or time.time()
+            if time.time() - lost > POLL_GRACE:
+                raise
+            time.sleep(5)
+            continue
+        lost = 0.0
         if not hist:
             continue
         status = hist.get("status", {})
@@ -471,10 +482,25 @@ def _comfy_run_once(workflow: dict, kind: str = "images", timeout: float = 1800,
                         items = val
                         break
             for item in items:
-                return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
+                return _fetch_view(base, item)
         if status.get("completed"):
             raise ImageError("Workflow chạy xong nhưng không có file đầu ra (thiếu node Save?).")
     raise ImageError("ComfyUI chạy quá lâu chưa trả kết quả.")
+
+
+POLL_GRACE = 300   # seconds a machine drawing a picture may stay unreachable before the picture counts as failed
+
+
+def _fetch_view(base: str, item: dict) -> bytes:
+    """The finished file, fetched again after a dropped connection (it stays on that machine)."""
+    for k in range(3):
+        try:
+            return http.request(base + "/view", params={"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")}, timeout=300)
+        except http.HttpError:
+            if k == 2:
+                raise
+            time.sleep(10)
+    raise AssertionError("unreachable")
 
 
 class _Known(Exception):
@@ -529,6 +555,39 @@ def _rented_running(workflow: dict) -> str | None:
     return str(row.get("prompt_id") or "") or None
 
 
+def _comfy_run_back(workflow: dict, kind: str, timeout: float, tries: int = 3) -> bytes:
+    """"GPU thuê": the workflow on the rented machine, taken up again when the way to it drops for a while (Tập 4,
+    2026-12-09: the Cloudflare tunnel answered "error 1033" for a minute and the clip step gave up its last 4 clips
+    while the machine itself kept working and finished the clip it had). When the machine answers again, its
+    result comes from R2 or from the same prompt still running there; one that stays gone is the error it was."""
+    from .. import rent
+
+    for n in range(tries):
+        try:
+            return _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+        except http.HttpError:
+            if n + 1 >= tries or not rent.wait_back():
+                raise
+            saved = _rented_saved(workflow, kind)
+            if saved is not None:
+                return saved
+    raise AssertionError("unreachable")
+
+
+def _stat(what: str, workflow: dict) -> tuple[str, dict]:
+    """How a piece of rented GPU work goes in the rental's record (rent_log.jsonl, read by app/estimate.py): a speaking
+    clip apart from the motion clips, with its InfiniteTalk windows; a motion clip at 720p counted as such."""
+    if what != "clip":
+        return what, {}
+    nodes = [n for n in workflow.values() if isinstance(n, dict)]
+    talk = sum(1 for n in nodes if n.get("class_type") == "WanInfiniteTalkToVideo")
+    if talk:
+        return "lipsync", {"windows": talk}
+    sides = [min(i["width"], i["height"]) for i in (n.get("inputs") or {} for n in nodes)
+             if isinstance(i.get("width"), (int, float)) and isinstance(i.get("height"), (int, float))]
+    return "clip", {"p720": 1 if sides and max(sides) >= 720 else 0}   # the short side: a vertical Short too
+
+
 def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Run a workflow on ComfyUI. Every failure, including ComfyUI going away mid-run, is an ImageError."""
     try:
@@ -543,7 +602,7 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
             t0 = time.time()
             with rent.doing(what):
                 try:
-                    got = _comfy_run(workflow, kind, timeout, known_pid=_rented_running(workflow))
+                    got = _comfy_run_back(workflow, kind, timeout)
                 except ImageError as e:
                     # hours of clips can leave ComfyUI's CUDA state broken (the music after them failed with "CUDA
                     # driver version is insufficient" twice, where a fresh process makes it fine): a fresh ComfyUI on
@@ -551,7 +610,8 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
                     if "CUDA" not in str(e) or not rent.restart_comfy():
                         raise
                     got = _comfy_run(workflow, kind, timeout)
-            rent.note(what, time.time() - t0)
+            kind, extra = _stat(what, workflow)
+            rent.note(kind, time.time() - t0, extra)
             return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
@@ -737,8 +797,10 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
     tmp.replace(out)
 
 
-def clip_size(fmt: str) -> tuple[int, int]:
-    h = 720 if int(config.get("clip_height") or 480) >= 720 else 480
+def clip_size(fmt: str, most: int = 720) -> tuple[int, int]:
+    """The clip's frame: the channel's clip height, at most `most` (lip sync is a 480p model: run at 720 it took
+    292 s a window instead of about a minute - Tập 4, clip_quality mid)."""
+    h = 720 if min(int(config.get("clip_height") or 480), most) >= 720 else 480
     w = 1280 if h == 720 else 832
     return (h, w) if fmt == "short" else (w, h)
 

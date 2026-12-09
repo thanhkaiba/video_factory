@@ -112,6 +112,7 @@ def main(argv: list[str]) -> int:
     config.use_channel(cfg)
     sb = jobs.load_storyboard(vid)
     sb["_looks"] = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}
+    sb["_faces"] = jobs.face_files(ch["id"])
     rows = briefs(ch, cfg, sb, images.size_for(cfg.get("format") or "16:9"))
     if "--write" in argv:
         out = Path(argv[argv.index("--write") + 1])

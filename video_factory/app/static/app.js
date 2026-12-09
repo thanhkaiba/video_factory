@@ -177,6 +177,7 @@ const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000
 function gateLine(v) {
   const g = v.meta?.gate, nx = v.meta?.next_gate;
   if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
+  if (g && g.stopped && v.status === "gate" && g.step === "board") return `<div class="vstep" role="status">Chờ bạn duyệt <b>kịch bản hình ảnh</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
   if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
   if (nx && ["running", "queued"].includes(v.status) && nx.at > Date.now() / 1000 - 600) return `<div class="vstep muted" role="status">Lượt duyệt tới: ${esc(nx.title)} · khoảng <span data-count-to="${nx.at}">${mmssLeft(nx.at)}</span> nữa (ước tính)</div>`;
   return "";
@@ -184,6 +185,10 @@ function gateLine(v) {
 function gateCard(v) {
   const g = v.meta?.gate;
   if (!g || !["running", "queued", "gate"].includes(v.status)) return "";
+  if (g.step === "board")   // the storyboard: read on its own page (review.js), panel by panel
+    return `<div class="card gate"><b>Đạo diễn đã dàn xong ${(g.items || []).length} cảnh: mời bạn duyệt kịch bản hình ảnh.</b>
+      <p class="muted">Video đứng chờ đến khi bạn duyệt, không giữ máy GPU. Góp ý hay khoanh vùng trên cảnh nào thì đạo diễn dàn lại cảnh đó rồi mời bạn xem lại.</p>
+      <div class="row"><a class="btn primary" href="#/review/${v.id}/board">Mở kịch bản hình ảnh</a></div></div>`;
   const items = (g.items || []).map((it) => {
     const pics = (it.pics || []).map((p) => `<figure class="gpic"><a href="${p.url}" target="_blank"><img src="${p.url}" loading="lazy" alt="${esc(p.label || it.title)}"></a>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ""}</figure>`).join("");
     const media = pics + (it.video ? `<video src="${it.video}" controls preload="metadata" class="gvid"></video>` : "") + (it.audio ? `<audio src="${it.audio}" controls preload="none"></audio>` : "");
@@ -256,6 +261,41 @@ const costTotals = (videos) => {
   }
   return t;
 };
+// Before a video is made (app/estimate.py): "Ước tính: ~8.6 giờ · GPU thuê ~$1.90 · API/AI ~$14" and, folded, step by step.
+const EST_WHERE = { rent: "GPU thuê", peer: "máy phụ", local: "máy này", api: "API", ai: "AI", none: "—" };
+const EST_BASIS = { price: "giá thuê", boot_s: "khởi động máy thuê", image_s: "vẽ ảnh", clip_fast_s: "clip nhanh", clip_mid_s: "clip trung gian",
+  lipsync_window_s: "nhép miệng", tts_item_s: "đọc giọng", music_track_s: "nhạc", sfx_s: "tiếng động", ai_usd: "tiền AI" };
+const estUsd = (n) => "$" + (n >= 10 ? n.toFixed(0) : n.toFixed(2));
+const estLine = (e) => {
+  const t = e?.total;
+  if (!t) return "";
+  const sub = e.ai_subscription && t.ai_usd ? ' <span title="Claude Code/Codex dùng gói thuê bao: tiền AI ở đây là giá tương đương API, không bị trừ thêm.">(ⓘ)</span>' : "";
+  return `Ước tính: <b>~${t.hours} giờ</b> · GPU thuê <b>~${estUsd(t.gpu_usd)}</b> · API/AI <b>~${estUsd(t.api_usd + t.ai_usd)}</b>${sub}`;
+};
+const estDetails = (e) => {
+  if (!e?.steps) return "";
+  const p = e.plan, r = e.rent;
+  const from = { storyboard: "kịch bản của video này", history: `${p.from} video gần nhất của kênh`, target: "độ dài đặt cho kênh" }[p.source] || "";
+  const guess = [...new Set(Object.entries(e.basis).filter(([k, b]) => b.startsWith("mặc định") && EST_BASIS[k]).map(([k]) => EST_BASIS[k]))];
+  const rows = e.steps.map((s) => `<tr><td>${esc(s.label)}</td><td>${EST_WHERE[s.where] || esc(s.where)}</td><td>${s.hours} giờ</td><td>${esc(s.units || "")}</td>
+    <td>${s.gpu_usd ? estUsd(s.gpu_usd) : "—"}</td><td>${s.api_usd + s.ai_usd ? estUsd(s.api_usd + s.ai_usd) : "—"}</td></tr>`).join("");
+  return `<details class="est-more"><summary>Chi tiết từng bước</summary>
+    <div class="table-wrap cost-table" style="margin-top:6px"><table><thead><tr><th>Bước</th><th>Chạy ở</th><th>Thời gian</th><th>Khối lượng</th><th>GPU thuê</th><th>API/AI</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="muted" style="margin-top:4px">${p.scenes} cảnh, ${p.motion} clip động, ${p.lipsync} cảnh nhép miệng (theo ${from}).
+    ${r.rentals ? `Máy thuê ~${r.hours} giờ × $${r.price.toFixed(2)}/giờ: khởi động ~${r.boot_min} phút${r.idle_h >= 0.1 ? `, chờ máy phụ ~${r.idle_h} giờ` : ""}, làm lại ${Math.round(e.redo.clip_redo * 100)}% clip.` : "Không thuê GPU."}
+    ${guess.length ? `Chưa đo được, dùng số mặc định: ${guess.join(", ")}.` : ""} ${e.notes.map(esc).join(" ")}</div></details>`;
+};
+const estCache = {};
+// fills el with the estimate at that address (asked at most once a minute: it reads every scene's voice length)
+async function loadEstimate(el, path) {
+  if (!el) return;
+  try {
+    let hit = estCache[path];
+    if (!hit || Date.now() - hit.at > 60000) hit = estCache[path] = { at: Date.now(), e: await api(path) };
+    const e = hit.e;
+    if (el.isConnected) el.innerHTML = `${estLine(e)}${e.spent && (e.spent.hours || e.spent.ai_usd) ? ` · đã làm ${e.spent.hours} giờ, API/AI đã tốn ${estUsd(e.spent.ai_usd + e.spent.api_usd)}` : ""}${estDetails(e)}`;
+  } catch (err) { if (el.isConnected) el.textContent = ""; }
+}
 // "còn khoảng 6 phút (xong lúc 21:40)" for the running video, "khoảng 12 phút nữa tới lượt" for queued ones.
 const etaText = (v) => {
   const e = v.eta;
@@ -275,7 +315,7 @@ const chName = (id) => S.channels.find((c) => c.id === id)?.name || "(kênh đã
 
 // ---------------------------------------------------------------- navigation
 // Layout follows a publishing console: "all channels" home, then a workspace per channel with its own menu.
-const PAGES = { home: "Tất cả kênh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
+const PAGES = { home: "Tất cả kênh", review: "Duyệt cảnh", queue: "Hàng đợi", setup: "Bắt đầu", system: "Hệ thống", connect: "Nhân sự", factory: "Xưởng", settings: "Cài đặt", selfheal: "Tự sửa lỗi", usage: "Mức dùng", cleanup: "Dọn dẹp" };
 const SUBS = { overview: "Tổng quan", charts: "Biểu đồ", videos: "Video", characters: "Nhân vật", content: "Nội dung kênh", comments: "Bình luận", sources: "Nguồn nội dung", staff: "Nhân sự", factory: "Xưởng", schedule: "Lịch đăng", settings: "Thiết lập kênh" };
 const curChannel = () => S.channels.find((c) => c.id === route.cid);
 // A machine paired with a portal is a worker: channels, videos and keys are managed on the portal, and the
@@ -302,7 +342,7 @@ const nf = (n) => (+n || 0).toLocaleString();
 const statsAuto = new Set();  // channels whose stats we auto-refreshed this session (avoid repeat calls)
 const ago = (t) => { if (!t) return "-"; const m = (Date.now() / 1000 - t) / 60; return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
 
-const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : `#/${page}`);
+const hashOf = (page, cid = null, sub = "overview") => (page === "channel" ? `#/c/${cid ?? "new"}/${sub}` : page === "review" ? `#/review/${route.vid || ""}` : `#/${page}`);
 function go(page, cid = null, sub = "overview") {
   const h = hashOf(page, cid, sub);
   if (location.hash === h) { route = { page, cid, sub }; render(); } else location.hash = h;  // hashchange does the rest
@@ -310,6 +350,7 @@ function go(page, cid = null, sub = "overview") {
 function show(t) { go(t); }  // used by links inside pages
 function parseHash() {
   const p = location.hash.replace(/^#\/?/, "").split("/");
+  if (p[0] === "review" && +p[1]) return { page: "review", cid: null, sub: p[2] === "board" ? "board" : "overview", vid: +p[1] };   // the owner's review of a video's scenes
   if (p[0] === "c" && p[1]) return { page: "channel", cid: p[1] === "new" ? null : +p[1], sub: SUBS[p[2]] ? p[2] : "overview" };
   return { page: PAGES[p[0]] ? p[0] : "home", cid: null, sub: "overview" };
 }
@@ -495,6 +536,7 @@ function render() {
   const el = $("#view");
   el.onclick = null;
   if (route.page === "home") renderHome(el);
+  else if (route.page === "review") { if (window.VFReview && route.vid) VFReview.render(el, route.vid, route.sub === "board" ? "board" : ""); else location.replace("#/home"); }
   else if (route.page === "queue") { listFilter = { cid: null, status: "work" }; renderQueue(el); }
   else if (route.page === "setup" && S.channels.length) { location.replace("#/home"); }   // the first-install guide: gone once there is a channel
   else if (route.page === "setup") { el.innerHTML = '<section id="tab-setup"><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:140px"></div><div class="skeleton" style="height:140px"></div></section>'; setupSig = ""; renderSetup(true); }
@@ -1316,9 +1358,10 @@ const vnKey = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g
 function mainCast(ch, d) {
   const names = String(ch.config.characters || "").split(/\n+/).map((l) => vnKey(l.split(/[:(]/)[0])).filter(Boolean);
   const all = d.cast.length;
-  d.cast = d.cast.filter((c) => names.some((n) => vnKey(c.name) === n || vnKey(c.name).includes(n) || n.includes(vnKey(c.name))));
+  // and every character whose pictures are drawn (the owner, 2026-12-07: "chưa đủ nhân vật đã vẽ")
+  d.cast = d.cast.filter((c) => c.has_portrait || names.some((n) => vnKey(c.name) === n || vnKey(c.name).includes(n) || n.includes(vnKey(c.name))));
   const hidden = all - d.cast.length;
-  return hidden ? `<p class="muted cast-note">${names.length ? `Chỉ hiện nhân vật chính (đặt ở ${`<a href="${hashOf("channel", ch.id, "settings")}">Thiết lập kênh › Nội dung kênh › Nhân vật lặp lại</a>`}). ` : `Kênh chưa đặt nhân vật lặp lại ở <a href="${hashOf("channel", ch.id, "settings")}">Thiết lập kênh › Nội dung kênh</a>. `}${hidden} nhân vật phụ AI gặp trong các tập không hiện ở đây.</p>` : "";
+  return hidden ? `<p class="muted cast-note">${hidden} nhân vật phụ chưa được vẽ không hiện ở đây.</p>` : "";
 }
 // Fixed look + portrait of each recurring character, and the numbers the writer learns from.
 async function loadCast(ch) {
@@ -1341,12 +1384,15 @@ async function loadCast(ch) {
     ${d.cast.length ? d.cast.map((c) => `<section class="cast-char">
       <header>${c.has_portrait ? `<img class="cast-face" src="/api/channels/${ch.id}/cast/${c.slug}.jpg?t=${Date.now()}" alt="" width="56" height="56">` : `<img class="cast-face body" src="/api/channels/${ch.id}/cast/${c.slug}/view/front.jpg?t=${Date.now()}" alt="" width="56" height="56" onerror="this.remove()">`}<h3>${esc(c.name)}</h3><button type="button" class="btn icon-only small cast-ren" data-cast-ren="${c.slug}" aria-label="Đổi tên ${esc(c.name)}" title="Đổi tên">${icon("edit")}</button>
         <span class="cast-acts"><button class="btn small" data-cast-save="${esc(c.name)}" hidden>Lưu</button><button class="btn small" data-cast-make="${c.slug}">${c.has_portrait ? "Vẽ lại chân dung" : "Vẽ chân dung"}</button><button class="btn small danger" data-cast-del="${c.slug}">Xoá</button></span></header>
-      <label class="cast-f"><span>Ngoại hình (tiếng Anh, cho model vẽ)</span><textarea rows="2" data-look="${esc(c.name)}">${esc(c.look)}</textarea></label>
       <div class="cast-angles" data-angles-for="${esc(c.slug)}"><div class="ch-views">${["Trước", "Trái", "Phải", "Sau"].map((l) => `<figure><div class="ch-empty" aria-hidden="true"></div><figcaption>${l}</figcaption></figure>`).join("")}</div></div>
+      <div class="cast-hearrow"><button class="btn small fit" data-cast-hear="${c.slug}" title="Nghe người kể giới thiệu rồi nhân vật nói một câu, đúng như trong video">▶ Nghe giọng</button></div>
+      <details class="cast-more"><summary>Ngoại hình, giọng nói</summary>
+      <label class="cast-f"><span>Ngoại hình (tiếng Anh, cho model vẽ)</span><textarea rows="3" data-look="${esc(c.name)}">${esc(c.look)}</textarea></label>
       <label class="cast-f"><span>Cách nói chuyện</span><input data-voice="${esc(c.name)}" value="${esc(c.voice || "")}" placeholder="Câu ngắn hay dài, câu cửa miệng, hay né chuyện gì..."></label>
       <div class="cast-vrow cast-needs-cv"><label class="cast-f"><span>Tông giọng</span><select data-timbre="${esc(c.name)}">${[["", "Như người kể"], ["child", "Trẻ em"], ["young_woman", "Nữ trẻ"], ["woman", "Phụ nữ"], ["old_woman", "Bà cụ"], ["young_man", "Nam trẻ"], ["man", "Đàn ông"], ["old_man", "Ông cụ"]].map(([v, t]) => `<option value="${v}" ${v === (c.timbre || "") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="cast-f"><span>Giọng</span><select data-ttsvoice="${esc(c.name)}"><option value="${esc(c.voice_auto ? "" : c.tts_voice || "")}" selected>${c.tts_voice && !c.voice_auto ? esc(c.tts_voice) : "Đang đọc danh sách giọng…"}</option></select></label>
-        <button class="btn small fit" data-cast-hear="${c.slug}" title="Nghe người kể giới thiệu rồi nhân vật nói một câu, đúng như trong video">▶ Nghe thử</button></div>
+        </div>
+      </details>
       <div class="muted cast-recent" data-recent="${c.slug}"></div><audio data-cast-audio="${c.slug}" controls hidden></audio></section>`).join("") : '<div class="muted" style="margin-top:8px">Chưa có nhân vật nào. Sẽ tự có sau video đầu tiên, hoặc thêm tay bên dưới.</div>'}
 `;
   const again = () => loadCast(ch);
@@ -1444,7 +1490,8 @@ async function loadCast(ch) {
       return act(async () => {
         toast("Đang đọc thử...", 20000);
         const r = await api(`/api/channels/${ch.id}/cast/${t.castHear}/preview`, "POST", { tts_voice: card.querySelector(`[data-ttsvoice="${CSS.escape(name)}"]`).value, timbre: card.querySelector(`[data-timbre="${CSS.escape(name)}"]`).value, b64: !!window.VF_REMOTE });
-        au.src = r.audio || URL.createObjectURL(await r.blob());   // through the portal the sound comes back as text au.hidden = false; au.play().catch(() => {});
+        au.src = r.audio || URL.createObjectURL(await r.blob());   // through the portal the sound comes back as text
+        au.hidden = false; au.play().catch(() => {});
       });
     }
     if (t.castMake) act(async () => { toast("Đang vẽ chân dung...", 8000); await api(`/api/channels/${ch.id}/cast/${t.castMake}/portrait`, "POST"); await again(); }, "Đã có chân dung.");
@@ -1789,6 +1836,7 @@ function renderVideos(el, ch) {
       <div class="nv-spec" aria-label="Video được tạo theo thiết lập của kênh">
         <span class="nv-chip"><b>${story ? "Truyện kể" : "Kiến thức"}</b></span><span class="nv-chip">${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}</span><span class="nv-chip">${esc(langLabel(ch.config.language))}</span>
         <a class="nv-edit" href="${hashOf("channel", ch.id, "settings")}">Sửa thiết lập</a>
+        <div class="nv-est muted" id="nv-est" aria-live="polite"></div>
         ${pillars.length ? `<div class="nv-pillars"><span class="eyebrow">Tuyến chủ đề</span>${pillars.map((p) => `<span class="nv-pillar" title="${esc(p)}">${esc(p.split(":")[0])}</span>`).join("")}</div>` : ""}
       </div>
       <select id="nv-ch" hidden>${opts}</select>
@@ -1811,8 +1859,9 @@ function renderVideos(el, ch) {
     ${chVideosCard(ch)}`;
   bindFilter(); chVideosTabs(ch);
   const nvd = $("#nv-dlg"); $("#nv-x").onclick = () => nvd.close();
-  if ($("#nv-open")) $("#nv-open").onclick = () => nvd.showModal();
-  if (nvNext) { nvNext = false; nvd.showModal(); }
+  const nvShow = () => { nvd.showModal(); loadEstimate($("#nv-est"), `/api/channels/${ch.id}/estimate`); };
+  if ($("#nv-open")) $("#nv-open").onclick = nvShow;
+  if (nvNext) { nvNext = false; nvShow(); }
   const syncCount = () => {
     const n = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean).length;
     $("#nv-auto").disabled = n > 0;
@@ -1984,7 +2033,8 @@ function drawBell() {
   $("#bell-panel").innerHTML = `<div class="head" style="padding:4px 8px;margin:0"><b>Thông báo</b><span>
       ${perm === "default" ? '<button class="btn small" id="bell-allow">Bật thông báo màn hình</button>' : perm === "granted" ? '<span class="badge ok">Thông báo màn hình đang bật</span>' : perm === "denied" ? '<span class="badge">Trình duyệt đang chặn thông báo</span>' : ""}
       <button class="btn small" id="bell-sound" aria-pressed="${sound}">${sound ? "Âm báo: bật" : "Âm báo: tắt"}</button></span></div>
-    ${notes.map((n) => `<button class="item ${n.read ? "" : "unread"}" data-vid="${n.video_id || ""}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span><span>${esc(n.text)}</span><br><span class="muted">${ago(n.ts)}</span></span></button>`).join("") || emptyState("Chưa có thông báo nào. Khi một video dựng xong, cần duyệt, bị lỗi hoặc được đăng, bạn sẽ thấy ở đây.")}`;
+    ${notes.map((n) => { const [head, ...why] = String(n.text || "").split("\n");   // "Video lỗi: <title>\n<what went wrong>"
+      return `<button class="item ${n.read ? "" : "unread"}" data-vid="${n.video_id || ""}" title="${n.video_id ? "Mở video để xem chi tiết lỗi và nhật ký" : ""}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span><span>${esc(head)}</span>${why.length ? `<br><span class="err note-why">${esc(why.join(" "))}</span>` : ""}<br><span class="muted">${ago(n.ts)}${n.video_id && n.kind === "error" ? " · bấm để xem chi tiết" : ""}</span></span></button>`; }).join("") || emptyState("Chưa có thông báo nào. Khi một video dựng xong, cần duyệt, bị lỗi hoặc được đăng, bạn sẽ thấy ở đây.")}`;
   if ($("#bell-allow")) $("#bell-allow").onclick = async () => { await Notification.requestPermission(); drawBell(); };
   $("#bell-sound").onclick = () => { localStorage.setItem("vf-sound", sound ? "off" : "on"); if (!sound) chime("done"); drawBell(); };
 }
@@ -2527,6 +2577,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
         ${costTable(v.meta.cost)}
+        ${!isSub && !["review", "scheduled", "published"].includes(v.status) ? '<div class="muted" id="d-est" style="margin-top:6px"></div>' : ""}
       </div>
       <div class="card">
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">
@@ -2568,6 +2619,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   if ($("#d-copy")) $("#d-copy").onclick = async (e) => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.link); toast("Đã chép link YouTube."); } catch { toast("Không chép được: hãy bôi đen dòng link bên dưới.", 0, true); } };
   $("#d-close").onclick = closeModal;
   if (isSub) loadSubs(id);
+  loadEstimate($("#d-est"), `/api/videos/${id}/estimate`);
   if (v.youtube_id || v.meta.fb) loadComments(id, ch);
   if ($("#d-fb")) loadFacebook(v, ch);
   if (typedFb && $("#f-text")) $("#f-text").value = typedFb;
@@ -2781,6 +2833,7 @@ const CH_FIELDS = [
     F("ai_clips", "Số cảnh nhấn dùng clip video AI mỗi video (0 = tắt; chỉ chạy khi ảnh làm bằng ComfyUI trên máy, cần model Wan 2.2)", "number"),
     F("dialogue_drama", "Nhân vật tự nói: thoại khoảng một nửa thời lượng, mỗi nhân vật đọc bằng giọng riêng, không dùng “X nói:”, người kể chỉ dẫn chuyện (dùng cùng “Giọng riêng cho nhân vật”)", "check"),
     F("lip_sync", "Nhân vật nói thì nhép miệng theo lời (chỉ câu thoại, không phải lời dẫn; cần GPU thuê, tải thêm ~21 GB model)", "check"),
+    F("clip_quality", "Chất lượng clip AI", "select", ":Nhanh (480p, 4 bước)|mid:Trung gian (720p, 2 bước đầu không LoRA tăng tốc: chuyển động rõ hơn, tốn ~3 lần giờ GPU)"),
     F("image_qa", "AI duyệt từng ảnh và clip, cái hỏng thì làm lại (tốn thêm giờ GPU; tắt thì ảnh và clip đầu tiên được dùng luôn)", "select", ":Theo cài đặt của máy|on:Bật|off:Tắt"),
     F("layout_sketch", "Đạo diễn phác bố cục từng cảnh (người que: bao nhiêu người, đứng đâu, tư thế) gửi kèm cho máy vẽ - đang thử nghiệm", "check"),
     F("close_framing", "Khung hình gần, ít người: hầu hết cảnh là cận mặt, cận tay, 1-2 người (hợp với kênh làm clip mọi cảnh; ít lỗi tay chân và người lạ)", "check"),

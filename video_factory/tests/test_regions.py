@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ["VF_DATA_DIR"] = tempfile.mkdtemp(prefix="vf_regions_test_")
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_regions_test_")   # never the app's real data (tests/isolate.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import cast, db, layout, sets  # noqa: E402
@@ -69,7 +71,7 @@ class RegionsTest(unittest.TestCase):
         self.assertNotIn("reference image", rows[2]["desc"])
         self.assertIn("exactly 3 people", head)
         # a close shot of hands: only the objects
-        _, head, table = sets.scene_boxes(self.ch, {}, {**sc, "shot": "hands"}, (1344, 768))
+        _, head, table = sets.scene_boxes(self.ch, {}, {**sc, "shot": "hands", "image_prompt": "Two hands set the brass tray down."}, (1344, 768))
         self.assertEqual([r["id"] for r in json.loads(table)], ["brass_tray_1", "hands_1"])
         self.assertNotIn("people", head)
         self.assertEqual(sets.scene_boxes(self.ch, {}, {**sc, "layout": [], "things": []}, (1344, 768)), ([], "", ""))
@@ -109,10 +111,14 @@ class RegionsTest(unittest.TestCase):
 
     def test_hands_come_in_from_the_bottom(self):
         sc = {"shot": "hands", "cast": ["Huệ"], "props": ["the bamboo stake"], "layout": [],
+              "image_prompt": "Two thin hands push the bamboo stake down into the gap in the row.",
               "things": [{"what": "row of bamboo stakes", "x": 0, "y": .15, "w": 1, "h": .7},
                          {"what": "stake held in two hands", "x": .45, "y": .1, "w": .1, "h": .75}]}
         _, head, table = sets.scene_boxes(self.ch, {}, sc, (1344, 768))
         hands = next(r for r in json.loads(table) if r["id"] == "hands_1")
+        # a foot stepping onto a boat is no view of hands: no hands box (Tập 4 scene 39 got two hands, three times)
+        foot = {**sc, "image_prompt": "One bare foot in a sandal steps onto the stake row."}
+        self.assertNotIn("hands_1", [x["id"] for x in json.loads(sets.scene_boxes(self.ch, {}, foot, (1344, 768))[2])])
         t, l, b, r = hands["bbox"]
         self.assertEqual(b, 1000)                       # from the bottom edge
         self.assertTrue(l < 450 and r > 550 and t > 100, hands["bbox"])   # up to the stake, around it
@@ -315,6 +321,17 @@ class RegionsTest(unittest.TestCase):
         self.assertIn("the open ground is exactly as this scene describes it", got)
         self.assertNotIn("duck pen", got)   # positive words: naming the pen at CFG 1 draws it
         self.assertNotIn(" not ", got)
+
+    def test_winter_mist_takes_the_place_layout_not_its_sky(self):
+        # Tập 4 scene 29: a cold misty winter morning came out twice under the place picture's blue sky
+        from app import sets
+        got = sets.lit_by({"image_prompt": "A village courtyard on a cold misty winter morning in 1986, grey light."})
+        self.assertIn("the sky, weather and light are this scene's own: cold misty winter", got)
+        self.assertTrue(got.startswith(" (its layout and buildings") and got.endswith(")"))
+        # Tập 4 41, 45, 53: a room lit by its kerosene lamp drawn with the daylight window of the room's picture
+        self.assertIn("lit by this scene's own kerosene lamp light", sets.lit_by({"image_prompt": "A dim room; the kerosene lamp is the only light."}))
+        dusk = sets.lit_by({"image_prompt": "A garden at dusk in the rain."})
+        self.assertIn("dusk light; the sky, weather and light are this scene's own: rain)", dusk)
 
     def test_a_carrying_pole_is_on_the_shoulder(self):
         # the owner on Tập 4 scene 167: the pole held at the waist

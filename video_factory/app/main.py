@@ -1402,6 +1402,25 @@ def get_video(vid: int, after: int = 0):
     return v
 
 
+# Before a video is made: hours, rented-GPU money and API / AI money with the channel's factory now (app/estimate.py)
+@app.get("/api/channels/{cid}/estimate")
+def channel_estimate(cid: int):
+    from . import estimate
+
+    try:
+        return estimate.for_channel(cid)
+    except KeyError as e:
+        _fail(e, 404)
+
+
+@app.get("/api/videos/{vid}/estimate")
+def video_estimate(vid: int):
+    from . import estimate
+
+    _video(vid)
+    return estimate.for_video(vid)
+
+
 @app.put("/api/videos/{vid}")
 def update_video(vid: int, body: dict):
     v = _video(vid)
@@ -1526,10 +1545,116 @@ def upload_scene_image(vid: int, idx: int, file: UploadFile):
     if v["status"] not in ("review", "refs", "error", "cancelled"):
         _fail(ValueError("Chỉ đổi ảnh được khi video đang chờ ảnh tham khảo, chờ duyệt, hoặc đã dừng."))
     ch = db.get_channel(v["channel_id"])
+    jobs.keep_version(jobs.scene_files(vid, idx)[1], "thay-bang-anh-tai-len")
     _save_picture(file, jobs.scene_files(vid, idx)[1], images.size_for(ch["config"]["format"] if ch else "long"))
     jobs.clip_file(vid, idx).unlink(missing_ok=True)
     db.update_video(vid)
     return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/review")
+def api_review(vid: int):
+    """Every scene of the video for the owner's review page: drawn or not (and when), the owner's notes."""
+    from . import review
+
+    v = _video(vid)
+    return {"id": vid, "topic": v.get("topic") or "", "status": v.get("status"), "step": v.get("step") or "", "scenes": review.scenes(vid),
+            "site": review.site(vid)}
+
+
+@app.post("/api/videos/{vid}/pictures_only")
+def api_pictures_only(vid: int):
+    """Run the video only to draw its missing pictures, on this machine and the machines lent to it: no GPU rented, the
+    voices left for later, stopped at the pictures' stop (jobs.pictures_only)."""
+    v = _video(vid)
+    if v["status"] == "running":
+        _fail(ValueError("Video đang chạy: tạm dừng trước rồi chọn chỉ vẽ ảnh."))
+    if v["status"] in ("published", "scheduled", "uploading"):
+        _fail(ValueError("Video đã xong, không vẽ lại ở đây."))
+    db.update_video(vid, status="queued", error="", meta={**(v.get("meta") or {}), "pictures_only": True})
+    db.log(vid, "Chỉ vẽ ảnh: vẽ trên máy này và máy mượn, không thuê GPU, xong ảnh thì dừng.")
+    return {"ok": True}
+
+
+@app.get("/api/videos/{vid}/scenes/{idx}/versions")
+def api_scene_versions(vid: int, idx: int):
+    """Every version of a scene's picture kept so far, the one in use first (review.versions)."""
+    from . import review
+
+    _video(vid)
+    return {"versions": review.versions(vid, idx)}
+
+
+@app.post("/api/videos/{vid}/scenes/{idx}/versions")
+async def api_scene_version_choose(vid: int, idx: int, request: Request):
+    """The owner picks an older version of a scene's picture: it is put back in use, the one it replaces kept."""
+    from . import review
+
+    v = _video(vid)
+    body = await request.json()
+    try:
+        got = review.choose(vid, idx, str(body.get("name") or ""), running=v["status"] == "running")
+    except (ValueError, IndexError) as e:
+        _fail(e)
+    db.log(vid, f"Cảnh {idx + 1}: bạn chọn lại phiên bản ảnh {got['label']}.")
+    db.update_video(vid)
+    return {"ok": True, **got}
+
+
+@app.get("/api/videos/{vid}/board")
+def api_board(vid: int):
+    """The storyboard as a board of panels, before anything is drawn (review.board)."""
+    from . import review
+
+    _video(vid)
+    return review.board(vid)
+
+
+@app.post("/api/videos/{vid}/board")
+async def api_board_answer(vid: int, request: Request):
+    """The owner's answer to the storyboard: "go" - approved, with the notes written on the board (the director stages
+    those scenes again and shows the board once more), or approved as it is."""
+    from . import review
+
+    v = _video(vid)
+    body = await request.json()
+    notes = review.board_notes(vid)
+    g = (v.get("meta") or {}).get("gate") or {}
+    if g.get("step") != "board":
+        _fail(ValueError("Video này không đang chờ duyệt kịch bản."))
+    try:
+        got = gates.answer(vid, "go", notes, "board", float(body["opened"]) if body.get("opened") is not None else None)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, f"Bạn gửi {len(notes)} góp ý cho kịch bản: đạo diễn dàn lại rồi mời bạn xem lại." if notes
+           else "Bạn duyệt kịch bản hình ảnh: bắt đầu vẽ.")
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)
+    return {"ok": True, "notes": len(notes), **got}
+
+
+@app.get("/api/videos/{vid}/scenes/{idx}/review")
+def api_scene_review(vid: int, idx: int):
+    from . import review
+
+    _video(vid)
+    return review.get(vid, idx)
+
+
+@app.post("/api/videos/{vid}/scenes/{idx}/review")
+async def api_scene_review_save(vid: int, idx: int, request: Request):
+    """The owner's comment and marks on a scene's picture (and the marked picture, as a PNG data URL)."""
+    from . import review
+
+    _video(vid)
+    body = await request.json()
+    try:
+        return review.save(vid, idx, body.get("comment") or "", body.get("shapes") or [], body.get("png") or "",
+                           "sketch" if body.get("of") == "sketch" else "picture")
+    except IndexError as e:
+        _fail(e, 404)
 
 
 @app.delete("/api/videos/{vid}/scenes/{idx}")
@@ -2017,6 +2142,7 @@ def video_fix(vid: int, body: dict):
             sc.pop("emoted", None)
             voice = True
         if "image" in what:
+            jobs.keep_version(img, "chu-kenh-bao-sua")
             img.unlink(missing_ok=True)
             jobs.alt_file(vid, i).unlink(missing_ok=True)
             sc.pop("alt_prompt", None)
@@ -2784,6 +2910,21 @@ def cast_voices(cid: int):
     return {"voices": voices, "narrator": str(ch["config"].get("tts_voice") or ""), "recent": jobs.recent_voices(cid), "error": err}
 
 
+def _voice_clip(voice: str):
+    """The recording a cloned voice is copied from (data/voices/<voice>/ with a clip per mood, or one file): its plain
+    telling (kể thường) first. None when there is none."""
+    if not voice or "/" in voice or "\\" in voice or voice.startswith("."):
+        return None
+    d = config.VOICES / voice
+    if d.is_dir():
+        for name in ("ke_thuong", "binh_thuong", "voice", "diu_dang"):
+            for ext in (".mp3", ".wav"):
+                if (d / (name + ext)).is_file():
+                    return d / (name + ext)
+        return next((f for ext in ("*.mp3", "*.wav") for f in sorted(d.glob(ext))), None)
+    return next((config.VOICES / (voice + ext) for ext in (".mp3", ".wav") if (config.VOICES / (voice + ext)).is_file()), None)
+
+
 @app.post("/api/channels/{cid}/cast/{slug}/preview")
 def cast_preview(cid: int, slug: str, body: dict):
     """Hear a character as a video would: the narrator's attribution, then their line, in the voice and tone given here."""
@@ -2799,7 +2940,24 @@ def cast_preview(cid: int, slug: str, body: dict):
         if mine:
             who.update(tts_voice=mine.get("voice", ""), voice_shift=mine.get("shift") or [])
     line = str(body.get("text") or "").strip()[:300] or {"vi": "Ơ hay, sao lại thế được? Tôi đã dặn kỹ rồi cơ mà.", "en": "Oh dear, how could that be? I told you so clearly."}.get(str(ch["config"].get("language") or "vi")[:2], "1, 2, 3.")
-    out = config.DATA / "preview" / f"cast_{cid}_{slug}.wav"
+    import hashlib
+
+    from . import rent
+
+    # one file per voice as heard (voice, tone, shift, line, engine): heard again, it is played, not read again
+    key = hashlib.sha1(json.dumps([who.get("tts_voice"), who.get("timbre"), who.get("voice_shift"), line,
+                                   ch["config"].get("tts_engine"), ch["config"].get("tts_voice")], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    out = config.DATA / "preview" / f"cast_{cid}_{slug}_{key}.wav"
+    if out.exists() and not body.get("b64"):
+        return Response(out.read_bytes(), media_type="audio/wav")
+    if config.step_rented(ch["config"], "voice") and not rent.live():
+        # the owner, 2026-12-07: a voice heard on the characters page rented a GPU - a sample never rents one. The
+        # voice's own recording is played instead ("lấy file mp3 giọng của tôi là được"): the clip it is copied from
+        clip = _voice_clip(str(who.get("tts_voice") or ch["config"].get("tts_voice") or ""))
+        if clip:
+            return Response(clip.read_bytes(), media_type="audio/mpeg" if clip.suffix == ".mp3" else "audio/wav")
+        _fail(ValueError("Giọng kênh này đọc trên GPU thuê và giờ không có máy thuê nào đang chạy: nghe thử không tự thuê máy. "
+                         "Nghe được khi có máy thuê đang chạy (lúc làm video), bản đó được giữ lại để nghe sau."))
     try:
         jobs.preview_character(ch, who, line, out)
         if body.get("b64"):  # through the cloud portal, which carries text only: a small AAC file, as base64

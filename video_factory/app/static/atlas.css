@@ -121,6 +121,9 @@ html body .studio-config-nav button[aria-pressed="true"] { background: var(--pri
 .nv-edit { font-size: 13px; margin-left: 4px; }
 .nv-pillars { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .nv-pillars .eyebrow { margin-right: 4px; }
+.nv-est { flex-basis: 100%; font-size: 13px; }
+.nv-est:empty { display: none; }
+.est-more summary { cursor: pointer; font-size: 12.5px; margin-top: 4px; }
 .nv-pillar { padding: 3px 10px; border-radius: 6px; background: var(--primary-soft); color: var(--text); font-size: 12.5px; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- new channel: the five channel types as slanted tiles */

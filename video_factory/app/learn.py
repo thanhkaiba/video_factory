@@ -43,6 +43,104 @@ def _local_file(ch: dict):
     return config.DATA / "learn" / f"images_{ch['id']}.json"
 
 
+def _never_file(ch: dict):
+    return config.DATA / "learn" / f"never_{ch['id']}.json"
+
+
+def local_never(ch: dict) -> list[str]:
+    try:
+        got = json.loads(_never_file(ch).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(n) for n in got if isinstance(n, str) and n.strip()] if isinstance(got, list) else []
+
+
+def strike(ch: dict, phrases: list[str]) -> list[str]:
+    """The owner strikes rules out: never used and never learned again on this channel (kept on this machine; the hub,
+    when there was one, had its own "never"). Tập 4 (2026-12-08): "Vietnam in the 1990s was not so poor it had no
+    gutters" - the drainpipe and glass-window rules had the checks reject good pictures."""
+    keep = list(dict.fromkeys([*local_never(ch), *(p.strip() for p in phrases if p and p.strip())]))
+    f = _never_file(ch)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    key = _hub_url(ch) or f"local:{ch['id']}"
+    _never[key] = keep
+    with _cache_lock:
+        _cache.pop(key, None)
+    save(ch, load(ch, fresh=True))
+    return keep
+
+
+def _lessons_file(cid: int):
+    return config.DATA / "learn" / f"check_lessons_{cid}.json"
+
+
+def lessons(cid: int) -> list[str]:
+    """What the picture check learned when it lost an argument: rejections it withdrew, as rules for its later checks
+    (the owner, Tập 4, 2026-12-08: a reviewer who drops a picture must argue back or learn)."""
+    try:
+        got = json.loads(_lessons_file(cid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(x) for x in got if isinstance(x, str) and x.strip()] if isinstance(got, list) else []
+
+
+def add_lesson(cid: int, text: str) -> list[str]:
+    text = " ".join(str(text or "").split())[:200]
+    if not text:
+        return lessons(cid)
+    keep = [text, *[x for x in lessons(cid) if x.lower() != text.lower()]][:24]
+    f = _lessons_file(cid)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return keep
+
+
+# What the channel's rejected pictures taught about WRITING a picture's words (the owner, Tập 4, 2026-12-08: "check and
+# learn at once, so a run on a rented GPU does not draw again and again"): most rejections were not the model's habits
+# but briefs that left out the season, put a fence between the camera and the hands, or showed a face with no picture of
+# it. Read by the brief review before any picture is drawn (preflight.py) and by the director writing the next briefs.
+BRIEF_LESSONS_MAX = 30
+
+
+def _brief_file(cid: int):
+    return config.DATA / "learn" / f"brief_lessons_{cid}.json"
+
+
+def brief_lessons(cid: int) -> list[str]:
+    try:
+        got = json.loads(_brief_file(cid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(x) for x in got if isinstance(x, str) and x.strip()] if isinstance(got, list) else []
+
+
+def add_brief_lessons(cid: int, texts: list[str]) -> list[str]:
+    """The newest first; one said again moves to the front; at most BRIEF_LESSONS_MAX."""
+    new = [" ".join(str(t or "").split())[:240] for t in texts]
+    new = [t for t in new if t]
+    if not new:
+        return brief_lessons(cid)
+    seen, keep = set(), []
+    for t in [*new, *brief_lessons(cid)]:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            keep.append(t)
+    keep = keep[:BRIEF_LESSONS_MAX]
+    f = _brief_file(cid)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return keep
+
+
+def brief_note(cid: int | None) -> str:
+    got = brief_lessons(cid) if cid else []
+    if not got:
+        return ""
+    return ("WHAT THIS CHANNEL'S REJECTED PICTURES TAUGHT ABOUT WRITING A PICTURE'S WORDS (each cost a picture drawn again):\n"
+            + "\n".join(f"- {t}" for t in got) + "\n\n")
+
+
 def _owner_file(ch: dict, kind: str = ""):
     return config.DATA / "learn" / f"owner_{kind + '_' if kind else ''}faults_{ch['id']}.json"
 
@@ -131,9 +229,11 @@ def load(ch: dict, fresh: bool = False) -> list[dict]:
             rules = clean(got.get("rules"), _never[key])
         except Exception:  # noqa: BLE001 - the server is not reachable: this machine's last copy
             rules = None
+    if not url:   # a channel kept on this machine: the rules the owner struck out, kept beside its rules
+        _never[key] = local_never(ch)
     if rules is None:
         try:
-            rules = clean(json.loads(_local_file(ch).read_text(encoding="utf-8")))
+            rules = clean(json.loads(_local_file(ch).read_text(encoding="utf-8")), _never.get(key))
         except (OSError, ValueError):
             rules = []
     else:
@@ -253,6 +353,7 @@ class Learner:
         """on: learn from this video's rejections (the picture check is on); the known rules are used either way."""
         self.ch, self.sb, self.log, self.on = ch, sb, log, on
         self.problems: list[str] = []
+        self.cases: list[tuple[int, str]] = []   # (scene, reason), for the lessons on writing a picture's words
         self.used = 0
         self.rules = load(ch)
         self.mine: set[str] = set(sb.get("learned_mine") or [])   # the rules this video was rejected for (each counted once for it)
@@ -268,6 +369,7 @@ class Learner:
             return
         with self._lock:
             self.problems.append(problem)
+            self.cases.append((i, problem))
             due = len(self.problems) - self.used >= (EVERY if self.used else FIRST)
             if due and not (self._thread and self._thread.is_alive()):
                 self._thread = threading.Thread(target=self._lesson, daemon=True, name="learn-images")
@@ -279,8 +381,10 @@ class Learner:
 
         with self._lock:
             batch, upto = self.problems[self.used:], len(self.problems)
+            cases = self.cases[self.used:upto]
         if not batch:
             return
+        self._brief_lesson(cases)
         try:
             with llm.channel(self.ch.get("config")):
                 rules = script.learn_image_faults(batch, self.rules, self.sb)
@@ -313,6 +417,28 @@ class Learner:
             self.log(f"Rút kinh nghiệm từ {len(batch)} ảnh bị loại: từ giờ dặn máy vẽ tránh {', '.join(new)} "
                      "(dùng ngay cho các ảnh còn lại; thành quy tắc của kênh khi gặp lại ở video sau hoặc bị loại nhiều lần).")
 
+    def _brief_lesson(self, cases: list[tuple[int, str]]) -> None:
+        """What these rejections teach about writing a picture's words (brief_lessons), for the review before drawing
+        and the next videos' director. A lesson not learned costs nothing."""
+        from . import llm
+        from .pipeline import script
+
+        cid = self.ch.get("id")
+        scenes = self.sb.get("scenes") or []
+        rows = [{"scene": i + 1, "narration": scenes[i].get("narration", ""), "shot": scenes[i].get("shot", ""),
+                 "words": _active_words(scenes[i]), "rejected_because": why} for i, why in cases if 0 <= i < len(scenes)]
+        if not cid or not rows:
+            return
+        try:
+            with llm.channel(self.ch.get("config")):
+                got = script.learn_brief_faults(rows, brief_lessons(cid))
+        except Exception as e:  # noqa: BLE001
+            self.log(f"Chưa rút được bài học viết lời tả ({str(e)[:120]}).")
+            return
+        if got:
+            add_brief_lessons(cid, got)
+            self.log("Học cách viết lời tả: " + " | ".join(t[:90] for t in got[:3]))
+
     def finish(self) -> None:
         """The video's pictures are drawn: what is still unread is learned now, before the next video starts."""
         if not self.on:
@@ -323,3 +449,9 @@ class Learner:
                 return
         if len(self.problems) - self.used >= 3:
             self._lesson()
+
+
+def _active_words(sc: dict) -> str:
+    from . import sets
+
+    return sets.words(sc)
