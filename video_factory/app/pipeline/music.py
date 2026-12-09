@@ -161,6 +161,15 @@ def generate(prompt: str, mood: str, seconds: float, out: Path, seed: int | None
     chapter turns. Without stretches: the one mood for the whole length, still never looped."""
     import subprocess
 
+    from .. import peerjob
+
+    peer = None if config.rented() else peerjob.target()
+    if peer is not None:   # the video's sound step on another of the owner's machines: made there, the track sent back
+        from .. import gpu_remote
+
+        gpu_remote.music(prompt, mood, seconds, out, peerjob.box(peer, "music"), seed=seed,
+                         stretches=[list(s) if isinstance(s, tuple) else s for s in stretches] if stretches else None)
+        return
     seed = seed if seed is not None else random.randint(1, 2**31 - 1)
     base = prompt.rstrip(". ")
     # a stretch is (mood, seconds) from plan(), or the music director's {"mood", "seconds", "prompt", "level"}: its own

@@ -383,8 +383,30 @@ def ears() -> Path | None:
     return found
 
 
+def ears_known() -> bool:
+    """Has a Python that can run the listener been found on this machine (cheap: what ears() found before)?"""
+    if _EARS.get("py"):
+        return True
+    return any((r or {}).get("ok") for r in _json(_store() / "ears.json", {}).values())
+
+
+def _peer() -> str | None:
+    from .. import peerjob
+
+    return None if config.rented() else peerjob.target()
+
+
 def listen(items: list[dict], log=print) -> dict | None:
     """items: [{key, path, want, ambience}] -> {key: {p, cos} or {error}}; None when this machine cannot listen."""
+    peer = _peer()
+    if peer is not None and items:   # the video's sound step on another of the owner's machines: it listens there
+        from .. import gpu_remote, peerjob
+
+        try:
+            return gpu_remote.listen(items, peerjob.box(peer, "listen"))
+        except Exception as e:  # noqa: BLE001 - as when this machine cannot listen: the sounds are chosen by their names
+            log(f"Chưa nghe thử được tiếng động trên máy {'phụ' if peer == '*' else peer} ({str(e)[:200]}): chỉ dùng tiếng AI chọn theo tên.")
+            return None
     py = ears()
     if not py or not items:
         return None
@@ -446,7 +468,7 @@ GEN_SECONDS = 47.0    # the longest sound kept for reuse is judged against this
 
 def _generators() -> list[dict]:
     """The sound models installed on this machine, best first."""
-    if config.rented():   # "GPU thuê": the rented machine makes sounds with MMAudio only (no Stable Audio there)
+    if config.rented() or _peer() is not None:   # "GPU thuê" / another machine: MMAudio only (no Stable Audio there)
         return []
     try:
         from ..setup import comfy
@@ -532,7 +554,7 @@ def mm_python() -> Path:
 def mm_ready() -> bool:
     """MMAudio installed here with its weights (fetched when it was installed), and not failing in this run (with "GPU
     thuê": on the rented machine)."""
-    if config.rented():
+    if config.rented() or _peer() is not None:
         return _GEN_FAILED.get("mmaudio", 0) < time.time()
     return (mm_python().exists() and (mm_home() / "weights" / f"mmaudio_{config.get('mmaudio_variant') or MM_VARIANT}.pth").exists()
             and _GEN_FAILED.get("mmaudio", 0) < time.time())
@@ -551,6 +573,14 @@ def mm_run(items: list[dict], log=print) -> dict:
             raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
         except (gpu_remote.GpuError, http.HttpError) as e:
             raise SfxError(f"MMAudio trên GPU thuê không chạy được: {e}") from e
+    peer = _peer()
+    if peer is not None:   # the video's sound step on another of the owner's machines (app/peerjob.py)
+        from .. import gpu_remote, peerjob
+
+        try:
+            return gpu_remote.sfx(items, config.get("mmaudio_variant") or MM_VARIANT, box=peerjob.box(peer, "sfx"))
+        except (peerjob.PeerError, ValueError, gpu_remote.GpuError, http.HttpError) as e:
+            raise SfxError(f"MMAudio trên máy {'phụ' if peer == '*' else peer} không chạy được: {e}") from e
     work = _store() / "mmaudio"
     work.mkdir(parents=True, exist_ok=True)
     result = work / "result.json"

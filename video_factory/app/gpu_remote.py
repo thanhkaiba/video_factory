@@ -136,6 +136,8 @@ def _marked(kind: str):
         def run(*a, **k):
             from . import rent
 
+            if k.get("box") is not None:   # another of the owner's machines (app/peerjob.py), not the rented one
+                return fn(*a, **k)
             with rent.doing(kind):
                 return fn(*a, **k)
         return run
@@ -161,10 +163,10 @@ def _saved(kind: str, spec: dict) -> tuple[str, dict | None]:
     return key, None
 
 
-def _send(kind: str, spec: dict, key: str, files: list[Path]) -> tuple[Box, str]:
+def _send(kind: str, spec: dict, key: str, files: list[Path], box: Box | None = None) -> tuple[Box, str]:
     """The job on the machine: the one it has under this key already (sent before this PC lost its answer), or sent
-    now with its files uploaded first."""
-    box = _box()
+    now with its files uploaded first. `box`: another of the owner's machines (app/peerjob.py), else the rented one."""
+    box = box or _box()
     jid = box.by_key(key)
     if jid:
         return box, jid
@@ -192,15 +194,16 @@ def _box() -> Box:
 
 # ---------------------------------------------------------------- the jobs the app's engines would have run here
 @_marked("tts")
-def tts(job: dict, tick: Callable[[int], None], log=None) -> dict:
-    """VoxCPM2 on the rented GPU. `job` is the very job app/pipeline/tts::_voxcpm_synth builds for voxcpm_worker.py
-    ({"refs": {key: {"wav", "text"}}, "items": [{"out", "ref", "parts"}], "cfg_value", "steps"}); each item's wav is
-    written to its "out" and tick(n) is called as the first n are there, as the local worker does."""
+def tts(job: dict, tick: Callable[[int], None], log=None, box: Box | None = None) -> dict:
+    """VoxCPM2 on the rented GPU (or, with `box`, on another of the owner's machines). `job` is the very job
+    app/pipeline/tts::_voxcpm_synth builds for voxcpm_worker.py ({"refs": {key: {"wav", "text"}}, "items": [{"out",
+    "ref", "parts"}], "cfg_value", "steps"}); each item's wav is written to its "out" and tick(n) is called as the first
+    n are there, as the local worker does."""
     files = [Path(r["wav"]) for r in job["refs"].values()]
     refs = {k: {**ref(Path(r["wav"])), "text": str(r.get("text") or "")} for k, r in job["refs"].items()}
     items = [{"name": f"{i:04d}.wav", "ref": it["ref"], "parts": list(it["parts"])} for i, it in enumerate(job["items"])]
     spec = {"refs": refs, "items": items, "cfg_value": job.get("cfg_value", 2.0), "steps": job.get("steps", 10)}
-    key, saved = _saved("tts", spec)
+    key, saved = _saved("tts", spec) if box is None else (r2.job_key("tts", spec), None)
     if saved is not None:   # read before this PC lost the machine: from R2
         for i, it in enumerate(items):
             _saved_file(key, it["name"], Path(job["items"][i]["out"]))
@@ -208,7 +211,7 @@ def tts(job: dict, tick: Callable[[int], None], log=None) -> dict:
         if log:
             log(f"VoxCPM2: {len(items)} câu đã đọc trên GPU thuê trước đó, lấy lại từ R2.")
         return {"items": len(items), "from_r2": True}
-    box, jid = _send("tts", spec, key, files)
+    box, jid = _send("tts", spec, key, files, box)
     got = 0
 
     def pull(j: dict) -> None:
@@ -226,14 +229,16 @@ def tts(job: dict, tick: Callable[[int], None], log=None) -> dict:
     secs = float(j.get("seconds") or time.time() - t0)
     audio = sum(_wav_seconds(Path(it["out"])) for it in job["items"])
     stats = {"items": len(items), "seconds": round(secs, 1), "audio_seconds": round(audio, 1), "rtf": round(secs / audio, 3) if audio else None}
-    _note("tts", secs, stats)
+    where = f"máy {box.peer}" if getattr(box, "peer", "") else "GPU thuê"
+    if not getattr(box, "peer", ""):
+        _note("tts", secs, stats)
     if log:
-        log(f"VoxCPM2 trên GPU thuê: {len(items)} câu, {audio:.0f} s giọng đọc trong {secs:.0f} s (RTF {stats['rtf']}).")
+        log(f"VoxCPM2 trên {where}: {len(items)} câu, {audio:.0f} s giọng đọc trong {secs:.0f} s (RTF {stats['rtf']}).")
     return stats
 
 
 @_marked("sfx")
-def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5) -> dict:
+def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5, box: Box | None = None) -> dict:
     """MMAudio on the rented GPU. `items` as app/pipeline/sfx::mm_run gets them ({key, prompt, negative, seconds, seed,
     video, image, out}); each sound made is written to its "out"; returns the worker's {key: {"ok"} | {"error"}}."""
     spec_items, files = [], []
@@ -248,7 +253,7 @@ def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5) -> d
                 row[slot] = None
         spec_items.append(row)
     spec = {"variant": variant, "steps": steps, "cfg": cfg, "items": spec_items}
-    key, saved = _saved("sfx", spec)
+    key, saved = _saved("sfx", spec) if box is None else (r2.job_key("sfx", spec), None)
     if saved is not None:
         res = dict(saved)
         for it in items:
@@ -256,15 +261,42 @@ def sfx(items: list[dict], variant: str, steps: int = 25, cfg: float = 4.5) -> d
                 _saved_file(key, f"{it['key']}.wav", Path(it["out"]))
         return res
     t0 = time.time()
-    box, jid = _send("sfx", spec, key, files)
+    box, jid = _send("sfx", spec, key, files, box)
     j = box.wait(jid)
     res = dict(j.get("result") or {})
     for it in items:
         if (res.get(str(it["key"])) or {}).get("ok"):
             box.fetch(jid, f"{it['key']}.wav", Path(it["out"]))
     box.drop(jid)
-    _note("sfx", float(j.get("seconds") or time.time() - t0), {"items": len(items)})
+    if not getattr(box, "peer", ""):
+        _note("sfx", float(j.get("seconds") or time.time() - t0), {"items": len(items)})
     return res
+
+
+def listen(items: list[dict], box: Box) -> dict:
+    """CLAP on another of the owner's machines (app/peerjob.py): items as app/pipeline/sfx::listen gets them ({key, path,
+    want, ambience}) -> {key: {p, cos} | {error}}."""
+    files, rows = [], []
+    for it in items:
+        p = Path(it["path"])
+        files.append(p)
+        rows.append({"key": str(it["key"]), "audio": ref(p), "want": str(it.get("want") or ""), "ambience": bool(it.get("ambience"))})
+    spec = {"items": rows}
+    box, jid = _send("listen", spec, r2.job_key("listen", spec), files, box)
+    j = box.wait(jid, timeout=3600)
+    box.drop(jid)
+    return dict(j.get("result") or {})
+
+
+def music(prompt: str, mood: str, seconds: float, out: Path, box: Box, seed: int | None = None, stretches: list | None = None) -> Path:
+    """ACE-Step on another of the owner's machines (app/peerjob.py): the same call as app/pipeline/music::generate,
+    made there with its own ComfyUI; the track lands at `out`."""
+    spec = {"prompt": prompt, "mood": mood, "seconds": float(seconds), "seed": seed, "stretches": stretches}
+    box, jid = _send("music", spec, r2.job_key("music", spec), [], box)
+    box.wait(jid, timeout=3 * 3600)
+    box.fetch(jid, "music.mp3", Path(out))
+    box.drop(jid)
+    return Path(out)
 
 
 @_marked("align")

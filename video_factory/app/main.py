@@ -3439,6 +3439,101 @@ def api_peer_lease(body: dict):
         _fail(e, 409)
 
 
+# Work another of the owner's machines sends here (app/peerjob.py): the rented GPU's protocol under /api/peer/gpu
+def _peer_who(request: Request) -> str:
+    who = str(request.headers.get("x-vf-peer") or "").strip()
+    if not who:
+        raise HTTPException(403, "Chỉ máy khác của chủ kênh mới gửi việc ở đây (thiếu X-VF-Peer).")
+    return who
+
+
+def _peer_job(request: Request, jid: str) -> dict:
+    from . import peerjob
+
+    who = _peer_who(request)
+    j = peerjob.STORE.get(jid)
+    if not j or j["who"] != who:
+        raise HTTPException(404, "Không có việc này.")
+    return j
+
+
+@app.api_route("/api/peer/gpu/blobs/{sha}", methods=["HEAD"])
+def peer_blob_head(sha: str, request: Request):
+    from . import peerjob
+
+    _peer_who(request)
+    return Response(status_code=200 if peerjob.has_blob(sha) else 404)
+
+
+@app.put("/api/peer/gpu/blobs/{sha}")
+async def peer_blob_put(sha: str, request: Request):
+    from . import peerjob
+
+    who = _peer_who(request)
+    try:
+        peerjob.admit(who)
+        n = peerjob.put_blob(sha, [await request.body()])
+    except peerjob.Refused as e:
+        raise HTTPException(409, str(e)) from None
+    except peerjob.JobError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"ok": True, "bytes": n}
+
+
+@app.post("/api/peer/gpu/jobs/{kind}")
+def peer_job_submit(kind: str, body: dict, request: Request):
+    from . import peerjob
+
+    who = _peer_who(request)
+    try:
+        peerjob.admit(who)
+        j = peerjob.STORE.submit(kind, body, who)
+    except peerjob.Refused as e:
+        raise HTTPException(409, str(e)) from None
+    except KeyError:
+        raise HTTPException(404, f"Máy này không làm việc loại {kind}.") from None
+    except peerjob.JobError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"id": j["id"]}
+
+
+@app.get("/api/peer/gpu/jobs/{jid}")
+def peer_job_view(jid: str, request: Request):
+    from . import peerjob
+
+    _peer_job(request, jid)
+    return peerjob.STORE.view(jid)
+
+
+@app.get("/api/peer/gpu/jobs/{jid}/files/{name}")
+def peer_job_file(jid: str, name: str, request: Request):
+    from . import peerjob
+
+    _peer_job(request, jid)
+    f = peerjob.STORE.file(jid, name)
+    if not f:
+        raise HTTPException(404, "Không có file này.")
+    return FileResponse(f)
+
+
+@app.delete("/api/peer/gpu/jobs/{jid}")
+def peer_job_drop(jid: str, request: Request):
+    from . import peerjob
+
+    _peer_job(request, jid)
+    return {"ok": peerjob.STORE.drop(jid)}
+
+
+@app.get("/api/peer/gpu/keys/job/{key}")
+def peer_job_by_key(key: str, request: Request):
+    from . import peerjob
+
+    j = peerjob.STORE.by_key(key, _peer_who(request))
+    if not j:
+        raise HTTPException(404, "Không có việc nào với khoá này.")
+    return {"id": j["id"]}
+
+
 @app.post("/api/peers/send")
 def api_peers_send(body: dict):
     """Send one of this machine's channels (settings, characters, book plan; no videos, no logins) to a machine around."""

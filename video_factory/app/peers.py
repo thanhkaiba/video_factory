@@ -31,17 +31,32 @@ _refused: dict = {}    # borrower: {peer url: when to ask again}
 _granted: dict = {}    # borrower: {peer url: when its lease was granted} (a scan older than that still says "not lent")
 
 
-def card() -> dict:
-    from . import jobs, updater
+def card_name() -> str:
+    return str(config.get("cloud_worker_name") or "").strip() or socket.gethostname()
 
-    name = str(config.get("cloud_worker_name") or "").strip() or socket.gethostname()
+
+def card() -> dict:
+    from . import jobs, peerjob, updater
+
+    name = card_name()
     try:
         comfy = int(str(config.get("comfy_url") or "").rsplit(":", 1)[-1].strip("/") or 8188)
     except ValueError:
         comfy = 8188
     return {"app": "video-factory", "name": name, "version": updater.version(), "working": int(jobs.working() or 0),
             "lend": bool(config.get("lend_gpu")) and not config.rented(), "comfy": comfy, "commands": bool(config.get("peer_commands")),
-            "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0, "comfy_up": _comfy_alive()}
+            "lent_to": lent(), "lent_until": _lease["until"] if lent() else 0, "comfy_up": _comfy_alive(),
+            "jobs": peerjob.VERSION, "can": _can()}
+
+
+def _can() -> dict:
+    """What this machine can run for another (peerjob: the voice, the sounds, the music), for the step's machine list."""
+    from . import peerjob
+
+    try:
+        return peerjob.can()
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _comfy_alive() -> bool:
@@ -73,6 +88,7 @@ def _look(p: dict) -> dict | None:
             "commands": bool(c.get("commands", True)),
             "working": int(c.get("working") or 0), "lend": bool(c.get("lend")), "free": not why, "why": why,
             "lent_to": str(c.get("lent_to") or ""), "comfy_up": bool(c.get("comfy_up", True)),
+            "jobs": int(c.get("jobs") or 0), "can": dict(c.get("can") or {}),
             "comfy_url": f"http://{p['ip']}:{int(c.get('comfy') or 8188)}"}
 
 
@@ -170,7 +186,10 @@ def helpers() -> list[str]:
     if not (config.get("helpers_on") and config.get("help_images")):
         return []
     now, out, me = time.time(), [], card()["name"]
+    pick = str(config.get("peer_pick") or "")   # the video's step runs on that machine only (app/steps.py)
     for p in scan():
+        if pick and pick != "*" and p.get("name") != pick:
+            continue
         url = p["url"]
         if url in _mine and p.get("lent_to") != me and _mem["at"] >= _granted.get(url, 0):   # the lender no longer counts it (unused, restarted)
             _mine.pop(url, None)
@@ -215,12 +234,21 @@ def _drawing_for_others() -> bool:
         return False
 
 
+def _jobs_for_others() -> bool:
+    from . import peerjob
+
+    try:
+        return peerjob.STORE.busy()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def lent() -> str:
     """Who this machine is lent to now ("" = nobody): the lease runs, and was used lately."""
     now = time.time()
     if not _lease["who"] or _lease["until"] <= now:
         return ""
-    if _drawing_for_others():
+    if _drawing_for_others() or _jobs_for_others():
         _lease["at"] = now
     if now - _lease["at"] > IDLE_END:
         _lease.update(who="", until=0.0, at=0.0)
@@ -246,6 +274,17 @@ def grant(who: str, minutes: float) -> dict:
     _lease.update(who=who, until=now + min(max(float(minutes or 0), 1) * 60, LEASE_MAX), at=now)
     _comfy_up()
     return {"until": _lease["until"], "who": who}
+
+
+def lease(p: dict) -> float:
+    """The borrower's side for a job (peerjob): the machine `p` around lent to this one for an hour (asked again when
+    less than 90 s are left). Returns until when. ValueError: refused (its own video first, lent to another)."""
+    url, now, me = p["url"], time.time(), card()["name"]
+    if _mine.get(url, 0) - now > 90 and p.get("lent_to") in ("", me):
+        return _mine[url]
+    got = _post(f"{url}/api/peer/lease", {"who": me, "minutes": 60}, {"X-VF-Peer": me.encode("ascii", "replace").decode()}, timeout=20)
+    _mine[url], _granted[url] = float(got.get("until") or 0), time.time()
+    return _mine[url]
 
 
 def _comfy_up() -> None:

@@ -275,6 +275,14 @@ def channel_overrides(cfg: dict, step: str = "") -> dict:
         out["gpu_rent"] = w == "rent"
     if w == "peer":   # drawn by the owner's other machines, never here: their 16 GB cards take Klein int8
         out.update(peer_only=True, helpers_on=True, help_images=True, image_workflow="flux3_klein_int8.json")
+        # the voice, the sounds and the music are sent there as jobs (app/peerjob.py); a video's step may name the
+        # machine (app/steps.py: where_peer), else any free one
+        picks = cfg.get("where_peer") if isinstance(cfg.get("where_peer"), dict) else {}
+        out["peer_pick"] = str(picks.get(step or "image") or "*")
+        if step in ("voice", "music"):
+            out["peer_step"] = True
+        if step == "clip":
+            out["help_clips"] = True
     if cfg.get("gpu_provider") in ("vast", "runpod"):
         out["gpu_provider"] = cfg["gpu_provider"]
     if cfg.get("image_qa") in ("on", "off"):   # the AI's look at each picture and clip, for this channel ("": the machine's)

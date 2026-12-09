@@ -1,0 +1,449 @@
+"""Work one of the owner's machines does for another: the voice (VoxCPM2), the sound effects (MMAudio), listening to
+them (CLAP) and the music (ACE-Step), run by the lender's own app with its own engines, the files sent back. The 1660
+reads VoxCPM2 ~40x slower than real time; the 4090 and 5070 read it in minutes (the owner, 2026-12-09: each step runs
+on the machine he picks for it).
+
+The protocol is the rented GPU's (gpubox/vf_gpu, app/gpu_remote.Box), under <peer app>/api/peer/gpu, so the borrower
+uses the same client for both:
+  HEAD/PUT  /blobs/<sha256>             a file the jobs read (a reference voice, a scene's picture or clip), sent once
+  POST      /jobs/<kind>                {spec} -> {"id"}: queued at once, run one at a time
+  GET       /jobs/<id>                  {"status": queued|running|done|error, "done", "total", "result", "files"}
+  GET       /jobs/<id>/files/<name>     a file it made
+  DELETE    /jobs/<id>                  the borrower has what it needs
+  GET       /keys/job/<key>             the job sent under that key (a borrower that lost its answer waits for it)
+Every request names the borrower (X-VF-Peer); a job is taken only from the machine the lender is lent to (peers.grant:
+by the hour, one at a time; a running job keeps the lease alive), never while the lender makes a video of its own.
+
+Kinds (spec as gpu_remote sends it to the rented GPU, plus two of the peers' own):
+  tts     {"refs": {key: {blob, ext, text}}, "items": [{name, ref, parts}], "cfg_value", "steps"}
+  sfx     {"variant", "steps", "cfg", "items": [{key, prompt, negative, seconds, seed, video, image}]}
+  listen  {"items": [{key, audio: {blob, ext}, want, ambience}]}              -> result {key: {p, cos} | {error}}
+  music   {"prompt", "mood", "seconds", "seed", "stretches"}                  -> file music.mp3
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+
+from . import config
+
+VERSION = 1          # what peers.card() says ("jobs"): an older app has no job API at all
+KINDS = ("tts", "sfx", "listen", "music")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+KEEP_S = 6 * 3600
+
+
+class JobError(ValueError):
+    """A request that cannot become a job (unknown kind, a file not sent, a bad name): HTTP 400."""
+
+
+class Refused(PermissionError):
+    """This machine takes no job from that one now (not lent to it, its own video first): HTTP 409."""
+
+
+# ---------------------------------------------------------------- the lender's side
+def root() -> Path:
+    return Path(config.DATA) / "peerjobs"
+
+
+def _blob_path(sha: str) -> Path:
+    if not SHA_RE.match(sha or ""):
+        raise JobError(f"not a sha256: {sha!r}")
+    return root() / "blobs" / sha
+
+
+def has_blob(sha: str) -> bool:
+    try:
+        return _blob_path(sha).is_file()
+    except JobError:
+        return False
+
+
+def put_blob(sha: str, chunks) -> int:
+    """A file sent by the borrower, kept only when its hash is the one it was sent under."""
+    dest = _blob_path(sha)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{sha}.{uuid.uuid4().hex}.part")
+    h, n = hashlib.sha256(), 0
+    try:
+        with open(tmp, "wb") as f:
+            for c in chunks:
+                n += len(c)
+                if n > 2048 * 1024 * 1024:
+                    raise JobError("file too large")
+                h.update(c)
+                f.write(c)
+        if h.hexdigest() != sha:
+            raise JobError("the file's sha256 is not the one in the address")
+        tmp.replace(dest)
+        return n
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _blob(ref: dict | None, work: Path, ext: str = "") -> Path:
+    """The sent file `ref` ({"blob", "ext"}) as a path with its extension (some readers go by it)."""
+    sha = str((ref or {}).get("blob") or "")
+    ext = str((ref or {}).get("ext") or ext).lower()
+    src = _blob_path(sha)
+    if not src.is_file():
+        raise JobError(f"file {sha[:12]} was not sent")
+    if ext and not EXT_RE.match(ext):
+        raise JobError(f"bad extension {ext!r}")
+    dst = work / "in" / (sha + ext)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not dst.exists():
+        shutil.copyfile(src, dst)
+    return dst
+
+
+def _name(n) -> str:
+    n = str(n or "")
+    if not NAME_RE.match(n):
+        raise JobError(f"bad file name {n!r}")
+    return n
+
+
+def _need(refs) -> None:
+    missing = [str((r or {}).get("blob") or "")[:12] for r in refs if r and not has_blob(str(r.get("blob") or ""))]
+    if missing:
+        raise JobError("files not sent: " + ", ".join(missing[:5]))
+
+
+def plan(kind: str, spec: dict) -> int:
+    """A request checked before it is queued; returns how many items it has."""
+    if not isinstance(spec, dict):
+        raise JobError("the job must be a JSON object")
+    if kind == "tts":
+        refs, items = spec.get("refs"), spec.get("items")
+        if not isinstance(refs, dict) or not isinstance(items, list) or not items:
+            raise JobError("tts needs refs and items")
+        for it in items:
+            _name(it.get("name"))
+            if it.get("ref") not in refs or not isinstance(it.get("parts"), list):
+                raise JobError("each item needs a known ref and its parts")
+        _need(refs.values())
+        return len(items)
+    if kind == "sfx":
+        items = spec.get("items")
+        if not isinstance(items, list) or not items:
+            raise JobError("sfx needs items")
+        for it in items:
+            _name(f"{it.get('key')}.wav")
+        _need([it.get("video") for it in items] + [it.get("image") for it in items])
+        return len(items)
+    if kind == "listen":
+        items = spec.get("items")
+        if not isinstance(items, list) or not items:
+            raise JobError("listen needs items")
+        _need([it.get("audio") for it in items])
+        return len(items)
+    if kind == "music":
+        if float(spec.get("seconds") or 0) <= 0:
+            raise JobError("music needs seconds")
+        return 1
+    raise KeyError(kind)
+
+
+def _free_card() -> None:
+    try:   # the picture models leave the card first: VoxCPM2 and MMAudio need several GB of it
+        from .setup import comfy
+
+        comfy.free_memory()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _run_tts(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import tts
+
+    if not tts.voxcpm_installed():
+        raise RuntimeError("VoxCPM2 chưa được cài trên máy này")
+    refs = {k: {"wav": str(_blob(r, work, ".wav")), "text": str(r.get("text") or "")} for k, r in spec["refs"].items()}
+    items = [{"out": str(out / _name(it["name"])), "ref": it["ref"], "parts": [str(x) for x in it["parts"]]} for it in spec["items"]]
+    job = {"model_dir": str(tts.voxcpm_model_dir()), "refs": refs, "items": items,
+           "cfg_value": float(spec.get("cfg_value") or 2.0), "steps": int(spec.get("steps") or 10), "optimize": bool(spec.get("optimize", False))}
+    _free_card()
+    tts._run_worker("voxcpm", "voxcpm_worker.py", job, work / "tts_job.json", progress)
+    return {"files": [Path(i["out"]).name for i in items]}
+
+
+def _run_sfx(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import sfx
+
+    items = []
+    for it in spec["items"]:
+        key = str(it["key"])
+        items.append({"key": key, "prompt": str(it.get("prompt") or ""), "negative": str(it.get("negative") or ""),
+                      "seconds": float(it.get("seconds") or 8.0), "seed": int(it.get("seed") or 1),
+                      "video": str(_blob(it["video"], work, ".mp4")) if it.get("video") else "",
+                      "image": str(_blob(it["image"], work, ".png")) if it.get("image") else "",
+                      "out": str(out / _name(f"{key}.wav"))})
+    with config.for_channel({"where": {"music": "local"}, "factory": "local"}):   # this machine's own MMAudio
+        return sfx.mm_run(items, log=lambda m: print(f"[peer sfx] {m}"))
+
+
+def _run_listen(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import sfx
+
+    items = [{"key": str(it["key"]), "path": str(_blob(it["audio"], work, str((it.get("audio") or {}).get("ext") or ".mp3"))),
+              "want": str(it.get("want") or ""), "ambience": bool(it.get("ambience"))} for it in spec["items"]]
+    with config.for_channel({"where": {"music": "local"}, "factory": "local"}):
+        got = sfx.listen(items, log=lambda m: print(f"[peer listen] {m}"))
+    if got is None:
+        raise RuntimeError("máy này không nghe thử được tiếng động (CLAP)")
+    return got
+
+
+def _run_music(spec: dict, work: Path, out: Path, progress) -> dict:
+    from .pipeline import music
+    from .setup import comfy
+
+    with config.for_channel({"where": {"music": "local"}, "factory": "local"}):
+        comfy.ensure_running(lambda m: print(f"[peer music] {m}"), {"music"})
+        seed = spec.get("seed")
+        music.generate(str(spec.get("prompt") or ""), str(spec.get("mood") or ""), float(spec["seconds"]), out / "music.mp3",
+                       seed=int(seed) if seed is not None else None, stretches=spec.get("stretches") or None)
+    return {"files": ["music.mp3"]}
+
+
+RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music}
+
+
+class Store:
+    """The jobs this machine runs for another, one at a time, each in its own folder (kept KEEP_S after it ends)."""
+
+    def __init__(self, runners: dict | None = None):
+        self.runners = runners or RUNNERS
+        self._jobs: dict[str, dict] = {}
+        self._lock = threading.Lock()
+        self._q: list[str] = []
+        self._cv = threading.Condition(self._lock)
+        self._thread: threading.Thread | None = None
+        self._cancel: set[str] = set()
+
+    def submit(self, kind: str, spec: dict, who: str) -> dict:
+        if kind not in self.runners:
+            raise KeyError(kind)
+        total = plan(kind, spec)
+        jid = uuid.uuid4().hex[:16]
+        d = root() / "jobs" / jid
+        (d / "out").mkdir(parents=True, exist_ok=True)
+        (d / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        job = {"id": jid, "kind": kind, "who": who, "key": str(spec.get("key") or ""), "status": "queued", "done": 0,
+               "total": total, "error": "", "result": {}, "created": time.time(), "started": 0.0, "finished": 0.0, "dir": str(d)}
+        with self._cv:
+            self._jobs[jid] = job
+            self._q.append(jid)
+            self._cv.notify()
+            if not self._thread or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._loop, daemon=True, name="peer-jobs")
+                self._thread.start()
+        return job
+
+    def get(self, jid: str) -> dict | None:
+        with self._lock:
+            return self._jobs.get(jid)
+
+    def view(self, jid: str) -> dict | None:
+        j = self.get(jid)
+        if not j:
+            return None
+        outd = Path(j["dir"]) / "out"
+        files = sorted(p.name for p in outd.iterdir() if p.is_file()) if outd.is_dir() else []
+        return {k: j[k] for k in ("id", "kind", "status", "done", "total", "error", "created", "started", "finished")} | {
+            "result": j["result"] if j["status"] == "done" else {}, "files": files,
+            "seconds": round((j["finished"] or time.time()) - j["started"], 2) if j["started"] else 0.0}
+
+    def file(self, jid: str, name: str) -> Path | None:
+        j = self.get(jid)
+        if not j or not NAME_RE.match(name or ""):
+            return None
+        p = Path(j["dir"]) / "out" / name
+        return p if p.is_file() else None
+
+    def by_key(self, key: str, who: str = "") -> dict | None:
+        if not key:
+            return None
+        with self._lock:
+            rows = [j for j in self._jobs.values() if j["key"] == key and j["status"] != "error" and (not who or j["who"] == who)]
+        return max(rows, key=lambda j: j["created"]) if rows else None
+
+    def drop(self, jid: str) -> bool:
+        j = self.get(jid)
+        if not j:
+            return False
+        self._cancel.add(jid)
+        if j["status"] in ("done", "error"):
+            self._remove(jid)
+        return True
+
+    def busy(self) -> bool:
+        with self._lock:
+            return any(j["status"] in ("queued", "running") for j in self._jobs.values())
+
+    def _remove(self, jid: str) -> None:
+        with self._lock:
+            j = self._jobs.pop(jid, None)
+        if j:
+            shutil.rmtree(j["dir"], ignore_errors=True)
+        self._cancel.discard(jid)
+
+    def cleanup(self, now: float | None = None) -> int:
+        now = now or time.time()
+        with self._lock:
+            old = [j["id"] for j in self._jobs.values() if j["status"] in ("done", "error") and j["finished"] and now - j["finished"] > KEEP_S]
+        for jid in old:
+            self._remove(jid)
+        return len(old)
+
+    def _loop(self) -> None:
+        while True:
+            with self._cv:
+                while not self._q:
+                    self._cv.wait(timeout=60)
+                    if not self._q:
+                        self.cleanup()
+                jid = self._q.pop(0)
+            self.run_one(jid)
+
+    def run_one(self, jid: str) -> None:
+        j = self.get(jid)
+        if not j:
+            return
+        if jid in self._cancel:
+            j.update(status="error", error="cancelled", finished=time.time())
+            self._remove(jid)
+            return
+        d = Path(j["dir"])
+        work = d / "work"
+        work.mkdir(parents=True, exist_ok=True)
+        j.update(status="running", started=time.time())
+
+        def progress(n: int) -> None:
+            if jid in self._cancel:
+                raise RuntimeError("cancelled")
+            j["done"] = max(j["done"], min(int(n), j["total"] or int(n)))
+
+        try:
+            spec = json.loads((d / "spec.json").read_text(encoding="utf-8"))
+            j["result"] = self.runners[j["kind"]](spec, work, d / "out", progress) or {}
+            j.update(status="done", done=j["total"], finished=time.time())
+        except Exception as e:  # noqa: BLE001 - one job failing never stops the next
+            print(f"[peer jobs] {j['kind']} {jid} lỗi: {e}\n{traceback.format_exc()[-1200:]}")
+            j.update(status="error", error=f"{type(e).__name__}: {str(e)[:1500]}", finished=time.time())
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            if jid in self._cancel:
+                self._remove(jid)
+
+
+STORE = Store()
+
+
+def can() -> dict:
+    """What this machine can run for another, engine by engine (files only: cheap enough for every card)."""
+    out = {"voxcpm": False, "mmaudio": False, "clap": False, "comfy": False}
+    try:
+        from .pipeline import tts
+
+        out["voxcpm"] = bool(tts.voxcpm_installed())
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .pipeline import sfx
+
+        out["mmaudio"] = bool(sfx.mm_python().exists())
+        out["clap"] = sfx.ears_known()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .setup import comfy
+
+        out["comfy"] = bool(comfy.installed())
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def admit(who: str) -> None:
+    """May the machine `who` give this one a job now? It must hold the lease (asked for one now when it does not)."""
+    from . import peers
+
+    who = str(who or "").strip()[:80]
+    if not who:
+        raise Refused("Thiếu tên máy gửi việc (X-VF-Peer).")
+    if peers.lent() == who:
+        return
+    try:
+        peers.grant(who, 60)
+    except ValueError as e:
+        raise Refused(str(e)) from e
+
+
+# ---------------------------------------------------------------- the borrower's side
+class PeerError(RuntimeError):
+    pass
+
+
+def box(name: str, kind: str = ""):
+    """The client for the machine `name` around (its lease asked for first), as gpu_remote.Box."""
+    from . import gpu_remote, peers
+
+    p = find(name, kind)
+    me = peers.card_name()
+
+    class PeerBox(gpu_remote.Box):
+        peer = p["name"]
+
+        @property
+        def headers(self) -> dict:
+            return {"X-VF-Peer": me.encode("ascii", "replace").decode()}
+
+    peers.lease(p)
+    return PeerBox(f"{p['url']}/api/peer/gpu", "", poll=3.0)
+
+
+def find(name: str = "", kind: str = "") -> dict:
+    """The machine named `name` among those around (or, with "" / "*", the first free one that runs `kind`)."""
+    from . import peers
+
+    around = peers.scan()
+    name = "" if name in ("", "*") else name
+    if name:
+        p = next((x for x in around if x.get("name") == name), None)
+        if not p:
+            raise PeerError(f"Không thấy máy {name} đang bật trong các máy xung quanh.")
+    else:
+        ok = [x for x in around if x.get("free") and int(x.get("jobs") or 0) >= VERSION and _runs(x, kind)]
+        if not ok:
+            raise PeerError("Không có máy phụ nào đang rảnh nhận việc này.")
+        p = ok[0]
+    if int(p.get("jobs") or 0) < VERSION:
+        raise PeerError(f"Máy {p['name']} chạy bản cũ, chưa nhận được việc từ máy khác: cập nhật máy đó trước.")
+    if not p.get("free") and p.get("lent_to") != peers.card_name():
+        raise PeerError(f"Máy {p['name']} đang bận ({p.get('why') or 'không cho mượn'}).")
+    return p
+
+
+def _runs(p: dict, kind: str) -> bool:
+    c = p.get("can") or {}
+    need = {"tts": "voxcpm", "sfx": "mmaudio", "listen": "clap", "music": "comfy"}.get(kind)
+    return not need or bool(c.get(need, False))
+
+
+def target() -> str | None:
+    """The machine this step of the video runs on, when it is another of the owner's machines: its name ("*": any
+    free one); None when the step runs here or on the rented GPU (config.channel_overrides: peer_step, peer_pick)."""
+    if not config.get("peer_step"):
+        return None
+    return str(config.get("peer_pick") or "*")

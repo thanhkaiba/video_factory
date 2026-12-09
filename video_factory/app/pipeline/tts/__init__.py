@@ -234,7 +234,10 @@ def _voxcpm_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
     named = {m.group(1) for t, _ in items if (m := _VOICE_MARK.match(t))}
     if not default and not named:
         raise TTSError("Kênh dùng VoxCPM2 nhưng chưa chọn giọng. Tải bộ giọng lên ở portal (Giọng của tôi) rồi chọn trong cài đặt kênh.")
-    if not config.rented() and not voxcpm_installed():
+    from ... import peerjob
+
+    peer = None if config.rented() else peerjob.target()   # the video's voice step on another of the owner's machines
+    if not config.rented() and peer is None and not voxcpm_installed():
         raise TTSError("VoxCPM2 chưa được cài trên máy này. Vào trang Hệ thống để cài.")
     voices: dict[str, dict] = {}
     try:
@@ -260,6 +263,14 @@ def _voxcpm_synth(items: list[Item], cfg: dict, tick: Callable[[int], None]) -> 
             gpu_remote.tts(job, tick)
         except gpu_remote.GpuError as e:
             raise TTSError(f"VoxCPM2 trên GPU thuê lỗi: {e}") from e
+        return
+    if peer is not None:   # the same job, read by that machine's own VoxCPM2 (app/peerjob.py); each wav lands at its "out"
+        from ... import gpu_remote, http as _http
+
+        try:
+            gpu_remote.tts(job, tick, box=peerjob.box(peer, "tts"))
+        except (peerjob.PeerError, ValueError, gpu_remote.GpuError, _http.HttpError) as e:
+            raise TTSError(f"VoxCPM2 trên máy {'phụ' if peer == '*' else peer} lỗi: {e}") from e
         return
     _run_worker("voxcpm", "voxcpm_worker.py", job, items[0][1].parent / "tts_job.json", tick)
 
