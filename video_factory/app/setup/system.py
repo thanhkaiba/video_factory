@@ -399,6 +399,37 @@ def install_mmaudio(log) -> None:
     log("MMAudio đã chạy được.")
 
 
+def _clap_ok() -> bool:
+    """Cheap: the listener's own environment is here, or an engine was already found able to listen (no probe run)."""
+    v = sfx.clap_home() / ".venv"
+    return _venv_python(v).exists() or bool(sfx._EARS.get("py"))
+
+
+def install_clap(log) -> None:
+    """The sound step's ears: CLAP (laion/clap-htsat-unfused) in a small environment of its own, so a machine whose GPU
+    work is rented (no ComfyUI, no voice engine) can still listen to each sound effect before it goes into a video.
+    PyTorch for the CPU is enough: a few dozen short sounds per video."""
+    venv = sfx.clap_home() / ".venv"
+    _make_venv(venv, log)
+    py = _venv_python(venv)
+    log("Cài PyTorch (bản CPU) và transformers cho tai nghe tiếng động...")
+    _pip(py, ["torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cpu"], log)
+    _pip(py, ["transformers", "numpy"], log)
+    log("Tải model CLAP lần đầu (~600 MB)...")
+    cache = sfx.clap_home() / "hf"
+    model = config.get("sfx_listen_model") or "laion/clap-htsat-unfused"
+    r = subprocess.run([str(py), "-c", "import sys; from transformers import ClapModel, ClapProcessor; "
+                        "ClapModel.from_pretrained(sys.argv[1]); ClapProcessor.from_pretrained(sys.argv[1])", model],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env={**os.environ, "HF_HOME": str(cache)}, timeout=3600)
+    if r.returncode != 0:
+        raise RuntimeError("CLAP chưa tải được: " + (r.stderr or r.stdout)[-300:])
+    sfx._EARS.clear()
+    if not sfx.ears():
+        raise RuntimeError("Đã cài nhưng máy vẫn chưa nghe được tiếng động (CLAP).")
+    log("Máy đã nghe được tiếng động (CLAP).")
+
+
 def install_vieneu(log) -> None:
     venv = config.TOOLS / "engines" / "vieneu" / ".venv"
     _make_venv(venv, log)
@@ -795,6 +826,7 @@ INSTALLERS = {
     "tts_fish_voices": ("Tạo giọng mẫu cho Fish từ các giọng VieNeu", install_fish_voices),
     "music_local": ("Cài MusicGen trên máy", install_musicgen),
     "sfx_mmaudio": ("Cài MMAudio (tiếng động theo hình)", install_mmaudio),
+    "sfx_clap": ("Cài tai nghe tiếng động (CLAP)", install_clap),
     "tts_aivis": ("Cài AivisSpeech Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("aivis")(log)),
     "tts_voicevox": ("Cài VOICEVOX Engine (giọng tiếng Nhật)", lambda log: __import__("app.setup.jpvoice", fromlist=["x"]).install("voicevox")(log)),
 }
@@ -1178,6 +1210,8 @@ def status() -> list[dict]:
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_aivis", "title": "AivisSpeech (tự nhiên nhất)", **engine("aivis"), "install": True, "link": "https://aivis-project.com/", "hint": "Bấm Cài: app tự tải AivisSpeech Engine (~0,3 GB + giọng mặc định), giải nén và tự bật ở cổng 10101 khi cần."},
         {"group": "Giọng đọc tiếng Nhật", "key": "tts_voicevox", "title": "VOICEVOX (giọng nhân vật)", **engine("voicevox"), "install": True, "link": "https://voicevox.hiroshiba.jp/", "hint": "Bấm Cài: app tự tải VOICEVOX Engine (bản NVIDIA ~3 GB nếu máy có card NVIDIA, bản CPU ~1,9 GB), giải nén và tự bật ở cổng 50021 khi cần."},
         *[{"group": "Phụ đề & thumbnail", "key": "fonts_" + code, "title": "Font " + lang["label"], **font(code), "install": bool(lang["fonts"]["download"])} for code, lang in languages.all().items()],
+        {"group": "Tiếng động", "key": "sfx_clap", "title": "Tai nghe tiếng động (CLAP): máy nghe thử từng tiếng động trước khi dùng; thiếu nó thì bước âm thanh DỪNG (~1 GB, chạy bằng CPU)",
+         "ok": _clap_ok(), "detail": "đã có" if _clap_ok() else "chưa có: bấm Cài", "install": True},
         {"group": "Tiếng động", "key": "sfx_mmaudio", "title": "MMAudio (tạo tiếng động theo đúng hình và clip của cảnh, ~10 GB kèm PyTorch, cần card NVIDIA 8 GB; model chỉ được phép dùng phi thương mại - CC BY-NC)",
          "ok": sfx.mm_ready() or None, "detail": "đã cài" if sfx.mm_ready() else "chưa cài",
          "install": True, "optional": True, "link": "https://github.com/hkchengrex/MMAudio", "link_text": "Trang model"},

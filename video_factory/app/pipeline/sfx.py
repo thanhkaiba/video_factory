@@ -10,7 +10,7 @@ that IS that sound or rejects them all - a scene without an effect is better tha
 Then the machine LISTENS (listen(), CLAP on this machine's GPU): each of the editor's picks is heard and compared
 with the wanted sound and with what it must not be (music, a voice, a game effect, beeps...); only a recording that
 clearly is the wanted sound is used, and a sound heard alone (the narrator waits for it) must be surer still. A
-machine with nothing to listen with keeps the editor's choice but never lets a sound play alone.
+machine with nothing to listen with (no CLAP) STOPS the sound step and says so: no sound is used unheard.
 The chosen file is then cut to start on the sound itself, cleaned (no rumble, no harsh top, no click) and brought to
 a common loudness - by its average, so a long sound is never as loud as the voice.
 """
@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 from .. import config, costs, http, llm, proc, providers
+from ..preflight_steps import PreflightError
 
 API = "https://api.openverse.org/v1/audio/"
 _STOP = set(
@@ -38,6 +39,10 @@ _STOP = set(
 
 class SfxError(RuntimeError):
     pass
+
+
+class NoEars(SfxError, PreflightError):
+    """This machine cannot listen to sound effects: the sound step stops (a plain stop, not a fault to work around)."""
 
 
 def enabled() -> bool:
@@ -347,13 +352,32 @@ def _probe(py: Path) -> bool:
         return False
 
 
+def clap_home() -> Path:
+    """The listener's own small environment (torch + transformers), installed by "sfx_clap" on a machine that has no
+    other engine to borrow one from (a PC whose GPU work is all rented)."""
+    return config.TOOLS / "engines" / "clap"
+
+
+def no_ears_reason() -> str:
+    """Why this machine cannot listen to sound effects, in the owner's words ('' when it can)."""
+    import socket
+
+    if ears():
+        return ""
+    who = "Máy " + (str(config.get("cloud_worker_name") or "").strip() or socket.gethostname() or "này")
+    if config.get("sfx_listen") is False:
+        return f"{who} đang tắt nghe thử tiếng động (sfx_listen): bật lại, hoặc tắt tiếng động của kênh."
+    return (f"{who} chưa có CLAP để nghe tiếng động: chọn tiếng mà không nghe thì sai tiếng. Vào Hệ thống → "
+            "\"Cài tai nghe tiếng động (CLAP)\", hoặc tắt tiếng động của kênh.")
+
+
 def ears() -> Path | None:
     """A Python on this machine that can run the listener (an engine's own, with torch and transformers), or None."""
     if config.get("sfx_listen") is False:
         return None
     if "py" in _EARS and time.time() - _EARS.get("at", 0) < 3600:
         return _EARS["py"]
-    cands: list[Path] = []
+    cands: list[Path] = [clap_home() / ".venv" / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python")]
     try:
         from ..setup import comfy
 
@@ -361,7 +385,7 @@ def ears() -> Path | None:
             cands.append(Path(comfy.python_exe()))
     except Exception:  # noqa: BLE001
         pass
-    for name in ("musicgen", "vieneu", "f5", "f5vi", "vietsub"):
+    for name in ("musicgen", "vieneu", "f5", "f5vi", "vietsub", "voxcpm", "kokoro"):
         v = config.TOOLS / "engines" / name / ".venv"
         cands.append(v / ("Scripts/python.exe" if config.IS_WINDOWS else "bin/python"))
     seen_file = _store() / "ears.json"
@@ -384,10 +408,14 @@ def ears() -> Path | None:
 
 
 def listen(items: list[dict], log=print) -> dict | None:
-    """items: [{key, path, want, ambience}] -> {key: {p, cos} or {error}}; None when this machine cannot listen."""
-    py = ears()
-    if not py or not items:
+    """items: [{key, path, want, ambience}] -> {key: {p, cos} or {error}}; None only for no items. A machine that cannot
+    listen, or a listener that does not run, STOPS the sound step (SfxError): a sound never goes into a video unheard
+    (the owner, 2026-12-09: the 1660 had no CLAP and the sounds were picked by their names alone)."""
+    if not items:
         return None
+    py = ears()
+    if not py:
+        raise NoEars(no_ears_reason())
     work = _store() / "listen"
     work.mkdir(exist_ok=True)
     job = {"ffmpeg": config.find_tool("ffmpeg"), "model": config.get("sfx_listen_model") or "laion/clap-htsat-unfused",
@@ -411,9 +439,9 @@ def listen(items: list[dict], log=print) -> dict | None:
     proc.check()
     scores = _json(work / "scores.json", None)
     if p.returncode != 0 or not isinstance(scores, dict):
-        log("Chưa nghe thử được tiếng động (" + (" ".join(tail)[-200:] or f"mã lỗi {p.returncode}") + "): chỉ dùng tiếng AI chọn theo tên, không để tiếng nào vang một mình.")
-        _EARS.update(py=None, at=time.time())   # do not try again for this video
-        return None
+        _EARS.clear()   # looked for again next time (an engine may have been repaired meanwhile)
+        raise NoEars("CLAP không nghe thử được tiếng động (" + (" ".join(tail)[-200:] or f"mã lỗi {p.returncode}")
+                       + "): dừng bước âm thanh thay vì chọn tiếng mà không nghe.")
     return scores
 
 
@@ -1003,10 +1031,7 @@ def _round(cues: list[dict], left: list[int], lookup, out: dict[int, Path], log,
     scores = listen([{"key": f"{k}:{t}", "path": str(raw), "want": c["want"], "ambience": c.get("ambience", False)} for t, (k, c, _, raw) in enumerate(tries)], log)
     best: dict[int, tuple] = {}
     for t, (k, c, cand, raw) in enumerate(tries):
-        if scores is None:   # nothing to listen with: the editor's first choice, never one heard alone (see find)
-            best.setdefault(k, (0.0, cand, raw, None))
-            continue
-        s = scores.get(f"{k}:{t}") or {}
+        s = (scores or {}).get(f"{k}:{t}") or {}   # (listen() raises rather than return nothing for these tries)
         need = P_ALONE if c.get("beat") else P_EFFECT
         if "error" in s or float(s.get("p") or 0) < need or float(s.get("cos") or 0) < COS_MIN:
             _forget(cand, c["want"])
@@ -1040,6 +1065,8 @@ def find(cues: list[dict], log=print, heard: dict | None = None) -> dict[int, Pa
     what the library still lacks."""
     out: dict[int, Path] = {}
     heard = heard if heard is not None else {}
+    if cues and not ears():   # never chosen by name alone: the step stops and says why (preflight_steps.music)
+        raise NoEars(no_ears_reason())
     _round(cues, list(range(len(cues))), local, out, log, heard)
     here = len(out)
     left = [k for k in range(len(cues)) if k not in out]
