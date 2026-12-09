@@ -3152,7 +3152,13 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
 
 
 def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list[Path]) -> tuple[bool, str, int]:
+    from .. import scenetests
+
     faces = [(n, f) for n, f in scene.get("faces") or [] if Path(f).exists()]
+    tests = scene.get("tests_image") or []   # the director's tests for this picture (app/scenetests.py)
+    schema = FACE_SCHEMA if faces else CHECK_SCHEMA
+    if tests:
+        schema = {**schema, "properties": {**schema["properties"], "tests": scenetests.RESULT}, "required": [*schema["required"], "tests"]}
     out = _ask(
         "You check one AI-made illustration of a narrated video against what it should show. The picture is on screen "
         "for 3-6 seconds, small on a phone. First write `seen`: what is actually in the picture, in one plain sentence "
@@ -3233,9 +3239,13 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
             "picture of the story draws them with THESE faces. `face_wrong`: one of them, facing the viewer, has clearly "
             "another face than their character picture - another face shape, another age (younger and smoother, or "
             "older), other features or brows - or another drawing style than the rest of the picture. A changed "
-            "expression is not face_wrong.") if faces else ""),
-        FACE_SCHEMA if faces else CHECK_SCHEMA,
-        max_tokens=2000,
+            "expression is not face_wrong.") if faces else "")
+        + (("\nTHE DIRECTOR'S TESTS for this picture, written before it was drawn so that their intent is not misread. "
+            "Answer EVERY test in `tests` (its id, `passed` true or false, and in `seen` what you see that decides it), "
+            "judging only what the test says, from what you can see; a test you cannot decide from the picture is "
+            "passed:\n" + scenetests.ask_words(tests)) if tests else ""),
+        schema,
+        max_tokens=2600 if tests else 2000,
         images=[image_path, *halves, *(Path(f) for _, f in faces)],
     )
     try:
@@ -3249,8 +3259,14 @@ def _check_image_scored(image_path: Path, scene: dict, period: str, halves: list
         hard.append("people_wrong")                       # bigger than her son - and the check said "passed at once"
     if out.get("face_wrong") and faces:   # the owner on Tập 4 scene 6: Thảo not her picture's face, another style
         hard.append("face_wrong")
+    must, _soft = scenetests.failed(tests, out.get("tests"))   # a must the director wrote, failed: the picture is redrawn
+    if must:
+        hard.append("tests")
     if not hard:
         return True, "", max(score, 7)
+    if must:
+        said = str(out.get("problem") or "").strip()
+        return False, (said + " " if said else "") + "Director's tests failed: " + scenetests.fault_words(must), min(score, 5)
     # One reviewer: a rejected picture is rejected. (Tập 4 had an advocate argue back and the check answer it - two
     # more AI calls per rejection; the owner, 2026-12-09: one reviewer, no debate. Lessons saved then are still read.)
     return False, str(out.get("problem") or out.get("small_flaws") or ", ".join(hard)), min(score, 5)
@@ -3304,6 +3320,11 @@ def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tupl
     """An AI clip (image-to-video) looked at as six frames from its start to its end, left to right. The video model
     invents: a person walks in who was not in the picture, a basket or a pot slides across the floor by itself, a face
     turns into another one. The picture itself was already checked: only what the motion did wrong is judged here."""
+    from .. import scenetests
+
+    tests = scene.get("tests_clip") or scenetests.of(scene, "clip")   # the director's test of the motion
+    schema = CLIP_SCHEMA if not tests else {**CLIP_SCHEMA, "properties": {**CLIP_SCHEMA["properties"], "tests": scenetests.RESULT},
+                                            "required": [*CLIP_SCHEMA["required"], "tests"]}
     out = _ask(
         "You check a 5-second AI-animated clip of a narrated video, made from a still picture that was already approved. "
         "You see SIX frames of it side by side, about a second apart, left to right in time: the first is the approved picture, the last is "
@@ -3326,12 +3347,19 @@ def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tupl
         + (f"\nThe channel owner rejected an earlier clip of this scene for: \"{scene['clip_fault']}\". The same fault "
            "again is a fault (put it under the field it belongs to)." if scene.get("clip_fault") else "")
         + ("\nThe channel owner rejected clips of this channel for these faults, in their words; any of them here is a fault:\n"
-           + "\n".join(f"- {r}" for r in rules[:12]) if rules else ""),
-        CLIP_SCHEMA,
-        max_tokens=1500,
+           + "\n".join(f"- {r}" for r in rules[:12]) if rules else "")
+        + (("\nTHE DIRECTOR'S TESTS for this clip's motion, written before it was made so that their intent is not misread. "
+            "Answer EVERY test in `tests` (its id, `passed` true or false, and in `seen` what the frames show that decides "
+            "it); a test you cannot decide from the frames is passed:\n" + scenetests.ask_words(tests)) if tests else ""),
+        schema,
+        max_tokens=1900 if tests else 1500,
         images=[strip],
     )
     hard = [k for k in ("new_people", "things_move", "melts") if out.get(k)]
+    must, _soft = scenetests.failed(tests, out.get("tests"))   # a must the director wrote, failed: the clip is made again
+    if must:
+        said = str(out.get("problem") or "").strip()
+        return False, (said + " " if said else "") + "Director's tests failed: " + scenetests.fault_words(must)
     return (not hard), str(out.get("problem") or ", ".join(hard))
 
 

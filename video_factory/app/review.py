@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 
-from . import jobs
+from . import jobs, scenetests
 
 MAX_PNG = 12 * 1024 * 1024
 TOOLS = ("pen", "line", "arrow", "rect", "ellipse", "text")
@@ -213,6 +213,8 @@ def board(vid: int) -> dict:
                                 for f in sc.get("layout") or [] if isinstance(f, dict)],
                      "risks": risk, "changed": i in changed,
                      "sure": sure[i] if i < len(sure) else None, "refs": _refs(cid, sc) if cid else [],
+                     "tests": [{"vi": t.get("vi") or t.get("what"), "on": t.get("on"), "must": t.get("must")}
+                               for t in scenetests.of(sc, "image") + scenetests.of(sc, "clip")],
                      "previz": (root / "previz" / f"{i:03d}.png").stat().st_mtime if (root / "previz" / f"{i:03d}.png").exists() else 0,
                      "img": fr.stat().st_mtime if fr.exists() else 0, "sketch": sk.stat().st_mtime if sk.exists() else 0,
                      "top": top.stat().st_mtime if top.exists() else 0,

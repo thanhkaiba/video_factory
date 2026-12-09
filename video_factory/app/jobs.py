@@ -1173,6 +1173,19 @@ def _before_board(vid: int, sb: dict, log, only: list[int] | None = None) -> Non
             raise
         except Exception as e:  # noqa: BLE001 - read again before the drawing
             log(f"Chưa soát được lời tả ({str(e)[:120]}); sẽ soát lại trước khi vẽ.")
+    # the director's tests of each scene, on the words as they will be drawn (after the review above): the picture and
+    # clip checks answer them one by one (app/scenetests.py; the owner, 2026-12-09)
+    if cfg.get("scene_tests", True) is not False:
+        from . import scenetests
+
+        try:
+            todo = [i for i in (only if only is not None else range(len(sb["scenes"]))) if not scene_files(vid, i)[1].exists()]
+            if todo and scenetests.write(ch, sb, todo, log):
+                save_storyboard(vid, sb)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the checks run as before without them
+            log(f"Chưa viết được bài kiểm tra cảnh ({str(e)[:120]}).")
 
 
 def _board_gate(vid: int, ch: dict, sb: dict, log, step: str = "board") -> None:
@@ -1633,6 +1646,9 @@ def _seen_as(sb: dict, sc: dict) -> dict:
 
     sc["live_note"] = str(rules.hook("check_note", "", sc) or "")   # data/rules/hooks.py, read live
     said = sets.drawn_words(sc, sb)   # the same words the drawing got (those written from the computed blocking, when it has them)
+    from . import scenetests
+
+    sc["tests_image"] = scenetests.of(sc, "image")   # the director's tests, read before the words are changed below
     return {**sc, "image_prompt": f"{said} The place: {here}" if here else said}
 
 

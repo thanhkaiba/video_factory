@@ -127,6 +127,7 @@
         ${said}
         <div class="bd-who">${who || '<span class="muted">Không có người trong khung</span>'}${extras ? `<span class="bd-chip bd-extra">+${extras} người qua đường</span>` : ""}</div>
         ${(r.refs || []).length ? `<div class="bd-refs" aria-label="Ảnh model sẽ nhận">${r.refs.map((x) => `<figure class="bd-ref${x.ok ? "" : " bad"}">${x.url ? `<img loading="lazy" decoding="async" alt="" src="${esc(small(x.url, 160))}">` : '<span class="bd-ref-miss">?</span>'}<figcaption>${esc(x.label)}${x.why ? `<b>${esc(x.why)}</b>` : ""}</figcaption></figure>`).join("")}</div>` : ""}
+        ${(r.tests || []).length ? `<div class="bd-tests" aria-label="Bài kiểm tra của đạo diễn"><b>Bài kiểm tra của đạo diễn</b><ul>${r.tests.map((t) => `<li>${t.on === "clip" ? '<span class="bd-t-on">clip</span>' : ""}${esc(t.vi)}${t.must ? '<span class="bd-t-must" title="Trượt điều này thì vẽ lại">bắt buộc</span>' : ""}</li>`).join("")}</ul></div>` : ""}
         ${r.sure ? `<details class="bd-sure"><summary>Đạo diễn tự tin <b>${r.sure.pct}%</b> cảnh này không phải vẽ lại${r.sure.clip != null ? ` (ảnh ${r.sure.image}% · clip ${r.sure.clip}%)` : ""}</summary><ul>${r.sure.checks.map((x) => `<li class="${x.ok ? "ok" : "no"}">${x.ok ? "✓" : "⚠"} ${esc(x.what)}</li>`).join("")}</ul></details>` : r.risks.length ? `<ul class="bd-risk">${r.risks.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
         ${note}
         <button type="button" class="btn small" data-open="${r.i}">${r.comment || r.marks ? "Sửa góp ý" : "Góp ý / khoanh vùng"}</button>

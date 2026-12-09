@@ -182,6 +182,14 @@ def scene(sb: dict, i: int, cid: int | None = None, lessons: list[str] | None = 
         checks.append({"ok": ok, "what": f"Đã soát lời tả với {len(lessons)} bài học của kênh" if ok else "Chưa soát lời tả với các bài học của kênh"})
         if not ok:
             lo -= math.log(EASE)
+    # the director's tests (app/scenetests.py): shown, not scored yet - no video has been checked with them to learn from
+    try:
+        from . import scenetests
+
+        n = len(scenetests.of(sc, "image")) + len(scenetests.of(sc, "clip"))
+        checks.append({"ok": bool(n), "what": f"Đạo diễn đã viết {n} bài kiểm tra, bước soát chấm từng bài" if n else "Chưa có bài kiểm tra của đạo diễn"})
+    except Exception:  # noqa: BLE001
+        pass
     p_img = 1 / (1 + math.exp(-lo))
 
     # the clip: what the clip model gets wrong (Tập 4's clip run, owner_clip_faults)

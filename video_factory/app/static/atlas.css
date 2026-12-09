@@ -1212,3 +1212,13 @@ html body #side .brand .logo.logo-pic { width: 44px !important; height: 44px !im
 /* the channel card in the sidebar shows the channel's YouTube picture, its first letter under it when there is none */
 #side .chan .avatar { position: relative; overflow: hidden; }
 #side .chan .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+
+/* the director's tests of a scene on the board (app/scenetests.py) */
+.bd-tests { margin: 8px 0; font-size: 13px; }
+.bd-tests ul { margin: 4px 0 0; padding-left: 18px; }
+.bd-tests li { margin: 2px 0; }
+.bd-t-must, .bd-t-on { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.bd-t-must { background: rgb(239 68 68 / .14); color: #b91c1c; }
+.bd-t-on { margin: 0 6px 0 0; background: rgb(59 130 246 / .14); color: #1d4ed8; }
+html[data-theme="dark"] .bd-t-must { color: #fca5a5; }
+html[data-theme="dark"] .bd-t-on { color: #93c5fd; }
