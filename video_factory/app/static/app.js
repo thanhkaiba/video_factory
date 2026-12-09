@@ -192,7 +192,9 @@ function feelRow(s) {
   const boxes = sp.map((x, k) => feelBox(esc(x.who), x.delivery, k));
   if (!sp.length || s.delivery) boxes.unshift(feelBox("Người kể", s.delivery, -1));
   const pace = s.pace || "normal";
-  return `<div class="feels">${boxes.join("")}<span class="feel"><b>Nhịp</b><span class="pace-seg" role="radiogroup" aria-label="Nhịp đọc">${PACES.map(([v, e, t]) => `<button type="button" data-pace="${v}" class="${v === pace ? "on" : ""}" aria-label="${t}" title="${t}">${feelArt("pace_" + v, e)}</button>`).join("")}</span><input class="s-pace" value="${pace}" hidden></span></div>`;
+  // the director gives every scene its pace, feelings and who reads each quoted line; before that "Bình thường" is only a blank
+  const notYet = !("pace" in s) && !("delivery" in s) && !sp.length;
+  return `${notYet ? '<div class="muted feel-wait">Đạo diễn chưa chọn ai đọc và cảm xúc cho cảnh này (chọn ở bước "đạo diễn chọn hình ảnh"). Muốn tự chọn thì bấm vào ô dưới.</div>' : ""}<div class="feels">${boxes.join("")}<span class="feel"><b>Nhịp</b><span class="pace-seg" role="radiogroup" aria-label="Nhịp đọc">${PACES.map(([v, e, t]) => `<button type="button" data-pace="${v}" class="${v === pace ? "on" : ""}" aria-label="${t}" title="${t}">${feelArt("pace_" + v, e)}</button>`).join("")}</span><input class="s-pace" value="${pace}" hidden></span></div>`;
 }
 // a tap on a feeling opens the grid of all sixteen; a tap in the grid picks it; a pace button picks the pace
 function feelClick(b) {

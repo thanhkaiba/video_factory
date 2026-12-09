@@ -1168,3 +1168,5 @@ select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex
 .video .acts:has(> .v-more:only-child) { justify-content: flex-end; }
 .fx-sendbox { margin-top: 12px; color: var(--text-2); }
 .fx-sendbox > summary { cursor: pointer; }
+
+.feel-wait { font-size: 13px; margin: 6px 0 2px; }
