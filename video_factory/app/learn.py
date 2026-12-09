@@ -76,8 +76,9 @@ def _lessons_file(cid: int):
 
 
 def lessons(cid: int) -> list[str]:
-    """What the picture check learned when it lost an argument: rejections it withdrew, as rules for its later checks
-    (the owner, Tập 4, 2026-12-08: a reviewer who drops a picture must argue back or learn)."""
+    """What the picture check learned about its wrong rejections, as rules for its later checks (saved on Tập 4,
+    2026-12-08, when an advocate argued with the check; the debate is gone since 2026-12-09 - one reviewer - but its
+    lessons are still read)."""
     try:
         got = json.loads(_lessons_file(cid).read_text(encoding="utf-8"))
     except (OSError, ValueError):

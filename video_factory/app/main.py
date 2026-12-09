@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, topic_director
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -1011,6 +1011,18 @@ def suggest_topics(cid: int, body: dict):
         _fail(e)
 
 
+@app.get("/api/channels/{cid}/director")
+def director_topics(cid: int, fresh: int = 0, count: int = 4):
+    """The director's look at the channel's earlier videos and 3-5 topics for the next one (the new-video dialog
+    asks it when it opens; kept a few hours per channel, one AI call)."""
+    ch = db.get_channel(cid) or _fail(KeyError("Không có kênh này"), 404)
+    try:
+        with llm.channel(ch["config"]):
+            return topic_director.propose(ch, count, fresh=bool(fresh))
+    except script.ScriptError as e:
+        _fail(e)
+
+
 @app.get("/api/voices")
 def voices(engine: str):
     try:
@@ -1364,6 +1376,8 @@ class VideosIn(BaseModel):
     notes: str = ""
     auto: int = 0  # number of extra videos whose topic the AI chooses from the channel's pillars
     title: str = ""  # the owner's title for a single video: the writer keeps it
+    reasons: dict[str, str] = {}  # topic -> why the director proposed it (the owner took a proposal): told to the writer
+    advice: str = ""  # the director's view of the earlier videos (keep / change), told to the writer with a proposal
 
 
 @app.post("/api/videos")
@@ -1382,7 +1396,8 @@ def create_videos(body: VideosIn):
     notes = (f"Tiêu đề do chủ kênh đặt, giữ nguyên: {title}\n" if title else "") + body.notes
     for topic in (t.strip() for t in body.topics or ([title] if title else [])):
         if topic:
-            vid = db.create_video(body.channel_id, topic, notes)
+            why = body.reasons.get(topic, "")
+            vid = db.create_video(body.channel_id, topic, "\n".join(x for x in (notes, topic_director.note_for(why, body.advice if why else "")) if x.strip()))
             if title:
                 db.update_video(vid, title=title)
             jobs.enqueue(vid)
