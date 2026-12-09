@@ -1158,7 +1158,11 @@ def _vary_motion(scenes: list[dict]) -> None:
             scenes[i]["motion"] = next(m for m in MOTIONS if m not in (scenes[i - 1]["motion"], nxt))
 
 
-DIRECT_BATCH = 70   # scenes directed in one answer: more than this and the answer runs past its length limit
+# scenes directed in one answer: more and the answer runs past its length limit. 70 held for Tập 4; Tập 5's longer
+# prompts (each with its people's looks) came back cut off at 70, twice, and the whole direction - feelings, pace, who
+# reads each line - was skipped (2026-12-09). A part that still comes back cut off is halved, never skipped.
+DIRECT_BATCH = 35
+DIRECT_MIN = 8
 
 
 def _learned_block(ch: dict) -> str:
@@ -1372,8 +1376,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         # whole direction was lost. Every part sees the whole story; the first fixes the cast, places and period, the
         # next ones are handed those decisions and write only their own scenes.
         out: dict = {}
-        for a in range(0, len(scenes), DIRECT_BATCH):
-            b = min(len(scenes), a + DIRECT_BATCH)
+
+        def part_of(a: int, b: int) -> None:
             story = "\n".join(f"[{i}] narration: {sc['narration']}" + (f"\n    current image_prompt: {sc['image_prompt']}" if a <= i < b else "") for i, sc in enumerate(scenes))
             fixed = ""
             if out:
@@ -1392,14 +1396,20 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                 except llm.QuotaError:
                     raise
                 except ScriptError as e:
+                    if b - a >= 2 * DIRECT_MIN:   # cut off: the same scenes in two shorter answers
+                        log(f"Đạo diễn hình ảnh, cảnh {a + 1}–{b}: câu trả lời bị cắt ({str(e)[:80]}); chia đôi làm tiếp.")
+                        m = (a + b) // 2
+                        part_of(a, m)
+                        part_of(m, b)
+                        return
                     if attempt == 2 and not out:
                         raise   # not even the first part: the step is skipped as before
                     log(f"Đạo diễn hình ảnh, cảnh {a + 1}–{b}: chưa nhận được trả lời hợp lệ ({str(e)[:120]})" + ("; thử lại." if attempt == 1 else "; các cảnh này giữ mô tả của người viết."))
             if part is None:
-                continue
+                return
             mine = [p for p in part.get("prompts") or [] if isinstance(p, dict) and str(p.get("index", "")).lstrip("-").isdigit() and a <= int(p["index"]) < b]
             if not out:
-                out = {**part, "prompts": mine}
+                out.update({**part, "prompts": mine})
             else:
                 out["prompts"] += mine
                 for key in ("cast", "places", "factions"):   # someone or somewhere that first appears in this part
@@ -1408,6 +1418,9 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                 out["anachronisms"] = list(dict.fromkeys([*(out.get("anachronisms") or []), *(part.get("anachronisms") or [])]))
             log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
             _step(log, f"Đạo diễn hình ảnh: xong {b}/{len(scenes)} cảnh")
+
+        for a in range(0, len(scenes), DIRECT_BATCH):
+            part_of(a, min(len(scenes), a + DIRECT_BATCH))
     changed = 0
     for item in out.get("prompts") or []:
         try:
