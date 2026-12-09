@@ -167,15 +167,16 @@ const STATUS = {
   queued: ["Đang chờ", ""], script_review: ["Chờ duyệt kịch bản", "warn"], refs: ["Chờ bạn: ảnh tham khảo", "warn"], music: ["Chờ duyệt nhạc", "warn"], gate: ["Dừng chờ bạn duyệt", "warn"], running: ["Đang làm", "run"], review: ["Chờ duyệt", "warn"], uploading: ["Đang upload", "run"],
   scheduled: ["Đã hẹn giờ", "ok"], published: ["Đã đăng", "ok"], error: ["Lỗi", "bad"], cancelled: ["Đã huỷ", ""],
 };
-const ORDER = ["research", "script", "voice", "images", "clips", "thumbnail", "sound", "render"];
+const ORDER = ["research", "script", "voice", "frame", "images", "clips", "thumbnail", "sound", "render"];
 const VORDER = ["download", "transcribe", "translate", "thumbnail", "render"];  // stages of a Vietsub video
 const orderOf = (v) => (VORDER.includes(v.stage) || v.meta?.source ? VORDER : ORDER);
-const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
+const STAGE = { download: "tải video nguồn", transcribe: "nhận dạng lời nói", translate: "dịch phụ đề", research: "AI chọn chủ đề, tìm hiểu hoặc lên dàn ý", script: "viết và duyệt kịch bản", voice: "đọc giọng", frame: "dựng khung (dàn cảnh, kịch bản hình ảnh)", images: "sinh ảnh", sheets: "duyệt ảnh mẫu", clips: "tạo clip AI", thumbnail: "làm thumbnail", sound: "làm tiếng động và nhạc nền", render: "dựng video", check: "kiểm tra file video" };
 const MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"];
 // the owner's review stops (gates.py): the open one with its countdown, or the next one's estimate
 const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function gateLine(v) {
-  const g = v.meta?.gate, nx = v.meta?.next_gate;
+  const g = v.meta?.gate, nx = v.meta?.next_gate, sw = v.meta?.step_wait?.step;
+  if (sw && v.status === "gate") return `<div class="vstep" role="status">Dừng trước bước <b>${esc(STEP_TITLE[sw] || sw)}</b>: mở video, chọn máy rồi bấm "Chạy bước này".</div>`;
   if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
   if (g && g.stopped && v.status === "gate" && g.step === "board") return `<div class="vstep" role="status">Chờ bạn duyệt <b>kịch bản hình ảnh</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
   if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
@@ -214,6 +215,78 @@ async function gateSend(id, action) {
   toast(action === "stop" ? "Đã dừng: video chờ ở bước này, máy GPU được trả." : Object.keys(notes).length ? `Đã gửi ${Object.keys(notes).length} góp ý: app sửa rồi tự đi tiếp.` : "Đã duyệt: app đi tiếp.");
 }
 let gateShown = "";
+// The stops before each step (app/steps.py): "Bước tiếp theo" with what the last step made, the machine for the next
+// one (online, engine installed, estimate) and the video's auto switch
+const STEP_TITLE = { topic: "Chủ đề", script: "Kịch bản", voice: "Giọng", frame: "Dựng khung", images: "Ảnh", clips: "Clip", sound: "Tiếng động/Nhạc", render: "Ghép video", thumb: "Thumbnail+Short", publish: "Đăng" };
+const STEP_ART = { frame: "board", thumb: "short" };
+const stepArt = (k) => `/static/art/steps/${STEP_ART[k] || k}.webp`;
+const STEP_STATE = { done: ["xong", "ok"], running: ["đang chạy", "run"], queued: ["chờ lượt", ""], confirmed: ["đã cho chạy", ""], waiting: ["chờ bạn", "warn"], skip: ["không có", ""], todo: ["", ""] };
+const stepWaitKey = (v) => (v.meta?.steps ? `${v.meta.step_wait?.step || ""}:${!!v.meta.steps_auto?.on}` : "");
+let stepsShown = "";
+const fmtH = (h) => (h == null ? "" : h < 0.1 ? "dưới 6 phút" : `~${h} giờ`);
+const optText = (o) => {
+  const bits = [];
+  if (!o.ok) bits.push(o.why || "không dùng được");
+  else {
+    if (o.kind === "peer") bits.push(o.free ? "đang rảnh" : "bận");
+    if (o.kind === "rent") bits.push(o.online ? "máy thuê đang chạy" : "phải thuê máy");
+    if (o.installed === true && o.kind !== "api") bits.push("đã cài");
+    if (o.hours != null) bits.push(fmtH(o.hours));
+    if (o.usd != null) bits.push(o.usd ? estUsd(o.usd) : "không tốn tiền");
+  }
+  return `${o.label} — ${bits.join(" · ")}`;
+};
+function stepsPanel(s, v) {
+  const w = s.waiting, auto = !!s.auto?.on;
+  const list = s.steps.filter((x) => x.state !== "skip").map((x) => { const [t, c] = STEP_STATE[x.state] || ["", ""];
+    return `<li class="${x.key === w?.step ? "on" : ""}" title="${esc(x.machine_label)}">${esc(x.title)}${t ? ` <span class="badge ${c}">${t}</span>` : ""}</li>`; }).join("");
+  let body = "";
+  if (w && w.step === "publish") {
+    body = `<p class="muted">Video đã ghép xong. Xem video bên dưới rồi bấm <b>Duyệt &amp; đăng YouTube</b> (hoặc "Chạy bước này").</p>
+      <div class="row"><button class="btn primary fit" id="st-run" data-step="publish" data-m="local">Chạy bước này: Đăng</button><span></span></div>`;
+  } else if (w) {
+    const prev = w.prev?.review, opts = w.options || [];
+    body = `${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.</p>` : ""}
+      <label for="st-m">Chạy bước ${esc(w.title)} ở đâu</label>
+      <select id="st-m">${opts.map((o) => `<option value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === w.default && o.ok ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select>
+      <div class="row" style="margin-top:8px"><button class="btn primary fit" id="st-run" data-step="${esc(w.step)}" ${opts.some((o) => o.ok) ? "" : "disabled"}>Chạy bước này</button><span></span></div>`;
+  } else {
+    const run = s.steps.find((x) => ["running", "queued", "confirmed"].includes(x.state));
+    body = `<p class="muted">${run ? `Đang làm bước <b>${esc(run.title)}</b> trên ${esc(run.machine_label)}. Xong bước này video dừng lại chờ bạn.` : "Video chưa tới bước nào cần bạn cho chạy."}</p>`;
+  }
+  const rem = s.remaining;
+  const head = w ? `Bước tiếp theo: ${esc(w.title)}` : "Các bước của video";
+  return `<div class="card steps-card"><div class="steps-head">${w ? `<img class="steps-art" src="${stepArt(w.step)}" alt="" width="84" height="84" onerror="this.remove()">` : ""}
+      <div><h2 style="margin:0">${head}</h2><ol class="steps-list">${list}</ol></div></div>
+    ${body}
+    <label class="steps-auto"><input type="checkbox" id="st-auto" ${auto ? "checked" : ""}> Tự chạy hết các bước còn lại (không dừng chờ duyệt)</label>
+    ${auto ? `<div class="muted">Đang tự chạy: các bước còn lại chạy liền trên máy mặc định của kênh, không ai duyệt ở giữa.</div>`
+      : rem ? `<div class="muted">Nếu bật: ${esc(rem.warning)}</div>` : ""}
+  </div>`;
+}
+async function loadSteps(id, v) {
+  const el = $("#d-steps");
+  if (!el) return;
+  let s;
+  try { s = await api(`/api/videos/${id}/steps`); } catch { el.innerHTML = ""; return; }
+  if (!el.isConnected || !s.stepwise) { el.innerHTML = ""; return; }
+  el.innerHTML = stepsPanel(s, v);
+  if ($("#st-run")) $("#st-run").onclick = (e) => act(async () => {
+    const step = e.currentTarget.dataset.step, machine = e.currentTarget.dataset.m || $("#st-m")?.value;
+    if (!machine) throw new Error("Chọn máy chạy bước này.");
+    if (machine === "rent" && !(await sure(`Bước ${STEP_TITLE[step]} sẽ chạy trên GPU thuê (tính tiền theo giờ, kể cả lúc khởi động máy). Tiếp tục?`, "Thuê và chạy"))) return;
+    await api(`/api/videos/${id}/steps/run`, "POST", { step, machine });
+    toast(`Đã cho chạy bước ${STEP_TITLE[step]}.`);
+    await pollVideos(); await drawDetail();
+  });
+  $("#st-auto").onchange = (e) => act(async () => {
+    const on = e.target.checked;
+    if (on && !(await sure(`${s.remaining?.warning || "Các bước còn lại chạy liền nhau, không ai duyệt ở giữa."}\n\nBật tự chạy cho video này?`, "Bật tự chạy", true))) { e.target.checked = false; return; }
+    await api(`/api/videos/${id}/steps/auto`, "POST", { on });
+    toast(on ? "Đã bật tự chạy: video đi hết các bước." : "Đã tắt tự chạy: video dừng trước mỗi bước.");
+    await pollVideos(); await drawDetail();
+  });
+}
 setInterval(() => document.querySelectorAll("[data-count-to]").forEach((el) => { el.textContent = mmssLeft(+el.dataset.countTo); }), 1000);
 const langLabel = (code) => S.languages[code]?.label || code;
 const fmtDur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return m ? `${m} phút ${s % 60} giây` : `${s} giây`; };
@@ -1848,6 +1921,7 @@ function renderVideos(el, ch) {
         <label for="nv-notes">Ghi chú thêm cho lần này <span class="muted">(không bắt buộc)</span></label>
         <input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay, tránh nói về giá cả"}">
         <div id="nv-sugg" class="chips"></div>
+        <label class="steps-auto"><input type="checkbox" id="nv-steps-auto"> Tự chạy hết các bước <span class="muted">(mặc định tắt: video dừng trước mỗi bước để bạn xem kết quả và chọn máy)</span></label>
         <div class="nv-go-row">
           <button class="btn" type="button" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
           <span class="nv-count"><label for="nv-auto">Số video</label><input id="nv-auto" type="number" min="1" max="20" value="1"></span>
@@ -1878,7 +1952,10 @@ function renderVideos(el, ch) {
     const auto = topics.length || title ? 0 : Math.max(1, Math.min(20, +$("#nv-auto").value || 1));
     if (auto && !(await sure(`Bạn chưa nhập chủ đề. AI sẽ tự nghĩ chủ đề cho ${auto} video${pillars.length ? " trong các tuyến của kênh" : ""}. Tiếp tục?`, "Để AI nghĩ chủ đề"))) return;
     if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
-    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title });
+    const stepAuto = $("#nv-steps-auto").checked;
+    if (stepAuto && !(await sure("Tự chạy hết: video đi liền từ chủ đề tới lúc dựng xong trên máy mặc định của kênh (có thể thuê GPU, tốn tiền theo giờ), không dừng ở bước nào, không ai duyệt ở giữa (kể cả duyệt ảnh, clip, kịch bản hình ảnh). Tạo video tự chạy?", "Tạo và tự chạy", true))) return;
+    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title, step_auto: stepAuto });
+    $("#nv-steps-auto").checked = false;
     $("#nv-topics").value = ""; $("#nv-title").value = ""; $("#nv-auto").value = 1; syncCount();
     $("#nv-dlg")?.close(); cvTab = "here"; await pollVideos(); renderVideos(el, ch);
   }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
@@ -2550,6 +2627,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       ` : `<div class="muted" style="margin-top:8px">Muốn gửi góp ý cho AI viết lại: hãy cấu hình AI viết kịch bản ở trang Cài đặt hoặc trang Bắt đầu. Hiện bạn vẫn sửa tay được từng cảnh bên dưới.</div>`}
       ${(v.meta.feedback_log || []).length ? `<div class="muted" style="margin-top:8px">Góp ý đã gửi: ${v.meta.feedback_log.map((f) => "“" + esc(f.slice(0, 120)) + "”").join(" · ")}</div>` : ""}</div>` : ""}
     ${gateCard(v)}
+    ${!isSub && v.meta.steps ? '<div id="d-steps"></div>' : ""}
     ${musicStage ? `<div class="card"><b>Duyệt nhạc trước khi dựng</b>
       <div class="muted">Đoạn thử gồm 45 giây đầu và 40 giây giữa video: giọng, nhạc ở mức hiện tại (${(v.meta.music_db ?? 0) >= 0 ? "+" : ""}${v.meta.music_db ?? "mức kênh"}${v.meta.music_db != null ? " dB" : ""}) và tiếng động, như video sẽ dựng.</div>
       <audio controls preload="auto" style="width:100%;margin-top:10px" src="/files/${v.id}/music_check.mp3?${v.stamp}"></audio>
@@ -2620,6 +2698,8 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   $("#d-close").onclick = closeModal;
   if (isSub) loadSubs(id);
   loadEstimate($("#d-est"), `/api/videos/${id}/estimate`);
+  stepsShown = stepWaitKey(v);
+  loadSteps(id, v);
   if (v.youtube_id || v.meta.fb) loadComments(id, ch);
   if ($("#d-fb")) loadFacebook(v, ch);
   if (typedFb && $("#f-text")) $("#f-text").value = typedFb;
@@ -2765,6 +2845,7 @@ async function refreshDetail() {
   }
   const gNow = v.meta?.gate ? `${v.meta.gate.step}:${v.meta.gate.opened}:${!!v.meta.gate.stopped}` : "";
   if (gNow !== gateShown && ![...document.querySelectorAll(".gnote")].some((el) => el.value.trim()) && !modalDirty) return drawDetail();   // a review stop opened or closed
+  if (stepWaitKey(v) !== stepsShown && !modalDirty && !$("#f-text")?.value.trim()) return drawDetail();   // a step's stop opened or closed
   if ($("#cl") && Date.now() - clipsAt > (window.VF_REMOTE ? 30000 : 12000)) loadClips(openVideo);
   if (["running", "uploading", "queued"].includes(v.status)) {
     const r = await api(`/api/videos/${openVideo}?after=${lastLog}`);
