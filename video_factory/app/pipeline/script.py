@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import math
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import re
 from pathlib import Path
 
@@ -1161,8 +1163,11 @@ def _vary_motion(scenes: list[dict]) -> None:
 # scenes directed in one answer: more and the answer runs past its length limit. 70 held for Tập 4; Tập 5's longer
 # prompts (each with its people's looks) came back cut off at 70, twice, and the whole direction - feelings, pace, who
 # reads each line - was skipped (2026-12-09). A part that still comes back cut off is halved, never skipped.
-DIRECT_BATCH = 35
-DIRECT_MIN = 8
+# Owner (2026-12-09): parts of 10, "chưa baoh thấy dàn lâu thế này". After the first part has fixed the cast and the
+# places, the other parts run a few at a time.
+DIRECT_BATCH = 10
+DIRECT_MIN = 3
+DIRECT_PARALLEL = 3
 
 
 def _learned_block(ch: dict) -> str:
@@ -1377,6 +1382,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         # next ones are handed those decisions and write only their own scenes.
         out: dict = {}
         size = [DIRECT_BATCH]   # shrinks for the rest of the video once a part comes back cut off
+        lock = threading.Lock()
+        done = [0]
 
         def part_of(a: int, b: int) -> None:
             story = "\n".join(f"[{i}] narration: {sc['narration']}" + (f"\n    current image_prompt: {sc['image_prompt']}" if a <= i < b else "") for i, sc in enumerate(scenes))
@@ -1411,6 +1418,13 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             if part is None:
                 return
             mine = [p for p in part.get("prompts") or [] if isinstance(p, dict) and str(p.get("index", "")).lstrip("-").isdigit() and a <= int(p["index"]) < b]
+            with lock:
+                merge(part, mine)
+                done[0] += b - a
+                log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} ({done[0]}/{len(scenes)} cảnh).")
+                _step(log, f"Đạo diễn hình ảnh: xong {done[0]}/{len(scenes)} cảnh")
+
+        def merge(part: dict, mine: list) -> None:
             if not out:
                 out.update({**part, "prompts": mine})
             else:
@@ -1419,14 +1433,14 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                     have = {str(x.get("name")) for x in out.get(key) or [] if isinstance(x, dict)}
                     out[key] = list(out.get(key) or []) + [x for x in part.get(key) or [] if isinstance(x, dict) and x.get("name") and str(x["name"]) not in have]
                 out["anachronisms"] = list(dict.fromkeys([*(out.get("anachronisms") or []), *(part.get("anachronisms") or [])]))
-            log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
-            _step(log, f"Đạo diễn hình ảnh: xong {b}/{len(scenes)} cảnh")
 
-        a = 0
-        while a < len(scenes):
-            b = min(len(scenes), a + size[0])
-            part_of(a, b)
-            a = b
+        # the first part alone: it fixes the cast, places and period every other part is handed
+        first = min(len(scenes), size[0])
+        part_of(0, first)
+        rest = [(a, min(len(scenes), a + size[0])) for a in range(first, len(scenes), size[0])]
+        with ThreadPoolExecutor(max_workers=DIRECT_PARALLEL) as pool:
+            for f in [pool.submit(part_of, a, b) for a, b in rest]:
+                f.result()
     changed = 0
     for item in out.get("prompts") or []:
         try:

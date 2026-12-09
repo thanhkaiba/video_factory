@@ -14,7 +14,7 @@ def _answer(system, prompt, schema, max_tokens=32000, **kw):
     import re
 
     a, b = map(int, re.search(r"indexes from (\d+) to (\d+)", prompt).groups())
-    if b - a + 1 > 20:   # too long an answer: cut off
+    if b - a + 1 > 6:   # too long an answer: cut off
         raise script.ScriptError("Claude Code không trả về JSON hợp lệ: , medium height and lean")
     return {"setting": "a village", "cast": [{"name": f"P{a}", "look": "x"}], "places": [], "factions": [], "anachronisms": [],
             "prompts": [{"index": i, "image_prompt": f"scene {i} drawn as directed here", "cast": [], "pace": "slow",
@@ -29,8 +29,10 @@ class DirectPartsTest(unittest.TestCase):
         with mock.patch.object(script, "_ask", side_effect=_answer):
             script.direct_images(ch, sb, log=said.append)
         self.assertTrue(all(sc.get("delivery") == "sad" and sc.get("pace") == "slow" for sc in sb["scenes"]))
-        # cut once, then the rest of the video goes in the smaller parts instead of failing on 35 again
-        self.assertEqual(sum("chia đôi" in s for s in said), 1)
+        self.assertTrue(any("chia đôi" in s for s in said))
+        self.assertTrue(any("(80/80 cảnh)" in s for s in said))
+        self.assertEqual(sorted(int(s.split("cảnh ")[1].split("–")[0]) for s in said if s.startswith("Đạo diễn hình ảnh: xong")),
+                         list(range(1, 81, 5)))
         self.assertEqual({c["name"] for c in sb.get("cast") or []} >= {"P0"}, True)
 
 
