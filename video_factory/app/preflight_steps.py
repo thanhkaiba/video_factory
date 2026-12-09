@@ -48,13 +48,26 @@ def _where(cfg: dict, step: str, where: str | None) -> str:
     return w if w in ("rent", "peer") else "local"
 
 
+_CAPS: dict = {}
+
+
+def _caps() -> dict:
+    """What this machine has (hub.caps: engines, models, keys), read at most once a minute: it asks each engine."""
+    from . import hub
+
+    if hub._mem.get("caps"):
+        return hub._mem["caps"]
+    if not _CAPS.get("v") or time.time() - _CAPS.get("at", 0) > 60:
+        _CAPS.update(v=hub.caps(), at=time.time())
+    return _CAPS["v"]
+
+
 def _hub_problems(cfg: dict, prefixes: tuple[str, ...]) -> list[str]:
     """What hub.problems (the portal's long-tested 'can this machine make this channel's videos') says about one step."""
     try:
         from . import hub
 
-        caps = hub._mem.get("caps") or hub.caps()
-        return [p["text"] for p in hub.problems(cfg, caps) if p["text"].startswith(prefixes)]
+        return [p["text"] for p in hub.problems(cfg, _caps()) if p["text"].startswith(prefixes)]
     except Exception:  # noqa: BLE001 - a broken check never stops a video by itself: the step still fails loudly
         return []
 
@@ -144,9 +157,7 @@ def clip(cfg: dict, where: str | None = None) -> list[str]:
         return []
     out = []
     try:
-        from . import hub
-
-        caps = hub._mem.get("caps") or hub.caps()
+        caps = _caps()
         if int(cfg.get("ai_clips") or 0) > 0 and not (caps.get("models") or {}).get("wan22_i2v"):
             out.append("Clip AI: máy thiếu model Wan 2.2 (Hệ thống → model Wan 2.2)")
     except Exception:  # noqa: BLE001
