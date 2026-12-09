@@ -1052,3 +1052,35 @@ html body .ypp-or { align-self: center; color: var(--text-2); font-weight: 700; 
 .us-tot { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 .us-tot > div:last-child { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--border); }
 @media (max-width: 520px) { .us-tot > div { padding: 12px 10px; } .us-tot > div:nth-child(-n+3) b { font-size: 22px; } }
+
+/* the review at a stop */
+.rv-box { display: flex; flex-direction: column; gap: 12px; }
+.rv-topic { font-size: 24px; font-weight: 800; line-height: 1.25; }
+.rv-why { padding: 12px 14px; border-radius: var(--r-lg); background: var(--primary-soft); }
+.rv-why b { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.rv-why p { margin: 4px 0 0; font-size: 15.5px; line-height: 1.5; }
+.rv-hook { margin: 0; padding: 4px 0 4px 12px; border-left: 3px solid var(--primary); font-size: 17px; font-style: italic; }
+.rv-about { margin: 0; color: var(--text-2); font-size: 14px; }
+.rv-chapters { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+.rv-chapters li span { font-weight: 600; }
+.rv-chapters li small { margin-left: 6px; color: var(--text-2); }
+.rv-facts { font-size: 13px; color: var(--text-2); }
+.rv-more summary { cursor: pointer; font-weight: 600; }
+.rv-outline { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; color: var(--text-2); max-height: 320px; overflow: auto; margin-top: 6px; }
+.rv-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+.rv-pics img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-2); }
+.rv-video, .rv-thumb { width: 100%; border-radius: var(--r); background: #000; }
+.rv-short { width: 46%; max-width: 220px; border-radius: var(--r); background: #000; }
+.rv-acts { display: flex; flex-direction: column; gap: 8px; }
+.sp-more { width: 100%; min-height: 44px; justify-content: center; }
+.sp-ask { font-weight: 700; font-size: 15px; }
+
+/* folded cards of the video page: a button until opened */
+details.dv-fold { padding: 0; }
+details.dv-fold > summary.dv-sum { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  min-height: 52px; padding: 0 var(--s4, 16px); font-weight: 700; font-size: 16px; }
+details.dv-fold > summary.dv-sum::-webkit-details-marker { display: none; }
+details.dv-fold > summary.dv-sum::after { content: "›"; font-size: 22px; color: var(--text-2); transition: transform .15s; }
+details.dv-fold[open] > summary.dv-sum::after { transform: rotate(90deg); }
+details.dv-fold[open] { padding: 0 var(--s4, 16px) var(--s4, 16px); }
+details.dv-fold[open] > summary.dv-sum { padding: 0; border-bottom: 1px solid var(--border); margin-bottom: 12px; }

@@ -240,27 +240,55 @@ const optSub = (o) => {
 };
 const RAIL_T = { frame: "Khung", sound: "Âm thanh", render: "Ghép", thumb: "Short" };
 const optLabel = (opts, id) => opts.find((o) => o.id === id)?.label || (id === "rent" ? "GPU thuê" : id === "local" ? "máy này" : String(id || "").replace(/^peer:/, ""));
-// The video's steps (app/steps.py): a row of steps, the step now (running or waiting for the owner), the machine to
-// run it on as tap targets, one button, and the auto switch (its warning only in the confirm). Few words.
+// The video's steps (app/steps.py). At a stop the owner first reviews what the step before made, big and in the
+// middle (the topic and why, the script's title, hook and chapters, pictures, the video...), approves it, and only then
+// picks the machine for the next step (owner, 2026-12-09). Few words.
+function reviewBody(sm, vid) {
+  const k = sm.step;
+  if (k === "topic") return `<div class="rv-topic">${esc(sm.topic || "")}</div>
+    <div class="rv-why"><b>Vì sao chọn</b><p id="rv-why-text">${sm.why ? esc(sm.why) : '<span class="muted">Đạo diễn đang viết…</span>'}</p></div>
+    ${sm.has_outline ? `<details class="rv-more"><summary>Dàn ý</summary><div class="rv-outline">${esc(sm.outline)}</div></details>` : '<div class="sp-warn">Bước này chưa có dàn ý.</div>'}`;
+  if (k === "script") return `<div class="rv-topic">${esc(sm.title || "")}</div>
+    ${sm.hook ? `<blockquote class="rv-hook">${esc(sm.hook)}</blockquote>` : ""}
+    ${sm.about ? `<p class="rv-about">${esc(sm.about)}</p>` : ""}
+    ${(sm.chapters || []).length ? `<ol class="rv-chapters">${sm.chapters.map((c) => `<li><span>${esc(c.title)}</span><small>${c.scenes} cảnh</small></li>`).join("")}</ol>` : ""}
+    <div class="rv-facts">${sm.scenes || 0} cảnh${sm.minutes ? ` · ~${sm.minutes} phút` : ""}</div>`;
+  if (k === "images" || k === "clips") return `${(sm.pics || []).length ? `<div class="rv-pics">${sm.pics.map((u) => `<img src="${u}" alt="" loading="lazy" decoding="async">`).join("")}</div>` : ""}
+    <div class="rv-facts">${k === "clips" ? `${sm.clips || 0} clip` : `${sm.scenes || 0} cảnh`}</div>`;
+  if (k === "voice" || k === "sound") return `<div class="rv-facts">${sm.scenes || 0} cảnh · nghe từng cảnh trước khi duyệt</div>`;
+  if (k === "frame") return `<div class="rv-facts">${sm.scenes || 0} cảnh · ${sm.places || 0} bối cảnh</div>`;
+  if (k === "render") return sm.video ? `<video class="rv-video" src="${sm.video}" controls preload="metadata" playsinline></video>` : "";
+  if (k === "thumb") return `${sm.thumb ? `<img class="rv-thumb" src="${sm.thumb}" alt="Ảnh bìa">` : ""}${sm.short ? `<video class="rv-short" src="${sm.short}" controls preload="none" playsinline></video>` : ""}`;
+  return "";
+}
+const dvOpen = new Set();   // the video page's folded cards the owner opened (Tiêu đề, Ảnh bìa, Nhật ký)
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;
   const shown = s.steps.filter((x) => x.state !== "skip");
   const run = shown.find((x) => ["running", "queued", "confirmed"].includes(x.state));
-  const cur = w?.step || run?.key;
+  const prev = w?.prev || {};
+  const reviewing = !!(w && prev.step && !prev.approved);
+  const cur = reviewing ? prev.step : (w?.step || run?.key);
   const rail = shown.map((x) => {
-    const st = x.key === w?.step ? "wait" : x.state === "done" ? "done" : x.key === run?.key ? "now" : "";
+    const st = reviewing && x.key === prev.step ? "wait" : x.key === w?.step && !reviewing ? "wait" : x.state === "done" ? "done" : x.key === run?.key ? "now" : "";
     return `<li class="${st}" title="${esc(x.title)}${x.machine_label ? " · " + esc(x.machine_label) : ""}"><span class="sr-dot">${st === "done" ? "✓" : ""}</span><span class="sr-t">${esc(RAIL_T[x.key] || x.title)}</span></li>`;
   }).join("");
   let hero, body = "";
-  if (w) {
-    const prev = w.prev || {}, rv = prev.review || {};
-    hero = `<div class="sp-kicker">Tới lượt bạn</div><div class="sp-title">${esc(w.title)}</div>
-      ${prev.step && rv.href ? `<a class="sp-prev" href="${rv.href}">Xem lại ${esc(prev.title)}${prev.marks ? ` · ${prev.marks} cảnh làm lại` : ""} ›</a>` : ""}`;
+  if (reviewing) {
+    const rv = prev.review || {};
+    hero = `<div class="sp-kicker">Duyệt</div><div class="sp-title">${esc(prev.title)}</div>`;
+    body = `<div class="rv-box">${reviewBody(prev.summary || { step: prev.step }, v?.id)}</div>
+      <div class="rv-acts"><button class="btn primary sp-go" id="st-ok" data-step="${esc(prev.step)}">Duyệt ${esc(prev.title)}</button>
+      ${rv.href ? `<a class="btn sp-more" href="${rv.href}">${prev.step === "voice" || prev.step === "sound" ? "Nghe" : "Xem"} từng cảnh ›</a>` : ""}</div>
+      ${prev.marks ? `<div class="sp-warn">${prev.marks} cảnh bạn đánh dấu sẽ được làm lại trước.</div>` : ""}`;
+  } else if (w) {
+    hero = `<div class="sp-kicker">${prev.step ? `✓ Đã duyệt ${esc(prev.title)} · ` : ""}Bước tiếp</div><div class="sp-title">${esc(w.title)}</div>`;
     if (w.step === "publish") body = `<button class="btn primary sp-go" id="st-run" data-step="publish" data-m="local">Đăng video</button>`;
     else {
       const opts = w.options || [], ref = w.refused || {};
       const pick = (opts.find((o) => o.id === w.default && o.ok) || opts.find((o) => o.ok) || {}).id;
       body = `${(ref.problems || []).length ? `<div class="sp-warn">${esc(optLabel(opts, ref.machine))} chưa chạy được: ${ref.problems.map(esc).join("; ")}</div>` : ""}
+        <div class="sp-ask">Chạy ở máy nào?</div>
         <div class="sp-machines" role="radiogroup" aria-label="Chạy ở máy nào">${opts.map((o) => `<label class="sp-m${o.ok ? "" : " off"}"${o.problems?.length ? ` title="${esc(o.problems.join("\n"))}"` : ""}>
           <input type="radio" name="st-m" value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === pick ? "checked" : ""}>
           <b>${esc(optName(o))}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
@@ -272,7 +300,7 @@ function stepsPanel(s, v) {
     const all = shown.every((x) => x.state === "done");
     hero = `<div class="sp-kicker">${all ? "Xong" : "Chưa chạy"}</div><div class="sp-title">${all ? "Đủ các bước" : esc(shown.find((x) => x.state !== "done")?.title || "")}</div>`;
   }
-  return `<div class="card steps-card">
+  return `<div class="card steps-card${reviewing ? " reviewing" : ""}">
     <ol class="sp-rail">${rail}</ol>
     <div class="sp-now">${cur ? `<img class="steps-art" src="${stepArt(cur)}" alt="" width="88" height="88" onerror="this.remove()">` : ""}<div class="sp-hero">${hero}</div></div>
     ${body}
@@ -289,6 +317,16 @@ async function loadSteps(id, v) {
   el.innerHTML = stepsPanel(s, v);
   const on = el.querySelector(".sp-rail .wait, .sp-rail .now");
   if (on) on.scrollIntoView({ block: "nearest", inline: "center" });
+  const sm = s.waiting?.prev?.summary;
+  if (sm?.step === "topic" && !sm.why && $("#rv-why-text")) {   // the director's reason, written once and kept
+    api(`/api/videos/${id}/steps/why`).then((r) => { const t = $("#rv-why-text"); if (t) t.textContent = r.why || "Chưa có lý do."; })
+      .catch((e) => { const t = $("#rv-why-text"); if (t) t.textContent = e.message; });
+  }
+  if ($("#st-ok")) $("#st-ok").onclick = (e) => act(async () => {
+    const step = e.currentTarget.dataset.step;
+    await api(`/api/videos/${id}/steps/approve`, "POST", { step });
+    await drawDetail();
+  });
   if ($("#st-run")) $("#st-run").onclick = (e) => act(async () => {
     const step = e.currentTarget.dataset.step, machine = e.currentTarget.dataset.m || el.querySelector('input[name="st-m"]:checked')?.value;
     if (!machine) throw new Error("Chọn máy trước.");
@@ -2772,7 +2810,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         ${costSummary(v.meta.cost)}
         ${!isSub && !["review", "scheduled", "published"].includes(v.status) ? '<div class="muted" id="d-est" style="margin-top:6px"></div>' : ""}
       </div>
-      <div class="card">
+      <details class="card dv-fold" data-fold="title"><summary class="dv-sum">Tiêu đề &amp; mô tả</summary>
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">
         ${sb?.title_options?.length ? `<div class="chips" id="d-titles">${[sb.title, ...sb.title_options].filter((t, i, a) => t && a.indexOf(t) === i).map((t) => `<div class="chip"><button class="btn small" data-title="${esc(t)}">Dùng</button><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
         <label style="margin-top:8px">Mô tả</label><textarea id="d-desc" rows="5">${esc(v.meta.description || "")}</textarea>
@@ -2780,22 +2818,21 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         <label style="margin-top:8px">Từ khoá / tags (cách nhau bằng dấu phẩy)</label><textarea id="d-tags" rows="2">${esc((v.meta.tags || []).join(", "))}</textarea>
         <label style="margin-top:8px">Hẹn giờ công khai (để trống = theo cấu hình kênh)</label><input id="d-when" type="datetime-local" value="${isoToLocal(v.publish_at)}">
         <div class="row" style="margin-top:10px"><button class="btn fit" id="d-save">Lưu thông tin</button><button class="btn fit" id="d-seo" ${sb ? "" : "disabled"}>AI viết lại tiêu đề, mô tả, từ khoá</button>${v.youtube_id ? '<button class="btn fit" id="d-yt">Cập nhật lên YouTube</button>' : ""}<span></span></div>
-      </div>
+      </details>
     </div>
     ${v.research ? `<div class="card"><h2>${v.research.startsWith("DÀN Ý") ? "Dàn ý AI nghĩ cho tập này" : "Tài liệu AI đã tìm hiểu"}</h2>
       <div class="muted">AI viết kịch bản dựa trên nội dung dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
       <label for="d-research" class="sr-only">Tài liệu nghiên cứu</label><textarea id="d-research" rows="9" style="margin-top:8px">${esc(v.research)}</textarea></div>` : ""}
-    <div class="card"><h2>Ảnh bìa / banner (thumbnail YouTube)</h2>
-      <div class="muted" style="margin-bottom:8px">Ảnh này được tạo tự động (nền AI + chữ giật tít) và dùng làm ảnh bìa khi đăng lên YouTube. Sửa chữ hoặc sinh lại nền tuỳ ý. Lưu ý: YouTube cần kênh đã xác minh số điện thoại mới nhận ảnh bìa tuỳ chỉnh.</div>
+    <details class="card dv-fold" data-fold="cover"><summary class="dv-sum">Ảnh bìa</summary>
       <div class="two">
       <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}"><div style="margin-top:6px"><a class="btn small" href="/files/${v.id}/thumbnail.jpg" download="thumbnail_${v.id}.jpg">Tải ảnh bìa</a></div>` : '<div class="muted">Chưa có.</div>'}</div>
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
         <label style="margin-top:8px">Cụm từ tô màu nổi bật</label><input id="t-hl" value="${esc(sb?.thumbnail_highlight || "")}">
-        <label style="margin-top:8px" ${isSub ? "hidden" : ""}>Mô tả ảnh nền (tiếng Anh)</label><textarea id="t-prompt" rows="2" ${isSub ? "hidden" : ""}>${esc(sb?.thumbnail_prompt || "")}</textarea>
+        <label style="margin-top:8px" hidden>Mô tả ảnh nền</label><textarea id="t-prompt" rows="2" hidden>${esc(sb?.thumbnail_prompt || "")}</textarea>
         <div class="row" style="margin-top:8px"><button class="btn fit" id="t-text" ${sb ? "" : "disabled"}>Cập nhật chữ</button><button class="btn fit" id="t-bg" ${sb ? "" : "disabled"}>${isSub ? "Lấy khung hình khác" : "Sinh lại ảnh nền"}</button><span></span></div>
         <div class="row" style="margin-top:6px"><button class="btn primary fit" id="t-redo" ${sb ? "" : "disabled"}>${isSub ? "Tạo lại thumbnail (chữ mới + khung hình khác)" : "Tạo lại thumbnail (AI thiết kế lại từ đầu)"}</button>${v.youtube_id && v.has_thumb ? '<button class="btn fit" id="t-yt">Cập nhật ảnh bìa lên YouTube</button>' : ""}<span></span></div>
         <div class="row" style="margin-top:6px"><span class="muted" style="flex:none">Vị trí chữ:</span>${(chOf(v)?.config.format === "short" ? [["top", "Trên"], ["bottom", "Dưới"]] : [["left", "Trái"], ["right", "Phải"], ["bottom", "Dưới"]]).map(([k, t]) => `<button class="btn small fit" data-tlayout="${k}" ${sb ? "" : "disabled"}>${t}</button>`).join("")}<span></span></div></div>
-    </div></div>
+    </div></details>
     ${sb?.review ? `<div class="card"><div class="head"><h2>AI duyệt kịch bản</h2><span class="badge ${sb.review.score >= 8 ? "ok" : sb.review.score >= 6 ? "warn" : "bad"}">Điểm ${Number(sb.review.score) || 0}/10 · ${esc(sb.review.by || "")}</span></div>
       <div>${esc(sb.review.summary)}</div><div class="muted" style="margin-top:4px">${sb.review.revised ? "Người viết đã sửa theo các góp ý mức cao và vừa dưới đây." : sb.review.verdict === "approve" ? "Không cần sửa." : ""}</div>
       ${sb.review.issues.map((i) => `<div class="issue"><span class="badge ${i.severity === "high" ? "bad" : i.severity === "medium" ? "warn" : ""}">${i.severity === "high" ? "Nặng" : i.severity === "medium" ? "Vừa" : "Nhẹ"}</span> <b>${Number(i.scene) >= 0 ? "Cảnh " + (Number(i.scene) + 1) : "Tổng thể"}</b>: ${esc(i.problem)}<div class="muted">Cách sửa: ${esc(i.fix)}</div></div>`).join("")}
@@ -2804,8 +2841,12 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       : `<div class="card"><h2>Kịch bản & cảnh ${sb ? `(${sb.scenes.length})` : ""}</h2><div class="muted">Sửa cảnh rồi bấm "Dựng lại": chỉ phần thay đổi được làm lại.</div><div id="d-scenes">${scenes}</div></div>`}
     ${ch?.fb?.connected && (v.has_video || v.meta.fb) ? `<div class="card" id="d-fb"><div class="head"><h2>Facebook</h2></div><div id="d-fb-body"><div class="skeleton" style="height:50px"></div></div></div>` : ""}
     ${v.youtube_id || v.meta.fb ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
-    <div class="card"><h2>Nhật ký</h2><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></div>${fold ? "</details>" : ""}`;
+    <details class="card dv-fold" data-fold="log"><summary class="dv-sum">Nhật ký</summary><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></details>${fold ? "</details>" : ""}`;
   const id = v.id;
+  document.querySelectorAll("details.dv-fold").forEach((d) => {
+    d.open = dvOpen.has(d.dataset.fold);
+    d.ontoggle = () => { if (d.open) dvOpen.add(d.dataset.fold); else dvOpen.delete(d.dataset.fold); };
+  });
   if (review) bindReview(v, sb);
   if (clipStage) { if (clipPickVid !== id) clipPick = null; loadClips(id); }
   if ($("#d-adv")) $("#d-adv").ontoggle = (e) => { advOpen = e.target.open ? v.id : advOpen === v.id ? null : advOpen; };  // stays as it was left when the window redraws

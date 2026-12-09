@@ -586,6 +586,92 @@ def review_link(vid: int, step: str) -> dict | None:
     return None
 
 
+def rkey(step: str) -> str:
+    """The key a step's approval is kept under in meta["review_ok"] (the scene page's step where it has one)."""
+    return REVIEW.get(step, step)
+
+
+def approve(vid: int, step: str) -> dict:
+    """The owner approved what `step` made, at the stop after it: the panel then asks for the next step's machine
+    (owner, 2026-12-09: review first, the machine after). Nothing runs."""
+    if step not in ORDER:
+        raise ValueError("Không có bước này.")
+    with _lock:
+        m = _meta(vid)
+        ok = dict(m.get("review_ok") or {})
+        ok[rkey(step)] = time.time()
+        return _save(vid, review_ok=ok)
+
+
+def _words(t: str) -> int:
+    return len(str(t or "").split())
+
+
+def summary(vid: int, step: str) -> dict:
+    """What `step` made, as the stop after it shows it for review: the topic and why, the script's title, hook and
+    chapters, a few pictures, the final video. Plain Vietnamese only (no prompts)."""
+    from . import jobs
+
+    v = db.get_video(vid) or {}
+    meta = v.get("meta") or {}
+    proj = jobs.project_dir(vid)
+    try:
+        sb = jobs.load_storyboard(vid) or {}
+    except Exception:  # noqa: BLE001
+        sb = {}
+    scenes = sb.get("scenes") or []
+    files = lambda rel: f"/files/{vid}/{rel}"   # noqa: E731
+    thumb = lambda rel, w=480: f"/thumb/{vid}/{rel}?w={w}"   # noqa: E731
+    out: dict = {"step": step}
+    if step == "topic":
+        notes = str(v.get("notes") or "")
+        why = str(meta.get("topic_why") or "")
+        if not why and "Đạo diễn đề xuất chủ đề này vì:" in notes:
+            why = notes.split("Đạo diễn đề xuất chủ đề này vì:", 1)[1].strip().splitlines()[0]
+        try:
+            outline = (proj / "research.txt").read_text(encoding="utf-8")
+        except OSError:
+            outline = ""
+        out.update(topic=v.get("topic") or "", why=why, outline=outline.strip()[:2500], has_outline=bool(outline.strip()))
+    elif step == "script":
+        chapters: list[dict] = []
+        for sc in scenes:
+            c = str(sc.get("chapter") or "").strip()
+            if c and (not chapters or chapters[-1]["title"] != c):
+                chapters.append({"title": c, "scenes": 0})
+            if chapters:
+                chapters[-1]["scenes"] += 1
+        words = sum(_words(sc.get("narration")) for sc in scenes)
+        out.update(title=sb.get("title") or v.get("title") or "", hook=sb.get("hook_text") or "",
+                   about=(str(sb.get("description") or "").splitlines() or [""])[0][:400], chapters=chapters[:12],
+                   scenes=len(scenes), minutes=round(words / 150, 1) if words else None)
+    elif step == "frame":
+        out.update(scenes=len(scenes), places=len(sb.get("places") or []))
+    elif step in ("images", "clips"):
+        pics = []
+        for i, sc in enumerate(scenes):
+            rel = f"images/{i:03d}.png"
+            if step == "clips" and not (proj / "motion" / f"{i:03d}.mp4").exists():
+                continue
+            if (proj / rel).exists():
+                pics.append(thumb(rel))
+            if len(pics) >= 8:
+                break
+        out.update(pics=pics, scenes=len(scenes),
+                   clips=sum(1 for i in range(len(scenes)) if (proj / "motion" / f"{i:03d}.mp4").exists()))
+    elif step in ("voice", "sound"):
+        out.update(scenes=len(scenes))
+    elif step == "render":
+        if (proj / "final.mp4").exists():
+            out.update(video=files("final.mp4") + f"?t={int((proj / 'final.mp4').stat().st_mtime)}")
+    elif step == "thumb":
+        if (proj / "thumbnail.jpg").exists():
+            out.update(thumb=files("thumbnail.jpg") + f"?t={int((proj / 'thumbnail.jpg').stat().st_mtime)}")
+        if (proj / "teaser.mp4").exists():
+            out.update(short=files("teaser.mp4"))
+    return out
+
+
 def _last_run(meta: dict, step: str) -> str:
     """The step before `step` that this video really ran (a step the channel does not have is passed over)."""
     st = meta.get("steps") or {}
@@ -601,7 +687,7 @@ def _stop_note(vid: int, step: str, meta: dict) -> None:
     v = db.get_video(vid) or {}
     prev = _last_run(meta, step)
     name = v.get("title") or v.get("topic") or f"Video {vid}"
-    review = prev in REVIEW and not (meta.get("review_ok") or {}).get(REVIEW[prev])
+    review = bool(prev) and not (meta.get("review_ok") or {}).get(rkey(prev))
     db.notify(vid, "review" if review else "step",
               f"{name}: " + (f"xong {TITLE[prev]} — " if prev else "") + f"chọn máy cho bước {TITLE[step]}", link=f"#/v/{vid}")
 
@@ -623,6 +709,15 @@ def approved(vid: int, review_step: str) -> dict:
         return confirm(vid, wait, machine)
     except (LookupError, ValueError):
         return {}
+
+
+def _safe_summary(vid: int, step: str) -> dict:
+    if not step:
+        return {}
+    try:
+        return summary(vid, step)
+    except Exception:  # noqa: BLE001 - the stop still shows without it
+        return {"step": step}
 
 
 def view(vid: int, with_options: bool = True) -> dict:
@@ -676,7 +771,8 @@ def view(vid: int, with_options: bool = True) -> dict:
                                       "problems": list((meta.get("step_wait") or {}).get("problems") or [])},
                           "prev": {"step": prev, "title": TITLE.get(prev, ""), "made": MADE.get(prev, ""),
                                    "review": review_link(vid, prev) if prev else None,
-                                   "approved": bool((meta.get("review_ok") or {}).get(REVIEW.get(prev, ""))),
+                                   "approved": bool((meta.get("review_ok") or {}).get(rkey(prev))) if prev else True,
+                                   "summary": _safe_summary(vid, prev),
                                    "marks": len(((meta.get("redo") or {}).get(REVIEW.get(prev, "")) or {}))},
                           "options": opts, "default": pick}
     if with_options and out["stepwise"] and ctx:

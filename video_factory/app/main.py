@@ -1500,6 +1500,56 @@ def video_step_run(vid: int, body: dict):
     return {"ok": True, **got}
 
 
+@app.post("/api/videos/{vid}/steps/approve")
+def video_step_approve(vid: int, body: dict):
+    """{"step"}: the owner approved what that step made (at the stop after it); the panel then asks for the machine."""
+    _video(vid)
+    step = str(body.get("step") or "")
+    try:
+        steps.approve(vid, step)
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, f"Bạn duyệt {steps.MADE.get(step, step)}.")
+    return steps.view(vid)
+
+
+@app.get("/api/videos/{vid}/steps/why")
+def video_step_why(vid: int):
+    """Why the director thinks this topic is right for the channel, in two or three Vietnamese sentences: written once
+    by the AI from the channel, its earlier videos and the episode's outline, then kept (meta.topic_why)."""
+    from . import llm
+
+    v = _video(vid)
+    if v["meta"].get("topic_why"):
+        return {"why": v["meta"]["topic_why"]}
+    ch = db.get_channel(v["channel_id"]) or {"config": {}}
+    cfg = ch.get("config") or {}
+    try:
+        outline = (jobs.project_dir(vid) / "research.txt").read_text(encoding="utf-8")[:3000]
+    except OSError:
+        outline = ""
+    earlier = [x for x in db.list_videos(ch.get("id")) if x["id"] != vid and x.get("youtube_id")][:8]
+    nl = chr(10)
+    past = nl.join(f"- {x.get('title') or x.get('topic')}: {((x.get('meta') or {}).get('stats') or {}).get('viewCount', '?')} lượt xem" for x in earlier)
+    prompt = nl.join([
+        f"Kênh: {ch.get('name')}. Khán giả: {cfg.get('audience', '')}. Giọng kênh: {cfg.get('tone', '')}.",
+        "Các tập trước:", past or "(chưa có)", "",
+        f"Chủ đề tập này: {v.get('topic')}", f"Ghi chú của chủ kênh: {v.get('notes') or ''}", "",
+        "Dàn ý:", outline or "(chưa có)", "",
+        "Viết 2-3 câu tiếng Việt, giọng đạo diễn nói với chủ kênh: vì sao chủ đề này hợp kênh và giữ được người xem "
+        "(điều gì mới so với các tập trước, cái móc của nó). Không dùng thuật ngữ, không nhắc AI."])
+    try:
+        r = llm.ask_as("director", "Bạn là đạo diễn của kênh.", prompt,
+                       {"type": "object", "properties": {"why": {"type": "string"}}, "required": ["why"]}, max_tokens=800)
+    except Exception as e:  # noqa: BLE001
+        _fail(ValueError(f"Đạo diễn chưa viết được lý do: {e}"))
+    why = str(r.get("why") or "").strip()
+    if why:
+        v2 = db.get_video(vid)
+        db.update_video(vid, meta={**v2["meta"], "topic_why": why})
+    return {"why": why}
+
+
 @app.post("/api/videos/{vid}/steps/auto")
 def video_steps_auto(vid: int, body: dict):
     """{"on": bool, "machines": {step: machine}}: the video's auto switch (nobody reviews until it is done)."""
@@ -1726,12 +1776,7 @@ def api_scenes_approve(vid: int, body: dict):
     except ValueError as e:
         _fail(e)
     db.log(vid, f"Bạn duyệt {scenereview.STEPS[step].lower()}" + (f" với {got['notes']} cảnh cần làm lại." if got["notes"] else "."))
-    if not got["gate"]:   # the video waits at the stop after this step (app/steps.py): approving it lets the next step run
-        nxt = steps.approved(vid, step)
-        if nxt:
-            db.log(vid, f"Bước {steps.TITLE[nxt['step']]} chạy tiếp (máy đã chọn cho nó)"
-                        + (f"; {got['left']} cảnh đánh dấu được làm lại trước." if got.get("left") else "."))
-            got = {**got, "step": nxt["step"], "resume": nxt["resume"]}
+    # at a step's stop (app/steps.py) approving only marks the review: the panel then asks for the next step's machine
     if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
         jobs.enqueue(vid)
     return {"ok": True, **got}
