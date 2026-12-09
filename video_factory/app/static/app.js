@@ -261,6 +261,41 @@ const costTotals = (videos) => {
   }
   return t;
 };
+// Before a video is made (app/estimate.py): "Ước tính: ~8.6 giờ · GPU thuê ~$1.90 · API/AI ~$14" and, folded, step by step.
+const EST_WHERE = { rent: "GPU thuê", peer: "máy phụ", local: "máy này", api: "API", ai: "AI", none: "—" };
+const EST_BASIS = { price: "giá thuê", boot_s: "khởi động máy thuê", image_s: "vẽ ảnh", clip_fast_s: "clip nhanh", clip_mid_s: "clip trung gian",
+  lipsync_window_s: "nhép miệng", tts_item_s: "đọc giọng", music_track_s: "nhạc", sfx_s: "tiếng động", ai_usd: "tiền AI" };
+const estUsd = (n) => "$" + (n >= 10 ? n.toFixed(0) : n.toFixed(2));
+const estLine = (e) => {
+  const t = e?.total;
+  if (!t) return "";
+  const sub = e.ai_subscription && t.ai_usd ? ' <span title="Claude Code/Codex dùng gói thuê bao: tiền AI ở đây là giá tương đương API, không bị trừ thêm.">(ⓘ)</span>' : "";
+  return `Ước tính: <b>~${t.hours} giờ</b> · GPU thuê <b>~${estUsd(t.gpu_usd)}</b> · API/AI <b>~${estUsd(t.api_usd + t.ai_usd)}</b>${sub}`;
+};
+const estDetails = (e) => {
+  if (!e?.steps) return "";
+  const p = e.plan, r = e.rent;
+  const from = { storyboard: "kịch bản của video này", history: `${p.from} video gần nhất của kênh`, target: "độ dài đặt cho kênh" }[p.source] || "";
+  const guess = [...new Set(Object.entries(e.basis).filter(([k, b]) => b.startsWith("mặc định") && EST_BASIS[k]).map(([k]) => EST_BASIS[k]))];
+  const rows = e.steps.map((s) => `<tr><td>${esc(s.label)}</td><td>${EST_WHERE[s.where] || esc(s.where)}</td><td>${s.hours} giờ</td><td>${esc(s.units || "")}</td>
+    <td>${s.gpu_usd ? estUsd(s.gpu_usd) : "—"}</td><td>${s.api_usd + s.ai_usd ? estUsd(s.api_usd + s.ai_usd) : "—"}</td></tr>`).join("");
+  return `<details class="est-more"><summary>Chi tiết từng bước</summary>
+    <div class="table-wrap cost-table" style="margin-top:6px"><table><thead><tr><th>Bước</th><th>Chạy ở</th><th>Thời gian</th><th>Khối lượng</th><th>GPU thuê</th><th>API/AI</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="muted" style="margin-top:4px">${p.scenes} cảnh, ${p.motion} clip động, ${p.lipsync} cảnh nhép miệng (theo ${from}).
+    ${r.rentals ? `Máy thuê ~${r.hours} giờ × $${r.price.toFixed(2)}/giờ: khởi động ~${r.boot_min} phút${r.idle_h >= 0.1 ? `, chờ máy phụ ~${r.idle_h} giờ` : ""}, làm lại ${Math.round(e.redo.clip_redo * 100)}% clip.` : "Không thuê GPU."}
+    ${guess.length ? `Chưa đo được, dùng số mặc định: ${guess.join(", ")}.` : ""} ${e.notes.map(esc).join(" ")}</div></details>`;
+};
+const estCache = {};
+// fills el with the estimate at that address (asked at most once a minute: it reads every scene's voice length)
+async function loadEstimate(el, path) {
+  if (!el) return;
+  try {
+    let hit = estCache[path];
+    if (!hit || Date.now() - hit.at > 60000) hit = estCache[path] = { at: Date.now(), e: await api(path) };
+    const e = hit.e;
+    if (el.isConnected) el.innerHTML = `${estLine(e)}${e.spent && (e.spent.hours || e.spent.ai_usd) ? ` · đã làm ${e.spent.hours} giờ, API/AI đã tốn ${estUsd(e.spent.ai_usd + e.spent.api_usd)}` : ""}${estDetails(e)}`;
+  } catch (err) { if (el.isConnected) el.textContent = ""; }
+}
 // "còn khoảng 6 phút (xong lúc 21:40)" for the running video, "khoảng 12 phút nữa tới lượt" for queued ones.
 const etaText = (v) => {
   const e = v.eta;
@@ -1801,6 +1836,7 @@ function renderVideos(el, ch) {
       <div class="nv-spec" aria-label="Video được tạo theo thiết lập của kênh">
         <span class="nv-chip"><b>${story ? "Truyện kể" : "Kiến thức"}</b></span><span class="nv-chip">${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}</span><span class="nv-chip">${esc(langLabel(ch.config.language))}</span>
         <a class="nv-edit" href="${hashOf("channel", ch.id, "settings")}">Sửa thiết lập</a>
+        <div class="nv-est muted" id="nv-est" aria-live="polite"></div>
         ${pillars.length ? `<div class="nv-pillars"><span class="eyebrow">Tuyến chủ đề</span>${pillars.map((p) => `<span class="nv-pillar" title="${esc(p)}">${esc(p.split(":")[0])}</span>`).join("")}</div>` : ""}
       </div>
       <select id="nv-ch" hidden>${opts}</select>
@@ -1823,8 +1859,9 @@ function renderVideos(el, ch) {
     ${chVideosCard(ch)}`;
   bindFilter(); chVideosTabs(ch);
   const nvd = $("#nv-dlg"); $("#nv-x").onclick = () => nvd.close();
-  if ($("#nv-open")) $("#nv-open").onclick = () => nvd.showModal();
-  if (nvNext) { nvNext = false; nvd.showModal(); }
+  const nvShow = () => { nvd.showModal(); loadEstimate($("#nv-est"), `/api/channels/${ch.id}/estimate`); };
+  if ($("#nv-open")) $("#nv-open").onclick = nvShow;
+  if (nvNext) { nvNext = false; nvShow(); }
   const syncCount = () => {
     const n = $("#nv-topics").value.split("\n").map((t) => t.trim()).filter(Boolean).length;
     $("#nv-auto").disabled = n > 0;
@@ -2540,6 +2577,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
           ${v.has_video ? ` · <a href="/files/${v.id}/final.mp4" download="video_${v.id}.mp4">Tải video</a> · <a href="/files/${v.id}/subs.srt" download>Tải phụ đề</a>` : ""}${v.has_thumb ? ` · <a href="/files/${v.id}/thumbnail.jpg" download="banner_${v.id}.jpg">Tải ảnh bìa</a>` : ""}</div>
         ${costLine(v.meta.cost) ? `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${costLine(v.meta.cost)}${v.meta.cost.ai_cost_usd ? "" : v.meta.cost.ai_calls ? ' <span title="Chỉ Claude API trả về chi phí; Claude Code/Codex dùng gói đăng nhập nên không tính tiền ở đây.">(ⓘ)</span>' : ""}</div>` : ""}
         ${costTable(v.meta.cost)}
+        ${!isSub && !["review", "scheduled", "published"].includes(v.status) ? '<div class="muted" id="d-est" style="margin-top:6px"></div>' : ""}
       </div>
       <div class="card">
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">
@@ -2581,6 +2619,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   if ($("#d-copy")) $("#d-copy").onclick = async (e) => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.link); toast("Đã chép link YouTube."); } catch { toast("Không chép được: hãy bôi đen dòng link bên dưới.", 0, true); } };
   $("#d-close").onclick = closeModal;
   if (isSub) loadSubs(id);
+  loadEstimate($("#d-est"), `/api/videos/${id}/estimate`);
   if (v.youtube_id || v.meta.fb) loadComments(id, ch);
   if ($("#d-fb")) loadFacebook(v, ch);
   if (typedFb && $("#f-text")) $("#f-text").value = typedFb;
