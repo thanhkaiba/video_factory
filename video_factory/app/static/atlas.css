@@ -1208,3 +1208,7 @@ html body #side .brand .logo.logo-pic { width: 44px !important; height: 44px !im
 .vlast-new .vlast-msg { animation: vlast-flash 1.2s ease-out; }
 @keyframes vlast-flash { 0% { background: rgb(250 204 21 / .55); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .vlast-dot, .vlast-new .vlast-msg { animation: none; } }
+
+/* the channel card in the sidebar shows the channel's YouTube picture, its first letter under it when there is none */
+#side .chan .avatar { position: relative; overflow: hidden; }
+#side .chan .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
