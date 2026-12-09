@@ -109,11 +109,28 @@ def voice(cfg: dict, where: str | None = None) -> list[str]:
 def image(cfg: dict, where: str | None = None) -> list[str]:
     """ComfyUI and every model file of the channel's picture workflow (or the image API's key)."""
     w = _where(cfg, "image", where)
+    out = _qa_ai(cfg)
     if w == "rent":
-        return _rent_keys()
+        return out + _rent_keys()
     if w == "peer":
-        return []   # each peer answers for itself
-    return _hub_problems(cfg, ("Ảnh", "Giữ mặt", "Chất lượng"))
+        return out   # each peer answers for its drawing; the checks run here
+    return out + _hub_problems(cfg, ("Ảnh", "Giữ mặt", "Chất lượng"))
+
+
+def _qa_ai(cfg: dict) -> list[str]:
+    """The AI that looks at every picture runs on THIS machine wherever the picture is drawn. Without it the pictures
+    went through unchecked (jobs: qa = image_qa and script.has_key()) - Tập 4's collages came back that way."""
+    from . import llm
+
+    qa = cfg["image_qa"] == "on" if cfg.get("image_qa") in ("on", "off") else bool(config.get("image_qa"))
+    if not qa or str(cfg.get("image_provider") or config.get("image_backend") or "") == "placeholder":
+        return []
+    try:
+        with llm.channel(cfg):
+            ok = llm.ready("writer")
+    except Exception:  # noqa: BLE001
+        return []
+    return [] if ok else ["Kiểm ảnh: AI kiểm ảnh chưa dùng được trên máy (đăng nhập Claude Code hoặc nhập key ở Cài đặt): ảnh sẽ không được kiểm"]
 
 
 def clip(cfg: dict, where: str | None = None) -> list[str]:

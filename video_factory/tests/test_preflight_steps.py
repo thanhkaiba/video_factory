@@ -126,8 +126,20 @@ class StepChecks(Base):
         self.assertTrue(any("API key" in x for x in got))
 
     def test_peer_steps_are_answered_by_the_peer(self):
-        self.assertEqual(pf.check("image", {}, "peer"), [])
-        self.assertEqual(pf.check("image", {"where": {"image": "peer"}}), [])
+        with mock.patch.object(pf, "_qa_ai", return_value=[]):
+            self.assertEqual(pf.check("image", {}, "peer"), [])
+            self.assertEqual(pf.check("image", {"where": {"image": "peer"}}), [])
+
+    def test_pictures_are_never_drawn_unchecked_for_want_of_the_ai(self):
+        # jobs: qa = image_qa and script.has_key() - with no AI signed in the pictures went through unchecked
+        from app import llm
+
+        with mock.patch.object(llm, "ready", return_value=False):
+            got = pf.check("image", {"image_qa": "on", "where": {"image": "peer"}})
+            self.assertTrue(any("Kiểm ảnh" in x for x in got), got)
+            self.assertEqual(pf.check("image", {"image_qa": "off", "where": {"image": "peer"}}), [])
+        with mock.patch.object(llm, "ready", return_value=True):
+            self.assertEqual(pf.check("image", {"image_qa": "on", "where": {"image": "peer"}}), [])
 
     def test_a_peer_voice_the_pipeline_does_not_route_is_checked_here(self):
         # only the pictures go to the peers today: a channel's voice marked "peer" is read on this machine
