@@ -227,7 +227,7 @@ const stepWaitKey = (v) => (v.meta?.steps ? `${v.meta.step_wait?.step || ""}:${!
 let stepsShown = "";
 const fmtH = (h) => (h == null ? "" : h < 0.1 ? "< 6 phút" : h < 1 ? `~${Math.round(h * 60)} phút` : `~${Math.round(h * 10) / 10} giờ`);
 // a peer is named by its graphics card ("RTX 5070"), the way the owner calls it; its host name under it
-const optName = (o) => (o.kind === "local" ? "Máy này" : o.kind === "rent" ? "GPU thuê" : o.gpu ? o.gpu.replace(/^RTX\s*/, "") : o.label);
+const optName = (o) => (o.kind === "local" ? "Máy này" : o.kind === "rent" ? "GPU thuê" : o.gpu ? o.gpu.replace(/^RTX\s*/, "").replace(/\s*Laptop$/, "") : o.label);
 // one short line under a machine: why it cannot, else free/busy, time, money
 const optSub = (o) => {
   if (!o.ok) return o.why || "không dùng được";
