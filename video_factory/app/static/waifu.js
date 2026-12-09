@@ -345,7 +345,7 @@
     </section>`;
   }
   function brand() {
-    return `<div class="brand wf-brand"><span class="logo" aria-hidden="true">✦</span><div>Khắm Studio<small>ĐẠO DIỄN KHÔNG LƯƠNG</small></div></div>`;
+    return `<div class="brand wf-brand"><span class="logo logo-pic" aria-hidden="true"><img src="/static/art/logo.png" alt=""></span><div>Khắm Studio<small>ĐẠO DIỄN KHÔNG LƯƠNG</small></div></div>`;
   }
   function sideCard() {
     const m = current();

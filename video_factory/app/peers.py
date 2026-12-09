@@ -191,6 +191,34 @@ def board() -> list[dict]:
     return rows
 
 
+# The home page's board kept warm (owner, 2026-12-09: "lấy thông tin ngầm 5s/lần để lúc mở app k phải load"): read
+# every BOARD_EVERY seconds in the background, the page served from it at once.
+BOARD_EVERY = 5
+_board: dict = {"at": 0.0, "rows": []}
+
+
+def board_cached() -> list[dict]:
+    if time.time() - _board["at"] > 30 or not _board["rows"]:   # the keeper not running (yet): read now
+        _board.update(rows=board(), at=time.time())
+    return _board["rows"]
+
+
+def keep_board() -> None:
+    """Started once with the app: the board read every few seconds, for as long as the app runs."""
+    import threading
+
+    def run() -> None:
+        while True:
+            t0 = time.time()
+            try:
+                _board.update(rows=board(), at=time.time())
+            except Exception:  # noqa: BLE001 - a machine that fails to answer must not stop the keeper
+                pass
+            time.sleep(max(1.0, BOARD_EVERY - (time.time() - t0)))
+
+    threading.Thread(target=run, daemon=True, name="board").start()
+
+
 def helpers() -> list[str]:
     """The ComfyUIs of the machines around that lent themselves to this one now ("Dùng máy phụ" on, pictures ticked):
     a free one is asked for an hour (grant on its side), and asked again when the hour is nearly up."""

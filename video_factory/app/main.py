@@ -179,6 +179,9 @@ def _startup() -> None:
         tailnet.share(int(getattr(config, "RUN_PORT", 0) or 8765), port)
 
     threading.Thread(target=_share, daemon=True).start()
+    from . import peers as _peers
+
+    _peers.keep_board()   # the home page's machine numbers, read every 5 s so the page has them at once
     db.init()
     from . import ytwatch
 
@@ -3740,7 +3743,7 @@ def api_peers_board():
     """This machine and every one around with its numbers (the home page)."""
     from . import peers
 
-    return {"machines": peers.board()}
+    return {"machines": peers.board_cached()}
 
 
 @app.post("/api/peer/lease")

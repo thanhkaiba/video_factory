@@ -61,15 +61,16 @@ class Stops(unittest.TestCase):
         self.assertTrue(steps.stepwise(_meta(self.vid)))
         cfg = {}
         self.assertEqual(steps.before(self.vid, "topic", cfg), "local")
+        self.assertEqual(steps.before(self.vid, "script", cfg), "local")   # and the script (owner, 2026-12-09)
 
     def test_a_step_not_let_run_stops_the_video_and_says_so(self):
         with mock.patch.object(db, "notify") as bell:
             with self.assertRaises(steps.StepStop):
-                steps.before(self.vid, "script", {})
+                steps.before(self.vid, "voice", {})
             with self.assertRaises(steps.StepStop):   # the run comes again (a restart): one bell, not two
-                steps.before(self.vid, "script", {})
+                steps.before(self.vid, "voice", {})
         self.assertEqual(bell.call_count, 1)
-        self.assertEqual(_meta(self.vid)["step_wait"]["step"], "script")
+        self.assertEqual(_meta(self.vid)["step_wait"]["step"], "voice")
         self.assertTrue(isinstance(steps.StepStop("x"), gates.GateStop))   # the run stops as at a review stop: GPU given back
 
     def test_run_this_step_on_the_chosen_machine(self):
@@ -120,10 +121,10 @@ class Stops(unittest.TestCase):
         self.assertTrue(steps.stepwise(steps.adopt(vid, fresh=True)))
 
     def test_the_previous_step_is_marked_done_at_the_next_stop(self):
-        steps.before(self.vid, "topic", {})
+        steps.before(self.vid, "script", {})
         with self.assertRaises(steps.StepStop):
-            steps.before(self.vid, "script", {})
-        self.assertTrue(_meta(self.vid)["steps"]["topic"].get("done_at"))
+            steps.before(self.vid, "voice", {})
+        self.assertTrue(_meta(self.vid)["steps"]["script"].get("done_at"))
 
 
 class Auto(unittest.TestCase):

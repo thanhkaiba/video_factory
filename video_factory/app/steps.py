@@ -84,12 +84,19 @@ def video_auto(vid: int) -> bool:
 
 
 def begin(vid: int, auto: bool = False, machines: dict | None = None, by: str = "tạo video") -> dict:
-    """The video stops before its steps from now on. Creating it is the owner's go for its first step (the topic)."""
+    """The video stops before its steps from now on. Creating it is the owner's go for its first steps: the topic and
+    the script (owner, 2026-12-09: "Bấm create xong nó chỉ vào hàng đợi để viết kịch bản thôi"); it stops before
+    the voice."""
     now = time.time()
+    try:
+        cfg = (db.get_channel((db.get_video(vid) or {}).get("channel_id")) or {}).get("config") or {}
+    except Exception:  # noqa: BLE001
+        cfg = {}
     with _lock:
         m = _meta(vid)
         st = dict(m.get("steps") or {})
         st.setdefault("topic", {"machine": "local", "confirmed_at": now, "auto": False, "by": by})
+        st.setdefault("script", {"machine": default_machine(cfg, "script"), "confirmed_at": now, "auto": False, "by": by})
         kw = {"steps": st}
         if auto or machines:
             kw["steps_auto"] = {"on": bool(auto), "at": now, "machines": _clean_machines(machines)}

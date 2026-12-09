@@ -906,7 +906,7 @@ async function renderSetup(force = false) {
 // ---------------------------------------------------------------------- home
 function renderHome(el) {
   if (isWorker()) return renderWorkerHome(el);
-  setTimeout(() => { loadBoard(); if (!boardTimer) boardTimer = setInterval(() => { if (!document.hidden) loadBoard(); }, 15000); });
+  setTimeout(() => { if (boardRows.length) drawBoard(); loadBoard(); if (!boardTimer) boardTimer = setInterval(() => { if (!document.hidden) loadBoard(); }, 5000); });
   const all = S.videos;
   const awaiting = all.filter(v => ["review", "script_review", "refs", "music", "gate", "error"].includes(v.status));
   const reviewCard = awaiting.length ? `<section class="card studio-review"><div class="head"><h2>Cần bạn quyết định</h2><span class="badge warn">${awaiting.length} video</span></div>${awaiting.slice(0, 3).map(v => `<div class="studio-review-item"><div><strong>${esc(v.title || v.topic || "Video đang sản xuất")}</strong><span class="muted">${esc((STATUS[v.status] || [v.status])[0])} · ${esc(S.channels.find(c => c.id === v.channel_id)?.name || "")}</span></div><button class="btn small primary" data-studio-review="${v.id}">Mở xử lý</button></div>`).join("")}${awaiting.length > 3 ? '<a class="btn small" href="#/queue">Xem toàn bộ hàng đợi</a>' : ""}</section>` : "";
@@ -2057,9 +2057,8 @@ function renderVideos(el, ch) {
     <dialog id="nv-dlg" class="fl-drawer nv-dlg" aria-label="Tạo video mới"><div class="fl-wide"><header><h2>Tạo video mới · ${esc(ch.name)}</h2><button type="button" class="btn icon-only" id="nv-x" aria-label="Đóng">×</button></header><div class="fl-body nv-body">
     <div>
       <div class="nv-spec" aria-label="Video được tạo theo thiết lập của kênh">
-        <span class="nv-chip"><b>${story ? "Truyện kể" : "Kiến thức"}</b></span><span class="nv-chip">${ch.config.format === "short" ? "Short dọc " + ch.config.duration_sec + " giây" : "Video dài " + ch.config.duration_min + " phút"}</span><span class="nv-chip">${esc(langLabel(ch.config.language))}</span>
-        <a class="nv-edit" href="${hashOf("channel", ch.id, "settings")}">Sửa thiết lập</a>
-        <div class="nv-est muted" id="nv-est" aria-live="polite"></div>
+        ${nvSpec(ch)}
+        <a class="nv-edit" href="${hashOf("channel", ch.id, "settings")}">Thiết lập khác của kênh</a>
         ${pillars.length ? `<div class="nv-pillars"><span class="eyebrow">Tuyến chủ đề</span>${pillars.map((p) => `<span class="nv-pillar" title="${esc(p)}">${esc(p.split(":")[0])}</span>`).join("")}</div>` : ""}
       </div>
       <section class="nv-dir" id="nv-dir" aria-label="Đạo diễn đề xuất chủ đề" aria-live="polite"></section>
@@ -2071,10 +2070,7 @@ function renderVideos(el, ch) {
         <textarea id="nv-topics" rows="6" placeholder="${esc(topicPh)}"></textarea>
         <label for="nv-notes">Ghi chú thêm cho lần này <span class="muted">(không bắt buộc)</span></label>
         <input id="nv-notes" placeholder="${story ? "Vd: tập này xoay quanh chuyện chuẩn bị mâm cỗ Tết" : "Vd: tập trung vào số liệu năm nay, tránh nói về giá cả"}">
-        <div id="nv-sugg" class="chips"></div>
-        <label class="sp-auto"><span><b>Tự chạy</b><small>Tắt: dừng trước mỗi bước để bạn xem và chọn máy</small></span><input type="checkbox" role="switch" id="nv-steps-auto"><i aria-hidden="true"></i></label>
         <div class="nv-go-row">
-          <button class="btn" type="button" id="nv-suggest">Nhờ AI gợi ý chủ đề</button>
           <span class="nv-count"><label for="nv-auto">Số video</label><input id="nv-auto" type="number" min="1" max="20" value="1"></span>
           <span class="muted" id="nv-hint" aria-live="polite"></span>
           <button class="btn primary nv-go" type="button" id="nv-go">Tạo video</button>
@@ -2114,7 +2110,14 @@ function renderVideos(el, ch) {
     try { drawDirector(await api(`/api/channels/${ch.id}/director${fresh ? "?fresh=1" : ""}`)); }
     catch (err) { if (box.isConnected) box.innerHTML = `<p class="muted">Đạo diễn chưa đề xuất được: ${esc(err.message || err)}. Bạn vẫn tự gõ chủ đề được. <button type="button" class="btn small" id="nv-dir-again">Thử lại</button></p>`; const a = $("#nv-dir-again"); if (a) a.onclick = () => loadDirector(true); }
   };
-  const nvShow = () => { nvd.showModal(); loadEstimate($("#nv-est"), `/api/channels/${ch.id}/estimate`); loadDirector(); };
+  // the time and cost estimate is shown on the video's own page once it is made, not here (owner, 2026-12-09)
+  const nvShow = () => { nvd.showModal(); loadDirector(); };
+  // the three chips change the channel's own settings at once (the kind, the length, the language)
+  nvd.querySelectorAll("[data-nv]").forEach((s) => { s.onchange = () => act(async () => {
+    const k = s.dataset.nv, v = s.value, patch = k === "content_type" ? { content_type: v, research: v !== "story" } : { [k]: k.startsWith("duration") ? +v : v };
+    await api("/api/channels", "POST", { id: ch.id, name: ch.name, config: { ...ch.config, ...patch } });
+    Object.assign(ch.config, patch); await loadState();
+  }, "Đã đổi thiết lập của kênh."); });
   if ($("#nv-open")) $("#nv-open").onclick = nvShow;
   if (nvNext) { nvNext = false; nvShow(); }
   const syncCount = () => {
@@ -2133,25 +2136,28 @@ function renderVideos(el, ch) {
     const auto = topics.length || title ? 0 : Math.max(1, Math.min(20, +$("#nv-auto").value || 1));
     if (auto && !(await sure(`Bạn chưa nhập chủ đề. AI sẽ tự nghĩ chủ đề cho ${auto} video${pillars.length ? " trong các tuyến của kênh" : ""}. Tiếp tục?`, "Để AI nghĩ chủ đề"))) return;
     if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
-    const stepAuto = $("#nv-steps-auto").checked;
-    if (stepAuto && !(await sure("Tự chạy hết: video đi liền từ chủ đề tới lúc dựng xong trên máy mặc định của kênh (có thể thuê GPU, tốn tiền theo giờ), không dừng ở bước nào, không ai duyệt ở giữa (kể cả duyệt ảnh, clip, kịch bản hình ảnh). Tạo video tự chạy?", "Tạo và tự chạy", true))) return;
     // the director's reasons for the proposals taken (one taken and its words edited: still that proposal's reason)
     const reasons = {}, whys = Object.values(nvWhy);
     topics.forEach((t) => { if (nvWhy[t]) reasons[t] = nvWhy[t]; else if (topics.length === 1 && whys.length === 1) reasons[t] = whys[0]; });
-    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title, reasons, advice: Object.keys(reasons).length ? nvAdvice : "", step_auto: stepAuto });
-    $("#nv-steps-auto").checked = false;
+    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title, reasons, advice: Object.keys(reasons).length ? nvAdvice : "" });
     $("#nv-topics").value = ""; $("#nv-title").value = ""; $("#nv-auto").value = 1; syncCount();
     Object.keys(nvWhy).forEach((k) => delete nvWhy[k]);
     $("#nv-dlg")?.close(); cvTab = "here"; await pollVideos(); renderVideos(el, ch);
-  }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
-  $("#nv-suggest").onclick = () => act(async () => {
-    if (!$("#nv-ch").value) throw new Error("Hãy tạo kênh trước.");
-    $("#nv-sugg").innerHTML = '<span class="muted">AI đang nghĩ...</span>';
-    const r = await api(`/api/channels/${$("#nv-ch").value}/topics`, "POST", { count: 8 });
-    $("#nv-sugg").innerHTML = r.topics.map((t, i) => `<div class="chip"><button class="btn small" data-i="${i}">+ Thêm</button><div><b>${esc(t.topic)}</b><div class="muted">${esc(t.angle)}</div></div></div>`).join("");
-    $("#nv-sugg").onclick = (e) => { const i = e.target.dataset.i; if (i !== undefined) { const ta = $("#nv-topics"); ta.value += (ta.value.trim() ? "\n" : "") + r.topics[i].topic; e.target.disabled = true; syncCount(); } };
-  });
+  }, "Đã đưa vào hàng đợi để viết kịch bản. Viết xong sẽ dừng chờ bạn duyệt.");
   drawVideoList();
+}
+// The new-video dialog's chips: the channel's kind, length and language, each a small picker (owner, 2026-12-09)
+function nvSpec(ch) {
+  const c = ch.config, short = c.format === "short";
+  const opt = (v, t, cur) => `<option value="${esc(String(v))}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`;
+  const kinds = [["story", "Truyện kể"], ["facts", "Kiến thức"], ["news", "Tin tức"]];
+  const lens = short ? [30, 45, 50, 60, 90, 120, 180] : [3, 5, 8, 10, 12, 15, 20, 30];
+  const cur = short ? +c.duration_sec || 50 : +c.duration_min || 5;
+  if (!lens.includes(cur)) { lens.push(cur); lens.sort((x, y) => x - y); }
+  const langs = Object.entries(S.languages || {});
+  return `<label class="nv-chip nv-pick"><span class="sr-only">Kiểu video</span><select data-nv="content_type">${kinds.map(([v, t]) => opt(v, t, c.content_type)).join("")}</select></label>`
+    + `<label class="nv-chip nv-pick"><span class="sr-only">Thời lượng</span><select data-nv="${short ? "duration_sec" : "duration_min"}">${lens.map((n) => opt(n, short ? `Short dọc ${n} giây` : `Video dài ${n} phút`, cur)).join("")}</select></label>`
+    + `<label class="nv-chip nv-pick"><span class="sr-only">Ngôn ngữ</span><select data-nv="language">${langs.map(([k, l]) => opt(k, l.label || k, c.language)).join("")}</select></label>`;
 }
 function drawVideoList() {
   const el = $("#vlist");
@@ -2338,7 +2344,8 @@ function toggleBell(open) {
 // Home: the owner's machines (this one and those found on Tailscale), each with its card's temperature and load, its
 // memory and disk (the owner, 2026-12-07: "phần banner to này thay bằng thông số máy và nhiệt độ máy"). A machine
 // clicked asks: see its numbers, or open its own page.
-let boardTimer = null, boardRows = [];
+// the last numbers seen are kept on the phone too, so the board shows at once on opening and is then refreshed
+let boardTimer = null, boardRows = (() => { try { return JSON.parse(localStorage.getItem("vf-board") || "[]"); } catch { return []; } })();
 const tempCls = (t) => t == null ? "" : t >= 83 ? "bad" : t >= 72 ? "warn" : "ok";
 const gb = (a, b) => a == null ? "–" : `${a}${b ? ` / ${b}` : ""} GB`;
 function machState(m) {
@@ -2370,7 +2377,7 @@ function drawBoard() {
 }
 async function loadBoard() {
   if (!$("#mach-board")) { clearInterval(boardTimer); boardTimer = null; return; }
-  try { boardRows = (await api("/api/peers/board")).machines || []; drawBoard(); $("#mb-at").textContent = "cập nhật " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  try { boardRows = (await api("/api/peers/board")).machines || []; drawBoard(); try { localStorage.setItem("vf-board", JSON.stringify(boardRows)); } catch {} $("#mb-at").textContent = "cập nhật " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
   catch (e) { const box = $("#mach-board .mb-grid"); if (box && !boardRows.length) box.innerHTML = note(esc(e.message), "warn"); }
 }
 function machAsk(m) {
@@ -3799,7 +3806,7 @@ async function loginScreen(info) {
   info = info || await api("/api/auth/me").catch(() => ({}));
   const err = decodeURIComponent((/[?&]err=([^&]*)/.exec(location.hash) || [])[1] || "");
   const g = document.createElement("div"); g.className = "login-gate";
-  g.innerHTML = `<div class="login-card"><span class="login-mark" aria-hidden="true">${icon("film")}</span><h1>Khắm Studio</h1>
+  g.innerHTML = `<div class="login-card"><span class="login-mark logo-pic" aria-hidden="true"><img src="/static/art/logo.png" alt=""></span><h1>Khắm Studio</h1>
     <p class="muted">Đăng nhập bằng tài khoản Google đã được admin tổng cấp quyền.</p>
     ${err ? `<p class="login-err" role="alert">${esc(err)}</p>` : ""}
     ${info.client ? `<a class="btn primary login-go" href="/api/auth/google"><img src="https://cdn.simpleicons.org/google/ffffff" alt="" width="18" height="18">Đăng nhập bằng Google</a>` : '<p class="login-err">Máy này chưa có Google OAuth client. Mở app trên chính máy chủ và dán client ở Cài đặt › Tài khoản & quyền.</p>'}</div>`;
@@ -3880,7 +3887,6 @@ function renderPrefs() {
   const row = (title, sub, ctl) => `<div class="pref"><div><b>${title}</b><small>${sub}</small></div>${ctl}</div>`;
   el.innerHTML = `<div class="card"><div class="head"><h2>Giao diện</h2></div><div class="prefs">
       ${row("Màu", "Nền tối, sáng, hoặc theo giờ (sáng ban ngày, tối từ 18 giờ)", seg("night", VFStudio.night.get(), [["dark", "Tối"], ["light", "Sáng"], ["auto", "Theo giờ"]]))}
-      ${row("Phong cách", "Ảnh nhân vật anime đi cùng giao diện", seg("show", root.dataset.show || "full", [["full", "Gợi cảm"], ["calm", "Êm dịu"], ["funny", "Hài hước"], ["none", "Tắt"]].filter(([v]) => !S.me?.themes || S.me.themes.includes(v))))}
       ${row("Font chữ", "Chữ của cả app", seg("font", root.dataset.font || "source", [["source", "Source Sans"], ["segoe", "Segoe UI"], ["system", "Của máy"]]))}
     </div></div>
     <div class="card"><div class="head"><h2>Thông báo</h2></div><div class="prefs">
