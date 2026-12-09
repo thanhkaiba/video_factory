@@ -211,6 +211,6 @@ def allowed(u: dict, method: str, path: str, channel_of_video) -> bool:
         return int(parts[3]) in mine
     if len(parts) > 3 and parts[2] == "videos" and parts[3].isdigit():
         return channel_of_video(int(parts[3])) in mine
-    if len(parts) > 2 and parts[1] == "files" and parts[2].isdigit():
+    if len(parts) > 2 and parts[1] in ("files", "thumb") and parts[2].isdigit():
         return channel_of_video(int(parts[2])) in mine
     return True

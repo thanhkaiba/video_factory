@@ -33,7 +33,7 @@ SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tok
 # that video's PIN, which the portal shows to the people allowed to see the video. Typed once, the browser keeps a
 # signed mark for 12 hours. The portal's own requests carry PORTAL_KEY and are not asked. The files on the disk are not
 # covered: that is what the Windows account is for.
-_LOCKED = re.compile(r"^/(?:api/videos|files)/(\d+)(?:/|$)")
+_LOCKED = re.compile(r"^/(?:api/videos|files|thumb)/(\d+)(?:/|$)")
 PIN_HOURS = 12
 
 
@@ -101,7 +101,7 @@ async def same_origin_only(request: Request, call_next):
     # their channels (a program on this machine sends no Sec-Fetch headers and goes on as before)
     path = request.url.path
     request.state.user = None
-    if path.startswith(("/api/", "/files/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
+    if path.startswith(("/api/", "/files/", "/thumb/")) and not path.startswith("/api/auth/") and request.headers.get("sec-fetch-mode") and accounts.enabled():
         u = accounts.user_for(request.cookies.get("vf_session"))
         if not u:
             return JSONResponse({"detail": "Cần đăng nhập.", "login": True}, status_code=401)
@@ -2510,6 +2510,24 @@ def project_file(vid: int, path: str):
     if root not in f.parents or not f.is_file():
         raise HTTPException(404)
     return FileResponse(f, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/thumb/{vid}/{path:path}")
+def project_thumb(vid: int, path: str, w: int = 480):
+    """A small WebP of a project picture (or of a clip's first moment), for the lists of the review pages (thumbs.py):
+    the full picture only when the owner opens one."""
+    from . import thumbs
+
+    if not db.get_video(vid):
+        raise HTTPException(404)
+    try:
+        f = thumbs.thumb(jobs.project_dir(vid), path, w)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404) from None
+    except Exception as e:  # noqa: BLE001 - a picture that cannot be read: the page shows the full one instead
+        raise HTTPException(500, str(e)[:200]) from None
+    # the page asks with the picture's time in the address (?t=...): a new picture is a new address
+    return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
 
 
 # --- YouTube ----------------------------------------------------------------
