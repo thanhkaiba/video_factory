@@ -1890,16 +1890,16 @@ async def api_board_answer(vid: int, request: Request):
     body = await request.json()
     notes = review.board_notes(vid)
     g = (v.get("meta") or {}).get("gate") or {}
-    if g.get("step") != "board":
+    if g.get("step") not in ("board", "previz"):
         _fail(ValueError("Video này không đang chờ duyệt kịch bản."))
     try:
-        got = gates.answer(vid, "go", notes, "board", float(body["opened"]) if body.get("opened") is not None else None)
+        got = gates.answer(vid, "go", notes, g["step"], float(body["opened"]) if body.get("opened") is not None else None)
     except LookupError as e:
         raise HTTPException(409, str(e)) from None
     except ValueError as e:
         _fail(e)
     db.log(vid, f"Bạn gửi {len(notes)} góp ý cho kịch bản: đạo diễn dàn lại rồi mời bạn xem lại." if notes
-           else "Bạn duyệt kịch bản hình ảnh: bắt đầu vẽ.")
+           else "Bạn duyệt bản dựng thử: bắt đầu vẽ các cảnh." if g["step"] == "previz" else "Bạn duyệt kịch bản hình ảnh: tới bước vẽ nhân vật, địa điểm, đồ vật.")
     if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
         jobs.enqueue(vid)
     return {"ok": True, "notes": len(notes), **got}

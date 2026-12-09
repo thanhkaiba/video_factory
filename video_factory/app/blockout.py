@@ -212,3 +212,91 @@ def prepare(sb: dict, width: int, height: int) -> int:
     """Every scene's layout reference made in one Blender run before the drawing (one start instead of 181)."""
     todo = [j for sc in sb["scenes"] if (j := scene_ref_job(sb, sc, width, height)) and not Path(j["out"]).exists()]
     return len(render(todo))
+
+
+# --- the try-out with the characters (the owner, 2026-12-09: "web tự replace hình nhân vật vào model của blender theo
+# từng cảnh thay vì 3D ma-nơ-canh ... phải đúng hình, nhân vật thẳng hay quay lưng, hướng phải, trái, đúng cái góc mà
+# cảnh sẽ được dùng khi ref cho model vẽ"): each person the drawing gives a reference picture stands in the 3D place
+# as that very picture (sets.ref_views: the same view, the portrait for a face that fills the frame), cut out of its
+# backdrop, on a card turned to the camera at their mark; who is drawn from words alone stays a mannequin.
+POSE_TOP = {"stand": 1.6, "walk": 1.6, "sit": .95, "kneel": 1.15, "crouch": .95}
+SEATED_KEEP = {"sit": .62, "kneel": .74, "crouch": .6}   # of a full-length picture, the part above the seat
+
+
+def card(src: Path, view: str, pose: str) -> Path | None:
+    """The picture cut out (rembg when the machine has it, else as drawn), trimmed to the person, the top part only
+    for one sitting; kept by the picture's content."""
+    from PIL import Image
+
+    from . import config
+
+    src = Path(src)
+    if not src.exists():
+        return None
+    keep = SEATED_KEEP.get(pose, 1.0) if view != "portrait" else 1.0
+    key = hashlib.sha1(f"{src}|{src.stat().st_mtime}|{keep}".encode()).hexdigest()[:16]
+    out = config.DATA / "tmp" / "cards" / f"{key}.png"
+    if out.exists():
+        return out
+    im = Image.open(src).convert("RGB")
+    im.thumbnail((640, 640))
+    try:
+        from . import cutout
+
+        im = cutout._cut(im) if cutout.available() else im.convert("RGBA")
+    except Exception:  # noqa: BLE001 - shown as drawn, backdrop and all
+        im = im.convert("RGBA")
+    box = im.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+    im = im.crop(box) if box else im
+    if keep < 1:
+        im = im.crop((0, 0, im.width, max(1, int(im.height * keep))))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out)
+    return out
+
+
+def previz_job(sb: dict, i: int, cid: int, width: int, height: int, out: Path) -> dict | None:
+    """Scene i's render with the characters' own pictures in place of the mannequins they will be drawn from."""
+    from . import sets
+
+    j = scene_job(sb, i, width, height, out)
+    if not j:
+        return None
+    # each by the view the camera sees (the turn views, whatever the drawing is set to take): the try-out is for
+    # sizes, sides and facing; the board lists beside it the pictures the drawing really gets
+    views = {who: (view, file) for who, _name, view, file in sets.ref_views(cid, sb["scenes"][i], turn=True)}
+    for p in j["people"]:
+        if p["who"] not in views:
+            continue
+        view, file = views[p["who"]]
+        f = card(file, view, p.get("pose") or "stand")
+        if f:
+            top = POSE_TOP.get(p.get("pose") or "stand", 1.6)
+            p.update(card=str(f), view=view, top=top, tall=.75 if view == "portrait" else top if p.get("pose") in SEATED_KEEP else top)
+    j["cards"] = any(p.get("card") for p in j["people"])
+    return j
+
+
+def previz(sb: dict, cid: int, folder: Path, width: int, height: int, only: list[int] | None = None) -> dict[int, Path]:
+    """Every staged scene's try-out with the characters, folder/NNN.png. Returns {scene: picture}."""
+    from .sets import hour_of
+
+    want = only if only is not None else range(len(sb["scenes"]))
+    jobs = {i: previz_job(sb, i, cid, width, height, folder / f"{i:03d}.png") for i in want}
+    made = {Path(f).resolve() for f in render([j for j in jobs.values() if j])}
+    out = {i: Path(j["out"]) for i, j in jobs.items() if j and Path(j["out"]).resolve() in made}
+    for i, f in out.items():   # a night or dusk scene seen in its light (the torn-down landmarks are already gone)
+        light(f, hour_of(sb["scenes"][i]))
+    return out
+
+
+def light(f: Path, hour: str) -> None:
+    """The render dimmed to night (blue) or dusk (amber), in place."""
+    if hour not in ("night", "dusk"):
+        return
+    from PIL import Image, ImageEnhance
+
+    im = Image.open(f).convert("RGB")
+    im = ImageEnhance.Brightness(im).enhance(.42 if hour == "night" else .72)
+    tint = Image.new("RGB", im.size, (20, 34, 90) if hour == "night" else (150, 80, 20))
+    Image.blend(im, tint, .28 if hour == "night" else .18).save(f)

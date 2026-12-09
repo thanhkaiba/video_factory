@@ -222,7 +222,7 @@ function gateLine(v) {
   const g = v.meta?.gate, nx = v.meta?.next_gate, sw = v.meta?.step_wait?.step;
   if (sw && v.status === "gate") return `<div class="vstep" role="status">Video đang đợi bạn cho chạy bước <b>${esc(STEP_TITLE[sw] || sw)}</b>: bấm <b>Chọn máy & chạy</b>, xem lại bước trước, chọn máy rồi bấm "Chạy bước này".</div>`;
   if (g && !g.stopped && ["running", "queued"].includes(v.status)) return `<div class="vstep gate-on" role="status">Đến lượt bạn duyệt: <b>${esc(g.title)}</b> · máy GPU đang chờ, tự dừng sau <span data-count-to="${g.deadline}">${mmssLeft(g.deadline)}</span></div>`;
-  if (g && g.stopped && v.status === "gate" && g.step === "board") return `<div class="vstep" role="status">Chờ bạn duyệt <b>kịch bản hình ảnh</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
+  if (g && g.stopped && v.status === "gate" && ["board", "previz"].includes(g.step)) return `<div class="vstep" role="status">Chờ bạn duyệt <b>${g.step === "previz" ? "bản dựng thử với nhân vật" : "kịch bản hình ảnh"}</b>: <a href="#/review/${v.id}/board">mở kịch bản</a>.</div>`;
   if (g && g.stopped && v.status === "gate") return `<div class="vstep" role="status">Dừng ở bước duyệt <b>${esc(g.title)}</b> (${esc(g.why || "")}): mở video để duyệt, app chạy tiếp.</div>`;
   if (nx && ["running", "queued"].includes(v.status) && nx.at > Date.now() / 1000 - 600) return `<div class="vstep muted" role="status">Lượt duyệt tới: ${esc(nx.title)} · khoảng <span data-count-to="${nx.at}">${mmssLeft(nx.at)}</span> nữa (ước tính)</div>`;
   return "";
@@ -230,6 +230,10 @@ function gateLine(v) {
 function gateCard(v) {
   const g = v.meta?.gate;
   if (!g || !["running", "queued", "gate"].includes(v.status)) return "";
+  if (g.step === "previz")   // the same board, with the characters' own pictures in the 3D places
+    return `<div class="card gate"><b>Đã dựng thử ${(g.items || []).length} cảnh với ảnh thật của nhân vật trong bối cảnh 3D: mời bạn xem trước khi vẽ.</b>
+      <p class="muted">Mỗi cảnh có ảnh model sẽ nhận (đúng góc trước/sau/trái/phải, ảnh nền đúng giờ và trạng thái) và độ tự tin của đạo diễn. Góp ý cảnh nào thì đạo diễn dàn lại cảnh đó.</p>
+      <div class="row"><a class="btn primary" href="#/review/${v.id}/board">Mở bản dựng thử</a></div></div>`;
   if (g.step === "board")   // the storyboard: read on its own page (review.js), panel by panel
     return `<div class="card gate"><b>Đạo diễn đã dàn xong ${(g.items || []).length} cảnh: mời bạn duyệt kịch bản hình ảnh.</b>
       <p class="muted">Video đứng chờ đến khi bạn duyệt, không giữ máy GPU. Góp ý hay khoanh vùng trên cảnh nào thì đạo diễn dàn lại cảnh đó rồi mời bạn xem lại.</p>

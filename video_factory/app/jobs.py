@@ -1141,10 +1141,41 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
         log(f"Phác thảo {n} cảnh và sơ đồ khu nhà: xem ở trang review trước khi vẽ.")
     except Exception as e:  # noqa: BLE001 - the sketches are for looking at, the drawing does not need them
         log(f"Chưa vẽ được phác thảo cảnh ({str(e)[:120]}).")
+    _before_board(vid, sb, log)
     return True
 
 
-def _board_gate(vid: int, ch: dict, sb: dict, log) -> None:
+def _before_board(vid: int, sb: dict, log, only: list[int] | None = None) -> None:
+    """What the drawing needs, made right after the staging (the owner, 2026-12-09: "nên để bước blender ngay bước dàn
+    cảnh, trước bước vẽ ảnh"): every scene's 3D layout reference (blockout.prepare, one Blender run) and every picture's
+    words read against what the channel's rejected pictures taught (preflight) - the board then shows each scene's
+    confidence with them done, and the drawing finds them made."""
+    v = db.get_video(vid) or {}
+    ch = db.get_channel(v.get("channel_id")) if v.get("channel_id") else None
+    if not ch:
+        return
+    cfg = ch.get("config") or {}
+    if config.get("blockout_refs"):
+        try:
+            k = blockout.prepare(sb, *images.size_for(cfg.get("format") or "16:9"))
+            if k:
+                log(f"Dựng bối cảnh 3D (Blender) cho {k} cảnh theo đúng góc máy của từng cảnh, sẵn cho bước vẽ.")
+        except Exception as e:  # noqa: BLE001 - made again before the drawing
+            log(f"Chưa dựng được bối cảnh 3D ({str(e)[:120]}); sẽ dựng lại trước khi vẽ.")
+    if cfg.get("brief_review", True) is not False:
+        from . import preflight
+
+        try:
+            todo = [i for i in (only if only is not None else range(len(sb["scenes"]))) if not scene_files(vid, i)[1].exists()]
+            if todo and preflight.review(ch, sb, todo, log)["read"]:
+                save_storyboard(vid, sb)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - read again before the drawing
+            log(f"Chưa soát được lời tả ({str(e)[:120]}); sẽ soát lại trước khi vẽ.")
+
+
+def _board_gate(vid: int, ch: dict, sb: dict, log, step: str = "board") -> None:
     """The storyboard review (the owner, 2026-12-08: "báo tôi review kịch bản, làm một màn review kịch bản như truyện
     tranh ... tôi duyệt thì mới tiếp đến bước gen ảnh"): once the director has staged every scene, the video stops and
     waits - as long as it takes, no GPU held - while the owner reads the board (review.js: each scene's line, who is
@@ -1153,26 +1184,27 @@ def _board_gate(vid: int, ch: dict, sb: dict, log) -> None:
     Channel setting board_review (on unless set false). A video that has pictures already began before this stop."""
     from . import review
 
-    if (ch.get("config") or {}).get("board_review") is False:
+    if (ch.get("config") or {}).get("board_review" if step == "board" else "previz_review") is False:
         return
     n = len(sb["scenes"])
     staged = [i for i, sc in enumerate(sb["scenes"]) if sc.get("staged")]
     if not staged:
         return
-    if gates.done(vid, "board") is None and any(scene_files(vid, i)[1].exists() for i in range(n)):
+    if gates.done(vid, step) is None and any(scene_files(vid, i)[1].exists() for i in range(n)):
         return
     for _round in range(20):   # each round: the owner's notes acted on, the board shown again
-        g = gates.done(vid, "board")
+        g = gates.done(vid, step)
         if g and g.get("applied"):
             return
         if not g:
             changed = {int(x) for x in ((_meta_of(vid).get("board_changed")) or [])}
             items = [{"id": str(i), "changed": i in changed} for i in staged]
-            g = gates.ask(vid, "board", items, log, check=lambda: _check(vid), hold=True)
+            g = gates.ask(vid, step, items, log, check=lambda: _check(vid), hold=True)
         notes = {int(k): v for k, v in (g.get("notes") or {}).items() if str(k).isdigit() and int(k) < n}
         if not notes:
-            gates.applied(vid, "board")
-            log("Bạn đã duyệt kịch bản hình ảnh: bắt đầu vẽ.")
+            gates.applied(vid, step)
+            log("Bạn đã duyệt kịch bản hình ảnh: tới bước vẽ nhân vật, địa điểm, đồ vật." if step == "board"
+                else "Bạn đã duyệt bản dựng thử với nhân vật: bắt đầu vẽ các cảnh.")
             return
         log(f"Đạo diễn dàn lại {len(notes)} cảnh theo góp ý của bạn trên kịch bản.")
         before = {i: sets.blocking_key(sc) for i, sc in enumerate(sb["scenes"])}
@@ -1191,11 +1223,14 @@ def _board_gate(vid: int, ch: dict, sb: dict, log) -> None:
             renders = blockout.scenes(sb, folder / "3d", 960, 540, only=sorted(changed))
             for i in sorted(changed):
                 sets.sketch(sb, i, folder / f"{i:03d}.png", renders.get(i))
+            if step == "previz":
+                blockout.previz(sb, ch["id"], folder / "previz", 960, 540, only=sorted(changed))
         except Exception as e:  # noqa: BLE001 - the board shows the words without a new sketch
             log(f"Chưa vẽ lại được phác thảo ({str(e)[:120]}).")
+        _before_board(vid, sb, log, only=sorted(changed))
         review.board_done(vid, list(notes))
         db.update_video(vid, meta={**_meta_of(vid), "board_changed": sorted(changed)})
-        gates.again(vid, "board")
+        gates.again(vid, step)
         log(f"Đã dàn lại {len(changed)} cảnh: mời bạn xem lại kịch bản.")
 
 
@@ -1218,13 +1253,27 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     db.update_video(vid, stage="sheets")
     say = lambda t: db.update_video(vid, step=t)   # noqa: E731
     new = sets.draw_sets(ch, sb, names, log, check=lambda: _check(vid), qa=qa)
+    parts = sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views
     items = []
     for x in new:
         who = cast.find(cid, x) or {}
         items.append({"id": x, "title": x, "text": " · ".join(who.get("marks_vi") or []),
-                      "pics": [{"url": _set_url(cid, sets.pic(cid, x, v)), "label": sets.VIEW_VI[v]} for v in sets.VIEWS if sets.pic(cid, x, v).exists()]})
+                      "pics": [{"url": _set_url(cid, sets.pic(cid, x, v)), "label": sets.VIEW_VI[v]} for v in (*sets.VIEWS, *sets.PARTS) if sets.pic(cid, x, v).exists()]})
+    for x, part in parts:
+        if x in new:
+            continue   # shown with the rest of the set
+        items.append({"id": f"{x}|{part}", "title": f"{x} · {sets.VIEW_VI[part]}",
+                      "text": f"Cho các cảnh chỉ thấy {sets.VIEW_VI[part]} của {x}",
+                      "pics": [{"url": _set_url(cid, sets.pic(cid, x, part)), "label": sets.VIEW_VI[part]}]})
 
     def fix_cast(notes: dict[str, str]) -> str:
+        for k_, t in list(notes.items()):   # a note on a hands or feet picture: drawn again with it
+            x, _, part = k_.partition("|")
+            if part in sets.PARTS and cast.find(cid, x):
+                sets._draw_part(ch, sb, cast.find(cid, x), part, t)
+                notes.pop(k_)
+        if not notes:
+            return "vẽ lại ảnh bàn tay / bàn chân"
         old = {c["name"]: c.get("look", "") for c in cast.load(cid)}
         changed = sets.give_marks(ch, sb, [x for x in notes if x in names], log, notes=notes)
         _new_looks(sb, {x: (old.get(x, ""), (cast.find(cid, x) or {}).get("look", "")) for x in changed}, log)
@@ -1259,9 +1308,27 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
 
     gates.stop(vid, "places", items, log, fix_places, check=lambda: _check(vid), step_text=say, idle=_idle_work(vid, ch, sb, log, sounds=False))
     sets.approve(ch, sb, keys=gates.shown(vid, "places"))
+    _previz_gate(vid, ch, sb, log)
     if not gates.done(vid, "pictures"):
         gates.expect(vid, "pictures", PICTURE_S * sum(1 for i in range(len(sb["scenes"])) if not scene_files(vid, i)[1].exists()))
     db.update_video(vid, stage="images")
+
+
+def _previz_gate(vid: int, ch: dict, sb: dict, log) -> None:
+    """The try-out (the owner, 2026-12-09): with the characters, places and objects drawn, every staged scene is shown
+    in its 3D place with each person as the very picture the drawing will be given (blockout.previz: the view the
+    camera sees, the portrait for a close face), beside the place picture it is drawn from in the scene's own state
+    (the night picture, the yard after the pen was pulled down) - and the video waits for the owner on the board."""
+    if gates.done(vid, "previz") is None and any(scene_files(vid, i)[1].exists() for i in range(len(sb["scenes"]))):
+        return
+    if not gates.done(vid, "previz"):
+        db.update_video(vid, step="Dựng thử nhân vật vào bối cảnh 3D")
+        try:
+            k = len(blockout.previz(sb, ch["id"], project_dir(vid) / "sketch" / "previz", 960, 540))
+            log(f"Dựng thử {k} cảnh với ảnh thật của nhân vật trong bối cảnh 3D: mời bạn xem trước khi vẽ.")
+        except Exception as e:  # noqa: BLE001 - the board shows the mannequins
+            log(f"Chưa dựng thử được với ảnh nhân vật ({str(e)[:120]}).")
+    _board_gate(vid, ch, sb, log, step="previz")
 
 
 def _pictures_gate(vid: int, ch: dict, sb: dict, log, idle=None) -> None:

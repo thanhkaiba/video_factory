@@ -1170,3 +1170,18 @@ select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex
 .fx-sendbox > summary { cursor: pointer; }
 
 .feel-wait { font-size: 13px; margin: 6px 0 2px; }
+
+/* the storyboard: the director's confidence as a ring on each panel, its checks folded, the pictures the model will get */
+.bd-ring { position: absolute; right: 6px; top: 6px; z-index: 2; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 12px/1 system-ui, sans-serif; color: #111; background: radial-gradient(closest-side, #fff 72%, transparent 73% 100%), conic-gradient(var(--c) calc(var(--p) * 1%), #ddd 0); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.bd-ring.hi { --c: #1f9d55; } .bd-ring.mid { --c: #d69e00; } .bd-ring.lo { --c: #d33; }
+.bd-pic { position: relative; }
+.bd-sure { margin: 6px 0; font-size: 13px; }
+.bd-sure summary { cursor: pointer; }
+.bd-sure ul { margin: 6px 0 0; padding-left: 4px; list-style: none; }
+.bd-sure li { margin: 2px 0; } .bd-sure li.no { color: var(--warn-text, #a15c00); }
+.bd-refs { display: flex; gap: 6px; overflow-x: auto; margin: 6px 0; padding-bottom: 2px; }
+.bd-ref { margin: 0; flex: 0 0 76px; font-size: 11px; line-height: 1.25; }
+.bd-ref img, .bd-ref-miss { width: 76px; height: 76px; object-fit: contain; background: #eee; border-radius: 8px; display: grid; place-items: center; }
+.bd-ref.bad img, .bd-ref.bad .bd-ref-miss { outline: 2px solid #d33; }
+.bd-ref figcaption b { display: block; color: #d33; font-weight: 600; }

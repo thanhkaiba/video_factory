@@ -20,7 +20,7 @@ import time
 from . import config, db
 
 POLL = 2   # seconds between looks at the owner's answer
-STEPS = {"board": "Kịch bản hình ảnh", "cast": "Bộ ảnh nhân vật", "places": "Địa điểm và đồ vật chính", "pictures": "Ảnh các cảnh và lồng tiếng",
+STEPS = {"board": "Kịch bản hình ảnh", "previz": "Dựng thử nhân vật vào cảnh", "cast": "Bộ ảnh nhân vật", "places": "Địa điểm và đồ vật chính", "pictures": "Ảnh các cảnh và lồng tiếng",
          "clips": "Hai clip đầu"}
 
 

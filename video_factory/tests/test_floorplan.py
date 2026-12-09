@@ -207,8 +207,9 @@ class CheckedByCodeTest(unittest.TestCase):
             {"who": "Huệ", "x": .9, "feet": 1.4, "size": 2.0, "pose": "stand", "facing": "back"},
             {"who": "Bà Nhung", "x": .45, "feet": 1.2, "size": 1.0, "pose": "sit", "facing": "front"}]}
         words = self.sets.blocking_words(sc, {"Huệ": "a 26-year-old Vietnamese woman, tall", "Bà Nhung": "a 74-year-old woman"})
-        self.assertEqual(words, "Left to right: Bà Nhung (a 74-year-old woman) in the middle, facing the viewer; "
-                                "Huệ (a 26-year-old Vietnamese woman) at the right edge, seen from behind.")
+        self.assertTrue(words.startswith("Left to right: Bà Nhung (a 74-year-old woman) in the middle, facing the viewer; "
+                                         "Huệ (a 26-year-old Vietnamese woman) at the right edge, seen from behind. "))
+        self.assertIn("Sizes in the frame:", words)   # and how tall each stands in it (the owner, 2026-12-09)
         self.assertEqual(self.sets.blocking_words({**sc, "staged": None}, {}), "")
 
     def test_a_reverse_angle_is_drawn_without_the_reference(self):

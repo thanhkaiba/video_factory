@@ -26,7 +26,11 @@ from . import activity, cast, config, cutout, floorplan, layout, llm
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
-VIEW_VI = {"portrait": "chân dung", "front": "toàn thân trước", "left": "nghiêng trái", "right": "nghiêng phải", "back": "phía sau"}
+VIEW_VI = {"portrait": "chân dung", "front": "toàn thân trước", "left": "nghiêng trái", "right": "nghiêng phải", "back": "phía sau",
+           "hands": "bàn tay", "feet": "bàn chân"}
+# a character's hands and feet, drawn before the scenes that show only them (the owner, 2026-12-09: "có một số cảnh chỉ
+# có bàn tay, bàn chân thì model cũng phải vẽ trước bàn tay, bàn chân của nhân vật đó"): only for who has such a scene
+PARTS = ("hands", "feet")
 TURN = {"left": "seen from the side, in profile, facing LEFT of the frame",
         "right": "seen from the side, in profile, facing RIGHT of the frame",
         "back": "seen from BEHIND, back to the camera: the back of the head, the hair and the back of the clothes"}
@@ -115,6 +119,32 @@ def scene_plate(cid: int, sc: dict) -> Path | None:
         if f.exists():
             return f
     return plate(cid, place, angle)
+
+
+HOUR_VI = {"night": "ban đêm", "dusk": "chập tối"}
+
+
+def plate_state(cid: int, sc: dict) -> dict | None:
+    """The place picture of a scene as the drawing will take it (scene_plate) and whether it is the one of the scene's
+    own state: {"file", "want" (in words), "exact", "have" (in words, when another stands in)}. None for a close view
+    or a scene with no setup. The owner, 2026-12-09: "cảnh đêm thì phải dùng đúng ảnh cảnh đêm, cảnh chuồng vịt đã mất
+    đi thì phải đúng ảnh" - scene_plate falls back to the day picture, or the place still whole, when the one of the
+    state was never drawn, and Tập 4's night rooms and pen-less yard came out wrong from it."""
+    setup = sc.get("setup") or ""
+    if "|" not in setup or close_only(sc):
+        return None
+    place, angle = setup.split("|", 1)
+    gone = tuple((sc.get("staged") or {}).get("torn") or [])
+    hour = hour_of(sc)
+    f = scene_plate(cid, sc)
+    say = lambda g, h: " · ".join([place, *([HOUR_VI[h]] if h else []), *([f"đã dỡ {', '.join(map(str, g))}"] if g else [])])  # noqa: E731
+    exact = bool(f and f == plate(cid, place, angle, gone, hour) and f.exists())
+    have = ""
+    if f and f.exists() and not exact:
+        g_ = gone if "__gone_" in f.name else ()
+        h_ = next((h for h in HOUR_VI if f.stem.endswith("__" + h)), "")
+        have = say(g_, h_)
+    return {"file": f, "want": say(gone, hour), "exact": exact, "have": have}
 
 
 def thing(cid: int, name: str) -> Path:
@@ -1346,8 +1376,11 @@ def blocking_words(sc: dict, looks: dict[str, str]) -> str:
         return ""
     as_ = sc.get("cast_as") or {}
     figs = sorted((f for f in layout.people(sc.get("layout")) if f["who"] != "extra"), key=lambda f: f["x"])
-    if len(figs) < 2:
+    if not figs:
         return ""
+    sizes = size_words(sc, figs, as_)
+    if len(figs) < 2:
+        return sizes
     where = lambda x: "at the left edge" if x < .2 else "on the left" if x < .42 else "in the middle" if x < .58 else "on the right" if x < .8 else "at the right edge"   # noqa: E731
     face = {"front": "facing the viewer", "back": "seen from behind", "left": "turned to the left", "right": "turned to the right"}
     rows = []
@@ -1355,7 +1388,43 @@ def blocking_words(sc: dict, looks: dict[str, str]) -> str:
         name = as_.get(f["who"], f["who"])
         look = " ".join(str(looks.get(name) or looks.get(f["who"]) or "").split(",")[0].split()[:14])
         rows.append(f"{name}" + (f" ({look})" if look else "") + f" {where(f['x'])}, {face[f['facing']]}")
-    return "Left to right: " + "; ".join(rows) + "."
+    return "Left to right: " + "; ".join(rows) + ". " + sizes
+
+
+def size_words(sc: dict, figs: list[dict], as_: dict) -> str:
+    """How tall each named person stands in the frame and where the camera's eye level is, measured from the scene's 3D
+    staging (the camera computed on the floor plan), for the picture check (the owner, 2026-12-09: "hay bị lỗi kích
+    thước nhân vật và góc chiếu"): Tập 4 drew Bà Nhung, sitting behind Huệ, as tall as her shoulders (scene 15), and
+    Cường twice the size of the two on the daybed - the check had only "on the left, facing the viewer" to go by."""
+    W, H = 1000, 1000
+    rows = []
+    for f in figs:
+        if f.get("facing") == "back" and f["size"] < .15:
+            continue
+        top = max(0.0, layout.box(f, W, H, 0)[1] / H)
+        tall = min(1.0, f["size"] * {"sit": .62, "kneel": .74, "crouch": .6, "lie": .3}.get(f["pose"], 1.0))
+        cut = " (cut by the bottom edge)" if f["feet"] > 1.0 else ""
+        rows.append((as_.get(f["who"], f["who"]), top, tall, cut, f))
+    out = []
+    if rows:
+        out.append("Sizes in the frame: " + "; ".join(f"{n} {POSE_WORDS.get(f['pose'], 'standing')}, the top of the head about "
+                                                       f"{round(top * 100)}% down from the top edge, about {round(tall * 100)}% of the frame's height{cut}"
+                                                       for n, top, tall, cut, f in rows) + ".")
+    if len(rows) >= 2:
+        big, small = max(rows, key=lambda r: r[2]), min(rows, key=lambda r: r[2])
+        if small[2] > .05 and big[2] / small[2] >= 1.3:
+            out.append(f"{big[0]} looks about {big[2] / small[2]:.1f} times as tall as {small[0]} here (nearer, or standing while the other sits).")
+        elif small[2] > .05:
+            out.append(f"{big[0]} and {small[0]} look about the same height here.")
+    hz = sc.get("horizon")
+    pitch = float(((sc.get("staged") or {}).get("camera") or {}).get("pitch") or 0)
+    if hz is not None:
+        out.append(f"The camera's eye level (the horizon) is about {round(float(hz) * 100)}% down from the top"
+                   + (", the camera looking down on the place" if pitch < -.12 else ", the camera looking up" if pitch > .12 else "") + ".")
+    if out:
+        out.append("Reject only a clear miss: a person half again as tall or as short as this, the bigger and the smaller "
+                   "swapped, or the camera seeing from a clearly different height.")
+    return " ".join(out)
 
 
 def staged_breaks(scenes: list[dict], staged: dict[int, dict]) -> list[str]:
@@ -1724,6 +1793,45 @@ def words(sc: dict) -> str:
 _HANDS = re.compile(r"\b(?:hands?|fingers?|palms?|fists?|knuckles?|forearms?|thumbs?|wrists?)\b", re.I)
 _SOMEONE = re.compile(r"\b\d+-year-old\b|\b(?:man|woman|men|women|boy|girl|people|crowd|villagers?|family|guests?|figures?)\b", re.I)
 BLUR_BEHIND = "Behind, only a soft out-of-focus blur of the place's colours."
+
+
+_FEET = re.compile(r"\b(?:foot|feet|toes?|heels?|ankles?|sandals?|barefoot|soles?)\b", re.I)
+
+
+def parts_of(cid: int, sc: dict) -> list[tuple[str, str]]:
+    """The hands or feet a close view shows, and whose: [(character, part)]. The one the shot is on, else the scene's
+    first character with a picture."""
+    if not close_only(sc):
+        return []
+    as_ = sc.get("cast_as") or {}
+    names = [x for x in [(sc.get("staged") or {}).get("on") or "", *(sc.get("cast") or [])] if x and x != "extra"]
+    owner = next((as_.get(x, x) for x in names if cast.find(cid, as_.get(x, x))), None)
+    if not owner:
+        return []
+    w = words(sc)
+    return [(owner, part) for part, rx in (("hands", _HANDS), ("feet", _FEET)) if rx.search(w)]
+
+
+def parts_needed(cid: int, sb: dict) -> dict[str, list[str]]:
+    """{character: [hands, feet]} the episode's close views need."""
+    out: dict[str, list[str]] = {}
+    for sc in sb.get("scenes") or []:
+        for name, part in parts_of(cid, sc):
+            if part not in out.setdefault(name, []):
+                out[name].append(part)
+    return out
+
+
+def part_refs(cid: int, sc: dict) -> list[tuple[str, Path]]:
+    """The close view's own hands or feet pictures, labelled for the drawing."""
+    out = []
+    for name, part in parts_of(cid, sc):
+        f = pic(cid, name, part)
+        if f.exists():
+            out.append((f"{name}'s {part} - the very same skin, age, build and nails"
+                        + (", and the cuffs of the same sleeves at the wrists" if part == "hands" else ", the same trouser hems and footwear")
+                        + f": the {part} in this picture are these {part}", f))
+    return out
 
 
 def close_only(sc: dict) -> bool:
@@ -2217,6 +2325,51 @@ def _draw_view_once(ch: dict, sb: dict, who: dict, view: str, fault: str = "") -
                   f"{who['look']}: {TURN[view]}, standing in that same posture, the WHOLE body from the top of the head to the feet in frame, "
                   f"plain light grey studio background, soft even light, one person only.{stoop}{fix}")
         _gen(ch, sb, prompt, 832, 1216, pic(cid, who["name"], view), refs=[head, front], plain=True)
+
+
+def _draw_part(ch: dict, sb: dict, who: dict, part: str, fault: str = "") -> None:
+    """A character's two hands (or feet and lower legs) close up on plain grey, from their face and full-length pictures:
+    the close views of hands at work were drawn from words alone, a stranger's hands (age, skin, sleeves) each time."""
+    from .pipeline import images
+
+    cid = ch["id"]
+    head, front = pic(cid, who["name"], "portrait"), pic(cid, who["name"], "front")
+    first = who["look"].split(",")[0]
+    fix = f" Important: {fault}." if fault else ""
+    refs = [f for f in (head, front) if f.exists()]
+    if part == "hands":
+        what = ("a close-up of this SAME person's two hands and forearms only, resting side by side, palms down, seen from "
+                "just above: the skin, age, build and wear of the hands the description and the references give them, the "
+                "nails, the cuffs of the very same sleeves at the wrists, a correct left hand and right hand with five "
+                "fingers each")
+    else:
+        what = ("a close-up of this SAME person's two feet and lower legs only, from the knees down, standing side by side, "
+                "seen from the front and a little above: the very same trouser or skirt hems and the same footwear, or bare "
+                "feet, as the full-length reference shows, the skin and age of the description")
+    prompt = (f"The reference images show the face of {first}, then the same person full length. {what[0].upper() + what[1:]} - "
+              f"{who['look']}. Plain light grey studio background, soft even light.{fix}")
+    images._tls.label = f"Ảnh mẫu {who['name']} · {VIEW_VI[part]}"
+    try:
+        _gen(ch, sb, prompt, 1216, 832, pic(cid, who["name"], part), refs=refs or None, plain=True)
+    finally:
+        images._tls.label = None
+
+
+def draw_parts(ch: dict, sb: dict, log, check=lambda: None) -> list[tuple[str, str]]:
+    """The hands and feet the episode's close views need, for each character who has none drawn yet."""
+    cid = ch["id"]
+    made = []
+    for name, parts in parts_needed(cid, sb).items():
+        who = cast.find(cid, name)
+        todo = [x for x in parts if who and not pic(cid, name, x).exists()]
+        if not todo:
+            continue
+        log(f"Vẽ trước {' và '.join(VIEW_VI[x] for x in todo)} của {name} cho các cảnh chỉ thấy {' và '.join(VIEW_VI[x] for x in todo)}.")
+        for x in todo:
+            check()
+            _draw_part(ch, sb, who, x)
+            made.append((name, x))
+    return made
 
 
 CHECK_SCHEMA = {"type": "object", "properties": {"views": {"type": "array", "items": {"type": "object", "properties": {
@@ -2919,6 +3072,9 @@ def scene_refs(ch: dict, sb: dict, sc: dict, size: tuple[int, int] | None = None
         view = (((library(cid)["places"].get(place) or {}).get("angles") or {}).get(angle) or {}).get("view", "")
         if f.exists():   # a close view: for the drawing style (scene_boxes)
             refs.append((CLOSE_PLACE.format(place=place) if shot == "close" else f"{place}, the place where this scene happens{lit_by(sc)}, seen {view}", f))
+    for t_, f in part_refs(cid, sc):   # the hands or feet of a close view: the character's own (drawn before the scenes)
+        if len(refs) < 4:
+            refs.append((t_, f))
     for name in props_now(sc):
         f = thing(cid, name)
         if f.exists() and len(refs) < 4:
@@ -3097,6 +3253,32 @@ def part_of(plan: dict | None, what: str) -> str:
     return ""
 
 
+def ref_views(cid: int, sc: dict, figs: list[dict] | None = None, turn: bool | None = None) -> list[tuple[str, str, str, Path]]:
+    """Who of the scene gets a reference picture in the drawing, and which: [(who in the layout, character, view,
+    picture)]. The one the shot is on, who speaks, the scene's cast, then the larger in the frame - at most
+    scene_people_refs. `ref_views: turn`: each by the view the camera sees (the full length from the front, the side
+    or behind), the portrait only for a face that fills the frame. The 3D try-out with the characters
+    (blockout.previz_job) shows these very pictures: what the owner reviews is what the model gets."""
+    figs = layout.people(sc.get("layout")) if figs is None else figs
+    as_ = sc.get("cast_as") or {}
+    st0 = sc.get("staged") or {}
+    first_ = [st0.get("on") or "", *(sc.get("speakers") or []), *(sc.get("cast") or [])]
+    turn = config.get("ref_views") == "turn" if turn is None else turn
+    out: list[tuple[str, str, str, Path]] = []
+    for f in sorted(figs, key=lambda f: (first_.index(f["who"]) if f["who"] in first_ else 99, -f["size"])):
+        name = as_.get(f["who"], f["who"])
+        if f["who"] == "extra" or any(o[0] == f["who"] for o in out) or not cast.find(cid, name) or len(out) >= int(config.get("scene_people_refs") or 3):
+            continue
+        view = "portrait" if not turn or (f["size"] >= 1.3 and f["facing"] != "back") else f["facing"]
+        if view == "back" and not turn:
+            continue
+        file = pic(cid, name, view)
+        if (view == "portrait" and f["facing"] == "back") or not file.exists():
+            continue
+        out.append((f["who"], name, view, file))
+    return out
+
+
 def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[list[tuple[str, Path]], str, str]:
     """The scene laid out with FLUX 3 Image's own boxes (layout.layout_table): (the references - each blocked person's
     face, then the place -, the caption's head citing every element as <id>, the table to append after the whole
@@ -3119,22 +3301,10 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
     # (left to right, the three leftmost got them and Ông Khoát, speaking on the right of Tập 4 scenes 97 and 107, was
     # drawn from words alone). `ref_views: turn`: each by the view the camera sees - full length from the front, the
     # side or behind - and the portrait only for a face that fills the frame
-    st0 = sc.get("staged") or {}
-    first_ = [st0.get("on") or "", *(sc.get("speakers") or []), *(sc.get("cast") or [])]
-    turn = config.get("ref_views") == "turn"
     tied: dict[str, int] = {}
-    for f in sorted(figs, key=lambda f: (first_.index(f["who"]) if f["who"] in first_ else 99, -f["size"])):
-        name = as_.get(f["who"], f["who"])
-        if f["who"] == "extra" or f["who"] in tied or not cast.find(cid, name) or len(refs) >= int(config.get("scene_people_refs") or 3):
-            continue
-        view = "portrait" if not turn or (f["size"] >= 1.3 and f["facing"] != "back") else f["facing"]
-        if view == "back" and not turn:
-            continue
-        file = pic(cid, name, view)
-        if (view == "portrait" and f["facing"] == "back") or not file.exists():
-            continue
+    for who, name, view, file in ref_views(cid, sc, figs):
         refs.append((f"{name}'s face" if view == "portrait" else f"{name}, full length, {TURN.get(view, 'seen from the front')}", file))
-        tied[f["who"]] = len(refs)
+        tied[who] = len(refs)
     for f in sorted(figs, key=lambda f: f["x"]):
         name = as_.get(f["who"], f["who"])
         who = cast.find(cid, name) if f["who"] != "extra" else None
@@ -3222,6 +3392,9 @@ def scene_boxes(ch: dict, sb: dict, sc: dict, size: tuple[int, int]) -> tuple[li
             # in another, softer and more painted style than the scenes around it (the owner, 2026-12-07)
             refs.append((CLOSE_PLACE.format(place=place) if (sc.get("shot") or "") == "close"
                          else f"{place}, the place where this scene happens{lit_by(sc)}", f))
+    for t_, f in part_refs(cid, sc):   # a close view's hands or feet: the character's own, drawn before the scenes
+        if len(refs) - bool(lay) < 4:
+            refs.append((t_, f))
     for name in props_now(sc):   # the main object's own picture, as scene_refs gives it
         f = thing(cid, name)
         if f.exists() and len(refs) - bool(lay) < 4:

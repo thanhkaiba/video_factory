@@ -18,6 +18,10 @@ def mat(rgb):
     key = "c_%d_%d_%d" % tuple(int(c * 255) for c in rgb)
     m = bpy.data.materials.get(key) or bpy.data.materials.new(key)
     m.diffuse_color = (*rgb, 1.0)
+    m.use_nodes = True   # the try-out with cards renders by texture: a plain shape keeps its colour there too
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
     return m
 
 
@@ -118,6 +122,32 @@ def landmark(m, n):
         box(x, y, z, w, d, h, rgb, name)
 
 
+def card(p, n, cam):
+    """The character's own picture (the one the drawing gets) on an upright card at their mark, turned to the camera;
+    a portrait covers the head and shoulders, a seated picture is already cut at the seat."""
+    img = bpy.data.images.load(p["card"])
+    a = img.size[0] / max(1, img.size[1])
+    base, top, tall = p.get("base", 0.0), p["top"], p["tall"]
+    z = base + top - tall
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(p["x"], p["y"], z + tall / 2))
+    o = bpy.context.object
+    o.name = f"P{n}card"
+    o.scale = (tall * a, tall, 1)
+    ux, uy = cam["x"] - p["x"], cam["y"] - p["y"]
+    o.rotation_euler = (math.pi / 2, 0, math.atan2(ux, -uy))   # the card's face (-y after the tilt) to the camera
+    m = bpy.data.materials.new(f"card{n}")
+    m.use_nodes = True
+    nt = m.node_tree
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.image = img
+    b = nt.nodes["Principled BSDF"]
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    nt.links.new(t.outputs["Alpha"], b.inputs["Alpha"])
+    if hasattr(m, "blend_method"):
+        m.blend_method = "CLIP"
+    o.data.materials.append(m)
+
+
 def person(p, n):
     x, y, gx, gy = p["x"], p["y"], p["gx"], p["gy"]
     rgb = PEOPLE[n % len(PEOPLE)]
@@ -162,6 +192,9 @@ def clear():
         bpy.data.objects.remove(o, do_unlink=True)
     for me in list(bpy.data.meshes):
         bpy.data.meshes.remove(me)
+    for im in list(bpy.data.images):
+        if im.users == 0:
+            bpy.data.images.remove(im)
     for c in list(bpy.data.cameras):
         bpy.data.cameras.remove(c)
 
@@ -176,8 +209,9 @@ def job(j):
     if j["indoor"]:
         top = max([m["h"] for m in j["landmarks"] if m["kind"] == "box"] or [2.8])
         box(s / 2, s / 2, top, s, s, .05, COLORS["wall"], "ceiling")
+    bpy.context.scene.display.shading.color_type = "TEXTURE" if j.get("cards") else "OBJECT"
     for n, p in enumerate(j["people"]):
-        person(p, n)
+        card(p, n, j["camera"]) if p.get("card") else person(p, n)
     camera(j["camera"], j["width"], j["height"])
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = j["width"], j["height"], 100

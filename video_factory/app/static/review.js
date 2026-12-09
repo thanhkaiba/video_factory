@@ -109,21 +109,25 @@
   // tham gia, có cảnh đã dựng bằng blender, có các công cụ để comment khoanh vùng ... tôi duyệt thì mới tiếp đến bước gen ảnh"
   const FRAME = { wide: "Toàn cảnh", medium: "Trung cảnh", close: "Cận cảnh", over_shoulder: "Qua vai", insert: "Cận tay / đồ vật", hands: "Cận tay", object: "Cận đồ vật" };
   const FACE = { front: "nhìn ra", back: "quay lưng", left: "nghiêng trái", right: "nghiêng phải" };
+  // how sure the director is that the scene needs no new picture or clip (app/confidence.py), as a small ring
+  const sureBadge = (s) => s ? `<span class="bd-ring ${s.pct >= 80 ? "hi" : s.pct >= 60 ? "mid" : "lo"}" style="--p:${s.pct}" title="Đạo diễn tự tin ${s.pct}% cảnh này không phải vẽ lại">${s.pct}%</span>` : "";
   function panel(r) {
     const said = r.speakers.length ? `<p class="bd-line"><b>${r.speakers.map(esc).join(", ")}:</b> ${esc(r.narration)}</p>` : `<p class="bd-line bd-narr"><i>Lời dẫn:</i> ${esc(r.narration)}</p>`;
     const who = r.people.filter((p) => p.who !== "extra").map((p) => `<span class="bd-chip${r.speakers.includes(p.who) ? " bd-talk" : ""}">${esc(p.who)}<small> · ${esc(FACE[p.facing] || p.facing || "")}</small></span>`).join("");
     const extras = r.people.filter((p) => p.who === "extra").length;
-    const pic = r.img ? `/files/${state.vid}/sketch/frame/${pad(r.i)}.png?${Math.round(r.img)}` : r.sketch ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : "";
+    // the try-out with the characters' own pictures (after their sets are drawn), else the mannequins' frame
+    const pic = r.previz ? `/files/${state.vid}/sketch/previz/${pad(r.i)}.png?${Math.round(r.previz)}` : r.img ? `/files/${state.vid}/sketch/frame/${pad(r.i)}.png?${Math.round(r.img)}` : r.sketch ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : "";
     const note = r.comment || r.marks ? `<p class="bd-note">💬 ${esc(r.comment || "")}${r.marks ? ` <span class="muted">✎ ${r.marks} vùng khoanh</span>` : ""}</p>` : "";
     return `<article class="bd-panel${r.changed ? " bd-changed" : ""}${r.comment || r.marks ? " bd-noted" : ""}" data-i="${r.i}">
       <button type="button" class="bd-pic" data-open="${r.i}" aria-label="Mở cảnh ${r.i + 1} để góp ý, khoanh vùng">${pic ? `<img alt="" ${smallSet(pic)}>` : '<span class="rvw-wait">Chưa có phác thảo</span>'}
         ${r.top ? `<img class="bd-map" loading="lazy" decoding="async" alt="Sơ đồ từ trên xuống" src="${small(`/files/${state.vid}/sketch/_parts/${pad(r.i)}_top.png?${Math.round(r.top)}`, 320)}">` : ""}
-        <span class="rvw-n">${r.i + 1}</span>${r.changed ? '<span class="rvw-new">đã dàn lại</span>' : ""}</button>
+        <span class="rvw-n">${r.i + 1}</span>${r.changed ? '<span class="rvw-new">đã dàn lại</span>' : ""}${sureBadge(r.sure)}</button>
       <div class="bd-text">
         <p class="bd-head"><b>${esc(FRAME[r.frame] || r.frame || "")}</b>${r.on ? ` vào ${esc(r.on)}` : ""}${r.over ? ` (qua vai ${esc(r.over)})` : ""} <span class="muted">· ${esc(r.place)}${r.time ? ` · ${esc(r.time)}` : ""}</span></p>
         ${said}
         <div class="bd-who">${who || '<span class="muted">Không có người trong khung</span>'}${extras ? `<span class="bd-chip bd-extra">+${extras} người qua đường</span>` : ""}</div>
-        ${r.risks.length ? `<ul class="bd-risk">${r.risks.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
+        ${(r.refs || []).length ? `<div class="bd-refs" aria-label="Ảnh model sẽ nhận">${r.refs.map((x) => `<figure class="bd-ref${x.ok ? "" : " bad"}">${x.url ? `<img loading="lazy" decoding="async" alt="" src="${esc(small(x.url, 160))}">` : '<span class="bd-ref-miss">?</span>'}<figcaption>${esc(x.label)}${x.why ? `<b>${esc(x.why)}</b>` : ""}</figcaption></figure>`).join("")}</div>` : ""}
+        ${r.sure ? `<details class="bd-sure"><summary>Đạo diễn tự tin <b>${r.sure.pct}%</b> cảnh này không phải vẽ lại${r.sure.clip != null ? ` (ảnh ${r.sure.image}% · clip ${r.sure.clip}%)` : ""}</summary><ul>${r.sure.checks.map((x) => `<li class="${x.ok ? "ok" : "no"}">${x.ok ? "✓" : "⚠"} ${esc(x.what)}</li>`).join("")}</ul></details>` : r.risks.length ? `<ul class="bd-risk">${r.risks.map((x) => `<li>⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}
         ${note}
         <button type="button" class="btn small" data-open="${r.i}">${r.comment || r.marks ? "Sửa góp ý" : "Góp ý / khoanh vùng"}</button>
       </div></article>`;

@@ -147,6 +147,35 @@ def board_done(vid: int, scenes: list[int]) -> None:
         (d / f"{i:03d}_sketch.png").unlink(missing_ok=True)
 
 
+def _refs(cid: int, sc: dict) -> list[dict]:
+    """The very pictures the drawing will be given for a scene (sets.ref_views, sets.part_refs, sets.plate_state), for
+    the owner to see on the board: each person by the view the camera sees, a close view's hands or feet, the place in
+    the scene's own state - and when that state's picture is missing, which one stands in."""
+    from . import cast, sets
+
+    def url(f: Path) -> str:
+        try:
+            return f"/api/channels/{cid}/setfile/{f.relative_to(cast._dir(cid)).as_posix()}?t={int(f.stat().st_mtime)}"
+        except (ValueError, OSError):
+            return ""
+
+    out = []
+    try:
+        for _who, name, view, f in sets.ref_views(cid, sc):   # as the drawing is set to take them (portrait, or turn views)
+            out.append({"label": f"{name} · {sets.VIEW_VI[view]}", "url": url(f), "ok": True})
+        for name, part in sets.parts_of(cid, sc):
+            f = sets.pic(cid, name, part)
+            out.append({"label": f"{name} · {sets.VIEW_VI[part]}", "url": url(f) if f.exists() else "", "ok": f.exists(),
+                        "why": "" if f.exists() else "chưa vẽ"})
+        ps = sets.plate_state(cid, sc)
+        if ps and ps["file"] and ps["file"].exists():
+            out.append({"label": ps["want"], "url": url(ps["file"]), "ok": ps["exact"],
+                        "why": "" if ps["exact"] else f"chưa có ảnh này, đang dùng: {ps['have'] or 'ảnh khác'}"})
+    except Exception:  # noqa: BLE001 - the board shows without them
+        pass
+    return [r for r in out if r["url"] or not r["ok"]]
+
+
 def board(vid: int) -> dict:
     """Every scene as a panel of the board: its line and who says it, who is in view and where they face, the shot,
     the place and the hour, the 3D frame and the map, what is known to come out wrong, the owner's notes."""
@@ -157,7 +186,16 @@ def board(vid: int) -> dict:
     v = (jobs.db.get_video(vid) or {})
     m = v.get("meta") or {}
     g = m.get("gate") or {}
-    changed = set(m.get("board_changed") or []) if g.get("step") == "board" else set()
+    on_board = g.get("step") in ("board", "previz")
+    changed = set(m.get("board_changed") or []) if on_board else set()
+    from . import confidence
+
+    ch = jobs.db.get_channel(v.get("channel_id")) if v.get("channel_id") else None
+    cid = (ch or {}).get("id")
+    try:
+        sure = confidence.video(vid, ch)
+    except Exception:  # noqa: BLE001 - the board shows without it
+        sure = []
     rows = []
     for i, sc in enumerate(sb.get("scenes") or []):
         st = sc.get("staged") or {}
@@ -174,12 +212,14 @@ def board(vid: int) -> dict:
                      "people": [{"who": f.get("who"), "pose": f.get("pose"), "facing": f.get("facing")}
                                 for f in sc.get("layout") or [] if isinstance(f, dict)],
                      "risks": risk, "changed": i in changed,
+                     "sure": sure[i] if i < len(sure) else None, "refs": _refs(cid, sc) if cid else [],
+                     "previz": (root / "previz" / f"{i:03d}.png").stat().st_mtime if (root / "previz" / f"{i:03d}.png").exists() else 0,
                      "img": fr.stat().st_mtime if fr.exists() else 0, "sketch": sk.stat().st_mtime if sk.exists() else 0,
                      "top": top.stat().st_mtime if top.exists() else 0,
                      "comment": r.get("sketch_comment", ""), "marks": len(r.get("sketch_shapes") or []),
                      "done": len(r.get("sketch_done") or [])})
     return {"id": vid, "status": v.get("status"), "rows": rows,
-            "gate": {k: g.get(k) for k in ("step", "opened", "stopped")} if g.get("step") == "board" else None,
+            "gate": {k: g.get(k) for k in ("step", "opened", "stopped")} if on_board else None,
             "site": site(vid)}
 
 
