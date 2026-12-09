@@ -2165,6 +2165,12 @@ function openNote(n) {
   const v = /^#\/v\/(\d+)/.exec(link);
   if (v) openDetail(+v[1]); else location.hash = link;
 }
+// delete notifications: these ids, or every one (null)
+async function clearNotes(ids) {
+  try { await api("/api/notifications/clear", "POST", ids ? { ids } : {}); } catch { return; }
+  notes = ids ? notes.filter((n) => !ids.includes(n.id)) : [];
+  drawBell();
+}
 async function markNotes(ids, read = true) {
   try { await api("/api/notifications/read", "POST", ids ? { ids, read } : {}); } catch { return; }
   notes.forEach((n) => { if (!ids || ids.includes(n.id)) n.read = read ? 1 : 0; });
@@ -2200,17 +2206,17 @@ function drawBell() {
   const sound = localStorage.getItem("vf-sound") !== "off";
   const ACT = { review: "Mở trang duyệt", step: "Chọn máy, chạy tiếp", error: "Xem lỗi", done: "Xem video", published: "Mở video", info: "Mở" };
   $("#bell-panel").innerHTML = `<div class="head bell-head"><b>Thông báo${unread ? ` · ${unread} chưa đọc` : ""}</b><span class="bell-tools">
-      ${unread ? '<button class="btn small" id="bell-all">Đã đọc hết</button>' : ""}
+      ${unread ? '<button class="btn small" id="bell-all">Đã đọc hết</button>' : ""}${notes.length ? '<button class="btn small" id="bell-clear">Xoá hết</button>' : ""}
       <button class="btn small" id="bell-sound" aria-pressed="${sound}">${sound ? "Âm báo: bật" : "Âm báo: tắt"}</button>
       ${perm === "default" ? '<button class="btn small" id="bell-allow">Bật thông báo màn hình</button>' : perm === "denied" ? '<span class="badge">Trình duyệt chặn thông báo</span>' : ""}</span></div>
-    <p class="muted bell-rule">Chỉ báo khi cần bạn: một bước chờ duyệt, một lỗi làm dừng video, video xong hoặc đã đăng. Việc thường ngày nằm trong nhật ký của video.</p>
     ${notes.map((n) => { const [head, ...why] = String(n.text || "").split("\n");   // "Video lỗi: <title>\n<what went wrong>"
       const link = n.link || (n.video_id ? `#/v/${n.video_id}` : "");
       return `<div class="item bell-item ${n.read ? "" : "unread"}" data-nid="${n.id}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span class="bell-txt"><span>${esc(head)}</span>${why.length ? `<span class="err note-why">${esc(why.join(" "))}</span>` : ""}
         <span class="muted">${ago(n.ts)}${n.count > 1 ? ` · ${n.count} lần${n.first_ts ? `, từ ${ago(n.first_ts)}` : ""}` : ""}</span>
-        <span class="bell-acts">${link ? `<button type="button" class="btn small primary" data-open="${n.id}">${ACT[n.kind] || "Mở"}</button>` : ""}<button type="button" class="btn small" data-read="${n.id}" aria-label="${n.read ? "Đánh dấu chưa đọc" : "Đánh dấu đã đọc"}">${n.read ? "Chưa đọc" : "Đã đọc"}</button></span></span></div>`; }).join("") || emptyState("Chưa có thông báo nào. Khi một bước cần bạn duyệt, một video bị lỗi, dựng xong hoặc được đăng, bạn sẽ thấy ở đây.")}`;
+        <span class="bell-acts">${link ? `<button type="button" class="btn small primary" data-open="${n.id}">${ACT[n.kind] || "Mở"}</button>` : ""}<button type="button" class="btn small bell-x" data-clear="${n.id}" aria-label="Xoá thông báo này" title="Xoá">✕</button></span></span></div>`; }).join("") || emptyState("Không có gì cần bạn làm.")}`;
   if ($("#bell-allow")) $("#bell-allow").onclick = async () => { await Notification.requestPermission(); drawBell(); };
   if ($("#bell-all")) $("#bell-all").onclick = () => markNotes(null);
+  if ($("#bell-clear")) $("#bell-clear").onclick = () => clearNotes(null);
   $("#bell-sound").onclick = () => { localStorage.setItem("vf-sound", sound ? "off" : "on"); if (!sound) chime("done"); drawBell(); };
 }
 function toggleBell(open) {
@@ -2292,7 +2298,8 @@ loadPeers(false); setInterval(() => { if (!document.hidden) loadPeers(false); },
 $("#bell-btn").onclick = (e) => { e.stopPropagation(); toggleBell($("#bell-panel").hidden); };
 $("#bell-panel").onclick = (e) => {
   e.stopPropagation();
-  const o = e.target.closest("[data-open]"), r = e.target.closest("[data-read]");
+  const o = e.target.closest("[data-open]"), r = e.target.closest("[data-read]"), x = e.target.closest("[data-clear]");
+  if (x) { clearNotes([+x.dataset.clear]); return; }
   if (r) { const n = notes.find((x) => x.id === +r.dataset.read); if (n) markNotes([n.id], !n.read); return; }
   if (o) { const n = notes.find((x) => x.id === +o.dataset.open); if (n) { toggleBell(false); if (!n.read) markNotes([n.id]); openNote(n); } }
 };

@@ -94,3 +94,47 @@ def plan(video_id: int | None, kind: str, text: str, link: str | None = None) ->
         k = "error"   # the same fault as the video's error: folded into it
     return {"kind": k, "key": key_of(k, text), "link": link if link is not None else link_of(video_id, k, text),
             "window": WINDOW.get(k, 3600)}
+
+
+# What the owner is asked to do is over once the video has moved on: those notifications go by themselves
+# (owner, 2026-12-09: "thông báo có thông minh để tự xoá nếu đã làm rồi").
+WAITING = ("gate", "review", "script_review", "refs", "music")
+
+
+def resolved(note: dict, video: dict | None) -> bool:
+    """True when the thing this notification asked for is done or no longer possible: its video is gone; a stop
+    (step / review) the video is no longer waiting at; an error the video got past (run again, done, published);
+    "done" once the video went out. Published and info notes stay until the owner clears them."""
+    vid, kind = note.get("video_id"), note.get("kind") or ""
+    if not vid:
+        return False
+    if video is None:
+        return True
+    st = video.get("status") or ""
+    if kind == "step":
+        return not (st == "gate" and (video.get("meta") or {}).get("step_wait"))
+    if kind == "review":
+        return st not in WAITING
+    if kind == "error":
+        return st != "error"
+    if kind == "done":
+        return st in ("published", "scheduled")
+    return False
+
+
+def stale_ids(rows: list[dict], video_of) -> list[int]:
+    """The ids to take away: resolved ones, and for each video every stop (step / review) but its newest (an older stop
+    was answered when the video reached the next). `video_of(id)` gives a video or None."""
+    out, seen_stop, cache = [], set(), {}
+    for r in sorted(rows, key=lambda r: (r.get("ts") or 0, r.get("id") or 0), reverse=True):
+        vid = r.get("video_id")
+        if vid and vid not in cache:
+            cache[vid] = video_of(vid)
+        if r.get("kind") in ("step", "review") and vid:
+            if vid in seen_stop:
+                out.append(r["id"])
+                continue
+            seen_stop.add(vid)
+        if resolved(r, cache.get(vid) if vid else None):
+            out.append(r["id"])
+    return out

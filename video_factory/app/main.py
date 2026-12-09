@@ -1280,8 +1280,24 @@ def list_videos(request: Request, active: int = 0):
 @app.get("/api/notifications")
 def api_notifications(limit: int = 40):
     """The bell: the newest notifications (each with its page, `link`, and how many times it came, `count`) and how
-    many are unread (notes.py)."""
+    many are unread (notes.py). Those whose job is done are taken away first (notes.stale_ids)."""
+    try:
+        db.prune_notifications()
+    except Exception:  # noqa: BLE001 - the bell still shows what it has
+        pass
     return {"notifications": db.list_notifications(max(1, min(200, limit))), "unread": db.unread_notifications()}
+
+
+@app.post("/api/notifications/clear")
+async def clear_notifications(request: Request):
+    """No body: every notification deleted. {"ids": [...]}: only those."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    ids = body.get("ids") if isinstance(body, dict) else None
+    db.clear_notifications([int(i) for i in ids if str(i).isdigit()] if isinstance(ids, list) else None)
+    return {"ok": True, "unread": db.unread_notifications()}
 
 
 @app.post("/api/notifications/read")

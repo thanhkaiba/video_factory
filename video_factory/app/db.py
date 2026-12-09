@@ -432,6 +432,28 @@ def notify(video_id: int | None, kind: str, text: str, link: str | None = None) 
         return cur.lastrowid
 
 
+def prune_notifications() -> int:
+    """Take away the notifications whose job is done (notes.stale_ids). Returns how many went."""
+    from . import notes
+
+    with conn() as c:
+        rows = [dict(r) for r in c.execute("SELECT id, video_id, kind, ts FROM notifications ORDER BY ts DESC LIMIT 500")]
+    ids = notes.stale_ids(rows, get_video)
+    clear_notifications(ids)
+    return len(ids)
+
+
+def clear_notifications(ids: list[int] | None = None) -> None:
+    """Delete these notifications (ids None: every one)."""
+    with conn() as c:
+        if ids is None:
+            c.execute("DELETE FROM notifications")
+        else:
+            ids = [int(i) for i in ids][:500]
+            if ids:
+                c.execute(f"DELETE FROM notifications WHERE id IN ({','.join('?' * len(ids))})", ids)
+
+
 def list_notifications(limit: int = 30) -> list[dict]:
     """The newest first; a row written by an older app gets its page and kind as notes.py would give them."""
     from . import notes

@@ -127,3 +127,38 @@ class NotesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoClear(unittest.TestCase):
+    """A notification goes by itself once what it asked for is done (owner, 2026-12-09)."""
+
+    def v(self, status, wait=None):
+        return {"status": status, "meta": {"step_wait": wait} if wait else {}}
+
+    def test_a_stop_goes_once_the_video_left_it(self):
+        from app import notes
+        n = {"id": 1, "video_id": 5, "kind": "step"}
+        self.assertFalse(notes.resolved(n, self.v("gate", {"step": "script"})))
+        self.assertTrue(notes.resolved(n, self.v("running")))
+        self.assertTrue(notes.resolved({**n, "kind": "review"}, self.v("running")))
+        self.assertFalse(notes.resolved({**n, "kind": "review"}, self.v("review")))
+
+    def test_an_error_goes_once_the_video_got_past_it_and_done_once_published(self):
+        from app import notes
+        self.assertFalse(notes.resolved({"video_id": 5, "kind": "error"}, self.v("error")))
+        self.assertTrue(notes.resolved({"video_id": 5, "kind": "error"}, self.v("queued")))
+        self.assertFalse(notes.resolved({"video_id": 5, "kind": "done"}, self.v("review")))
+        self.assertTrue(notes.resolved({"video_id": 5, "kind": "done"}, self.v("published")))
+        self.assertFalse(notes.resolved({"video_id": 5, "kind": "published"}, self.v("published")))
+
+    def test_a_deleted_video_takes_its_notes_and_a_note_without_video_stays(self):
+        from app import notes
+        self.assertTrue(notes.resolved({"video_id": 9, "kind": "published"}, None))
+        self.assertFalse(notes.resolved({"video_id": None, "kind": "error"}, None))
+
+    def test_only_the_newest_stop_of_a_video_stays(self):
+        from app import notes
+        rows = [{"id": 1, "video_id": 5, "kind": "step", "ts": 1}, {"id": 2, "video_id": 5, "kind": "review", "ts": 2},
+                {"id": 3, "video_id": 5, "kind": "step", "ts": 3}, {"id": 4, "video_id": 6, "kind": "step", "ts": 1}]
+        gate = self.v("gate", {"step": "voice"})
+        self.assertEqual(sorted(notes.stale_ids(rows, lambda vid: gate)), [1, 2])
