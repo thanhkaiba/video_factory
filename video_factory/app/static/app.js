@@ -95,9 +95,11 @@ const icon = (name, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" a
 const note = (html, kind = "") => `<div class="note ${kind}">${icon(kind === "warn" ? "warn" : "info")}<div>${html}</div></div>`;
 // An empty list. With the studio's characters loaded (waifu.js) the chosen one says it, her small portrait beside the
 // line (kind: which line, e.g. "noChannels"); the plain sentence stays underneath, and is what a screen reader reads.
-const emptyState = (text, action = "", kind = "") => {
+// the mascot pictures the 4090 and 5070 drew for the app (static/art/ui); a missing one just leaves no picture
+const uiArt = (name, cls = "") => `<img class="ui-art ${cls}" src="/static/art/ui/${name}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()">`;
+const emptyState = (text, action = "", kind = "", art = "") => {
   const v = window.VFVoice, line = (kind && v?.say?.(kind, {}, kind + text.length)) || "";
-  return `<div class="empty${v ? " gv-empty" : ""}">${v?.face ? v.face() : icon("inbox")}${line ? `<p class="gv-line" aria-hidden="true">${esc(line)}</p>` : ""}<p>${text}</p>${action}</div>`;
+  return `<div class="empty${v && !art ? " gv-empty" : ""}">${art ? uiArt(art, "empty-art") : v?.face ? v.face() : icon("inbox")}${line ? `<p class="gv-line" aria-hidden="true">${esc(line)}</p>` : ""}<p>${text}</p>${action}</div>`;
 };
 
 // Toasts live in one polite live region. Success messages leave after a few seconds; errors stay until dismissed.
@@ -180,13 +182,37 @@ const FEELS = [["", "😐", "Bình thường"], ["soft", "🙂", "Nhẹ nhàng"]
   ["curious", "🤔", "Tò mò"], ["playful", "😜", "Tinh nghịch"], ["laughs", "😄", "Cười"], ["excited", "🤩", "Phấn khích"],
   ["tense", "😬", "Căng thẳng"], ["scared", "😱", "Sợ hãi"], ["sad", "😢", "Buồn"], ["sighs", "😮‍💨", "Thở dài"], ["crying", "😭", "Khóc"],
   ["loud", "📢", "To"], ["shouts", "🗣️", "Hét"], ["angry", "😠", "Giận"]];
-const PACES = [["slow", "🐢 Chậm"], ["normal", "▶️ Vừa"], ["fast", "⚡ Nhanh"]];
-const feelSel = (cls, val, k) => `<select class="${cls}" data-k="${k}" aria-label="Cảm xúc">${FEELS.map(([v, e, t]) => `<option value="${v}" ${v === (val || "") ? "selected" : ""}>${e} ${t}</option>`).join("")}</select>`;
+const PACES = [["slow", "🐢", "Chậm"], ["normal", "🚶", "Vừa"], ["fast", "⚡", "Nhanh"]];
+// the 5070's drawn icons (static/art/feel), the emoji while one is missing
+const feelArt = (name, emoji) => `<img src="/static/art/feel/${name}.webp" alt="" width="40" height="40" onerror="this.outerHTML='<i>${emoji}</i>'">`;
+const feelFace = (v) => { const [k, e, t] = FEELS.find((f) => f[0] === (v || "")) || FEELS[0]; return `${feelArt(k || "plain", e)}<span>${t}</span>`; };
+const feelBox = (who, val, k) => `<span class="feel"><b>${who}</b><button type="button" class="feel-btn" aria-label="Cảm xúc của ${who}">${feelFace(val)}</button><input class="s-feel" data-k="${k}" value="${esc(val || "")}" hidden></span>`;
 function feelRow(s) {
   const sp = Array.isArray(s.speech) ? s.speech : [];
-  const who = sp.map((x, k) => `<span class="feel"><b>${esc(x.who)}</b>${feelSel("s-feel", x.delivery, k)}</span>`);
-  if (!sp.length || s.delivery) who.unshift(`<span class="feel"><b>Người kể</b>${feelSel("s-feel", s.delivery, -1)}</span>`);
-  return `<div class="feels">${who.join("")}<span class="feel"><b>Nhịp</b><select class="s-pace" aria-label="Nhịp đọc">${PACES.map(([v, t]) => `<option value="${v}" ${v === (s.pace || "normal") ? "selected" : ""}>${t}</option>`).join("")}</select></span></div>`;
+  const boxes = sp.map((x, k) => feelBox(esc(x.who), x.delivery, k));
+  if (!sp.length || s.delivery) boxes.unshift(feelBox("Người kể", s.delivery, -1));
+  const pace = s.pace || "normal";
+  return `<div class="feels">${boxes.join("")}<span class="feel"><b>Nhịp</b><span class="pace-seg" role="radiogroup" aria-label="Nhịp đọc">${PACES.map(([v, e, t]) => `<button type="button" data-pace="${v}" class="${v === pace ? "on" : ""}" aria-label="${t}" title="${t}">${feelArt("pace_" + v, e)}</button>`).join("")}</span><input class="s-pace" value="${pace}" hidden></span></div>`;
+}
+// a tap on a feeling opens the grid of all sixteen; a tap in the grid picks it; a pace button picks the pace
+function feelClick(b) {
+  const wrap = b.closest(".feel");
+  if (b.classList.contains("feel-btn")) {
+    const was = wrap.querySelector(".feel-pop");
+    document.querySelectorAll(".feel-pop").forEach((x) => x.remove());
+    if (was) return;
+    const cur = wrap.querySelector(".s-feel").value;
+    b.insertAdjacentHTML("afterend", `<div class="feel-pop">${FEELS.map(([v]) => `<button type="button" data-feel="${v}" class="${v === cur ? "on" : ""}">${feelFace(v)}</button>`).join("")}</div>`);
+  } else if (b.dataset.feel !== undefined) {
+    wrap.querySelector(".s-feel").value = b.dataset.feel;
+    wrap.querySelector(".feel-btn").innerHTML = feelFace(b.dataset.feel);
+    b.closest(".feel-pop").remove();
+    modalDirty = true;
+  } else if (b.dataset.pace) {
+    wrap.querySelector(".s-pace").value = b.dataset.pace;
+    wrap.querySelectorAll("[data-pace]").forEach((x) => x.classList.toggle("on", x === b));
+    modalDirty = true;
+  }
 }
 // the owner's review stops (gates.py): the open one with its countdown, or the next one's estimate
 const mmssLeft = (t) => { const s = Math.max(0, Math.round(t - Date.now() / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -307,7 +333,7 @@ function stepsPanel(s, v) {
         <div class="sp-ask">Chạy ở máy nào?</div>
         <div class="sp-machines" role="radiogroup" aria-label="Chạy ở máy nào">${opts.map((o) => `<label class="sp-m${o.ok ? "" : " off"}"${o.problems?.length ? ` title="${esc(o.problems.join("\n"))}"` : ""}>
           <input type="radio" name="st-m" value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === pick ? "checked" : ""}>
-          <b>${esc(optName(o))}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
+          ${uiArt(o.id === "local" ? "m_local" : o.id === "rent" ? "m_rent" : "m_peer", "sp-m-art")}<b>${esc(optName(o))}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
         <button class="btn primary sp-go" id="st-run" data-step="${esc(w.step)}" ${pick ? "" : "disabled"}>Chạy ${esc(w.title)}</button>`;
     }
   } else if (run) {
@@ -452,9 +478,12 @@ async function loadEstimate(el, path) {
   } catch (err) { if (el.isConnected) el.textContent = ""; }
 }
 // "còn khoảng 6 phút (xong lúc 21:40)" for the running video, "khoảng 12 phút nữa tới lượt" for queued ones.
+const progLabel = (v) => v.status === "uploading" ? `Đang đăng lên YouTube… ${Math.round((v.progress || 0) * 100)}%`
+  : v.step || `${(STAGE[v.stage] || "đang làm").replace(/^./, (c) => c.toUpperCase())}… ${Math.round((v.progress || 0) * 100)}%`;
 const etaText = (v) => {
   const e = v.eta;
   if (!e) return "";
+  if (e.wait == null && v.meta?.steps && typeof v.meta.steps === "object" && !v.meta.steps_auto) return "";
   const mins = (sec) => (sec < 90 ? "khoảng 1 phút" : `khoảng ${Math.round(sec / 60)} phút`);
   const at = (sec) => new Date(Date.now() + sec * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const rough = e.rough ? ' <span title="Máy này chưa có video nào làm xong để tính, đây là con số ước lượng chung. Sẽ chính xác dần sau vài video.">(ước lượng thô)</span>' : "";
@@ -2111,7 +2140,7 @@ function drawVideoList() {
   let list = S.videos.filter((v) => (!listFilter.cid || v.channel_id === listFilter.cid) && (!listFilter.status || groups[listFilter.status].includes(v.status)));
   if (listFilter.status === "work") list = list.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.id - a.id);
   if (listFilter.status === "scheduled") list = list.sort((a, b) => (a.publish_at || "").localeCompare(b.publish_at || ""));
-  if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên."); return; }
+  if (!list.length) { el.innerHTML = emptyState(listFilter.status ? "Không có video nào ở mục này." : "Chưa có video nào. Nhập chủ đề ở trên để tạo video đầu tiên.", "", "", "st_empty"); return; }
   el.innerHTML = list.map((v) => {
     // a video waiting on the rented GPU it is booting is at work, not just waiting its turn
     const sw = v.status === "gate" && v.meta?.step_wait?.step;   // a per-step stop: the owner picks the machine and runs it
@@ -2121,14 +2150,14 @@ function drawVideoList() {
     const pct = Math.round((v.progress || 0) * 100);
     const stage = v.status === "running" && v.stage ? ` · ${STAGE[v.stage] || v.stage}` : v.status === "uploading" ? ` ${pct}%` : "";
     const eta = etaText(v);
-    const thumb = v.locked ? `<div class="ph ph-lock" title="Đã khoá: mở video và nhập mã PIN">${icon("lock")}</div>` : v.has_thumb ? `<img src="${thumbOf(v.id, "thumbnail.jpg", v.stamp)}" alt="" width="128" height="72" loading="lazy" decoding="async">` : '<div class="ph"></div>';
+    const thumb = v.locked ? `<div class="ph ph-lock" title="Đã khoá: mở video và nhập mã PIN">${icon("lock")}</div>` : v.has_thumb ? `<img src="${thumbOf(v.id, "thumbnail.jpg", v.stamp)}" alt="" width="128" height="72" loading="lazy" decoding="async">` : `<div class="ph ph-art">${uiArt(sw ? "st_wait" : v.status === "error" ? "note_error" : v.status === "queued" && S.ai_pause?.manual ? "st_paused" : busy ? "st_working" : ["published", "scheduled"].includes(v.status) ? "note_published" : "st_empty")}</div>`;
     const yt = v.youtube_id ? ` · <a href="https://youtu.be/${v.youtube_id}" target="_blank">YouTube</a>${v.meta.stats ? ` · ${nf(v.meta.stats.viewCount)} xem · ${nf(v.meta.stats.likeCount)} thích · ${nf(v.meta.stats.commentCount)} bình luận` : ""}` : "";
     return `<div class="video">${thumb}
       <div class="info"><div class="title">${esc(v.title || v.topic || "(AI đang chọn chủ đề)")}</div>
         <div class="muted">${esc(chName(v.channel_id))} · ${v.stopping ? `<span class="badge warn" data-stop-until="${v.stopping.since + v.stopping.wait}">Đang dừng…</span>` : `<span class="badge ${cls}">${label}${stage}</span>${eta ? ` · ${eta}` : ""}`}${v.meta.duration ? ` · ${mmss(v.meta.duration)}` : ""}${yt}</div>
         ${v.status === "running" ? `<div class="steps" role="img" aria-label="Bước ${Math.max(1, orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) + 1)} trên ${orderOf(v).length}: ${STAGE[v.stage] || ""}">${orderOf(v).map((st, i) => `<span class="${i < orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "done" : i === orderOf(v).indexOf(v.stage === "sheets" ? "images" : v.stage) ? "now" : ""}"></span>`).join("")}</div>` : ""}
         ${gateLine(v) || (v.status === "queued" && S.ai_pause?.manual ? '<div class="vstep" role="status">Hàng đợi đang tạm dừng: bấm <b>Chạy tiếp</b> ở trên để video làm tiếp.</div>' : "") || (v.step && (busy || v.status === "queued") ? `<div class="vstep" role="status">${esc(v.step)}</div>` : "")}
-        ${busy ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
+        ${v.status === "uploading" ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v.progress * 100)}"><i style="width:${Math.round(v.progress * 100)}%"></i></div>` : ""}
         ${v.error ? `<div class="err">${esc(v.error.slice(0, 300))}</div>` : ""}</div>
       <div class="acts">
         <button class="btn small ${["script_review", "refs", "gate"].includes(v.status) ? "primary" : ""}" data-open="${v.id}">${sw ? "Chọn máy & chạy" : v.status === "gate" ? "Mở & duyệt" : v.status === "review" ? "Xem & duyệt" : v.status === "script_review" ? "Duyệt kịch bản" : v.status === "refs" ? "Ảnh tham khảo" : "Chi tiết"}</button>
@@ -2269,9 +2298,9 @@ function drawBell() {
       ${perm === "default" ? '<button class="btn small" id="bell-allow">Bật thông báo màn hình</button>' : perm === "denied" ? '<span class="badge">Trình duyệt chặn thông báo</span>' : ""}</span></div>
     ${notes.map((n) => { const [head, ...why] = String(n.text || "").split("\n");   // "Video lỗi: <title>\n<what went wrong>"
       const link = n.link || (n.video_id ? `#/v/${n.video_id}` : "");
-      return `<div class="item bell-item ${n.read ? "" : "unread"}" data-nid="${n.id}">${icon(...(NOTE_ICON[n.kind] || ["info", ""]))}<span class="bell-txt"><span>${esc(head)}</span>${why.length ? `<span class="err note-why">${esc(why.join(" "))}</span>` : ""}
+      return `<div class="item bell-item ${n.read ? "" : "unread"}" data-nid="${n.id}">${uiArt("note_" + (NOTE_ICON[n.kind] ? n.kind : "info"), "bell-art")}<span class="bell-txt"><span>${esc(head)}</span>${why.length ? `<span class="err note-why">${esc(why.join(" "))}</span>` : ""}
         <span class="muted">${ago(n.ts)}${n.count > 1 ? ` · ${n.count} lần${n.first_ts ? `, từ ${ago(n.first_ts)}` : ""}` : ""}</span>
-        <span class="bell-acts">${link ? `<button type="button" class="btn small primary" data-open="${n.id}">${ACT[n.kind] || "Mở"}</button>` : ""}<button type="button" class="btn small bell-x" data-clear="${n.id}" aria-label="Xoá thông báo này" title="Xoá">✕</button></span></span></div>`; }).join("") || emptyState("Không có gì cần bạn làm.")}`;
+        <span class="bell-acts">${link ? `<button type="button" class="btn small primary" data-open="${n.id}">${ACT[n.kind] || "Mở"}</button>` : ""}<button type="button" class="btn small bell-x" data-clear="${n.id}" aria-label="Xoá thông báo này" title="Xoá">✕</button></span></span></div>`; }).join("") || emptyState("Không có gì cần bạn làm.", "", "", "bell_empty")}`;
   if ($("#bell-allow")) $("#bell-allow").onclick = async () => { await Notification.requestPermission(); drawBell(); };
   if ($("#bell-all")) $("#bell-all").onclick = () => markNotes(null);
   if ($("#bell-clear")) $("#bell-clear").onclick = () => clearNotes(null);
@@ -2810,7 +2839,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       <div class="row" style="margin-top:10px"><button class="btn primary fit" id="r-go">${(v.refs || []).length ? "Dùng các ảnh này và sinh ảnh" : "Không cần, sinh ảnh luôn"}</button><span class="muted">Muốn bỏ qua bước hỏi này cho mọi video: tắt trong Thiết lập kênh.</span></div></div>` : ""}
     <div class="two">
       <div class="card">${review ? "" : v.has_video ? `<video controls src="/files/${v.id}/final.mp4?${v.stamp}"></video>` : v.meta.files_purged ? '<div class="muted">Đã dọn file để nhẹ ổ (video vẫn còn trên YouTube). Muốn có lại file thì bấm "Dựng lại".</div>' : '<div class="muted">Video chưa dựng xong.</div>'}
-        ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${v.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${Math.round((v.progress || 0) * 100)}%</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
+        ${["running", "uploading"].includes(v.status) ? `<div class="muted" id="d-prog-label" style="margin-top:8px">${progLabel(v)}</div><div class="bar"><i id="d-prog-bar" style="width:${Math.round((v.progress || 0) * 100)}%"></i></div>` : ""}
         <div class="row" style="margin-top:10px">
           <button class="btn primary fit" id="d-publish" ${v.status === "review" && v.has_video ? "" : "disabled"}>Duyệt & đăng YouTube</button>
           ${v.status === "review" && v.has_video && ch?.yt_connected ? `<select id="d-privacy" class="fit" aria-label="Chế độ khi đăng">${[["private", "Riêng tư"], ["unlisted", "Không công khai"], ["public", "Công khai"]].map(([k, t]) => `<option value="${k}" ${(v.meta.privacy || ch.config.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
@@ -2827,7 +2856,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
         ${costSummary(v.meta.cost)}
         ${!isSub && !["review", "scheduled", "published"].includes(v.status) ? '<div class="muted" id="d-est" style="margin-top:6px"></div>' : ""}
       </div>
-      <details class="card dv-fold" data-fold="title"><summary class="dv-sum">Tiêu đề &amp; mô tả</summary>
+      <details class="card dv-fold" data-fold="title"><summary class="dv-sum"><span>${uiArt("fold_title", "dv-art")}Tiêu đề &amp; mô tả</span></summary>
         <label>Tiêu đề</label><input id="d-title" value="${esc(v.title)}" maxlength="100">
         ${sb?.title_options?.length ? `<div class="chips" id="d-titles">${[sb.title, ...sb.title_options].filter((t, i, a) => t && a.indexOf(t) === i).map((t) => `<div class="chip"><button class="btn small" data-title="${esc(t)}">Dùng</button><span>${esc(t)}</span></div>`).join("")}</div>` : ""}
         <label style="margin-top:8px">Mô tả</label><textarea id="d-desc" rows="5">${esc(v.meta.description || "")}</textarea>
@@ -2840,7 +2869,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
     ${v.research ? `<div class="card"><h2>${v.research.startsWith("DÀN Ý") ? "Dàn ý AI nghĩ cho tập này" : "Tài liệu AI đã tìm hiểu"}</h2>
       <div class="muted">AI viết kịch bản dựa trên nội dung dưới đây. Bạn có thể sửa, bổ sung hoặc xoá bớt; bấm "Lưu thông tin" để lưu. Khi bạn gửi góp ý cho AI viết lại, nó dùng bản đã sửa này.</div>
       <label for="d-research" class="sr-only">Tài liệu nghiên cứu</label><textarea id="d-research" rows="9" style="margin-top:8px">${esc(v.research)}</textarea></div>` : ""}
-    <details class="card dv-fold" data-fold="cover"><summary class="dv-sum">Ảnh bìa</summary>
+    <details class="card dv-fold" data-fold="cover"><summary class="dv-sum"><span>${uiArt("fold_cover", "dv-art")}Ảnh bìa</span></summary>
       <div class="two">
       <div>${v.has_thumb ? `<img class="thumb" style="background:none" src="/files/${v.id}/thumbnail.jpg?${v.stamp}"><div style="margin-top:6px"><a class="btn small" href="/files/${v.id}/thumbnail.jpg" download="thumbnail_${v.id}.jpg">Tải ảnh bìa</a></div>` : '<div class="muted">Chưa có.</div>'}</div>
       <div><label>Chữ trên thumbnail (mỗi dòng một dòng chữ, tối đa 3)</label><textarea id="t-lines" rows="3">${esc((sb?.thumbnail_lines || []).join("\n"))}</textarea>
@@ -2858,7 +2887,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       : `<div class="card"><h2>Kịch bản & cảnh ${sb ? `(${sb.scenes.length})` : ""}</h2><div class="muted">Sửa cảnh rồi bấm "Dựng lại": chỉ phần thay đổi được làm lại.</div><div id="d-scenes">${scenes}</div></div>`}
     ${ch?.fb?.connected && (v.has_video || v.meta.fb) ? `<div class="card" id="d-fb"><div class="head"><h2>Facebook</h2></div><div id="d-fb-body"><div class="skeleton" style="height:50px"></div></div></div>` : ""}
     ${v.youtube_id || v.meta.fb ? `<div class="card" id="d-cmt"><div class="head"><h2>Bình luận</h2><span class="muted" id="d-cmt-info"></span><span class="spacer"></span><button class="btn small" id="d-cmt-scan">Đọc bình luận & để AI trả lời</button></div><div id="d-cmt-list"><div class="skeleton" style="height:60px"></div></div></div>` : ""}
-    <details class="card dv-fold" data-fold="log"><summary class="dv-sum">Nhật ký</summary><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></details>${fold ? "</details>" : ""}`;
+    <details class="card dv-fold" data-fold="log"><summary class="dv-sum"><span>${uiArt("fold_log", "dv-art")}Nhật ký</span></summary><pre class="log" id="d-log">${esc(v.logs.map((l) => l.msg).join("\n"))}</pre></details>${fold ? "</details>" : ""}`;
   const id = v.id;
   document.querySelectorAll("details.dv-fold").forEach((d) => {
     d.open = dvOpen.has(d.dataset.fold);
@@ -2993,6 +3022,9 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   if ($("#t-yt")) $("#t-yt").onclick = () => act(async () => { await api(`/api/videos/${id}/thumbnail/youtube`, "POST"); }, "Đã cập nhật ảnh bìa trên YouTube.");
   document.querySelectorAll("[data-tlayout]").forEach((b) => { b.onclick = () => thumb({ layout: b.dataset.tlayout }); });
   $("#d-scenes").onclick = async (e) => {
+    if (!e.target.closest(".feel-pop, .feel-btn")) document.querySelectorAll(".feel-pop").forEach((x) => x.remove());
+    const fb = e.target.closest(".feel-btn, [data-feel], [data-pace]");
+    if (fb) { feelClick(fb); return; }
     const d = e.target.dataset;
     if (d.drop !== undefined) {
       if (await sure(`Xoá cảnh ${+d.drop + 1}?`)) act(async () => { await saveAllScenes(); await api(`/api/videos/${id}/scenes/${d.drop}`, "DELETE"); await drawDetail(); });
@@ -3029,7 +3061,7 @@ async function refreshDetail() {
     if (bar && r.status === v.status) {
       const p = Math.round((r.progress || 0) * 100);
       bar.style.width = p + "%";
-      if (plabel) plabel.textContent = `${r.status === "uploading" ? "Đang đăng lên YouTube" : "Đang dựng video"}… ${p}%`;
+      if (plabel) plabel.textContent = progLabel(r);
     }
   }
 }

@@ -474,6 +474,14 @@ def _recheck_pictures(vid: int, sb: dict, log) -> None:
         "; ".join(f"cảnh {i + 1}: {p}" for i, p in list(flagged.items())[:4]) + f"), giữ {len(keep) - len(flagged)} ảnh đạt.")
 
 
+# what the video's row shows while each step after the draft runs ("review" says its own rounds, script._step)
+FINISH_SAY = {"fit": "cắt gọn độ dài", "facts": "kiểm chứng với tư liệu", "distinct": "kiểm trùng với các tập trước",
+              "direct": "đạo diễn chọn hình ảnh", "reframe": "khuôn lại hình", "period": "chỉnh hình theo thời đại",
+              "visref": "tra cứu hình ảnh thời đó", "shots": "duyệt kế hoạch góc máy", "market": "viết tiêu đề và ảnh bìa",
+              "hook": "kiểm câu mở đầu", "marks": "đánh dấu thời gian, địa điểm", "rhythm": "lên nhịp dựng",
+              "recheck": "soát lại ảnh cũ", "sets": "đạo diễn chọn bộ ảnh mẫu"}
+
+
 def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: str) -> None:
     """The steps a fresh draft still owes: fit to length (book adaptations), AI review, art direction,
     packaging. sb["_todo"] lists the ones not done yet and is saved after each, so a run interrupted by
@@ -486,6 +494,9 @@ def _finish_script(ch: dict, sb: dict, vid: int, v: dict, log, research_text: st
         if name not in (sb.get("_todo") or []):
             return
         if wanted and script.has_key():
+            # the video's row says which of these it is on: it kept "AI đang chấm" through all of them (owner, 2026-12-09)
+            if name in FINISH_SAY:
+                db.update_video(vid, step=f"Kịch bản: {FINISH_SAY[name]}")
             try:
                 fn()
             except (Cancelled, llm.QuotaError):
@@ -948,9 +959,18 @@ def refresh_stats(cid: int) -> int:
         if v["youtube_id"] in data:
             meta = dict(v["meta"])
             meta["stats"] = {**data[v["youtube_id"]], "at": time.time()}
-            status = "published" if v["status"] == "scheduled" and data[v["youtube_id"]].get("privacy") == "public" else v["status"]
+            public = data[v["youtube_id"]].get("privacy") == "public"
+            status = "published" if v["status"] == "scheduled" and public else v["status"]
             db.update_video(v["id"], meta=meta, status=status)
             count += 1
+            # the Short's comment leading to the full episode: YouTube refuses one while the Short is still private
+            # (it goes up scheduled with the episode), so it is posted once the episode is out (owner, 2026-12-09)
+            if public and meta.get("teaser_id") and not meta.get("teaser_comment_id") and time.time() - float(meta.get("teaser_comment_try") or 0) > 6 * 3600:
+                db.update_video(v["id"], meta={**db.get_video(v["id"])["meta"], "teaser_comment_try": time.time()})
+                try:
+                    teaser_comment(v["id"], log=lambda m, i=v["id"]: db.log(i, m))
+                except Exception:  # noqa: BLE001 - a nicety, tried again later
+                    pass
     return count
 
 

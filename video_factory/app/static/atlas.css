@@ -1085,11 +1085,28 @@ details.dv-fold[open] > summary.dv-sum::after { transform: rotate(90deg); }
 details.dv-fold[open] { padding: 0 var(--s4, 16px) var(--s4, 16px); }
 details.dv-fold[open] > summary.dv-sum { padding: 0; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 
-/* a line's feeling */
-.feels { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 6px; }
-.feel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+/* a line's feeling: a drawn face to tap, a grid of all sixteen, three pace buttons */
+.feels { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+.feel { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
 .feel b { font-weight: 600; }
-.feel select { width: auto; min-height: 36px; padding: 4px 8px; font-size: 14px; }
+.feel img { width: 34px; height: 34px; object-fit: contain; display: block; }
+.feel i { font-style: normal; font-size: 24px; line-height: 34px; width: 34px; text-align: center; }
+.feel-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 12px 4px 6px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-2, transparent); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.feel-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(340px, 88vw); display: grid;
+  grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px; border-radius: var(--r-lg, 14px); background: var(--surface);
+  border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.feel-pop button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 0; border-radius: 10px;
+  background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; min-height: 64px; }
+.feel-pop button img { width: 40px; height: 40px; }
+.feel-pop button.on { background: var(--primary-soft, rgba(255,255,255,.08)); outline: 2px solid var(--primary); }
+.pace-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.pace-seg button { min-width: 48px; min-height: 44px; display: grid; place-items: center; border: 0; background: none; cursor: pointer; opacity: .5; filter: grayscale(.7); }
+.pace-seg button.on { filter: none; }
+.pace-seg button.on { opacity: 1; background: var(--primary-soft, rgba(255,255,255,.1)); }
+@media (max-width: 520px) {
+  .feel-pop { position: fixed; top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; }
+}
 select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex: none !important; }
 
 /* the video window's close button stays at the top while scrolling */
@@ -1097,3 +1114,15 @@ select.s-motion { font-size: 18px; width: auto !important; min-width: 76px; flex
 .d-x { width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; font-size: 20px; justify-content: center;
   background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 .d-head { padding-right: 56px; }
+
+/* the mascot pictures (static/art/ui) */
+.ui-art { display: block; object-fit: contain; flex: none; }
+.bell-art { width: 44px; height: 44px; }
+.empty-art { width: 132px; height: 132px; margin: 0 auto 6px; }
+.ph-art { display: grid; place-items: center; }
+.ph-art .ui-art { width: 64px; height: 64px; }
+.sp-m-art { width: 52px; height: 52px; margin: -4px 0 2px; }
+.dv-sum > span { display: inline-flex; align-items: center; gap: 10px; }
+.dv-art { width: 40px; height: 40px; }
+/* the drawn faces on a light round badge: black hair vanished on the dark theme */
+.feel img, .feel-pop img { background: radial-gradient(circle at 50% 40%, #fffaf0, #f3e4c8); border-radius: 50%; padding: 2px; box-sizing: border-box; }
