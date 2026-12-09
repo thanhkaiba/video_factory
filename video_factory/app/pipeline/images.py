@@ -555,6 +555,20 @@ def _rented_running(workflow: dict) -> str | None:
     return str(row.get("prompt_id") or "") or None
 
 
+def _stat(what: str, workflow: dict) -> tuple[str, dict]:
+    """How a piece of rented GPU work goes in the rental's record (rent_log.jsonl, read by app/estimate.py): a speaking
+    clip apart from the motion clips, with its InfiniteTalk windows; a motion clip at 720p counted as such."""
+    if what != "clip":
+        return what, {}
+    nodes = [n for n in workflow.values() if isinstance(n, dict)]
+    talk = sum(1 for n in nodes if n.get("class_type") == "WanInfiniteTalkToVideo")
+    if talk:
+        return "lipsync", {"windows": talk}
+    sides = [min(i["width"], i["height"]) for i in (n.get("inputs") or {} for n in nodes)
+             if isinstance(i.get("width"), (int, float)) and isinstance(i.get("height"), (int, float))]
+    return "clip", {"p720": 1 if sides and max(sides) >= 720 else 0}   # the short side: a vertical Short too
+
+
 def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> bytes:
     """Run a workflow on ComfyUI. Every failure, including ComfyUI going away mid-run, is an ImageError."""
     try:
@@ -577,7 +591,8 @@ def comfy_run(workflow: dict, kind: str = "images", timeout: float = 1800) -> by
                     if "CUDA" not in str(e) or not rent.restart_comfy():
                         raise
                     got = _comfy_run(workflow, kind, timeout)
-            rent.note(what, time.time() - t0)
+            kind, extra = _stat(what, workflow)
+            rent.note(kind, time.time() - t0, extra)
             return got
         return _comfy_run(workflow, kind, timeout)
     except http.HttpError as e:
