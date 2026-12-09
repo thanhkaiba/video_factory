@@ -334,13 +334,15 @@ function stepsPanel(s, v) {
     if (w.step === "publish") body = `<button class="btn primary sp-go" id="st-run" data-step="publish" data-m="local">Đăng video</button>`;
     else {
       const opts = w.options || [], ref = w.refused || {};
-      const pick = (opts.find((o) => o.id === w.default && o.ok) || opts.find((o) => o.ok) || {}).id;
+      // nothing is chosen for the owner: the Xưởng's machine is only marked "gợi ý" (owner, 2026-12-09: "tôi bấm chạy
+      // giọng mà máy không hỏi là chạy ở đâu" - the voice ran on the 5070 the channel's Xưởng named, pre-checked)
+      const hint = (opts.find((o) => o.id === w.default && o.ok) || {}).id;
       body = `${(ref.problems || []).length ? `<div class="sp-warn">${esc(optLabel(opts, ref.machine))} chưa chạy được: ${ref.problems.map(esc).join("; ")}</div>` : ""}
         <div class="sp-ask">Chạy ở máy nào?</div>
         <div class="sp-machines" role="radiogroup" aria-label="Chạy ở máy nào">${opts.map((o) => `<label class="sp-m${o.ok ? "" : " off"}"${o.problems?.length ? ` title="${esc(o.problems.join("\n"))}"` : ""}>
-          <input type="radio" name="st-m" value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === pick ? "checked" : ""}>
-          ${uiArt(o.id === "local" ? "m_local" : o.id === "rent" ? "m_rent" : "m_peer", "sp-m-art")}<b>${esc(optName(o))}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
-        <button class="btn primary sp-go" id="st-run" data-step="${esc(w.step)}" ${pick ? "" : "disabled"}>Chạy ${esc(w.title)}</button>`;
+          <input type="radio" name="st-m" value="${esc(o.id)}" ${o.ok ? "" : "disabled"}>
+          ${uiArt(o.id === "local" ? "m_local" : o.id === "rent" ? "m_rent" : "m_peer", "sp-m-art")}<b>${esc(optName(o))}${o.id === hint ? ' <span class="sp-hint">gợi ý</span>' : ""}</b><small>${esc(optSub(o))}</small></label>`).join("")}</div>
+        <button class="btn primary sp-go" id="st-run" data-step="${esc(w.step)}" disabled>Chọn máy để chạy ${esc(w.title)}</button>`;
     }
   } else if (run) {
     hero = `<div class="sp-kicker"><span class="sp-pulse" aria-hidden="true"></span>Đang làm</div><div class="sp-title">${esc(run.title)}</div><div class="sp-sub">${esc(run.machine_label || "")}</div>`;
@@ -375,6 +377,10 @@ async function loadSteps(id, v) {
     await api(`/api/videos/${id}/steps/approve`, "POST", { step });
     await drawDetail();
   });
+  el.querySelectorAll('input[name="st-m"]').forEach((r) => { r.onchange = () => {   // the run button wakes once a machine is picked
+    const b = $("#st-run"), o = r.closest(".sp-m")?.querySelector("b")?.firstChild?.textContent?.trim() || "";
+    if (b) { b.disabled = false; b.textContent = `Chạy ${STEP_TITLE[b.dataset.step] || ""} trên ${o}`; }
+  }; });
   if ($("#st-run")) $("#st-run").onclick = (e) => act(async () => {
     const step = e.currentTarget.dataset.step, machine = e.currentTarget.dataset.m || el.querySelector('input[name="st-m"]:checked')?.value;
     if (!machine) throw new Error("Chọn máy trước.");

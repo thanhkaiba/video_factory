@@ -1222,3 +1222,6 @@ html body #side .brand .logo.logo-pic { width: 44px !important; height: 44px !im
 .bd-t-on { margin: 0 6px 0 0; background: rgb(59 130 246 / .14); color: #1d4ed8; }
 html[data-theme="dark"] .bd-t-must { color: #fca5a5; }
 html[data-theme="dark"] .bd-t-on { color: #93c5fd; }
+
+/* the Xưởng's suggested machine for a step: marked, never pre-chosen */
+.sp-hint { font: 600 10px/1 inherit; padding: 2px 6px; border-radius: 999px; background: color-mix(in oklab, var(--accent, #7c5cff) 18%, transparent); color: inherit; margin-left: 4px; vertical-align: middle; }
