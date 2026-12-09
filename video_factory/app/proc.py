@@ -75,10 +75,16 @@ def check() -> None:
         raise Cancelled()
 
 
+# The app runs windowless (pythonw): every console program it starts (Claude Code through cmd, ffmpeg) got a terminal window
+# of its own - Tập 5's director, three parts at a time, opened empty "claude" windows on the owner's screen (2026-12-09)
+NO_WINDOW = 0x08000000 if config.IS_WINDOWS else 0   # CREATE_NO_WINDOW
+
+
 def call(cmd: list[str], cwd=None, timeout: float | None = None, stdin: str | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
     """Like subprocess.run(capture_output=True, text=True), but the program stops when the work is cancelled."""
     check()
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
+                         creationflags=NO_WINDOW)
     with tracked(p):
         try:
             out, err = p.communicate(stdin, timeout=timeout)
