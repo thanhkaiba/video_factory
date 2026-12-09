@@ -320,8 +320,8 @@ const provLabel = (pid) => S.spend?.providers.find((p) => p.id === pid)?.label |
 const costSummary = (c) => {
   if (!c || (!c.work_sec && !c.ai_calls && !Object.keys(c.steps || {}).length)) return "";
   const money = Object.values(c.steps || {}).reduce((a, s) => a + (s.ai_usd || 0) + (s.api_usd || 0), 0) || c.ai_cost_usd || 0;
-  const said = [c.work_sec ? `máy làm ${fmtDur(c.work_sec)}` : "", money ? `tốn khoảng ${usd(money)}` : ""].filter(Boolean).join(" · ");
-  return `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${said ? `Đã ${said}.` : ""}
+  const said = [c.work_sec ? `Máy đã làm ${fmtDur(c.work_sec)}` : "", money ? `tốn khoảng ${usd(money)}` : ""].filter(Boolean).join(" · ");
+  return `<div class="muted" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">${said ? `${said[0].toUpperCase()}${said.slice(1)}.` : ""}
     <details style="margin-top:4px"><summary>Chi tiết kỹ thuật</summary>${costLine(c)}${costTable(c)}</details></div>`;
 };
 // Cost of one video, step by step: AI tokens and money, API units and money.
