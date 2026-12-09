@@ -1376,6 +1376,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         # whole direction was lost. Every part sees the whole story; the first fixes the cast, places and period, the
         # next ones are handed those decisions and write only their own scenes.
         out: dict = {}
+        size = [DIRECT_BATCH]   # shrinks for the rest of the video once a part comes back cut off
 
         def part_of(a: int, b: int) -> None:
             story = "\n".join(f"[{i}] narration: {sc['narration']}" + (f"\n    current image_prompt: {sc['image_prompt']}" if a <= i < b else "") for i, sc in enumerate(scenes))
@@ -1391,7 +1392,8 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             part = None
             for attempt in (1, 2):
                 try:
-                    part = _ask(system, ask, DIRECT_SCHEMA, max_tokens=32000)
+                    # the model's thinking counts against this cap too: 32000 cut Tập 5's parts of 35 and of 17 scenes
+                    part = _ask(system, ask, DIRECT_SCHEMA, max_tokens=64000)
                     break
                 except llm.QuotaError:
                     raise
@@ -1399,6 +1401,7 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
                     if b - a >= 2 * DIRECT_MIN:   # cut off: the same scenes in two shorter answers
                         log(f"Đạo diễn hình ảnh, cảnh {a + 1}–{b}: câu trả lời bị cắt ({str(e)[:80]}); chia đôi làm tiếp.")
                         m = (a + b) // 2
+                        size[0] = min(size[0], max(DIRECT_MIN, m - a))
                         part_of(a, m)
                         part_of(m, b)
                         return
@@ -1419,8 +1422,11 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
             log(f"Đạo diễn hình ảnh: xong cảnh {a + 1}–{b} trên {len(scenes)}.")
             _step(log, f"Đạo diễn hình ảnh: xong {b}/{len(scenes)} cảnh")
 
-        for a in range(0, len(scenes), DIRECT_BATCH):
-            part_of(a, min(len(scenes), a + DIRECT_BATCH))
+        a = 0
+        while a < len(scenes):
+            b = min(len(scenes), a + size[0])
+            part_of(a, b)
+            a = b
     changed = 0
     for item in out.get("prompts") or []:
         try:

@@ -29,7 +29,8 @@ class DirectPartsTest(unittest.TestCase):
         with mock.patch.object(script, "_ask", side_effect=_answer):
             script.direct_images(ch, sb, log=said.append)
         self.assertTrue(all(sc.get("delivery") == "sad" and sc.get("pace") == "slow" for sc in sb["scenes"]))
-        self.assertTrue(any("chia đôi" in s for s in said))
+        # cut once, then the rest of the video goes in the smaller parts instead of failing on 35 again
+        self.assertEqual(sum("chia đôi" in s for s in said), 1)
         self.assertEqual({c["name"] for c in sb.get("cast") or []} >= {"P0"}, True)
 
 
