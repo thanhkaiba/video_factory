@@ -1080,7 +1080,12 @@ function renderChannel(el) {
   if ($("#fb-disc")) $("#fb-disc").onclick = async () => { if (await sure("Ngắt kết nối Trang Facebook của kênh này? Quảng cáo đang chạy không bị ảnh hưởng.")) act(async () => { await api(`/api/channels/${ch.id}/facebook/disconnect`, "POST"); await loadState(); render(); }); };
   if ($("#fb-stats")) $("#fb-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/facebook/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật số liệu Facebook.");
   if ($("#yt-disc")) $("#yt-disc").onclick = async () => { if (await sure("Ngắt kết nối YouTube của kênh này?")) act(async () => { await api(`/api/channels/${ch.id}/youtube/disconnect`, "POST"); await loadState(); render(); }); };
-  if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => { await api(`/api/channels/${ch.id}/youtube/stats`, "POST"); await pollVideos(); refreshLive(); }, "Đã cập nhật thống kê.");
+  // the card's numbers (subscribers, views today / this month) come from the channel's profile, not from the videos:
+  // both are read again, then the card is drawn from what YouTube just said
+  if ($("#yt-stats")) $("#yt-stats").onclick = () => act(async () => {
+    await Promise.all([api(`/api/channels/${ch.id}/youtube/stats`, "POST"), api(`/api/channels/${ch.id}/yt/refresh`, "POST")]);
+    await pollVideos(); await drawOverview(ch);
+  }, "Đã cập nhật số liệu từ YouTube.");
   // First time you open a connected channel whose numbers are missing or over an hour old, fetch them in the background.
   if (ch.yt_connected && !statsAuto.has(ch.id)) {
     const published = mine.filter((v) => v.youtube_id);
