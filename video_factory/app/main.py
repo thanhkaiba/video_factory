@@ -150,6 +150,9 @@ def _startup() -> None:
 
     threading.Thread(target=_share, daemon=True).start()
     db.init()
+    from . import ytwatch
+
+    ytwatch.start()   # the channels' YouTube numbers kept fresh in the background (no refresh button)
     jobs.start()
     selfheal.start()
     updater.start_auto()

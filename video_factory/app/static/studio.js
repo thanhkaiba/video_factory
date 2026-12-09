@@ -126,10 +126,11 @@
   // with nothing moving and no clips, "none" no art at all (the old focus mode, whose rules it still switches on).
   // Kept per device: an office machine and a home machine want different answers.
   const LEVELS = { full: ['✦', 'Show: đủ hiệu ứng và clip'], funny: ['☺', 'Funny: ảnh anime hài thay cho ảnh nhân vật'], calm: ['◐', 'Calm: ảnh tĩnh, không clip, không chuyển động'], none: ['○', 'None: không ảnh nào (tập trung)'] };
-  const showNow = () => (LEVELS[document.documentElement.dataset.show] ? document.documentElement.dataset.show : 'full');
+  // one look for the app since 2026-12-09 (owner: "Bỏ 4 theme ... 1 theme duy nhất sáng và tối"): no character pictures
+  const showNow = () => 'none';
   // The app on a machine has the same looks as the portal (the owner's theme library comes from data/media, see app.js).
   function setShow(level, quiet) {
-    if (!LEVELS[level]) level = 'full';
+    level = 'none'; quiet = true;
     const el = document.documentElement, was = showNow();
     el.dataset.show = level; el.dataset.focus = String(level === 'none');
     try { localStorage.setItem('vf-show', level); localStorage.setItem('vf-focus', String(level === 'none')); if (level !== 'none') localStorage.setItem('vf-show-prev', level); } catch {}
@@ -139,13 +140,6 @@
     if ((was === 'funny') !== (level === 'funny') && !quiet) return void location.reload();   // every picture changes: draw the page again
     if (!quiet && was !== level && typeof toast === 'function') toast(LEVELS[level][1] + (level === 'none' ? ' — Ctrl+. để hiện lại.' : ''), 2600);
   }
-  // the "boss key": straight to none, and back to where it was
-  document.addEventListener('keydown', (ev) => {
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.key !== '.' || document.documentElement.classList.contains('gate-lock')) return;   // the day's card holds
-    ev.preventDefault();
-    let back = 'full'; try { back = localStorage.getItem('vf-show-prev') || 'full'; } catch {}
-    setShow(showNow() === 'none' ? back : 'none');
-  }, true);
   // The portal by day and by night: light from 6 in the morning, dark from 6 in the evening, by the clock of the
   // device it is read on ("auto", the default); or always light, or always dark - remembered by this browser.
   const nightMode = () => { try { return localStorage.getItem('vf-night') || 'auto'; } catch { return 'auto'; } };   // dark | light | auto (by the clock)
@@ -165,29 +159,13 @@
     const theme = document.querySelector('#theme-btn');
     // no button for the look in the top bar any more: the day's look comes from the robot check (hub.js gate)
     if (theme) setShow(showNow(), true);
+    // the top bar's button: light or dark, one tap
     const button = document.querySelector('#theme-btn');
     if (!button) return;
-    button.setAttribute('aria-label', 'Theme & không gian làm việc'); button.title = 'Theme & không gian làm việc';
-    const dialog = document.createElement('dialog'); dialog.className = 'studio-appearance';
-    // two choices: the colours (dark, light, by the hour) and the theme pictures (three looks of the anime library, or none)
-    const pic = (t) => { for (const slot of ['anh', 'gif', 'hero', 'bg']) { const it = (window.VFMedia?.list?.(t, slot) || []).find(x => x.kind !== 'clip'); if (it) return it.src; } return ''; };
-    const THEMES = [['full', 'Gợi cảm', 'セクシー'], ['calm', 'Êm dịu', 'まったり'], ['funny', 'Hài hước', 'おもしろ'], ['none', 'Tập trung', 'Không ảnh nhân vật']];
-    const draw = () => {
-      dialog.innerHTML = `<div class="head"><h2>Giao diện</h2><button type="button" class="btn icon-only" aria-label="Đóng">×</button></div>
-        <h3 class="ap-h">Màu</h3><div class="ap-colors">${[['dark', 'Tối', 'Nền đen đỏ'], ['light', 'Sáng', 'Nền kem'], ['auto', 'Theo giờ', 'Sáng ban ngày, tối từ 18 giờ']].map(([id, name, sub]) => `<button type="button" class="ap-color ${id}" data-night="${id}" aria-pressed="false"><span class="ap-sw" aria-hidden="true"></span><b>${name}</b><small>${sub}</small></button>`).join('')}</div>
-        <h3 class="ap-h">Theme ảnh</h3><div class="ap-themes">${THEMES.filter(([id]) => !window.VF_ME?.themes || window.VF_ME.themes.includes(id)).map(([id, name, jp]) => { const p = id === 'none' ? '' : pic(id);
-          return `<button type="button" class="ap-theme" data-show="${id}" aria-pressed="false"><span class="ap-pic"${p ? ` style="background-image:url('${escape(p)}')"` : ''}>${p ? '' : `<span>${id === 'none' ? '—' : jp}</span>`}</span><b>${name}</b>${id === 'none' ? `<small>${jp}</small>` : ''}</button>`; }).join('')}</div>`;
-      dialog.querySelector('.icon-only').onclick = () => dialog.close();
-      dialog.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { setShow(b.dataset.show); sync(); });
-      dialog.querySelectorAll('[data-night]').forEach(b => b.onclick = () => { setNight(b.dataset.night); sync(); });
-    };
-    function sync() {
-      dialog.querySelectorAll('[data-night]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.night === nightMode())));
-      dialog.querySelectorAll('[data-show]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.show === showNow())));
-    }
-    document.body.append(dialog);
-    button.onclick = () => { draw(); sync(); dialog.showModal(); };
-    dialog.addEventListener('click', ev => { if (ev.target === dialog) { const r = dialog.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dialog.close(); } });
+    const paint = () => { const night = isNight(); button.innerHTML = night ? '☀️' : '🌙'; const t = night ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'; button.title = t; button.setAttribute('aria-label', t); };
+    button.onclick = () => { setNight(isNight() ? 'light' : 'dark'); paint(); };
+    addEventListener('vf-night', paint);
+    paint();
   }
   window.VFStudio = { hero, brand, companion, organize, portalSettings, labels, dirtyStatus, reveal, show: { get: showNow, set: setShow }, night: { get: nightMode, set: setNight, on: isNight } };
   document.addEventListener('invalid', ev => reveal(ev.target), true);
