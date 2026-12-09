@@ -763,8 +763,10 @@ def _comfy_generate(prompt: str, negative: str, width: int, height: int, out: Pa
     tmp.replace(out)
 
 
-def clip_size(fmt: str) -> tuple[int, int]:
-    h = 720 if int(config.get("clip_height") or 480) >= 720 else 480
+def clip_size(fmt: str, most: int = 720) -> tuple[int, int]:
+    """The clip's frame: the channel's clip height, at most `most` (lip sync is a 480p model: run at 720 it took
+    292 s a window instead of about a minute - Tập 4, clip_quality mid)."""
+    h = 720 if min(int(config.get("clip_height") or 480), most) >= 720 else 480
     w = 1280 if h == 720 else 832
     return (h, w) if fmt == "short" else (w, h)
 

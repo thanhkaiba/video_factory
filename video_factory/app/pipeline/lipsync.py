@@ -194,7 +194,7 @@ def make(image: Path, audio: Path, narration: str, fmt: str, out: Path, motion: 
             up_a = http.upload_file(base + "/upload/image", "image", stem + "_talk.wav", heard.read_bytes(), {"overwrite": "true"})
         except http.HttpError as e:
             raise ImageError(f"Không gửi được ảnh/giọng sang ComfyUI: {e}") from e
-        w, h = clip_size(fmt)
+        w, h = clip_size(fmt, most=480)   # InfiniteTalk is Wan 2.1 480p: the channel's 720p clip tier is for Wan 2.2 motion clips
         from .images import positive
 
         # The body acts the line, not only the mouth: "small head movements, everything else exactly as in the first
