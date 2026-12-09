@@ -526,13 +526,8 @@ def add_to_named_playlist(channel_id: int, video_id: str, name: str) -> str:
 
 
 
-def charts(channel_id: int, days: int = 28) -> dict:
-    """The channel's last `days` days from YouTube Analytics (views, hours watched, new subscribers, average view
-    duration; long videos and Shorts apart), where the views came from and the countries: the portal's charts."""
-    import datetime as dt
-    import urllib.error
-    import urllib.request
-
+def _analytics_creds(channel_id: int):
+    """The channel's own sign-in, when it carries the Analytics permission (asked at connect since it was added)."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
@@ -545,18 +540,55 @@ def charts(channel_id: int, days: int = 28) -> dict:
     creds = Credentials.from_authorized_user_info(info)   # the token's own scopes
     if not creds.valid:
         creds.refresh(Request())
+    return creds
+
+
+def _analytics_rows(creds, **params) -> list:
+    import urllib.error
+    import urllib.request
+
+    q = urllib.parse.urlencode({"ids": "channel==MINE", **params})
+    req = urllib.request.Request("https://youtubeanalytics.googleapis.com/v2/reports?" + q, headers={"Authorization": f"Bearer {creds.token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read()).get("rows") or []
+    except urllib.error.HTTPError as e:
+        raise YouTubeError(f"YouTube Analytics: {e.read().decode('utf-8', 'replace')[:200]}") from e
+
+
+def video_report(channel_id: int, video_ids: list[str], since: str = "2020-01-01") -> dict[str, dict]:
+    """Each video's numbers since it went up, from YouTube Analytics: {youtube id: {views, min (minutes watched), avd
+    (average seconds watched), avp (average percentage of the video watched), subs (subscribers it brought)}}. Raises
+    YouTubeError when the channel's sign-in has no Analytics permission (the caller does without)."""
+    import datetime as dt
+
+    ids = [v for v in dict.fromkeys(video_ids) if v]
+    if not ids:
+        return {}
+    creds = _analytics_creds(channel_id)
+    out: dict[str, dict] = {}
+    for i in range(0, len(ids), 50):
+        rows = _analytics_rows(creds, startDate=since, endDate=dt.date.today().strftime("%Y-%m-%d"), dimensions="video",
+                               metrics="views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained",
+                               filters="video==" + ",".join(ids[i:i + 50]), sort="-views", maxResults="50")
+        for r in rows:
+            out[str(r[0])] = {"views": int(r[1] or 0), "min": float(r[2] or 0), "avd": float(r[3] or 0),
+                              "avp": float(r[4] or 0), "subs": int(r[5] or 0)}
+    return out
+
+
+def charts(channel_id: int, days: int = 28) -> dict:
+    """The channel's last `days` days from YouTube Analytics (views, hours watched, new subscribers, average view
+    duration; long videos and Shorts apart), where the views came from and the countries: the portal's charts."""
+    import datetime as dt
+
+    creds = _analytics_creds(channel_id)
     day = lambda t: t.strftime("%Y-%m-%d")  # noqa: E731
     today = dt.date.today()
     end, start = day(today), day(today - dt.timedelta(days=days - 1))
 
     def rep(**params):
-        q = urllib.parse.urlencode({"ids": "channel==MINE", "endDate": end, "startDate": start, **params})
-        req = urllib.request.Request("https://youtubeanalytics.googleapis.com/v2/reports?" + q, headers={"Authorization": f"Bearer {creds.token}"})
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read()).get("rows") or []
-        except urllib.error.HTTPError as e:
-            raise YouTubeError(f"YouTube Analytics: {e.read().decode('utf-8', 'replace')[:200]}") from e
+        return _analytics_rows(creds, **{"endDate": end, "startDate": start, **params})
 
     by_day = rep(dimensions="day", metrics="views,estimatedMinutesWatched,subscribersGained,averageViewDuration", sort="day")
     try:

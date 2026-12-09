@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets, steps
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, sets, steps
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -2965,6 +2965,10 @@ def run_pipeline(vid: int) -> None:
     # made ahead while another video holds the GPU: the voice too when its engine reads on the CPU, else stop here
     if _ahead_only() and tts.engine_for(cfg) not in tts.CPU_ENGINES:
         return _ahead_stop(vid, log, "kịch bản")
+    # what each step still to do needs is on this machine: stopped now, not after the GPU is paid. A video that stops
+    # before its steps has each one checked at its stop, on the machine chosen for it (steps.before)
+    if not _ahead_only() and not stepwise:
+        preflight_steps.require(cfg, preflight_steps.steps_left(vid, scenes, db.get_video(vid)), log)
     # 2. voice ------------------------------------------------------------------
     # the owner's review stops (gates.py): the director's choice of looks, places and objects is made while the voices
     # are read, so the rented machine never waits for it
@@ -5217,6 +5221,12 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
         db.log(vid, f"Dừng video: {e}")
         db.update_video(vid, status="error", error=str(e)[:1000])
         db.notify(vid, "error", f"Kịch bản chưa đạt điểm tối thiểu: {v['title'] or v['topic']}")
+    except preflight_steps.PreflightError as e:
+        # what a step needs is missing on this machine: a plain stop that says what to install (no "LỖI" line: the
+        # self-repair must not switch the step off or to another engine to get past it)
+        db.log(vid, f"Dừng video: {e}")
+        db.update_video(vid, status="error", error=str(e)[:1000])
+        db.notify(vid, "error", f"{v['title'] or v['topic']}: {str(e)[:300]}")
     except Exception as e:
         from . import rent
 

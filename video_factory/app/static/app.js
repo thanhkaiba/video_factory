@@ -236,6 +236,7 @@ const optText = (o) => {
   }
   return `${o.label} — ${bits.join(" · ")}`;
 };
+const optLabel = (opts, id) => opts.find((o) => o.id === id)?.label || (id === "rent" ? "GPU thuê" : id === "local" ? "máy này" : String(id || "").replace(/^peer:/, ""));
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;
   const list = s.steps.filter((x) => x.state !== "skip").map((x) => { const [t, c] = STEP_STATE[x.state] || ["", ""];
@@ -245,10 +246,13 @@ function stepsPanel(s, v) {
     body = `<p class="muted">Video đã ghép xong. Xem video bên dưới rồi bấm <b>Duyệt &amp; đăng YouTube</b> (hoặc "Chạy bước này").</p>
       <div class="row"><button class="btn primary fit" id="st-run" data-step="publish" data-m="local">Chạy bước này: Đăng</button><span></span></div>`;
   } else if (w) {
-    const prev = w.prev?.review, opts = w.options || [];
-    body = `${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.</p>` : ""}
+    const prev = w.prev?.review, opts = w.options || [], ref = w.refused || {};
+    const bad = opts.filter((o) => (o.problems || []).length);
+    body = `${(ref.problems || []).length ? note(`Bước này chưa chạy được trên <b>${esc(optLabel(opts, ref.machine))}</b>:<ul class="steps-problems">${ref.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>Chọn máy khác hoặc cài cho đủ rồi bấm "Chạy bước này".`, "warn") : ""}
+      ${w.prev?.step ? `<p class="muted">Bước trước (${esc(w.prev.title)}) đã xong: ${prev?.href ? `<a href="${prev.href}">${esc(prev.label)}</a>` : esc(prev?.label || w.prev.made)}${prev?.href ? "" : " ở bên dưới"}.</p>` : ""}
       <label for="st-m">Chạy bước ${esc(w.title)} ở đâu</label>
       <select id="st-m">${opts.map((o) => `<option value="${esc(o.id)}" ${o.ok ? "" : "disabled"} ${o.id === w.default && o.ok ? "selected" : ""}>${esc(optText(o))}</option>`).join("")}</select>
+      ${bad.length ? `<details class="est-more"><summary>Máy nào thiếu gì cho bước này</summary>${bad.map((o) => `<b>${esc(o.label)}</b><ul class="steps-problems">${o.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`).join("")}</details>` : ""}
       <div class="row" style="margin-top:8px"><button class="btn primary fit" id="st-run" data-step="${esc(w.step)}" ${opts.some((o) => o.ok) ? "" : "disabled"}>Chạy bước này</button><span></span></div>`;
   } else {
     const run = s.steps.find((x) => ["running", "queued", "confirmed"].includes(x.state));
@@ -1912,6 +1916,7 @@ function renderVideos(el, ch) {
         <div class="nv-est muted" id="nv-est" aria-live="polite"></div>
         ${pillars.length ? `<div class="nv-pillars"><span class="eyebrow">Tuyến chủ đề</span>${pillars.map((p) => `<span class="nv-pillar" title="${esc(p)}">${esc(p.split(":")[0])}</span>`).join("")}</div>` : ""}
       </div>
+      <section class="nv-dir" id="nv-dir" aria-label="Đạo diễn đề xuất chủ đề" aria-live="polite"></section>
       <select id="nv-ch" hidden>${opts}</select>
       <div class="nv-form">
         <label for="nv-title">Tiêu đề <span class="muted">(không bắt buộc · để trống thì AI đặt)</span></label>
@@ -1933,7 +1938,37 @@ function renderVideos(el, ch) {
     ${chVideosCard(ch)}`;
   bindFilter(); chVideosTabs(ch);
   const nvd = $("#nv-dlg"); $("#nv-x").onclick = () => nvd.close();
-  const nvShow = () => { nvd.showModal(); loadEstimate($("#nv-est"), `/api/channels/${ch.id}/estimate`); };
+  // The director's proposal: how the earlier videos did and 3-5 topics, loaded as the dialog opens (one AI call,
+  // kept a few hours on the server). A proposal clicked goes into the topics; its "why" goes to the writer.
+  const nvWhy = {};   // topic line -> why the director proposed it
+  let nvAdvice = "";
+  const drawDirector = (d) => {
+    const box = $("#nv-dir"); if (!box || !box.isConnected) return;
+    if (d.error) { box.innerHTML = `<p class="muted">${esc(d.error)}</p>`; return; }
+    nvAdvice = [d.assessment, ...(d.keep || []).map((x) => "Giữ: " + x), ...(d.change || []).map((x) => "Đổi: " + x)].filter(Boolean).join(" ");
+    const lines = $("#nv-topics").value.split("\n").map((t) => t.trim());
+    box.innerHTML = `<div class="nv-dir-head"><span class="eyebrow">Đạo diễn xem các video trước</span><button type="button" class="btn small" id="nv-dir-again">Đề xuất lại</button></div>
+      ${d.assessment ? `<p class="nv-dir-say">${esc(d.assessment)}</p>` : ""}
+      ${(d.keep || []).length || (d.change || []).length ? `<div class="nv-dir-kc">${(d.keep || []).length ? `<div><b>Nên giữ</b><ul>${d.keep.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}${(d.change || []).length ? `<div><b>Nên đổi</b><ul>${d.change.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}</div>` : ""}
+      <div class="nv-props">${(d.proposals || []).map((p, i) => `<button type="button" class="nv-prop" data-p="${i}" aria-pressed="${lines.includes(p.topic)}"><b>${esc(p.title || p.topic)}</b><span>${esc(p.topic)}</span><span class="muted">Vì sao: ${esc(p.why)}</span></button>`).join("")}</div>
+      <p class="muted nv-dir-foot">Bấm một đề xuất để đưa vào ô chủ đề (sửa lại tuỳ ý). Dựa trên ${d.based_on || 0} video đã đăng${d.analytics ? ", có số liệu YouTube Analytics" : `; chưa có số liệu YouTube Analytics${d.analytics_note ? " (" + esc(d.analytics_note) + ")" : ""}`}.</p>`;
+    $("#nv-dir-again").onclick = () => loadDirector(true);
+    box.querySelector(".nv-props").onclick = (e) => {
+      const b = e.target.closest(".nv-prop"); if (!b) return;
+      const p = d.proposals[+b.dataset.p], ta = $("#nv-topics");
+      const rows = ta.value.split("\n").map((t) => t.trim()).filter(Boolean);
+      if (rows.includes(p.topic)) { ta.value = rows.filter((t) => t !== p.topic).join("\n"); delete nvWhy[p.topic]; b.setAttribute("aria-pressed", "false"); if ($("#nv-title").value === p.title) $("#nv-title").value = ""; }
+      else { ta.value = [...rows, p.topic].join("\n"); nvWhy[p.topic] = p.why; b.setAttribute("aria-pressed", "true"); if (!rows.length && !$("#nv-title").value.trim()) $("#nv-title").value = p.title || ""; }
+      syncCount();
+    };
+  };
+  const loadDirector = async (fresh = false) => {
+    const box = $("#nv-dir"); if (!box) return;
+    box.innerHTML = loading("Đạo diễn đang xem các video trước của kênh để đề xuất chủ đề…");
+    try { drawDirector(await api(`/api/channels/${ch.id}/director${fresh ? "?fresh=1" : ""}`)); }
+    catch (err) { if (box.isConnected) box.innerHTML = `<p class="muted">Đạo diễn chưa đề xuất được: ${esc(err.message || err)}. Bạn vẫn tự gõ chủ đề được. <button type="button" class="btn small" id="nv-dir-again">Thử lại</button></p>`; const a = $("#nv-dir-again"); if (a) a.onclick = () => loadDirector(true); }
+  };
+  const nvShow = () => { nvd.showModal(); loadEstimate($("#nv-est"), `/api/channels/${ch.id}/estimate`); loadDirector(); };
   if ($("#nv-open")) $("#nv-open").onclick = nvShow;
   if (nvNext) { nvNext = false; nvShow(); }
   const syncCount = () => {
@@ -1954,9 +1989,13 @@ function renderVideos(el, ch) {
     if (auto && !S.ai.writer.ready) throw new Error("Bạn chưa nhập chủ đề, và để AI tự chọn chủ đề thì cần cấu hình AI trước (trang Bắt đầu hoặc Cài đặt). Hãy nhập một chủ đề, hoặc cấu hình AI.");
     const stepAuto = $("#nv-steps-auto").checked;
     if (stepAuto && !(await sure("Tự chạy hết: video đi liền từ chủ đề tới lúc dựng xong trên máy mặc định của kênh (có thể thuê GPU, tốn tiền theo giờ), không dừng ở bước nào, không ai duyệt ở giữa (kể cả duyệt ảnh, clip, kịch bản hình ảnh). Tạo video tự chạy?", "Tạo và tự chạy", true))) return;
-    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title, step_auto: stepAuto });
+    // the director's reasons for the proposals taken (one taken and its words edited: still that proposal's reason)
+    const reasons = {}, whys = Object.values(nvWhy);
+    topics.forEach((t) => { if (nvWhy[t]) reasons[t] = nvWhy[t]; else if (topics.length === 1 && whys.length === 1) reasons[t] = whys[0]; });
+    await api("/api/videos", "POST", { channel_id: +$("#nv-ch").value, topics, notes: $("#nv-notes").value, auto, title, reasons, advice: Object.keys(reasons).length ? nvAdvice : "", step_auto: stepAuto });
     $("#nv-steps-auto").checked = false;
     $("#nv-topics").value = ""; $("#nv-title").value = ""; $("#nv-auto").value = 1; syncCount();
+    Object.keys(nvWhy).forEach((k) => delete nvWhy[k]);
     $("#nv-dlg")?.close(); cvTab = "here"; await pollVideos(); renderVideos(el, ch);
   }, "Đã đưa vào hàng đợi. Chương trình sẽ báo khi cần bạn duyệt.");
   $("#nv-suggest").onclick = () => act(async () => {

@@ -38,6 +38,8 @@ STAGE_STEP = {"research": "topic", "script": "script", "voice": "voice", "frame"
               "sheets": "images", "handoff": "images", "clips": "clips", "sound": "sound", "render": "render",
               "thumbnail": "thumb", "upload": "publish", "short": "publish"}
 GPU_STEPS = ("voice", "images", "clips", "sound", "thumb")   # the steps whose machine is a real choice
+# the step of app/preflight_steps.py checked at a step's stop, on the machine chosen for it
+PRE = {"voice": "voice", "images": "image", "clips": "clip", "sound": "music", "render": "render", "thumb": "image"}
 
 
 class StepStop(gates.GateStop):
@@ -200,13 +202,47 @@ def _mark_done_before(st: dict, step: str, now: float) -> None:
             st[k] = {**st[k], "done_at": now}
 
 
+def problems(step: str, cfg: dict, machine: str) -> list[str]:
+    """What the chosen machine lacks to run `step` (app/preflight_steps.py): this machine's part checked here, a peer's
+    on the peer itself. [] = it can run. `cfg` is the channel's config (the machine is applied to a copy of it)."""
+    from . import preflight_steps
+
+    ps = PRE.get(step)
+    if not ps:
+        return []
+    kind = kind_of(machine)
+    c = apply(dict(cfg), step, machine)
+    out = preflight_steps.check(ps, c, kind if kind in ("rent", "peer") else "local")
+    if kind == "peer":
+        from . import peerjob
+
+        out += peerjob.preflight(machine.partition(":")[2], ps, c)
+    return list(dict.fromkeys(out))
+
+
 def before(vid: int, step: str, cfg: dict, log=lambda m: None) -> str:
-    """The pipeline is about to start `step`. Confirmed (or the video is in auto mode): its machine is put into `cfg`
-    and its name returned. Not: the video stops here and waits for the owner (StepStop). Videos without steps run on."""
+    """The pipeline is about to start `step`. Confirmed (or the video is in auto mode): what the step needs is checked
+    on its machine (preflight_steps), then the machine is put into `cfg` and its name returned. Not confirmed, or the
+    machine lacks something: the video stops here and waits for the owner (StepStop). Videos without steps run on."""
+    m = _meta(vid)
+    if not stepwise(m):
+        return ""
+    cur = (m.get("steps") or {}).get(step) or {}
+    if not cur.get("started_at") and (cur.get("confirmed_at") or auto_on(m)):
+        # checked at the stop, once: a step taken up again after a restart is not stopped for what it no longer needs
+        machine = str(cur.get("machine") or "local") if cur.get("confirmed_at") else (chosen(m, step) or default_machine(cfg, step))
+        got = problems(step, cfg, machine)
+        if got:
+            msg = f"Bước {TITLE[step]} chưa chạy được trên {label(machine)}: " + "; ".join(got)
+            log(msg + ". Chọn máy khác hoặc cài cho đủ rồi bấm Chạy bước này.")
+            with _lock:
+                st = dict(_meta(vid).get("steps") or {})
+                st[step] = {"machine": machine, "refused_at": time.time()}
+                _save(vid, steps=st, step_wait={"step": step, "at": time.time(), "problems": got, "machine": machine}, next_gate=None)
+            db.notify(vid, "review", msg[:300])
+            raise StepStop(msg)
     with _lock:
         m = _meta(vid)
-        if not stepwise(m):
-            return ""
         st = dict(m.get("steps") or {})
         now = time.time()
         cur = st.get(step) or {}
@@ -412,17 +448,26 @@ def _local_installed(need: dict, can: dict) -> bool | None:
     return None
 
 
-def options(step: str, cfg: dict, settings: dict, here: dict, around: list[dict], rent: dict, est=None, me: str = "") -> list[dict]:
-    """The machines that may run `step`, each with what is known: online and free, the engine installed there, and the
-    estimate (hours, money) for this step there. Pure: `here` = here_can(), `around` = peers.scan() rows, `rent` =
-    {"enabled", "live"}, `est(where) -> {"hours", "usd", "gpu_usd", "api_usd"}` (None: no estimate)."""
+def options(step: str, cfg: dict, settings: dict, here: dict, around: list[dict], rent: dict, est=None, me: str = "",
+            pre=None) -> list[dict]:
+    """The machines that may run `step`, each with what is known: online and free, the engine installed there, what it
+    lacks for the step (preflight), and the estimate (hours, money) for this step there. Pure: `here` = here_can(),
+    `around` = peers.scan() rows, `rent` = {"enabled", "live"}, `est(where) -> {"hours", "usd", "gpu_usd", "api_usd"}`
+    (None: no estimate), `pre(machine) -> [problems]` (None: not checked)."""
     need = needs(step, cfg, settings)
     rows = []
 
     def put(mid: str, kind: str, **kw) -> None:
         row = {"id": mid, "kind": kind, "label": label(mid, me), "ok": True, "online": True, "free": True,
-               "installed": None, "why": "", "hours": None, "usd": None}
+               "installed": None, "why": "", "hours": None, "usd": None, "problems": []}
         row.update(kw)
+        if pre and row["ok"]:
+            try:
+                row["problems"] = list(pre(mid) or [])
+            except Exception:  # noqa: BLE001 - a check that breaks never hides a machine
+                row["problems"] = []
+            if row["problems"]:
+                row.update(ok=False, why="; ".join(row["problems"]))
         if est and row["ok"] and kind in ("local", "peer", "rent"):
             try:
                 row.update({k: v for k, v in (est(kind) or {}).items() if k in ("hours", "usd", "gpu_usd", "api_usd")})
@@ -582,11 +627,14 @@ def view(vid: int, with_options: bool = True) -> dict:
     if wait:
         prev = _prev(wait)
         opts = options(wait, cfg, settings, here, around, rentinfo,
-                       _est_fn(wait, cfg, ctx, rentinfo["live"]) if ctx else None, me) if with_options else []
+                       _est_fn(wait, cfg, ctx, rentinfo["live"]) if ctx else None, me,
+                       pre=lambda mid, s=wait: problems(s, cfg, mid)) if with_options else []
         pick = chosen(meta, wait) or default_machine(cfg, wait)
         if pick == "peer:*":
             pick = next((o["id"] for o in opts if o["kind"] == "peer" and o["ok"]), pick)
         out["waiting"] = {"step": wait, "title": TITLE[wait], "at": (meta.get("step_wait") or {}).get("at"),
+                          "refused": {"machine": (meta.get("step_wait") or {}).get("machine") or "",
+                                      "problems": list((meta.get("step_wait") or {}).get("problems") or [])},
                           "prev": {"step": prev, "title": TITLE.get(prev, ""), "made": MADE.get(prev, ""),
                                    "review": review_link(vid, prev) if prev else None},
                           "options": opts, "default": pick}

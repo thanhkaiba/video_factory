@@ -11,6 +11,17 @@ isolate.data("vf_steps_test_")   # never the app's real data (tests/isolate.py)
 
 from app import config, db, gates, jobs, steps  # noqa: E402
 
+_real_problems = steps.problems
+_no_problems = mock.patch.object(steps, "problems", return_value=[])   # the machines here lack nothing (and no peer is asked)
+
+
+def setUpModule():
+    _no_problems.start()
+
+
+def tearDownModule():
+    _no_problems.stop()
+
 
 def _video(cfg: dict | None = None, begin: bool = True, auto: bool = False) -> int:
     db.init()
@@ -201,6 +212,82 @@ class Restart(unittest.TestCase):
         import os
         os.utime(proj / "final.mp4", (time.time() + 5, time.time() + 5))
         self.assertIsNone(jobs._rendered(vid, proj))
+
+
+class Preflight(unittest.TestCase):
+    """What a step needs is checked at its stop on the machine chosen for it (app/preflight_steps.py), a peer's on the
+    peer: Rơm Vàng's voice and sounds are meant for the 4090/5070, so this PC's lack of VoxCPM2 or CLAP never stops them."""
+
+    def test_the_chosen_machine_is_checked_not_this_one(self):
+        from app import peerjob, preflight_steps
+
+        seen = []
+
+        def check(step, cfg, where=None):
+            seen.append((step, where, (cfg.get("where") or {}).get("voice")))
+            return ["VoxCPM2 chưa cài trên máy"] if where == "local" else []
+
+        with mock.patch.object(preflight_steps, "check", side_effect=check), \
+                mock.patch.object(peerjob, "preflight", return_value=[]) as remote:
+            self.assertEqual(_real_problems("voice", {}, "peer:may-4090"), [])
+            self.assertEqual(_real_problems("voice", {}, "local"), ["VoxCPM2 chưa cài trên máy"])
+            self.assertEqual(_real_problems("topic", {}, "local"), [])
+        self.assertEqual(seen[0], ("voice", "peer", "peer"))
+        remote.assert_called_once()
+        self.assertEqual(remote.call_args[0][:2], ("may-4090", "voice"))
+
+    def test_a_machine_that_lacks_something_stops_the_video_at_the_step(self):
+        vid = _video()
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "sound", {})
+        steps.confirm(vid, "sound", "local")
+        with mock.patch.object(steps, "problems", return_value=["chưa có CLAP"]), mock.patch.object(db, "notify") as bell:
+            with self.assertRaises(steps.StepStop) as e:
+                steps.before(vid, "sound", {})
+        self.assertIn("chưa có CLAP", str(e.exception))
+        bell.assert_called_once()
+        w = _meta(vid)["step_wait"]
+        self.assertEqual((w["step"], w["machine"], w["problems"]), ("sound", "local", ["chưa có CLAP"]))
+        self.assertFalse(steps.confirmed(_meta(vid), "sound"))
+        steps.confirm(vid, "sound", "peer:may-5070")   # another machine: it runs there
+        self.assertEqual(steps.before(vid, "sound", {}), "peer:may-5070")
+        # taken up again after a restart: not checked again
+        with mock.patch.object(steps, "problems", return_value=["chưa có CLAP"]) as again:
+            self.assertEqual(steps.before(vid, "sound", {}), "peer:may-5070")
+        again.assert_not_called()
+
+    def test_auto_mode_stops_too_when_the_machine_lacks_something(self):
+        vid = _video(auto=True)
+        with mock.patch.object(steps, "problems", return_value=["thiếu ACE-Step"]), mock.patch.object(db, "notify"):
+            with self.assertRaises(steps.StepStop):
+                steps.before(vid, "sound", {})
+        self.assertEqual(_meta(vid)["step_wait"]["step"], "sound")
+
+    def test_the_chooser_shows_what_each_machine_lacks(self):
+        rows = steps.options("images", {}, {}, {"comfy": True}, [{"name": "may-4090", "free": True, "jobs": 1, "can": {"comfy": True}}],
+                             {"enabled": True, "live": False}, pre=lambda mid: ["thiếu model Klein"] if mid == "local" else [])
+        by = {r["id"]: r for r in rows}
+        self.assertFalse(by["local"]["ok"])
+        self.assertEqual(by["local"]["problems"], ["thiếu model Klein"])
+        self.assertTrue(by["peer:may-4090"]["ok"])
+
+    def test_a_peer_is_asked_on_the_peer(self):
+        from app import peerjob, peers
+
+        p = {"name": "may-4090", "url": "https://may-4090.example:8765", "free": True, "jobs": 1, "can": {"voxcpm": True}}
+        with mock.patch.object(peers, "scan", return_value=[p]), \
+                mock.patch.object(peers, "_get", return_value={"problems": ["VoxCPM2 chưa cài trên máy"]}) as get:
+            peerjob._PRE.clear()
+            got = peerjob.preflight("may-4090", "voice", {"tts_engine": "voxcpm", "big": "x" * 5000})
+            peerjob.preflight("may-4090", "voice", {"tts_engine": "voxcpm", "big": "x" * 5000})   # kept a minute
+        self.assertEqual(got, ["máy may-4090: VoxCPM2 chưa cài trên máy"])
+        self.assertEqual(get.call_count, 1)
+        self.assertIn("/api/peer/preflight?step=voice", get.call_args[0][0])
+        self.assertNotIn("xxxxx", get.call_args[0][0])   # only the small settings travel
+        old = {**p, "jobs": 0}
+        with mock.patch.object(peers, "scan", return_value=[old]):
+            self.assertEqual(peerjob.preflight("may-4090", "image", {}), [])   # its ComfyUI draws; nothing to ask
+            self.assertTrue(peerjob.preflight("may-4090", "voice", {}))       # but it cannot take the voice
 
 
 class Machines(unittest.TestCase):

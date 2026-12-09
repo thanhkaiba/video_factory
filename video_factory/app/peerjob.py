@@ -447,3 +447,52 @@ def target() -> str | None:
     if not config.get("peer_step"):
         return None
     return str(config.get("peer_pick") or "*")
+
+
+JOB_STEPS = ("voice", "music")   # preflight steps a peer runs as jobs here (the others: through its ComfyUI)
+_PRE: dict = {}   # {(peer, step, cfg): (when, problems)}
+
+
+def slim(cfg: dict) -> dict:
+    """The channel's settings a peer's check needs, small enough for a URL: plain values only."""
+    out = {}
+    for k, v in (cfg or {}).items():
+        if isinstance(v, bool) or isinstance(v, (int, float)) or (isinstance(v, str) and len(v) <= 200):
+            out[k] = v
+    return out
+
+
+def preflight(name: str, step: str, cfg: dict) -> list[str]:
+    """What the peer `name` ("*": the free one a job would go to) lacks to run the preflight step `step`
+    (app/preflight_steps.py: voice, image, clip, music) for this machine, asked on the peer itself
+    (GET /api/peer/preflight, which runs preflight_steps.lender there). Kept a minute. Never raises."""
+    import urllib.parse
+
+    from . import peers
+
+    try:
+        p = find(name, "") if step in JOB_STEPS else None
+        if p is None:   # the pictures and clips go to the ComfyUI of a peer of any version
+            around = peers.scan()
+            p = next((x for x in around if x.get("name") == name), None) if name not in ("", "*") else \
+                next((x for x in around if x.get("free")), None)
+            if p is None:
+                return [f"Không thấy máy {name} đang bật trong các máy xung quanh." if name not in ("", "*")
+                        else "Không có máy phụ nào đang rảnh."]
+            if int(p.get("jobs") or 0) < VERSION:
+                return []   # an app from before the check: its drawing is found out when it draws
+    except PeerError as e:
+        return [str(e)]
+    slim_cfg = json.dumps(slim(cfg), ensure_ascii=False, sort_keys=True)
+    key = (p["name"], step, hashlib.sha1(slim_cfg.encode()).hexdigest())
+    hit = _PRE.get(key)
+    if hit and time.time() - hit[0] < 60:
+        return list(hit[1])
+    q = urllib.parse.urlencode({"step": step, "cfg": slim_cfg})
+    try:
+        got = peers._get(f"{p['url']}/api/peer/preflight?{q}", timeout=15)
+        probs = [f"máy {p['name']}: {x}" for x in (got.get("problems") or [])]
+    except Exception as e:  # noqa: BLE001
+        probs = [f"máy {p['name']} không trả lời lúc kiểm tra ({str(e)[:120]})"]
+    _PRE[key] = (time.time(), probs)
+    return probs

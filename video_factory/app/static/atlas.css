@@ -124,6 +124,20 @@ html body .studio-config-nav button[aria-pressed="true"] { background: var(--pri
 .nv-est { flex-basis: 100%; font-size: 13px; }
 .nv-est:empty { display: none; }
 .est-more summary { cursor: pointer; font-size: 12.5px; margin-top: 4px; }
+/* the director's proposal: how the earlier videos did, and topics to pick */
+.nv-dir { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: rgba(244, 235, 223, .04); }
+.nv-dir:empty { display: none; }
+.nv-dir-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nv-dir-say { margin: 8px 0; max-width: none; text-wrap: pretty; }
+.nv-dir-kc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; }
+.nv-dir-kc ul { margin: 4px 0 0; padding-left: 18px; }
+.nv-props { display: grid; gap: 8px; margin-top: 10px; }
+.nv-prop { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 13.5px; }
+.nv-prop:hover { border-color: var(--primary); }
+.nv-prop[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.nv-prop .muted { font-size: 12.5px; }
+.nv-dir-foot { margin: 8px 0 0; font-size: 12px; }
+@media (max-width: 720px) { .nv-dir-kc { grid-template-columns: 1fr; } }
 .nv-pillar { padding: 3px 10px; border-radius: 6px; background: var(--primary-soft); color: var(--text); font-size: 12.5px; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- new channel: the five channel types as slanted tiles */
