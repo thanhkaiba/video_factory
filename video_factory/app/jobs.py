@@ -2366,6 +2366,23 @@ def _sound_effects(proj: Path, scenes: list[dict], log, api_ok: bool = False, sb
     return out, sure
 
 
+def set_clip_aside(f: Path, tries: int = 10) -> bool:
+    """A clip the owner flagged, moved into motion/_flagged/ (kept, not deleted). False while a player still has it
+    open (Windows refuses to move an open file); retried for a few seconds first."""
+    if not f.exists():
+        return True
+    dest = f.parent / "_flagged" / f"{f.stem}.{time.strftime('%m%d_%H%M%S')}{f.suffix}"
+    dest.parent.mkdir(exist_ok=True)
+    for k in range(tries):
+        try:
+            f.replace(dest)
+            return True
+        except PermissionError:
+            if k < tries - 1:
+                time.sleep(0.5)
+    return False
+
+
 JUMP_SHARE = 0.25   # Tập 4: the clips that jumped to a close-up changed 30-48% of their pixels in 0.2 s, moving hands 14% at most
 
 
@@ -3423,11 +3440,20 @@ def run_pipeline(vid: int) -> None:
                 except Exception as e:  # noqa: BLE001 - made again from the same motion: still a new try
                     log(f"Chưa viết lại được chuyển động theo góp ý ({e}).")
             clip_rules[:] = learn.add_owner_faults(ch, [n_ for n_ in mine.values() if n_], "clip")   # the next checks, and the channel's later ones, look for it
-            for j, n_ in mine.items():
+            for j, n_ in list(mine.items()):
                 if n_:
                     scenes[j]["clip_fault"] = n_
-                clip_file(vid, j).unlink(missing_ok=True)
+                if not set_clip_aside(clip_file(vid, j)):
+                    # the page is playing it (Windows will not move an open file): asked again on the next pass.
+                    # Tập 4: the unlink raised here and stopped the whole video, losing every flag held in memory
+                    with _flag_lock:
+                        _clip_flags.setdefault(vid, {}).setdefault(j, n_)
+                    mine.pop(j)
+                    continue
                 work.append((j, 0))
+            if not mine:
+                save_storyboard(vid, sb)
+                return False
             save_storyboard(vid, sb)
             owner_redo["n"] += len(mine)
             todo_clips.extend(j for j in mine if j not in todo_clips)
