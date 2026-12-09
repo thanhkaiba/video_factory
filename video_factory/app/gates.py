@@ -42,8 +42,17 @@ def auto(vid: int) -> bool:
     """The video's channel has the stops pass by themselves (channel setting gates_auto; Rơm Vàng's owner, 2026-12-07:
     'I review nothing more' - the picture and clip checks by the AI stand in)."""
     v = db.get_video(vid) or {}
+    if video_auto(v):   # the video's own auto switch (app/steps.py): nobody looks until it is done
+        return True
     ch = db.get_channel(v["channel_id"]) if v.get("channel_id") else None
     return bool(((ch or {}).get("config") or {}).get("gates_auto"))
+
+
+def video_auto(v: dict) -> bool:
+    """The video runs its remaining steps by itself (app/steps.py, meta steps_auto): every review stop passes too. The
+    channel's gates_auto passes the review stops inside a step, never the stops before the steps."""
+    m = (v or {}).get("meta") or {}
+    return isinstance(m.get("steps"), dict) and bool((m.get("steps_auto") or {}).get("on"))
 
 
 def minutes() -> float:
@@ -127,6 +136,17 @@ def ask(vid: int, step: str, items: list[dict], log, check=lambda: None, step_te
         ans, g = m.get("gate_answer") or {}, m.get("gate") or {}
         if ans.get("step") == step and g.get("step") == step and ans.get("action") == "go":
             return _accept(vid, step, ans)
+        if video_auto(db.get_video(vid) or {}):   # the video's auto switch (never the channel's gates_auto): passed
+            ids = [str(it.get("id")) for it in items]
+            with _lock:
+                m = _meta(vid)
+                gd = dict(m.get("gates_done") or {})
+                gd[step] = {"notes": {}, "ids": ids, "applied": False, "at": time.time(), "auto": True}
+                seen = dict(m.get("gates_seen") or {})
+                seen[step] = sorted(set(seen.get(step) or []) | set(ids))
+                _save(vid, gates_done=gd, gates_seen=seen, gate=None, gate_answer=None, next_gate=None)
+            log(f"{STEPS.get(step, step)} ({len(ids)} mục): video đang tự chạy, không dừng chờ duyệt.")
+            return gd[step]
         if not (g.get("step") == step and g.get("stopped")):
             _save(vid, gate={"step": step, "title": STEPS.get(step, step), "items": items, "opened": time.time(),
                              "deadline": 0, "stopped": True, "why": "chờ bạn duyệt"}, gate_answer=None, next_gate=None)

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm
+from . import accounts, cast, config, costs, db, gates, jobs, languages, license, llm, providers, selfheal, updater, comments, ads, cloud, handover, remote, niche, logbundle, voicecast, voicelib, myvoice, loginalarm, steps
 from .pipeline import book, fonts, images, script, thumbnail, tts, vietsub, youtube, facebook
 from .setup import comfy, faces, system, tasks
 
@@ -1350,6 +1350,7 @@ class VideosIn(BaseModel):
     notes: str = ""
     auto: int = 0  # number of extra videos whose topic the AI chooses from the channel's pillars
     title: str = ""  # the owner's title for a single video: the writer keeps it
+    step_auto: bool = False  # the video runs every step without stopping (app/steps.py), on the channel's machines
 
 
 @app.post("/api/videos")
@@ -1371,6 +1372,7 @@ def create_videos(body: VideosIn):
             vid = db.create_video(body.channel_id, topic, notes)
             if title:
                 db.update_video(vid, title=title)
+            steps.begin(vid, auto=body.step_auto)   # it stops before each of its steps (unless auto mode is on)
             jobs.enqueue(vid)
             ids.append(vid)
     if body.auto and db.get_channel(body.channel_id)["config"].get("content_type") == "book":
@@ -1386,6 +1388,7 @@ def create_videos(body: VideosIn):
         return {"ids": ids + found.get("ids", []), "added": found["added"], "errors": found["errors"]}
     for _ in range(max(0, min(20, body.auto))):
         vid = db.create_video(body.channel_id, "", body.notes)  # empty topic: chosen by the AI in the research stage
+        steps.begin(vid, auto=body.step_auto)
         jobs.enqueue(vid)
         ids.append(vid)
     return {"ids": ids}
@@ -1419,6 +1422,51 @@ def video_estimate(vid: int):
 
     _video(vid)
     return estimate.for_video(vid)
+
+
+# The stops before each step (app/steps.py): the panel, "Chạy bước này" with the machine chosen, the auto switch
+@app.get("/api/videos/{vid}/steps")
+def video_steps(vid: int, fast: int = 0):
+    _video(vid)
+    return steps.view(vid, with_options=not fast)
+
+
+@app.post("/api/videos/{vid}/steps/run")
+def video_step_run(vid: int, body: dict):
+    """{"step", "machine"}: the step the video waits before runs on that machine (the video is queued again)."""
+    v = _video(vid)
+    step, machine = str(body.get("step") or ""), str(body.get("machine") or "")
+    try:
+        got = steps.confirm(vid, step, machine)
+    except LookupError as e:
+        raise HTTPException(409, str(e)) from None
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, f"Bạn cho chạy bước {steps.TITLE[step]} trên {steps.label(machine)}.")
+    if step == "publish":   # the last stop is the review of the finished video: publishing it is this step
+        ch = db.get_channel(v["channel_id"]) or {}
+        if v["status"] == "review" and ch.get("yt_connected") and (jobs.project_dir(vid) / "final.mp4").exists():
+            db.update_video(vid, status="uploading", progress=0, error="")
+            steps.done(vid, "publish")
+            jobs.publish(vid)
+        return {"ok": True, **got, "resume": False}
+    if got["resume"] and vid not in jobs.busy():
+        jobs.enqueue(vid)   # (stopped but not yet marked "gate": the run's stop handler sees the go and queues it)
+    return {"ok": True, **got}
+
+
+@app.post("/api/videos/{vid}/steps/auto")
+def video_steps_auto(vid: int, body: dict):
+    """{"on": bool, "machines": {step: machine}}: the video's auto switch (nobody reviews until it is done)."""
+    v = _video(vid)
+    try:
+        got = steps.set_auto(vid, bool(body.get("on")), body.get("machines") or {})
+    except ValueError as e:
+        _fail(e)
+    db.log(vid, "Bật tự chạy: các bước còn lại chạy liền, không dừng chờ duyệt." if got["auto"] else "Tắt tự chạy: video dừng trước mỗi bước.")
+    if got["resume"] and v["status"] == "gate" and vid not in jobs.busy():
+        jobs.enqueue(vid)
+    return {"ok": True, **got}
 
 
 @app.put("/api/videos/{vid}")
@@ -2200,6 +2248,8 @@ def video_action(vid: int, action: str, body: dict | None = None):
     if action == "retry" and v.get("stage") == "short" and v.get("youtube_id") and v["status"] == "error":
         threading.Thread(target=jobs.short_step, args=(vid,), daemon=True).start()   # the episode is up: only its Short again
     elif action == "retry":  # resumes: finished stages are kept
+        if v["meta"].get("rendered"):   # "Dựng lại (áp dụng chỉnh sửa)": a render kept for the thumbnail's stop is made again
+            db.update_video(vid, meta={k: x for k, x in v["meta"].items() if k != "rendered"})
         jobs.enqueue(vid)
     elif action in ("revoice", "revoice_replace"):
         # Read the whole video again (with the channel's voice settings as they are now) and render it again.
@@ -2388,7 +2438,9 @@ def video_action(vid: int, action: str, body: dict | None = None):
                 pass
         if (proj / "storyboard.json").exists():
             _fail(RuntimeError("Không xoá được kịch bản cũ (file đang bị chương trình khác mở). Đóng cửa sổ video rồi thử lại."))
-        db.update_video(vid, title="", meta={k: v["meta"][k] for k in ("episode", "source") if k in v["meta"]})
+        db.update_video(vid, title="", meta={k: v["meta"][k] for k in ("episode", "source", "steps_auto") if k in v["meta"]})
+        if steps.stepwise(v["meta"]):   # made again from its start: every step is asked again (its auto switch kept)
+            steps.begin(vid, by="viết lại từ đầu")
         jobs.enqueue(vid)
     elif action == "cancel":
         jobs.cancel(vid)
@@ -2420,6 +2472,10 @@ def video_action(vid: int, action: str, body: dict | None = None):
             _fail(ValueError("Video chưa sẵn sàng để đăng."))
         pv = str((body or {}).get("privacy") or "")   # who can see this one (and its Short), chosen when publishing
         meta = {**v["meta"], "privacy": pv} if pv in ("private", "unlisted", "public") else v["meta"]
+        if steps.stepwise(meta) and not steps.confirmed(meta, "publish"):   # "Duyệt & đăng" is the owner's go for the last step
+            st = dict(meta.get("steps") or {})
+            st["publish"] = {"machine": "local", "confirmed_at": time.time(), "started_at": time.time(), "auto": False}
+            meta = {**meta, "steps": st, "step_wait": None}
         db.update_video(vid, status="uploading", progress=0, error="", meta=meta)  # at once, so a second click cannot start a second upload
         jobs.publish(vid)
     else:

@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, proc, sets, steps
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -2278,8 +2278,8 @@ def _idle_work(vid: int, ch: dict, sb: dict, log, sounds: bool = True):
                     tts.fish_release()
                 save_storyboard(vid, sb)
             log(f"Tranh thủ lúc chờ duyệt: đã đọc {done}/{len(left)} cảnh.")
-        if not sounds or ev.is_set() or not cfg.get("sfx", True):
-            return
+        if not sounds or ev.is_set() or not cfg.get("sfx", True) or steps.stepwise(_meta_of(vid)):
+            return   # (a video that stops before its steps makes its sounds in their own step, where the owner says)
         from . import rent
 
         proj = project_dir(vid)
@@ -2807,6 +2807,13 @@ def run_pipeline(vid: int) -> None:
     if cfg.get("content_type") == "vietsub":
         return _run_vietsub(vid, v, ch, proj, log, stage)
 
+    # the stops before each step (app/steps.py): a video that has begun nothing yet stops before its steps from now on;
+    # one begun before the stops existed runs as it always did. A step the owner let run (or auto mode) runs on the
+    # machine chosen for it: steps.before puts it into cfg, stage() applies it.
+    stepwise = steps.stepwise(steps.adopt(vid, not load_storyboard(vid) and not (proj / "research.txt").exists()))
+    if stepwise:
+        cfg = ch["config"] = dict(cfg)   # this run's copy: the steps' machines are written into it
+
     # 1. script -----------------------------------------------------------------
     sb = load_storyboard(vid)
     if not sb:
@@ -2816,6 +2823,7 @@ def run_pipeline(vid: int) -> None:
         # 0. a book channel: this episode's part of the plan and the source text it adapts
         if not cfg.get("rights_ok"):
             raise RuntimeError("Kênh chưa xác nhận quyền chuyển thể cuốn sách này (Thiết lập kênh).")
+        steps.before(vid, "topic", cfg, log)
         stage("research", 0.01)
         number = int(v["meta"].get("episode") or 0)
         if not number:
@@ -2832,6 +2840,7 @@ def run_pipeline(vid: int) -> None:
         # 0. research: the AI picks the topic when none was given, and looks the subject up before writing
         auto = not v["topic"].strip()
         if script.has_key() and (auto or cfg.get("research", True) or cfg.get("content_type") in ("story", "news")):
+            steps.before(vid, "topic", cfg, log)
             stage("research", 0.01)
             try:
                 existing = [x["topic"] for x in db.list_videos(ch["id"]) if x["id"] != vid]
@@ -2870,6 +2879,7 @@ def run_pipeline(vid: int) -> None:
     if sb:
         ch, cfg = _with_length(ch, sb)
     if not sb:
+        steps.before(vid, "script", cfg, log)   # the owner has seen the topic and lets the script be written
         db.update_video(vid, step="Kịch bản: AI đang viết bản đầu")
         sb = script.generate(ch, v["topic"], v["notes"], log, research_text, split=not v["meta"].get("serial"))
         ch, cfg = _with_length(ch, sb)
@@ -2959,7 +2969,7 @@ def run_pipeline(vid: int) -> None:
     # the owner's review stops (gates.py): the director's choice of looks, places and objects is made while the voices
     # are read, so the rented machine never waits for it
     prep = None
-    if _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
+    if not stepwise and _sets_wanted(ch, cfg, sb, vid, n) and sb.get("sets_key") != sets.key(sb):
         prep = _sets_prep(ch, sb, log)
     new_sets = sum(1 for x in sets.cast_in(sb) if cast.find(ch.get("id"), x) and not (cast.find(ch.get("id"), x) or {}).get("sheet_ok"))
     if _sets_wanted(ch, cfg, sb, vid, n) and new_sets and not gates.done(vid, "cast"):
@@ -3024,7 +3034,11 @@ def run_pipeline(vid: int) -> None:
                 save_storyboard(vid, sb)
 
     defer_voice = gates.on(cfg) and not _ahead_only() and _sets_wanted(ch, cfg, sb, vid, n)         and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui"
-    if pictures_only(db.get_video(vid)):
+    if stepwise:   # the voices are a step of their own: read now, on the machine the owner chose for them
+        defer_voice = False
+        steps.before(vid, "voice", cfg, log)
+        read_voices()
+    elif pictures_only(db.get_video(vid)):
         defer_voice = False
         log("Chỉ vẽ ảnh: giọng đọc để sau, không thuê GPU.")
     elif defer_voice and any(not scene_files(vid, i)[0].exists() for i in range(n)):
@@ -3081,6 +3095,19 @@ def run_pipeline(vid: int) -> None:
                 log(f"Chưa viết lại được mô tả theo góp ý ({e}); các cảnh được làm lại theo mô tả cũ.")
         save_storyboard(vid, sb)
 
+    # 2c. the director's staging and the storyboard (Dựng khung), then the pictures' own stop: before anything is drawn
+    # or a GPU rented for it
+    frame_off = False
+    if stepwise:
+        if _sets_wanted(ch, cfg, sb, vid, n) and (cfg.get("image_provider") or config.get("image_backend")) == "comfyui":
+            steps.before(vid, "frame", cfg, log)
+            stage("frame", 0.30)
+            if sb.get("sets_key") != sets.key(sb):
+                frame_off = not _sets_take(_sets_prep(ch, sb, log), sb, vid, log)
+            if not frame_off:
+                _board_gate(vid, ch, sb, log)   # the owner reads the storyboard: the result of this step
+        steps.before(vid, "images", cfg, log)
+
     # 3. images -----------------------------------------------------------------
     stage("images", 0.30 + 0.35 * sum(1 for i in range(n) if scene_files(vid, i)[1].exists()) / max(1, n))
     w, h = images.size_for(cfg["format"])
@@ -3098,7 +3125,7 @@ def run_pipeline(vid: int) -> None:
         learn.apply(sb, learner.rules, learner.mine)
         if sb.get("learned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
             log(f"Dặn máy vẽ theo kinh nghiệm của kênh: tránh {', '.join(learn.avoids(sb))}.")
-    use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend == "comfyui"
+    use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend == "comfyui" and not frame_off
     if use_sets:
         if prep is None and sb.get("sets_key") != sets.key(sb):
             prep = _sets_prep(ch, sb, log)
@@ -3363,6 +3390,7 @@ def run_pipeline(vid: int) -> None:
                    or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
+        steps.before(vid, "clips", cfg, log)
         stage("clips", 0.65)
 
         # a character's line: a speaking clip with the mouth on the words (InfiniteTalk), made first, all together, so
@@ -3627,8 +3655,206 @@ def run_pipeline(vid: int) -> None:
                 + (f", {dropped} cảnh bỏ clip dùng ảnh tĩnh" if dropped else "")
                 + (f", {owner_redo['n']} clip làm lại theo đánh dấu của bạn" if owner_redo["n"] else "") + ".")
 
-    # 4. thumbnail --------------------------------------------------------------
-    stage("thumbnail", 0.70)
+    # 4. thumbnail (a video that stops before its steps has it after the render: the owner's Thumbnail+Short step) ------
+    if not stepwise:
+        stage("thumbnail", 0.70)
+        _thumbnail(vid, ch, cfg, sb, proj, img_backend, log)
+
+    def sound_render():
+        # 5. sound, then render -------------------------------------------------------
+        # The sound effects, the place's air and the music come first and take a while (the music is made on the GPU): a
+        # step of its own, so the portal does not say "rendering" for half an hour before the render starts.
+        steps.before(vid, "sound", cfg, log)
+        stage("sound", 0.72)
+        fps = int(config.get("fps") or 30)
+        # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
+        chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb) if cfg.get("sfx", True) else ({}, set())
+        full_f = proj / "storyboard.full.json"
+        if db.get_video(vid)["meta"].get("trial") and full_f.exists() and cfg.get("sfx", True):
+            # a trial of the first scenes (storyboard.json holds those, storyboard.full.json the whole script): the sounds of
+            # every scene are made now, while the machine that makes them is up; files are by scene number, so the full run
+            # finds them made
+            try:
+                whole = json.loads(full_f.read_text(encoding="utf-8"))
+                got, _ = _sound_effects(proj, whole["scenes"], log, bool(cfg.get("sfx_api")), whole)
+                log(f"Chạy thử: tiếng động cho cả kịch bản ({len(whole['scenes'])} cảnh) đã làm sẵn, {len(got)} cảnh có tiếng.")
+            except (Cancelled, llm.QuotaError):
+                raise
+            except Exception as e:  # noqa: BLE001 - made again in the full run
+                log(f"Chạy thử: chưa làm sẵn được tiếng động cho cả kịch bản ({e}).")
+        counted_len: dict[int, float] = {}   # a counted sound (sfx.counted) is heard to its last hit, however long that is
+        sfx_dur: dict[int, float] = {}       # (and any placed sound a little past its usual length: the room's echo dies out)
+        for i, path in chosen.items():
+            try:
+                sfx_dur[i] = media_duration(path)
+            except Exception:  # noqa: BLE001
+                continue
+            if sfx.counted(scenes[i].get("sfx") or ""):
+                counted_len[i] = sfx_dur[i]
+        timeline, t = [], 0.0
+        rhythm = cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short"
+        for i, sc in enumerate(scenes):
+            audio, img = scene_files(vid, i)
+            a = media_duration(audio)
+            pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
+            if i in chosen and float(sc.get("sfx_at") or 0) >= 0.9:
+                pause = max(pause, 0.7)  # the sound lands in the silence after the line
+            beat = float(sc.get("sfx_beat") or 0) if cfg.get("voice_direction", True) and i in sure else 0.0
+            if beat and i in counted_len:   # four slow strikes take longer than the director's beat: the narrator waits for all of them
+                beat = max(beat, min(7.0, counted_len[i] - 0.5))
+            opens = beat and float(sc.get("sfx_at") or 0) <= 0.1  # the sound first, then the line
+            lead = VOICE_LEAD + (beat if opens else 0)
+            if beat and not opens:
+                pause = max(pause, beat)  # the line ends and the sound is left alone
+            gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
+            dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
+            timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
+                             **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
+                             "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
+            t += dur
+        hook = sb.get("hook_text")
+        if _motion_cards(cfg, sb, scenes, timeline):
+            hook = None   # the opening line is drawn as motion graphics instead of the plain subtitle line
+        events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
+        subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
+        subtitles.write_srt(events, proj / "subs.srt")
+        track = _music(vid, proj, cfg, sb, t, log, timeline)
+        if cfg.get("sfx", True):
+            for i, path in chosen.items():
+                timeline[i]["sfx"] = path
+                # on the word that names the action, not at the cut (the director gives the position inside the narration)
+                at = float(scenes[i].get("sfx_at") or 0)
+                tl = timeline[i]
+                beat = tl.get("beat") or 0
+                base = beat + 0.6 if beat else 3.5   # a beat is heard for as long as the narrator waits
+                tl["sfx_len"] = max(base, counted_len.get(i, 0.0), min(sfx_dur.get(i, 0.0), base + 1.5))
+                if at >= 0.9:  # in the silence after the line: full level
+                    tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + tl["audio_dur"] + (0.25 if beat else 0.05), 0.7 if beat else 0.6
+                elif at <= 0.1:  # opens the scene, ahead of the first word (alone, when the director asked for a beat)
+                    tl["sfx_at"], tl["sfx_vol"] = (tl["start"] + 0.1, 0.7) if beat else (max(0.0, tl["start"] - 0.15), 0.5)
+                else:  # runs under the narration: kept low so it never fights the voice
+                    tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + at * tl["audio_dur"], 0.28
+            # the air of each place: the story's main bed, replaced wherever the director moved to another place or time
+            marks = [(0, sb.get("ambience") or "")] + [(i, sc["place_sound"]) for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:3]
+            beds = []
+            for k, (i, text) in enumerate(marks):
+                path = _ambience(proj, text, f"ambience{k or ''}", log, bool(cfg.get("sfx_api")))
+                if path:
+                    beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
+            if beds:
+                timeline[0]["ambience"] = beds
+        # the music's level: the channel's, or what the owner chose for this video when hearing it (music_db, in dB)
+        vmeta = db.get_video(vid)["meta"]
+        rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
+        from . import brand
+        rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
+        if (cfg.get("music_review") or vmeta.get("trial")) and track and not vmeta.get("music_ok"):   # a trial never renders: its parts are looked at
+            # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
+            log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")
+            render.preview_mix(proj, timeline, track, rcfg, proj / "music_check.mp3")
+            gpu_done(vid)
+            db.update_video(vid, status="music", stage="", progress=0.74)
+            log(f"Chờ bạn duyệt nhạc (mức nhạc {rcfg['music_db']:+g} dB): nghe đoạn thử rồi bấm Duyệt, To hơn, Nhỏ hơn hoặc Nhạc khác.")
+            db.notify(vid, "review", f"Chờ duyệt nhạc: {sb['title']}")
+            return None
+        steps.before(vid, "render", cfg, log)
+        gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
+        stage("render", 0.74)
+        with _render_lock:
+            _check(vid)
+            render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%")), fx=rcfg)
+            problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
+            if not problems:   # the file is sound: now what is in it, screened before it goes out
+                seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
+                save_storyboard(vid, sb)
+                # a channel the AI directs (made and published with nobody asked) is never stopped for what the screening
+                # thinks of a frame: it goes out, and what was seen is said in the log and the bell. Only a broken file
+                # (_final_check above) holds it. A channel the owner directs waits for the owner as before.
+                if seen and db.directed(dict(cfg)).get("director") == "ai":
+                    log("Xem lại video thấy: " + "; ".join(seen) + ". Kênh do AI đạo diễn nên video vẫn đăng; sửa được ở lần làm sau.")
+                    db.notify(vid, "review", f"Video đã đăng, nhưng lúc xem lại thấy: {'; '.join(seen)[:200]}")
+                else:
+                    problems = seen
+        _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
+        shutil.rmtree(proj / "clips", ignore_errors=True)
+        # the motion graphics' frames (hundreds of MB, in folders of their own): drawn again if ever needed. The AI clips
+        # beside them (motion/NNN.mp4) stay: the owner watches the video and has only the faulty clips made again
+        for sub in (proj / "motion").glob("*/"):
+            shutil.rmtree(sub, ignore_errors=True)
+        # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
+        try:
+            (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
+            # [start, length, 1 when the viewer sees an AI clip there]: the review page says clip or still from this
+            # (the clip files themselves may be cleaned away later)
+            (proj / "scenes_at.json").write_text(json.dumps([[round(tl["start"], 2), round(tl["dur"], 2), 1 if tl.get("clip") else 0] for tl in timeline]), encoding="utf-8")
+        except OSError:
+            pass
+
+        meta = dict(db.get_video(vid)["meta"])
+        meta.update(duration=round(t, 1), scenes=n, chapters=_chapters(scenes, timeline))
+        return meta, problems
+
+    rendered = _rendered(vid, proj) if stepwise else None
+    if rendered:   # ghép xong rồi, the video waited at the thumbnail's stop: not mixed and rendered again
+        meta, problems = dict(db.get_video(vid)["meta"]), list(rendered.get("problems") or [])
+        meta.update(rendered.get("meta") or {})
+    else:
+        got = sound_render()
+        if got is None:
+            return
+        meta, problems = got
+        if stepwise:
+            _keep_rendered(vid, proj, meta, problems)
+    if stepwise:   # Thumbnail+Short: its own step, after the render
+        steps.before(vid, "thumb", cfg, log)
+        stage("thumbnail", 0.99)
+        _thumbnail(vid, ch, cfg, sb, proj, img_backend, log)
+        meta = {**dict(db.get_video(vid)["meta"]), **{k: meta[k] for k in ("duration", "scenes", "chapters") if k in meta}}
+        meta.pop("rendered", None)
+    if problems:   # not published by itself: the owner sees why and decides
+        _held_for_check(vid, meta, problems, log)
+        return
+    db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
+    log("Xong. Video đang chờ bạn duyệt.")
+    db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
+    if cfg.get("auto_publish") and ch["yt_connected"] and steps.passes(vid, "publish"):
+        publish(vid)
+    else:
+        if stepwise:   # the last stop: the owner publishes from the review (or auto mode did above)
+            steps.wait_at(vid, "publish")
+        if _wants_short(cfg):   # held for the owner: the Short is cut now too, so both are watched before anything goes up
+            threading.Thread(target=_cut_short_safe, args=(vid,), daemon=True).start()
+
+
+def _render_key(meta: dict) -> list:
+    """What makes a finished render stale: the owner asked for pictures, music or its level again."""
+    return [int(meta.get("redrawn") or 0), int(meta.get("music_n") or 0), meta.get("music_db")]
+
+
+def _keep_rendered(vid: int, proj: Path, meta: dict, problems: list) -> None:
+    """The render is done and the video goes on to its thumbnail's stop: kept, so going on from there does not mix and
+    render the video again (it waits there as long as the owner likes)."""
+    f = proj / "final.mp4"
+    if not f.exists():
+        return
+    cur = dict(db.get_video(vid)["meta"])
+    cur["rendered"] = {"at": f.stat().st_mtime, "key": _render_key(cur), "problems": list(problems or []),
+                       "meta": {k: meta[k] for k in ("duration", "scenes", "chapters") if k in meta}}
+    db.update_video(vid, meta=cur)
+
+
+def _rendered(vid: int, proj: Path) -> dict | None:
+    """The render kept by _keep_rendered, when the file is still that one and nothing asked for it to be made again."""
+    meta = dict(db.get_video(vid)["meta"])
+    r = meta.get("rendered") or {}
+    f = proj / "final.mp4"
+    if not r or not f.exists() or abs(f.stat().st_mtime - float(r.get("at") or 0)) > 1 or r.get("key") != _render_key(meta):
+        return None
+    return r
+
+
+def _thumbnail(vid: int, ch: dict, cfg: dict, sb: dict, proj: Path, img_backend: str, log) -> None:
+    """The video's thumbnail (a long video: three to choose from), with its fonts."""
     for fname, _, url in fonts.missing_downloads(cfg["language"]):  # fetch the display/subtitle fonts once
         try:
             from .setup import tasks
@@ -3689,146 +3915,6 @@ def run_pipeline(vid: int) -> None:
                 else:
                     break
                 compose_thumb(sb, cfg, bg, thumb)
-
-    # 5. sound, then render -------------------------------------------------------
-    # The sound effects, the place's air and the music come first and take a while (the music is made on the GPU): a
-    # step of its own, so the portal does not say "rendering" for half an hour before the render starts.
-    stage("sound", 0.72)
-    fps = int(config.get("fps") or 30)
-    # the sounds first: a scene whose sound was not found (or not heard well enough to play alone) keeps no silence for it
-    chosen, sure = _sound_effects(proj, scenes, log, bool(cfg.get("sfx_api")), sb) if cfg.get("sfx", True) else ({}, set())
-    full_f = proj / "storyboard.full.json"
-    if db.get_video(vid)["meta"].get("trial") and full_f.exists() and cfg.get("sfx", True):
-        # a trial of the first scenes (storyboard.json holds those, storyboard.full.json the whole script): the sounds of
-        # every scene are made now, while the machine that makes them is up; files are by scene number, so the full run
-        # finds them made
-        try:
-            whole = json.loads(full_f.read_text(encoding="utf-8"))
-            got, _ = _sound_effects(proj, whole["scenes"], log, bool(cfg.get("sfx_api")), whole)
-            log(f"Chạy thử: tiếng động cho cả kịch bản ({len(whole['scenes'])} cảnh) đã làm sẵn, {len(got)} cảnh có tiếng.")
-        except (Cancelled, llm.QuotaError):
-            raise
-        except Exception as e:  # noqa: BLE001 - made again in the full run
-            log(f"Chạy thử: chưa làm sẵn được tiếng động cho cả kịch bản ({e}).")
-    counted_len: dict[int, float] = {}   # a counted sound (sfx.counted) is heard to its last hit, however long that is
-    sfx_dur: dict[int, float] = {}       # (and any placed sound a little past its usual length: the room's echo dies out)
-    for i, path in chosen.items():
-        try:
-            sfx_dur[i] = media_duration(path)
-        except Exception:  # noqa: BLE001
-            continue
-        if sfx.counted(scenes[i].get("sfx") or ""):
-            counted_len[i] = sfx_dur[i]
-    timeline, t = [], 0.0
-    rhythm = cfg.get("edit_rhythm", True) is not False and cfg.get("format") != "short"
-    for i, sc in enumerate(scenes):
-        audio, img = scene_files(vid, i)
-        a = media_duration(audio)
-        pause = float(sc.get("pause") or 0) if cfg.get("voice_direction", True) else 0.0
-        if i in chosen and float(sc.get("sfx_at") or 0) >= 0.9:
-            pause = max(pause, 0.7)  # the sound lands in the silence after the line
-        beat = float(sc.get("sfx_beat") or 0) if cfg.get("voice_direction", True) and i in sure else 0.0
-        if beat and i in counted_len:   # four slow strikes take longer than the director's beat: the narrator waits for all of them
-            beat = max(beat, min(7.0, counted_len[i] - 0.5))
-        opens = beat and float(sc.get("sfx_at") or 0) <= 0.1  # the sound first, then the line
-        lead = VOICE_LEAD + (beat if opens else 0)
-        if beat and not opens:
-            pause = max(pause, beat)  # the line ends and the sound is left alone
-        gap = _breath(sc["narration"], scenes[i + 1].get("chapter") != sc.get("chapter") if i + 1 < n else False, tts.pace_name(cfg)) if cfg.get("voice_direction", True) else SCENE_GAP
-        dur = math.ceil((lead + a + gap + pause + (0.8 if i == n - 1 else 0)) * fps) / fps
-        timeline.append({"mark": sc.get("mark") if cfg.get("history_marks") else None, "image": img, "audio": audio, "narration": sc["narration"], "motion": paced_motion(sc) if rhythm else sc.get("motion", "zoom_in"),
-                         **({"tension": sc.get("tension"), "route": sc.get("route"), "image_b": alt_file(vid, i) if alt_ready(vid, i, sc) else None} if rhythm and sc.get("tension") else {}),
-                         "clip": clip_file(vid, i) if i in wanted and clip_file(vid, i).exists() else None, "audio_dur": a, "voice_start": lead, "beat": beat, "dur": dur, "start": t})
-        t += dur
-    hook = sb.get("hook_text")
-    if _motion_cards(cfg, sb, scenes, timeline):
-        hook = None   # the opening line is drawn as motion graphics instead of the plain subtitle line
-    events = subtitles.build_events(timeline, cfg["language"], cfg["format"], cfg.get("subtitle_style") or "page")
-    subtitles.write_ass(events, proj / "subs.ass", cfg, w, h, hook=hook)
-    subtitles.write_srt(events, proj / "subs.srt")
-    track = _music(vid, proj, cfg, sb, t, log, timeline)
-    if cfg.get("sfx", True):
-        for i, path in chosen.items():
-            timeline[i]["sfx"] = path
-            # on the word that names the action, not at the cut (the director gives the position inside the narration)
-            at = float(scenes[i].get("sfx_at") or 0)
-            tl = timeline[i]
-            beat = tl.get("beat") or 0
-            base = beat + 0.6 if beat else 3.5   # a beat is heard for as long as the narrator waits
-            tl["sfx_len"] = max(base, counted_len.get(i, 0.0), min(sfx_dur.get(i, 0.0), base + 1.5))
-            if at >= 0.9:  # in the silence after the line: full level
-                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + tl["audio_dur"] + (0.25 if beat else 0.05), 0.7 if beat else 0.6
-            elif at <= 0.1:  # opens the scene, ahead of the first word (alone, when the director asked for a beat)
-                tl["sfx_at"], tl["sfx_vol"] = (tl["start"] + 0.1, 0.7) if beat else (max(0.0, tl["start"] - 0.15), 0.5)
-            else:  # runs under the narration: kept low so it never fights the voice
-                tl["sfx_at"], tl["sfx_vol"] = tl["start"] + tl["voice_start"] + at * tl["audio_dur"], 0.28
-        # the air of each place: the story's main bed, replaced wherever the director moved to another place or time
-        marks = [(0, sb.get("ambience") or "")] + [(i, sc["place_sound"]) for i, sc in enumerate(scenes) if i and sc.get("place_sound")][:3]
-        beds = []
-        for k, (i, text) in enumerate(marks):
-            path = _ambience(proj, text, f"ambience{k or ''}", log, bool(cfg.get("sfx_api")))
-            if path:
-                beds.append((path, timeline[i]["start"], timeline[marks[k + 1][0]]["start"] if k + 1 < len(marks) else t))
-        if beds:
-            timeline[0]["ambience"] = beds
-    # the music's level: the channel's, or what the owner chose for this video when hearing it (music_db, in dB)
-    vmeta = db.get_video(vid)["meta"]
-    rcfg = {**cfg, "music_db": float(vmeta["music_db"] if vmeta.get("music_db") is not None else (cfg.get("music_db") or 0))}
-    from . import brand
-    rcfg["watermark"] = str(brand.for_video(ch) or "")   # the channel's badge in a corner (empty: none)
-    if (cfg.get("music_review") or vmeta.get("trial")) and track and not vmeta.get("music_ok"):   # a trial never renders: its parts are looked at
-        # the channel wants its music heard before the render: a short mix of the real sound, then the video waits
-        log("Trộn thử tiếng (giọng, nhạc, tiếng động) để bạn nghe và duyệt nhạc...")
-        render.preview_mix(proj, timeline, track, rcfg, proj / "music_check.mp3")
-        gpu_done(vid)
-        db.update_video(vid, status="music", stage="", progress=0.74)
-        log(f"Chờ bạn duyệt nhạc (mức nhạc {rcfg['music_db']:+g} dB): nghe đoạn thử rồi bấm Duyệt, To hơn, Nhỏ hơn hoặc Nhạc khác.")
-        db.notify(vid, "review", f"Chờ duyệt nhạc: {sb['title']}")
-        return
-    gpu_done(vid)   # pictures, voice and music are made: the next video may start while this one renders
-    stage("render", 0.74)
-    with _render_lock:
-        _check(vid)
-        render.assemble(proj, timeline, w, h, bool(cfg.get("subtitle_enabled", True)), track, log, lambda f: (_check(vid), db.update_video(vid, progress=0.74 + 0.25 * f, step=f"Dựng video: {round(100 * f)}%")), fx=rcfg)
-        problems = _final_check(vid, proj / "final.mp4", t, cfg, log)
-        if not problems:   # the file is sound: now what is in it, screened before it goes out
-            seen = _screening(vid, proj / "final.mp4", sb, timeline, cfg, log)
-            save_storyboard(vid, sb)
-            # a channel the AI directs (made and published with nobody asked) is never stopped for what the screening
-            # thinks of a frame: it goes out, and what was seen is said in the log and the bell. Only a broken file
-            # (_final_check above) holds it. A channel the owner directs waits for the owner as before.
-            if seen and db.directed(dict(cfg)).get("director") == "ai":
-                log("Xem lại video thấy: " + "; ".join(seen) + ". Kênh do AI đạo diễn nên video vẫn đăng; sửa được ở lần làm sau.")
-                db.notify(vid, "review", f"Video đã đăng, nhưng lúc xem lại thấy: {'; '.join(seen)[:200]}")
-            else:
-                problems = seen
-    _check(vid)  # cancelled while the last step ran: do not mark it finished, and never publish it
-    shutil.rmtree(proj / "clips", ignore_errors=True)
-    # the motion graphics' frames (hundreds of MB, in folders of their own): drawn again if ever needed. The AI clips
-    # beside them (motion/NNN.mp4) stay: the owner watches the video and has only the faulty clips made again
-    for sub in (proj / "motion").glob("*/"):
-        shutil.rmtree(sub, ignore_errors=True)
-    # where each line is said, kept for the Shorts cut from this video (its captions are timed from these)
-    try:
-        (proj / "subs.json").write_text(json.dumps([[round(a, 2), round(b, 2), x] for a, b, x in events], ensure_ascii=False), encoding="utf-8")
-        # [start, length, 1 when the viewer sees an AI clip there]: the review page says clip or still from this
-        # (the clip files themselves may be cleaned away later)
-        (proj / "scenes_at.json").write_text(json.dumps([[round(tl["start"], 2), round(tl["dur"], 2), 1 if tl.get("clip") else 0] for tl in timeline]), encoding="utf-8")
-    except OSError:
-        pass
-
-    meta = dict(db.get_video(vid)["meta"])
-    meta.update(duration=round(t, 1), scenes=n, chapters=_chapters(scenes, timeline))
-    if problems:   # not published by itself: the owner sees why and decides
-        _held_for_check(vid, meta, problems, log)
-        return
-    db.update_video(vid, status="review", stage="", progress=1.0, meta=meta)
-    log("Xong. Video đang chờ bạn duyệt.")
-    db.notify(vid, "done", f"Video đã dựng xong: {db.get_video(vid)['title']}")
-    if cfg.get("auto_publish") and ch["yt_connected"]:
-        publish(vid)
-    elif _wants_short(cfg):   # held for the owner: the Short is cut now too, so both are watched before anything goes up
-        threading.Thread(target=_cut_short_safe, args=(vid,), daemon=True).start()
 
 
 def _motion_cards(cfg: dict, sb: dict, scenes: list[dict], timeline: list[dict]) -> bool:
@@ -4956,7 +5042,7 @@ def _rent_ahead(v: dict) -> bool:
     ch = db.get_channel(v["channel_id"])
     if not ch:
         return False
-    feats = rent.features_for(ch["config"])
+    feats = rent.features_for(steps.effective(ch["config"], v.get("meta") or {}))
     return any(_STEP_FEATS[s] & feats for s in _STEP_ORDER[_STAGE_AT.get(v.get("stage") or "", 5):])
 
 
@@ -5007,7 +5093,7 @@ def _rent_turn() -> bool:
         sb = load_storyboard(x["id"])
         # a script written before the review stops were on: the director's part of the sets is made now, before a card
         # is rented (a rented machine never waits for it)
-        if ch and sb and gates.on(ch["config"]) and sb.get("sets_key") != sets.key(sb) and (sb.get("review") or {}).get("passed") is not False                 and _ahead["failed"].get(x["id"], 0) <= time.time() and _sets_wanted(ch, ch["config"], sb, x["id"], len(sb.get("scenes") or [])):
+        if ch and sb and gates.on(ch["config"]) and steps.allowed(x.get("meta"), "frame") and sb.get("sets_key") != sets.key(sb) and (sb.get("review") or {}).get("passed") is not False                 and _ahead["failed"].get(x["id"], 0) <= time.time() and _sets_wanted(ch, ch["config"], sb, x["id"], len(sb.get("scenes") or [])):
             def note(m, v=x["id"]):
                 db.log(v, m)
             note("GPU thuê: đạo diễn chọn bộ ảnh mẫu trước khi thuê card đồ hoạ.")
@@ -5162,7 +5248,7 @@ def _run_job(vid: int, v: dict, started: threading.Event) -> None:
     finally:
         if gated:   # the owner answered "go" in the moment the stop was being made: it is taken now
             ans = ((db.get_video(vid) or {}).get("meta") or {}).get("gate_answer") or {}
-            if ans.get("action") == "go":
+            if ans.get("action") == "go" or steps.waiting_confirmed(vid):
                 enqueue(vid)
         else:   # stopped for another reason (cancel, error, quota, the queue held): no review left open on the page
             gates.clear(vid)
@@ -5318,6 +5404,11 @@ def _ahead_job(vid: int) -> None:
         run_pipeline(vid)
     except Cancelled:
         db.update_video(vid, status="cancelled" if vid in _cancel else "queued", error="")
+    except gates.GateStop as e:   # it reached a stop (before a step, the storyboard): it waits there for the owner
+        db.update_video(vid, status="gate", error="")
+        db.log(vid, f"{e} Khi bạn duyệt, video chạy tiếp từ bước này.")
+        if steps.waiting_confirmed(vid):
+            db.update_video(vid, status="queued")
     except llm.QuotaError as e:   # the AI is out for now: nothing is made ahead until it is back
         _ahead["until"] = e.retry_at or time.time() + 30 * 60
         db.update_video(vid, status="queued", error="")

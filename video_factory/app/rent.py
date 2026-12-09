@@ -1026,11 +1026,13 @@ def needed_features(videos: list[dict] | None = None) -> set[str]:
 
     if videos is None:
         videos = [v for v in db.list_videos() if v["status"] in ("queued", "running")]
+    from . import steps
+
     out: set[str] = set()
     for v in videos:
         ch = db.get_channel(v["channel_id"])
-        if ch:
-            out |= features_for(ch["config"])
+        if ch:   # with the machines this video's steps were given (app/steps.py), else the channel's
+            out |= features_for(steps.effective(ch["config"], v.get("meta") or {}))
     return out
 
 

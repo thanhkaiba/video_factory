@@ -1,0 +1,269 @@
+"""A video stops before each of its steps (the owner, 2026-12-09) and runs each on the machine he picks; its auto switch
+runs the rest without stopping. A restart never asks again for a step already let run, and never makes its finished
+work again; the channel's gates_auto never skips these stops."""
+import time
+import unittest
+from unittest import mock
+
+from tests import isolate  # noqa: E402
+
+isolate.data("vf_steps_test_")   # never the app's real data (tests/isolate.py)
+
+from app import config, db, gates, jobs, steps  # noqa: E402
+
+
+def _video(cfg: dict | None = None, begin: bool = True, auto: bool = False) -> int:
+    db.init()
+    cid = db.save_channel(None, "Kênh thử bước", cfg or {})
+    vid = db.create_video(cid, "Tập thử")
+    if begin:
+        steps.begin(vid, auto=auto)
+    return vid
+
+
+def _meta(vid: int) -> dict:
+    return db.get_video(vid)["meta"]
+
+
+class Order(unittest.TestCase):
+    def test_the_owners_order(self):
+        self.assertEqual([steps.TITLE[s] for s in steps.ORDER],
+                         ["Chủ đề", "Kịch bản", "Giọng", "Dựng khung", "Ảnh", "Clip", "Tiếng động/Nhạc", "Ghép video",
+                          "Thumbnail+Short", "Đăng"])
+
+    def test_the_pipeline_meets_its_stops_in_that_order(self):
+        """run_pipeline calls steps.before for each step in the owner's order (the thumbnail after the render)."""
+        import inspect
+
+        src = inspect.getsource(jobs.run_pipeline)
+        at = [src.index(f'steps.before(vid, "{s}"') for s in ("topic", "script", "voice", "frame", "images", "clips", "sound", "render", "thumb")]
+        self.assertEqual(at, sorted(at))
+        self.assertLess(src.index('steps.before(vid, "render"'), src.index("render.assemble("))
+        self.assertLess(src.index("render.assemble("), src.index('steps.before(vid, "thumb"'))
+
+
+class Stops(unittest.TestCase):
+    def setUp(self):
+        self.vid = _video()
+
+    def test_creating_the_video_lets_its_first_step_run(self):
+        self.assertTrue(steps.stepwise(_meta(self.vid)))
+        cfg = {}
+        self.assertEqual(steps.before(self.vid, "topic", cfg), "local")
+
+    def test_a_step_not_let_run_stops_the_video_and_says_so(self):
+        with mock.patch.object(db, "notify") as bell:
+            with self.assertRaises(steps.StepStop):
+                steps.before(self.vid, "script", {})
+            with self.assertRaises(steps.StepStop):   # the run comes again (a restart): one bell, not two
+                steps.before(self.vid, "script", {})
+        self.assertEqual(bell.call_count, 1)
+        self.assertEqual(_meta(self.vid)["step_wait"]["step"], "script")
+        self.assertTrue(isinstance(steps.StepStop("x"), gates.GateStop))   # the run stops as at a review stop: GPU given back
+
+    def test_run_this_step_on_the_chosen_machine(self):
+        with self.assertRaises(steps.StepStop):
+            steps.before(self.vid, "voice", {})
+        got = steps.confirm(self.vid, "voice", "peer:may-4090")
+        self.assertFalse(got["resume"])   # (the video is not marked "gate" in this test)
+        cfg = {"where": {"voice": "local", "image": "rent"}}
+        self.assertEqual(steps.before(self.vid, "voice", cfg), "peer:may-4090")
+        self.assertEqual(cfg["where"], {"voice": "peer", "image": "rent"})
+        self.assertEqual(cfg["where_peer"], {"voice": "may-4090"})
+        o = config.channel_overrides(cfg, "voice")
+        self.assertTrue(o["peer_step"])
+        self.assertEqual(o["peer_pick"], "may-4090")
+        self.assertFalse(o["gpu_rent"])
+        self.assertNotIn("peer_step", config.channel_overrides(cfg, "image"))   # the pictures' step is not sent as jobs
+        self.assertIsNone(_meta(self.vid).get("step_wait"))
+
+    def test_a_stale_page_cannot_run_another_step(self):
+        with self.assertRaises(steps.StepStop):
+            steps.before(self.vid, "voice", {})
+        with self.assertRaises(LookupError):
+            steps.confirm(self.vid, "images", "rent")
+        with self.assertRaises(ValueError):
+            steps.confirm(self.vid, "voice", "peer:")
+
+    def test_a_confirmed_stop_resumes_a_stopped_video(self):
+        with self.assertRaises(steps.StepStop):
+            steps.before(self.vid, "sound", {})
+        db.update_video(self.vid, status="gate")
+        self.assertTrue(steps.confirm(self.vid, "sound", "rent")["resume"])
+        self.assertTrue(steps.waiting_confirmed(self.vid))   # the run's stop handler queues it if it was mid-stop
+        steps.before(self.vid, "sound", {})
+        self.assertFalse(steps.waiting_confirmed(self.vid))
+
+    def test_the_channels_gates_auto_never_skips_these_stops(self):
+        vid = _video({"gates_auto": True, "owner_gates": True})
+        self.assertTrue(gates.auto(vid))   # (its review stops inside a step pass, as before)
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "images", {})
+
+    def test_a_video_begun_before_the_stops_runs_as_before(self):
+        vid = _video(begin=False)
+        self.assertEqual(steps.before(vid, "voice", {}), "")
+        self.assertTrue(steps.passes(vid, "publish"))
+        # it is adopted only when it has begun nothing yet
+        self.assertFalse(steps.stepwise(steps.adopt(vid, fresh=False)))
+        self.assertTrue(steps.stepwise(steps.adopt(vid, fresh=True)))
+
+    def test_the_previous_step_is_marked_done_at_the_next_stop(self):
+        steps.before(self.vid, "topic", {})
+        with self.assertRaises(steps.StepStop):
+            steps.before(self.vid, "script", {})
+        self.assertTrue(_meta(self.vid)["steps"]["topic"].get("done_at"))
+
+
+class Auto(unittest.TestCase):
+    def test_auto_mode_runs_every_step_on_its_machine_without_stopping(self):
+        vid = _video({"where": {"voice": "rent", "image": "local"}}, auto=True)
+        cfg = dict(db.get_video(vid) and db.get_channel(db.get_video(vid)["channel_id"])["config"])
+        self.assertEqual(steps.before(vid, "voice", cfg), "rent")   # the channel's Xưởng by default
+        self.assertEqual(steps.before(vid, "images", cfg), "local")
+        st = _meta(vid)["steps"]
+        self.assertTrue(st["voice"]["auto"])
+        self.assertTrue(steps.passes(vid, "publish"))
+
+    def test_auto_mode_passes_the_review_stops_too_even_the_storyboard(self):
+        vid = _video(auto=True)
+        self.assertTrue(gates.auto(vid))
+        got = gates.ask(vid, "board", [{"id": "0"}], lambda m: None, hold=True)
+        self.assertTrue(got["auto"])
+
+    def test_without_auto_the_storyboard_still_waits(self):
+        vid = _video()
+        with mock.patch.object(db, "notify"):
+            with self.assertRaises(gates.GateStop):
+                gates.ask(vid, "board", [{"id": "0"}], lambda m: None, hold=True)
+
+    def test_turning_auto_on_at_a_stop_runs_that_step_now(self):
+        vid = _video({"where": {"image": "rent"}})
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "images", {})
+        db.update_video(vid, status="gate")
+        got = steps.set_auto(vid, True, {"images": "peer:may-5070"})
+        self.assertTrue(got["resume"])
+        cfg = {}
+        self.assertEqual(steps.before(vid, "images", cfg), "peer:may-5070")
+        steps.set_auto(vid, False)
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "clips", {})
+
+    def test_the_warning_says_what_the_rest_costs(self):
+        vid = _video({"where": {"voice": "rent"}, "tts_engine": "voxcpm"})
+        ctx = ({"scenes": 10, "voice_s": 90, "chars": 1300, "motion": 0, "lipsync": 0, "lipsync_windows": 0, "tracks": 1,
+                "cast": 2, "places": 2, "source": "target"}, {"rent": [], "videos": [], "cid": None}, {}, {})
+        cfg = db.get_channel(db.get_video(vid)["channel_id"])["config"]
+        with mock.patch("app.pipeline.tts.engine_for", return_value="voxcpm"):
+            r = steps.remaining(vid, cfg, _meta(vid), ctx, False, {})
+        self.assertIn("không ai duyệt", r["warning"])
+        self.assertIn("Giọng", r["warning"])
+        self.assertGreater(r["gpu_usd"], 0)   # the voice on the rented GPU, its boot included
+
+
+class Restart(unittest.TestCase):
+    def test_a_restart_resumes_without_asking_again(self):
+        vid = _video()
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "voice", {})
+        steps.confirm(vid, "voice", "local")
+        steps.before(vid, "voice", {})
+        db.update_video(vid, status="running", stage="voice")
+        jobs.requeue_interrupted()   # the app restarted mid-step
+        self.assertEqual(db.get_video(vid)["status"], "queued")
+        self.assertEqual(steps.before(vid, "voice", {}), "local")   # not asked again
+        with self.assertRaises(steps.StepStop):   # the next one is
+            steps.before(vid, "frame", {})
+
+    def test_a_video_waiting_at_a_stop_stays_there_after_a_restart(self):
+        vid = _video()
+        with self.assertRaises(steps.StepStop):
+            steps.before(vid, "images", {})
+        db.update_video(vid, status="gate")
+        jobs.requeue_interrupted()
+        self.assertEqual(db.get_video(vid)["status"], "gate")
+
+    def test_the_render_is_not_made_again_at_the_thumbnails_stop(self):
+        vid = _video()
+        proj = jobs.project_dir(vid)
+        proj.mkdir(parents=True, exist_ok=True)
+        (proj / "final.mp4").write_bytes(b"x")
+        jobs._keep_rendered(vid, proj, {"duration": 61.0, "scenes": 9, "chapters": ""}, [])
+        got = jobs._rendered(vid, proj)
+        self.assertEqual(got["meta"]["duration"], 61.0)
+        # the owner asked for the pictures again: the kept render no longer counts
+        db.update_video(vid, meta={**_meta(vid), "redrawn": 1})
+        self.assertIsNone(jobs._rendered(vid, proj))
+        jobs._keep_rendered(vid, proj, {"duration": 61.0}, [])
+        time.sleep(0.01)
+        (proj / "final.mp4").write_bytes(b"made again")   # another render since
+        import os
+        os.utime(proj / "final.mp4", (time.time() + 5, time.time() + 5))
+        self.assertIsNone(jobs._rendered(vid, proj))
+
+
+class Machines(unittest.TestCase):
+    peer_new = {"name": "may-4090", "free": True, "lend": True, "jobs": 1, "can": {"voxcpm": True, "mmaudio": True, "comfy": True}}
+    peer_old = {"name": "may-5070", "free": True, "lend": True}   # an app from before the job API
+
+    def test_voice_machines(self):
+        cfg = {"tts_engine": "voxcpm"}
+        with mock.patch("app.pipeline.tts.engine_for", return_value="voxcpm"):
+            rows = steps.options("voice", cfg, {}, {"voxcpm": False}, [self.peer_new, self.peer_old], {"enabled": True, "live": False},
+                                 est=lambda w: {"hours": {"local": 9.0, "peer": 0.3, "rent": 0.5}[w], "usd": {"local": 0, "peer": 0, "rent": 0.2}[w]})
+        by = {r["id"]: r for r in rows}
+        self.assertFalse(by["local"]["ok"])
+        self.assertIn("chưa cài", by["local"]["why"])
+        self.assertTrue(by["peer:may-4090"]["ok"])
+        self.assertEqual(by["peer:may-4090"]["hours"], 0.3)
+        self.assertFalse(by["peer:may-5070"]["ok"])
+        self.assertIn("cập nhật", by["peer:may-5070"]["why"])
+        self.assertTrue(by["rent"]["ok"])
+        self.assertEqual(by["rent"]["usd"], 0.2)
+
+    def test_an_api_voice_runs_at_its_api_only(self):
+        with mock.patch("app.pipeline.tts.engine_for", return_value="elevenlabs"), \
+                mock.patch("app.pipeline.tts._provider", return_value={"id": "elevenlabs", "kind": "voice"}):
+            rows = steps.options("voice", {}, {}, {}, [self.peer_new], {"enabled": True, "live": False})
+        self.assertEqual([r["id"] for r in rows], ["api:elevenlabs"])
+
+    def test_a_busy_peer_and_no_rent_keys(self):
+        busy = {**self.peer_new, "free": False, "why": "đang làm video của nó"}
+        rows = steps.options("images", {}, {}, {"comfy": True}, [busy], {"enabled": False, "live": False})
+        by = {r["id"]: r for r in rows}
+        self.assertTrue(by["local"]["ok"])
+        self.assertIn("video của nó", by["peer:may-4090"]["why"])
+        self.assertFalse(by["rent"]["ok"])
+
+    def test_the_render_runs_here(self):
+        self.assertEqual([r["id"] for r in steps.options("render", {}, {}, {}, [self.peer_new], {"enabled": True})], ["local"])
+
+    def test_nothing_is_rented_for_a_step_not_let_run(self):
+        from app import rent
+
+        cfg = {"where": {"voice": "rent", "image": "rent", "music": "rent"}, "image_provider": "comfyui", "tts_engine": "voxcpm"}
+        meta = {"steps": {"topic": {"machine": "local", "confirmed_at": 1}, "images": {"machine": "rent", "confirmed_at": 2}}}
+        with mock.patch("app.pipeline.tts.engine_for", return_value="voxcpm"):
+            feats = rent.features_for(steps.effective(cfg, meta))
+            self.assertEqual(feats, {"images"})
+            self.assertIn("tts", rent.features_for(steps.effective(cfg, {})))   # a video from before the stops: as before
+
+    def test_the_peer_named_for_the_pictures_is_the_only_one_drawn_on(self):
+        from app import peers
+
+        around = [{"name": "may-4090", "url": "https://a", "free": True, "comfy_url": "http://a:8188", "lent_to": ""},
+                  {"name": "may-5070", "url": "https://b", "free": True, "comfy_url": "http://b:8188", "lent_to": ""}]
+        vals = {"helpers_on": True, "help_images": True, "peer_pick": "may-5070"}
+        with mock.patch.object(config, "get", side_effect=lambda k: vals.get(k, config.DEFAULTS.get(k))), \
+                mock.patch.object(peers, "scan", return_value=around), \
+                mock.patch.object(peers, "_post", return_value={"until": time.time() + 3600}) as post:
+            peers._mine.clear()
+            peers._refused.clear()
+            got = peers.helpers()
+        self.assertEqual(got, ["http://b:8188"])
+        self.assertEqual(post.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
