@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, sets, steps
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, sets, steps
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -2725,7 +2725,8 @@ def zoom_in(sc: dict, best: Path, check, size: tuple[int, int]) -> Path | None:
 
 
 def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log, progress, check_cancel, ahead: int = 2, repair=None,
-                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None, kept=None) -> bool:
+                   budget: float = 0.0, over=None, rejected=None, can_repair=lambda: True, zoom=None, kept=None,
+                   ledger=None) -> bool:
     """Draw the pictures of `todo` with the card never waiting for the check: while the AI looks at one picture, the
     GPU is already drawing the next. The same rules as one picture at a time: every picture is checked, a rejected one
     is drawn again (up to `tries` tries, before the scenes still waiting) and the best-scored try is kept when none
@@ -2791,6 +2792,8 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
             ok, problem, score = True, "", 10
         else:
             state["qa_fail"] = 0
+            if ledger is not None:   # (redraws.Ledger: the scene's checked tries, kept across restarts)
+                ledger.spend(i)
         if ok:
             state["first" if attempt == 0 else "later"] = state.get("first" if attempt == 0 else "later", 0) + 1
             return finish(i, f)
@@ -2817,14 +2820,16 @@ def draw_pipelined(todo: list[int], img_of, brief, paint, check, tries: int, log
                 state["zoomed"] = state.get("zoomed", 0) + 1
                 log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), dùng khung cắt gần từ bản tốt nhất (đạt kiểm tra).")
                 return finish(i, near)
-        if attempt + 1 < tries and state["qa"] and not out_of_time():
+        capped = ledger is not None and not ledger.may_redraw(i)
+        if attempt + 1 < tries and state["qa"] and not out_of_time() and not capped:
             mend = repair is not None and attempt == 0 and score >= 3 and best_file.exists() and bool(problem) and can_repair()
             if mend:
                 fixes[i] = problem
             log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), " + ("sửa chỗ sai." if mend else "sinh lại."))
             work.appendleft((i, attempt + 1))
         else:
-            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10).")
+            log(f"Cảnh {i + 1}: ảnh bị loại ({problem}), giữ lần thử tốt nhất ({best.get(i, 0)}/10)."
+                + (f" Cảnh này đã vẽ {ledger.used.get(i, 0)} lần: không vẽ lại nữa, chờ bạn quyết." if capped else ""))
             state["kept"] = state.get("kept", 0) + 1
             finish(i, best_file)
             if kept:
@@ -3220,8 +3225,10 @@ def run_pipeline(vid: int) -> None:
     # the scenes the owner flagged after watching (the video page's "Báo lỗi"): their picture / motion described anew
     # from the owner's words before they are made again
     owner = {i: sc.pop("owner_fix") for i, sc in enumerate(scenes) if isinstance(sc.get("owner_fix"), dict)}
+    ledger = redraws.of(scene_files(vid, 0)[1].parent)   # each scene's checked tries, across restarts
     for i, n_ in owner.items():   # the picture check is told what the owner rejected: here, and on every later picture
         if n_.get("image") is not None:
+            ledger.reset(i)   # the owner asked for it again: its tries start over
             scenes[i]["image_fault"] = str(n_.get("image") or "").strip() or "the owner found it wrong and asked for it again"
     learn.add_owner_faults(ch, [str(n_.get("image") or "") for n_ in owner.values() if n_.get("image")])
     sb["_owner_faults"] = learn.owner_faults(ch)
@@ -3393,7 +3400,7 @@ def run_pipeline(vid: int) -> None:
         tmp = img.with_suffix(".tmp.png")
         prompt, refs = brief(i, sc, note)
         best_file, best_score, accepted = img.with_suffix(".best.png"), -1, False
-        tries = 1 + (int(config.get("image_qa_retries") or 0) if qa else 0)
+        tries = ledger.tries(i, 1 + (int(config.get("image_qa_retries") or 0) if qa else 0))
         for attempt in range(tries):
             # on whichever ComfyUI is free, like the main pass: with the pictures on the owner's other machines this one
             # has no ComfyUI running, and the continuity pass's redraw of Tập 4's scene 90 failed on 127.0.0.1:8188
@@ -3410,6 +3417,7 @@ def run_pipeline(vid: int) -> None:
                 log(f"Bỏ qua kiểm ảnh cảnh {i + 1}: {e}")   # this picture only; the next one is checked again
                 accepted = True
                 break
+            ledger.spend(i)
             if ok:
                 accepted = True
                 break
@@ -3446,7 +3454,7 @@ def run_pipeline(vid: int) -> None:
         rejected=learner.add if learner else None,
         # a fault is mended in the picture itself only by a local model that reads pictures (see repair): otherwise the log
         # said "sửa chỗ sai" while the picture was in fact drawn again from nothing
-        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(),
+        can_repair=lambda: cfg.get("face_provider") == "comfyui" and images.comfy_takes_refs(), ledger=ledger if qa else None,
         zoom=(lambda i, best_, _p: zoom_in(scenes[i], best_, lambda f, v: script.check_image_scored(
             f, _seen_as(sb, v), script.period_note(sb, _asks(sb, scenes[i]))), (w, h))) if qa and config.get("zoom_redraws") is not False else None)
     for i in range(n):  # anything a failure left without a picture (should not happen): drawn the plain way

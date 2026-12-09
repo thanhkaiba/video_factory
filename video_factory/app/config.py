@@ -124,6 +124,7 @@ DEFAULTS: dict = {
     "ref_megapixels_max": 0.6,  # the most one reference picture gets (a full megapixel doubled a picture's time)
     "image_sec_per_scene": 110,  # the picture stage's time budget per scene still to draw; past it, rejected pictures are not drawn again
     "image_qa_retries": 2,  # how many times to re-generate an image the QA rejects (bad hands etc.)
+    "redraw_cap": 3,  # checked tries a scene picture may use in all, across restarts (redraws.py); the owner's flag gives them back
     # free local face keeping (setup/faces.py): set up by itself on GPUs that run FLUX 3 Klein
     "local_faces_auto": True,
     "local_faces_done": False,
