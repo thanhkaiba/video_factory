@@ -90,5 +90,33 @@ class CheckTest(unittest.TestCase):
         self.assertIn("the receiver is handed over", why)
 
 
+class SetTestsTest(unittest.TestCase):
+    """Characters, places and objects: tests written for their looks, checked on top of the usual list."""
+
+    def test_written_for_a_look_and_dropped_when_it_changes(self):
+        sb = {"setting": "a village"}
+        def ask(system, prompt, schema, **kw):
+            assert "[cast:Cường] Cường: a tall burly man" in prompt
+            return {"items": [{"key": "cast:Cường", "tests": [{"what": f"t{k}", "vi": f"b{k}", "must": True} for k in range(5)]}]}
+        with mock.patch.object(llm, "ask", side_effect=ask):
+            self.assertEqual(scenetests.write_sets({"id": 1, "config": {}}, sb, [("cast:Cường", "Cường: a tall burly man")], log=lambda m: None), 1)
+        self.assertEqual(len(scenetests.for_set(sb, "cast:Cường", "Cường: a tall burly man")), 3)
+        self.assertEqual(scenetests.for_set(sb, "cast:Cường", "Cường: a short thin man"), [])
+
+    def test_the_character_check_is_told_the_tests(self):
+        from app import sets
+
+        seen = {}
+        def ask(system, prompt, schema, **kw):
+            seen["prompt"] = prompt
+            return {"views": [{"view": "front", "ok": False, "fault": "a white short-sleeved shirt"}]}
+        with mock.patch.object(script, "_ask", side_effect=ask):
+            faults = sets._check_set({"id": 1}, {"look": "a tall man"}, {"front": Path("f.png")},
+                                     [{"id": "t1", "what": "a white short-sleeved shirt", "must": True}])
+        self.assertIn("THE DIRECTOR'S TESTS", seen["prompt"])
+        self.assertIn("a white short-sleeved shirt (must)", seen["prompt"])
+        self.assertEqual(faults, {"front": "a white short-sleeved shirt"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1259,18 +1259,52 @@ def _set_url(cid: int, f: Path) -> str:
     return f"/api/channels/{cid}/setfile/{rel}?t={int(f.stat().st_mtime) if f.exists() else 0}"
 
 
+def _set_told(sb: dict, it: dict) -> str:
+    """The director's tests of a place or object picture (app/scenetests.py), as the owner reads them on its card."""
+    from . import scenetests
+
+    plan = sb.get("sets") or {}
+    if it["kind"] == "place":
+        p = next((x for x in plan.get("places") or [] if x["name"] == it["place"]), {})
+        a = next((x for x in p.get("angles") or [] if x["id"] == it["angle"]), {})
+        ts = scenetests.for_set(sb, f"place:{it['place']}|{it['angle']}", f"{it['place']}: {p.get('look', '')} Seen from {a.get('view', '')}.")
+    else:
+        o = next((x for x in plan.get("objects") or [] if x["name"] == it["name"]), {})
+        ts = scenetests.for_set(sb, f"object:{it['name']}", f"{it['name']}: {o.get('look', '')}")
+    return (" · Bài kiểm tra của đạo diễn: " + "; ".join(t.get("vi") or t["what"] for t in ts)) if ts else ""
+
+
 def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     """The characters' sets, then the owner's first stop; the places and objects, then the second."""
     cid = ch["id"]
     names = [x for x in sets.cast_in(sb) if cast.find(cid, x)]
     db.update_video(vid, stage="sheets")
     say = lambda t: db.update_video(vid, step=t)   # noqa: E731
+    # the director's tests of every reference picture still to draw - characters, places, objects (app/scenetests.py):
+    # the checks answer them on top of their own list
+    if (ch.get("config") or {}).get("scene_tests", True) is not False:
+        from . import scenetests
+
+        try:
+            if scenetests.write_sets(ch, sb, sets.ref_texts(ch, sb, names), log):
+                save_storyboard(vid, sb)
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - checked as before without them
+            log(f"Chưa viết được bài kiểm tra ảnh mẫu ({str(e)[:120]}).")
     new = sets.draw_sets(ch, sb, names, log, check=lambda: _check(vid), qa=qa)
     parts = sets.draw_parts(ch, sb, log, check=lambda: _check(vid))   # the hands and feet of the close views
     items = []
+
+    def told(key: str, text: str) -> str:   # the director's tests of a reference picture, as the owner reads them
+        from . import scenetests
+
+        ts = scenetests.for_set(sb, key, text)
+        return (" · Bài kiểm tra của đạo diễn: " + "; ".join(t.get("vi") or t["what"] for t in ts)) if ts else ""
+
     for x in new:
         who = cast.find(cid, x) or {}
-        items.append({"id": x, "title": x, "text": " · ".join(who.get("marks_vi") or []),
+        items.append({"id": x, "title": x, "text": " · ".join(who.get("marks_vi") or []) + told(f"cast:{x}", f"{x}: {who.get('look', '')}"),
                       "pics": [{"url": _set_url(cid, sets.pic(cid, x, v)), "label": sets.VIEW_VI[v]} for v in (*sets.VIEWS, *sets.PARTS) if sets.pic(cid, x, v).exists()]})
     for x, part in parts:
         if x in new:
@@ -1306,7 +1340,7 @@ def _sets_gates(vid: int, ch: dict, sb: dict, log, qa: bool) -> None:
     sets.draw_state_plates(ch, sb, log, check=lambda: _check(vid))   # the place as the story leaves it (the pen pulled up)
     items =[{"id": (f"place:{it['place']}|{it['angle']}" if it["kind"] == "place" else f"object:{it['name']}"),
               "title": ("Địa điểm: " if it["kind"] == "place" else "Đồ vật: ") + it["title"],
-              "text": "Dùng ở cảnh " + ", ".join(str(i + 1) for i in it["scenes"][:12]),
+              "text": "Dùng ở cảnh " + ", ".join(str(i + 1) for i in it["scenes"][:12]) + _set_told(sb, it),
               "pics": [{"url": _set_url(cid, it["file"]), "label": ""}]} for it in newp]
 
     def fix_places(notes: dict[str, str]) -> str:

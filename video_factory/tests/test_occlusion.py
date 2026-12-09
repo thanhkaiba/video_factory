@@ -105,7 +105,7 @@ class UnusedAnglesNotDrawn(unittest.TestCase):
             out.write_bytes(b"x")
         with mock.patch.object(sets, "library", return_value=lib), mock.patch.object(sets, "save_library"), \
                 mock.patch.object(sets, "plate", side_effect=lambda cid, p, a: tmp / f"{a}.png"), \
-                mock.patch.object(sets, "place_blockout", return_value=None), mock.patch.object(sets, "_gen", side_effect=gen):
+                mock.patch.object(sets, "place_blockout", return_value=None), mock.patch.object(sets, "_gen", side_effect=gen),                 mock.patch.object(sets, "_ref_fault", return_value=""):   # the drawn picture's check: not this test's
             new = sets.draw_places({"id": 1}, sb, lambda m: None)
         self.assertEqual(drawn, ["beside_stack.png"])
         self.assertEqual([n["angle"] for n in new], ["beside_stack"])

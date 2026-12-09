@@ -153,3 +153,79 @@ def failed(tests: list[dict], answers) -> tuple[list[dict], list[dict]]:
 def fault_words(bad: list[dict]) -> str:
     """Failed tests as a redraw instruction."""
     return "; ".join(f"{t['what']} (seen: {t['seen']})" if t.get("seen") else t["what"] for t in bad)
+
+
+# --- the reference pictures: the characters, the places and the main objects (the owner, 2026-12-09: "Đạo diễn viết
+# tdd cho cả cảnh, clip, nhân vật, vật ... agent review ảnh hay clip thì review theo checklist và theo danh sách của
+# đạo diễn"). Every scene copies these pictures, so a thing missed here is missed in every scene.
+SET_SCHEMA = {
+    "type": "object",
+    "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string"},
+        "tests": {"type": "array", "items": {"type": "object", "properties": {
+            "what": {"type": "string"}, "vi": {"type": "string"}, "must": {"type": "boolean"}},
+            "required": ["what", "vi", "must"], "additionalProperties": False}}},
+        "required": ["key", "tests"], "additionalProperties": False}}},
+    "required": ["items"],
+    "additionalProperties": False,
+}
+
+SET_SYSTEM = (
+    "You are the film's director. Before the painter draws the reference pictures every scene will copy - each "
+    "character's sheet, each place seen from one camera, each main object - you write the TESTS each picture must "
+    "pass, so the reviewer checks your intent and not their reading of it. AT MOST 3 tests per picture, only the main "
+    "point, each ONE fact checkable by eye in a few concrete words. A character: what makes them THEM in every scene - "
+    "build and height, age, the clothes and their colours, a headwear the look gives them ('a tall burly man in a white "
+    "short-sleeved shirt', 'grey bristly hair, about fifty'); not the face's fine detail nor small jewellery. A place: "
+    "what stands where, seen from this camera, and that it is empty of people ('the thatched tea stall fills the left "
+    "half', 'the earth road runs to the right edge', 'no person anywhere'). An object: the thing itself, whole, alone, "
+    "of the right kind and era ('one black rotary desk telephone with its receiver on the cradle'). `must` is true when "
+    "a picture failing it would put the wrong thing in every scene. `what` in English for the reviewer, `vi` the same in "
+    "short natural Vietnamese for the channel owner."
+)
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()[:12]
+
+
+def for_set(sb: dict, key: str, text: str) -> list[dict]:
+    """The tests of a reference picture ("cast:<name>", "place:<name>|<angle>", "object:<name>") while it is to look as
+    `text` says."""
+    got = (sb.get("set_tests") or {}).get(key) or {}
+    return got.get("tests") or [] if got.get("for") == _hash(text) else []
+
+
+def write_sets(ch: dict, sb: dict, items: list[tuple[str, str]], log=print) -> int:
+    """Tests for the reference pictures `items` [(key, what it must look like)] that have none for that look yet."""
+    have = sb.setdefault("set_tests", {})
+    due = [(k, t) for k, t in items if (have.get(k) or {}).get("for") != _hash(t)]
+    if not due:
+        return 0
+    log(f"Đạo diễn viết bài kiểm tra cho {len(due)} ảnh mẫu (nhân vật, địa điểm, đồ vật)...")
+
+    def one(b: list[tuple[str, str]]) -> dict:
+        try:
+            with llm.channel(ch.get("config")):
+                out = llm.ask(SET_SYSTEM, f"{sb.get('setting', '')}\n\nPICTURES\n" + "\n".join(f"[{k}] {t}" for k, t in b)
+                              + f"\n\nReturn the tests of every one of these {len(b)} pictures, by their key exactly as written in [].",
+                              SET_SCHEMA, max_tokens=12000)
+            return {str(x.get("key")): x.get("tests") or [] for x in out.get("items") or [] if isinstance(x, dict)}
+        except llm.QuotaError:
+            raise
+        except Exception as e:  # noqa: BLE001 - checked as before without them
+            log(f"Chưa viết được bài kiểm tra ảnh mẫu: {str(e)[:120]}")
+            return {}
+
+    batches = [due[k:k + 15] for k in range(0, len(due), 15)]
+    done = 0
+    with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="settests") as pool:
+        for b, got in zip(batches, pool.map(one, batches)):
+            for k, t in b:
+                tests = [{"id": f"t{n + 1}", "what": " ".join(str(x.get("what") or "").split())[:240],
+                          "vi": " ".join(str(x.get("vi") or "").split())[:240], "on": "image", "must": bool(x.get("must"))}
+                         for n, x in enumerate((got.get(k) or [])[:3]) if str(x.get("what") or "").strip()]
+                if tests:
+                    have[k] = {"for": _hash(t), "tests": tests}
+                    done += 1
+    return done

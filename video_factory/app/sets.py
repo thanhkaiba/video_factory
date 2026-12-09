@@ -2377,13 +2377,20 @@ CHECK_SCHEMA = {"type": "object", "properties": {"views": {"type": "array", "ite
     "required": ["view", "ok", "fault"], "additionalProperties": False}}}, "required": ["views"], "additionalProperties": False}
 
 
-def _check_set(ch: dict, who: dict, files: dict[str, Path]) -> dict[str, str]:
+def _check_set(ch: dict, who: dict, files: dict[str, Path], tests: list[dict] | None = None) -> dict[str, str]:
     """{view: fault} for the pictures of a set that are wrong: not the same person as the portrait (face, hair colour
     and style, age, build, clothes), a portrait whose face is small or that shows more than head and shoulders, a body
     cut off, another person, the wrong side shown, a background that is not plain."""
     from .pipeline import script
 
     names = [v for v in VIEWS if v in files]
+    with llm.time_limit(script.review_limit(1.5)):   # five pictures; past it: llm.ReviewTimeout, the sheet is kept
+        return _check_set_ask(who, files, tests, names)
+
+
+def _check_set_ask(who: dict, files: dict[str, Path], tests: list[dict] | None, names: list[str]) -> dict[str, str]:
+    from .pipeline import script
+
     out = script._ask(
         "You check character reference sheets for an illustrated video. Be strict about identity, lenient about style.",
         f"The images are, in order: {', '.join(names)} of ONE character: {who['look']}\n"
@@ -2398,7 +2405,12 @@ def _check_set(ch: dict, who: dict, files: dict[str, Path]) -> dict[str, str]:
         "the wrong way; the background is not plain. Otherwise ok=true, fault ''. Each fault in one sentence, written "
         "as what the redrawn picture must show, in plain positive words ('a smooth youthful forehead and firm cheeks', "
         "'the headscarf knotted under the chin'): the fault is read by the picture model, which draws every thing it "
-        "names, so never name what to remove ('reduce the wrinkles' draws wrinkles).",
+        "names, so never name what to remove ('reduce the wrinkles' draws wrinkles)."
+        # the director's tests of this character (app/scenetests.py), checked on top of the list above
+        + (("\nTHE DIRECTOR'S TESTS for this character, written before the sheet was drawn so that the intent is not "
+            "misread. Check every one on every view where it can be seen; a view that plainly fails a (must) test is "
+            "ok=false, its fault saying what the test asks:\n" + "\n".join(
+                f"- {t['what']}{' (must)' if t.get('must') else ''}" for t in tests)) if tests else ""),
         CHECK_SCHEMA, max_tokens=4000, role="reviewer", images=[files[v] for v in names])
     return {str(r.get("view")): str(r.get("fault") or "wrong") for r in out.get("views") or [] if not r.get("ok")}
 
@@ -2430,7 +2442,9 @@ def draw_sets(ch: dict, sb: dict, names: list[str], log, check=lambda: None, qa:
             if not qa:
                 break
             try:
-                faults = _check_set(ch, who, {v: pic(cid, name, v) for v in VIEWS})
+                from . import scenetests
+
+                faults = _check_set(ch, who, {v: pic(cid, name, v) for v in VIEWS}, scenetests.for_set(sb, f"cast:{name}", who.get("look") or ""))
             except llm.QuotaError:
                 raise
             except Exception as e:  # noqa: BLE001 - the owner looks at it anyway
@@ -2838,6 +2852,48 @@ def draw_state_plates(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]
     return new
 
 
+def ref_texts(ch: dict, sb: dict, names: list[str]) -> list[tuple[str, str]]:
+    """[(key, what the picture must look like)] of the reference pictures still to be drawn for this episode: the
+    characters `names` whose sheets are not approved, the places' angles and the objects not approved - what the
+    director writes tests for (app/scenetests.py)."""
+    cid = ch["id"]
+    lib = library(cid)
+    out = []
+    for name in names:
+        who = cast.find(cid, name)
+        if who and not who.get("sheet_ok") and who.get("look"):
+            out.append((f"cast:{name}", f"{name}: {who['look']}"))
+    plan = sb.get("sets") or {}
+    for p in plan.get("places") or []:
+        done = (lib["places"].get(p["name"]) or {}).get("angles") or {}
+        for a in p.get("angles") or []:
+            if a.get("scenes") and not (done.get(a["id"]) or {}).get("ok"):
+                out.append((f"place:{p['name']}|{a['id']}", f"{p['name']}: {p.get('look', '')} Seen from {a.get('view', '')}."))
+    for o in plan.get("objects") or []:
+        if not (lib["objects"].get(o["name"]) or {}).get("ok"):
+            out.append((f"object:{o['name']}", f"{o['name']}: {o.get('look', '')}"))
+    return out
+
+
+def _ref_fault(ch: dict, sb: dict, f: Path, key: str, text: str, intended: str, log) -> str:
+    """A place or object picture just drawn, checked like a scene's picture - the usual list, and the director's tests
+    for it. Returns what must change ('' when it passed or could not be checked)."""
+    from . import scenetests
+    from .pipeline import script
+
+    if not (config.get("image_qa") and script.has_key()):
+        return ""
+    try:
+        ok, problem, _ = script.check_image_scored(f, {"image_prompt": intended, "narration": f"Reference picture of {text}",
+                                                       "tests_image": scenetests.for_set(sb, key, text)})
+    except llm.QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the owner looks at it anyway
+        log(f"Chưa soát được ảnh mẫu {key.split(':', 1)[-1]} ({str(e)[:100]}).")
+        return ""
+    return "" if ok else (problem or "redraw it as described")
+
+
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The planned places from their camera positions, and the main objects: what the library has approved is taken
     as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
@@ -2932,6 +2988,10 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                          1216, 832, f, refs=[bo] if bo else None, people=False)
                     log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
+                bad = _ref_fault(ch, sb, f, f"place:{p['name']}|{a['id']}", f"{p['name']}: {p.get('look', '')} Seen from {a.get('view', '')}.", prompt, log)
+                if bad:   # the usual list or the director's tests failed: drawn once more with what must change
+                    log(f"Ảnh địa điểm {p['name']} - góc {a['view_vi'] or a['view']} chưa đạt ({bad[:160]}): vẽ lại.")
+                    _gen(ch, sb, f"{prompt} Important: {bad}.", 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
             first, first_id = first or f, first_id or a["id"]
             entry["angles"][a["id"]] = {**have, "view": a["view"], "view_vi": a["view_vi"], "ok": False, "at": time.time()}
             new.append({"kind": "place", "place": p["name"], "angle": a["id"], "file": f, "title": f"{p['name']} - {a['view_vi'] or a['view']}",
@@ -2947,9 +3007,14 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
             fix = f" Important: {have['fix']}." if have.get("fix") else ""
             # positive words only: the drawing models sample at CFG 1 and draw what is named, "no hands" included (a
             # stake was drawn held in a hand twice, the second time from "remove the hand", 2026-12-06)
-            _gen(ch, sb, f"Catalogue illustration of a single object lying alone on a plain light grey studio background: "
-                         f"{o['look']}. The whole object, centred, isolated, soft even light, a still life.{fix}", 1024, 1024, f, people=False, plain=True)
+            words = (f"Catalogue illustration of a single object lying alone on a plain light grey studio background: "
+                     f"{o['look']}. The whole object, centred, isolated, soft even light, a still life.{fix}")
+            _gen(ch, sb, words, 1024, 1024, f, people=False, plain=True)
             log(f"Vẽ đồ vật chính: {o['name_vi']}.")
+            bad = _ref_fault(ch, sb, f, f"object:{o['name']}", f"{o['name']}: {o.get('look', '')}", words, log)
+            if bad:   # the usual list or the director's tests failed: drawn once more with what must change
+                log(f"Ảnh đồ vật {o['name_vi']} chưa đạt ({bad[:160]}): vẽ lại.")
+                _gen(ch, sb, f"{words} Important: {bad}.", 1024, 1024, f, people=False, plain=True)
         lib["objects"][o["name"]] = {**have, "look": o["look"], "name_vi": o["name_vi"], "ok": False, "at": time.time()}
         new.append({"kind": "object", "name": o["name"], "file": f, "title": o["name_vi"], "scenes": o["scenes"]})
         save_library(cid, lib)
