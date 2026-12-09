@@ -24,10 +24,25 @@ def headless() -> bool:
     return config.IS_WINDOWS and (sys.stdout is None or sys.stderr is None)
 
 
+def no_console() -> bool:
+    """pythonw started with its output sent to files (Start-Process -RedirectStandardOutput) has an output but still
+    no console: headless() says no, yet every console program it starts got a terminal window of its own. On 2026-12-09
+    nvidia-smi (the GPU panel, every ~10 s) opened one again and again."""
+    if not config.IS_WINDOWS:
+        return False
+    try:
+        import ctypes
+        return not ctypes.windll.kernel32.GetConsoleWindow()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def setup() -> None:
     """Call first thing in main()."""
     global _log
     if not headless():
+        if no_console():
+            _hide_children()
         return
     folder = config.DATA / "logs"
     folder.mkdir(parents=True, exist_ok=True)
@@ -39,7 +54,13 @@ def setup() -> None:
         pass
     _log = open(log, "a", encoding="utf-8", errors="replace", buffering=1)
     sys.stdout = sys.stderr = _log
+    _hide_children()
 
+
+def _hide_children() -> None:
+    """Every program started from here gets no window (and, when the output goes to app.log, writes there)."""
+    if getattr(subprocess.Popen.__init__, "_vf_hidden", False):
+        return
     flag = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     base = subprocess.Popen.__init__
 
@@ -50,11 +71,13 @@ def setup() -> None:
         kw["creationflags"] = (kw.get("creationflags") or 0) | flag
         if kw.get("stdin") is None:
             kw["stdin"] = subprocess.DEVNULL
-        for k in ("stdout", "stderr"):
-            if kw.get(k) is None:
-                kw[k] = _log
+        if _log is not None:
+            for k in ("stdout", "stderr"):
+                if kw.get(k) is None:
+                    kw[k] = _log
         return base(self, *a, **kw)
 
+    init._vf_hidden = True
     subprocess.Popen.__init__ = init
 
 
