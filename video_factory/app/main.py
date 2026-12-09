@@ -24,6 +24,27 @@ from .setup import comfy, faces, system, tasks
 
 app = FastAPI(title="Video Factory")
 STATIC = Path(__file__).parent / "static"
+
+
+class _GzipText:
+    """The page's data and scripts compressed on the way out (owner, 2026-12-09: the app over Tailscale was slow: a
+    video's page was 1.4 MB of JSON, the scripts 1.3 MB). Only text: pictures, clips and sounds pass untouched, so a
+    video still seeks (byte ranges) and nothing is compressed twice."""
+    TEXT = (".js", ".css", ".html", ".json", ".svg", ".txt")
+
+    def __init__(self, app):
+        from starlette.middleware.gzip import GZipMiddleware
+
+        self.app, self.gz = app, GZipMiddleware(app, minimum_size=1024, compresslevel=6)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope.get("type") == "http" else ""
+        if path == "/" or path.startswith("/api/") or (path.startswith("/static/") and path.endswith(self.TEXT)):
+            return await self.gz(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+app.add_middleware(_GzipText)
 SECRETS = ("google_login_client", "anthropic_api_key", "hf_token", "hf_trial_tokens", "openai_tts_key", "youtube_client_secret", "fb_app_secret", "cloud_service_account", "cloud_pairing", "borrow_pairing", "claude_code_token", "codex_api_key", "codex_auth_json",
            "gpu_runpod_key", "gpu_vast_key", "gpu_r2_key_id", "gpu_r2_secret", "gpu_r2_work_key_id", "gpu_r2_work_secret", "gpu_cf_api_token", "gpu_destroy_key")
 
@@ -1447,7 +1468,11 @@ def _video(vid: int) -> dict:
 
 
 @app.get("/api/videos/{vid}")
-def get_video(vid: int, after: int = 0):
+def get_video(vid: int, after: int = 0, lite: int = 0):
+    if lite:   # the open video page's poll: where it is and the new log lines, not its whole storyboard again (1 MB)
+        v = _video(vid)
+        return {"id": vid, "status": v["status"], "progress": v.get("progress"), "step": v.get("step"), "stage": v.get("stage"),
+                "logs": db.get_logs(vid, after)}
     v = _video_out(_video(vid), detail=True)
     v["logs"] = db.get_logs(vid, after)
     return v

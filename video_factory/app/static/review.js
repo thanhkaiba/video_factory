@@ -90,6 +90,9 @@
   const src = (r) => (sk() ? `/files/${state.vid}/sketch/${pad(r.i)}.png?${Math.round(r.sketch)}` : `/files/${state.vid}/images/${pad(r.i)}.png?${Math.round(r.drawn)}`);
   // the grid shows small WebPs (thumbs.py); the viewer opens the full picture
   const small = (url, w = 480) => url.replace(/^\/files\//, "/thumb/").replace("?", `?w=${w}&t=`);
+  // the picture opened to be looked at and marked: a 1280 WebP (~150 KB) instead of the 2 MB PNG, which over Tailscale
+  // on a phone took seconds; the marks are kept as fractions of the picture, so they land the same (owner, 2026-12-09)
+  const big = (url) => small(url, 1280);
   const smallSet = (url) => `src="${small(url, 320)}" srcset="${small(url, 320)} 320w, ${small(url, 480)} 480w" sizes="(max-width: 700px) 50vw, 240px" loading="lazy" decoding="async"`;
   function card(r) {
     const fresh = !sk() && r.drawn && r.drawn > state.opened;
@@ -221,7 +224,7 @@
         <button type="button" class="btn" data-act="undo" title="Hoàn tác (Ctrl+Z)">↶</button><button type="button" class="btn" data-act="clear" title="Xoá hết nét vẽ">🗑</button>
         <button type="button" class="btn" data-act="out" aria-label="Thu nhỏ">−</button><button type="button" class="btn" data-act="fit" title="Vừa màn hình">⤢</button><button type="button" class="btn" data-act="in" aria-label="Phóng to">+</button>
         <button type="button" class="btn rvw-x" data-act="close" aria-label="Đóng">×</button></div>
-      <div class="rvw-stage"><div class="rvw-layer"><img alt="Ảnh cảnh ${i + 1}" src="${src(r)}"><canvas></canvas></div></div>
+      <div class="rvw-stage"><div class="rvw-layer"><img alt="Ảnh cảnh ${i + 1}" src="${big(src(r))}"><canvas></canvas></div></div>
       <div class="rvw-side"><p class="rvw-said">${esc(r.narration)}</p><p class="muted">${esc(r.place)}${r.cast.length ? ` · ${r.cast.map(esc).join(", ")}` : ""}</p>
         <label for="rvw-c">${ofSketch ? "Góp ý cho phác thảo (vị trí, hướng máy, ai ở đâu)" : "Bình luận cho cảnh này"}</label><textarea id="rvw-c" rows="4" placeholder="Sai gì, cần sửa thế nào…"></textarea>
         <div class="rvw-save"><button type="button" class="btn primary" data-act="save">Lưu ghi chú</button><span class="muted" id="rvw-saved"></span></div>
@@ -352,7 +355,7 @@
         try {
           const d = await api(`/api/videos/${state.vid}/scenes/${i}/versions`, { method: "POST", body: JSON.stringify({ name: peek.name }) });
           vers = d.versions; state.rows[i].drawn = Date.now() / 1000; state.rows[i].versions = vers.length - 1;
-          peek = null; cv.style.visibility = ""; img.src = src(state.rows[i]) + "&v=" + Date.now(); drawVers(); drawGrid();
+          peek = null; cv.style.visibility = ""; img.src = big(src(state.rows[i]) + "&v=" + Date.now()); drawVers(); drawGrid();
           v.querySelector("#rvw-saved").textContent = "Đã đổi sang bản đã chọn (bản trước được giữ lại).";
         } catch (e) { v.querySelector("#rvw-saved").textContent = "Chưa đổi được: " + e.message; }
       } };

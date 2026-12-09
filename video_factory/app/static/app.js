@@ -3063,7 +3063,7 @@ async function refreshDetail() {
   if (stepWaitKey(v) !== stepsShown && !modalDirty && !$("#f-text")?.value.trim()) return drawDetail();   // a step's stop opened or closed
   if ($("#cl") && Date.now() - clipsAt > (window.VF_REMOTE ? 30000 : 12000)) loadClips(openVideo);
   if (["running", "uploading", "queued"].includes(v.status)) {
-    const r = await api(`/api/videos/${openVideo}?after=${lastLog}`);
+    const r = await api(`/api/videos/${openVideo}?after=${lastLog}&lite=1`);
     if (r.logs.length && $("#d-log")) { lastLog = r.logs[r.logs.length - 1].id; const el = $("#d-log"); el.textContent += "\n" + r.logs.map((l) => l.msg).join("\n"); el.scrollTop = el.scrollHeight; }
     const bar = $("#d-prog-bar"), plabel = $("#d-prog-label");
     if (bar && r.status === v.status) {
