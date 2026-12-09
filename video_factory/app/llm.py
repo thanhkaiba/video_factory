@@ -374,7 +374,8 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
         output_config={"effort": config.get("claude_effort") or "medium", "format": {"type": "json_schema", "schema": schema}},
     )
     key = config.get("anthropic_api_key")
-    client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+    lim = {"timeout": _timeout()} if getattr(_limit, "s", None) else {}   # a review under time_limit (below)
+    client = anthropic.Anthropic(api_key=key, **lim) if key else anthropic.Anthropic(**lim)
     try:
         # Streaming keeps long scripts clear of HTTP timeouts.
         if model.startswith(_FALLBACK_MODELS):
@@ -392,6 +393,10 @@ def _ask_anthropic(system: str, prompt: str, schema: dict, model: str, images: l
         raise QuotaError("Claude API đang bị giới hạn tốc độ.", time.time() + 300) from e
     except anthropic.APIStatusError as e:
         raise (QuotaError("Tài khoản Claude API đã hết tiền (credit). Nạp thêm rồi bấm Chạy tiếp.") if _quota(str(e.message)) else LLMError(f"Claude API lỗi {e.status_code}: {e.message}")) from e
+    except anthropic.APITimeoutError as e:
+        if lim:
+            raise ReviewTimeout(f"Claude API soát quá {int(lim['timeout'])} giây chưa xong.") from e
+        raise LLMError("Claude API trả lời quá lâu.") from e
     except anthropic.APIConnectionError as e:
         raise LLMError("Không kết nối được tới Claude API (kiểm tra mạng).") from e
     _count_msg(msg)
@@ -563,6 +568,31 @@ def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.Comp
     return p
 
 
+# A time limit on the calls made under it (owner, 2026-12-09: "Để tránh agent review ảnh lan man hoặc quá tiểu tiết thì
+# nên có cơ chế timeout review"): a review that runs on past it is stopped and raises ReviewTimeout; the checks then
+# keep what they were checking, as when a check cannot be made.
+_limit = threading.local()
+
+
+class ReviewTimeout(LLMError):
+    pass
+
+
+@contextlib.contextmanager
+def time_limit(seconds: float | None):
+    old = getattr(_limit, "s", None)
+    _limit.s = float(seconds) if seconds else None
+    try:
+        yield
+    finally:
+        _limit.s = old
+
+
+def _timeout() -> float:
+    s = getattr(_limit, "s", None)
+    return min(float(CLI_TIMEOUT), s) if s else float(CLI_TIMEOUT)
+
+
 def _run_cli_once(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
     """Run the tool with the sign-in the server hands out; if that sign-in is missing or refused, with the
     machine's own login instead (whatever `claude` / `codex` was logged in with on this machine)."""
@@ -575,12 +605,12 @@ def _run_cli_once(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess
     else:
         env, after = _cli_env(who)
     try:  # stops at once when the video is cancelled or the queue is put on hold
-        p = procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=env)
+        p = procs.call(cmd, cwd=cwd, timeout=_timeout(), stdin=stdin, env=env)
         if env is not None and _refused(p):
             _refused_given[who] = (given, time.time() + SKIP_REFUSED)  # a new sign-in on the server is tried at once
             after()
             after = lambda: None  # noqa: E731
-            p = procs.call(cmd, cwd=cwd, timeout=CLI_TIMEOUT, stdin=stdin, env=None)
+            p = procs.call(cmd, cwd=cwd, timeout=_timeout(), stdin=stdin, env=None)
         if who == "Claude Code" and _refused(p):  # no sign-in at all, the machine's own included: said out loud here
             from . import loginalarm
             loginalarm.refused()
@@ -588,6 +618,8 @@ def _run_cli_once(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess
     except FileNotFoundError as e:
         raise LLMError(f"Không chạy được {who}: không tìm thấy lệnh.") from e
     except subprocess.TimeoutExpired as e:
+        if getattr(_limit, "s", None):
+            raise ReviewTimeout(f"{who} soát quá {int(_timeout())} giây chưa xong.") from e
         raise LLMError(f"{who} chạy quá {CLI_TIMEOUT // 60} phút chưa xong.") from e
     finally:
         after()

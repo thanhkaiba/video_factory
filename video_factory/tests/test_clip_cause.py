@@ -17,7 +17,7 @@ class ClipCause(unittest.TestCase):
         self.assertIn("frame edge it comes in from", sets.SHOT_RULES)
 
     def test_check_rejects_a_thing_moving_by_itself_even_when_asked(self):
-        self.assertIn("EVEN WHEN the intended motion asks for it", inspect.getsource(script.check_clip))
+        self.assertIn("EVEN WHEN the intended motion asks for it", inspect.getsource(script._check_clip))   # the prompt, under check_clip's time limit
 
     def test_owner_flag_during_the_clip_step_is_learned(self):
         src = inspect.getsource(jobs)

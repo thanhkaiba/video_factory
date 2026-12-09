@@ -3135,6 +3135,16 @@ def _halves(image_path: Path) -> list[Path]:
     return out
 
 
+def review_limit(times: float = 1.0) -> float:
+    """Seconds a review may take (owner, 2026-12-09: "Để tránh agent review ảnh lan man hoặc quá tiểu tiết thì nên có cơ
+    chế timeout review"): past it the reviewer is stopped and what it checked is kept. Setting review_timeout (s)."""
+    try:
+        base = float(config.get("review_timeout") or 120)
+    except (TypeError, ValueError):
+        base = 120.0
+    return max(30.0, base * times)
+
+
 def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple[bool, str, int]:
     """check_image plus a 0-10 usability score (the best rejected try is kept when every try fails). People are looked
     at closely: the whole picture, then its two halves enlarged."""
@@ -3142,7 +3152,11 @@ def check_image_scored(image_path: Path, scene: dict, period: str = "") -> tuple
 
     halves = _halves(image_path)
     try:
-        got = _check_image_scored(image_path, scene, period, halves)
+        try:
+            with llm.time_limit(review_limit()):
+                got = _check_image_scored(image_path, scene, period, halves)
+        except llm.ReviewTimeout:   # a review that runs on: the picture is kept, as when no check can be made
+            return True, f"soát quá {int(review_limit())} giây: giữ ảnh", 6
         # data/rules/hooks.py's verdict(), read live: a fault the owner said is none is let through mid-run
         fixed = rules.hook("verdict", got, *got, scene)
         return tuple(fixed) if isinstance(fixed, (tuple, list)) and len(fixed) == 3 else got
@@ -3287,6 +3301,14 @@ def motion_fits(picture: Path, scene: dict) -> tuple[bool, str, str]:
     woman's hand - Wan turned the box into a lamp; scene 135: 'the basket sinks in her hands' over empty hands).
     (fits, what is wrong, motion words rewritten for this picture or '')."""
     talk = scene.get("clip") == "lipsync"
+    try:
+        with llm.time_limit(review_limit()):
+            return _motion_fits(picture, scene, talk)
+    except llm.ReviewTimeout:   # kept as the director wrote it
+        return True, "", ""
+
+
+def _motion_fits(picture: Path, scene: dict, talk: bool) -> tuple[bool, str, str]:
     out = _ask(
         "You check the one-sentence motion an image-to-video model will be given for this picture. The model animates "
         "exactly this picture and draws whatever the sentence names: a thing the sentence moves that is not in the "
@@ -3323,6 +3345,16 @@ def check_clip(strip: Path, scene: dict, rules: list[str] | None = None) -> tupl
     from .. import scenetests
 
     tests = scene.get("tests_clip") or scenetests.of(scene, "clip")   # the director's test of the motion
+    try:
+        with llm.time_limit(review_limit(1.25)):
+            return _check_clip(strip, scene, rules, tests)
+    except llm.ReviewTimeout:   # a review that runs on: the clip is kept, as when no check can be made
+        return True, ""
+
+
+def _check_clip(strip: Path, scene: dict, rules: list[str] | None, tests: list[dict]) -> tuple[bool, str]:
+    from .. import scenetests
+
     schema = CLIP_SCHEMA if not tests else {**CLIP_SCHEMA, "properties": {**CLIP_SCHEMA["properties"], "tests": scenetests.RESULT},
                                             "required": [*CLIP_SCHEMA["required"], "tests"]}
     out = _ask(
