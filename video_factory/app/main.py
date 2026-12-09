@@ -1402,6 +1402,25 @@ def get_video(vid: int, after: int = 0):
     return v
 
 
+# Before a video is made: hours, rented-GPU money and API / AI money with the channel's factory now (app/estimate.py)
+@app.get("/api/channels/{cid}/estimate")
+def channel_estimate(cid: int):
+    from . import estimate
+
+    try:
+        return estimate.for_channel(cid)
+    except KeyError as e:
+        _fail(e, 404)
+
+
+@app.get("/api/videos/{vid}/estimate")
+def video_estimate(vid: int):
+    from . import estimate
+
+    _video(vid)
+    return estimate.for_video(vid)
+
+
 @app.put("/api/videos/{vid}")
 def update_video(vid: int, body: dict):
     v = _video(vid)
