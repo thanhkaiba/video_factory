@@ -1,4 +1,4 @@
-/* Xưởng Ú Òa (was Neon Idol Studio): the characters who keep the studio company, and the manga-page cover of the overview.
+/* Khắm Studio (was Neon Idol Studio): the characters who keep the studio company, and the manga-page cover of the overview.
    Loaded after studio.js, before app.js / hub.js. Built-in pictures are official character art from each series'
    Fandom wiki; the owner can add more (still or GIF) from a link on the portal. Credits sit at the bottom of every
    page; this is a personal, non-commercial studio. Only adult characters are built in. */
@@ -328,14 +328,14 @@
     const issue = `No.${wk}・${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}（${'日月火水木金土'[now.getDay()]}）`;
     const acts = `${hub && window.VF_HUB?.cta ? window.VF_HUB.cta() : `<a class="btn primary kv-cta" href="${hub ? '#/hub/new' : '#/c/new/settings'}">✚ Tạo kênh mới</a>`}<a class="btn" href="${hub ? '#/hub/queue' : '#/queue'}">Hàng đợi ▸</a><button type="button" class="btn" data-tour-replay>？</button>`;
     const copy = (back) => `<div class="kv-copy ${back ? 'kv-back' : pop ? 'kv-front' : ''}" ${back ? 'aria-hidden="true" inert' : ''}>
-        <span class="kv-tag"><b lang="ja">本日の撮影</b> XƯỞNG Ú ÒA</span>
+        <span class="kv-tag"><b lang="ja">本日の撮影</b> KHẮM STUDIO</span>
         <h1${back ? '' : ' id="kv-title"'}><span class="kv-l1">Hôm nay mình</span><br><span class="kv-l2"><em>quay gì đây</em>?</span></h1>
         <div class="kv-actions">${back ? acts.replace(/\s(id|href|data-[\w-]+)="[^"]*"/g, '').replace(/\sdata-[\w-]+(?=[\s>])/g, '') : acts}</div>
       </div>`;
     const bg = `<div class="kv-bleed" aria-hidden="true"></div>
       <div class="kv-deco" aria-hidden="true"><i class="kv-sl kv-sl-1"></i><i class="kv-sl kv-sl-2"></i><b class="kv-kana" lang="ja">${big}</b><span class="kv-tate" lang="ja">${big}</span></div>`;
     const tone = '<div class="kv-tone" aria-hidden="true"></div>';
-    const tape = '<div class="kv-tape" aria-hidden="true"><span>XƯỞNG Ú ÒA ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ XƯỞNG Ú ÒA ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ XƯỞNG Ú ÒA ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ XƯỞNG Ú ÒA ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>';
+    const tape = '<div class="kv-tape" aria-hidden="true"><span>KHẮM STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ KHẮM STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ KHẮM STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ KHẮM STUDIO ✦ 本日の撮影 ✦ ON AIR ✦ ROLL CAMERA ✦ ライト・カメラ・アクション ✦ </span></div>';
     const fig = `<figure class="kv-fig"><img src="${esc(v.src)}" alt="${esc(m.name)}${m.series ? ` (${esc(m.series)})` : ''}" decoding="async"></figure>`;
     return `<section class="kv kv2 ${v.cut ? 'cut' : 'framed'} ${pop ? 'pop' : ''} ${v.wide ? 'wide' : ''} ${v.fx ? 'fx' : ''} ${full}" style="--muse:${m.color};--muse-ink:${inkOn(m.color)};--fx:${f[0]}%;--fy:${f[1]}%;--fyn:${f[1] / 100};--z:${(100 / f[4]).toFixed(2)};${f[2] ? `--nw:${f[2]}px;--nh:${f[3]}px;--ar:${(f[3] / f[2]).toFixed(3)};` : ''}--art:url('${esc(art)}')" aria-labelledby="kv-title" data-hub="${hub ? 1 : ''}">
       ${pop ? `<div class="kv-clip">${bg}${tone}${tape}</div>${copy(true)}${fig}${copy(false)}` : `${bg}${fig}${tone}${copy(false)}${tape}`}
@@ -345,7 +345,7 @@
     </section>`;
   }
   function brand() {
-    return `<div class="brand wf-brand"><span class="logo" aria-hidden="true">✦</span><div>Xưởng Ú Òa<small>AI QUAY, SẾP NẰM XEM</small></div></div>`;
+    return `<div class="brand wf-brand"><span class="logo" aria-hidden="true">✦</span><div>Khắm Studio<small>ĐẠO DIỄN KHÔNG LƯƠNG</small></div></div>`;
   }
   function sideCard() {
     const m = current();
@@ -821,7 +821,7 @@
     const m = current(), o = document.createElement('div');
     o.className = 'op'; o.style.setProperty('--muse', m.color);
     o.innerHTML = `<div class="op-a"></div><div class="op-b"></div><img class="op-char" src="${esc(srcOf(m))}" alt="">
-      <div class="op-text"><small>おかえりなさい、監督</small><strong>XƯỞNG<br>Ú ÒA</strong><span>${esc(m.name)} đang mở studio…</span></div>`;
+      <div class="op-text"><small>おかえりなさい、監督</small><strong>KHẮM<br>STUDIO</strong><span>${esc(m.name)} đang mở studio…</span></div>`;
     document.body.append(o);
     const close = () => { o.classList.add('out'); setTimeout(() => o.remove(), 750); };
     o.onclick = close; setTimeout(close, 2100);

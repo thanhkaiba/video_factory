@@ -584,7 +584,7 @@ function drawSide() {
     : busy ? `<button class="btn small side-q" onclick="pauseQueue()" title="Dừng video đang làm (giữ phần đã xong) để cập nhật app hoặc dùng máy cho việc khác">${icon("pause")}<span class="label">Tạm dừng hàng đợi</span></button>` : "";
   $("#side").innerHTML = html + (VFStudio.companion?.() || "");
   $("#crumbs").innerHTML = route.page === "channel" ? `<a href="#/home">Tất cả kênh</a> <span>/</span> ${ch ? `<a href="${hashOf("channel", ch.id)}">${esc(ch.name)}</a>` : "Kênh mới"} <span>/</span> ${SUBS[route.sub]}` : isWorker() ? WORKER_PAGES[route.page] || "" : PAGES[route.page];
-  document.title = (need ? `(${need}) ` : "") + "Xưởng Ú Òa";
+  document.title = (need ? `(${need}) ` : "") + "Khắm Studio";
 }
 $("#side").onclick = (e) => { if (e.target.closest("a")) document.body.classList.remove("menu"); };
 // the channel's name is changed in place, from the pencil beside it
@@ -2297,7 +2297,7 @@ function onNotifications(list) {
     fresh.slice(-3).forEach((n) => {
       toast(n.text, 6000, n.kind === "error");
       if (window.Notification && Notification.permission === "granted") {
-        const d = new Notification("Xưởng Ú Òa", { body: n.text, tag: `vf-${n.video_id || 0}-${n.kind}` });   // one per video and kind: a newer one replaces it
+        const d = new Notification("Khắm Studio", { body: n.text, tag: `vf-${n.video_id || 0}-${n.kind}` });   // one per video and kind: a newer one replaces it
         d.onclick = () => { window.focus(); openNote(n); markNotes([n.id]); d.close(); };
       }
     });
@@ -3799,7 +3799,7 @@ async function loginScreen(info) {
   info = info || await api("/api/auth/me").catch(() => ({}));
   const err = decodeURIComponent((/[?&]err=([^&]*)/.exec(location.hash) || [])[1] || "");
   const g = document.createElement("div"); g.className = "login-gate";
-  g.innerHTML = `<div class="login-card"><span class="login-mark" aria-hidden="true">${icon("film")}</span><h1>Xưởng Ú Òa</h1>
+  g.innerHTML = `<div class="login-card"><span class="login-mark" aria-hidden="true">${icon("film")}</span><h1>Khắm Studio</h1>
     <p class="muted">Đăng nhập bằng tài khoản Google đã được admin tổng cấp quyền.</p>
     ${err ? `<p class="login-err" role="alert">${esc(err)}</p>` : ""}
     ${info.client ? `<a class="btn primary login-go" href="/api/auth/google"><img src="https://cdn.simpleicons.org/google/ffffff" alt="" width="18" height="18">Đăng nhập bằng Google</a>` : '<p class="login-err">Máy này chưa có Google OAuth client. Mở app trên chính máy chủ và dán client ở Cài đặt › Tài khoản & quyền.</p>'}</div>`;
