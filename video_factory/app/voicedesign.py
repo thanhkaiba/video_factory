@@ -45,7 +45,7 @@ def _lines_of(scenes: list[dict], name: str, roster: list[dict] | None = None) -
     such as "Cường (áo trắng)" is the same man)."""
     from . import jobs
 
-    me = (lambda w: cast.person(w, roster) == name) if roster else (lambda w: w == name)  # noqa: E731
+    me = (lambda w: cast.voice_of(w, roster) == name) if roster else (lambda w: w == name)  # noqa: E731
     out = []
     for sc in scenes:
         if not any(me(w) for w in sc.get("speakers") or []):
@@ -63,10 +63,14 @@ def write(ch: dict, people: list[dict], scenes: list[dict], narrator: bool = Fal
 
     lang = (ch.get("config") or {}).get("language") or "vi"
     rows = []
+    roster = cast.load(ch.get("id"))
     for c in people:
-        said = " ".join(_lines_of(scenes, c["name"], cast.load(ch.get("id"))))[:500]
+        said = " ".join(_lines_of(scenes, c["name"], roster))[:500]
+        base = cast.person(c["name"], roster)
+        same = (f"; the same person as {base} at another age: keep {base}'s manner and accent, the voice of that age"
+                if base != c["name"] else "")
         rows.append(f"- {c['name']}: timbre {c.get('timbre') or '?'}; looks: {str(c.get('look') or '')[:200]}; talks: "
-                    f"{str(c.get('voice') or '')[:200]}; lines in this video: {said or '(none)'}")
+                    f"{str(c.get('voice') or '')[:200]}; lines in this video: {said or '(none)'}{same}")
     out = script._ask(
         "You cast voices for a narrated story channel in language '" + lang + "' (Vietnamese: the north of Vietnam, a "
         "village). For each person write `description`: how their voice sounds, in English, 150-500 characters, for "

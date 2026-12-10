@@ -62,5 +62,41 @@ class VoiceStep(unittest.TestCase):
         self.assertEqual(len(said), 2)
 
 
+class VoiceByAge(unittest.TestCase):
+    """Owner, 2026-12-10: the same person far apart in age may sound a little different."""
+    R = [{"name": "Bà Nhung", "look": "A 72-year-old Vietnamese woman"},
+         {"name": "Bà Nhung (lúc trẻ)", "look": "A 20-year-old Vietnamese woman", "variant_of": "Bà Nhung"},
+         {"name": "Bà Nhung (áo dài)", "look": "A 72-year-old Vietnamese woman in an ao dai", "variant_of": "Bà Nhung"},
+         {"name": "Tý", "look": "A 40-year-old man"},
+         {"name": "Tý (lúc nhỏ)", "look": "a small boy with a shaved head"}]
+
+    def test_another_outfit_is_the_same_voice(self):
+        self.assertEqual(cast.voice_of("Bà Nhung (áo dài)", self.R), "Bà Nhung")
+
+    def test_fifty_years_younger_is_a_voice_of_its_own(self):
+        self.assertEqual(cast.voice_of("Bà Nhung (lúc trẻ)", self.R), "Bà Nhung (lúc trẻ)")
+        self.assertEqual(cast.person("Bà Nhung (lúc trẻ)", self.R), "Bà Nhung")   # still the same person
+
+    def test_a_child_is_a_voice_of_its_own(self):
+        self.assertEqual(cast.voice_of("Tý (lúc nhỏ)", self.R), "Tý (lúc nhỏ)")
+
+    def test_the_young_one_is_designed_as_the_same_person(self):
+        ch = {"id": 1, "config": {"voice_api": True, "character_voices": True}}
+        scenes = [{"speakers": ["Bà Nhung"]}, {"speakers": ["Bà Nhung (lúc trẻ)"]}, {"speakers": ["Bà Nhung (áo dài)"]}]
+        seen = {}
+
+        def make(ch_, vid, engine, need, scenes_, folder, log, keep=()):
+            seen["need"] = sorted(c["name"] for c in need)
+            return {}
+
+        with mock.patch.object(cast, "load", return_value=[dict(c) for c in self.R]), \
+                mock.patch.object(jobs.script, "has_key", return_value=True), \
+                mock.patch.object(jobs.tts, "engine_for", return_value="elevenlabs_v4"), \
+                mock.patch.object(jobs.tts, "voice_catalog", return_value=[]), \
+                mock.patch.object(voicedesign, "make", side_effect=make):
+            jobs.cast_voices(ch, {"_video": 0}, scenes, lambda *a: None)
+        self.assertEqual(seen["need"], ["Bà Nhung", "Bà Nhung (lúc trẻ)"])
+
+
 if __name__ == "__main__":
     unittest.main()

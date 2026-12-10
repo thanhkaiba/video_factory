@@ -31,6 +31,34 @@ def person(name: str, people: list[dict]) -> str:
     return name
 
 
+_AGE = re.compile(r"(\d{1,3})[- ]year[- ]old", re.I)
+_YOUNG = re.compile(r"\b(?:child|boy|girl|kid|toddler|baby)\b|lúc nhỏ|lúc bé", re.I)
+VOICE_AGE_GAP = 15   # years between a person and their variant from which the variant's voice is made apart
+
+
+def _age(c: dict) -> int | None:
+    m = _AGE.search(str(c.get("look") or ""))
+    if m:
+        return int(m.group(1))
+    return 10 if _YOUNG.search(f"{c.get('name', '')} {c.get('look', '')}") else None
+
+
+def voice_of(name: str, people: list[dict]) -> str:
+    """Whose voice a cast name speaks with. Another outfit is the same voice ("Cường (áo trắng)" reads as Cường); the
+    same person far apart in age (owner, 2026-12-10: "cùng 1 người nhưng 2 độ tuổi xa nhau có thể giọng khác chút") -
+    a child, or 15+ years from the look the cast gives them - gets a voice of their own, made as that person at that
+    age."""
+    base = person(name, people)
+    if base == name:
+        return name
+    me = next((c for c in people if c.get("name") == name), {})
+    them = next((c for c in people if c.get("name") == base), {})
+    a, b = _age(me), _age(them)
+    if a is not None and b is not None and abs(a - b) >= VOICE_AGE_GAP:
+        return name
+    return base
+
+
 def _dir(cid: int) -> Path:
     d = config.DATA / "cast" / str(cid)
     d.mkdir(parents=True, exist_ok=True)

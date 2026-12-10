@@ -2110,7 +2110,7 @@ def _people(ch: dict, sb: dict | None = None) -> dict:
     # a variant (another outfit, another time of life) speaks with its person's voice: the same entry under both names
     roster = list(out.values())
     for c in roster:
-        base = cast.person(c["name"], roster)
+        base = cast.voice_of(c["name"], roster)
         if base != c["name"] and cast.slug(base) in out:
             out[cast.slug(c["name"])] = out[cast.slug(base)]
     return out
@@ -2130,9 +2130,9 @@ def cast_voices(ch: dict, sb: dict, scenes: list[dict], log) -> None:
     sb["voices_engine"] = engine
     people = _people(ch, sb)
     roster = cast.load(cid)
-    speaking = {cast.slug(cast.person(w, roster)) for sc in scenes for w in sc.get("speakers") or []}
+    speaking = {cast.slug(cast.voice_of(w, roster)) for sc in scenes for w in sc.get("speakers") or []}
     need = list({c["name"]: c for k, c in people.items() if k in speaking and not c.get("tts_voice")
-                 and cast.person(c["name"], roster) == c["name"]}.values())
+                 and cast.voice_of(c["name"], roster) == c["name"]}.values())
     if not need or not script.has_key():
         return
     if cfg.get("voice_api"):
