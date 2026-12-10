@@ -305,6 +305,13 @@ def unhide(j: dict) -> list[str]:
                     return abs(g) <= half_fov * .85
                 goals = [g for g in sorted((ta + s * (ha + hb) * 1.15 for s in (1, -1)), key=lambda g: abs(g - tb)) if clear(g)]
                 if not goals:
+                    # no room in a tight shot: someone all but hidden behind the nearer one is left out of it, as a
+                    # camera sees it - their bun peeping over Cường's shoulder in his close-ups was drawn as a second
+                    # whole Bà Sửu (Tập 5 trial scenes 7 and 8)
+                    if abs(ta - tb) < ha:
+                        j["people"] = [p for p in j["people"] if p is not b]
+                        moved.append(b["who"] + " (left out)")
+                        changed = True
                     break
                 g = goals[0]
                 side = ab * math.tan(g)   # the same distance along the view, the new angle off it
@@ -313,6 +320,8 @@ def unhide(j: dict) -> list[str]:
                 if b["who"] not in moved:
                     moved.append(b["who"])
                 changed = True
+                break
+            if not any(p is b for p in j["people"]):   # left out: the order is looked at again without them
                 break
         if not changed:
             break

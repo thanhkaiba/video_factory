@@ -246,6 +246,13 @@ class Unhide(unittest.TestCase):
             self.assertGreater(abs(ang(p["Bà Sửu"]) - ang(p[o])), 6)
         self.assertAlmostEqual(p["Bà Sửu"]["x"], 4.2, places=2)   # as far off as before
 
+    def test_in_a_tight_shot_the_one_hidden_is_left_out(self):
+        # Tập 5 trial scene 7: Cường's close-up, Bà Sửu right behind him, no room in the frame to step aside
+        j = {"camera": {"x": 0.0, "y": 0.0, "dir": [1.0, 0.0], "hfov": 40, "fix": {"who": "Cường"}},
+             "people": [{"who": "Cường", "x": 1.1, "y": 0.0}, {"who": "Bà Sửu", "x": 2.75, "y": -0.07}]}
+        self.assertEqual(rig.unhide(j), ["Bà Sửu (left out)"])
+        self.assertEqual([p["who"] for p in j["people"]], ["Cường"])
+
     def test_nobody_in_the_way_nobody_moves(self):
         j = self.job()
         j["people"][1]["y"] = -1.5
