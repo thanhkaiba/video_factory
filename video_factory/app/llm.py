@@ -549,7 +549,16 @@ UPDATE_WAIT = (15, 30, 45, 60)   # s between tries while the CLI is being writte
 
 
 def _run_cli(cmd: list[str], stdin: str, cwd: Path, who: str) -> subprocess.CompletedProcess:
+    first = True
     for wait in (*UPDATE_WAIT, None):
+        if not first:
+            # the program looked for again on each try: while npm wrote the new claude back, the lookup fell to an old
+            # copy from July (2.1.204, in AppData/npm) that refuses the model, and every retry ran that same old copy
+            # (Tập 5 trial, 2026-12-10 17:31)
+            again = _exe(Path(cmd[0]).stem)
+            if again:
+                cmd = [again, *cmd[1:]]
+        first = False
         try:
             p = _run_cli_once(cmd, stdin, cwd, who)
         except OSError as e:   # the program file itself would not start

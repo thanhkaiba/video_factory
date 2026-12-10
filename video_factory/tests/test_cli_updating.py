@@ -40,6 +40,23 @@ class Updating(unittest.TestCase):
         got, calls, _ = self.run_with([FileNotFoundError("claude.exe"), done(0)])
         self.assertEqual((got.returncode, calls), (0, 2))
 
+    def test_each_try_looks_for_the_program_again(self):
+        # 2026-12-10 17:31: mid-update the lookup fell to an old copy in AppData/npm; every retry ran that same copy
+        old = done(1, out='{"is_error":true,"result":"API Error: 400 Claude Code 2.1.204 does not support this model; '
+                         'version 2.1.280 or newer is required."}')
+        ran = []
+        stale, fresh = r"C:\old\npm\claude.cmd", r"C:\nvm4w\nodejs\claude"
+
+        def once(cmd, *a, **k):
+            ran.append(cmd[0])
+            return old if cmd[0] == stale else done(0)
+
+        with mock.patch.object(llm, "_run_cli_once", side_effect=once), mock.patch.object(llm.time, "sleep"), \
+                mock.patch.object(llm, "_exe", return_value=fresh):
+            got = llm._run_cli([stale, "-p"], "", Path("."), "Claude Code")
+        self.assertEqual(got.returncode, 0)
+        self.assertEqual(ran, [stale, fresh])
+
     def test_other_failures_are_not_retried_and_waiting_ends(self):
         got, calls, slept = self.run_with([done(1, "rate limited")])
         self.assertEqual((got.returncode, calls, slept), (1, 1, 0))
