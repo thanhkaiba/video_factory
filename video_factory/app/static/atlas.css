@@ -1019,6 +1019,17 @@ html body .ypp-or { align-self: center; color: var(--text-2); font-weight: 700; 
 .sp-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); animation: sp-pulse 1.4s ease-in-out infinite; }
 @keyframes sp-pulse { 50% { opacity: .25; transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .sp-pulse { animation: none; } }
+/* the 3D way's parts of the step now: a short checklist under the step's name */
+.sp-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sp-parts li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: var(--r); background: var(--surface-2); color: var(--text-2); font-size: 14px; }
+.sp-parts li.now { color: var(--text); font-weight: 700; box-shadow: inset 3px 0 0 var(--primary); }
+.sp-parts li.done { color: var(--text); }
+.spp-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; font-size: 12px; }
+.sp-parts li.done .spp-dot { background: var(--success); border-color: var(--success); color: #0b1a12; }
+.sp-parts li.now .spp-dot { border-color: var(--primary); animation: sp-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sp-parts li.now .spp-dot { animation: none; } }
+.spp-n { font-size: 12.5px; color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sp-warn { font-size: 13px; padding: 8px 10px; border-radius: var(--r); background: var(--danger-soft); color: var(--text); }
 /* the machines: tap a card */
 .sp-machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }

@@ -3608,6 +3608,8 @@ def run_pipeline(vid: int) -> None:
                   and (sc.get("video_prompt") and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")
                        or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
+    if rig3d and todo_clips:   # the step panel's parts: moving and speaking clips, counted
+        rig.clip_plan(proj / "rig", sb, wanted, lambda i: clip_file(vid, i).exists())
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         steps.before(vid, "clips", cfg, log)
         stage("clips", 0.65)

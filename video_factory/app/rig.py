@@ -511,6 +511,65 @@ def mood(delivery: str) -> dict:
     return dict(MOODS.get(str(delivery or ""), {}))
 
 
+# ---------------------------------------------------------------- what the step panel shows (owner, 2026-12-10:
+# "Phần step này nên chi tiết hơn cho 3d"): each 3D part of the Ảnh and Clip steps, how far it is
+PARTS = {"images": [("sheets", "Ảnh mẫu nhân vật, địa điểm"), ("build", "Dựng 3D (Blender)"), ("draw", "Vẽ khung đầu theo 3D")],
+         "clips": [("vace", "Clip động tác (VACE theo 3D)"), ("talk", "Clip nhép miệng (LivePortrait)")]}
+_board_lock = __import__("threading").Lock()
+
+
+def _board_file(folder: Path) -> Path:
+    return Path(folder) / "progress.json"
+
+
+def board(folder: Path) -> dict:
+    try:
+        return json.loads(_board_file(folder).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def mark(folder: Path, part: str, *, total: int | None = None, done: int | None = None, redo: int = 0, state: str | None = None) -> None:
+    """Notes one part's progress (any thread): `done` = a scene finished (its number), `redo` = one more made again."""
+    import time
+
+    with _board_lock:
+        b = board(folder)
+        p = b.setdefault(part, {"ids": [], "total": 0, "redo": 0, "state": "todo"})
+        if total is not None:
+            p["total"] = int(total)
+        if done is not None and int(done) not in p["ids"]:
+            p["ids"].append(int(done))
+        p["redo"] = int(p.get("redo") or 0) + int(redo)
+        if state:
+            p["state"] = state
+        elif p["total"] and len(p["ids"]) >= p["total"]:
+            p["state"] = "done"
+        elif p["ids"] or p["redo"]:
+            p["state"] = "now"
+        b["at"] = time.time()
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        tmp = _board_file(folder).with_suffix(".tmp")
+        tmp.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_board_file(folder))
+
+
+def parts(folder: Path, step: str, stage: str, step_state: str) -> list[dict]:
+    """The step's 3D parts for the panel: [{"key", "title", "state" (todo/now/done), "done", "total", "redo"}]."""
+    b = board(folder)
+    out = []
+    for key, title in PARTS.get(step, []):
+        p = b.get(key) or {}
+        st = p.get("state") or "todo"
+        if key == "sheets":   # the sheets are the run's stage "sheets"; past it once the 3D has started
+            st = "now" if stage == "sheets" else "done" if b.get("build") or step_state == "done" else "todo"
+        if step_state == "done" and st == "now":
+            st = "done"
+        out.append({"key": key, "title": title, "state": st, "done": len(p.get("ids") or []), "total": int(p.get("total") or 0),
+                    "redo": int(p.get("redo") or 0)})
+    return out
+
+
 # ---------------------------------------------------------------- the video's steps (called from jobs.py)
 SEEDS = (77, 78, 79, 80)
 
@@ -602,6 +661,11 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
 
         order = [i for i in sorted(items) if not picture_of(i).exists()]
         need = [i for i in order if not built(i)]
+        mark(folder, "build", total=len(order), state="now" if need else "done")
+        mark(folder, "draw", total=len(order), state="now")
+        for i in order:
+            if i not in need:
+                mark(folder, "build", done=i)
         ready_q: queue.Queue = queue.Queue()
         for i in order:
             if i not in need:
@@ -620,6 +684,7 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                     except Exception as e:  # noqa: BLE001 - these scenes are drawn the usual way
                         log(f"Blender lỗi ở cảnh {', '.join(str(i + 1) for i in b)}: {str(e)[:200]}")
                     for i in b:
+                        mark(folder, "build", done=i)
                         ready_q.put(i)
             finally:
                 ready_q.put(None)
@@ -683,8 +748,10 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                         picture_of(i).write_bytes(best.read_bytes())
                         save()
                         done_n += 1
+                        mark(folder, "draw", done=i)
                         log(f"Cảnh {i + 1}: xong khung đầu ({done_n}/{len(order)}).")
                     else:
+                        mark(folder, "draw", redo=1)
                         log(f"Cảnh {i + 1}: khung đầu chưa khớp 3D ({str(v.get('problem') or '')[:160]}), vẽ lại.")
                         work.appendleft((i, k + 1))
                 if work:
@@ -717,7 +784,19 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                         pass
         finally:
             stop.set()
+    mark(folder, "draw", state="done")
     return left
+
+
+def clip_plan(folder: Path, sb: dict, wanted: list[int], made) -> None:
+    """The Clip step's parts: how many moving and speaking clips, the ones already made counted."""
+    talk = [i for i in wanted if sb["scenes"][i].get("clip") == "lipsync"]
+    move = [i for i in wanted if i not in talk]
+    for part, ids in (("vace", move), ("talk", talk)):
+        mark(folder, part, total=len(ids), state="now" if ids else "done")
+        for i in ids:
+            if made(i):
+                mark(folder, part, done=i)
 
 
 def clip(ch: dict, cfg: dict, sb: dict, i: int, picture: Path, audio: Path, folder: Path, out: Path, log) -> bool:
@@ -728,8 +807,12 @@ def clip(ch: dict, cfg: dict, sb: dict, i: int, picture: Path, audio: Path, fold
     jf = Path(str(base) + "_joints.json")
     if not jf.exists():
         return False
+    again = 1 if int(sc.get("clip_tries") or 0) else 0
     if sc.get("clip") == "lipsync":
-        return talk(sb, sc, picture, audio, json.loads(jf.read_text(encoding="utf-8")), out, log)
+        ok = talk(sb, sc, picture, audio, json.loads(jf.read_text(encoding="utf-8")), out, log)
+        if ok:
+            mark(folder, "talk", done=i, redo=again)
+        return ok
     frames = sorted(Path(str(base) + "_dseq").glob("*.png"))
     if len(frames) < 5:
         return False
@@ -743,6 +826,7 @@ def clip(ch: dict, cfg: dict, sb: dict, i: int, picture: Path, audio: Path, fold
     seed = 7 + 101 * int(sc.get("clip_tries") or 0)   # a clip made again after a rejection: another one
     with images.drawing_on(prefer_helper=True):
         rigdraw.vace(picture, control, mask, said, n, seed, out)
+    mark(folder, "vace", done=i, redo=again)
     return True
 
 

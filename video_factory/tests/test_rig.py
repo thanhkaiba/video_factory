@@ -196,5 +196,35 @@ class StartsOverlap(unittest.TestCase):
         self.assertEqual(rig._batches(list(range(7))), [[0, 1], [2, 3, 4, 5], [6]])
 
 
+class StepParts(unittest.TestCase):
+    """The step panel's 3D parts: counted as the scenes are done, made-again ones counted apart."""
+
+    def test_the_picture_steps_parts_as_they_go(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            self.assertEqual([p["state"] for p in rig.parts(d, "images", "sheets", "running")], ["now", "todo", "todo"])
+            rig.mark(d, "build", total=3, state="now")
+            rig.mark(d, "draw", total=3, state="now")
+            for i in (0, 1, 2):
+                rig.mark(d, "build", done=i)
+            rig.mark(d, "draw", done=0)
+            rig.mark(d, "draw", redo=1)
+            rig.mark(d, "draw", done=0)   # the same scene twice is one
+            sheets, build, draw = rig.parts(d, "images", "images", "running")
+            self.assertEqual(sheets["state"], "done")
+            self.assertEqual((build["state"], build["done"], build["total"]), ("done", 3, 3))
+            self.assertEqual((draw["state"], draw["done"], draw["total"], draw["redo"]), ("now", 1, 3, 1))
+            self.assertEqual({p["state"] for p in rig.parts(d, "images", "clips", "done")}, {"done"})
+
+    def test_the_clip_steps_parts_count_moving_and_speaking_clips(self):
+        sb = {"scenes": [{"clip": "motion"}, {"clip": "lipsync"}, {"clip": "motion"}]}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            rig.clip_plan(d, sb, [0, 1, 2], lambda i: i == 0)
+            vace, talk = rig.parts(d, "clips", "clips", "running")
+            self.assertEqual((vace["done"], vace["total"], vace["state"]), (1, 2, "now"))
+            self.assertEqual((talk["done"], talk["total"]), (0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

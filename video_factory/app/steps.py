@@ -779,9 +779,14 @@ def view(vid: int, with_options: bool = True) -> dict:
     for step in ORDER:
         st = (meta.get("steps") or {}).get(step) or {}
         m = chosen(meta, step) or (default_machine(cfg, step) if step in GPU_STEPS else "local")
-        out["steps"].append({"key": step, "title": TITLE[step], "state": _step_state(step, meta, v, cfg, settings),
+        state = _step_state(step, meta, v, cfg, settings)
+        out["steps"].append({"key": step, "title": TITLE[step], "state": state,
                              "machine": m, "machine_label": label(m, me), "auto": bool(st.get("auto")),
                              "confirmed_at": st.get("confirmed_at"), "done_at": st.get("done_at")})
+        if cfg.get("rig3d") and step in ("images", "clips"):   # the 3D way: the step's parts, each counted
+            from . import rig
+
+            out["steps"][-1]["parts"] = rig.parts(config.PROJECTS / str(vid) / "rig", step, v.get("stage") or "", state)
     wait = (meta.get("step_wait") or {}).get("step")
     ctx = None
     if with_options and out["stepwise"]:

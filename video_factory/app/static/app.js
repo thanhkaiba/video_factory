@@ -310,6 +310,15 @@ function reviewBody(sm, vid) {
   return "";
 }
 const dvOpen = new Set();   // the video page's folded cards the owner opened (Tiêu đề, Ảnh bìa, Nhật ký)
+// the 3D way's parts of the step being made (owner, 2026-12-10: "Phần step này nên chi tiết hơn cho 3d"): each one
+// done / now / not yet, with its count and how many were made again
+function partsList(parts) {
+  if (!(parts || []).length) return "";
+  const n = (p) => p.total ? `${p.done}/${p.total}` : p.state === "done" ? "xong" : "";
+  return `<ol class="sp-parts" aria-label="Các phần của bước này">${parts.map((p) => `<li class="${p.state}">
+    <span class="spp-dot" aria-hidden="true">${p.state === "done" ? "✓" : ""}</span><span class="spp-t">${esc(p.title)}</span>
+    <small class="spp-n">${[n(p), p.redo ? `làm lại ${p.redo}` : ""].filter(Boolean).join(" · ")}${p.state === "now" ? '<span class="sr-only"> (đang làm)</span>' : ""}</small></li>`).join("")}</ol>`;
+}
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;
   const shown = s.steps.filter((x) => x.state !== "skip");
@@ -346,6 +355,7 @@ function stepsPanel(s, v) {
     }
   } else if (run) {
     hero = `<div class="sp-kicker"><span class="sp-pulse" aria-hidden="true"></span>Đang làm</div><div class="sp-title">${esc(run.title)}</div><div class="sp-sub">${esc(run.machine_label || "")}</div>`;
+    body = partsList(run.parts);
   } else {
     const all = shown.every((x) => x.state === "done");
     hero = `<div class="sp-kicker">${all ? "Xong" : "Chưa chạy"}</div><div class="sp-title">${all ? "Đủ các bước" : esc(shown.find((x) => x.state !== "done")?.title || "")}</div>`;
