@@ -275,6 +275,34 @@ def disparity(plate: Path) -> Path | None:
     return out
 
 
+LAYOUT_FIT = .4   # the least agreement of a place picture's depth with its 3D's (layout_fit) to stand people in
+
+
+def layout_fit(plate: Path, depth_png: Path) -> float | None:
+    """How well a place picture keeps its 3D's layout: the rank correlation (Spearman) of its depth as drawn (Depth
+    Anything) with the 3D's depth from the same camera (blockout, near white), each with its rows' median taken off -
+    the ground's slope from near to far is in every picture and hid a counter drawn elsewhere (whole: 0.73 for that
+    plate, 0.91 for a good one; less the rows: 0.22 against 0.48-0.54). The cut-out way stands its people in the 3D:
+    on a picture that drew its own layout they land anywhere (Tập 5 demo scene 5, the owner: Bà Tư "đang đứng ở giữa
+    bàn lại đi ra góc bàn" - the along-the-counter view drew a short counter across the frame, the 3D's runs away from
+    the camera). None without the depth model."""
+    import numpy as np
+    from PIL import Image
+
+    d = disparity(plate)
+    if d is None:
+        return None
+    a = np.load(d).astype(np.float32)
+    a = a / (float(a.max()) or 1.0)
+    b = np.asarray(Image.open(depth_png).convert("L").resize(GRID, Image.BILINEAR), dtype=np.float32) / 255
+    a, b = a - np.median(a, axis=1, keepdims=True), b - np.median(b, axis=1, keepdims=True)
+
+    def rank(x):   # ties share their mean rank (a flat region ranked by its order would agree with itself anywhere)
+        v, inv, n = np.unique(np.round(x.ravel(), 4), return_inverse=True, return_counts=True)
+        return (np.cumsum(n) - (n - 1) / 2)[inv]
+    return float(np.corrcoef(rank(a), rank(b))[0, 1])
+
+
 # ---------------------------------------------------------------- the picture
 def _cam_matrix(width: int, height: int, hfov: float, shift: float = 0.0):
     import numpy as np

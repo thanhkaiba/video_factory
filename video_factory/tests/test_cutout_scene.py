@@ -152,3 +152,21 @@ def test_the_people_take_part_of_the_places_colour():
     r, g, b, a = out.getpixel((30, 30))
     assert (r, g, b) == (165, 172, 179)   # 35 % of the way to the place's colour, not all of it
     assert out.getpixel((2, 2))[3] == 0                          # the clear part stays clear
+
+
+def test_a_plate_that_drew_its_own_layout_is_told_from_one_that_kept_the_3d(tmp_path, monkeypatch):
+    import numpy as np
+    from PIL import Image
+
+    W, H = cutout_scene.GRID
+    near = np.tile(np.linspace(0, 1, H, dtype=np.float32)[:, None], (1, W))   # the ground, nearer down the frame
+    near[120:416, 200:420] = .9                                                 # a counter running at the camera
+    Image.fromarray((near * 255).astype(np.uint8)).save(tmp_path / "d.png")
+    np.save(tmp_path / "kept.npy", near + .01 * np.random.default_rng(1).standard_normal(near.shape).astype(np.float32))
+    own = near.copy()
+    own[120:416, 200:420] = np.linspace(0, 1, H, dtype=np.float32)[120:416, None]   # ground where the 3D has it
+    own[260:400, 0:260] = .95                                                   # a short counter across the frame
+    np.save(tmp_path / "own.npy", own)
+    monkeypatch.setattr(cutout_scene, "disparity", lambda p: tmp_path / f"{p}.npy")
+    assert cutout_scene.layout_fit("kept", tmp_path / "d.png") >= cutout_scene.LAYOUT_FIT
+    assert cutout_scene.layout_fit("own", tmp_path / "d.png") < cutout_scene.LAYOUT_FIT

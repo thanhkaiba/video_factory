@@ -2791,15 +2791,60 @@ def shared_standing(plan: dict | None, a: str, b: str) -> list[str]:
     return sorted(seen[0] & seen[1])
 
 
-def place_blockout(sb: dict, place: str, angle: str, plate_file: Path) -> Path | None:
-    """The angle's 3D blockout (blockout.angle_job) beside its plate, None without Blender or a plan camera."""
+def place_blockout(sb: dict, place: str, angle: str, plate_file: Path, depth: bool = False) -> Path | None:
+    """The angle's 3D blockout (blockout.angle_job) beside its plate, None without Blender or a plan camera. depth: its
+    depth too, beside it (plate_depth)."""
     from . import blockout
 
     try:
         job = blockout.angle_job(sb, place, angle, 1216, 832, plate_file.with_name(plate_file.stem + ".blockout.png"))
+        if job and depth:
+            job["depth_out"] = str(plate_depth(plate_file))
         return next(iter(blockout.render([job] if job else [])), None)
     except (OSError, ValueError, KeyError, TypeError) as e:   # noqa: F841 - drawn from the plan's words and boxes then
         return None
+
+
+def plate_depth(plate_file: Path) -> Path:
+    """Where a plate's 3D depth is kept (place_blockout(depth=True))."""
+    return plate_file.with_name(plate_file.stem + ".blockout_depth.png")
+
+
+ON_3D_TRIES = 3   # a cut-out plate drawn on its 3D's depth until it keeps the layout (cutout_scene.layout_fit)
+
+
+def _draw_on_3d(ch: dict, sb: dict, prompt: str, depth: Path, refs: list[Path], out: Path, log, what: str) -> float | None:
+    """A place picture for the cut-out way, drawn on its 3D's depth (Z-Image Turbo with the Fun ControlNet Union: the
+    layout where the 3D has it), then painted again by FLUX 3 Klein (denoise 0.55) in the channel's look, with the
+    place's first picture for its materials. The cut-out way stands its people in that 3D: a plate drawn from the 3D
+    as a loose reference drew its own layout (Tập 5 demo, along the counter: a short counter across the frame where the
+    3D's runs away from the camera; Bà Tư, at the 3D counter's middle, stood at the drawn one's corner). Drawn again
+    (another seed) while its depth agrees with the 3D's less than cutout_scene.LAYOUT_FIT; returns the agreement."""
+    from . import cutout_scene, jobs
+    from .pipeline import images, rigdraw
+
+    cfg = ch["config"]
+    full = jobs._full_prompt(cfg, prompt, sb, era=False, people=False)
+    best, fit = None, None
+    for k in range(ON_3D_TRIES):
+        seed = 4242 + 977 * k
+        tmp, got = out.with_suffix(".ctl.png"), out.with_suffix(f".try{k}.png")
+        with images.drawing_on():
+            rigdraw.control(None, depth, full, 1216, 832, seed, tmp)
+            rigdraw.repaint(tmp, full, refs, 1216, 832, seed, got)
+        tmp.unlink(missing_ok=True)
+        f = cutout_scene.layout_fit(got, depth)
+        log(f"{what}: vẽ theo 3D lần {k + 1}, khớp bố cục {f if f is None else round(f, 2)}.")
+        if best is None or (f or 0) > (fit or 0):
+            if best:
+                best.unlink(missing_ok=True)
+            best, fit = got, f
+        else:
+            got.unlink(missing_ok=True)
+        if f is None or f >= cutout_scene.LAYOUT_FIT:
+            break
+    best.replace(out)
+    return fit
 
 
 def state_plates(sb: dict) -> dict[tuple[str, str, tuple[str, ...], str], list[int]]:
@@ -3001,6 +3046,8 @@ def _ref_fault(ch: dict, sb: dict, f: Path, key: str, text: str, intended: str, 
 def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
     """The planned places from their camera positions, and the main objects: what the library has approved is taken
     as it is; the rest drawn into the library (not approved yet). Returns the new items (to be shown to the owner)."""
+    from . import rig
+
     cid = ch["id"]
     lib = library(cid)
     sets = sb.get("sets") or {}
@@ -3038,7 +3085,8 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 # the place built in 3D from its plan and seen from this angle's camera (blockout.py): the model keeps
                 # where the house, the fences and the haystack stand (Tập 4: the yard's fences drawn at the kitchen door
                 # and against the house from the plan's words and boxes alone; with the blockout, where the plan has them)
-                bo = place_blockout(sb, p["name"], a["id"], f)
+                on3d = rig.cutout(ch.get("config") or {})
+                bo = place_blockout(sb, p["name"], a["id"], f, depth=on3d)
                 if bo and ref and buildings_seen(fp, first_id) - buildings_seen(fp, a["id"]):
                     # the 3D view gives the layout; a reference showing a building this camera does not see brought it
                     # in anyway (the courtyard toward the kitchen: the veranda's house drawn as a second hut, Tập 4)
@@ -3086,8 +3134,12 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                         prompt += f" The far side of this picture is only the {far} with the open sky above it."
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
-                _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
-                if ref and same_view(ref, f):   # the reference copied (Tập 4: both courtyard angles one picture)
+                if on3d and bo and plate_depth(f).exists():
+                    _draw_on_3d(ch, sb, prompt.replace(head, f"{p['name']}, {a['view']}: "), plate_depth(f), [first] if first else [], f,
+                                log, f"Địa điểm {p['name']} - góc {a['view_vi'] or a['view']}")
+                else:
+                    _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
+                if not (on3d and bo) and ref and same_view(ref, f):   # the reference copied (Tập 4: both courtyard angles one picture)
                     _gen(ch, sb, prompt.replace(head, (head.split("Image 2")[0] if bo else f"{p['name']} seen from {a['view']}: ")),
                          1216, 832, f, refs=[bo] if bo else None, people=False)
                     log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
@@ -3100,7 +3152,11 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 bad = _ref_fault(ch, sb, f, f"place:{p['name']}|{a['id']}", f"{p['name']}: {p.get('look', '')} Seen from {a.get('view', '')}.{standing}", prompt, log)
                 if bad:   # the usual list or the director's tests failed: drawn once more with what must change
                     log(f"Ảnh địa điểm {p['name']} - góc {a['view_vi'] or a['view']} chưa đạt ({bad[:160]}): vẽ lại.")
-                    _gen(ch, sb, f"{prompt} Important: {bad}.", 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
+                    if on3d and bo and plate_depth(f).exists():
+                        _draw_on_3d(ch, sb, f"{prompt.replace(head, p['name'] + ', ' + a['view'] + ': ')} Important: {bad}.", plate_depth(f),
+                                    [first] if first and first != f else [], f, log, f"Địa điểm {p['name']} - góc {a['view_vi'] or a['view']}")
+                    else:
+                        _gen(ch, sb, f"{prompt} Important: {bad}.", 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
             first, first_id = first or f, first_id or a["id"]
             entry["angles"][a["id"]] = {**have, "view": a["view"], "view_vi": a["view_vi"], "ok": False, "at": time.time()}
             new.append({"kind": "place", "place": p["name"], "angle": a["id"], "file": f, "title": f"{p['name']} - {a['view_vi'] or a['view']}",

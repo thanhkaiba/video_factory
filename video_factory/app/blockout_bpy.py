@@ -236,6 +236,40 @@ def job(j):
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = j["width"], j["height"], 100
     sc.render.filepath = j["out"]
     bpy.ops.render.render(write_still=True)
+    if j.get("depth_out"):   # the same view's depth, as the depth ControlNets read it (rig_bpy.depth_nodes): a place
+        # picture drawn on it keeps the 3D's layout (the cut-out way puts its people in that 3D)
+        vl = bpy.context.view_layer
+        vl.use_pass_z = True
+        depth_nodes(sc, .5, max(20.0, s * 1.6))
+        world = tuple(sc.world.color)
+        sc.world.color = (0, 0, 0)
+        sc.render.filepath = j["depth_out"]
+        sc.render.image_settings.color_mode = "BW"
+        bpy.ops.render.render(write_still=True)
+        sc.render.image_settings.color_mode = "RGB"
+        sc.use_nodes = False
+        sc.world.color = world
+
+
+def depth_nodes(sc, near, far):
+    """1/z mapped near..far, near white (what the depth ControlNets learned from Depth Anything), as rig_bpy's."""
+    sc.use_nodes = True
+    nt = sc.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    inv = nt.nodes.new("CompositorNodeMath")
+    inv.operation = "DIVIDE"
+    inv.inputs[0].default_value = 1.0
+    nt.links.new(rl.outputs["Depth"], inv.inputs[1])
+    mr = nt.nodes.new("CompositorNodeMapRange")
+    mr.inputs[1].default_value = 1.0 / far
+    mr.inputs[2].default_value = 1.0 / near
+    mr.inputs[3].default_value = 0.0
+    mr.inputs[4].default_value = 1.0
+    mr.use_clamp = True
+    nt.links.new(inv.outputs[0], mr.inputs[0])
+    comp = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(mr.outputs[0], comp.inputs["Image"])
 
 
 def main():
