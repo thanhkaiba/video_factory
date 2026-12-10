@@ -188,14 +188,25 @@ def cut_person(p, cam, n):
 
 
 def puppet_frame(ao, f, seed):
-    """Small motion: breathing, a slow sway, a nod now and then."""
+    """Standing alive, each on their own rhythm: the weight shifting from foot to foot (a lean from the feet, the chest
+    leaning back against it), breathing, the head tilting and now and then a nod. The person is a flat cut-out facing
+    the camera: only a turn in its own plane shows (about the bones' Z here, the line of sight). The owner, 2026-12-10,
+    on three people in a wide shot: "đứng như tượng" - the sway and the breathing were turns towards the camera and
+    about the body's own axis, 1-1.5 degrees: nothing to be seen."""
     t = f / 16.0
     P = ao.pose.bones
-    P["chest"].rotation_mode = P["head"].rotation_mode = "XYZ"
-    P["chest"].rotation_euler = (math.radians(1.2 * math.sin(t * 1.3 + seed)), math.radians(1.5 * math.sin(t * .9 + seed)), 0)
-    P["chest"].scale = (1 + .008 * math.sin(t * 2.2 + seed), 1, 1)
-    nod = 7 * max(0.0, math.sin(t * 2.4 + seed)) ** 6
-    P["head"].rotation_euler = (math.radians(nod), math.radians(1.5 * math.sin(t * .8 + seed)), 0)
+    for bn in ("hips", "chest", "head"):
+        P[bn].rotation_mode = "XYZ"
+    rate = .5 + .12 * (int(seed * 7) % 4)
+    shift = math.sin(t * rate + seed)
+    shift = math.copysign(abs(shift) ** .6, shift)   # stays on a foot, moves across, stays on the other
+    P["hips"].rotation_euler = (0, 0, math.radians(2.2 * shift))
+    P["chest"].rotation_euler = (math.radians(1.5 * math.sin(t * 1.3 + seed)), 0,
+                                 math.radians(-1.6 * shift + 1.2 * math.sin(t * .8 + 2 * seed)))
+    breath = math.sin(t * 2.1 + seed)
+    P["chest"].scale = (1 + .012 * breath, 1 + .01 * breath, 1)   # (a bone's Y is its length: the shoulders rise)
+    nod = 7 * max(0.0, math.sin(t * 1.05 + 3 * seed)) ** 8
+    P["head"].rotation_euler = (math.radians(nod), 0, math.radians(4.0 * math.sin(t * .45 + 3 * seed) - 1.2 * shift))
 
 
 def run(j):
