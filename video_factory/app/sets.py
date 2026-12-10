@@ -1273,6 +1273,10 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # left it). In a medium, only someone the scene does not need (a speaker or the scene's cast stays).
             keep_ = {shot["on"], *(sc.get("speakers") or []), *([] if shot["frame"] == "close" else sc.get("cast") or [])}
             cleared = sorted({near_ for far, near_ in floorplan.behind(out["people"], aspect) if far == shot["on"] and near_ not in keep_})
+            # ... nor has a stranger's head standing up out of theirs: the queue's old villager right behind Bà Sửu's
+            # close-up (Tập 5 demo scenes 15 and 19, 2026-12-11) - one head on top of the other, a totem
+            cleared += sorted({far for far, near_ in floorplan.behind(out["people"], aspect)
+                               if near_ == shot["on"] and far not in keep_ and rig._base(far) not in tall} - set(cleared))
             if cleared:
                 out = {**out, "people": [f for f in out["people"] if f["who"] not in cleared]}
                 shot = {**shot, "cleared": cleared}

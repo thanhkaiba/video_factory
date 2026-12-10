@@ -30,6 +30,14 @@ def test_a_close_up_clears_who_stands_in_front():
     assert any(p["who"] == "village man in the queue" for p in st["present"])   # still in the place for the next shot
 
 
+def test_a_close_up_clears_a_stranger_right_behind_its_person():
+    # (Tập 5 demo scenes 15 and 19, 2026-12-11: the queue's old villager right behind Bà Sửu, his head standing up out of hers)
+    sets, sb, staged = _sb("close", ["Bà Sửu"])
+    staged[0]["moves"][1].update(x=10.05, y=6.5)
+    sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
+    assert sb["scenes"][0]["staged"]["cleared"] == ["village man in the queue"]
+
+
 def test_a_medium_keeps_who_the_scene_needs():
     sets, sb, staged = _sb("medium", ["Bà Sửu", "village man in the queue"])
     sets._apply_stage(sb, sb["sets"]["plans"], staged, 16 / 9)
