@@ -110,6 +110,23 @@ def test_the_pool_grows_to_the_busiest_scene_and_is_drawn(tmp_path, monkeypatch)
     cutout_scene.pool({"id": 1}, sb, lambda m: None, ask=lambda *a, **k: 1 / 0, draw=lambda *a: None)   # enough: not asked again
 
 
+def test_the_pool_is_told_every_named_look_whole(tmp_path, monkeypatch):
+    # Cường's moustache came at character 201 of his look; cut at 160 it never reached the AI, and a villager got one
+    monkeypatch.setattr(cast, "_dir", lambda cid: tmp_path)
+    look = "A 43-year-old Vietnamese man, " + "x" * 170 + " with a thick black moustache."
+    monkeypatch.setattr(cast, "load", lambda cid: [{"name": "Cường", "look": look}])
+    sb = {"cast": [], "scenes": [{"staged": {"present": [{"who": "village man in the queue"}]}}]}
+    asked = []
+
+    def ask(system, prompt, schema, max_tokens=0):
+        asked.append((system, json.loads(prompt)))
+        return {"people": [{"woman": False, "age": 50, "look": "a"}]}
+    cutout_scene.pool({"id": 1}, sb, lambda m: None, ask=ask, draw=lambda *a: None)
+    system, prompt = asked[0]
+    assert "moustache" in prompt["named_cast"][0]
+    assert "moustache" in system   # told not to give one a feature a named person is known by
+
+
 def test_a_named_character_is_never_played_by_a_villager(tmp_path, monkeypatch):
     monkeypatch.setattr(cast, "_dir", lambda cid: tmp_path)
     people = [{"name": "Cường"}, {"name": "Bà Tư"}]

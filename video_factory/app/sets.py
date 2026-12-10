@@ -1261,6 +1261,16 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             big = next((f["size"] for f in out["people"] if f["who"] == shot["on"]), 0.0)
             if big:
                 out = {**out, "people": [f for f in out["people"] if f["who"] == shot["on"] or f["size"] >= CLOSE_KEEP * big]}
+        if shot["frame"] in ("close", "medium") and shot["on"] and not shot.get("over"):
+            # the shot's person is never hidden behind a nearer one: whoever stands between them and the camera steps
+            # out of this shot, as a film crew clears the foreground for a close-up (Tập 5 demo scenes 15 and 19: Bà Sửu
+            # close, a villager of the queue nearer the camera covered all but her hair bun; the director was told and
+            # left it). In a medium, only someone the scene does not need (a speaker or the scene's cast stays).
+            keep_ = {shot["on"], *(sc.get("speakers") or []), *([] if shot["frame"] == "close" else sc.get("cast") or [])}
+            cleared = sorted({near_ for far, near_ in floorplan.behind(out["people"], aspect) if far == shot["on"] and near_ not in keep_})
+            if cleared:
+                out = {**out, "people": [f for f in out["people"] if f["who"] not in cleared]}
+                shot = {**shot, "cleared": cleared}
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
         if shot["frame"] == "insert" and shot["on"] in s["people"]:
             # whose hands they are sits on the daybed's edge, knees bent and feet down, the book on the lap (Tập 4 scene

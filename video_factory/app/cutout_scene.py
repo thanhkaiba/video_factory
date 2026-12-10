@@ -61,7 +61,9 @@ POOL_SYSTEM = (
     "You design the background villagers of an animated village drama: ordinary people who stand in queues, sit at the "
     "tea stall, walk past. Each look is ~350 characters in English in the same form as the named cast's looks: age, "
     "build, face, hair, clothes (colours, worn state) - true to the period, each clearly different from the others and "
-    "from the named cast (no one could be taken for them). Give exactly the women and men asked for, ages as asked.")
+    "from the named cast (no one could be taken for them): none of them has a feature a named person is known by - their "
+    "moustache or beard, hair style, glasses, scar, headwear or the colour of their clothes. Give exactly the women and "
+    "men asked for, ages as asked.")
 
 
 def wanted(sb: dict, cid: int) -> dict[bool, list[str]]:
@@ -89,7 +91,9 @@ def pool(ch: dict, sb: dict, log, ask=None, draw=None) -> list[dict]:
     need = wanted(sb, cid)
     short = {k: max(0, len(need[k]) - sum(1 for p in have if bool(p.get("woman")) == k)) for k in (True, False)}
     if short[True] or short[False]:
-        named_ = [f"{c['name']}: {(c.get('look') or '')[:160]}" for c in cast.load(cid)][:20]
+        # each named look whole: cut at 160 characters, Cường's moustache (at 201) never reached the AI, and the
+        # pool's Người làng 4 got one like his (Tập 5 demo, 2026-12-10: taken for him in the queue)
+        named_ = [f"{c['name']}: {c.get('look') or ''}" for c in cast.load(cid)][:20]
         got = (ask or script._ask)(POOL_SYSTEM, json.dumps({
             "period": sb.get("period_look") or "", "named_cast": named_, "women": short[True], "men": short[False],
             "they_stand_in_for": need[True][:short[True]] + need[False][:short[False]],
@@ -169,6 +173,9 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
         looks = {c["name"]: c for c in people}
         taken: set[str] = set()
         j["missing"] = []
+        # who stepped out of this shot so the camera sees its person (sets: `cleared`)
+        gone = set((sc.get("staged") or {}).get("cleared") or [])
+        j["people"] = [p for p in j["people"] if p["who"] not in gone]
         for p in j["people"]:
             who = p["who"]
             if named(cid, who, people):
@@ -216,7 +223,7 @@ def render(js: list[dict], folder: Path, log=lambda m: None, timeout: float = 36
     r = subprocess.run([exe, "-b", "--factory-startup", "--python", str(BPY), "--", str(spec)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=timeout, **rig._quiet())
     for line in r.stdout.splitlines():
-        if line.startswith(("CUT_FAIL", "CUT_NONE", "SHEET")):
+        if line.startswith(("CUT_FAIL", "CUT_NONE", "SHEET", "PLANT")):
             log(line[:300])
     done = {x.split(" ", 1)[1].strip() for x in r.stdout.splitlines() if x.startswith("CUT_OK ")}
     return [j for j in js if j["out"] in done]

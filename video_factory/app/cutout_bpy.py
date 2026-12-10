@@ -18,6 +18,9 @@ spec = json.load(open(SPEC, encoding="utf-8"))
 B = {}
 exec(compile(open(spec["blockout_bpy"], encoding="utf-8").read().rsplit("\nmain()", 1)[0], "blockout_bpy", "exec"), B)
 
+PLANT = {}   # app/plant.py: no one inside a drawn thing (beside blockout_bpy.py)
+exec(compile(open(os.path.join(os.path.dirname(spec["blockout_bpy"]), "plant.py"), encoding="utf-8").read(), "plant", "exec"), PLANT)
+
 VIEW_OF = {"front": "body", "back": "back", "left": "left", "right": "right"}
 
 
@@ -99,6 +102,7 @@ def plate_sheet(j):
     ob = bpy.data.objects.new("plate_sheet", me)
     bpy.context.collection.objects.link(ob)
     print("SHEET", j["out"], len(xs), int(keep.sum()), round(float(a), 3), round(float(b), 3), len(faces), flush=True)
+    j["_plate_dist"] = dist.tolist()   # what the plate draws along each ray (plant: feet on its floor)
     return int(keep.sum())
 
 
@@ -213,6 +217,13 @@ def run(j):
         for o in boxes:
             if o.name != "ground":
                 o.hide_render = True
+        # and no one stands inside a thing the plate draws (scene 11: Cường through the drawn counter)
+        view = PLANT["PlateView"](j["plate_cam"], j["plate_size"], j.get("plate_hfov") or 62.0, j.pop("_plate_dist"))
+        for p in j["people"]:
+            to = PLANT["place"](view, p, j["people"], j["plate_cam"], j["landmarks"])
+            if to:
+                print("PLANT", j["out"], p["who"], round(float(p["x"]), 2), round(float(p["y"]), 2), "->", to[0], to[1], flush=True)
+                p["x"], p["y"] = to
     ho = holdout()
     for o in bpy.data.objects:
         if o.type == "MESH":

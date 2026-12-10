@@ -12,9 +12,10 @@ py -3.12 -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --nocon
   --add-data "workflows;workflows" ^
   --add-data "engine_workers;engine_workers" --add-data "sfx_pack;sfx_pack" ^
   --add-data "languages.json;." --add-data "providers.json;." ^
+  --add-data "app/blockout_bpy.py;app" --add-data "app/cutout_bpy.py;app" --add-data "app/rig_bpy.py;app" --add-data "app/plant.py;app" ^
   --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic ^
   --hidden-import app.main --hidden-import app._version --hidden-import app.updater --hidden-import pystray._win32 ^
-  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --noconsole --icon "app/static/icon.ico" --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "sfx_pack;sfx_pack" --add-data "languages.json;." --add-data "providers.json;." --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main --hidden-import app._version --hidden-import app.updater --hidden-import pystray._win32 launch.py
+  launch.py || python -m PyInstaller --noconfirm --clean --name VideoFactory --onedir --noconsole --icon "app/static/icon.ico" --add-data "app/static;app/static" --add-data "workflows;workflows" --add-data "engine_workers;engine_workers" --add-data "sfx_pack;sfx_pack" --add-data "languages.json;." --add-data "providers.json;." --add-data "app/blockout_bpy.py;app" --add-data "app/cutout_bpy.py;app" --add-data "app/rig_bpy.py;app" --add-data "app/plant.py;app" --collect-all fastapi --collect-all uvicorn --collect-all anthropic --collect-all pydantic --hidden-import app.main --hidden-import app._version --hidden-import app.updater --hidden-import pystray._win32 launch.py
 echo.
 echo === Dong goi xong ===
 echo App o trong: dist\VideoFactory  (chay bang VideoFactory.exe)
