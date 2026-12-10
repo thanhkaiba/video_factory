@@ -770,6 +770,7 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     return refs, " ".join(said)
 
 
+ONE_BY_ONE = False   # each person painted again from their own sheet (rigdraw.person): not good enough yet
 LOOKS_V = 2   # words written before the looks came from the library (looks_of) are asked again
 FIRST_BATCH, BATCH = 2, 4   # Blender scenes per run: a small first one so the drawing machine starts soon
 
@@ -964,7 +965,8 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                                 rigdraw.repaint(p1, f"{r['prompt']} {r['tail']}", r["refs"], width, height, seed, cand)
                             else:
                                 cand.write_bytes(p1.read_bytes())
-                            one_by_one(i, base, cand, seed)
+                            if ONE_BY_ONE:   # off: the trial on Tập 5 scenes 2, 7, 9 turned a man seen from behind to face
+                                one_by_one(i, base, cand, seed)   # the camera, and drew Cường a second time in Bà Sửu's place
                     first.setdefault(i, cand)
                     sheets = [p for p in r["refs"] if Path(p).parent.name != "sets"]   # (the last may be the place's plate)
                     checks[ask_pool.submit(check, cand, Path(str(base) + "_preview.png"), r["said"]["start"], sheets=sheets)] = (i, k, cand)
