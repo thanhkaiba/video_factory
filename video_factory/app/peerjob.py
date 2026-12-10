@@ -369,14 +369,23 @@ class Store:
             self._remove(jid)
         return len(old)
 
+    IDLE_WAIT = 60.0
+
     def _loop(self) -> None:
         while True:
+            jid = None
             with self._cv:
-                while not self._q:
-                    self._cv.wait(timeout=60)
-                    if not self._q:
-                        self.cleanup()
-                jid = self._q.pop(0)
+                if not self._q:
+                    self._cv.wait(timeout=self.IDLE_WAIT)
+                if self._q:
+                    jid = self._q.pop(0)
+            if jid is None:
+                # outside the lock: cleanup() takes it, and a Lock is not taken twice by one thread. Called inside, the
+                # loop held the lock forever a minute after the last job; every lent() then waited on busy() - each
+                # /api/peer, lease and job poll held one of the app's request threads until none was left (the 4090,
+                # 2026-12-10: answered nobody from 21:17 and again from 22:05, a minute after the last lip sync)
+                self.cleanup()
+                continue
             self.run_one(jid)
 
     def run_one(self, jid: str) -> None:

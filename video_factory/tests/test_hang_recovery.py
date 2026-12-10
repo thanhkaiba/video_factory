@@ -210,3 +210,23 @@ def test_the_updates_pause_is_not_kept_over_the_restart(tmp_path, monkeypatch):
     finally:
         jobs._pause.clear()
         jobs._pause.update(saved)
+
+
+def test_the_peer_job_store_never_locks_itself_after_its_last_job(tmp_path, monkeypatch):
+    # the 4090's hangs of 2026-12-10: a minute after the last job the loop called cleanup() holding the store's lock
+    import threading
+
+    from app import peerjob
+
+    monkeypatch.setattr(peerjob, "root", lambda: tmp_path)
+    monkeypatch.setattr(peerjob, "plan", lambda kind, spec: 1)
+    s = peerjob.Store({"x": lambda spec, work, out, progress: {}})
+    s.IDLE_WAIT = .1
+    j = s.submit("x", {}, "who")
+    time.sleep(.8)   # the job done, then several idle rounds (each one a cleanup)
+    asked = threading.Thread(target=s.busy, daemon=True)
+    asked.start()
+    asked.join(3)
+    assert not asked.is_alive(), "the store's lock is held forever"
+    assert s.get(j["id"])["status"] == "done"
+    s.submit("x", {}, "who")   # and it still takes jobs
