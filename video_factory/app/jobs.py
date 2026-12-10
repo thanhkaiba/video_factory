@@ -3537,6 +3537,17 @@ def run_pipeline(vid: int) -> None:
             best_file.replace(img)
             tmp.unlink(missing_ok=True)
 
+    # the cut-out way (rig3d "cutout", the owner 2026-12-10): each staged scene's clip made of the people's own sheets
+    # cut out on its 3D, the place's plate behind; what it cannot make is drawn below the usual way
+    # (a scene whose picture was put aside - its sheet or plate drawn again since - is made again, its clip too)
+    cut_todo = [i for i in range(n) if not clip_file(vid, i).exists() or not scene_files(vid, i)[1].exists()] if rig3d and rig.cutout(cfg) else []
+    if cut_todo:
+        from . import cutout_scene
+
+        _check(vid)
+        cutout_scene.make(ch, sb, cut_todo, proj / "cutout",
+                          lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0], lambda i: clip_file(vid, i),
+                          cfg.get("format") or "16:9", log, check_cancel=lambda: _check(vid))
     # the 3D way (rig.py, the channel's "rig3d"): every staged scene's start frame drawn on its 3D and checked against
     # it; what it cannot do (a scene with no staging) is drawn below the usual way
     if rig3d and any(not scene_files(vid, i)[1].exists() for i in range(n)):

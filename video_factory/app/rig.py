@@ -1036,8 +1036,9 @@ def clip(ch: dict, cfg: dict, sb: dict, i: int, picture: Path, audio: Path, fold
     return True
 
 
-def talk(sb: dict, sc: dict, picture: Path, audio: Path, joints: dict, out: Path, log) -> bool:
-    """The speaking clip: the speaker's words only (silence round them), their face found in the box the 3D gives."""
+def talk(sb: dict, sc: dict, picture: Path, audio: Path, joints: dict, out: Path, log, box: list[int] | None = None) -> bool:
+    """The speaking clip: the speaker's words only (silence round them), their face found in the box the 3D gives
+    (`box`: given, as the cut-out way's head box)."""
     from . import peerjob
     from .pipeline import lipsync
 
@@ -1046,8 +1047,9 @@ def talk(sb: dict, sc: dict, picture: Path, audio: Path, joints: dict, out: Path
         return False
     heard = out.with_name(out.stem + ".talk.wav")
     lipsync._heard(audio, span, heard)
-    who = subject(sc, {"people": [{"who": w} for w in joints.get("people") or {}]})
-    box = face_box(joints, who) if who else None
+    if box is None:
+        who = subject(sc, {"people": [{"who": w} for w in joints.get("people") or {}]})
+        box = face_box(joints, who) if who else None
     delivery = next((str(x.get("delivery") or "") for x in sc.get("speech") or [] if x.get("delivery")), "") or str(sc.get("delivery") or "")
     try:
         name = config.get("peer_pick") or "*"

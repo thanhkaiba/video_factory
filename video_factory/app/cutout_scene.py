@@ -1,0 +1,251 @@
+"""The cut-out way of making a scene's clip (the owner, 2026-12-10: "chốt" the paper cut-outs over AI frames and toon 3D):
+each person's own drawn sheet view, cut out of its backdrop, stands on a plane in the scene's 3D place and moves a
+little (cutout_bpy.py); the place's 3D is left transparent but hides who stands behind it; the frames are laid on the
+place's own plate, warped to the shot's camera - which stands where that plate was drawn from and only turns and zooms
+(floorplan._locked) - so the drawn counter is where the 3D counter is. Nobody the director put in goes missing: a
+nameless villager of the staging is one of the channel's pool of drawn villagers (`extras`)."""
+from __future__ import annotations
+
+import json
+import math
+import re
+import subprocess
+from pathlib import Path
+
+from . import blockout, cast, config, floorplan, rig
+
+BPY = Path(__file__).with_name("cutout_bpy.py")
+VIEWS = {"body": "front", "back": "back", "left": "left", "right": "right"}
+POOL = "Người làng"
+
+
+# ---------------------------------------------------------------- who is who
+def extras(cid: int) -> list[dict]:
+    """The channel's pool of drawn nameless villagers: [{name, woman, age, look}] (cast/<cid>/extras.json)."""
+    try:
+        return json.loads((cast._dir(cid) / "extras.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def drawn(cid: int, name: str) -> bool:
+    """Every view of them drawn: the front (full length), back, left and right."""
+    return all(cast.angle(cid, name, v).exists() for v in cast.ANGLES)
+
+
+_WOMAN = re.compile(r"\b(?:woman|women|girl|lady|mother|grandmother|wife|aunt|sister|daughter|widow|she|her)\b|\bbà\b|\bcô\b|\bchị\b|\bmẹ\b", re.I)
+_OLD = re.compile(r"\b(?:old|elderly|aged|grey-haired|gray-haired|grandmother|grandfather|elder)\b|\bbà\b|\bông\b|\bcụ\b", re.I)
+_YOUNG = re.compile(r"\b(?:young|youth|girl|boy|teen\w*|lad)\b", re.I)
+
+
+def stand_in(label: str, pool: list[dict], taken: set[str]) -> str | None:
+    """The pool villager who plays a nameless person of the staging ("middle-aged village man in the queue"): the same
+    sex and the nearest age the words give, not one already in the shot; None when no one of the pool fits."""
+    woman = bool(_WOMAN.search(label))
+    age = 68 if _OLD.search(label) else 25 if _YOUNG.search(label) else 45
+    fits = [p for p in pool if bool(p.get("woman")) == woman and p["name"] not in taken]
+    if not fits:
+        return None
+    return min(fits, key=lambda p: (abs(int(p.get("age") or 45) - age), p["name"]))["name"]
+
+
+def cuts(cid: int, name: str) -> dict[str, str]:
+    """{view: transparent PNG} of every drawn view of `name`, cut out once and kept (cast/<cid>/cuts/)."""
+    from PIL import Image
+
+    from .cutout import _cut
+
+    out: dict[str, str] = {}
+    folder = cast._dir(cid) / "cuts"
+    folder.mkdir(exist_ok=True)
+    for key, view in VIEWS.items():
+        src = cast.angle(cid, name, view)
+        if not src.exists():
+            continue
+        dst = folder / f"{cast.slug(name)}_{key}.png"
+        if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+            im = _cut(Image.open(src).convert("RGB"))
+            box = im.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox()
+            if not box:
+                continue
+            im.crop(box).save(dst)
+        out[key] = str(dst)
+    return out
+
+
+# ---------------------------------------------------------------- the shots
+def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, height: int) -> list[dict]:
+    """The Blender jobs of these scenes ({scene: frames}): the staged (locked) camera as it is, every person with the
+    cut-out views of who plays them. A scene's `missing`: the people nobody of the cast or pool can play."""
+    from .sets import scene_plate
+
+    people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    pool = [p for p in extras(cid) if drawn(cid, p["name"])]
+    out = []
+    for i, n in sorted(items.items()):
+        sc = sb["scenes"][i]
+        j = blockout.scene_job(sb, i, width, height, folder / f"{i:03d}")
+        if not j:
+            continue
+        looks = {c["name"]: c for c in people}
+        taken: set[str] = set()
+        j["missing"] = []
+        for p in j["people"]:
+            who = p["who"]
+            base = who if cast.find(cid, who) and drawn(cid, who) else cast.person(who, people)
+            if not (base and drawn(cid, base)):
+                base = stand_in(who, pool, taken)
+            if not base:
+                j["missing"].append(who)
+                continue
+            taken.add(base)
+            p["plays"] = base
+            c = looks.get(who) or looks.get(base) or cast.find(cid, base) or {"name": base}
+            p["height"] = rig.body(c)[1]
+            p["cuts"] = cuts(cid, base)
+        j["people"] = [p for p in j["people"] if p.get("cuts")]
+        j["frames"] = n
+        j["scene"] = i
+        j["talk"] = [p["who"] for p in j["people"] if any(rig._base(s) == rig._base(p["who"]) for s in sc.get("speakers") or [])]
+        plate = scene_plate(cid, sc)
+        j["plate"] = str(plate) if plate else ""
+        place, angle = (sc.get("setup") or "|").split("|", 1)
+        j["plate_cam"] = ((sb.get("sets") or {}).get("plans") or {}).get(place, {}).get("cams", {}).get(angle)
+        out.append(j)
+    return out
+
+
+def render(js: list[dict], folder: Path, log=lambda m: None, timeout: float = 3600) -> list[dict]:
+    """All the jobs in one Blender run. Returns the jobs whose frames were made."""
+    if not js:
+        return []
+    exe = blockout.blender()
+    if not exe:
+        raise RuntimeError("chưa có Blender")
+    folder.mkdir(parents=True, exist_ok=True)
+    spec = folder / "cutout_spec.json"
+    spec.write_text(json.dumps({"jobs": js, "blockout_bpy": str(Path(blockout.__file__).with_name("blockout_bpy.py"))},
+                               ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([exe, "-b", "--factory-startup", "--python", str(BPY), "--", str(spec)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout, **rig._quiet())
+    for line in r.stdout.splitlines():
+        if line.startswith(("CUT_FAIL", "CUT_NONE")):
+            log(line[:300])
+    done = {x.split(" ", 1)[1].strip() for x in r.stdout.splitlines() if x.startswith("CUT_OK ")}
+    return [j for j in js if j["out"] in done]
+
+
+# ---------------------------------------------------------------- the picture
+def _cam_matrix(width: int, height: int, hfov: float, shift: float = 0.0):
+    import numpy as np
+
+    f = width / 2 / math.tan(math.radians(hfov) / 2)
+    return np.array([[f, 0, width / 2], [0, f, height * (.5 + shift)], [0, 0, 1.0]])
+
+
+def warp(plate_cam: dict, shot: dict, plate_size: tuple[int, int], size: tuple[int, int]) -> tuple[float, ...]:
+    """PIL's perspective coefficients that take the shot's pixels to the plate's: the shot's camera stands where the
+    plate's did and has only turned (yaw) and changed its lens (and shifted its frame up or down)."""
+    import numpy as np
+
+    a0 = math.atan2(float(plate_cam["to_y"]) - float(plate_cam["y"]), float(plate_cam["to_x"]) - float(plate_cam["x"]))
+    a1 = math.atan2(float(shot["dir"][1]), float(shot["dir"][0]))
+    t = a1 - a0   # the turn, left positive (the plan's x east, y north; the picture's x to the camera's right)
+    # (in the camera's own axes - x right, y down, z ahead - a turn to the left by t)
+    R = np.array([[math.cos(t), 0, -math.sin(t)], [0, 1, 0], [math.sin(t), 0, math.cos(t)]])
+    Kp = _cam_matrix(plate_size[0], plate_size[1], floorplan.HFOV["wide"])
+    Ks = _cam_matrix(size[0], size[1], float(shot["hfov"]), float(shot.get("shift") or 0.0))
+    H = Kp @ R @ np.linalg.inv(Ks)
+    H = H / H[2, 2]
+    return tuple(H.flatten()[:8])
+
+
+def compose(j: dict, out_mp4: Path, talk: Path | None = None, fps: int = 16) -> Path:
+    """The scene's clip: the plate warped to the shot behind the cut-out frames, a soft shadow under them, and on the
+    speaker's still head their talking face (LivePortrait's clip `talk`, made from this clip's first frame) with the
+    sound of it. Also writes the first frame beside it (<out>_first.png)."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    W, H = j["width"], j["height"]
+    plate = Image.open(j["plate"]).convert("RGB")
+    bg = plate.transform((W, H), Image.PERSPECTIVE, warp(j["plate_cam"], j["camera"], plate.size, (W, H)), Image.BICUBIC)
+    if float(j["camera"]["hfov"]) < 30:   # a long lens: the place behind out of focus, as a camera has it
+        bg = bg.filter(ImageFilter.GaussianBlur(2.5 * (30 - float(j["camera"]["hfov"])) / 16))
+    frames = sorted(Path(j["out"]).glob("*.png"))
+    tmp = Path(j["out"] + "_comp")
+    tmp.mkdir(exist_ok=True)
+    tf: list[Path] = []
+    box = None
+    if talk and talk.exists():
+        td = Path(str(talk) + "_frames")
+        td.mkdir(exist_ok=True)
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-i", str(talk), "-vf", f"fps={fps},scale={W}:{H}", str(td / "%04d.png")], check=True)
+        tf = sorted(td.glob("*.png"))
+        heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8"))
+        box = next((heads[w] for w in j.get("talk") or [] if w in heads), None)
+    n = max(len(frames), len(tf)) if tf else len(frames)
+    for k in range(n):
+        fg = Image.open(frames[min(k, len(frames) - 1)]).convert("RGBA")
+        shadow = fg.getchannel("A").filter(ImageFilter.GaussianBlur(7)).point(lambda v: int(v * .3))
+        im = bg.copy()
+        im.paste((20, 15, 10), (5, 6), shadow)
+        im.paste(fg, (0, 0), fg)
+        if tf and box:
+            face = Image.open(tf[min(k, len(tf) - 1)]).convert("RGB")
+            x0, y0, x1, y1 = box
+            pad = (x1 - x0) * .12
+            m = Image.new("L", (W, H), 0)
+            ImageDraw.Draw(m).rectangle((x0 + pad, y0 + pad, x1 - pad, y1 - pad), fill=255)
+            im = Image.composite(face, im, m.filter(ImageFilter.GaussianBlur(pad / 2 + 1)))
+        im.save(tmp / f"{k:04d}.png")
+        if k == 0:
+            im.save(str(out_mp4.with_suffix("")) + "_first.png")
+    cmd = [config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(fps), "-i", str(tmp / "%04d.png")]
+    if tf:
+        cmd += ["-i", str(talk), "-map", "0:v", "-map", "1:a?", "-shortest"]
+    subprocess.run(cmd + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", str(out_mp4)], check=True)
+    return out_mp4
+
+
+# ---------------------------------------------------------------- the step
+def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip, fmt: str, log, check_cancel=lambda: None) -> list[int]:
+    """Every staged scene of `todo` (not a look at hands: that camera is not the plate's) made the cut-out way: its clip
+    (`clip(i)`), its first frame as the scene's picture (`picture(i)`), the one who speaks talking (LivePortrait on another
+    machine, laid on their still head). Returns the scenes made; the others are made the usual way."""
+    import shutil
+
+    from .pipeline import images, lipsync
+
+    W, H = images.size_for(fmt)
+    items = {i: rig.frames_for(rig._seconds(audio(i))) for i in todo
+             if (sb["scenes"][i].get("staged") or {}).get("frame") not in (None, "insert")}
+    js = jobs(sb, ch["id"], items, folder, W, H)
+    for j in js:
+        if j["missing"]:
+            log(f"Cảnh {j['scene'] + 1}: chưa có ai trong bộ nhân vật hay dân làng phụ đóng {', '.join(j['missing'])} - cảnh vẽ theo cách cũ.")
+    js = [j for j in js if j["plate"] and not j["missing"]]
+    if not js:
+        return []
+    log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
+    made = []
+    for j in render(js, folder, log):
+        check_cancel()
+        i, sc = j["scene"], sb["scenes"][j["scene"]]
+        silent = folder / f"{i:03d}.mp4"
+        compose(j, silent)
+        first = Path(str(silent.with_suffix("")) + "_first.png")
+        shutil.copyfile(first, picture(i))
+        heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8"))
+        box = next(([int(v) for v in heads[w]] for w in j["talk"] if w in heads), None)
+        if box and lipsync.speech(sc.get("narration") or "") is not None:
+            talk = folder / f"{i:03d}_talk.mp4"
+            try:
+                if rig.talk(sb, sc, first, audio(i), {"people": {}}, talk, log, box=box):
+                    compose(j, clip(i), talk)
+                    made.append(i)
+                    continue
+            except Exception as e:  # noqa: BLE001 - the clip without the talking face, said so
+                log(f"Cảnh {i + 1}: chưa nhép miệng được ({str(e)[:120]}); giữ clip cắt giấy không nhép.")
+        shutil.copyfile(silent, clip(i))
+        made.append(i)
+    return made
