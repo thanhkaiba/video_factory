@@ -21,7 +21,18 @@ BPY = Path(__file__).with_name("blockout_bpy.py")
 _BUILDING = re.compile(r"\b(?:house|hut|kitchen|shed|cottage|barn|stable|outbuilding|shrine|temple|pagoda|hall)\b")
 _HAY = re.compile(r"\b(?:haystack|hay\s*stack|straw\s*stack|rick)\b")
 _ROUND = re.compile(r"\b(?:well|jar|jars|tank|pot|basket|urn|drum|barrel|vat|pillar|post|pole|stump)\b")
-_TREE = re.compile(r"\b(?:tree|trees|banana|areca|palm|clump|bush)\b")
+_TREE = re.compile(r"\b(?:tree|trees|banana|areca|palm|clump|bush|banyan|ficus|bodhi|mango|longan|jackfruit|lychee|"
+                   r"kapok|tamarind|coconut|frangipani|guava|grapefruit|pomelo|star\s*fruit|carambola|bamboo\s+grove)\b")
+# a tree in two parts on the plan (Tập 5's tea stall, 2026-12-10: "huge old banyan trunk" 14 m high and "banyan canopy"
+# at 6 m, both boxed - a grey tower the pictures drew as a hut): the trunk a round post up into the leaves, the leaves
+# a mass in the air
+_TRUNK = re.compile(r"\b(?:trunk|bole)\b")
+_CANOPY = re.compile(r"\b(?:canopy|crown|foliage|leaves|branches)\b")
+_ROOF = re.compile(r"\broof\b")
+# an opening on the plan is no thing standing (the tea stall's "open front of the stall onto the road" was built as a
+# wall 7 m long, and the pictures put a hut there); "open-sided shed" is a shed
+_OPENING = re.compile(r"^\s*(?:the\s+)?(?:open(?:ing)?|gap|doorway|entrance|way\s+(?:in|out))\b(?!-)"
+                      r"(?!\s+(?:shed|hut|stall|kitchen|veranda|hall|barn))", re.I)
 # a clump, a grove, a bush: leaves from the ground up, a mass of blobs - as a tree (a ball on a stick) the garden's banana
 # clump, near the camera, was drawn as a round basket on a pole (Tập 4, 2026-12-08)
 _CLUMP = re.compile(r"\b(?:clumps?|groves?|thickets?|bush(?:es)?|shrubs?|reeds?)\b")
@@ -62,6 +73,30 @@ def kind(what: str, h: float, indoor: bool) -> str:
     return "box"
 
 
+def shape(m: dict, plan: dict, indoor: bool) -> str:
+    """kind() with where the thing stands: a tree's trunk and its leaves apart, a roof up in the air."""
+    w, h, z = str(m["what"]).lower(), float(m.get("h") or .3), floorplan.lift(m)
+    if _TRUNK.search(w) and (_TREE.search(w) or h >= 3):
+        return "trunk"
+    if _CANOPY.search(w) and z >= 1.5:
+        return "canopy"
+    if _ROOF.search(w) and z >= 1.5 and not indoor:
+        return "roof"
+    return kind(w, h, indoor)
+
+
+def trunk_height(m: dict, plan: dict) -> float:
+    """A trunk up into its leaves (a canopy over it), not to the sky."""
+    x, y, h = float(m["x"]), float(m["y"]), float(m.get("h") or 3)
+    for o in plan.get("landmarks") or []:
+        if o is m or not _CANOPY.search(str(o["what"]).lower()):
+            continue
+        ow, od = float(o.get("w") or 0), float(o.get("d") or 0)
+        if abs(x - float(o["x"])) <= ow / 2 + .5 and abs(y - float(o["y"])) <= od / 2 + .5:
+            return min(h, floorplan.lift(o) + float(o.get("h") or 0) * .5)
+    return h
+
+
 def color(what: str) -> str:
     w = what.lower()
     return next((c for c, rx in _COLOR if re.search(rx, w)), "other")
@@ -94,10 +129,16 @@ def job(plan: dict, people: list[dict], lying: list[dict], cam: dict, width: int
             continue
         if floorplan.inner_part(m, plan):
             continue   # the haystack's pole is inside the haystack
+        if _OPENING.search(str(m["what"])):
+            continue   # an open side is no wall
         h = float(m.get("h") or .3)
+        k = shape(m, plan, indoor)
+        if k == "trunk":
+            h = trunk_height(m, plan)
+        c = color(str(m["what"]))
+        c = "wood" if k == "trunk" else "green" if k == "canopy" else "straw" if k == "roof" and c in ("straw", "other") else c
         lm.append({"what": str(m["what"]), "x": float(m["x"]), "y": float(m["y"]), "w": float(m.get("w") or .5),
-                   "d": float(m.get("d") or .5), "h": h, "z": floorplan.lift(m), "kind": kind(str(m["what"]), h, indoor),
-                   "color": color(str(m["what"]))})
+                   "d": float(m.get("d") or .5), "h": h, "z": floorplan.lift(m), "kind": k, "color": c})
     ppl = []
     for p in people:
         g = floorplan.facing_vec(p, by, marks)

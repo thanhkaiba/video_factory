@@ -42,6 +42,25 @@ class Spec(unittest.TestCase):
         # a ferry boat as a box was drawn as a flat pontoon (Tập 4, the river landing)
         self.assertEqual(blockout.kind("narrow wooden ferry boat", .6, False), "boat")
 
+    def test_the_tea_stall_open_front_banyan_and_roof(self):
+        # Tập 5, 2026-12-10: the open front was a 7 m wall and the banyan two grey boxes - the pictures drew huts there
+        plan = {"size": 14, "indoor": False, "cams": {}, "landmarks": [
+            {"what": "huge old banyan trunk", "x": 1.6, "y": 11.8, "w": 2.2, "d": 2.2, "h": 14, "z": 0},
+            {"what": "banyan canopy", "x": 3, "y": 11, "w": 9, "d": 6, "h": 5, "z": 6},
+            {"what": "palm-thatch roof", "x": 9, "y": 7, "w": 7.4, "d": 9, "h": .7, "z": 2.4},
+            {"what": "open front of the stall onto the road", "x": .3, "y": 7, "w": .4, "d": 7, "h": 1.8, "z": 0},
+            {"what": "open-sided shed", "x": 5, "y": 3, "w": 3, "d": 2, "h": 2.6, "z": 0},
+            {"what": "worn plank counter", "x": 7.6, "y": 7.2, "w": .6, "d": 3.8, "h": 1, "z": 0}]}
+        j = blockout.job(plan, [], [], {"x": 8, "y": 1, "dir": [0, 1], "height": 1.5}, 64, 48, Path("x.png"))
+        got = {m["what"]: m for m in j["landmarks"]}
+        self.assertNotIn("open front of the stall onto the road", got)
+        self.assertIn("open-sided shed", got)
+        self.assertEqual((got["huge old banyan trunk"]["kind"], got["huge old banyan trunk"]["color"]), ("trunk", "wood"))
+        self.assertEqual(got["huge old banyan trunk"]["h"], 8.5)   # up into the leaves (6 + 5/2), not 14 m
+        self.assertEqual((got["banyan canopy"]["kind"], got["banyan canopy"]["color"]), ("canopy", "green"))
+        self.assertEqual((got["palm-thatch roof"]["kind"], got["palm-thatch roof"]["color"]), ("roof", "straw"))
+        self.assertEqual(got["worn plank counter"]["kind"], "box")
+
     def test_a_river_is_no_floor(self):
         plan = {"size": 30, "indoor": False, "cams": {}, "landmarks": [
             {"what": "broad brown river", "x": 15, "y": 5.5, "w": 30, "d": 11, "h": .02, "z": 0},

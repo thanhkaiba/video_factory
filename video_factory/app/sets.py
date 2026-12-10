@@ -2538,10 +2538,14 @@ def far_words(depth: float) -> str:
 
 def plate_view(sets: dict, place: str, angle: str, size: tuple[int, int]) -> list[dict]:
     """The landmarks this angle's camera sees on the floor plan (floorplan.frame's things), a room with its walls."""
+    from .blockout import _OPENING
+
     plan = room_walls((sets.get("plans") or {}).get(place) or {})
     cam = (plan.get("cams") or {}).get(angle)
     if not cam:
         return []
+    # an opening is no thing to draw (the tea stall's "open front ... onto the road" was boxed and drawn as a hut)
+    plan = {**plan, "landmarks": [m for m in plan.get("landmarks") or [] if not _OPENING.search(str(m.get("what") or ""))]}
     w, h = size
     # (an empty place has room for more than a scene's six: the garden's banana clump, seventh from the gable, was
     # left out of the words and drawn as a mossy boulder where the 3D view had it)
@@ -3023,7 +3027,12 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                          1216, 832, f, refs=[bo] if bo else None, people=False)
                     log(f"Góc {a['view_vi'] or a['id']} chép y góc đầu: vẽ lại không dùng ảnh mẫu.")
                 log(f"Vẽ địa điểm {p['name']} - góc {a['view_vi'] or a['view']}.")
-                bad = _ref_fault(ch, sb, f, f"place:{p['name']}|{a['id']}", f"{p['name']}: {p.get('look', '')} Seen from {a.get('view', '')}.", prompt, log)
+                # what this camera sees on the plan, for the check: a hut, a shed or a big tree the plan does not put in
+                # this view is a fault (Tập 5's tea stall, 2026-12-10: the banyan and a straw-roofed shed drawn into
+                # nearly every direction, a hut where the open front was)
+                standing = (f" Standing in this view, from the place's floor plan: {'; '.join(seen)}. A building, hut, shed, "
+                            "roofed structure or big tree that is none of these is a fault." if seen and fp and not fp.get("indoor") else "")
+                bad = _ref_fault(ch, sb, f, f"place:{p['name']}|{a['id']}", f"{p['name']}: {p.get('look', '')} Seen from {a.get('view', '')}.{standing}", prompt, log)
                 if bad:   # the usual list or the director's tests failed: drawn once more with what must change
                     log(f"Ảnh địa điểm {p['name']} - góc {a['view_vi'] or a['view']} chưa đạt ({bad[:160]}): vẽ lại.")
                     _gen(ch, sb, f"{prompt} Important: {bad}.", 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)

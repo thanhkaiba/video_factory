@@ -55,6 +55,15 @@ def ball(x, y, z, r, rgb, name, sy=1.0):
     return put(o, rgb)
 
 
+def blob(x, y, z, w, d, h, rgb, name):
+    """An ellipsoid w x d x h centred at (x, y, z)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=.5, location=(x, y, z))
+    o = bpy.context.object
+    o.scale = (max(w, .1), max(d, .1), max(h, .1))
+    o.name = name
+    return put(o, rgb)
+
+
 def gable(x, y, z, w, d, h, rgb, name):
     """A two-slope roof over a w x d footprint, its ridge along the longer side, h high."""
     along_x = w >= d
@@ -115,6 +124,16 @@ def landmark(m, n):
                                            (0, -.1, .8)]):
             ball(x + fx * w, y + fy * d, z + h * fz, r * (1.15 if fz > .5 else 1.0), COLORS["green"], f"{name}c{n2}",
                  sy=max(.6, min(1.6, h * .45 / r)))
+    elif k == "trunk":   # a big tree's trunk: thick, round, a little wider at its foot
+        r = min(w, d) / 2
+        cyl(x, y, z, r, h, COLORS["wood"], name)
+        cyl(x, y, z, r * 1.35, min(h, .8), COLORS["wood"], name + "f")
+    elif k == "canopy":   # the leaves up in the air: a few overlapping masses over the footprint
+        for n2, (fx, fy, fz, s) in enumerate([(0, 0, .5, 1.0), (-.25, -.2, .4, .7), (.27, .22, .45, .7), (.2, -.25, .55, .6),
+                                              (-.22, .25, .55, .6)]):
+            blob(x + fx * w, y + fy * d, z + h * fz, w * s, d * s, h * s, COLORS["green"], f"{name}c{n2}")
+    elif k == "roof":   # a roof on posts: two slopes over its footprint
+        gable(x, y, z, max(.5, w - .6), max(.5, d - .6), max(.6, h), rgb, name)
     elif k == "tree":
         cyl(x, y, z, .15, h * .55, COLORS["wood"], name)
         ball(x, y, z + h * .7, max(w, d) / 2, COLORS["green"], name + "c", sy=.8)
