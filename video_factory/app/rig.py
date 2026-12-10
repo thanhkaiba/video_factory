@@ -779,7 +779,10 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
 
         def built(i: int) -> bool:
             n = items[i]
-            return Path(folder / f"{i:03d}_preview.png").exists() and (n == 1 or (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists())
+            # (all of its outputs: the pose map is written after the whole Blender run, and a run stopped half way - the
+            # app restarted, Tập 5 trial - left scenes with a preview and no pose map that counted as built)
+            base = folder / f"{i:03d}"
+            return all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json", "_pose.png"))                 and (n == 1 or (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists())
 
         order = [i for i in sorted(items) if not picture_of(i).exists()]
         need = [i for i in order if not built(i)]
@@ -844,7 +847,14 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                         blender_done = True
                         continue
                     base = folder / f"{i:03d}"
-                    if not all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json")):
+                    jf_, pf_ = Path(str(base) + "_joints.json"), Path(str(base) + "_pose.png")
+                    if jf_.exists() and not pf_.exists():   # the pose map is drawn from the joints Blender wrote
+                        try:
+                            d_ = json.loads(jf_.read_text(encoding="utf-8"))
+                            pose_map(d_["people"], *d_["size"], pf_)
+                        except (OSError, ValueError, KeyError):
+                            pass
+                    if not all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json", "_pose.png")):
                         log(f"Cảnh {i + 1}: Blender không dựng được, vẽ như cũ.")
                         left.append(i)
                         continue
