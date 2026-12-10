@@ -29,6 +29,13 @@ def _is_us(port: int) -> bool:
 
 
 def main() -> None:
+    import sys
+
+    if "--guard" in sys.argv:   # the app's keeper (app/guard.py): a process of its own, no window, no server
+        from . import guard
+
+        guard.main(sys.argv)
+        return
     from . import windowless
 
     windowless.setup()  # no console window (the packaged app): output to data/logs/app.log, no window for child programs

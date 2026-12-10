@@ -261,14 +261,20 @@ def working() -> int:
     return b[0] if b else 0
 
 
-def hold(reason: str = "") -> None:
+def hold(reason: str = "", keep: bool = True) -> None:
     """Pause the queue by hand (to update the app, to free the machine): the video being made stops at
-    once and goes back to the queue with everything finished so far kept; nothing new starts until resume."""
+    once and goes back to the queue with everything finished so far kept; nothing new starts until resume.
+    `keep`: the pause outlives a restart (a pause by hand). The update's own pause does not: the queue carries on by
+    itself in the new version (kept, it left the 4090's queue paused from the 14:17 update of 2026-12-10 on, under
+    "Đang cập nhật chương trình", until someone pressed Chạy tiếp)."""
     _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason or "Bạn đã tạm dừng hàng đợi.", known=False, manual=True, quota=False)
-    try:   # kept over a restart: a queue paused to update the app does not start by itself when the app comes back
-        HOLD.write_text(json.dumps({"reason": _pause["reason"], "at": time.time()}, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+    if not keep:
+        HOLD.unlink(missing_ok=True)
+    else:
+        try:   # kept over a restart: a queue paused by hand does not start by itself when the app comes back
+            HOLD.write_text(json.dumps({"reason": _pause["reason"], "at": time.time()}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
     for v in busy():
         _interrupt(v)
 
@@ -5210,12 +5216,23 @@ def _loop() -> None:
 # When the AI account runs out of quota the queue waits instead of failing video after video.
 _pause = {"until": 0.0, "reason": ""}
 HOLD = config.DATA / "queue_hold.json"   # a pause by hand, kept over a restart (hold / resume_now)
-try:
-    if HOLD.exists():
-        _pause.update(until=time.time() + 10 * 365 * 86400, reason=json.loads(HOLD.read_text(encoding="utf-8")).get("reason") or "Bạn đã tạm dừng hàng đợi.",
-                      known=False, manual=True, quota=False)
-except (OSError, ValueError):
-    pass
+UPDATE_HOLD = "Đang cập nhật chương trình"   # the update's own pause (updater.install): never carried over a restart
+
+
+def _kept_hold() -> None:
+    try:
+        if not HOLD.exists():
+            return
+        reason = json.loads(HOLD.read_text(encoding="utf-8")).get("reason") or "Bạn đã tạm dừng hàng đợi."
+        if reason.startswith(UPDATE_HOLD):   # written by a build before the fix: the update is over, the queue goes on
+            HOLD.unlink(missing_ok=True)
+            return
+        _pause.update(until=time.time() + 10 * 365 * 86400, reason=reason, known=False, manual=True, quota=False)
+    except (OSError, ValueError):
+        pass
+
+
+_kept_hold()
 
 
 def pause_state() -> dict:

@@ -109,15 +109,12 @@ _log_hook = None   # set by the job runner: where the rests are said
 
 def gpu_temp() -> float | None:
     """The hottest NVIDIA card's temperature now (degrees C), or None when it cannot be read."""
-    import shutil
-    import subprocess
+    from .. import smi
 
-    exe = shutil.which("nvidia-smi")
-    if not exe:
+    out = smi.query("temperature.gpu")
+    if out is None:
         return None
     try:
-        out = subprocess.run([exe, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         vals = [float(x) for x in out.split() if x.strip().replace(".", "", 1).isdigit()]
         return max(vals) if vals else None
     except Exception:  # noqa: BLE001

@@ -46,11 +46,9 @@ def _sound() -> Path | None:
     """This machine's warning: "Ối anh Hùng ơi! Máy 4090 oẳng rồi! Login lại Claude đi anh ơi! Toang rồi!" (4090 or
     5070, by the machine's name or its graphics card); None on any other machine."""
     seen = str(config.get("cloud_worker_name") or "") + " " + os.environ.get("COMPUTERNAME", "")
-    try:
-        seen += " " + subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
-                                     timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-    except Exception:  # noqa: BLE001
-        pass
+    from . import smi
+
+    seen += " " + (smi.query("name", units=True) or "")
     for k in ("4090", "5070"):   # only anh Hùng's two machines speak (the owner's choice); any other stays quiet
         if k in seen and (SOUNDS / f"claude_out_{k}.wav").is_file():
             return SOUNDS / f"claude_out_{k}.wav"

@@ -194,11 +194,12 @@ def _venv_python(venv: Path) -> Path:
 
 def gpus() -> list[dict]:
     """Every NVIDIA GPU: name, VRAM in GB, driver version."""
-    exe = shutil.which("nvidia-smi")
-    if not exe:
+    from .. import smi
+
+    out = smi.query("name,memory.total,driver_version", timeout=15)
+    if out is None:
         return []
     try:
-        out = subprocess.run([exe, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15).stdout
         rows = []
         for line in out.strip().splitlines():
             name, mem, driver = [x.strip() for x in line.split(",")][:3]

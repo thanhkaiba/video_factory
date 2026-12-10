@@ -113,6 +113,15 @@ def bundle(reason: str = "") -> bytes:
             t = _tail(config.DATA / name)
             if t:
                 z.writestr(name + ("" if name.endswith(".json") else ".tail.txt"), clean(t))
+        # the app's own output (this run and the one before), and the last hang's thread stacks (app/hangwatch.py)
+        logs = config.DATA / "logs"
+        for name in ("app.log", "app.prev.log"):
+            t = _tail(logs / name, 600)
+            if t:
+                z.writestr(name + ".tail.txt", clean(t))
+        hangs = sorted(logs.glob("hang-*.txt")) if logs.is_dir() else []
+        for h in hangs[-2:]:
+            z.writestr(h.name, clean(_tail(h, 3000)))
     return buf.getvalue()
 
 

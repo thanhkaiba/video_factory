@@ -207,15 +207,15 @@ _gpu_cache: dict = {"at": 0.0, "rows": []}
 
 
 def _gpus() -> list[dict]:
-    exe = shutil.which("nvidia-smi")
-    if not exe:
-        return []
+    from . import smi
+
     if time.time() - _gpu_cache["at"] < 10:
         return _gpu_cache["rows"]
+    out = smi.query("name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed")
+    if out is None:   # being asked by another page right now (its numbers are a moment away), or not answering
+        return _gpu_cache["rows"] if time.time() - _gpu_cache["at"] < 60 else []
     rows = []
     try:
-        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed", "--format=csv,noheader,nounits"],
-                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10).stdout
         for line in out.strip().splitlines():
             p = [x.strip() for x in line.split(",")]
             num = lambda s: float(s) if re.fullmatch(r"[\d.]+", s or "") else None  # noqa: E731 - "[N/A]" on some cards

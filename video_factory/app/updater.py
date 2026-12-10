@@ -86,7 +86,7 @@ def install(url: str) -> dict:
             root = _fetch(url)
             _status["step"] = "Đã tải xong: đang tạm dừng hàng đợi để cài..."
             _tell(_status["step"])
-            jobs.hold("Đang cập nhật chương trình: hàng đợi tự chạy tiếp sau khi bản mới khởi động.")
+            jobs.hold(f"{jobs.UPDATE_HOLD}: hàng đợi tự chạy tiếp sau khi bản mới khởi động.", keep=False)
             held = True
             for _ in range(90):  # the step in progress is killed, so this is normally a few seconds
                 if not jobs.working():

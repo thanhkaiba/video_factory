@@ -179,6 +179,12 @@ def _startup() -> None:
         tailnet.share(int(getattr(config, "RUN_PORT", 0) or 8765), port)
 
     threading.Thread(target=_share, daemon=True).start()
+    from . import guard, hangwatch
+
+    _port = int(getattr(config, "RUN_PORT", 0) or 0)   # (0: not started by `python -m app`, e.g. in the tests)
+    if _port:
+        hangwatch.start(_port)   # stuck: every thread's stack written down; the tailnet's way in set again
+        threading.Timer(20, guard.spawn, args=(_port,)).start()   # a process of its own that restarts an app that answers nobody
     from . import peers as _peers
 
     _peers.keep_board()   # the home page's machine numbers, read every 5 s so the page has them at once
@@ -3725,6 +3731,13 @@ def system_agent(body: dict):
         return remote.agent(body.get("prompt", ""))
     except Exception as e:
         _fail(e)
+
+
+@app.get("/api/alive")
+def api_alive():
+    """Answered through the app's request threads, like every other page: the keeper (app/guard.py) and the app's own
+    watch (app/hangwatch.py) ask it to know the app still answers."""
+    return {"ok": True}
 
 
 @app.get("/api/peer")
