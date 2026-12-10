@@ -12,7 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import blockout, cast, config, floorplan, rig
+from . import blockout, cast, config, floorplan, poses, rig
 
 BPY = Path(__file__).with_name("cutout_bpy.py")
 # the faces that act, besides the speaker's (the owner, 2026-12-10: the others "đứng như tượng"): one this wide in the
@@ -196,6 +196,9 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
             c = looks.get(who) or looks.get(base) or cast.find(cid, base) or {"name": base}
             p["height"] = rig.body(c)[1]
             p["cuts"] = cuts(cid, base)
+            pose = poses.pose_of(sc, who)
+            if poses.POSES.get(pose) and poses.pose_file(cid, base, pose).exists():
+                p["pose_cut"] = str(poses.pose_file(cid, base, pose))
         j["people"] = [p for p in j["people"] if p.get("cuts")]
         j["frames"] = n
         j["scene"] = i
@@ -209,9 +212,32 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
 
             j["plate_disp"], j["plate_size"] = str(disp), list(Image.open(plate).size)
         place, angle = (sc.get("setup") or "|").split("|", 1)
-        j["plate_cam"] = ((sb.get("sets") or {}).get("plans") or {}).get(place, {}).get("cams", {}).get(angle)
+        plan = ((sb.get("sets") or {}).get("plans") or {}).get(place, {})
+        j["plate_cam"] = plan.get("cams", {}).get(angle)
+        j["props"] = [x for pr in sc.get("props") or [] if (x := prop_at(cid, pr, plan, j["people"]))]
         out.append(j)
     return out
+
+
+def prop_at(cid: int, pr: dict, plan: dict, people: list[dict]) -> dict | None:
+    """Where a scene's prop stands (poses.py): on the place's thing it is `on`, at the point of its top nearest the
+    person it is `near` (10 cm in from the edge), or on the ground beside them. None before its picture is drawn."""
+    f = poses.prop_file(cid, pr["what"], pr["look"])
+    if not f.exists():
+        return None
+    who = next((p for p in people if p["who"] == pr.get("near") or rig._base(p["who"]) == rig._base(str(pr.get("near") or ""))), None)
+    on = str(pr.get("on") or "").lower()
+    m = next((m for m in plan.get("landmarks") or [] if on and on != "ground" and (on in str(m["what"]).lower() or str(m["what"]).lower() in on)), None)
+    px, py = (float(who["x"]), float(who["y"])) if who else (float(m["x"]), float(m["y"])) if m else (None, None)
+    if px is None:
+        return None
+    if m:
+        hw, hd = max(0.0, float(m.get("w") or 0) / 2 - .1), max(0.0, float(m.get("d") or 0) / 2 - .1)
+        x, y = min(max(px, float(m["x"]) - hw), float(m["x"]) + hw), min(max(py, float(m["y"]) - hd), float(m["y"]) + hd)
+        z = float(m.get("z") or 0) + float(m.get("h") or 0)
+    else:
+        x, y, z = px + .4, py, 0.0
+    return {"what": pr["what"], "cut": str(f), "height": float(pr["height_m"]), "x": round(x, 3), "y": round(y, 3), "z": round(z, 3)}
 
 
 def render(js: list[dict], folder: Path, log=lambda m: None, timeout: float = 3600) -> list[dict]:
@@ -228,7 +254,7 @@ def render(js: list[dict], folder: Path, log=lambda m: None, timeout: float = 36
     r = subprocess.run([exe, "-b", "--factory-startup", "--python", str(BPY), "--", str(spec)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=timeout, **rig._quiet())
     for line in r.stdout.splitlines():
-        if line.startswith(("CUT_FAIL", "CUT_NONE", "SHEET", "PLANT")):
+        if line.startswith(("CUT_FAIL", "CUT_NONE", "SHEET", "PLANT", "PROP")):
             log(line[:300])
     done = {x.split(" ", 1)[1].strip() for x in r.stdout.splitlines() if x.startswith("CUT_OK ")}
     return [j for j in js if j["out"] in done]
@@ -520,6 +546,40 @@ def faces(sc: dict, picture: Path, audio: Path, items: list[dict], folder: Path,
             t.unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------- poses and props
+def dress(ch: dict, sb: dict, js: list[dict], log, check_cancel=lambda: None) -> int:
+    """The director's pose for each person and the props each scene must show (poses.set_poses), and the pictures of
+    those not drawn yet (on whichever ComfyUI is free), for whoever plays each person in these jobs (a villager of the
+    pool for a stranger). Returns how many pictures were drawn."""
+    try:
+        poses.set_poses(sb, [j["scene"] for j in js], log=log)
+    except Exception as e:  # noqa: BLE001 - everyone then stands as their sheet does
+        log(f"Chưa chọn được tư thế, đồ vật cho các cảnh ({str(e)[:120]}).")
+        return 0
+    looks = {c["name"]: c for c in [*(sb.get("cast") or []), *extras(ch["id"])] if isinstance(c, dict) and c.get("name")}
+    want: dict[tuple[str, str], dict] = {}
+    for j in js:
+        sc = sb["scenes"][j["scene"]]
+        for p in j.get("people") or []:
+            pose = poses.pose_of(sc, p["who"])
+            c = looks.get(p.get("plays") or "") or cast.find(ch["id"], p.get("plays") or "")
+            if poses.POSES.get(pose) and c:
+                want.setdefault((c["name"], pose), c)
+    drawn_ = 0
+    for (name, pose), c in want.items():
+        check_cancel()
+        if not poses.pose_file(ch["id"], name, pose).exists() and poses.pose_cut(ch, c, pose):
+            drawn_ += 1
+            log(f"Vẽ tư thế {pose} cho {name}.")
+    for j in js:
+        for pr in sb["scenes"][j["scene"]].get("props") or []:
+            check_cancel()
+            if not poses.prop_file(ch["id"], pr["what"], pr["look"]).exists() and poses.prop_cut(ch, pr):
+                drawn_ += 1
+                log(f"Vẽ đồ vật {pr['what']} (cảnh {j['scene'] + 1}).")
+    return drawn_
+
+
 # ---------------------------------------------------------------- the step
 def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip, fmt: str, log, check_cancel=lambda: None) -> list[int]:
     """Every staged scene of `todo` (not a look at hands: that camera is not the plate's) made the cut-out way: its clip
@@ -545,6 +605,8 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
         acting.set_faces(sb, [j["scene"] for j in js], log=log)
     except Exception as e:  # noqa: BLE001 - the faces then only blink and look
         log(f"Chưa chuyển được nét mặt của đạo diễn thành biểu cảm ({str(e)[:120]}).")
+    dress(ch, sb, js, log, check_cancel)   # poses and props: the jobs made again see them
+    js = [j for j in jobs(sb, ch["id"], items, folder, W, H) if j["plate"] and not j["missing"]]
     log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
     made = []
     for j in render(js, folder, log):

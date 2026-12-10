@@ -78,6 +78,8 @@ def test_make_writes_the_clip_and_the_picture_and_leaves_the_rest(tmp_path, monk
     monkeypatch.setattr(cutout_scene, "render", fake_render)
     monkeypatch.setattr(cutout_scene, "compose", fake_compose)
     monkeypatch.setattr(cutout_scene, "faces", fake_faces)
+    from app import poses
+    monkeypatch.setattr(poses, "set_poses", lambda sb_, scenes, ask=None, log=None: 0)
     monkeypatch.setattr(rig, "_seconds", lambda wav: 3.0)
     monkeypatch.setattr(lipsync, "speech", lambda text: (0.0, 1.0))
     logs = []

@@ -128,6 +128,8 @@ def cut_person(p, cam, n):
     p["_seen"] = side_seen(p, cam)
     view = VIEW_OF[p["_seen"]]
     path = (p.get("cuts") or {}).get(view) or (p.get("cuts") or {}).get("body")
+    if p["_seen"] == "front" and p.get("pose_cut") and os.path.exists(p["pose_cut"]):
+        path = p["pose_cut"]   # the director's pose for this scene, drawn from the front (poses.py)
     if not path or not os.path.exists(path):
         return None
     img = bpy.data.images.load(path)
@@ -185,6 +187,46 @@ def cut_person(p, cam, n):
             if wgt > 0:
                 g.add([v.index], wgt, "REPLACE")
     return ao
+
+
+def cut_prop(pr, cam, n):
+    """A thing the story shows (poses.py: the incense stick on the counter), its cut-out on a plane standing where it
+    is, its real height, turned to the camera."""
+    if not os.path.exists(pr.get("cut") or ""):
+        return None
+    img = bpy.data.images.load(pr["cut"])
+    w, h = img.size
+    H = float(pr["height"])
+    bpy.ops.mesh.primitive_plane_add(size=1)
+    pl = bpy.context.active_object
+    pl.name = f"prop{n}"
+    pl.scale = (H * w / h, H, 1)
+    bpy.ops.object.transform_apply(scale=True)
+    for v in pl.data.vertices:
+        v.co.y += H / 2
+    pl.rotation_euler = (math.pi / 2, 0, 0)
+    bpy.ops.object.transform_apply(rotation=True)
+    base = Vector((pr["x"], pr["y"], pr["z"]))
+    d = cam.location - base
+    pl.location, pl.rotation_euler = base, (0, 0, math.atan2(d.y, d.x) + math.pi / 2)
+    m = bpy.data.materials.new(f"propm{n}")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    o = nt.nodes.new("ShaderNodeOutputMaterial")
+    tx = nt.nodes.new("ShaderNodeTexImage")
+    tx.image = img
+    em = nt.nodes.new("ShaderNodeEmission")
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mx = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tx.outputs[0], em.inputs[0])
+    nt.links.new(tx.outputs[1], mx.inputs[0])
+    nt.links.new(tr.outputs[0], mx.inputs[1])
+    nt.links.new(em.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], o.inputs[0])
+    pl.data.materials.append(m)
+    print("PROP", pr.get("what"), round(pr["x"], 2), round(pr["y"], 2), round(pr["z"], 2), flush=True)
+    return pl
 
 
 def puppet_frame(ao, f, seed):
@@ -248,6 +290,8 @@ def run(j):
             pups.append((p, ao, k * 1.7))
         else:
             print("CUT_NONE", p["who"], flush=True)
+    for k, pr in enumerate(j.get("props") or []):
+        cut_prop(pr, cam, k)
     for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
         try:
             sc.render.engine = eng
