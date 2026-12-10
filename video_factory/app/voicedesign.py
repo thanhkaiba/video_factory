@@ -40,16 +40,18 @@ def _key(engine: str) -> str:
     return providers.key_for(p) if p else ""
 
 
-def _lines_of(scenes: list[dict], name: str) -> list[str]:
-    """What the character says in this video, in order (their quoted lines)."""
+def _lines_of(scenes: list[dict], name: str, roster: list[dict] | None = None) -> list[str]:
+    """What the character says in this video, in order (their quoted lines) - under any of their names (a variant
+    such as "Cường (áo trắng)" is the same man)."""
     from . import jobs
 
+    me = (lambda w: cast.person(w, roster) == name) if roster else (lambda w: w == name)  # noqa: E731
     out = []
     for sc in scenes:
-        if name not in (sc.get("speakers") or []):
+        if not any(me(w) for w in sc.get("speakers") or []):
             continue
         for who, t, _d, quote in jobs.split_lines(sc.get("spoken") or sc.get("narration") or "", sc.get("speech") or []):
-            if quote and who == name:
+            if quote and who and me(who):
                 out.append(t)
     return out
 
@@ -62,7 +64,7 @@ def write(ch: dict, people: list[dict], scenes: list[dict], narrator: bool = Fal
     lang = (ch.get("config") or {}).get("language") or "vi"
     rows = []
     for c in people:
-        said = " ".join(_lines_of(scenes, c["name"]))[:500]
+        said = " ".join(_lines_of(scenes, c["name"], cast.load(ch.get("id"))))[:500]
         rows.append(f"- {c['name']}: timbre {c.get('timbre') or '?'}; looks: {str(c.get('look') or '')[:200]}; talks: "
                     f"{str(c.get('voice') or '')[:200]}; lines in this video: {said or '(none)'}")
     out = script._ask(

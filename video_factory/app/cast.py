@@ -13,6 +13,24 @@ from pathlib import Path
 from . import config
 
 
+_VARIANT = re.compile(r"^(.+?)\s*\(([^()]+)\)\s*$")
+
+
+def person(name: str, people: list[dict]) -> str:
+    """The one person a cast name stands for. A variant - "Cường (áo trắng)", "Khoát (lúc trẻ)" - is its base
+    character: the same man in the story, with one voice; only the picture's look differs. Tập 5 (2026-12-10) listed
+    Cường under three names and the voice step was about to design three voices for one man. A name is a variant when
+    its cast entry says `variant_of`, or when it is "Base (label)" and Base is in the cast."""
+    name = str(name or "").strip()
+    for c in people:
+        if c.get("name") == name and c.get("variant_of"):
+            return str(c["variant_of"])
+    m = _VARIANT.match(name)
+    if m and any(c.get("name") == m.group(1).strip() for c in people):
+        return m.group(1).strip()
+    return name
+
+
 def _dir(cid: int) -> Path:
     d = config.DATA / "cast" / str(cid)
     d.mkdir(parents=True, exist_ok=True)
