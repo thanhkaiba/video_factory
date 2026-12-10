@@ -1279,8 +1279,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         # someone the scene does not need, cut by the frame's side (or, in a wide shot, by its foot: nearer than the
         # frame takes in), steps out of the shot: a stranger's half body at the edge belongs to no one in the scene
         # (Tập 5 demo scene 4, the owner: the old villager at the right edge "k ăn nhập vs cảnh... rất vô hồn")
+        # (a stranger only: a named character leaving the queue between two shots is a fault of its own - Bà Sửu at
+        # the edge of the same scene's wide shot was cleared with it, the next scene she laughs in the queue)
         need_ = {shot["on"], shot.get("over"), *(sc.get("speakers") or []), *(sc.get("cast") or [])}
-        edge_ = sorted(f["who"] for f in out["people"] if f["who"] not in need_ and floorplan.cut_by_frame(f, aspect, shot["frame"] == "wide"))
+        edge_ = sorted(f["who"] for f in out["people"] if f["who"] not in need_ and rig._base(f["who"]) not in tall
+                       and floorplan.cut_by_frame(f, aspect, shot["frame"] == "wide"))
         if edge_:
             out = {**out, "people": [f for f in out["people"] if f["who"] not in edge_]}
             shot = {**shot, "cleared": sorted({*(shot.get("cleared") or []), *edge_})}
