@@ -58,8 +58,45 @@ class ClipTriesAndFlags(unittest.TestCase):
 
 class DirectorClipRules(unittest.TestCase):
     def test_motion_clips_framed_tight_and_ground_objects_stay_still(self):
-        self.assertIn("framed tight with a closed background", sets.SHOT_RULES)
+        self.assertIn("with a closed background", sets.SHOT_RULES)
         self.assertIn("A thing lying on the ground", sets.SHOT_RULES)
+        self.assertIn("stays exactly where it lies", sets.SHOT_RULES)
+
+    def test_every_scene_a_short_clip_with_a_still_camera_and_conversation_cutting(self):
+        # the owner's choice 2026-12-10 (Hiên Nhà 199x): no stills, one small action, camera still, cut a conversation
+        self.assertIn("EVERY scene is a short moving clip", sets.SHOT_RULES)
+        self.assertIn("The camera stands STILL", sets.SHOT_RULES)
+        self.assertIn("CUTTING A CONVERSATION", sets.SHOT_RULES)
+        self.assertEqual(sets.SETS_SCHEMA["properties"]["shots"]["items"]["properties"]["clip"]["enum"], ["lipsync", "motion"])
+        self.assertIn("one outfit", sets.VARIANT_RULES.lower())
+        self.assertIn("l) the light is the story's hour", sets.SCENE_RULES)
+
+
+class ShotProblems(unittest.TestCase):
+    def test_shot_reverse_shot_is_not_a_repeat(self):
+        from app.pipeline import script
+
+        sc = lambda shot, cast, place="yard": {"shot": shot, "cast": cast, "place": place, "image_prompt": "x"}   # noqa: E731
+        scenes = [sc("wide", ["A", "B"]), sc("medium", ["A", "B"]), sc("close", ["A"], ""), sc("close", ["B"], ""),
+                  sc("medium", ["A", "B"]), sc("close", ["A"], ""), sc("close", ["A"], "")]
+        got = script.shot_problems(scenes)
+        self.assertNotIn(3, got)   # close on A, then close on B
+        self.assertNotIn(4, got)   # back to the two-shot in the same conversation
+        self.assertIn(6, got)      # the same person in the same framing twice
+
+    def test_back_in_a_place_from_the_same_position_is_still_flagged(self):
+        from app.pipeline import script
+
+        sc = lambda shot, place: {"shot": shot, "cast": ["A"], "place": place, "image_prompt": "x"}   # noqa: E731
+        got = script.shot_problems([sc("wide", "yard"), sc("medium", "kitchen"), sc("wide", "yard")])
+        self.assertIn(2, got)
+
+
+class CutsByDefault(unittest.TestCase):
+    def test_new_channels_cut_straight(self):
+        from app import db
+
+        self.assertEqual(db.CHANNEL_DEFAULTS["transition"], "cut")
 
 
 if __name__ == "__main__":

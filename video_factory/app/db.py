@@ -171,7 +171,7 @@ CHANNEL_DEFAULTS = {
     "dialogue_drama": False,   # the characters speak their own lines (own voices, no "X nói:"); the narrator only links
     "close_framing": False,  # every scene framed close and simple (faces, hands, one or two people): for channels that animate every scene
     "watermark": False,  # the channel's round badge (brand.py: from its profile picture) in the video's top-left corner
-    "transition": "mix",  # mix | fade | slide | zoom | cut
+    "transition": "cut",  # mix | fade | slide | zoom | cut - hard cuts, as animated films cut (owner, 2026-12-10)
     "look": "none",  # none | cinematic | warm | cool | vintage | bw
     "history_marks": False,
     "parallax": False,

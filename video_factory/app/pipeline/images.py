@@ -811,7 +811,9 @@ def clip_size(fmt: str, most: int = 720) -> tuple[int, int]:
 CLIP_TAIL = ("The movement described is clear and full, as an animator would draw it; only the people already in the "
              "picture move; every object stays where it is unless the words move it; the same faces and the same number of "
              "people from the first frame to the last; the paths, doorways, fields and background stay quiet and empty as "
-             "in the first frame; the camera moves only slowly.")
+             "in the first frame; the camera stays still, like a camera on a tripod.")
+# (the camera still in every clip and the view changed by the cut: the owner's choice 2026-12-10, from the animated
+# channel "Hiên Nhà 199x" - 408 shots, none with a camera move)
 
 
 def _clip_workflow(image_name: str, prompt: str, fmt: str, seed: int | None) -> dict:

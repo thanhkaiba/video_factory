@@ -146,13 +146,15 @@ class SetsTest(unittest.TestCase):
                          {"narration": "Năm ấy Khoát mới hai mươi.", "image_prompt": "", "shot": "wide", "cast": ["Khoát"], "video_prompt": "old"}]}
         out = {"places": [], "objects": [], "fixes": [],
                "variants": [{"name": "Khoát", "label_vi": "lúc trẻ", "look": "a lean man of 20, thick black hair", "scenes": [2]}],
-               "shots": [{"index": 0, "clip": "still", "camera": "pan_up", "video_prompt": "", "acting": []},
+               "shots": [{"index": 0, "clip": "still", "camera": "pan_up", "video_prompt": "Lân pours tea, the camera steady.", "acting": []},
                          {"index": 1, "clip": "lipsync", "camera": "zoom_in", "video_prompt": "", "acting": [{"who": "Khoát", "face": "furious, jaw clenched"}]},
                          {"index": 2, "clip": "motion", "camera": "zoom_in", "video_prompt": "He swings a hoe into the dry earth.", "acting": []}]}
         with mock.patch("app.pipeline.script._ask", return_value=out), mock.patch("app.pipeline.script._system", return_value=""):
             got = sets.plan(self.ch, sb, lambda m: None)
         a, b, c = sb["scenes"]
-        self.assertEqual((a["clip"], a["motion"]), ("still", "pan_up"))   # two people talking: a still with a pan to the sky
+        # every scene a clip (owner, 2026-12-10): an old "still" answer moves; its camera move is kept for a clip that fails
+        self.assertEqual((a["clip"], a["motion"], a["video_prompt"]), ("motion", "pan_up", "Lân pours tea, the camera steady."))
+        self.assertEqual(b["motion"], "zoom_in")
         self.assertEqual(b["acting"], {"Khoát": "furious, jaw clenched"})
         self.assertEqual(c["video_prompt"], "He swings a hoe into the dry earth.")
         self.assertEqual(c["cast_as"], {"Khoát": "Khoát (lúc trẻ)"})

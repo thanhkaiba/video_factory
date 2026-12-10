@@ -1056,6 +1056,15 @@ SHOTS = {
     "pov": "what a character sees, from their own eyes; their face is not in the picture",
     "aerial": "from high above, looking down on the land, a river, a city, a fleet or an army",
 }
+# how a conversation is cut (the owner's choice 2026-12-10, from the animated channel "Hiên Nhà 199x"; the director's
+# full version is sets.SHOT_GRAMMAR)
+SHOT_GRAMMAR_SHORT = (
+    "open on a wide or establishing view of where they are, then the two together (medium or over_shoulder), then the "
+    "one who speaks, and cut to the one who listens reacting; back and forth between them from the same few camera "
+    "positions so the viewer never loses where everyone stands; a wide again when someone comes, goes or the talk turns")
+# framings that cut back and forth between two people (shot / reverse shot): the same framing twice in a row is right
+# there when the second shows someone else
+REVERSE_SHOTS = ("close", "medium", "over_shoulder")
 MOTIONS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "push_tl", "push_tr", "push_bl", "push_br", "drift_diag", "punch_in")
 
 # How a character's lines are coloured when one narrator voice plays everyone: a small shift in pitch (semitones)
@@ -1201,14 +1210,17 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "Your job is to make every prompt a complete, literal description of its own picture.\n\n"
         "First decide, for the whole video: `setting` (country, era, kind of home or place, in one or two sentences) "
         "and `cast` - every person who appears more than once, each with ONE fixed look written as a reusable phrase "
-        "(age, gender, nationality, build, hair, face, exact clothing with colours). Keep the look identical across "
-        "scenes unless the story changes it.\n\n"
+        "(age, gender, nationality, build, hair, face, exact clothing with colours), with one signature piece in a clear "
+        "colour nobody else wears so the viewer knows them at a glance. Keep the look - the same outfit - identical "
+        "across scenes unless the story itself turns on a change of clothes.\n\n"
         "Then write `prompts`, one per scene index, in English, 45-90 words each: who is in the picture (paste each "
         "cast member's full look, never a name, role word or pronoun on its own; say how many people there are; a "
         "hat, helmet, scarf or glasses of the look stays on unless the narration has it taken off), "
         "what exactly they are doing at this moment of the narration and their expressions, the object or detail "
         "the moment turns on, the concrete place and time of day, then framing (close-up, medium shot, wide) and "
-        "lighting. Show the literal event the narration describes at that point, including what a viewer needs to "
+        "lighting - the light of the story's hour and weather, the same in every scene of one stretch (soft even "
+        "daylight with gentle shadows and clear true colours for day scenes), never a mood light (golden rim light, "
+        "dark dramatic shadows) that makes one scene look unlike its neighbours. Show the literal event the narration describes at that point, including what a viewer needs to "
         "recognise the story beat; Objects stay objects: never give a thing eyes, a face or a mouth unless the story says it is alive. A thing named after an animal or a body part is described by how it looks, not by its name (a \"cat's-eye marble\" / \"bi mắt mèo\" is a clear glass marble with a coloured twisted swirl inside; a \"dog-ear\" is a folded page corner), because the image model draws the words literally. No metaphors, no split panels, no text, captions, speech bubbles, logos or "
         "watermarks. Do not mention art style or rendering - it is appended automatically. Keep a current prompt's "
         "idea when it already fits the narration; replace it when it is vague, generic or shows something else. "
@@ -1344,10 +1356,13 @@ def direct_images(ch: dict, sb: dict, log=print, known_cast: list[dict] | None =
         "or group_back shots, chosen where the narration is about a place, an object, an action or a crowd; (2) at "
         "most three people with visible faces in any picture: for a family meal or a crowd use group_back, a top-down "
         "view of the tray and hands, or one face in focus with the others blurred, and still say the exact headcount; "
-        "(3) close shots only for the moments that carry emotion, about one scene in six; (4) never the same shot type "
-        "twice in a row, and establishing + wide together at most 3 scenes in 10 - use low_angle, over_shoulder, pov, aerial, "
-        "hands and object to vary the eye; scenes in the same place are seen from DIFFERENT camera positions (from the "
-        "water, from the bank, from above, from ground level, through reeds or a doorway), never twice from the same spot; "
+        "(3) close shots for the one who speaks a line that matters and for the face of the one who listens and reacts, "
+        "about one scene in four; (4) never the same shot type twice in a row except shot / reverse shot between two people "
+        "talking (close on one, then close on the other), and establishing + wide together at most 3 scenes in 10 - use low_angle, over_shoulder, pov, aerial, "
+        "hands and object to vary the eye; a conversation is cut the way animated films cut it: "
+        + SHOT_GRAMMAR_SHORT
+        + "; outside a conversation, scenes in the same place are seen from DIFFERENT camera positions (from the "
+        "water, from the bank, from above, from ground level, through reeds or a doorway); "
         "start every prompt with its subject and action, never with 'Medium shot of' / 'Close view of' - the framing words "
         "go near the end; (5) pick 1-3 story objects (a tin can, a pot, a sweet potato...) and describe each one "
         "identically every time it appears, so it carries the story from scene to scene; (6) write every cast look "
@@ -1518,14 +1533,22 @@ def shot_problems(scenes: list[dict], openers: bool = True) -> dict[int, str]:
     models then copy into a row of look-alike pictures). {scene index: what is wrong}."""
     n, out = len(scenes), {}
     last_at: dict[str, str] = {}
+    last_place = ""
     for i, sc in enumerate(scenes):
         shot, place = sc.get("shot") or "", sc.get("place") or ""
-        if i and shot and shot == scenes[i - 1].get("shot"):
+        prev = scenes[i - 1] if i else {}
+        # shot / reverse shot: close on one, close on the other is how a conversation is cut, not a repeat
+        reverse = shot in REVERSE_SHOTS and set(sc.get("cast") or []) != set(prev.get("cast") or [])
+        if i and shot and shot == prev.get("shot") and not reverse:
             out[i] = f"the same framing ({shot}) as the scene before"
-        if place and shot and last_at.get(place) == shot and i not in out:
+        # back in a place after somewhere else; a conversation going on in one place returns to its few camera positions
+        # (a close face or object has no place: the story is still where it was)
+        back = last_place != place
+        if place and shot and back and last_at.get(place) == shot and i not in out:
             out[i] = f"{place} again from the same position ({shot}) as the last time the story was there"
         if place:
             last_at[place] = shot
+            last_place = place
         if openers and FRAMING_OPENERS.match(sc.get("image_prompt") or "") and i not in out:
             out[i] = "the prompt leads with its framing words instead of its subject"
     far = [i for i, sc in enumerate(scenes) if sc.get("shot") in FAR]
@@ -1752,7 +1775,9 @@ DIALOGUE_DRAMA = (
     "character's mouth moves on it, while the narrator's voice reads the rest. So: (1) about HALF the running time is "
     "dialogue - the conflict, the secrets and who each person is come out in what they say to each other, in quarrels, "
     "hints, lies and silences, not in the narrator's explanations; (2) every spoken line is in quotation marks “...”, "
-    "one or two short sentences (under about 10 seconds aloud), alone in its scene: a dialogue scene holds the quoted "
+    "one or two short sentences (under about 6 seconds aloud - each scene is one short cut of picture, about 3 "
+    "seconds; a longer speech is split at a sentence end into two scenes, each its own quoted line by the same "
+    "speaker, so the picture can cut to the listener between them), alone in its scene: a dialogue scene holds the quoted "
     "line and nothing else; (3) NEVER introduce a line with a speech tag (no 'Huệ nói:', 'bà hỏi:', 'Thảo đáp:', "
     "'chị gắt:') - the voice and the picture tell who speaks; `speakers` names the speaker of each quoted line; (4) "
     "the narrator only does what pictures and dialogue cannot: the time and place, what nobody saw, what happened "

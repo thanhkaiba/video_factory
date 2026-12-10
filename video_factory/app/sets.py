@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from . import activity, cast, config, cutout, floorplan, layout, llm
+from .pipeline.script import SHOTS
 
 RULES = 1   # how a character set is drawn: a set approved under older rules is still kept (the owner approved it)
 VIEWS = ("portrait", "front", "left", "right", "back")
@@ -189,7 +190,11 @@ def give_marks(ch: dict, sb: dict, names: list[str], log, notes: dict[str, str] 
         "and colour of the top. Nothing below the shoulders.\n"
         "- `marks_vi`: 3-4 short Vietnamese phrases, the signs that tell this person apart at a glance (dáng người, "
         "màu và kiểu tóc, màu áo chủ đạo, một nét riêng).\n"
-        "Rules: no two characters share the main colour of their top, nor the same hair colour AND style, nor the same "
+        "Rules: ONE outfit for the whole series, and in it one signature piece in a clear colour of its own (a maroon "
+        "diamond-pattern sweater vest, an olive-green pith helmet, a navy zip jacket, a turmeric-yellow blouse) that "
+        "nobody else wears - worn and patched as life leaves it, but never faded so pale that it reads grey from across "
+        "the yard: the viewer knows them by it at a glance, as in a good animated series; no two characters share the "
+        "main colour of their top, nor the same hair colour AND style, nor the same "
         "build AND height; a sign seen from afar or from behind for each (a bun, a stoop, a bald crown, a big frame, a "
         "patched shoulder). Say how the top is worn (tucked into the trousers, or loose over them) and whether a hat "
         "is always on, so no picture tucks or uncovers it by chance. Keep each person's age, gender, role and the time and place of the story "
@@ -236,8 +241,8 @@ SETS_SCHEMA = {"type": "object", "properties": {
         "name": {"type": "string"}, "label_vi": {"type": "string"}, "look": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "integer"}}},
         "required": ["name", "label_vi", "look", "scenes"], "additionalProperties": False}},
     "shots": {"type": "array", "items": {"type": "object", "properties": {
-        "index": {"type": "integer"}, "clip": {"type": "string", "enum": ["lipsync", "motion", "still"]},
-        "camera": {"type": "string", "enum": list(CAMERA)}, "video_prompt": {"type": "string"},
+        "index": {"type": "integer"}, "clip": {"type": "string", "enum": ["lipsync", "motion"]},
+        "shot": {"type": "string"}, "camera": {"type": "string", "enum": list(CAMERA)}, "video_prompt": {"type": "string"},
         "acting": {"type": "array", "items": {"type": "object", "properties": {"who": {"type": "string"}, "face": {"type": "string"}},
                                               "required": ["who", "face"], "additionalProperties": False}},
         "people": {"type": "array", "items": {"type": "object", "properties": {
@@ -249,42 +254,53 @@ SETS_SCHEMA = {"type": "object", "properties": {
             "what": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
             "required": ["what", "x", "y", "w", "h"], "additionalProperties": False}},
         "horizon": {"type": "number"}, "restage": {"type": "boolean"}},
-        "required": ["index", "clip", "camera", "video_prompt", "acting", "people", "things", "horizon", "restage"], "additionalProperties": False}}},
+        "required": ["index", "clip", "shot", "camera", "video_prompt", "acting", "people", "things", "horizon", "restage"], "additionalProperties": False}}},
     "required": ["places", "objects", "fixes", "variants", "shots"], "additionalProperties": False}
 
-# how the director chooses between a talking clip, a moving clip and a still with a camera move (the owner, 2026-12-06:
-# "not every scene needs a clip, even with characters in it - make it good, not forced")
+# how every scene is shot. The owner, 2026-12-10, after Tập 4 (stills between clips "rất loạn") and a study of the
+# animated channel "Hiên Nhà 199x" (408 shots in 20 min: every one moving, about 3 s, one small action, the camera
+# still, hard cuts, conversations cut wide -> two-shot -> speaker -> listener): every scene is a short clip.
+SHOT_GRAMMAR = (
+    "CUTTING A CONVERSATION, as animated films do: when the story comes to a place, open on a `wide` or `establishing` "
+    "view that shows where we are and who is there; then the two people together (`medium` two-shot from the side, or "
+    "`over_shoulder`); then the one who speaks (`close` or `medium`), and cut to the one who LISTENS while the line "
+    "goes on or right after it - their face reacting (frowns, looks down, holds back a laugh) tells the viewer what "
+    "the line means. Back and forth between the two (shot / reverse shot), the camera returning to the same few "
+    "positions so the viewer never loses where everyone stands; a `wide` again when someone comes in, leaves or the "
+    "talk turns. A cutaway to the thing they talk about (`object`, `hands`) gives the eye a rest. The same framing "
+    "twice in a row is right for shot / reverse shot between two people (close on one, close on the other); never "
+    "the same person in the same framing twice in a row.")
 SHOT_RULES = (
-    "For EVERY scene choose how it is shown, as the best film director would, for the story and its rhythm. Ask one "
-    "question: can a still picture, with your craft (what it frames, the moment it catches, the camera move towards "
-    "what matters), make the viewer see what happens? Then a still. If what happens is only understood when it moves "
-    "(a throw, a fall, a slap, a turn away, rain beginning, a face breaking as she speaks), a clip - and then the clip "
-    "must truly show that movement. Never a clip just because people are in the picture, never a still that hides "
-    "what happens:\n"
-    "- `lipsync`: the face of the one speaking is large in frame and the line matters (a confession, a threat, the "
-    "turn of the story, a strong feeling). Most lines are NOT this: a line heard over a picture of the two people, or "
-    "over the place, is often better.\n"
-    "- `motion`: something must visibly happen that a still cannot carry (a stake thrown over the fence, someone "
-    "running, rain starting, a door slammed). `video_prompt`: one plain sentence in positive words - only who moves and "
-    "how and what stays still, the camera steady or slowly pushing in (the clip model draws every thing a sentence "
-    "names, even after 'no' or 'nobody': name only what is there). Whatever moves has its cause in the sentence: a "
-    "hand that holds it, or the frame edge it comes in from, on the side the story sends it from ('the stake flies in "
-    "over the fence from the right edge and lands at her feet'). An object never drops, rises, rolls or bounces with "
-    "nothing behind it - the owner found a stake that jumped up off the bricks by itself frightening (Tập 4 scene 1). "
-    "A motion clip is framed tight with a closed background (hands at work, a face, a wall or hedge behind): over an "
-    "open gate, a yard, a doorway or a field the clip model walks strangers in (Tập 4 scenes 22, 46, 83). A thing "
-    "lying on the ground that the moment is about (a stake, a basket set down) is a still: the clip model makes it "
-    "vanish or reshape (Tập 4 scenes 1, 18, 83).\n"
-    "- `still`: everything else - a picture with a camera move (`camera`): a slow zoom on two people looking at each "
-    "other while they talk, a pan up to the sky as a day ends, a pan across the yard. Talk heard over a still is "
-    "normal and good.\n"
-    "A good episode mixes them: a run of stills, a few motion clips where the action is, lipsync for the few lines "
-    "that carry the story. Neighbouring stills never repeat the same camera move. `video_prompt` is '' for still. For "
-    "lipsync it is one sentence of how the speaker's BODY acts the line besides the lips - one or two clear movements "
-    "with their speed and direction (leans forward and jabs a finger at her, turns her face away and lowers her eyes, "
-    "slaps the tray with her palm), and 'the camera steady': the lips alone make a clip that stands still. Never a "
-    "camera move in a lipsync clip - the lip-sync model makes 'pushing in' a sudden jump to a close-up halfway through "
-    "(Tập 4: 5 of 22 such clips jumped, none of the 16 steady ones).\n"
+    "EVERY scene is a short moving clip (about 3 seconds of picture per cut): never a still picture, because stills "
+    "between clips look dead and the episode reads as a mess. What moves is SMALL and ONE thing - a single action a "
+    "person really does in two or three seconds: pours tea, lifts the cup, turns her head to him, points at the gate, "
+    "shakes his head, wipes her hands on her shirt, steps through the doorway, lowers his eyes; for a picture without "
+    "people, the life of the place (steam rising from the pot, leaves stirring, the ducks waddling, smoke from the "
+    "kitchen roof). Never a big action in one clip (a fight, a chase, a throw across the yard, a fall): break it into "
+    "small clips of one step each - the hand grabs the stake; the stake lands by her feet; her face. The camera stands "
+    "STILL in every clip: no pan, no zoom, no push; the change of view is the CUT to the next scene.\n"
+    "- `lipsync`: the one who speaks is seen from the front or three-quarter, face large enough for the mouth to read "
+    "(`close` or `medium`), saying their own line in this scene.\n"
+    "- `motion`: every other scene - the listener reacting, two people seen together, the place, an object, hands at "
+    "work, someone walking in.\n"
+    "`video_prompt` for both: one plain sentence in positive words of the ONE small movement, its speed and "
+    "direction, who stays still, and 'the camera steady' (the clip model draws every thing a sentence names, even after "
+    "'no' or 'nobody': name only what is there). For lipsync it is how the speaker's BODY acts the line besides the "
+    "lips (leans forward and jabs a finger at her, turns her face away and lowers her eyes): the lips alone make a clip "
+    "that stands still. Whatever moves has its cause in the sentence: a hand that holds it, or the frame edge it comes "
+    "in from, on the side the story sends it from ('the stake flies in over the fence from the right edge and lands "
+    "at her feet'). An object never drops, rises, rolls or bounces with nothing behind it - the owner found a stake "
+    "that jumped up off the bricks by itself frightening (Tập 4 scene 1). A thing lying on the ground that the moment "
+    "is about (a stake, a basket set down) stays exactly where it lies: the sentence says it lies still and the "
+    "movement is someone else's (the clip model makes a moving ground object vanish or reshape: Tập 4 scenes 1, 18, "
+    "83). Frame a clip with a closed background where you can (a wall, a hedge, the house front behind the people): "
+    "over an open gate, a yard or a field the clip model walks strangers in (Tập 4 scenes 22, 46, 83), so there the "
+    "sentence names who is in the picture and that the rest of the place stays empty and still.\n"
+    "`shot`: the framing of this scene (one of: " + ", ".join(SHOTS) + "), chosen by the conversation cutting below; "
+    "when it differs from the scene's current framing, rewrite that scene's picture description in `fixes` for the new "
+    "framing (otherwise the old framing stands). `camera`: the slow move used only if this clip cannot be made (the "
+    "picture is shown alone then); neighbouring scenes never repeat it.\n"
+    + SHOT_GRAMMAR + "\n"
     "`acting`: for each character in the picture whose face must show something (crying, furious, scared, laughing, "
     "ashamed), `who` (their name as in the scene) and `face`: English words for the expression and body language "
     "('crying, tears on her cheeks, mouth trembling, shoulders hunched'). Leave it empty for calm faces.\n"
@@ -315,7 +331,9 @@ VARIANT_RULES = (
     "grown old): `name` exactly as in the cast, `label_vi` (short Vietnamese: 'lúc trẻ', 'lúc nhỏ', 'lúc già'), `look` "
     "(45-80 words of English: their age then, the same face features, hair colour and style of that time, the clothes "
     "of that time) and the `scenes`. Write those scenes' picture descriptions in `fixes` with that look. None when "
-    "every scene shows the character at the same age.")
+    "every scene shows the character at the same age. Never a variant only for other clothes (dressed up for a visit, "
+    "a white shirt for the market): each character keeps their ONE outfit in every scene so the viewer always knows "
+    "them - only a costume the story itself turns on (a wedding dress, a soldier's uniform when he leaves) changes it.")
 
 # what the owner found wrong in the pictures of Rơm Vàng Tập 4 (2026-12-06), for the director to correct in the scenes
 SCENE_RULES = (
@@ -344,7 +362,12 @@ SCENE_RULES = (
     "j) a scene in another place shows only that place: nothing of the scene before (its people, food, objects, light) "
     "comes along unless the story brings it; "
     "k) back in a place seen before, the people and things are where they were left there, as the story left them, "
-    "even after scenes elsewhere - unless the story has moved them (another day, someone got up, walked off).")
+    "even after scenes elsewhere - unless the story has moved them (another day, someone got up, walked off); "
+    "l) the light is the story's hour and weather and nothing else: every scene of one stretch (the same place and "
+    "time) has the same light - for day scenes soft even daylight with gentle shadows, the colours clear and true; "
+    "never a light chosen for mood alone (golden rim light, dark dramatic shadows, a coloured glow) that makes one "
+    "scene look unlike its neighbours; the light changes only when the story's time changes (dusk comes, a lamp is "
+    "lit).")
 
 
 def side_breaks(scenes: list[dict], shots: dict[int, dict]) -> list[str]:
@@ -2186,11 +2209,21 @@ def plan(ch: dict, sb: dict, log) -> dict:
             for i in idx:
                 props.setdefault(i, []).append(name)
     fixed = 0
+    rewritten: set[int] = set()
     for f in out.get("fixes") or []:
         i = int(f.get("index", -1))
         if 0 <= i < len(scenes) and len(str(f.get("image_prompt") or "")) > 40:
             scenes[i]["image_prompt"] = " ".join(str(f["image_prompt"]).split())
+            rewritten.add(i)
             fixed += 1
+    reframed = 0
+    for x in out.get("shots") or []:   # the conversation cutting (SHOT_GRAMMAR): a new framing only with its new words
+        i = int(x.get("index", -1))
+        if 0 <= i < len(scenes) and x.get("shot") in SHOTS and x["shot"] != scenes[i].get("shot") and i in rewritten:
+            scenes[i]["shot"] = x["shot"]
+            reframed += 1
+    if reframed:
+        log(f"Đạo diễn đổi khung hình {reframed} cảnh theo cách cắt hội thoại (toàn cảnh → hai người → người nói → người nghe).")
     if fixed:
         log(f"Đạo diễn sửa mô tả ảnh của {fixed} cảnh (người được nói tới phải có mặt, đồ vật theo tình huống, phong tục...).")
     names = {x for sc in scenes for x in sc.get("cast") or []}
@@ -2210,10 +2243,11 @@ def plan(ch: dict, sb: dict, log) -> dict:
             sc.pop(k_, None)
         x = shots.get(i)
         if x:
-            sc["clip"] = x.get("clip") or "still"
-            if x.get("camera") in CAMERA and sc["clip"] == "still":
+            # every scene a clip (SHOT_RULES); a lipsync scene nobody can be heard speaking in moves without lip sync
+            sc["clip"] = x.get("clip") if x.get("clip") in ("lipsync", "motion") else "motion"
+            if x.get("camera") in CAMERA:   # the picture's move if its clip cannot be made
                 sc["motion"] = x["camera"]
-            if sc["clip"] in ("motion", "lipsync") and len(str(x.get("video_prompt") or "")) > 10:   # lipsync: how the body acts the line
+            if len(str(x.get("video_prompt") or "")) > 10:   # lipsync: how the body acts the line
                 sc["video_prompt"] = " ".join(str(x["video_prompt"]).split())
             acting = {str(a.get("who")): " ".join(str(a.get("face") or "").split())[:200] for a in x.get("acting") or [] if a.get("who") and a.get("face")}
             if acting:
@@ -2232,8 +2266,9 @@ def plan(ch: dict, sb: dict, log) -> dict:
             sc["cast_as"] = variant_of[i]
     fill_variants(scenes, sets["variants"])
     if shots:
-        n_ = {k_: sum(1 for sc in scenes if sc.get("clip") == k_) for k_ in ("lipsync", "motion", "still")}
-        log(f"Đạo diễn chọn cách quay: {n_['lipsync']} cảnh nhép miệng, {n_['motion']} cảnh clip chuyển động, {n_['still']} cảnh ảnh tĩnh có máy quay chuyển động.")
+        n_ = {k_: sum(1 for sc in scenes if (sc.get("clip") or "still") == k_) for k_ in ("lipsync", "motion", "still")}
+        log(f"Đạo diễn chọn cách quay: {n_['lipsync']} cảnh nhép miệng, {n_['motion']} cảnh clip chuyển động"
+            + (f", {n_['still']} cảnh chưa có lựa chọn (ảnh tĩnh)." if n_["still"] else "."))
     for i, sc in enumerate(scenes):
         sc.pop("setup", None)
         sc.pop("props", None)
