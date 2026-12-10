@@ -7,6 +7,7 @@ Run: blender -b --factory-startup --python cutout_bpy.py -- spec.json"""
 import json
 import math
 import os
+import shutil
 import sys
 
 import bpy
@@ -132,7 +133,22 @@ def cut_person(p, cam, n):
         path = p["pose_cut"]   # the director's pose for this scene, drawn from the front (poses.py)
     if not path or not os.path.exists(path):
         return None
+    seq = p.get("tex_frames") if p["_seen"] == "front" else None
+    if seq:   # a speaker's drawn mouths (facekit.py): one picture a frame, as an image sequence
+        d = p["_seq_dir"]
+        os.makedirs(d, exist_ok=True)
+        for k, src in enumerate(seq):
+            dst = os.path.join(d, f"{k + 1:04d}.png")
+            if os.path.exists(dst):
+                os.remove(dst)
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copyfile(src, dst)
+        path = os.path.join(d, "0001.png")
     img = bpy.data.images.load(path)
+    if seq:
+        img.source = "SEQUENCE"
     w, h = img.size
     H = float(p.get("height") or 1.6) * (.72 if p.get("pose") == "sit" else 1.0)
     Wd = H * w / h
@@ -152,6 +168,11 @@ def cut_person(p, cam, n):
     o = nt.nodes.new("ShaderNodeOutputMaterial")
     tx = nt.nodes.new("ShaderNodeTexImage")
     tx.image = img
+    if seq:   # frame f+1 of the scene shows picture f+1
+        tx.image_user.frame_duration = len(seq)
+        tx.image_user.frame_start = 1
+        tx.image_user.frame_offset = 0
+        tx.image_user.use_auto_refresh = True
     em = nt.nodes.new("ShaderNodeEmission")
     tr = nt.nodes.new("ShaderNodeBsdfTransparent")
     mx = nt.nodes.new("ShaderNodeMixShader")
@@ -229,13 +250,13 @@ def cut_prop(pr, cam, n):
     return pl
 
 
-def puppet_frame(ao, f, seed):
+def puppet_frame(ao, f, seed, fps=16.0):
     """Standing alive, each on their own rhythm: the weight shifting from foot to foot (a lean from the feet, the chest
     leaning back against it), breathing, the head tilting and now and then a nod. The person is a flat cut-out facing
     the camera: only a turn in its own plane shows (about the bones' Z here, the line of sight). The owner, 2026-12-10,
     on three people in a wide shot: "đứng như tượng" - the sway and the breathing were turns towards the camera and
     about the body's own axis, 1-1.5 degrees: nothing to be seen."""
-    t = f / 16.0
+    t = f / fps
     P = ao.pose.bones
     for bn in ("hips", "chest", "head"):
         P[bn].rotation_mode = "XYZ"
@@ -285,6 +306,7 @@ def run(j):
             o.data.materials.append(ho)
     pups = []
     for k, p in enumerate(j["people"]):
+        p["_seq_dir"] = j["out"] + f"_tex{k}"
         ao = cut_person(p, cam, k)
         if ao:
             pups.append((p, ao, k * 1.7))
@@ -318,15 +340,20 @@ def run(j):
     # box runs down past the chin, out of the frame: Bà Sửu's, Tập 5 demo scenes 15 and 19)
     fm = float(j.get("face_min") or 1e9)
     seen = {p["who"]: p.get("_seen") for p, _, _ in pups}
+    # (a speaker with drawn mouths moves as everyone does: the mouth is in their picture - facekit.py)
+    mouthed = {p["who"] for p, _, _ in pups if p.get("tex_frames") and p.get("_seen") == "front"}
     acts = sorted(w for w, b in heads.items() if seen.get(w) == "front" and b[2] - b[0] >= fm and b[0] >= 0 and b[1] >= 0
-                  and b[2] <= j["width"] and b[1] + (b[3] - b[1]) * .67 <= j["height"])
+                  and b[2] <= j["width"] and b[1] + (b[3] - b[1]) * .67 <= j["height"] and w not in mouthed)
     json.dump(acts, open(j["out"] + "_faces.json", "w", encoding="utf-8"), ensure_ascii=False)
-    talk = set(j.get("talk") or []) | set(acts)
+    json.dump(sorted(mouthed), open(j["out"] + "_mouthed.json", "w", encoding="utf-8"), ensure_ascii=False)
+    talk = (set(j.get("talk") or []) - mouthed) | set(acts)
     os.makedirs(j["out"], exist_ok=True)
+    fps = float(j.get("fps") or 16)
     for f in range(int(j.get("frames") or 49)):
+        sc.frame_set(f + 1)
         for p, ao, seed in pups:
             if p["who"] not in talk:
-                puppet_frame(ao, f, seed)
+                puppet_frame(ao, f, seed, fps)
         bpy.context.view_layer.update()
         sc.render.filepath = os.path.join(j["out"], f"{f:03d}.png")
         bpy.ops.render.render(write_still=True)

@@ -201,6 +201,7 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
                 p["pose_cut"] = str(poses.pose_file(cid, base, pose))
         j["people"] = [p for p in j["people"] if p.get("cuts")]
         j["frames"] = n
+        j["fps"] = CUT_FPS
         j["scene"] = i
         j["talk"] = [p["who"] for p in j["people"] if any(rig._base(s) == rig._base(p["who"]) for s in sc.get("speakers") or [])]
         j["face_min"] = FACE_MIN
@@ -385,7 +386,7 @@ def harmony(fg, bg):
     return tone
 
 
-def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
+def compose(j: dict, out_mp4: Path, talk=None, fps: int | None = None) -> Path:
     """The scene's clip: the plate warped to the shot behind the cut-out frames, a soft shadow under them, and on the
     still heads their acting faces (LivePortrait's clips, made from this clip's first frame: `talk`, {who: clip}, or the
     speaker's clip alone) - the speaker's laid last, with the sound of it. Also writes the first frame beside it
@@ -393,6 +394,7 @@ def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
     from PIL import Image, ImageDraw, ImageFilter
 
     W, H = j["width"], j["height"]
+    fps = int(fps or j.get("fps") or 16)
     plate = Image.open(j["plate"]).convert("RGB")
     bg = plate.transform((W, H), Image.PERSPECTIVE, warp(j["plate_cam"], j["camera"], plate.size, (W, H)), Image.BICUBIC)
     if float(j["camera"]["hfov"]) < 30:   # a long lens: the place behind out of focus, as a camera has it
@@ -441,6 +443,8 @@ def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
     if speaker:
         sp = talk[speaker]
         cmd += ["-i", str(sp["clip"] if isinstance(sp, dict) else sp), "-map", "0:v", "-map", "1:a?", "-shortest"]
+    elif j.get("sound") and Path(j["sound"]).exists():   # a speaker with drawn mouths: the scene's own voice
+        cmd += ["-i", str(j["sound"]), "-map", "0:v", "-map", "1:a", "-af", "apad", "-shortest"]
     subprocess.run(cmd + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", str(out_mp4)], check=True)
     return out_mp4
 
@@ -460,9 +464,10 @@ def face_items(j: dict, sc: dict, heads: dict, acts: list[str]) -> list[dict]:
     speaking (on the one the shot is on when nobody speaks)."""
     from . import acting
 
-    speaker = next((w for w in j.get("talk") or [] if w in heads), None)
+    said = next((w for w in j.get("talk") or [] if w in heads), None)
+    speaker = None if said in (j.get("mouthed") or []) else said   # drawn mouths: not LivePortrait's
     on = str((sc.get("staged") or {}).get("on") or "")
-    look_at = speaker or (on if on in heads else None)
+    look_at = said or (on if on in heads else None)
     delivery = next((str(x.get("delivery") or "") for x in sc.get("speech") or [] if x.get("delivery")), "") or str(sc.get("delivery") or "")
     out = []
     for w in [*([speaker] if speaker else []), *(a for a in acts if a != speaker and a in heads)]:
@@ -584,6 +589,15 @@ def dress(ch: dict, sb: dict, js: list[dict], log, check_cancel=lambda: None) ->
 
 
 # ---------------------------------------------------------------- a look at a thing
+CUT_FPS = 24      # the cut-out way's frames a second (Wan's 16 cut a mouth shape of 50 ms; no clip model to feed here)
+
+
+def cut_frames(seconds: float) -> int:
+    """A cut-out scene's frames: all of its voice and a breath after (no 4 s cap: that was Wan's - a 5 s line froze
+    on its last frame for its last second, Tập 5 demo scenes 13 and 17)."""
+    return int(math.ceil((max(.5, float(seconds or 3.0)) + .15) * CUT_FPS)) + 1
+
+
 INSERT_PUSH = .06   # how far an insert's camera pushes in over the scene (of the picture's size)
 
 
@@ -642,6 +656,32 @@ def make_insert(ch: dict, sb: dict, i: int, folder: Path, picture: Path, clip: P
     return True
 
 
+# ---------------------------------------------------------------- the speakers' mouths
+def mouths(ch: dict, sb: dict, j: dict, wav: Path, log=lambda m: None) -> list[str]:
+    """Each speaker of a job seen from the front gets their mouth shapes (facekit.kit, drawn once for the picture they
+    are cut from) and the picture of each frame (`tex_frames`), from Rhubarb's reading of the scene's voice. Returns
+    who got them."""
+    from . import facekit
+
+    shapes = None
+    got = []
+    looks = {c["name"]: c for c in [*(sb.get("cast") or []), *extras(ch["id"])] if isinstance(c, dict) and c.get("name")}
+    for p in j["people"]:
+        if p["who"] not in (j.get("talk") or []):
+            continue
+        pic = p.get("pose_cut") or (p.get("cuts") or {}).get("body") or (p.get("cuts") or {}).get("front")
+        if not pic or not Path(pic).exists():
+            continue
+        if shapes is None:
+            shapes = facekit.per_frame(facekit.cues(wav), int(j["frames"]), float(j.get("fps") or CUT_FPS))
+        c = looks.get(p.get("plays") or "") or {}
+        k = facekit.kit(ch, Path(pic), str(c.get("look") or p.get("plays") or p["who"]), log)
+        p["tex_frames"] = [k.get(v, k["X"]) for v in shapes]
+        got.append(p["who"])
+    j["sound"] = str(wav)
+    return got
+
+
 # ---------------------------------------------------------------- the step
 def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip, fmt: str, log, check_cancel=lambda: None) -> list[int]:
     """Every staged scene of `todo` made the cut-out way (a look at a thing: drawn from its plate, make_insert; not a
@@ -653,7 +693,7 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
     from .pipeline import images, lipsync
 
     W, H = images.size_for(fmt)
-    items = {i: rig.frames_for(rig._seconds(audio(i))) for i in todo
+    items = {i: cut_frames(rig._seconds(audio(i))) for i in todo
              if (sb["scenes"][i].get("staged") or {}).get("frame") not in (None, "insert")}
     made = []
     for i in todo:   # a look at a thing: drawn from the plate that shows it
@@ -680,6 +720,12 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
         log(f"Chưa chuyển được nét mặt của đạo diễn thành biểu cảm ({str(e)[:120]}).")
     dress(ch, sb, js, log, check_cancel)   # poses and props: the jobs made again see them
     js = [j for j in jobs(sb, ch["id"], items, folder, W, H) if j["plate"] and not j["missing"]]
+    for j in js:   # the speakers' drawn mouths, frame by frame from their words (facekit.py)
+        check_cancel()
+        try:
+            mouths(ch, sb, j, audio(j["scene"]), log)
+        except Exception as e:  # noqa: BLE001 - then LivePortrait moves their lips, as before
+            log(f"Cảnh {j['scene'] + 1}: chưa vẽ được khuôn miệng ({str(e)[:120]}).")
     log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
     for j in render(js, folder, log):
         check_cancel()
@@ -691,6 +737,8 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
         heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8"))
         acts_f = Path(j["out"] + "_faces.json")
         acts = json.loads(acts_f.read_text(encoding="utf-8")) if acts_f.exists() else []
+        mo = Path(j["out"] + "_mouthed.json")
+        j["mouthed"] = json.loads(mo.read_text(encoding="utf-8")) if mo.exists() else []
         items = face_items(j, sc, heads, acts)
         if items:
             try:
