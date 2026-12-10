@@ -1010,6 +1010,8 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             sc.pop("staged", None)
             continue
         plan = plans[place]
+        if sb.get("cutout"):   # the cut-out way: every shot from where the place's plate was drawn (floorplan._locked)
+            plan = {**plan, "locked": True}
         moment = str(x.get("time") or "").strip() or "-"
         here_ = first_seen.setdefault(moment, i)
         for p_, w in [k for k, at in torn_at.items() if here_ < at]:   # back in the present, in any place
@@ -1284,7 +1286,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
         off = lambda k: abs((math.degrees(math.atan2(d[1], d[0]) - math.atan2(cams[k]["to_y"] - cams[k]["y"], cams[k]["to_x"] - cams[k]["x"])) + 180) % 360 - 180)   # noqa: E731
         view = min(cams, key=off)
         view = view if off(angle) - off(view) > 30 else angle
-        if off(view) > COVER_OFF and shot["frame"] != "insert":
+        if plan.get("locked"):
+            # the cut-out way: the shot stands where its angle's plate is drawn from and turns inside it; that plate,
+            # warped, is the picture's background (Tập 5 trial scene 9: the plate of another angle behind the shot)
+            view = angle
+        elif off(view) > COVER_OFF and shot["frame"] != "insert":
             # no picture of the place looks this way: the background would be another side of it (Tập 4: 48 of 164
             # shots, up to 123 degrees off - two people at the kitchen door, then by the water tank in the same
             # moment). The shot's own camera becomes a new angle of the place; its picture is drawn with the others
@@ -1600,9 +1606,15 @@ def stage(ch: dict, sb: dict, log, aspect: float = 16 / 9, notes: dict[int, str]
     (a staging that failed is run again without drawing the places anew)."""
     from .pipeline import script
 
+    from . import rig
+
     sets = sb.get("sets") or {}
     if not sets.get("places"):
         return 0
+    if rig.cutout(ch.get("config") or {}):
+        sb["cutout"] = True
+    else:
+        sb.pop("cutout", None)
     notes = notes or {}
     if (notes or keep_plans) and sets.get("plans"):
         site, plans = sets.get("site") or {}, sets["plans"]

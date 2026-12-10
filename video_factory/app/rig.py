@@ -33,6 +33,12 @@ def on(cfg: dict) -> bool:
     return bool((cfg or {}).get("rig3d"))
 
 
+def cutout(cfg: dict) -> bool:
+    """The channel's scenes made of cut-outs (the owner, 2026-12-10): each person's sheet cut out and set on the 3D,
+    the place's own plate behind, every shot from where that plate was drawn. `rig3d: "cutout"`."""
+    return (cfg or {}).get("rig3d") == "cutout"
+
+
 def library() -> Path:
     """The motion clips (Mixamo FBX, one action each), with library.json: each clip's length in seconds."""
     return Path(config.get("motion_library") or (config.DATA.parent / "tools" / "motions"))

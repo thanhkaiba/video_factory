@@ -78,13 +78,41 @@ class Camera:
         return (0.5 + _dot(rel, self.right) / (2 * f * self.th), 0.5 - up / (2 * f * self.tv), f)
 
 
+SPAN = {"medium": 2.6, "close": 1.1, "over_shoulder": 2.0}   # metres across the frame where the one the shot is on stands
+LOCK_MIN = 14.0   # the narrowest lens a shot from the plate's place takes (a crop of the plate past this is mush)
+
+
+def _locked(base: tuple[float, float], look: tuple[float, float], frame: str, on: dict | None, at: tuple[float, float] | None,
+            lens: float | None, aspect: float) -> Camera:
+    """A shot of the cut-out way: the camera stays where the place's plate was drawn from and only turns and zooms, so
+    the plate, warped, is its background and the counter of the 3D stands where the drawn counter is. Tập 5 trial scene
+    9 (2026-12-10): the shot's camera stood elsewhere, Bà Tư was cut by the 3D counter across a shelf of jars in the
+    picture. The turn keeps the frame inside the plate's."""
+    plate = HFOV["wide"]
+    target = (on["x"], on["y"]) if on else at or look
+    if lens:
+        hfov = float(lens)
+    elif frame in SPAN and on:
+        hfov = math.degrees(2 * math.atan(SPAN[frame] / 2 / max(.5, math.hypot(*_sub(target, base)))))
+    else:
+        hfov = plate
+    hfov = max(LOCK_MIN, min(plate, hfov))
+    a0 = math.atan2(look[1] - base[1], look[0] - base[0])
+    turn = (math.atan2(target[1] - base[1], target[0] - base[0]) - a0 + math.pi) % (2 * math.pi) - math.pi
+    room = math.radians(plate - hfov) / 2
+    a = a0 + max(-room, min(room, turn))
+    return Camera(base, (base[0] + math.cos(a), base[1] + math.sin(a)), 1.5, hfov, aspect)
+
+
 def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: float, at: tuple[float, float] | None = None,
-           lens: float | None = None, place: tuple[float, float] | None = None) -> Camera:
+           lens: float | None = None, place: tuple[float, float] | None = None, locked: bool = False) -> Camera:
     """The camera of one shot. `cam`: the angle's position and the point it looks at ({x, y, to_x, to_y}); a medium or
     close shot moves in along the line from there to the person it is on (so it stays on the angle's side of them); an
     over-the-shoulder shot stands just behind `over`, on the angle's side of the line between the two, looking at `on`."""
     base, look = (float(cam["x"]), float(cam["y"])), (float(cam["to_x"]), float(cam["to_y"]))
     frame = frame if frame in FRAMES else "wide"
+    if locked:
+        return _locked(base, look, frame, on, at, lens, aspect)
     hfov = float(lens) if lens and frame in ("wide", "medium") else HFOV[frame]   # a wider lens to keep a group whole
     if frame == "over_shoulder" and on and over:
         a, b = (over["x"], over["y"]), (on["x"], on["y"])
@@ -304,7 +332,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     if shot.get("frame") == "insert":
         return _insert(plan, shot, people, things, aspect, by, marks)
     c = camera(cam, str(shot.get("frame") or "wide"), on, over, aspect, tuple(shot["at"]) if shot.get("at") else None, shot.get("lens"),
-               tuple(shot["place"]) if shot.get("place") else None)
+               tuple(shot["place"]) if shot.get("place") else None, bool(plan.get("locked")))
     ots = str(shot.get("over") or "") if shot.get("frame") == "over_shoulder" else ""
     # (someone behind a haystack or a house is not in the picture: left out, the staging finds an angle that sees them)
     figs = [f for p in people if (f := _person(c, p, facing_vec(p, by, marks), edge=p["who"] == ots))
