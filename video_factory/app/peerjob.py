@@ -19,6 +19,8 @@ Kinds (spec as gpu_remote sends it to the rented GPU, plus two of the peers' own
   sfx     {"variant", "steps", "cfg", "items": [{key, prompt, negative, seconds, seed, video, image}]}
   listen  {"items": [{key, audio: {blob, ext}, want, ambience}]}              -> result {key: {p, cos} | {error}}
   music   {"prompt", "mood", "seconds", "seed", "stretches"}                  -> file music.mp3
+  talk    {"items": [{name, image: {blob, ext}, audio: {blob, ext}, face, preset, seed}]}  -> files <name> (mp4):
+          a speaking clip on a drawn picture, LivePortrait + JoyVASA (engine_workers/talk_worker.py, app/rig.py)
 """
 from __future__ import annotations
 
@@ -35,7 +37,7 @@ from pathlib import Path
 from . import config
 
 VERSION = 1          # what peers.card() says ("jobs"): an older app has no job API at all
-KINDS = ("tts", "sfx", "listen", "music")
+KINDS = ("tts", "sfx", "listen", "music", "talk")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
@@ -151,6 +153,14 @@ def plan(kind: str, spec: dict) -> int:
         if float(spec.get("seconds") or 0) <= 0:
             raise JobError("music needs seconds")
         return 1
+    if kind == "talk":
+        items = spec.get("items")
+        if not isinstance(items, list) or not items:
+            raise JobError("talk needs items")
+        for it in items:
+            _name(it.get("name"))
+        _need([it.get("image") for it in items] + [it.get("audio") for it in items])
+        return len(items)
     raise KeyError(kind)
 
 
@@ -216,7 +226,60 @@ def _run_music(spec: dict, work: Path, out: Path, progress) -> dict:
     return {"files": ["music.mp3"]}
 
 
-RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music}
+def talk_repo() -> Path:
+    """JoyVASA's folder (with LivePortrait and its weights): tools/joyvasa/JoyVASA beside the data folder."""
+    return Path(config.get("talk_repo") or (config.DATA.parent / "tools" / "joyvasa" / "JoyVASA"))
+
+
+def talk_python() -> Path | None:
+    """The Python of JoyVASA's own venv (in its folder or the one above it)."""
+    repo = talk_repo()
+    for d in (repo / ".venv", repo.parent / ".venv", repo / "venv", repo.parent / "venv"):
+        for py in (d / "Scripts" / "python.exe", d / "bin" / "python"):
+            if py.exists():
+                return py
+    return None
+
+
+def _run_talk(spec: dict, work: Path, out: Path, progress) -> dict:
+    import subprocess
+
+    py = talk_python()
+    if not py or not (talk_repo() / "src").is_dir():
+        raise RuntimeError("LivePortrait + JoyVASA chưa được cài trên máy này")
+    out.mkdir(parents=True, exist_ok=True)
+    items = [{"image": str(_blob(it["image"], work, ".png")), "audio": str(_blob(it["audio"], work, ".wav")), "out": str(out / _name(it["name"])),
+              "face": it.get("face"), "preset": {k: float(v) for k, v in (it.get("preset") or {}).items()},
+              "seed": int(it.get("seed") or 1234), "blink_seed": int(it.get("blink_seed") or 7)} for it in spec["items"]]
+    ff = config.find_tool("ffmpeg")
+    job = {"repo": str(talk_repo()), "ffmpeg_dir": str(Path(ff).parent) if ff and Path(ff).exists() else "", "cfg_scale": 2.0, "items": items}
+    jf = work / "talk_job.json"
+    jf.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+    _free_card()
+    proc = subprocess.Popen([str(py), "-I", str(config.ENGINE_WORKERS / "talk_worker.py"), str(jf)], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    tail: list[str] = []
+    try:
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("DONE "):
+                progress(int(line.split()[1]))
+            elif line:
+                tail = (tail + [line])[-20:]
+                print(f"[peer talk] {line[:300]}")
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    proc.wait()
+    made = [Path(i["out"]).name for i in items if Path(i["out"]).exists()]
+    if not made:
+        raise RuntimeError("LivePortrait không làm được clip nào: " + " | ".join(tail[-8:]))
+    return {"files": made}
+
+
+RUNNERS = {"tts": _run_tts, "sfx": _run_sfx, "listen": _run_listen, "music": _run_music, "talk": _run_talk}
 
 
 class Store:
@@ -352,7 +415,11 @@ STORE = Store()
 
 def can() -> dict:
     """What this machine can run for another, engine by engine (files only: cheap enough for every card)."""
-    out = {"voxcpm": False, "mmaudio": False, "clap": False, "comfy": False}
+    out = {"voxcpm": False, "mmaudio": False, "clap": False, "comfy": False, "talk": False}
+    try:
+        out["talk"] = bool(talk_python()) and (talk_repo() / "src").is_dir()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from .pipeline import tts
 
@@ -437,7 +504,7 @@ def find(name: str = "", kind: str = "") -> dict:
 
 def _runs(p: dict, kind: str) -> bool:
     c = p.get("can") or {}
-    need = {"tts": "voxcpm", "sfx": "mmaudio", "listen": "clap", "music": "comfy"}.get(kind)
+    need = {"tts": "voxcpm", "sfx": "mmaudio", "listen": "clap", "music": "comfy", "talk": "talk"}.get(kind)
     return not need or bool(c.get(need, False))
 
 

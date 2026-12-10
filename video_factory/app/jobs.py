@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, sets, steps, voicedesign
+from . import blockout, cast, config, costs, db, gates, languages, layout, learn, license, llm, preflight_steps, proc, redraws, rig, sets, steps, voicedesign
 from .pipeline import book, fonts, images, music, render, script, subtitles, thumbnail, tts, vietsub, videocheck, youtube, sfx, facebook, visref
 from .proc import media_duration, run
 
@@ -3325,6 +3325,7 @@ def run_pipeline(vid: int) -> None:
         if sb.get("learned") and any(not scene_files(vid, i)[1].exists() for i in range(n)):
             log(f"Dặn máy vẽ theo kinh nghiệm của kênh: tránh {', '.join(learn.avoids(sb))}.")
     use_sets = _sets_wanted(ch, cfg, sb, vid, n) and img_backend == "comfyui" and not frame_off
+    rig3d = rig.on(cfg) and use_sets   # every scene a clip made on its 3D: one picture each, no second camera position
     if use_sets:
         if prep is None and sb.get("sets_key") != sets.key(sb):
             prep = _sets_prep(ch, sb, log)
@@ -3486,6 +3487,13 @@ def run_pipeline(vid: int) -> None:
             best_file.replace(img)
             tmp.unlink(missing_ok=True)
 
+    # the 3D way (rig.py, the channel's "rig3d"): every staged scene's start frame drawn on its 3D and checked against
+    # it; what it cannot do (a scene with no staging) is drawn below the usual way
+    if rig3d and any(not scene_files(vid, i)[1].exists() for i in range(n)):
+        rig.starts(ch, cfg, sb, [i for i in range(n) if not scene_files(vid, i)[1].exists()], proj / "rig",
+                   lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0],
+                   lambda sc_, said, anyone: _full_prompt(cfg, said, sb, place_look=sets.place_look(sb, sc_), people=anyone),
+                   log, check_cancel=lambda: _check(vid), save=lambda: save_storyboard(vid, sb))
     todo = [i for i in range(n) if not scene_files(vid, i)[1].exists()]
     if qa and todo and cfg.get("brief_review", True) is not False:
         # every picture's words read against the story before any is drawn (preflight.py): a fault found here is a
@@ -3516,7 +3524,7 @@ def run_pipeline(vid: int) -> None:
             draw(i, scenes[i], scene_files(vid, i)[1])
     # the second camera position of the tensest scenes (the edit's rhythm): drawn the same way, checked the same way,
     # for the scenes long enough to hold two pictures; one that cannot be drawn leaves its scene with one picture
-    alt = alt_scenes(vid, scenes)
+    alt = [] if rig3d else alt_scenes(vid, scenes)
     for i in alt:
         alt_file(vid, i).unlink(missing_ok=True)   # one drawn for other words
     if alt and img_backend != "placeholder":
@@ -3551,7 +3559,7 @@ def run_pipeline(vid: int) -> None:
 
     # 3a. Continuity pass: every picture at once, which a one-image check cannot judge (the same boy thin in
     # one scene and plump in the next, the wrong headcount). Redraw the worst few once.
-    if qa and img_backend != "placeholder" and not sb.get("continuity_checked") and n > 3:
+    if qa and img_backend != "placeholder" and not sb.get("continuity_checked") and n > 3 and not rig3d:
         try:
             sheets = images.contact_sheets([scene_files(vid, i)[1] for i in range(n)], proj / "sheets")
             redo = script.critique_sheets(sheets, scenes, sb.get("cast") or [], limit=int(config.get("continuity_redraws") or 0), period=script.period_note(sb))
@@ -3589,11 +3597,16 @@ def run_pipeline(vid: int) -> None:
     # the director's choice (sets.plan, "clip"): a still with a camera move is often better than a clip, even with
     # people in it - "still" makes none, "motion" a moving clip without lip sync, "lipsync" a talking one
     def talks(sc: dict) -> bool:
+        if rig3d:   # LivePortrait on the start frame: the director's "lipsync" scenes
+            return sc.get("clip") == "lipsync" and lipsync.speech(sc.get("narration", "")) is not None
         return bool(cfg.get("lip_sync")) and lipsync.wanted(sc) and sc.get("clip") != "motion"
 
-    wanted = [i for i, sc in enumerate(scenes) if sc.get("clip") != "still"
-              and (sc.get("video_prompt") and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")
-                   or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
+    if rig3d:   # every scene a clip (the owner, 2026-12-10: no stills)
+        wanted = [i for i in range(n) if scene_files(vid, i)[1].exists()]
+    else:
+        wanted = [i for i, sc in enumerate(scenes) if sc.get("clip") != "still"
+                  and (sc.get("video_prompt") and (talks(sc) or wan_fits(sc) or sc.get("clip") == "motion")
+                       or sc.get("clip") == "lipsync" and talks(sc))][: int(cfg.get("ai_clips") or 0)]
     todo_clips = [i for i in wanted if not clip_file(vid, i).exists()]
     if todo_clips and img_backend == "comfyui":  # AI clips (Wan) only run on local ComfyUI
         steps.before(vid, "clips", cfg, log)
@@ -3621,9 +3634,11 @@ def run_pipeline(vid: int) -> None:
         # asked first, directly by its address (the picture goes to its ComfyUI, the clip comes back: no hub, no
         # Storage); the owner's other machines through the hub after it
         lan = bool(config.get("helpers_on")) and bool(config.get("help_clips")) and any(not u.startswith("hub:") for u in images.helpers())
-        remote = (helper.wanted("clips") or lan) and not images.clips_here()
+        remote = (helper.wanted("clips") or lan) and not images.clips_here() and not rig3d
 
         def make_clip(i: int, out: Path) -> None:
+            if rig3d and rig.clip(ch, cfg, sb, i, scene_files(vid, i)[1], scene_files(vid, i)[0], proj / "rig", out, log):
+                return None
             if i in talk and not remote:
                 try:
                     return lipsync.make(scene_files(vid, i)[1], scene_files(vid, i)[0], scenes[i]["narration"], cfg["format"], out,

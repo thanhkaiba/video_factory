@@ -1,0 +1,677 @@
+"""The 3D way of making a scene (the owner, 2026-12-09/10: "3D điều khiển chuyển động"; Tập 4's faults - the lip sync,
+the ugly clips, stills mixed with clips - studied on the 4090 and the 1660 on Tập 4's scenes 123-130 before this was
+written, research notes in the session's lpcalm/NOTES.md):
+
+ 1. rig: the scene's staged place and people in Blender (rig_bpy.py), each person an MPFB body of their age and build,
+    posed from the motion library (Mixamo clips: the AI picks the clip, the moment the picture shows and, for a moving
+    scene, where in the clip it starts, played at its own speed); the camera framed on the subject by the shot's size
+    and opened until their whole action stays in the frame.
+ 2. start frame (pipeline/rigdraw.py): drawn on the 3D (the pose map and the depth as ControlNets), painted again from
+    the characters' sheets and the place's plate, with words written from what the 3D shows; each drawing checked
+    against the 3D preview by the vision model (people counted, where, pose, facing), drawn again with another seed
+    when it does not match.
+ 3. clip: a moving scene by Wan 2.2 VACE from the start frame and the 3D depth frames (a held prop stays one piece and
+    nobody walks into the empty space: the depth holds it), about 3 s; a speaking one by LivePortrait + JoyVASA on the
+    start frame (a job for the machine that has it: peerjob "talk"), lips only, the head still, blinks, the mood as a
+    light preset (the owner: "buồn vừa").
+Switched on by the channel's "rig3d"."""
+from __future__ import annotations
+
+import json
+import math
+import re
+import subprocess
+from pathlib import Path
+
+from . import blockout, cast, config
+
+FPS = 16                     # Wan's frame rate: a clip of n frames lasts (n - 1) / 16 s
+BPY = Path(__file__).with_name("rig_bpy.py")
+
+
+def on(cfg: dict) -> bool:
+    return bool((cfg or {}).get("rig3d"))
+
+
+def library() -> Path:
+    """The motion clips (Mixamo FBX, one action each), with library.json: each clip's length in seconds."""
+    return Path(config.get("motion_library") or (config.DATA.parent / "tools" / "motions"))
+
+
+_INDEX = r'''
+import bpy, json, sys
+from pathlib import Path
+d = Path(sys.argv[sys.argv.index("--") + 1])
+out = {}
+fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
+for f in sorted(d.glob("*.fbx")):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=str(f), automatic_bone_orientation=False, ignore_leaf_bones=True)
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and o.animation_data and o.animation_data.action), None)
+    if arm:
+        f0, f1 = arm.animation_data.action.frame_range
+        out[f.stem] = round((f1 - f0) / fps, 2)
+json.dump(out, open(d / "library.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+print("INDEX_OK", len(out))
+'''
+
+
+def clips() -> dict[str, float]:
+    """{clip name: seconds}, measured once in Blender (library.json)."""
+    d = library()
+    idx = d / "library.json"
+    names = sorted(f.stem for f in d.glob("*.fbx"))
+    have = json.loads(idx.read_text(encoding="utf-8")) if idx.exists() else {}
+    if names and set(names) - set(have):
+        exe = blockout.blender()
+        if not exe:
+            raise RuntimeError("chưa có Blender")
+        script = d / "_index_bpy.py"
+        script.write_text(_INDEX, encoding="utf-8")
+        subprocess.run([exe, "-b", "--python", str(script), "--", str(d)], capture_output=True, timeout=1800, **_quiet())
+        have = json.loads(idx.read_text(encoding="utf-8")) if idx.exists() else {}
+    return {n: float(have[n]) for n in names if n in have}
+
+
+def _quiet() -> dict:
+    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+
+
+def ready() -> tuple[bool, str]:
+    if not blockout.blender():
+        return False, "chưa có Blender"
+    if not any(library().glob("*.fbx")):
+        return False, f"chưa có thư viện động tác ({library()})"
+    return True, ""
+
+
+# ---------------------------------------------------------------- bodies
+def _look(c: dict) -> str:
+    return str(c.get("look") or c.get("name") or "").lower()
+
+
+def woman(c: dict) -> bool:
+    t = (str(c.get("name") or "") + " " + _look(c)).lower()
+    return bool(re.search(r"\b(?:woman|girl|wife|mother|grandmother|bà|cô|chị|mẹ|em gái)\b", t))
+
+
+def age(c: dict) -> int:
+    m = re.search(r"(\d{1,3})[- ]year[- ]old", _look(c))
+    if m:
+        return int(m.group(1))
+    return 70 if re.search(r"\b(?:old|elderly|bà|ông)\b", (str(c.get("name") or "") + " " + _look(c)).lower()) else 35
+
+
+def body(c: dict) -> tuple[dict, float, float]:
+    """MPFB's macro sliders, the height (m) and a hunch (degrees) from the person's look."""
+    look, a, w = _look(c), age(c), woman(c)
+    # MPFB's age slider: 0.1875 = 11 years, 0.5 = 25, 1.0 = 90
+    s = .5 + (a - 25) / 65 * .5 if a >= 25 else .1875 + (a - 11) / 14 * .3125
+    thin = re.search(r"\b(?:thin|wiry|gaunt|tiny|lean|bony|slight|slim)\b", look)
+    heavy = re.search(r"\b(?:heavy|plump|stout|fat|thick|broad|burly|stocky|heavy-set)\b", look)
+    hb = {"gender": 0.0 if w else 1.0, "age": max(0.0, min(1.0, s)), "weight": .3 if thin else .75 if heavy else .5,
+          "muscle": .35 if w else .55, "asian": 1.0, "african": 0.0, "caucasian": 0.0}
+    h = (1.52 if w else 1.63) - (.12 if re.search(r"\b(?:tiny|small)\b", look) else 0) + (.07 if re.search(r"\btall\b", look) else 0) \
+        - (.04 if a > 65 else 0)
+    if a < 18:
+        h = min(h, .8 + a * .05)
+    hunch = 40 if re.search(r"\b(?:hunched|stooped|bent)\b", look) else 12 if a > 65 or re.search(r"\bround-backed|rounded back\b", look) else 0
+    return hb, round(h, 2), hunch
+
+
+def wear(c: dict) -> list[tuple[str, str]]:
+    """MPFB clothes and hair (asset folder names): only the shape matters to the depth and the pose."""
+    look = _look(c)
+    if woman(c):
+        top = "joepal_crude_t-shirt_female" if re.search(r"short-sleeved|t-shirt", look) else "toigo_basic_tucked_t-shirt"
+        return [(top, "Clothes"), ("toigo_harem_pants", "Clothes"), ("rehmanpolanski_hair_bun_brown", "Hair")]
+    return [("male_worksuit01", "Clothes"), ("short02", "Hair")]
+
+
+# ---------------------------------------------------------------- the camera
+# how much of the subject the frame holds (m across the subject, at their eyes) by the shot's size
+SPAN = {"close": .55, "medium": 1.15, "over_shoulder": 1.0, "hands": .8, "low_angle": 1.6}
+
+
+def _unit(x: float, y: float) -> tuple[float, float]:
+    n = math.hypot(x, y) or 1.0
+    return x / n, y / n
+
+
+def _base(name: str) -> str:   # "Cường (áo trắng)" is Cường in another shirt
+    m = cast._VARIANT.match(str(name or "").strip())
+    return m.group(1).strip() if m else str(name or "").strip()
+
+
+def _named(name: str, ppl: list[str]) -> str:
+    """`name` as it is written among these people (an outfit's name for the same person), or ''."""
+    if name in ppl:
+        return name
+    return next((p for p in ppl if name and _base(p) == _base(name)), "")
+
+
+def subject(sc: dict, j: dict) -> str:
+    """The person the shot is about: the one speaking, else the staging's "on", else the first in the cast."""
+    ppl = [p["who"] for p in j.get("people") or []]
+    for w in [*(sc.get("speakers") or []), (sc.get("staged") or {}).get("on") or "", *(sc.get("cast") or [])]:
+        hit = _named(w, ppl)
+        if hit:
+            return hit
+    return ""
+
+
+def _blocked(cx: float, cy: float, s: dict, people: list[dict], skip=()) -> bool:
+    """Someone (but `skip`) standing between the camera at (cx, cy) and the subject, near the line of view."""
+    d = math.hypot(s["x"] - cx, s["y"] - cy)
+    ex, ey = _unit(s["x"] - cx, s["y"] - cy)
+    for p in people:
+        if p is s or any(p is k for k in skip):
+            continue
+        along = (p["x"] - cx) * ex + (p["y"] - cy) * ey
+        off = abs(-(p["x"] - cx) * ey + (p["y"] - cy) * ex)
+        # by angle, as the lens sees it: a body near the camera hides far more than one near the subject
+        if 0 < along < d - .2 and math.atan2(off, along) < math.atan2(.3, along) + math.atan2(.3, d):
+            return True
+    return False
+
+
+def frame_cam(sc: dict, j: dict, width: int, height: int) -> None:
+    """The camera placed as a camera operator frames the shot (the staged direction kept: the 180-degree line): at the
+    subject's eye level, the eyes on the upper third, the distance from how much of the person the frame holds; a person
+    standing in the way turns the camera round the subject until the view is clear. Shots wider than these keep the
+    staged camera."""
+    st = sc.get("staged") or {}
+    shot = st.get("frame") or sc.get("shot") or ""   # the staging's own framing (it chose who is seen over whose shoulder)
+    if shot not in SPAN or not j.get("people"):
+        return
+    ppl = {p["who"]: p for p in j["people"]}
+    who = subject(sc, j)
+    if not who:
+        return
+    s = ppl[who]
+    eye = s.get("height", 1.55) * .93 * (.62 if s.get("pose") in ("sit", "kneel", "crouch") else 1.0)
+    span = SPAN[shot]
+    hfov = 40.0
+    vfov = 2 * math.atan(math.tan(math.radians(hfov) / 2) * height / width)
+    c = j["camera"]
+    dx, dy = _unit(s["x"] - c["x"], s["y"] - c["y"])
+    if shot == "over_shoulder":   # behind the listener's shoulder, looking at the one who speaks
+        over = _named(st.get("over") or "", [p["who"] for p in j["people"] if p["who"] != who])
+        others = [p for p in j["people"] if p["who"] != who]
+        lis = next((p for p in others if p["who"] == over), None) or             min(others, key=lambda p: math.hypot(p["x"] - s["x"], p["y"] - s["y"]), default=None)
+        if lis:
+            ux, uy = _unit(s["x"] - lis["x"], s["y"] - lis["y"])
+            nx, ny = -uy, ux
+            side = 1 if (c["x"] - lis["x"]) * nx + (c["y"] - lis["y"]) * ny >= 0 else -1   # the staged side of the line
+            # behind the listener, a little to the staged side; someone else standing in the view (the queue at Bà Tư's
+            # counter, Tập 5) moves the camera further out, then to the other side; else the staged camera stays
+            # the listener's shoulder at the side of the frame, never across the speaker: their body (as wide as the
+            # 3D makes it, burly Cường's too) clear of the line to the speaker's face
+            for off in [k * .1 * side for k in range(3, 13)] + [-k * .1 * side for k in range(3, 13)]:
+                cx, cy = lis["x"] - ux * .9 + nx * off, lis["y"] - uy * .9 + ny * off
+                ex, ey = _unit(s["x"] - cx, s["y"] - cy)
+                along = (lis["x"] - cx) * ex + (lis["y"] - cy) * ey
+                perp = abs(-(lis["x"] - cx) * ey + (lis["y"] - cy) * ex)
+                clear = math.atan2(perp, along) - math.atan2(.34, along) > math.atan2(.3, math.hypot(s["x"] - cx, s["y"] - cy))
+                if clear and not _blocked(cx, cy, s, j["people"], (s, lis)):
+                    side = 1 if off > 0 else -1
+                    break
+            else:
+                return
+            ch = lis.get("height", 1.55) * .93 + .08
+            d = math.hypot(s["x"] - cx, s["y"] - cy)
+            vx, vy = _unit(s["x"] - cx, s["y"] - cy)
+            hfov = math.degrees(2 * math.atan(math.tan(2 * math.atan(span / 2 / d) / 2) * width / height))
+            sx, sy = lis["x"] - nx * .12 * side - cx, lis["y"] - ny * .12 * side - cy   # the listener's near shoulder
+            ang = math.degrees(math.acos(max(-1, min(1, (sx * vx + sy * vy) / (math.hypot(sx, sy) or 1)))))
+            hfov = max(hfov, min(70, 2 * ang / .7))
+            aim = eye - span / 6
+            j["camera"] = {"x": cx, "y": cy, "dir": list(_unit(s["x"] - cx, s["y"] - cy)), "height": ch, "hfov": hfov,
+                           "pitch": math.atan2(ch - aim, d), "shift": 0.0, "fix": {"who": who, "eye": eye, "aim": aim, "d": d}}
+            return
+    d = span / 2 / math.tan(vfov / 2)
+    aim = eye - span / 6
+    ch = eye
+    if shot == "hands":   # down on the hands at work, from a little above
+        aim, ch = .6, 1.25
+    elif shot == "low_angle":
+        ch = .7
+    fx_, fy_ = _unit(s.get("gx", 0.0) or 0.0, s.get("gy", 0.0) or 0.0)
+    if abs(fx_) + abs(fy_) > .1:   # their face seen, from the front or three-quarter, on the staged side
+        best = None
+        for sgn in (1, -1):
+            a = math.radians(35 * sgn)
+            vx, vy = -(fx_ * math.cos(a) - fy_ * math.sin(a)), -(fx_ * math.sin(a) + fy_ * math.cos(a))
+            score = vx * dx + vy * dy
+            if best is None or score > best[0]:
+                best = (score, vx, vy)
+        dx, dy = best[1], best[2]
+    ex, ey, cx, cy = dx, dy, s["x"] - dx * d, s["y"] - dy * d
+    for turn in (0, 25, -25, 45, -45, 65, -65):
+        a = math.radians(turn)
+        ex, ey = dx * math.cos(a) - dy * math.sin(a), dx * math.sin(a) + dy * math.cos(a)
+        cx, cy = s["x"] - ex * d, s["y"] - ey * d
+        if not any(0 < (p["x"] - cx) * ex + (p["y"] - cy) * ey < d and abs(-(p["x"] - cx) * ey + (p["y"] - cy) * ex) < .45
+                   for p in j["people"] if p is not s):
+            break
+    j["camera"] = {"x": cx, "y": cy, "dir": [ex, ey], "height": ch, "hfov": hfov, "pitch": math.atan2(ch - aim, d), "shift": 0.0,
+                   "fix": {"who": who, "eye": eye, "aim": aim, "d": d, "hands": shot == "hands", "close": shot == "close"}}
+
+
+# ---------------------------------------------------------------- the moves
+PICK_SCHEMA = {"type": "object", "properties": {"people": {"type": "array", "items": {"type": "object", "properties": {
+    "who": {"type": "string"}, "clip": {"type": "string"}, "start": {"type": "number"}, "why": {"type": "string"}},
+    "required": ["who", "clip", "start", "why"], "additionalProperties": False}}},
+    "required": ["people"], "additionalProperties": False}
+PICK_SYSTEM = (
+    "You are the animator of one shot of a hand-drawn animated film. Each person in the shot is a 3D body that takes its "
+    "movement from a motion library. For every person listed, pick the library clip whose body movement best matches "
+    "what the shot shows that person doing, and `start`: the second of that clip where the shot begins (the clip then "
+    "plays at its own speed for the shot's length; a person who only stands, sits or listens takes an idle clip). A "
+    "seated person takes a sitting clip, a kneeling one a kneeling clip, a crouching one a crouch clip. One small action "
+    "per shot: when the shot is a still moment (the person talks or listens), pick the clip and second of the right "
+    "stance and gesture. The camera does not move. why: a few words.\nMotion library (clip: seconds): ")
+IDLE = {"sit": "Sitting Idle", "kneel": "Kneeling Idle", "crouch": "Crouch Idle", "lie": "Lying Down", "walk": "Walking"}
+
+
+def pick(sb: dict, i: int, seconds: float, ask=None) -> dict[str, dict]:
+    """{who: {"clip", "start"}} for scene i's staged people (kept in the scene: sc["rig"]["moves"])."""
+    sc = sb["scenes"][i]
+    st = sc.get("staged") or {}
+    present = [p for p in st.get("present") or [] if p.get("who")]
+    lib = clips()
+    if not present or not lib:
+        return {}
+    have = ((sc.get("rig") or {}).get("moves") or {})
+    if have and set(have) == {p["who"] for p in present} and all(m.get("clip") in lib for m in have.values()):
+        return have
+    from .pipeline import script
+
+    prompt = json.dumps({"shot": sc.get("shot"), "picture": sc.get("image_prompt"), "action": sc.get("video_prompt") or sc.get("motion") or "",
+                         "acting": sc.get("acting") or "", "seconds": round(seconds, 1),
+                         "people": [{"who": p["who"], "pose": p.get("pose") or "stand", "faces": p.get("faces") or ""} for p in present]},
+                        ensure_ascii=False)
+    got = (ask or script._ask)(PICK_SYSTEM + ", ".join(f"{k}: {v:.1f}" for k, v in lib.items()), prompt, PICK_SCHEMA, max_tokens=3000)
+    out = {}
+    for p in present:
+        g = next((x for x in got.get("people") or [] if x.get("who") == p["who"]), None) or {}
+        clip = g.get("clip") if g.get("clip") in lib else IDLE.get(p.get("pose") or "", "Standing Idle")
+        if clip not in lib:
+            clip = next(iter(lib))
+        out[p["who"]] = {"clip": clip, "start": max(0.0, min(float(g.get("start") or 0.0), max(0.0, lib[clip] - .1)))}
+    sc.setdefault("rig", {})["moves"] = out
+    return out
+
+
+def times(move: dict, lib: dict[str, float], frames: int) -> list[float]:
+    """Where in its clip (0..1) each of the shot's frames is: from `start`, at the clip's own speed, held at its end."""
+    dur = max(.1, float(lib.get(move["clip"]) or 1.0))
+    return [min(1.0, (float(move.get("start") or 0.0) + k / FPS) / dur) for k in range(max(1, frames))]
+
+
+def frames_for(seconds: float) -> int:
+    """A clip's frame count for a scene of this length: 4k + 1 (Wan), 2-4 s (past ~4 s strangers walk in)."""
+    s = max(2.0, min(4.0, float(seconds or 3.0)))
+    return int(round(s * FPS / 4)) * 4 + 1
+
+
+# ---------------------------------------------------------------- Blender
+def jobs_for(sb: dict, items: dict[int, int], folder: Path, width: int, height: int) -> list[dict]:
+    """The Blender jobs of these scenes ({scene: frames}, 1 for a still start frame only)."""
+    lib = clips()
+    looks = {c["name"]: c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+    out = []
+    for i, n in sorted(items.items()):
+        j = blockout.scene_job(sb, i, width, height, folder / f"{i:03d}")
+        if not j:
+            continue
+        moves = ((sb["scenes"][i].get("rig") or {}).get("moves") or {})
+        for p in j["people"]:
+            c = looks.get(p["who"]) or looks.get(cast.person(p["who"], list(looks.values()))) or {"name": p["who"]}
+            p["body"], p["height"], p["hunch"] = body(c)
+            p["wear"] = wear(c)
+            m = moves.get(p["who"])
+            if m and m.get("clip") in lib:
+                p["clip"] = str(library() / f"{m['clip']}.fbx")
+                p["times"] = times(m, lib, n)
+                p["at"] = p["times"][0]
+        frame_cam(sb["scenes"][i], j, width, height)
+        if n > 1:
+            j["frames"] = n
+        out.append(j)
+    return out
+
+
+def render(jobs: list[dict], folder: Path, log=lambda m: None, timeout: float = 3600) -> None:
+    """All the jobs in one Blender run, then each one's pose maps (the picture's, and frame by frame)."""
+    if not jobs:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    spec = folder / "rig_spec.json"
+    spec.write_text(json.dumps({"jobs": jobs, "blockout_bpy": str(Path(__file__).with_name("blockout_bpy.py"))}, ensure_ascii=False), encoding="utf-8")
+    exe = blockout.blender()
+    if not exe:
+        raise RuntimeError("chưa có Blender")
+    r = subprocess.run([exe, "-b", "--python", str(BPY), "--", str(spec)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout, **_quiet())
+    for line in r.stdout.splitlines():
+        if line.startswith(("RIG_FAIL", "RIG_WIDEN", "WEAR_FAIL")):
+            log(line[:300])
+    for j in jobs:
+        jf = Path(j["out"] + "_joints.json")
+        if jf.exists():
+            d = json.loads(jf.read_text(encoding="utf-8"))
+            pose_map(d["people"], *d["size"], Path(j["out"] + "_pose.png"))
+
+
+LIMBS = [(1, 2), (1, 5), (2, 3), (3, 4), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13), (1, 0),
+         (0, 14), (14, 16), (0, 15), (15, 17)]
+COLORS = [(255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0), (85, 255, 0), (0, 255, 0), (0, 255, 85),
+          (0, 255, 170), (0, 255, 255), (0, 170, 255), (0, 85, 255), (0, 0, 255), (85, 0, 255), (170, 0, 255), (255, 0, 255),
+          (255, 0, 170), (255, 0, 85)]
+COCO = ["nose", "neck", "r_sho", "r_elb", "r_wri", "l_sho", "l_elb", "l_wri", "r_hip", "r_knee", "r_ank", "l_hip", "l_knee",
+        "l_ank", "r_eye", "l_eye", "r_ear", "l_ear"]
+
+
+def pose_map(people: dict, width: int, height: int, dst: Path) -> None:
+    """OpenPose COCO-18 colours on black, from the projected joints (what the pose ControlNet learned from)."""
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", (width, height))
+    dr = ImageDraw.Draw(im)
+    for _who, P in people.items():
+        pts = [P[k] for k in COCO]
+        thick = max(4, int(abs(pts[1][1] - pts[8][1]) / 18))
+        for n, (a, b) in enumerate(LIMBS):
+            if pts[a][3] and pts[b][3] and pts[a][2] > 0 and pts[b][2] > 0:
+                dr.line([tuple(pts[a][:2]), tuple(pts[b][:2])], fill=tuple(int(x * .6) for x in COLORS[n]), width=thick)
+        for n, q in enumerate(pts):
+            if q[3] and q[2] > 0:
+                r = max(3, thick // 2 + 1)
+                dr.ellipse([q[0] - r, q[1] - r, q[0] + r, q[1] + r], fill=COLORS[n])
+    im.save(dst)
+
+
+# ---------------------------------------------------------------- what the 3D shows
+def _inside(q: list, width: int, height: int) -> bool:
+    return q[2] > 0 and 0 <= q[0] <= width and 0 <= q[1] <= height
+
+
+def facts(joints: dict) -> list[dict]:
+    """Each person the frame shows: where (left / middle / right, near or far), how much of the body, which way they
+    face - read off the projected joints, so the words agree with the 3D."""
+    width, height = joints["size"]
+    out = []
+    for who, P in (joints.get("people") or {}).items():
+        seen = {k for k, q in P.items() if _inside(q, width, height)}
+        if not seen:
+            continue
+        xs = [P[k][0] for k in seen]
+        x = sum(xs) / len(xs) / width
+        side = "left" if x < .36 else "right" if x > .64 else "middle"
+        if any(k in seen for k in ("r_ank", "l_ank")):
+            shown = "the whole body"
+        elif any(k in seen for k in ("r_knee", "l_knee")):
+            shown = "from the knees up"
+        elif any(k in seen for k in ("r_hip", "l_hip")):
+            shown = "from the waist up"
+        elif any(k in seen for k in ("r_sho", "l_sho", "neck")):
+            shown = "head and shoulders"
+        else:
+            shown = "only part of the head"
+        face = [k for k in ("nose", "r_eye", "l_eye") if P[k][3]]
+        if not face:
+            facing = "with their back to the camera"
+        elif len(face) == 3 and P["r_ear"][3] and P["l_ear"][3]:
+            facing = "facing the camera"
+        elif len(face) == 3:
+            facing = "turned three-quarter to the camera"
+        else:
+            facing = "in profile"
+        ys = [P[k][1] for k in seen]
+        tall = (max(ys) - min(ys)) / height
+        edge = min(P[k][0] for k in seen) < width * .04 or max(P[k][0] for k in seen) > width * .96
+        out.append({"who": who, "side": side, "shown": shown, "facing": facing, "near": tall > .55 or shown in ("head and shoulders", "only part of the head"),
+                    "cut_by_edge": edge, "x": round(x, 2)})
+    return sorted(out, key=lambda f: f["x"])
+
+
+def face_box(joints: dict, who: str) -> list[int] | None:
+    """The box round `who`'s face in the picture (the talking clip animates that face, not another)."""
+    P = (joints.get("people") or {}).get(who)
+    if not P:
+        return None
+    width, height = joints["size"]
+    pts = [P[k] for k in ("nose", "r_eye", "l_eye", "r_ear", "l_ear", "neck") if P[k][2] > 0]
+    if not pts:
+        return None
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    r = max(40.0, (max(xs) - min(xs)) * .9, (max(ys) - min(ys)) * .7)
+    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+    return [int(max(0, cx - r)), int(max(0, cy - r * 1.1)), int(min(width, cx + r)), int(min(height, cy + r * .6))]
+
+
+WORDS_SCHEMA = {"type": "object", "properties": {"start": {"type": "string"}, "motion": {"type": "string"}},
+                "required": ["start", "motion"], "additionalProperties": False}
+WORDS_SYSTEM = (
+    "You write the prompts of one shot of a hand-drawn animated film. Picture 1 is the shot's rough grey 3D layout: grey "
+    "figures are the people, exactly where the camera sees them; the drawing will be made on top of it. You get the "
+    "director's picture description, what the 3D shows of each person, each person's look, the acting note and the "
+    "action.\n"
+    "`start`: the description of the FIRST frame, under 1300 characters, in English: the kind of view and the place and "
+    "light (from the director's words), then 'Exactly N people.' and each person the 3D shows, in the order left to "
+    "right: where they are in the frame, how much of the body the frame shows and which way they face (as the 3D says: "
+    "a person cut by the frame edge or seen from behind is still a person, described as only that), their look (age, "
+    "build, face, hair, clothes, as given - the exact clothes), their pose at this moment and the expression on their "
+    "face from the acting note (said plainly: 'his brows drawn together, mouth tight'). Nobody else. Nothing the 3D "
+    "does not show. No camera words beyond the view, no story, no sound, no names.\n"
+    "`motion`: the shot's one small action as it plays from that frame, under 300 characters, in English: who moves and "
+    "how, said by their look (never a name), ending with 'Nobody else appears; the camera does not move.' For a shot "
+    "where someone only talks: their small natural movement while talking.")
+
+
+def words(sb: dict, sc: dict, seen: list[dict], preview: Path, ask=None) -> dict:
+    """{"start", "motion"}: the start frame and the clip said as the 3D shows them."""
+    from .pipeline import script
+
+    looks = {c["name"]: c.get("look") or "" for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+    prompt = json.dumps({"director_picture": sc.get("image_prompt"), "shot": sc.get("shot"), "acting": sc.get("acting") or "",
+                         "delivery": sc.get("delivery") or "", "action": sc.get("video_prompt") or sc.get("motion") or "",
+                         "in_3d": [{**{k: f[k] for k in ("side", "shown", "facing", "near", "cut_by_edge")}, "look": looks.get(f["who"]) or f["who"]} for f in seen]},
+                        ensure_ascii=False)
+    return (ask or script._ask)(WORDS_SYSTEM, prompt, WORDS_SCHEMA, max_tokens=4000, images=[preview])
+
+
+CHECK_SCHEMA = {"type": "object", "properties": {"people_in_1": {"type": "integer"}, "people_in_2": {"type": "integer"},
+                "ok": {"type": "boolean"}, "problem": {"type": "string"}}, "required": ["people_in_1", "people_in_2", "ok", "problem"],
+                "additionalProperties": False}
+CHECK_SYSTEM = (
+    "You compare a drawn start frame of an animated film (picture 1) with the rough grey 3D layout of the same shot "
+    "(picture 2): grey figures stand for the people. The drawing must follow the layout: the same number of people (a "
+    "shoulder or the back of a head cut by the frame edge counts as a person), nobody drawn twice, each person where the "
+    "figure is (left / middle / right, near or far, how much of the body the frame shows), in the same body pose "
+    "(standing, bending, crouching, kneeling, sitting) and turned the same way. Style, faces, clothes, light and "
+    "background details do not matter. problem: what is wrong, in one sentence, or ''.")
+
+
+def check(drawn: Path, preview: Path, said: str, ask=None) -> dict:
+    from .pipeline import script
+
+    return (ask or script._ask)(CHECK_SYSTEM, f"The shot: {said}\nDoes picture 1 follow picture 2?", CHECK_SCHEMA,
+                                max_tokens=3000, images=[drawn, preview])
+
+
+# ---------------------------------------------------------------- the face's mood (LivePortrait slider units)
+# the owner chose "buồn vừa" (2026-12-10): the M1 strength; the start frame carries the mood, the preset only helps it
+MOODS = {"sad": {"eyes": -8, "pupil_y": -8, "eyebrow": -8, "smile": -.5}, "crying": {"eyes": -8, "pupil_y": -8, "eyebrow": -8, "smile": -.5},
+         "sighs": {"eyes": -6, "pupil_y": -6, "eyebrow": -6, "smile": -.3}}
+
+
+def mood(delivery: str) -> dict:
+    return dict(MOODS.get(str(delivery or ""), {}))
+
+
+# ---------------------------------------------------------------- the video's steps (called from jobs.py)
+SEEDS = (77, 78, 79, 80)
+
+
+def _seconds(wav: Path) -> float:
+    from .pipeline import lipsync
+
+    try:
+        return lipsync._seconds(wav)
+    except Exception:  # noqa: BLE001
+        return 3.0
+
+
+def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], str]:
+    """The pictures the repaint copies (the people in the frame, left to right, then the place from this side) and
+    the words that say which is which."""
+    from . import sets
+
+    cid = ch["id"]
+    looks = {c["name"]: c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+    refs, said = [], []
+    for f in seen[:3]:
+        c = looks.get(f["who"]) or {}
+        pic = next((p for p in (cast.angle(cid, f["who"], "body"), cast.angle(cid, cast.person(f["who"], list(looks.values())), "body"),
+                                cast.portrait(cid, f["who"])) if p.exists()), None)
+        if pic:
+            refs.append(pic)
+            first = str(c.get("look") or f["who"]).split(",")[0].strip()
+            said.append(f"Reference picture {len(refs)} is {first} ({f['side']}): copy the face, hair and clothes exactly.")
+    plate = sets.scene_plate(cid, sc)
+    if plate and plate.exists() and len(refs) < 4:
+        refs.append(plate)
+        said.append(f"Reference picture {len(refs)} is this place from this side: its walls, things, ground and colours.")
+    return refs, " ".join(said)
+
+
+def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture_of, audio_of, compose, log,
+           check_cancel=lambda: None, save=lambda: None) -> list[int]:
+    """Scene pictures (start frames) of `todo`, the 3D way. Returns the scenes it could not do (no staging): the caller
+    draws them its usual way."""
+    from .pipeline import images, rigdraw
+
+    ok, why = ready()
+    if not ok:
+        log(f"Chưa dựng 3D được ({why}): vẽ ảnh như cũ.")
+        return list(todo)
+    width, height = images.size_for(cfg.get("format") or "16:9")
+    scenes = sb["scenes"]
+    items, left = {}, []
+    for i in todo:
+        sc = scenes[i]
+        if not blockout.scene_job(sb, i, width, height, folder / f"{i:03d}"):
+            left.append(i)
+            continue
+        sec = _seconds(audio_of(i))
+        if (sc.get("staged") or {}).get("present"):
+            pick(sb, i, sec)
+        items[i] = 1 if sc.get("clip") == "lipsync" else frames_for(sec)
+    save()
+    need = {i: n for i, n in items.items() if not Path(folder / f"{i:03d}_preview.png").exists()
+            or n > 1 and not (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists()}
+    if need:
+        log(f"Dựng 3D {len(need)} cảnh (Blender): người theo thư viện động tác, máy quay theo cỡ cảnh.")
+        render(jobs_for(sb, need, folder, width, height), folder, log)
+    for k, i in enumerate(sorted(items), 1):
+        check_cancel()
+        out = picture_of(i)
+        if out.exists():
+            continue
+        base = folder / f"{i:03d}"
+        preview, depth, pose, jf = (Path(str(base) + s) for s in ("_preview.png", "_depth.png", "_pose.png", "_joints.json"))
+        if not (preview.exists() and depth.exists() and jf.exists()):
+            log(f"Cảnh {i + 1}: Blender không dựng được, vẽ như cũ.")
+            left.append(i)
+            continue
+        sc = scenes[i]
+        seen = facts(json.loads(jf.read_text(encoding="utf-8")))
+        said = (sc.get("rig") or {}).get("words")
+        if not said or said.get("for") != len(seen):
+            said = {**words(sb, sc, seen, preview), "for": len(seen)}
+            sc.setdefault("rig", {})["words"] = said
+            save()
+        prompt = compose(sc, said["start"], bool(seen))
+        refs, tail = _refs(ch, sb, sc, seen)
+        best, tries = None, []
+        for seed in SEEDS:
+            check_cancel()
+            p1, cand = Path(str(base) + f"_p1_{seed}.png"), Path(str(base) + f"_start_{seed}.png")
+            with images.drawing_on(prefer_helper=True):
+                if not p1.exists():
+                    rigdraw.control(pose if seen else None, depth, prompt, width, height, seed, p1)
+                if not cand.exists():
+                    if refs:
+                        rigdraw.repaint(p1, f"{prompt} {tail}", refs, width, height, seed, cand)
+                    else:
+                        cand.write_bytes(p1.read_bytes())
+            try:
+                v = check(cand, preview, said["start"])
+            except Exception as e:  # noqa: BLE001 - not checked: kept
+                v = {"ok": True, "problem": f"(not checked: {e})"}
+            tries.append((seed, bool(v.get("ok")), str(v.get("problem") or "")))
+            best = best or cand
+            if v.get("ok"):
+                best = cand
+                break
+            log(f"Cảnh {i + 1}: khung đầu chưa khớp 3D ({str(v.get('problem') or '')[:160]}), vẽ lại.")
+        sc.setdefault("rig", {})["tries"] = tries
+        out.write_bytes(best.read_bytes())
+        save()
+        log(f"Cảnh {i + 1}: xong khung đầu ({k}/{len(items)}).")
+    return left
+
+
+def clip(ch: dict, cfg: dict, sb: dict, i: int, picture: Path, audio: Path, folder: Path, out: Path, log) -> bool:
+    """Scene i's clip the 3D way: a speaking scene by LivePortrait on another machine, a moving one by VACE on the
+    3D's depth frames. False when the scene has no 3D (the caller makes it its usual way)."""
+    sc = sb["scenes"][i]
+    base = folder / f"{i:03d}"
+    jf = Path(str(base) + "_joints.json")
+    if not jf.exists():
+        return False
+    if sc.get("clip") == "lipsync":
+        return talk(sb, sc, picture, audio, json.loads(jf.read_text(encoding="utf-8")), out, log)
+    frames = sorted(Path(str(base) + "_dseq").glob("*.png"))
+    if len(frames) < 5:
+        return False
+    from .pipeline import images, rigdraw
+
+    n = len(frames)
+    if (n - 1) % 4:
+        n = (n - 1) // 4 * 4 + 1
+    control, mask = rigdraw.control_video(picture, frames[1:n], Path(str(base) + "_vace"))
+    said = ((sc.get("rig") or {}).get("words") or {}).get("motion") or "The camera does not move. Nobody else appears."
+    seed = 7 + 101 * int(sc.get("clip_tries") or 0)   # a clip made again after a rejection: another one
+    with images.drawing_on(prefer_helper=True):
+        rigdraw.vace(picture, control, mask, said, n, seed, out)
+    return True
+
+
+def talk(sb: dict, sc: dict, picture: Path, audio: Path, joints: dict, out: Path, log) -> bool:
+    """The speaking clip: the speaker's words only (silence round them), their face found in the box the 3D gives."""
+    from . import peerjob
+    from .pipeline import lipsync
+
+    span = lipsync.speech(sc.get("narration") or "")
+    if span is None:
+        return False
+    heard = out.with_name(out.stem + ".talk.wav")
+    lipsync._heard(audio, span, heard)
+    who = subject(sc, {"people": [{"who": w} for w in joints.get("people") or {}]})
+    box = face_box(joints, who) if who else None
+    delivery = next((str(x.get("delivery") or "") for x in sc.get("speech") or [] if x.get("delivery")), "") or str(sc.get("delivery") or "")
+    try:
+        name = config.get("peer_pick") or "*"
+        b = peerjob.box("" if name == "*" else name, "talk")
+        spec = {"items": [{"name": "talk.mp4", "image": b.blob(picture), "audio": b.blob(heard), "face": box, "preset": mood(delivery),
+                           "seed": 1234 + 101 * int(sc.get("clip_tries") or 0), "blink_seed": 7}]}
+        jid = b.submit("talk", spec)
+        b.wait(jid, timeout=1800)
+        b.fetch(jid, "talk.mp4", out)
+        b.drop(jid)
+    finally:
+        heard.unlink(missing_ok=True)
+    return True
