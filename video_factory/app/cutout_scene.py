@@ -191,6 +191,11 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
         j["talk"] = [p["who"] for p in j["people"] if any(rig._base(s) == rig._base(p["who"]) for s in sc.get("speakers") or [])]
         plate = scene_plate(cid, sc)
         j["plate"] = str(plate) if plate else ""
+        disp = disparity(plate) if plate else None
+        if disp:
+            from PIL import Image
+
+            j["plate_disp"], j["plate_size"] = str(disp), list(Image.open(plate).size)
         place, angle = (sc.get("setup") or "|").split("|", 1)
         j["plate_cam"] = ((sb.get("sets") or {}).get("plans") or {}).get(place, {}).get("cams", {}).get(angle)
         out.append(j)
@@ -211,10 +216,51 @@ def render(js: list[dict], folder: Path, log=lambda m: None, timeout: float = 36
     r = subprocess.run([exe, "-b", "--factory-startup", "--python", str(BPY), "--", str(spec)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=timeout, **rig._quiet())
     for line in r.stdout.splitlines():
-        if line.startswith(("CUT_FAIL", "CUT_NONE")):
+        if line.startswith(("CUT_FAIL", "CUT_NONE", "SHEET")):
             log(line[:300])
     done = {x.split(" ", 1)[1].strip() for x in r.stdout.splitlines() if x.startswith("CUT_OK ")}
     return [j for j in js if j["out"] in done]
+
+
+# ---------------------------------------------------------------- the plate's own depth
+DEPTH_MODEL = "depth/model.onnx"   # Depth Anything V2 Small (Apache-2.0), ONNX, in the tools folder
+GRID = (608, 416)                  # the plate's depth sheet, points across and down (half the plate's pixels)
+_depth = None
+
+
+def depth_model() -> Path:
+    return Path(config.get("depth_model") or (config.DATA.parent / "tools" / DEPTH_MODEL))
+
+
+def disparity(plate: Path) -> Path | None:
+    """How near each point of the plate is, as the picture shows it (Depth Anything: relative, larger nearer), on a
+    GRID-sized sheet, kept beside the plate (<plate>.disp.npy). The drawn counter, the telephone on it, a post: what
+    stands in front of a person hides them, as drawn - not as the 3D's boxes have it (Tập 5 trial scene 5: the 3D
+    counter lower than the drawn one, and no telephone in the 3D: Cường's shirt was laid over the drawn telephone).
+    None without the model."""
+    import numpy as np
+    from PIL import Image
+
+    global _depth
+    tag = depth_model().parent.name   # (one sheet per model: "depth" the Small one, "large")
+    out = plate.with_suffix(f".{tag}.disp.npy")
+    if out.exists() and out.stat().st_mtime >= plate.stat().st_mtime and np.load(out).shape == GRID[::-1]:
+        return out
+    if not depth_model().exists():
+        return None
+    import onnxruntime as ort
+
+    if _depth is None:
+        _depth = ort.InferenceSession(str(depth_model()), providers=["CPUExecutionProvider"])
+    im = Image.open(plate).convert("RGB")
+    w, h = im.size
+    s = 518 / min(w, h)
+    W, H = int(round(w * s / 14)) * 14, int(round(h * s / 14)) * 14
+    x = (np.asarray(im.resize((W, H), Image.BICUBIC), dtype=np.float32) / 255 - [.485, .456, .406]) / [.229, .224, .225]
+    d = _depth.run(None, {"pixel_values": x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0]
+    g = np.asarray(Image.fromarray(d.astype(np.float32)).resize(GRID, Image.BILINEAR), dtype=np.float32)
+    np.save(out, g)
+    return out
 
 
 # ---------------------------------------------------------------- the picture

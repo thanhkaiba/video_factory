@@ -115,3 +115,11 @@ def test_a_named_character_is_never_played_by_a_villager(tmp_path, monkeypatch):
     people = [{"name": "Cường"}, {"name": "Bà Tư"}]
     assert cutout_scene.named(1, "Cường (áo trắng)", people) and cutout_scene.named(1, "Bà Tư", people)
     assert not cutout_scene.named(1, "village man in the queue", people)
+
+
+def test_without_the_depth_model_the_3d_boxes_hide_people(tmp_path, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(cutout_scene, "depth_model", lambda: tmp_path / "none.onnx")
+    Image.new("RGB", (64, 48)).save(tmp_path / "plate.png")
+    assert cutout_scene.disparity(tmp_path / "plate.png") is None

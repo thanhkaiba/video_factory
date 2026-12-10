@@ -30,6 +30,78 @@ def holdout():
     return m
 
 
+def plate_rays(j):
+    """The plate camera's place and a ray for every point of the depth sheet (the plate drawn from the angle's camera:
+    1.5 m up, level, its lens floorplan.HFOV wide)."""
+    pc = j["plate_cam"]
+    o = Vector((float(pc["x"]), float(pc["y"]), 1.5))
+    a = math.atan2(float(pc["to_y"]) - float(pc["y"]), float(pc["to_x"]) - float(pc["x"]))
+    f, r, up = Vector((math.cos(a), math.sin(a), 0)), Vector((math.sin(a), -math.cos(a), 0)), Vector((0, 0, 1))
+    pw, ph = j["plate_size"]
+    th = math.tan(math.radians(j.get("plate_hfov") or 62.0) / 2)
+    tv = th * ph / pw
+    return o, lambda u, v: (f + (2 * u - 1) * th * r + (1 - 2 * v) * tv * up).normalized()
+
+
+def plate_sheet(j):
+    """What the plate shows in front, as a holdout sheet: the plate's depth (Depth Anything, relative) fitted to the
+    distances the 3D gives along the same rays (1/distance = (disparity - b) / a, the worst points left out twice),
+    a vertex of the sheet on every ray at its distance. Torn where the depth jumps (an edge: nothing between) and left
+    out on the ground (the floor hides nobody's feet). The drawn counter and the telephone on it then hide whoever
+    stands behind them, as drawn. Returns how many points fitted (0: none built)."""
+    import numpy as np
+
+    D = np.load(j["plate_disp"])
+    gh, gw = D.shape
+    o, ray = plate_rays(j)
+    dg = bpy.context.evaluated_depsgraph_get()
+    sc = bpy.context.scene
+    xs, ys = [], []
+    for v in range(2, gh, 4):
+        for u in range(2, gw, 4):
+            hit, loc, *_ = sc.ray_cast(dg, o, ray((u + .5) / gw, (v + .5) / gh), distance=300)
+            if hit:
+                xs.append(float(D[v, u]))
+                ys.append(1.0 / max(.3, (loc - o).length))
+    if len(xs) < 50:
+        return 0
+    X, Y = np.array(xs), np.array(ys)
+    keep = np.ones(len(X), bool)
+    for _ in range(3):
+        a, b = np.polyfit(Y[keep], X[keep], 1)   # disparity = a / distance + b
+        err = np.abs(X - (a * Y + b))
+        keep = err <= np.quantile(err, .7)
+    if a <= 0:
+        return 0
+    inv = np.clip((D - b) / a, 1 / 300, 1 / .3)
+    dist = 1.0 / inv
+    verts, idx = [], -np.ones((gh, gw), int)
+    for v in range(gh):
+        for u in range(gw):
+            d = float(dist[v, u])
+            p = o + ray((u + .5) / gw, (v + .5) / gh) * (d + .15 + .03 * d)   # (a little behind what is drawn)
+            if p.z < .06:
+                continue   # the ground
+            idx[v, u] = len(verts)
+            verts.append(p)
+    faces = []
+    for v in range(gh - 1):
+        for u in range(gw - 1):
+            q = (idx[v, u], idx[v, u + 1], idx[v + 1, u + 1], idx[v + 1, u])
+            if min(q) < 0:
+                continue
+            ds = [dist[v, u], dist[v, u + 1], dist[v + 1, u + 1], dist[v + 1, u]]
+            if max(ds) / min(ds) > 1.12:
+                continue   # an edge: the near thing and the far one are not joined
+            faces.append(q)
+    me = bpy.data.meshes.new("plate_sheet")
+    me.from_pydata([tuple(p) for p in verts], [], faces)
+    ob = bpy.data.objects.new("plate_sheet", me)
+    bpy.context.collection.objects.link(ob)
+    print("SHEET", j["out"], len(xs), int(keep.sum()), round(float(a), 3), round(float(b), 3), len(faces), flush=True)
+    return int(keep.sum())
+
+
 def side_seen(p, cam):
     """Which of the person's sheet views faces the camera: front, back, or the profile turned left or right."""
     fx, fy = float(p.get("gx") or 0.0), float(p.get("gy") or 0.0)
@@ -134,6 +206,13 @@ def run(j):
     sc = bpy.context.scene
     cam = sc.camera
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = j["width"], j["height"], 100
+    bpy.context.view_layer.update()
+    boxes = [o for o in bpy.data.objects if o.type == "MESH"]
+    if j.get("plate_disp") and j.get("plate_cam") and plate_sheet(j):
+        # what hides the people is what the plate draws: the 3D's boxes only fitted its depth (the ground stays, under feet)
+        for o in boxes:
+            if o.name != "ground":
+                o.hide_render = True
     ho = holdout()
     for o in bpy.data.objects:
         if o.type == "MESH":
