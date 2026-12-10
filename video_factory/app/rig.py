@@ -175,6 +175,22 @@ def _blocked(cx: float, cy: float, s: dict, people: list[dict], skip=()) -> bool
     return False
 
 
+OTS_MAX_FOV = 50   # degrees: wider, the speaker over the shoulder came out small and far
+
+
+def _in_solid(j: dict, x: float, y: float) -> bool:
+    """A camera spot inside something tall of the place (a wall, a shelf, a counter, a trunk), or off its plan."""
+    size = float(j.get("size") or 0)
+    if size and not (0 <= x <= size and 0 <= y <= size):
+        return True
+    for m in j.get("landmarks") or []:
+        if float(m.get("h") or 0) < .8 or float(m.get("z") or 0) > 1.2 or m.get("kind") in ("canopy", "roof"):
+            continue
+        if abs(x - float(m["x"])) < float(m.get("w") or 0) / 2 + .2 and abs(y - float(m["y"])) < float(m.get("d") or 0) / 2 + .2:
+            return True
+    return False
+
+
 def frame_cam(sc: dict, j: dict, width: int, height: int) -> None:
     """The camera placed as a camera operator frames the shot (the staged direction kept: the 180-degree line): at the
     subject's eye level, the eyes on the upper third, the distance from how much of the person the frame holds; a person
@@ -207,24 +223,38 @@ def frame_cam(sc: dict, j: dict, width: int, height: int) -> None:
             # counter, Tập 5) moves the camera further out, then to the other side; else the staged camera stays
             # the listener's shoulder at the side of the frame, never across the speaker: their body (as wide as the
             # 3D makes it, burly Cường's too) clear of the line to the speaker's face
-            for off in [k * .1 * side for k in range(3, 13)] + [-k * .1 * side for k in range(3, 13)]:
-                cx, cy = lis["x"] - ux * .9 + nx * off, lis["y"] - uy * .9 + ny * off
-                ex, ey = _unit(s["x"] - cx, s["y"] - cy)
-                along = (lis["x"] - cx) * ex + (lis["y"] - cy) * ey
-                perp = abs(-(lis["x"] - cx) * ey + (lis["y"] - cy) * ex)
-                clear = math.atan2(perp, along) - math.atan2(.34, along) > math.atan2(.3, math.hypot(s["x"] - cx, s["y"] - cy))
-                if clear and not _blocked(cx, cy, s, j["people"], (s, lis)):
-                    side = 1 if off > 0 else -1
-                    break
-            else:
+            # how far behind the listener: a camera close to their back had to open the lens to 70 degrees to hold their
+            # shoulder, and the speaker 2.6 m off came out a head the size of a thumbnail over the counter (Tập 5 trial
+            # scene 9). As a camera operator does, it steps back (a longer lens, the shoulder at the frame's edge) as far
+            # as the place lets it, and takes the distance that shows the speaker largest
+            best = None
+            for back in (.9, 1.3, 1.8, 2.4):
+                far = int(13 * back / .9)   # (further back, the line to the speaker passes the listener nearer: wider steps aside)
+                for off in [k * .1 * side for k in range(3, far)] + [-k * .1 * side for k in range(3, far)]:
+                    cx_, cy_ = lis["x"] - ux * back + nx * off, lis["y"] - uy * back + ny * off
+                    if back > .9 and _in_solid(j, cx_, cy_):
+                        continue
+                    ex, ey = _unit(s["x"] - cx_, s["y"] - cy_)
+                    along = (lis["x"] - cx_) * ex + (lis["y"] - cy_) * ey
+                    perp = abs(-(lis["x"] - cx_) * ey + (lis["y"] - cy_) * ex)
+                    clear = math.atan2(perp, along) - math.atan2(.34, along) > math.atan2(.3, math.hypot(s["x"] - cx_, s["y"] - cy_))
+                    if clear and not _blocked(cx_, cy_, s, j["people"], (s, lis)):
+                        sd = 1 if off > 0 else -1
+                        d_ = math.hypot(s["x"] - cx_, s["y"] - cy_)
+                        vx, vy = _unit(s["x"] - cx_, s["y"] - cy_)
+                        hf = math.degrees(2 * math.atan(math.tan(2 * math.atan(span / 2 / d_) / 2) * width / height))
+                        sx, sy = lis["x"] - nx * .12 * sd - cx_, lis["y"] - ny * .12 * sd - cy_   # the listener's near shoulder
+                        ang = math.degrees(math.acos(max(-1, min(1, (sx * vx + sy * vy) / (math.hypot(sx, sy) or 1)))))
+                        fits = 2 * ang / .85 <= OTS_MAX_FOV + 1   # their shoulder in the frame at a lens no wider than that
+                        hf = max(hf, min(OTS_MAX_FOV, 2 * ang / .85))
+                        seen = d_ * math.tan(math.radians(hf) / 2)   # the frame's half width at the speaker: smaller, larger
+                        if best is None or (fits, -seen) > (best[0], -best[1] + .02):
+                            best = (fits, seen, cx_, cy_, sd, hf, d_)
+                        break
+            if best is None:
                 return
+            _, _, cx, cy, side, hfov, d = best
             ch = lis.get("height", 1.55) * .93 + .08
-            d = math.hypot(s["x"] - cx, s["y"] - cy)
-            vx, vy = _unit(s["x"] - cx, s["y"] - cy)
-            hfov = math.degrees(2 * math.atan(math.tan(2 * math.atan(span / 2 / d) / 2) * width / height))
-            sx, sy = lis["x"] - nx * .12 * side - cx, lis["y"] - ny * .12 * side - cy   # the listener's near shoulder
-            ang = math.degrees(math.acos(max(-1, min(1, (sx * vx + sy * vy) / (math.hypot(sx, sy) or 1)))))
-            hfov = max(hfov, min(70, 2 * ang / .7))
             aim = eye - span / 6
             j["camera"] = {"x": cx, "y": cy, "dir": list(_unit(s["x"] - cx, s["y"] - cy)), "height": ch, "hfov": hfov,
                            "pitch": math.atan2(ch - aim, d), "shift": 0.0, "fix": {"who": who, "eye": eye, "aim": aim, "d": d}}
