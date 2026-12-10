@@ -317,20 +317,24 @@ def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
     tmp.mkdir(exist_ok=True)
     if talk is not None and not isinstance(talk, dict):
         talk = {w: Path(talk) for w in (j.get("talk") or [])[:1]}
-    talk = {w: Path(c) for w, c in (talk or {}).items() if c and Path(c).exists()}
+    talk = {w: c for w, c in (talk or {}).items() if c and Path(c["clip"] if isinstance(c, dict) else c).exists()}
     heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8")) if talk else {}
     speaker = next((w for w in j.get("talk") or [] if w in talk), None)
-    laid = []   # (frames, mask), the speaker last: where two boxes meet, the moving mouth is on top
+    laid = []   # (frames, where, mask), the speaker last: where two boxes meet, the moving mouth is on top
     for w in sorted((w for w in talk if w in heads), key=lambda w: w == speaker):
-        td = Path(str(talk[w]) + "_frames")
+        c = talk[w]
+        at = [int(v) for v in c["at"]] if isinstance(c, dict) else [0, 0, W, H]
+        clip_ = Path(c["clip"] if isinstance(c, dict) else c)
+        td = Path(str(clip_) + "_frames")
         td.mkdir(exist_ok=True)
-        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-i", str(talk[w]), "-vf", f"fps={fps},scale={W}:{H}", str(td / "%04d.png")], check=True)
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-i", str(clip_), "-vf", f"fps={fps},scale={at[2] - at[0]}:{at[3] - at[1]}",
+                        str(td / "%04d.png")], check=True)
         x0, y0, x1, y1 = heads[w]
         pad = (x1 - x0) * .12
         m = Image.new("L", (W, H), 0)
         ImageDraw.Draw(m).rectangle((x0 + pad, y0 + pad, x1 - pad, y1 - pad), fill=255)
-        laid.append((sorted(td.glob("*.png")), m.filter(ImageFilter.GaussianBlur(pad / 2 + 1))))
-    tf = max((f for f, _ in laid), key=len, default=[])
+        laid.append((sorted(td.glob("*.png")), at, m.filter(ImageFilter.GaussianBlur(pad / 2 + 1))))
+    tf = max((f for f, _, _ in laid), key=len, default=[])
     n = max(len(frames), len(tf)) if tf else len(frames)
     for k in range(n):
         fg = Image.open(frames[min(k, len(frames) - 1)]).convert("RGBA")
@@ -338,14 +342,17 @@ def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
         im = bg.copy()
         im.paste((20, 15, 10), (5, 6), shadow)
         im.paste(fg, (0, 0), fg)
-        for ff, m in laid:
-            im = Image.composite(Image.open(ff[min(k, len(ff) - 1)]).convert("RGB"), im, m)
+        for ff, at, m in laid:
+            face = im.copy()
+            face.paste(Image.open(ff[min(k, len(ff) - 1)]).convert("RGB"), (at[0], at[1]))
+            im = Image.composite(face, im, m)
         im.save(tmp / f"{k:04d}.png")
         if k == 0:
             im.save(str(out_mp4.with_suffix("")) + "_first.png")
     cmd = [config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(fps), "-i", str(tmp / "%04d.png")]
     if speaker:
-        cmd += ["-i", str(talk[speaker]), "-map", "0:v", "-map", "1:a?", "-shortest"]
+        sp = talk[speaker]
+        cmd += ["-i", str(sp["clip"] if isinstance(sp, dict) else sp), "-map", "0:v", "-map", "1:a?", "-shortest"]
     subprocess.run(cmd + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", str(out_mp4)], check=True)
     return out_mp4
 
@@ -379,9 +386,30 @@ def face_items(j: dict, sc: dict, heads: dict, acts: list[str]) -> list[dict]:
     return out
 
 
+LIP_GAIN = 1.8     # a drawn speaker's lips move this much more than JoyVASA's real-face motion (talk_worker.py)
+FACE_ROOM = 2.4    # a face's crop, as wide as this many times its head's box (LivePortrait needs the head and some round it)
+FACE_SIDE = 640    # the crop made at least this big (a face 60 px wide in a wide shot was not found at all)
+
+
+def face_crop(box, size) -> tuple[list[int], float]:
+    """The part of the picture one face is animated in (LivePortrait is given that alone: given the whole picture, a
+    face too small to be found there had another, bigger face moved instead - Bà Sửu's lines in the Tập 5 demo's
+    scene 11 moved Bà Tư's lips, the owner: "lip sync bà tư, bà sửu k chạy"), and how much it is enlarged."""
+    x0, y0, x1, y1 = box
+    side = max(x1 - x0, y1 - y0) * FACE_ROOM
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    W, H = size
+    side = min(side, W, H)
+    ax = int(max(0, min(W - side, cx - side / 2)))
+    ay = int(max(0, min(H - side, cy - side / 2)))
+    at = [ax, ay, int(ax + side), int(ay + side)]
+    return at, max(1.0, FACE_SIDE / max(1, at[2] - at[0]))
+
+
 def faces(sc: dict, picture: Path, audio: Path, items: list[dict], folder: Path, i: int) -> dict:
-    """The acting faces of one scene, made in one job on another machine (LivePortrait): {who: clip}. The speaker's
-    clip is driven by their words, the others' by silence (blinks, the expression, the look)."""
+    """The acting faces of one scene, made in one job on another machine (LivePortrait), each face in its own crop of
+    the picture: {who: {clip, at (the crop's place in the picture)}}. The speaker's clip is driven by their words, the
+    others' by silence (blinks, the expression, the look)."""
     from . import peerjob
     from .pipeline import lipsync
 
@@ -389,7 +417,9 @@ def faces(sc: dict, picture: Path, audio: Path, items: list[dict], folder: Path,
     try:
         name = config.get("peer_pick") or "*"
         b = peerjob.box("" if name == "*" else name, "talk")
-        img = b.blob(picture)
+        from PIL import Image
+
+        whole = Image.open(picture).convert("RGB")
         quiet = folder / f"{i:03d}_quiet.wav"
         subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(audio), "-af", "volume=0", "-ac", "1", "-ar", "16000", str(quiet)],
                        check=True, timeout=120)
@@ -404,18 +434,24 @@ def faces(sc: dict, picture: Path, audio: Path, items: list[dict], folder: Path,
                 heard = folder / f"{i:03d}.talk.wav"
                 lipsync._heard(audio, span, heard)
                 tmp.append(heard)
-            spec.append({"name": f"face{n}.mp4", "image": img, "audio": b.blob(heard if it["speaks"] else quiet), "face": it["box"],
-                         "preset": it["preset"], "seed": 1234 + 101 * int(sc.get("clip_tries") or 0), "blink_seed": 7 + 13 * n, "_who": it["who"]})
+            at, scale = face_crop(it["box"], whole.size)
+            crop = folder / f"{i:03d}_face{n}.png"
+            whole.crop(at).resize((round((at[2] - at[0]) * scale), round((at[3] - at[1]) * scale)), Image.LANCZOS).save(crop)
+            tmp.append(crop)
+            box = [round((v - at[k % 2]) * scale) for k, v in enumerate(it["box"])]
+            spec.append({"name": f"face{n}.mp4", "image": b.blob(crop), "audio": b.blob(heard if it["speaks"] else quiet), "face": box,
+                         "preset": it["preset"], "seed": 1234 + 101 * int(sc.get("clip_tries") or 0), "blink_seed": 7 + 13 * n,
+                         "lip_gain": LIP_GAIN if it["speaks"] else 1.0, "_who": it["who"], "_at": at})
         if not spec:
             return {}
-        jid = b.submit("talk", {"items": [{k: v for k, v in x.items() if k != "_who"} for x in spec]})
+        jid = b.submit("talk", {"items": [{k: v for k, v in x.items() if not k.startswith("_")} for x in spec]})
         b.wait(jid, timeout=3600)
         got = {}
         for x in spec:
             out = folder / f"{i:03d}_{x['name']}"
             try:
                 b.fetch(jid, x["name"], out)
-                got[x["_who"]] = out
+                got[x["_who"]] = {"clip": out, "at": x["_at"]}
             except Exception:  # noqa: BLE001 - that face was not found in the picture: it stays still
                 pass
         b.drop(jid)

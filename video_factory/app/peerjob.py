@@ -250,7 +250,8 @@ def _run_talk(spec: dict, work: Path, out: Path, progress) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     items = [{"image": str(_blob(it["image"], work, ".png")), "audio": str(_blob(it["audio"], work, ".wav")), "out": str(out / _name(it["name"])),
               "face": it.get("face"), "preset": {k: float(v) for k, v in (it.get("preset") or {}).items()},
-              "seed": int(it.get("seed") or 1234), "blink_seed": int(it.get("blink_seed") or 7)} for it in spec["items"]]
+              "seed": int(it.get("seed") or 1234), "blink_seed": int(it.get("blink_seed") or 7),
+              "lip_gain": max(.5, min(3.0, float(it.get("lip_gain") or 1.0)))} for it in spec["items"]]
     ff = config.find_tool("ffmpeg")
     job = {"repo": str(talk_repo()), "ffmpeg_dir": str(Path(ff).parent) if ff and Path(ff).exists() else "", "cfg_scale": 2.0, "items": items}
     jf = work / "talk_job.json"

@@ -2,7 +2,8 @@
 python talk_worker.py job.json
 
 job: {"repo": <JoyVASA folder>, "ffmpeg_dir": <folder>, "cfg_scale": 2.0,
-      "items": [{"image", "audio", "out", "face": [x0, y0, x1, y1] | null, "preset": {slider: value}, "seed", "blink_seed"}]}
+      "items": [{"image", "audio", "out", "face": [x0, y0, x1, y1] | null, "preset": {slider: value}, "seed", "blink_seed",
+                 "lip_gain": 1.0}]}
 Prints "DONE <n>" after each item.
 
 What the owner saw on Tập 4 (2026-12-10) and what each setting answers (notes of the scene-128 study):
@@ -217,7 +218,10 @@ for n, it in enumerate(items, 1):
     try:
         args = ArgumentConfig(**{**base, "reference": it["image"], "audio": it["audio"]})
         W.inference_cfg.animation_region = "lip"
-        W.inference_cfg.driving_multiplier = 1.0
+        # the lips' motion from the voice, made bigger: JoyVASA's is a real face's, hardly seen on a drawn one (the owner on
+        # the Tập 5 demo: "Môi ô Cường cũng k lipsync mấy"); LivePortrait scales the driven motion only (x_s + (x_d - x_s)
+        # * driving_multiplier): the mood and the blinks stay as they are
+        W.inference_cfg.driving_multiplier = float(it.get("lip_gain") or 1.0)
         res = pipe.execute(args)
         os.makedirs(os.path.dirname(os.path.abspath(it["out"])), exist_ok=True)
         shutil.move(res, it["out"])

@@ -21,9 +21,9 @@ def test_the_director_notes_become_sliders_once_and_a_speaker_keeps_his_mouth():
 
     sb = _sb()
     assert acting.set_faces(sb, ask=ask) == 2
-    assert acting.sliders(sb["scenes"][0], "Bà Sửu") == {"smile": 1.0, "eyes": -12.0, "mouth": 30.0}   # kept in range
-    assert "mouth" not in acting.sliders(sb["scenes"][1], "Cường (áo trắng)")   # his words move it
-    assert acting.sliders(sb["scenes"][1], "Cường") == {"eyes": -4.0, "eyebrow": -7.0}
+    assert acting.sliders(sb["scenes"][0], "Bà Sửu") == {"smile": 1.3, "eyes": -10.0, "mouth": 30.0}   # kept in range
+    assert acting.sliders(sb["scenes"][1], "Cường") == {"eyes": -4.0, "eyebrow": -7.0, "mouth": acting.SPEAKER_MOUTH}   # his
+    # words move his mouth: only set a little open
     assert acting.sliders(sb["scenes"][2], "Bà Tư") == {}
     assert acting.set_faces(sb, ask=ask) == 0 and len(asked) == 1   # notes unchanged: not asked again
     sb["scenes"][0]["acting"]["Bà Sửu"] = "a sly smirk"
@@ -46,3 +46,14 @@ def test_a_listener_looks_at_the_one_speaking_with_the_directors_face():
     # nobody speaks: the eyes go to the one the shot is on
     items = cutout_scene.face_items({"talk": []}, {**sc, "speakers": []}, heads, ["Bà Tư", "Cường (áo trắng)"])
     assert {x["who"]: x["preset"].get("pupil_x") for x in items} == {"Bà Tư": None, "Cường (áo trắng)": cutout_scene.GAZE}
+
+
+def test_a_face_is_animated_in_its_own_crop_made_big():
+    from app import cutout_scene
+
+    at, scale = cutout_scene.face_crop([923, 416, 1049, 511], (1344, 768))   # Bà Sửu small in the demo's scene 11
+    assert at[0] <= 923 and at[2] >= 1049 and at[1] <= 416 and at[3] >= 511
+    assert at[2] - at[0] == at[3] - at[1] and at[2] <= 1344 and at[3] <= 768
+    assert (at[2] - at[0]) * scale >= cutout_scene.FACE_SIDE - 1
+    at, scale = cutout_scene.face_crop([231, 217, 1111, 620], (1344, 768))   # a close-up: the whole height, not enlarged
+    assert at[3] - at[1] == 768 and scale == 1.0

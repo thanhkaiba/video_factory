@@ -15,9 +15,12 @@ from __future__ import annotations
 import hashlib
 import json
 
-# each slider's range here: the drawn face keeps its own character (the owner chose "buồn vừa", a light mood, on Tập 4)
-RANGE = {"smile": (-.6, 1.0), "eyes": (-12.0, 4.0), "eyebrow": (-10.0, 10.0), "wink": (0.0, 12.0), "pupil_y": (-12.0, 8.0),
-         "mouth": (0.0, 40.0), "eee": (-10.0, 10.0), "woo": (-10.0, 10.0)}
+# each slider's range here (AdvancedLivePortrait's own, a little inside). The owner on the first try, 2026-12-10: "mặt
+# cũng k có cảm xúc" - a strong note at three quarters of a narrowed range hardly showed on a drawn face; and its eyes
+# slider closes narrow drawn eyes early (Bà Tư's "half-lidded" at -6 shut them)
+RANGE = {"smile": (-.8, 1.3), "eyes": (-10.0, 6.0), "eyebrow": (-10.0, 15.0), "wink": (0.0, 15.0), "pupil_y": (-12.0, 10.0),
+         "mouth": (0.0, 40.0), "eee": (-12.0, 12.0), "woo": (-12.0, 12.0)}
+SPEAKER_MOUTH = 12.0   # a speaker's mouth set open under their words (a shout, a laugh): their lips still move on it
 
 SCHEMA = {"type": "object", "properties": {"faces": {"type": "array", "items": {"type": "object", "properties": {
     "scene": {"type": "integer"}, "who": {"type": "string"}, **{k: {"type": "number"} for k in RANGE}},
@@ -27,13 +30,15 @@ SYSTEM = (
     "You set the expression of drawn faces animated by LivePortrait, from a film director's note on each face. The "
     "sliders are ComfyUI-AdvancedLivePortrait's expression editor, in its units, within these ranges here: "
     + ", ".join(f"{k} {lo:g} to {hi:g}" for k, (lo, hi) in RANGE.items()) + ". "
-    "smile: + smiles/grins/laughs, - a downturned mouth (sad, sour); eyes: - narrows the eyes (-12 squeezed to slits, "
-    "-6 hooded or half-lidded), + opens them wide (surprise); eyebrow: + raises the brows (surprise, worry), - draws "
-    "them down and together (anger, a frown, knotted brows); wink: one eye shut; pupil_y: - eyes look down, + up; mouth: "
-    "opens the jaw (a laugh, a shout, a gasp) - only for a face that does NOT speak in the scene (a speaker's mouth "
-    "follows their words: give 0); eee: lips stretched wide/pressed (+), woo: lips pushed out (+). Everything not in the "
-    "note is 0. A strong note goes to about three quarters of its range, a mild one to a quarter: the drawn face keeps "
-    "its own character. Where the face looks sideways is not yours (it comes from where they stand): only up/down. "
+    "smile: + smiles/grins/laughs, - a downturned mouth (sad, sour, stern); eyes: - narrows the eyes (drawn eyes are "
+    "often narrow already: -3 hooded or half-lidded, -6 narrowed with suspicion or glee, -9 squeezed to slits by a "
+    "laugh), + opens them wide (surprise, alarm, eagerness); eyebrow: + raises the brows (surprise, worry, pleading), - "
+    "draws them down and together (anger, a frown, knotted brows, impatience); wink: one eye shut; pupil_y: - eyes look "
+    "down, + up; mouth: opens the jaw (a laugh, a shout, a gasp; for one who speaks in the scene it is how far open "
+    "their mouth is set under their words, a shout or a laugh only); eee: lips stretched wide or pressed (+), woo: lips "
+    "pushed out (+). Everything not in the note is 0. Play it as an animator does for a drawn face seen small on "
+    "screen: a strong note goes to the end of its range, a mild one to half of it, so the feeling reads at a glance. "
+    "Where the face looks sideways is not yours (it comes from where they stand): only up/down. "
     "Give one entry for every (scene, who) asked, the same scene number and name.")
 
 
@@ -83,8 +88,8 @@ def set_faces(sb: dict, scenes: list[int] | None = None, ask=None, log=lambda m:
             s = by.get((i, who))
             if s is None:
                 continue
-            if any(who.startswith(str(x)) or str(x).startswith(who) for x in sc.get("speakers") or []):
-                s.pop("mouth", None)   # their words move the mouth
+            if any(who.startswith(str(x)) or str(x).startswith(who) for x in sc.get("speakers") or []) and "mouth" in s:
+                s["mouth"] = min(s["mouth"], SPEAKER_MOUTH)   # their words move the mouth: only set a little open
             face[who] = s
             k += 1
         sc["face_sliders"] = face
