@@ -1290,6 +1290,11 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             # the cut-out way: the shot stands where its angle's plate is drawn from and turns inside it; that plate,
             # warped, is the picture's background (Tập 5 trial scene 9: the plate of another angle behind the shot)
             view = angle
+            for p_ in (sb.get("sets") or {}).get("places") or []:   # its plate drawn with the others (draw_places)
+                if p_.get("name") == place and not any(a.get("id") == angle for a in p_.get("angles") or []):
+                    way = _compass(cams[angle])
+                    p_.setdefault("angles", []).append({"id": angle, "view": cams[angle].get("view") or f"{place}, seen looking {way}",
+                                                        "view_vi": f"nhìn về hướng {way}", "scenes": []})
         elif off(view) > COVER_OFF and shot["frame"] != "insert":
             # no picture of the place looks this way: the background would be another side of it (Tập 4: 48 of 164
             # shots, up to 123 degrees off - two people at the kitchen door, then by the water tank in the same
