@@ -200,6 +200,28 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
             "pose": p.get("pose") if p.get("pose") in POSES else "stand", "facing": facing, "depth": round(depth, 2)}
 
 
+BODY_W = .3   # a person's width for their height, as the frame sees them
+
+
+def behind(figs: list[dict], aspect: float, skip: tuple[str, ...] = ()) -> list[tuple[str, str]]:
+    """(far, near): someone the camera sees standing right behind a nearer person, most of them hidden. Tập 5 trial
+    scene 2 (2026-12-10): Bà Sửu on the road stood just behind Cường's shoulder; the drawing put her beside him at the
+    counter four times running. `skip`: people who may be behind (the shoulder the camera looks over is in front)."""
+    out = []
+    for b in figs:
+        if b["who"] in skip:
+            continue
+        wb = b["size"] * BODY_W / aspect
+        for a in figs:
+            if a is b or a.get("depth", 0) >= b.get("depth", 0) - .5:
+                continue
+            wa = a["size"] * BODY_W / aspect
+            if abs(a["x"] - b["x"]) < (wa + wb) / 2 * .8:
+                out.append((b["who"], a["who"]))
+                break
+    return out
+
+
 def lift(t: dict) -> float:
     """How high above the floor a landmark begins: its `z`, or for an older plan without one, a shelf, window or
     hanging thing at the height it is on the wall. Tập 4 scene 53: the lamp shelf counted as lying on the floor, and

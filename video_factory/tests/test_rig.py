@@ -1,4 +1,5 @@
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -225,6 +226,40 @@ class LooksFromTheLibrary(unittest.TestCase):
                   sheets=[Path("ba_tu_body.jpg")])
         self.assertEqual(seen["images"], [Path("a.png"), Path("b.png"), Path("ba_tu_body.jpg")])
         self.assertIn("Picture 3 is the sheet of ba_tu", seen["prompt"])
+
+
+class Unhide(unittest.TestCase):
+    """Tập 5 trial scene 2: Bà Sửu on the road right behind Cường's shoulder, as the camera saw them."""
+
+    def job(self):
+        return {"camera": {"x": 0.0, "y": 0.0, "dir": [1.0, 0.0], "hfov": 60, "fix": {"who": "Cường"}},
+                "people": [{"who": "Cường", "x": 2.6, "y": 0.0}, {"who": "Bà Sửu", "x": 4.2, "y": 0.1},
+                           {"who": "villager", "x": 3.0, "y": 1.2}]}
+
+    def test_the_one_behind_steps_aside_clear_of_everyone(self):
+        j = self.job()
+        self.assertEqual(rig.unhide(j), ["Bà Sửu"])
+        p = {q["who"]: q for q in j["people"]}
+        self.assertEqual((p["Cường"]["x"], p["Cường"]["y"]), (2.6, 0.0))   # the shot's subject stays
+        ang = lambda q: math.degrees(math.atan2(q["y"], q["x"]))   # noqa: E731
+        for o in ("Cường", "villager"):
+            self.assertGreater(abs(ang(p["Bà Sửu"]) - ang(p[o])), 6)
+        self.assertAlmostEqual(p["Bà Sửu"]["x"], 4.2, places=2)   # as far off as before
+
+    def test_nobody_in_the_way_nobody_moves(self):
+        j = self.job()
+        j["people"][1]["y"] = -1.5
+        self.assertEqual(rig.unhide(j), [])
+
+
+class Behind(unittest.TestCase):
+    def test_the_staging_sees_someone_behind_a_nearer_one(self):
+        from app import floorplan
+        figs = [{"who": "Cường", "x": .5, "size": 1.3, "depth": 2.5}, {"who": "Bà Sửu", "x": .34, "size": .79, "depth": 4.1},
+                {"who": "Bà Tư", "x": .1, "size": 3.0, "depth": .9}]
+        self.assertEqual(floorplan.behind(figs, 1216 / 832, skip=("Bà Tư",)), [("Bà Sửu", "Cường")])
+        figs[1]["x"] = .75
+        self.assertEqual(floorplan.behind(figs, 1216 / 832, skip=("Bà Tư",)), [])
 
 
 class StepParts(unittest.TestCase):

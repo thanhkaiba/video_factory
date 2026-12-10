@@ -1235,6 +1235,17 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 issues.append(f"scene {i}: {who} is in the scene's cast but not placed in {place} at '{key_[1]}'")
             elif who not in seen and shot["frame"] != "insert" and (shot["frame"] == "wide" or who in (shot["on"], *(sc.get("speakers") or []))):
                 issues.append(f"scene {i}: {who} is out of the camera's view ({angle}, {shot['frame']})")
+        if shot["frame"] != "insert":
+            # someone of the scene standing right behind a nearer person, as this camera sees them: the drawing cannot
+            # show them there and moves them (Tập 5 trial scene 2: Bà Sửu behind Cường, drawn at the counter 4 times)
+            # (any of the story's characters in view, not only the scene's cast: Bà Sửu waiting in the queue was not in
+            # scene 2's cast, and was drawn anyway; a nameless villager hidden is no loss)
+            named = {*(sc.get("cast") or []), *(sc.get("speakers") or []),
+                     *(c.get("name") for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name"))}
+            for far, near_ in floorplan.behind(out["people"], aspect, skip=(str(shot.get("over") or ""),)):
+                if far in named:
+                    issues.append(f"scene {i}: {far} stands right behind {near_} as the camera sees them, mostly hidden "
+                                  f"({angle}, {shot['frame']}): move {far} at least 1 m to one side of {near_}, or turn the camera")
         if shot["frame"] == "insert":
             # a look at hands or a thing has nobody behind it but whose hands they are: Tập 4's inserts 100, 114, 118 and
             # 120 kept four or five people of the meal behind the tray - the mat drawn standing over them, wrong faces, a

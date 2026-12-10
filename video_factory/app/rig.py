@@ -258,6 +258,67 @@ def frame_cam(sc: dict, j: dict, width: int, height: int) -> None:
                    "fix": {"who": who, "eye": eye, "aim": aim, "d": d, "hands": shot == "hands", "close": shot == "close"}}
 
 
+HALF_BODY = .25   # m, half a person's width as the lens sees them
+
+
+def unhide(j: dict) -> list[str]:
+    """Someone farther off standing right behind a nearer person, as the camera sees them, steps aside to the side of
+    the nearer one with more room in the frame. Tập 5 trial scene 2 (2026-12-10): Bà Sửu stood on the road just behind
+    Cường's shoulder, small and half hidden; four drawings in a row put her at the counter beside him. The subject of
+    the shot stays where the staging put them (the camera was framed on them). Returns who moved."""
+    cam = j.get("camera") or {}
+    if not j.get("people") or "dir" not in cam:
+        return []
+    cx, cy = float(cam["x"]), float(cam["y"])
+    ex, ey = _unit(*cam["dir"])
+    half_fov = math.radians(float(cam.get("hfov") or 40)) / 2
+    fixed = str((cam.get("fix") or {}).get("who") or "")
+
+    def where(p: dict) -> tuple[float, float]:   # (distance along the view, angle off it in radians)
+        along = (p["x"] - cx) * ex + (p["y"] - cy) * ey
+        side = -(p["x"] - cx) * ey + (p["y"] - cy) * ex
+        return along, math.atan2(side, along)
+
+    moved = []
+    for _ in range(3):
+        changed = False
+        order = sorted(j["people"], key=lambda p: where(p)[0])
+        for k, b in enumerate(order):
+            ab, tb = where(b)
+            if b["who"] == fixed or ab < .5 or abs(tb) > half_fov:
+                continue
+            hb = math.atan2(HALF_BODY, ab)
+            for a in order[:k]:
+                aa, ta = where(a)
+                if aa < .3 or aa > ab - .5 or abs(ta) > half_fov + math.atan2(HALF_BODY, aa):
+                    continue
+                ha = math.atan2(HALF_BODY, aa)
+                if abs(ta - tb) >= (ha + hb) * .8:
+                    continue
+                # to the side of the nearer one with room in the frame, the nearer way first, and clear of everyone else
+                # nearer too (the first try moved the queue's villager off Bà Tư's back onto Cường)
+                def clear(g: float) -> bool:
+                    for o in order[:k]:
+                        ao, to = where(o)
+                        if .3 <= ao <= ab - .5 and abs(to - g) < (math.atan2(HALF_BODY, ao) + hb) * .8:
+                            return False
+                    return abs(g) <= half_fov * .85
+                goals = [g for g in sorted((ta + s * (ha + hb) * 1.15 for s in (1, -1)), key=lambda g: abs(g - tb)) if clear(g)]
+                if not goals:
+                    break
+                g = goals[0]
+                side = ab * math.tan(g)   # the same distance along the view, the new angle off it
+                nx, ny = -ey, ex
+                b["x"], b["y"] = round(cx + ex * ab + nx * side, 3), round(cy + ey * ab + ny * side, 3)
+                if b["who"] not in moved:
+                    moved.append(b["who"])
+                changed = True
+                break
+        if not changed:
+            break
+    return moved
+
+
 # ---------------------------------------------------------------- the moves
 PICK_SCHEMA = {"type": "object", "properties": {"people": {"type": "array", "items": {"type": "object", "properties": {
     "who": {"type": "string"}, "clip": {"type": "string"}, "start": {"type": "number"}, "why": {"type": "string"}},
@@ -336,6 +397,7 @@ def jobs_for(sb: dict, items: dict[int, int], folder: Path, width: int, height: 
                 p["times"] = times(m, lib, n)
                 p["at"] = p["times"][0]
         frame_cam(sb["scenes"][i], j, width, height)
+        unhide(j)
         if n > 1:
             j["frames"] = n
         out.append(j)
