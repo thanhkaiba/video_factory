@@ -19,6 +19,14 @@ POSES = ("stand", "walk", "sit", "kneel", "crouch", "lie")
 FRAMES = ("wide", "medium", "close", "over_shoulder", "insert")
 TALL = 1.6                                   # a standing adult, metres: layout's `size` is that height in the frame
 EYE = {"stand": 1.5, "walk": 1.5, "sit": .75, "kneel": .85, "crouch": .7, "lie": .35}   # camera height for a shot on them
+TALL = 1.6   # the stature EYE is for
+
+
+def eye_height(p: dict) -> float:
+    """Where a person's eyes are (m): EYE for their pose, for their own stature when it is known (`height`). Tập 5
+    demo scene 15 (2026-12-10): a close-up framed for eyes at 1.55 m put Bà Sửu's (1.48 m tall) chin on the frame's
+    lower edge, the taller villager behind her filling the picture."""
+    return EYE.get(p.get("pose"), 1.5) * (float(p.get("height") or TALL) / TALL)
 HFOV = {"wide": 62.0, "medium": 46.0, "close": 30.0, "over_shoulder": 46.0, "insert": 64.0}            # degrees across the frame
 DIST = {"medium": 3.0, "close": 1.6}         # metres from the person the shot is on
 COMPASS = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
@@ -129,16 +137,16 @@ def camera(cam: dict, frame: str, on: dict | None, over: dict | None, aspect: fl
         hfov = max(24.0, min(hfov, math.degrees(2 * math.atan((.9 if dist <= 3.5 else 2.4) / max(.5, dist)))))
         if lens:   # widened to keep the group around the one seen (sets._apply_stage)
             hfov = float(lens)
-        return Camera(pos, b, EYE.get(on.get("pose"), 1.5), hfov, aspect)
+        return Camera(pos, b, eye_height(on), hfov, aspect)
     if frame in DIST and on and place:   # set where it sees a row square on (sets._apply_stage)
-        return Camera((float(place[0]), float(place[1])), at or (on["x"], on["y"]), EYE.get(on.get("pose"), 1.5), hfov, aspect)
+        return Camera((float(place[0]), float(place[1])), at or (on["x"], on["y"]), eye_height(on), hfov, aspect)
     if frame in DIST and on:
         p = (on["x"], on["y"])
         gap = math.hypot(*_sub(p, base))
         d = _unit(_sub(p, base))
         back = min(DIST[frame], gap) if gap > .3 else DIST[frame]
         pos = (p[0] - d[0] * back, p[1] - d[1] * back)
-        return Camera(pos, at or p, EYE.get(on.get("pose"), 1.5), hfov, aspect)   # (a medium of a row: at its middle)
+        return Camera(pos, at or p, eye_height(on), hfov, aspect)   # (a medium of a row: at its middle)
     if on:   # a wide shot of someone: from the angle's place, turned towards them
         look = (on["x"], on["y"])
     elif at:   # a wide shot of a group: turned towards the middle of them
@@ -349,7 +357,7 @@ def frame(plan: dict, cam: dict, shot: dict, people: list[dict], things: list[di
     if str(shot.get("frame") or "wide") != "wide" and on:
         # framed as a camera operator does: the eyes of the one the shot is on on the upper third line (a level camera
         # at their eye height puts the head in the middle and the frame's top half empty) - a slight tilt, as a shift
-        eye = c.project((on["x"], on["y"]), EYE.get(on.get("pose"), 1.5) + .05)[1]
+        eye = c.project((on["x"], on["y"]), eye_height(on) + .05)[1]
         dy = .36 - eye if -1 < eye < 2 else 0.0
         for f in figs:
             f["feet"] = round(f["feet"] + dy, 3)
@@ -378,7 +386,7 @@ def _insert(plan: dict, shot: dict, people: list[dict], things: list[dict], aspe
         g = facing_vec(who, by, marks)
         pos = (who["x"] - g[0] * .25, who["y"] - g[1] * .25)
         look = (who["x"] + g[0] * 3, who["y"] + g[1] * 3)
-        h = EYE.get(who.get("pose"), 1.5)
+        h = eye_height(who)
         aim = (.8, h * .55)   # the hands: 0.55 m in front of the eyes' foot, a little above half the eye height
         c = Camera(pos, look, h, HFOV["insert"], aspect)
         others = [p for p in people if p is not who]

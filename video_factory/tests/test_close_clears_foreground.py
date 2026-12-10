@@ -50,3 +50,11 @@ def test_the_cut_out_leaves_the_cleared_out(monkeypatch, tmp_path):
     monkeypatch.setattr(sets_mod, "scene_plate", lambda cid, sc: None)
     j = cutout_scene.jobs(sb, 1, {0: 10}, tmp_path, 64, 36)[0]
     assert j["missing"] == ["Bà Sửu"]   # (no sheets here) - the villager is not even asked for
+
+
+def test_a_close_up_is_framed_on_the_persons_own_eyes():
+    from app import floorplan
+
+    assert floorplan.eye_height({"pose": "stand"}) == 1.5
+    assert abs(floorplan.eye_height({"pose": "stand", "height": 1.48}) - 1.3875) < 1e-9
+    assert abs(floorplan.eye_height({"pose": "sit", "height": 1.48}) - .69375) < 1e-9

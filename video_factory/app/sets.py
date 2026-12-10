@@ -1000,6 +1000,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
     torn_at: dict[tuple[str, str], int] = {}
     first_seen: dict[str, int] = {}
     framed_keys: set[tuple[str, str]] = set()   # (place, moment) already shown once (rule f keeps the first one wide)
+    from . import rig
+
+    tall = {rig._base(c["name"]): rig.body(c)[1] for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
     framed_keys_last: dict[str, tuple[str, str]] = {}   # the (place, moment) of the shot before
     crowd_run = {"n": 0}   # crowded shots in a row so far
     issues: list[str] = []
@@ -1053,7 +1056,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             angle = next(iter(cams), "")
         if not angle:
             continue
-        people = list(s["people"].values())
+        # each named person as tall as their look makes them (the cut-out sheet is that tall): a close-up is framed on
+        # their own eyes
+        people = [{**p, "height": tall[rig._base(p["who"])]} if rig._base(p["who"]) in tall else p for p in s["people"].values()]
         for msg in floorplan.check(plan, people):
             issues.append(f"scene {i}: {msg}")
         shot = {"frame": x.get("frame") or "wide", "on": x.get("on") or "", "over": x.get("over") or ""}
