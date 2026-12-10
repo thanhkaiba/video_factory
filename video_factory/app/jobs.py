@@ -1033,6 +1033,7 @@ def _sets_prep(ch: dict, sb: dict, log) -> dict:
             old = {c["name"]: c.get("look", "") for c in cast.load(ch["id"])}
             changed = sets.give_marks(ch, work, names, log)
             box["looks"] = {x: (old.get(x, ""), (cast.find(ch["id"], x) or {}).get("look", "")) for x in changed}
+            box["library"] = {x: (cast.find(ch["id"], x) or {}).get("look", "") for x in names}
             sets.plan(ch, work, log)
             _variants(ch, work, log)
             try:   # the floor plan of each main place and every scene staged on it (the blocking is computed)
@@ -1100,6 +1101,21 @@ def _new_looks(sb: dict, looks: dict[str, tuple[str, str]], log) -> None:
             log(f"Mô tả mới của {name} thay vào {k} cảnh.")
 
 
+def _cast_from_library(sb: dict, library: dict[str, str], log) -> list[str]:
+    """The storyboard's cast says each person as the channel's library has them, the look their sheets are drawn
+    from. Tập 5 (2026-12-10): the director's marks gave Bà Tư a checked headscarf and a purple blouse in the library,
+    the storyboard kept the writer's dark brown ones, and every step that read the storyboard drew her in brown."""
+    changed = []
+    for c in sb.get("cast") or []:
+        new = library.get(c.get("name")) if isinstance(c, dict) else None
+        if new and c.get("look") != new:
+            c["look"] = new
+            changed.append(c["name"])
+    if changed:
+        log("Mô tả nhân vật trong kịch bản theo bộ nhân vật của kênh: " + ", ".join(changed) + ".")
+    return changed
+
+
 def _sets_ready(ch: dict, sb: dict, vid: int, log) -> bool:
     """The director's part of the sets done now, on this machine (no GPU): after the script, or before a rental for a
     script written earlier. False when there was nothing to do or it did not work (the run tries again with the voices)."""
@@ -1130,6 +1146,7 @@ def _sets_take(box: dict, sb: dict, vid: int, log) -> bool:
             elif k_ not in ("image_prompt", "motion", "video_prompt"):
                 sc.pop(k_, None)
     _new_looks(sb, box.get("looks") or {}, log)
+    _cast_from_library(sb, box.get("library") or {}, log)
     sb["sets"] = box["sets"]
     sb["sets_key"] = sets.key(sb)
     save_storyboard(vid, sb)
