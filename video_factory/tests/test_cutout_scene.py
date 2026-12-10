@@ -140,3 +140,15 @@ def test_without_the_depth_model_the_3d_boxes_hide_people(tmp_path, monkeypatch)
     monkeypatch.setattr(cutout_scene, "depth_model", lambda: tmp_path / "none.onnx")
     Image.new("RGB", (64, 48)).save(tmp_path / "plate.png")
     assert cutout_scene.disparity(tmp_path / "plate.png") is None
+
+
+def test_the_people_take_part_of_the_places_colour():
+    from PIL import Image
+
+    fg = Image.new("RGBA", (60, 60), (0, 0, 0, 0))
+    fg.paste((200, 200, 200, 255), (10, 10, 50, 50))
+    bg = Image.new("RGB", (60, 60), (100, 120, 140))
+    out = cutout_scene.harmony(fg, bg)(fg)
+    r, g, b, a = out.getpixel((30, 30))
+    assert (r, g, b) == (165, 172, 179)   # 35 % of the way to the place's colour, not all of it
+    assert out.getpixel((2, 2))[3] == 0                          # the clear part stays clear

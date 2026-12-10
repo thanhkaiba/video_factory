@@ -58,3 +58,13 @@ def test_a_close_up_is_framed_on_the_persons_own_eyes():
     assert floorplan.eye_height({"pose": "stand"}) == 1.5
     assert abs(floorplan.eye_height({"pose": "stand", "height": 1.48}) - 1.3875) < 1e-9
     assert abs(floorplan.eye_height({"pose": "sit", "height": 1.48}) - .69375) < 1e-9
+
+
+def test_a_figure_the_frame_cuts():
+    from app import floorplan
+
+    a = 16 / 9
+    assert not floorplan.cut_by_frame({"x": .5, "feet": .9, "size": .6}, a, True)
+    assert floorplan.cut_by_frame({"x": .97, "feet": .9, "size": 1.0}, a, True)      # half past the right side
+    assert floorplan.cut_by_frame({"x": .6, "feet": 1.2, "size": 1.0}, a, True)      # a wide shot: cut at the knees
+    assert not floorplan.cut_by_frame({"x": .6, "feet": 1.2, "size": 1.0}, a, False)  # a medium is meant to be

@@ -1276,6 +1276,14 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
             if cleared:
                 out = {**out, "people": [f for f in out["people"] if f["who"] not in cleared]}
                 shot = {**shot, "cleared": cleared}
+        # someone the scene does not need, cut by the frame's side (or, in a wide shot, by its foot: nearer than the
+        # frame takes in), steps out of the shot: a stranger's half body at the edge belongs to no one in the scene
+        # (Tập 5 demo scene 4, the owner: the old villager at the right edge "k ăn nhập vs cảnh... rất vô hồn")
+        need_ = {shot["on"], shot.get("over"), *(sc.get("speakers") or []), *(sc.get("cast") or [])}
+        edge_ = sorted(f["who"] for f in out["people"] if f["who"] not in need_ and floorplan.cut_by_frame(f, aspect, shot["frame"] == "wide"))
+        if edge_:
+            out = {**out, "people": [f for f in out["people"] if f["who"] not in edge_]}
+            shot = {**shot, "cleared": sorted({*(shot.get("cleared") or []), *edge_})}
         sc["layout"] = [{k: f[k] for k in ("who", "x", "feet", "size", "pose", "facing", "seat") if k in f} for f in out["people"]]
         if shot["frame"] == "insert" and shot["on"] in s["people"]:
             # whose hands they are sits on the daybed's edge, knees bent and feet down, the book on the lap (Tập 4 scene

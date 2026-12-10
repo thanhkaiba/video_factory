@@ -237,6 +237,17 @@ def _person(c: Camera, p: dict, g: tuple[float, float], edge: bool = False) -> d
 
 
 BODY_W = .3   # a person's width for their height, as the frame sees them
+EDGE_CUT = .3  # a figure losing more than this share of its width past the frame's side is cut by it
+
+
+def cut_by_frame(f: dict, aspect: float, feet_too: bool = False) -> bool:
+    """A staged figure the frame cuts: past its side by more than EDGE_CUT of its width, or (feet_too) standing
+    nearer than the frame's foot takes in, cut at the knees."""
+    w = BODY_W * float(f["size"]) / aspect
+    if w <= 0:
+        return False
+    out = max(0.0, float(f["x"]) + w / 2 - 1, -(float(f["x"]) - w / 2))
+    return out / w > EDGE_CUT or (feet_too and float(f["feet"]) > 1.08)
 
 
 def behind(figs: list[dict], aspect: float, skip: tuple[str, ...] = ()) -> list[tuple[str, str]]:

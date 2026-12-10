@@ -300,6 +300,34 @@ def warp(plate_cam: dict, shot: dict, plate_size: tuple[int, int], size: tuple[i
     return tuple(H.flatten()[:8])
 
 
+HARMONY = .35   # how far the people's colour moves to the place's (Reinhard's transfer, per channel, part of the way)
+
+
+def harmony(fg, bg):
+    """The people's colour brought part of the way to the place's (its mean and spread, per channel): each sheet was
+    drawn in its own light, the plate in the place's - pasted as they are, they stood out as cut and stuck on (the owner
+    on the Tập 5 demo: "k ăn nhập vs cảnh"). The usual first step of compositing (Reinhard et al. 2001, colour transfer),
+    held at HARMONY so a face keeps its own colours. One transform per scene (from its first frame), so frames agree."""
+    import numpy as np
+    from PIL import Image
+
+    a = np.asarray(fg, dtype=np.float32)
+    m = a[..., 3] > 200
+    if m.sum() < 500:
+        return None
+    b = np.asarray(bg.convert("RGB"), dtype=np.float32).reshape(-1, 3)
+    mf, sf = a[..., :3][m].mean(0), a[..., :3][m].std(0) + 1e-3
+    mb, sb_ = b.mean(0), b.std(0) + 1e-3
+    gain = np.clip((sb_ / sf) ** HARMONY, .85, 1.15)
+    shift = HARMONY * (mb - mf)
+
+    def tone(im):
+        x = np.asarray(im, dtype=np.float32).copy()
+        x[..., :3] = np.clip((x[..., :3] - mf) * gain + mf + shift, 0, 255)
+        return Image.fromarray(x.astype(np.uint8), "RGBA")
+    return tone
+
+
 def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
     """The scene's clip: the plate warped to the shot behind the cut-out frames, a soft shadow under them, and on the
     still heads their acting faces (LivePortrait's clips, made from this clip's first frame: `talk`, {who: clip}, or the
@@ -336,8 +364,11 @@ def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
         laid.append((sorted(td.glob("*.png")), at, m.filter(ImageFilter.GaussianBlur(pad / 2 + 1))))
     tf = max((f for f, _, _ in laid), key=len, default=[])
     n = max(len(frames), len(tf)) if tf else len(frames)
+    tone = harmony(Image.open(frames[0]).convert("RGBA"), bg) if frames else None
     for k in range(n):
         fg = Image.open(frames[min(k, len(frames) - 1)]).convert("RGBA")
+        if tone:
+            fg = tone(fg)
         shadow = fg.getchannel("A").filter(ImageFilter.GaussianBlur(7)).point(lambda v: int(v * .3))
         im = bg.copy()
         im.paste((20, 15, 10), (5, 6), shadow)
