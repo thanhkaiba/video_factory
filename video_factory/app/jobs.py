@@ -1525,13 +1525,45 @@ def make_angle(ch: dict, who: dict, view: str) -> Path:
         return front
     path = cast.angle(ch["id"], who["name"], view)
     tmp = path.with_suffix(".tmp.png")
-    prompt = (f"The reference image shows {who['look'].split(',')[0]} from the front. Character turnaround sheet view of this SAME person - identical face, "
-              f"hair, age, body and the very same clothes - {TURN[view]}: standing straight, the WHOLE body from the top of the head to the shoes in frame, "
-              "plain light grey studio background, soft even light")
-    images.generate(_full_prompt(cfg, prompt), _negative(cfg, None), 832, 1216, tmp, backend="comfyui", refs=[front])
+    # "turnaround sheet" made the model draw a sheet: two figures side by side (Người làng 2's back and left view),
+    # and a cut-out of that view put the same man in a shot twice. One figure is asked for, and counted.
+    prompt = (f"The reference image shows {who['look'].split(',')[0]} from the front. The SAME person - identical face, hair, age, body and the "
+              f"very same clothes - {TURN[view]}: ONE single figure alone in the picture, standing straight in the middle, the WHOLE body from "
+              "the top of the head to the shoes in frame, plain light grey studio background, soft even light")
+    for _ in range(3):
+        images.generate(_full_prompt(cfg, prompt), _negative(cfg, None), 832, 1216, tmp, backend="comfyui", refs=[front])
+        if figures(tmp) in (1, -1):
+            break
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
     return path
+
+
+def figures(picture: Path) -> int:
+    """How many figures stand side by side in a character picture: the person cut out (the cut-out step's own matting,
+    so a drawn village behind them doesn't count), then runs of columns the cut-out fills over a fifth of the height,
+    at least 6% of the width each, gaps under 3% of the width bridged. -1 when it cannot be told (no matting)."""
+    import numpy as np
+    from PIL import Image
+
+    try:
+        from .cutout import _cut
+        alpha = _cut(Image.open(picture).convert("RGB")).getchannel("A").resize((208, 304))
+    except Exception:  # noqa: BLE001 - without the matting model the picture is kept as drawn
+        return -1
+    fg = np.asarray(alpha) > 128
+    h, w = fg.shape
+    cols = fg.sum(axis=0) > h * .2
+    runs, start, gap = [], None, 0
+    for x, on in enumerate(list(cols) + [False] * (int(w * .03) + 1)):
+        if on:
+            start, gap = (x if start is None else start), 0
+        elif start is not None:
+            gap += 1
+            if gap > w * .03:
+                runs.append(x - gap + 1 - start)
+                start, gap = None, 0
+    return sum(1 for r in runs if r >= w * .06)
 
 
 def _bodies(ch: dict, sb: dict, faces: dict[str, Path], log) -> dict[str, Path]:
