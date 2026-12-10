@@ -182,6 +182,9 @@ CHANNEL_DEFAULTS = {
     "motion_strength": "normal",  # subtle | normal | strong
     "tts_engine": "",  # empty = default for language
     "tts_voice": "",
+    # the narrator's ElevenLabs voice on the ElevenLabs voice step (voicedesign.narrator), chosen by the owner; empty =
+    # the one designed once for the channel. Not listed here, it was dropped at every save (2026-12-10)
+    "voice_api_narrator": "",
     "tts_speed": 1.0,
     "tts_ref_audio": "",
     "tts_ref_text": "",
