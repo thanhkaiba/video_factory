@@ -583,9 +583,69 @@ def dress(ch: dict, sb: dict, js: list[dict], log, check_cancel=lambda: None) ->
     return drawn_
 
 
+# ---------------------------------------------------------------- a look at a thing
+INSERT_PUSH = .06   # how far an insert's camera pushes in over the scene (of the picture's size)
+
+
+def insert_words(sb: dict, i: int) -> str | None:
+    """What an insert on a thing is drawn from: the thing as the place's plate shows it. None for an insert on a person
+    (hands) or with no thing named."""
+    sc = sb["scenes"][i]
+    st = sc.get("staged") or {}
+    on = str(st.get("on") or "")
+    place = (sc.get("setup") or "|").split("|", 1)[0]
+    plan = ((sb.get("sets") or {}).get("plans") or {}).get(place) or {}
+    if not on or any(p.get("who") == on for p in st.get("present") or []):
+        return None
+    m = next((m for m in plan.get("landmarks") or [] if str(m["what"]).lower() == on.lower()), None)
+    # what it stands on: a thing whose top is at its foot, under it (not the roof above the telephone)
+    under = next((x["what"] for x in plan.get("landmarks") or [] if m and x is not m and floorplan.lift(m) > 0
+                  and abs(floorplan.lift(x) + float(x.get("h") or 0) - floorplan.lift(m)) < .15
+                  and abs(float(x["x"]) - float(m["x"])) < float(x.get("w") or 0) / 2 + .05
+                  and abs(float(x["y"]) - float(m["y"])) < float(x.get("d") or 0) / 2 + .05), "")
+    shown = "; ".join(str(x.get("look") or "") for x in sc.get("shown") or [])
+    return (f"Image 1 shows {place}. A close-up of the {on} in image 1: the very same {on} - its shape, colour and material "
+            f"exactly as image 1 has them - large in the middle of the picture, seen from close{f', standing on the {under}' if under else ''}; "
+            f"behind it, softly out of focus, the same place as in image 1, in the same drawing style and light. "
+            + (f"Beside it: {shown}. " if shown else "") + "Nobody in the picture.")
+
+
+def make_insert(ch: dict, sb: dict, i: int, folder: Path, picture: Path, clip: Path, seconds: float, W: int, H: int) -> bool:
+    """An insert on a thing, the cut-out way: drawn from the place's plate (its reference: the same thing, the same
+    drawing), a slow push in. Tập 5 demo scenes 3 and 13 (2026-12-11): made the usual way, the look at the telephone
+    came in another drawing style, with Cường and Bà Tư off their sheets and the incense stuck in a bowl of rice (an
+    offering to the dead)."""
+    import shutil
+    import subprocess
+
+    from . import config
+    from .sets import _gen, scene_plate
+
+    words = insert_words(sb, i)
+    plate = scene_plate(ch["id"], sb["scenes"][i])
+    if not words or not plate:
+        return False
+    pic = folder / f"{i:03d}_insert.png"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not pic.exists():
+        _gen(ch, sb, words, 1216, 832, pic, refs=[Path(plate)], people=False)
+    frames = max(1, int(round(seconds * 24)))
+    z = f"1+{INSERT_PUSH}*on/{frames}"
+    r = subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-loop", "1", "-i", str(pic), "-vf",
+                        f"scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2},"
+                        f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps=24,setsar=1",
+                        "-frames:v", str(frames), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", str(clip)],
+                       capture_output=True, text=True, **rig._quiet())
+    if r.returncode != 0:
+        return False
+    shutil.copyfile(pic, picture)
+    return True
+
+
 # ---------------------------------------------------------------- the step
 def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip, fmt: str, log, check_cancel=lambda: None) -> list[int]:
-    """Every staged scene of `todo` (not a look at hands: that camera is not the plate's) made the cut-out way: its clip
+    """Every staged scene of `todo` made the cut-out way (a look at a thing: drawn from its plate, make_insert; not a
+    look at hands: that camera is not the plate's): its clip
     (`clip(i)`), its first frame as the scene's picture (`picture(i)`), the one who speaks talking and the faces big
     enough acting as the director wrote (LivePortrait on another machine, laid on their still heads). Returns the scenes made; the others are made the usual way."""
     import shutil
@@ -595,13 +655,23 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
     W, H = images.size_for(fmt)
     items = {i: rig.frames_for(rig._seconds(audio(i))) for i in todo
              if (sb["scenes"][i].get("staged") or {}).get("frame") not in (None, "insert")}
+    made = []
+    for i in todo:   # a look at a thing: drawn from the plate that shows it
+        if (sb["scenes"][i].get("staged") or {}).get("frame") == "insert" and insert_words(sb, i):
+            check_cancel()
+            try:
+                if make_insert(ch, sb, i, folder, picture(i), clip(i), rig._seconds(audio(i)), W, H):
+                    made.append(i)
+                    log(f"Cảnh {i + 1}: cận {sb['scenes'][i]['staged']['on']}, vẽ từ ảnh địa điểm.")
+            except Exception as e:  # noqa: BLE001 - that scene then made the usual way
+                log(f"Cảnh {i + 1}: chưa vẽ được cảnh cận từ ảnh địa điểm ({str(e)[:120]}).")
     js = jobs(sb, ch["id"], items, folder, W, H)
     for j in js:
         if j["missing"]:
             log(f"Cảnh {j['scene'] + 1}: chưa có ai trong bộ nhân vật hay dân làng phụ đóng {', '.join(j['missing'])} - cảnh vẽ theo cách cũ.")
     js = [j for j in js if j["plate"] and not j["missing"]]
     if not js:
-        return []
+        return made
     try:   # the director's notes on each face, as the faces' expressions (one AI call; kept in the scenes)
         from . import acting
 
@@ -611,7 +681,6 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
     dress(ch, sb, js, log, check_cancel)   # poses and props: the jobs made again see them
     js = [j for j in jobs(sb, ch["id"], items, folder, W, H) if j["plate"] and not j["missing"]]
     log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
-    made = []
     for j in render(js, folder, log):
         check_cancel()
         i, sc = j["scene"], sb["scenes"][j["scene"]]
