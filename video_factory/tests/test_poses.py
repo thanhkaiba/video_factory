@@ -30,3 +30,18 @@ def test_a_prop_stands_on_its_thing_nearest_the_one_it_is_beside(tmp_path, monke
     pr = {"what": "incense stick", "look": "l", "height_m": .25, "on": "counter", "near": "Bà Tư"}
     got = cutout_scene.prop_at(1, pr, plan, [{"who": "Bà Tư", "x": 8.5, "y": 7.6}])
     assert got["x"] == 7.8 and got["y"] == 7.6 and got["z"] == 1.0   # on the counter top, 10 cm in from her side
+
+
+def test_a_cut_out_keeps_its_main_parts_and_a_prop_is_keyed_off_its_backdrop():
+    from PIL import Image, ImageDraw
+    a = Image.new("L", (200, 400), 0)
+    d = ImageDraw.Draw(a)
+    d.rectangle((60, 40, 140, 380), fill=255)     # the person
+    d.rectangle((0, 0, 30, 20), fill=255)         # a corner of roof cut out with him
+    got = poses.main_parts(a)
+    assert got.getpixel((100, 200)) == 255 and got.getpixel((10, 10)) == 0
+
+    pic = Image.new("RGB", (100, 300), (250, 250, 250))
+    ImageDraw.Draw(pic).line((50, 20, 50, 280), fill=(150, 60, 30), width=3)   # a thin incense stick
+    k = poses.key_alpha(pic)
+    assert k.getpixel((50, 150)) == 255 and k.getpixel((10, 150)) == 0

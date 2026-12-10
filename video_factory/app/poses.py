@@ -119,18 +119,79 @@ def prop_file(cid: int, what: str, look: str) -> Path:
     return cast._dir(cid) / "props" / f"{_slug(what)}_{hashlib.sha1(look.encode()).hexdigest()[:6]}.png"
 
 
-def _cut_to(src: Path, dst: Path) -> bool:
-    from PIL import Image
+def main_parts(alpha, keep: float = .1, step: int = 4):
+    """The cut-out's alpha (a PIL "L" image) with only its main parts: the pieces at least `keep` of the biggest one's
+    size, found on a picture `step` times smaller (pieces a few pixels apart there are one). Nguời làng 2's laugh came
+    out with a corner of thatch roof cut out with him (2026-12-11)."""
+    from collections import deque
 
-    from .cutout import _cut
+    import numpy as np
+    from PIL import Image, ImageFilter
 
-    im = _cut(Image.open(src).convert("RGB"))
+    small = alpha.resize((max(1, alpha.width // step), max(1, alpha.height // step)), Image.BILINEAR).filter(ImageFilter.MaxFilter(3))
+    m = np.asarray(small) > 20
+    h, w = m.shape
+    lab = np.zeros((h, w), dtype=np.int32)
+    sizes = [0]
+    for y0, x0 in zip(*np.nonzero(m)):
+        if lab[y0, x0]:
+            continue
+        n = len(sizes)
+        lab[y0, x0], q, size = n, deque([(y0, x0)]), 0
+        while q:
+            y, x = q.popleft()
+            size += 1
+            for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= yy < h and 0 <= xx < w and m[yy, xx] and not lab[yy, xx]:
+                    lab[yy, xx] = n
+                    q.append((yy, xx))
+        sizes.append(size)
+    if len(sizes) <= 2:
+        return alpha
+    big = max(sizes)
+    kept = np.isin(lab, [k for k, n in enumerate(sizes) if k and n >= keep * big])
+    mask = Image.fromarray((kept * 255).astype(np.uint8)).resize(alpha.size, Image.NEAREST)
+    return Image.fromarray((np.asarray(alpha, dtype=np.uint16) * (np.asarray(mask) > 0)).astype(np.uint8))
+
+
+def _save_cut(im, dst: Path) -> bool:
+    im.putalpha(main_parts(im.getchannel("A")))
     box = im.getchannel("A").point(lambda v: 255 if v > 20 else 0).getbbox()
     if not box:
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     im.crop(box).save(dst)
     return True
+
+
+def _cut_to(src: Path, dst: Path) -> bool:
+    """A person cut out with the matting of the cut-out way's sheets."""
+    from PIL import Image
+
+    from .cutout import _cut
+
+    return _save_cut(_cut(Image.open(src).convert("RGB")), dst)
+
+
+def key_alpha(rgb, soft: float = 10.0, hard: float = 40.0):
+    """An object drawn on a flat backdrop, keyed by its colour's distance from the backdrop's (the picture's border
+    median): the people matting kept of a burning incense stick only a few red flecks (2026-12-11)."""
+    import numpy as np
+    from PIL import Image
+
+    a = np.asarray(rgb, dtype=np.float32)
+    border = np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3), a[:, :4].reshape(-1, 3), a[:, -4:].reshape(-1, 3)])
+    d = np.abs(a - np.median(border, axis=0)).max(axis=2)
+    return Image.fromarray((np.clip((d - soft) / (hard - soft), 0, 1) * 255).astype(np.uint8))
+
+
+def _key_to(src: Path, dst: Path) -> bool:
+    from PIL import Image
+
+    im = Image.open(src).convert("RGB")
+    out = im.convert("RGBA")
+    out.putalpha(key_alpha(im))
+    return _save_cut(out, dst)
 
 
 def pose_cut(ch: dict, who: dict, pose: str) -> Path | None:
@@ -147,9 +208,13 @@ def pose_cut(ch: dict, who: dict, pose: str) -> Path | None:
     front = cast.body(ch["id"], who["name"])
     if not front.exists():
         return None
+    from .sets import plain_style
+
     tmp = out.with_suffix(".draw.png")
     out.parent.mkdir(parents=True, exist_ok=True)
-    cfg = ch["config"]
+    # the style without its backdrop words, as a sheet's (sets._gen plain): Người làng 2 laughing came with a corner of
+    # thatch roof against his shoulder (2026-12-11)
+    cfg = {**ch["config"], "style_prompt": plain_style(str(ch["config"].get("style_prompt") or ""))}
     prompt = (f"The reference image shows {str(who.get('look') or who['name']).split(',')[0]} from the front. The SAME person - "
               f"identical face, hair, age, body and the very same clothes - seen from the front, {POSES[pose]}: ONE single figure "
               "alone in the picture, in the middle, the WHOLE body from the top of the head to the shoes in frame, plain light "
@@ -176,11 +241,12 @@ def prop_cut(ch: dict, prop: dict) -> Path | None:
     tmp = out.with_suffix(".draw.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     cfg = {**ch["config"], "style_prompt": plain_style(str(ch["config"].get("style_prompt") or ""))}
-    words = (f"Catalogue illustration of a single object standing alone on a plain light grey studio background: {prop['look']}. "
-             "The whole object, centred, isolated, upright as it stands, soft even light, a still life.")
+    words = (f"Catalogue illustration of a single object standing alone on a flat plain pure white background: {prop['look']}. "
+             "The whole object, centred, isolated, upright as it stands, drawn large to fill the picture's height, soft even "
+             "light, no shadow, a still life.")
     with images.drawing_on(prefer_helper=True):
         images.generate(jobs._full_prompt(cfg, words, people=False), jobs._negative(cfg, None) + ", people, person, hand",
                         1024, 1024, tmp, backend="comfyui")
-    ok = _cut_to(tmp, out)
+    ok = _key_to(tmp, out)
     tmp.unlink(missing_ok=True)
     return out if ok else None
