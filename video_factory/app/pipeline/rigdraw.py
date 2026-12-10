@@ -53,8 +53,9 @@ def _save_png(raw: bytes, out: Path) -> None:
     tmp.replace(out)
 
 
-def control(pose: Path | None, depth: Path, prompt: str, width: int, height: int, seed: int, out: Path) -> None:
-    """(pose None: nobody in the shot, the depth alone, a little stronger - the place's shapes)"""
+def control(pose: Path | None, depth: Path, prompt: str, width: int, height: int, seed: int, out: Path, strength: float | None = None) -> None:
+    """(pose None: nobody in the shot, the depth alone, a little stronger - the place's shapes; `strength`: the depth's
+    own, for a place picture that must keep its 3D's layout)"""
     g = json.loads((WF / "z_image_turbo.json").read_text(encoding="utf-8"))
     g = _fill(g, prompt, width, height, seed)
     g["20"] = {"class_type": "ModelPatchLoader", "inputs": {"name": CTL_PATCH}}
@@ -65,7 +66,8 @@ def control(pose: Path | None, depth: Path, prompt: str, width: int, height: int
                                                                  "image": ["21", 0], "start_percent": 0.0, "end_percent": 1.0}}
         first = ["22", 0]
     g["23"] = {"class_type": "LoadImage", "inputs": {"image": _send(depth)}}
-    g["24"] = {"class_type": "ZImageFunControlnet", "inputs": {"model": first, "model_patch": ["20", 0], "vae": ["3", 0], "strength": .5 if pose else .6,
+    g["24"] = {"class_type": "ZImageFunControlnet", "inputs": {"model": first, "model_patch": ["20", 0], "vae": ["3", 0],
+                                                             "strength": strength if strength is not None else .5 if pose else .6,
                                                              "image": ["23", 0], "start_percent": 0.0, "end_percent": 1.0}}
     g["4"]["inputs"]["model"] = ["24", 0]
     g["10"]["inputs"]["filename_prefix"] = "vf_rig_ctl"
