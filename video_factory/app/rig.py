@@ -700,6 +700,50 @@ def _seconds(wav: Path) -> float:
         return 3.0
 
 
+def sheet_of(cid: int, who: str, people: list[dict]) -> Path | None:
+    """The picture a person is drawn from: their whole-body sheet, else their portrait; None for a nameless villager."""
+    return next((p for p in (cast.angle(cid, who, "body"), cast.angle(cid, cast.person(who, people), "body"),
+                             cast.portrait(cid, who)) if p.exists()), None)
+
+
+# what the id colours came out as before the id map was rendered with the Standard view (Blender's AgX shifted them)
+_IDS_AGX = {(1, 0, 0): (219, 57, 33), (0, 1, 0): (110, 197, 81), (0, 0, 1): (20, 86, 209), (1, 1, 0): (199, 193, 108)}
+
+
+def person_masks(ids_png: Path, joints: dict) -> dict:
+    """who -> their outline in the frame (an L mask, 255 where the 3D shows them), from the id map: each pixel goes to
+    the person whose colour is nearest, if near enough."""
+    import numpy as np
+    from PIL import Image
+
+    ids = joints.get("ids") or {}
+    if not ids:
+        return {}
+    im = np.asarray(Image.open(ids_png).convert("RGB")).astype(np.int32)
+    who, cols = [], []
+    for w, c in ids.items():
+        key = tuple(int(round(v)) if v in (0, 1) else v for v in c)
+        for col in {tuple(int(round(v * 255)) for v in c), _IDS_AGX.get(key)} - {None}:
+            who.append(w)
+            cols.append(col)
+    d = ((im[:, :, None, :] - np.array(cols)[None, None, :, :]) ** 2).sum(-1)
+    near = d.argmin(-1)
+    ok = d.min(-1) < 50 ** 2
+    out = {}
+    for w in ids:
+        hit = ok & np.isin(near, [k for k, x in enumerate(who) if x == w])
+        if hit.any():
+            out[w] = Image.fromarray((hit * 255).astype(np.uint8), "L")
+    return out
+
+
+def person_prompt(look: str, f: dict) -> str:
+    """The words a person's own repaint is given: their look, how the frame shows them, and that the sheet is them."""
+    return (f"One person, {f['shown']}, {f['facing']}: {look}. Reference picture 1 is this person: copy the face, the "
+            f"hair (its length, colour and style) and the clothes (their colours and pattern) exactly. Keep the pose, the "
+            f"place around them and the hand-drawn animated film style of the picture.")
+
+
 def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], str]:
     """The pictures the repaint copies (the people in the frame, left to right, then the place from this side) and
     the words that say which is which."""
@@ -714,8 +758,7 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     for f in seen:
         if len(refs) >= 3:
             break
-        pic = next((p for p in (cast.angle(cid, f["who"], "body"), cast.angle(cid, cast.person(f["who"], people), "body"),
-                                cast.portrait(cid, f["who"])) if p.exists()), None)
+        pic = sheet_of(cid, f["who"], people)
         if pic:
             refs.append(pic)
             first = str(looks.get(f["who"]) or f["who"]).split(",")[0].strip()
@@ -782,7 +825,8 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
             # (all of its outputs: the pose map is written after the whole Blender run, and a run stopped half way - the
             # app restarted, Tập 5 trial - left scenes with a preview and no pose map that counted as built)
             base = folder / f"{i:03d}"
-            return all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json", "_pose.png"))                 and (n == 1 or (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists())
+            return all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json", "_pose.png")) \
+                and (n == 1 or (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists())
 
         order = [i for i in sorted(items) if not picture_of(i).exists()]
         need = [i for i in order if not built(i)]
@@ -827,6 +871,26 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                 said = {**words(sb, sc, seen, Path(str(base) + "_preview.png"), cid=ch["id"]), "for": len(seen), "looks": LOOKS_V}
             refs, tail = _refs(ch, sb, sc, seen)
             return {"seen": seen, "said": said, "prompt": compose(sc, said["start"], bool(seen)), "refs": refs, "tail": tail}
+
+        cast_people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+        lib_looks = looks_of(sb, ch["id"])
+
+        def one_by_one(i: int, base: Path, cand: Path, seed: int) -> None:
+            """Each person with a sheet painted again from that sheet alone, in their own outline (rigdraw.person);
+            a person that fails keeps the repaint's drawing."""
+            try:
+                masks = person_masks(Path(str(base) + "_ids.png"), json.loads(Path(str(base) + "_joints.json").read_text(encoding="utf-8")))
+            except (OSError, ValueError) as e:
+                log(f"Cảnh {i + 1}: không tách được từng người ({e}), giữ ảnh vẽ chung.")
+                return
+            for f in prepared[i]["seen"]:
+                sheet = sheet_of(ch["id"], f["who"], cast_people)
+                if not sheet or f["who"] not in masks:
+                    continue
+                try:
+                    rigdraw.person(cand, masks[f["who"]], person_prompt(lib_looks.get(f["who"]) or f["who"], f), sheet, seed, cand)
+                except images.ImageError as e:
+                    log(f"Cảnh {i + 1}: chưa vẽ lại riêng {f['who']} được ({str(e)[:120]}).")
 
         prep: dict = {}         # scene -> future of prepare()
         prepared: dict = {}     # scene -> what prepare() gave
@@ -900,6 +964,7 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                                 rigdraw.repaint(p1, f"{r['prompt']} {r['tail']}", r["refs"], width, height, seed, cand)
                             else:
                                 cand.write_bytes(p1.read_bytes())
+                            one_by_one(i, base, cand, seed)
                     first.setdefault(i, cand)
                     sheets = [p for p in r["refs"] if Path(p).parent.name != "sets"]   # (the last may be the place's plate)
                     checks[ask_pool.submit(check, cand, Path(str(base) + "_preview.png"), r["said"]["start"], sheets=sheets)] = (i, k, cand)

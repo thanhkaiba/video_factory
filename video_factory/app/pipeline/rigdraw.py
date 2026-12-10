@@ -93,6 +93,62 @@ def repaint(src: Path, prompt: str, refs: list[Path], width: int, height: int, s
     _save_png(images.comfy_run(g, "images"), out)
 
 
+PERSON_SIDE = 1024   # the long side a person's crop is drawn at
+
+
+def person(src: Path, mask: Image.Image, prompt: str, sheet: Path, seed: int, out: Path, denoise: float = .8) -> bool:
+    """One person of the start frame painted again from their own sheet alone, inside their own outline from the 3D:
+    cropped round them, drawn large, pasted back softly. The repaint gives FLUX 3 Klein every sheet at once and it
+    mixes them up (Tập 5 trial: Cường in Bà Sửu's mustard shirt, Bà Tư in a brown headscarf), and Z-Image's hair and
+    build mostly stay at 0.55; here each person sees one sheet, strong enough to change the hair and the clothes, the
+    way a face detailer goes round the faces one by one. False: the person is too small to be worth it."""
+    from PIL import ImageFilter
+
+    pic = Image.open(src).convert("RGB")
+    W, H = pic.size
+    box = mask.getbbox()
+    if not box or (box[2] - box[0]) * (box[3] - box[1]) < W * H * .004:
+        return False
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    m = max(48, int(max(bw, bh) * .3))
+    x0, y0, x1, y1 = max(0, box[0] - m), max(0, box[1] - m), min(W, box[2] + m), min(H, box[3] + m)
+    crop, cm = pic.crop((x0, y0, x1, y1)), mask.crop((x0, y0, x1, y1))
+    k = PERSON_SIDE / max(crop.size)
+    cw, ch = max(256, round(crop.width * k / 16) * 16), max(256, round(crop.height * k / 16) * 16)
+    grow = max(3, int(max(cw, ch) * .025)) | 1
+    cm_big = cm.resize((cw, ch), Image.NEAREST).filter(ImageFilter.MaxFilter(grow))   # the hair and the clothes reach past the 3D's body
+    tmp = out.with_name(out.stem + "_pcrop.png")
+    tmpm = out.with_name(out.stem + "_pmask.png")
+    crop.resize((cw, ch), Image.LANCZOS).save(tmp)
+    cm_big.convert("RGB").save(tmpm)
+    try:
+        g = json.loads((WF / "flux3_klein_int8.json").read_text(encoding="utf-8"))
+        g = _fill(g, prompt, cw, ch, seed)
+        g["30"] = {"class_type": "LoadImage", "inputs": {"image": _send(tmp)}}
+        g["32"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["30", 0], "vae": ["3", 0]}}
+        g["33"] = {"class_type": "LoadImageMask", "inputs": {"image": _send(tmpm), "channel": "red"}}
+        g["34"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["32", 0], "mask": ["33", 0]}}
+        g["7"]["inputs"]["latent_image"] = ["34", 0]
+        g["7"]["inputs"]["denoise"] = denoise
+        g["40"] = {"class_type": "LoadImage", "inputs": {"image": _send(sheet)}}
+        g["41"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["40", 0], "upscale_method": "lanczos", "megapixels": 1.0, "resolution_steps": 16}}
+        g["42"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["41", 0], "vae": ["3", 0]}}
+        g["43"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["4", 0], "latent": ["42", 0]}}
+        g["7"]["inputs"]["positive"] = ["43", 0]
+        g["9"]["inputs"]["filename_prefix"] = "vf_rig_person"
+        _save_png(images.comfy_run(g, "images"), tmp)
+        drawn = Image.open(tmp).convert("RGB").resize(crop.size, Image.LANCZOS)
+    finally:
+        tmpm.unlink(missing_ok=True)
+    tmp.unlink(missing_ok=True)
+    soft = cm.filter(ImageFilter.MaxFilter(max(3, int(max(crop.size) * .02)) | 1)).filter(ImageFilter.GaussianBlur(max(2, max(crop.size) * .012)))
+    pic.paste(Image.composite(drawn, crop, soft), (x0, y0))
+    part = out.with_name(out.stem + ".part.png")
+    pic.save(part)
+    part.replace(out)
+    return True
+
+
 def _video(frames: list[Path], dst: Path, lossless: bool = False) -> None:
     ff = config.find_tool("ffmpeg")
     tmp = dst.with_name(dst.stem + "_frames")

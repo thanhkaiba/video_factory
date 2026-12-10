@@ -488,7 +488,10 @@ def run(j):
             bpy.data.objects[name].color = (*ID_COLORS[k % len(ID_COLORS)], 1)
         ids[p["who"]] = ID_COLORS[k % len(ID_COLORS)]
     sc.render.filepath = out + "_ids.png"
+    view = sc.view_settings.view_transform
+    sc.view_settings.view_transform = "Standard"   # the colours exactly as set (AgX shifted them: red came out 219,57,33)
     bpy.ops.render.render(write_still=True)
+    sc.view_settings.view_transform = view
     # 4. joints
     J = {}
     for p, b, r in people:
