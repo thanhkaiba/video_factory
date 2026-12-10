@@ -127,7 +127,7 @@ def landmark(m, n):
     elif k == "trunk":   # a big tree's trunk: thick, round, a little wider at its foot
         r = min(w, d) / 2
         cyl(x, y, z, r, h, COLORS["wood"], name)
-        cyl(x, y, z, r * 1.35, min(h, .8), COLORS["wood"], name + "f")
+        cyl(x, y, z, r * 1.12, min(h, .3), COLORS["wood"], name + "f")   # (1.35 x 0.8 m was drawn as a round planter)
     elif k == "canopy":   # the leaves up in the air: a few overlapping masses over the footprint
         for n2, (fx, fy, fz, s) in enumerate([(0, 0, .5, 1.0), (-.25, -.2, .4, .7), (.27, .22, .45, .7), (.2, -.25, .55, .6),
                                               (-.22, .25, .55, .6)]):

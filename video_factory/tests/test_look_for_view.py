@@ -95,6 +95,18 @@ class LookForView(unittest.TestCase):
         self.assertIn("firewood", got)
         self.assertNotIn("bin", got)
 
+    def test_a_big_tree_behind_the_camera_leaves_the_words(self):
+        # Tập 5's tea stall looking west: "under a huge old banyan tree" drew the banyan huge into the view
+        stall = {"landmarks": [{"what": "packed-earth road", "x": 2.5, "y": 7, "w": 5, "d": 14, "h": .2},
+                               {"what": "huge old banyan trunk", "x": 1.6, "y": 11.8, "w": 2.2, "d": 2.2, "h": 14},
+                               {"what": "banyan canopy", "x": 3, "y": 11, "w": 9, "d": 6, "h": 5, "z": 6},
+                               {"what": "palm-thatch roof", "x": 9, "y": 7, "w": 7.4, "d": 9, "h": .7, "z": 2.4}]}
+        look = "Thick palm-leaf thatch on thin bamboo posts, beside a packed-earth road under a huge old banyan tree."
+        got = sets.look_for_view(look, stall, ["palm-thatch roof", "packed-earth road"])
+        self.assertNotIn("banyan", got)
+        self.assertIn("packed-earth road", got)
+        self.assertIn("banyan", sets.look_for_view(look, stall, ["palm-thatch roof", "packed-earth road", "huge old banyan trunk", "banyan canopy"]))
+
     def test_far_words(self):
         self.assertEqual(sets.far_words(2), "close to the camera")
         self.assertIn("about 5 m", sets.far_words(5))

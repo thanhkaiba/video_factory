@@ -2638,6 +2638,17 @@ def look_for_view(look: str, plan: dict, seen: list[str]) -> str:
         alts = "|".join(sorted(unseen_b))
         look = re.sub(rf"\s+(?:behind|beside|next to|near|by|in front of|against|around)\s+(?:the|a|an)\s+(?:[\w-]+\s+){{0,2}}?(?:{alts})s?\b",
                       "", look, flags=re.I)
+    # ... and a big tree out of view, its words placing the place ("beside a packed-earth road under a huge old banyan
+    # tree"): the tea stall seen looking west, the banyan behind the camera, got the banyan drawn huge in it (Tập 5,
+    # 2026-12-10)
+    indoor = bool(plan.get("indoor"))
+    unseen_t = {w for m in marks if m["what"] not in seen and blockout.shape(m, plan, indoor) in ("tree", "trunk", "canopy")
+                for w in re.findall(r"[a-z]+", m["what"].lower()) if blockout._TREE.search(w) or w == "tree"}
+    unseen_t -= {w for x in seen for w in re.findall(r"[a-z]+", x.lower())}
+    if unseen_t:
+        alts = "|".join(sorted(unseen_t | {"tree"}))
+        look = re.sub(rf"\s+(?:under|beneath|below|behind|beside|next to|near|by|in front of|against|around|in the shade of)\s+"
+                      rf"(?:the|a|an|its)\s+(?:[\w-]+\s+){{0,3}}?(?:{alts})(?:\s+trees?)?s?\b", "", look, flags=re.I)
     inn =set().union(*(_heads(x) for x in seen)) if seen else set()
     out_ = set().union(*(_heads(m["what"]) for m in marks if m["what"] not in seen)) - inn if marks else set()
     # a word that only says what kind an unseen thing is, and that names part of a thing in view, is no sign of it: the
