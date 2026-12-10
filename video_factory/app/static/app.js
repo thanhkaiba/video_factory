@@ -368,6 +368,23 @@ function stepsPanel(s, v) {
       <input type="checkbox" role="switch" id="st-auto" ${auto ? "checked" : ""}><i aria-hidden="true"></i></label>
   </div>`;
 }
+// the episode's characters and their sheets: portrait and the four views, each one there or still to be drawn
+const CAST_VIEWS = [["portrait", "Chân dung"], ["front", "Toàn thân"], ["left", "Trái"], ["right", "Phải"], ["back", "Sau"]];
+async function loadCast(id) {
+  const el = $("#d-cast");
+  if (!el) return;
+  let d; try { d = await api(`/api/videos/${id}/cast`); } catch { el.innerHTML = ""; return; }
+  if (!el.isConnected) return;
+  const full = d.cast.filter((c) => CAST_VIEWS.every(([k]) => c.have[k])).length;
+  if ($("#d-cast-n")) $("#d-cast-n").textContent = `${full}/${d.cast.length} đủ ảnh`;
+  const src = (c, k) => `/api/channels/${d.channel}/cast/${encodeURIComponent(c.slug)}${k === "portrait" ? "" : `/view/${k}`}.jpg?t=${c.at}`;
+  el.innerHTML = d.cast.length ? `<ul class="ep-cast">${d.cast.map((c) => {
+    const n = CAST_VIEWS.filter(([k]) => c.have[k]).length;
+    const st = !c.slug ? ["Chưa có trong kênh", ""] : n === CAST_VIEWS.length ? [c.ok ? "Đủ ảnh, đã kiểm" : "Đủ ảnh", "ok"] : n ? [`${n}/${CAST_VIEWS.length} ảnh`, "warn"] : ["Chưa vẽ", ""];
+    return `<li><div class="ep-head"><b>${esc(c.name)}</b><span class="badge ${st[1]}">${st[0]}</span></div>
+      <div class="ep-views">${CAST_VIEWS.map(([k, l]) => `<figure>${c.have[k] ? `<a href="${src(c, k)}" target="_blank" rel="noopener"><img src="${src(c, k)}" alt="${esc(c.name)}, ${l.toLowerCase()}" loading="lazy" decoding="async"></a>` : '<div class="ep-empty" aria-hidden="true"></div>'}<figcaption>${l}</figcaption></figure>`).join("")}</div></li>`;
+  }).join("")}</ul>` : '<div class="muted">Tập này chưa có nhân vật nào được vẽ.</div>';
+}
 async function loadSteps(id, v) {
   const el = $("#d-steps");
   if (!el) return;
@@ -2904,6 +2921,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
       ${(v.meta.feedback_log || []).length ? `<div class="muted" style="margin-top:8px">Góp ý đã gửi: ${v.meta.feedback_log.map((f) => "“" + esc(f.slice(0, 120)) + "”").join(" · ")}</div>` : ""}</div>` : ""}
     ${gateCard(v)}
     ${!isSub && v.meta.steps ? '<div id="d-steps"></div>' : ""}
+    ${!isSub && sb ? `<details class="card dv-fold" data-fold="cast"><summary class="dv-sum"><span>${uiArt("note_info", "dv-art")}Nhân vật của tập</span><small class="muted" id="d-cast-n"></small></summary><div id="d-cast"></div></details>` : ""}
     ${musicStage ? `<div class="card"><b>Duyệt nhạc trước khi dựng</b>
       <div class="muted">Đoạn thử gồm 45 giây đầu và 40 giây giữa video: giọng, nhạc ở mức hiện tại (${(v.meta.music_db ?? 0) >= 0 ? "+" : ""}${v.meta.music_db ?? "mức kênh"}${v.meta.music_db != null ? " dB" : ""}) và tiếng động, như video sẽ dựng.</div>
       <audio controls preload="auto" style="width:100%;margin-top:10px" src="/files/${v.id}/music_check.mp3?${v.stamp}"></audio>
@@ -2978,6 +2996,7 @@ ${S.ai.writer.ready ? `      <h3>Hoặc trả lại cho AI viết lại theo ý 
   loadEstimate($("#d-est"), `/api/videos/${id}/estimate`);
   stepsShown = stepWaitKey(v);
   loadSteps(id, v);
+  loadCast(id);
   if (v.youtube_id || v.meta.fb) loadComments(id, ch);
   if ($("#d-fb")) loadFacebook(v, ch);
   if (typedFb && $("#f-text")) $("#f-text").value = typedFb;

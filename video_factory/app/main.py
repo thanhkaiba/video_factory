@@ -1522,6 +1522,26 @@ def video_steps(vid: int, fast: int = 0):
     return steps.view(vid, with_options=not fast)
 
 
+@app.get("/api/videos/{vid}/cast")
+def video_cast(vid: int):
+    """The episode's characters and their sheets (owner, 2026-12-10: "Trang này k xem đc danh sách ảnh nhân vật của
+    tập à"): each one's portrait and four views, which exist, and whether the sheet passed its check."""
+    from . import sets
+
+    v = _video(vid)
+    cid = v["channel_id"]
+    sb = jobs.load_storyboard(vid) or {}
+    out = []
+    for name in sets.cast_in(sb):
+        c = cast.find(cid, name)
+        files = {"portrait": cast.portrait(cid, name), **{w: cast.angle(cid, name, w) for w in cast.ANGLES}} if c else {}
+        have = {k: f.exists() for k, f in files.items()}
+        out.append({"name": name, "slug": cast.slug(c["name"]) if c else "", "look": str((c or {}).get("look") or "")[:300],
+                    "ok": bool((c or {}).get("sheet_ok")), "have": have,
+                    "at": int(max([f.stat().st_mtime for k, f in files.items() if have.get(k)] or [0]))})
+    return {"channel": cid, "cast": out}
+
+
 @app.post("/api/videos/{vid}/steps/run")
 def video_step_run(vid: int, body: dict):
     """{"step", "machine"}: the step the video waits before runs on that machine (the video is queued again)."""
