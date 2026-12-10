@@ -2811,8 +2811,13 @@ def plate_depth(plate_file: Path) -> Path:
 
 
 ON_3D_TRIES = 3   # a cut-out plate drawn on its 3D's depth until it keeps the layout (cutout_scene.layout_fit)
-PLATE_DEPTH = 1.0     # the depth ControlNet's strength for a plate
-PLATE_REPAINT = .4    # how much Klein paints it again (the channel's look) - more, and it draws its own layout
+# the depth ControlNet's strength for a plate. Tried on the tea stall from the road, two seeds each (2026-12-11): 0.6
+# drew a hut of its own; 0.75-0.85 a finished stall with its roof, posts and counter where the 3D has them; 1.0 a
+# blurred copy of the depth itself (the picture check rejected it as unfinished)
+PLATE_DEPTH = .85
+# how much Klein paints it again (the channel's look): none. At 0.55 it drew its own stall again; at 0.4 (FLUX 3 Klein
+# distilled, 4 steps) it left a blurred unfinished picture. Z-Image draws in the channel's style words well enough
+PLATE_REPAINT = 0.0
 
 
 def _draw_on_3d(ch: dict, sb: dict, prompt: str, depth: Path, refs: list[Path], out: Path, log, what: str) -> float | None:
@@ -2832,11 +2837,11 @@ def _draw_on_3d(ch: dict, sb: dict, prompt: str, depth: Path, refs: list[Path], 
         seed = 4242 + 977 * k
         tmp, got = out.with_suffix(".ctl.png"), out.with_suffix(f".try{k}.png")
         with images.drawing_on():
-            # the depth at full strength, the repaint light: at 0.6 the tea stall from the road came out a closed hut of
-            # its own size (layout 0.22), at 1.0 its roof, counter and posts where the 3D has them; Klein at 0.55 drew
-            # its own stall again
             rigdraw.control(None, depth, full, 1216, 832, seed, tmp, strength=PLATE_DEPTH)
-            rigdraw.repaint(tmp, full, refs, 1216, 832, seed, got, denoise=PLATE_REPAINT)
+            if PLATE_REPAINT > 0:
+                rigdraw.repaint(tmp, full, refs, 1216, 832, seed, got, denoise=PLATE_REPAINT)
+            else:
+                tmp.replace(got)
         tmp.unlink(missing_ok=True)
         f = cutout_scene.layout_fit(got, depth)
         log(f"{what}: vẽ theo 3D lần {k + 1}, khớp bố cục {f if f is None else round(f, 2)}.")

@@ -301,7 +301,10 @@ def disparity(plate: Path) -> Path | None:
     return out
 
 
-LAYOUT_FIT = .4   # the least agreement of a place picture's depth with its 3D's (layout_fit) to stand people in
+# the least agreement of a place picture's depth with its 3D's (layout_fit) to stand people in. A weak measure: a
+# finished stall drawn on the 3D's depth, its posts and counter where the 3D's are, scored 0.20; a blurred copy of the
+# depth 0.37. Only the worst pictures fall under it; the best of the tries is kept
+LAYOUT_FIT = .2
 
 
 def layout_fit(plate: Path, depth_png: Path) -> float | None:
