@@ -2773,6 +2773,9 @@ def turned_from(plan: dict | None, a: str, b: str) -> float:
     return abs((d + 180) % 360 - 180)
 
 
+OVERHEAD = 1.8   # a landmark this high off the ground (a roof, an awning) is above a camera standing under it
+
+
 def under(m: dict, cam: dict) -> bool:
     """The camera stands on (or in) this landmark's footprint."""
     return abs(float(cam["x"]) - float(m["x"])) < float(m.get("w") or 0) / 2 and abs(float(cam["y"]) - float(m["y"])) < float(m.get("d") or 0) / 2
@@ -3129,7 +3132,13 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                                "of the roof above; daylight comes in only through the small window and the doorway.")
                 if on_:   # seen from the bed: its near edge only, the room in front
                     prompt += f" The camera is on the {on_[0]}: only its near edge shows, along the bottom of the picture."
-                bs = sorted(buildings_seen(fp, a["id"])) if bo and not (fp or {}).get("indoor") else []
+                cam = (fp or {}).get("cams", {}).get(a["id"])
+                over = [m["what"] for m in (fp or {}).get("landmarks") or [] if cam and under(m, cam) and float(m.get("z") or 0) >= OVERHEAD]
+                if over:   # the camera under the stall's roof, looking out: the roof was drawn as a hut standing in front
+                    # of the camera, three times (Tập 5's tea stall looking west, 2026-12-11)
+                    prompt += (f" The camera stands under the {over[0]}, looking out: only its underside and its front edge show, "
+                               "across the top of the picture; below it, the open view out.")
+                bs = sorted(set(buildings_seen(fp, a["id"])) - set(over)) if bo and not (fp or {}).get("indoor") else []
                 if bs:   # how many buildings: the courtyard toward the kitchen got a second hut beside the one the 3D
                     # view had, twice (Tập 4); said positively - the models sample at CFG 1
                     prompt += (f" The only building in this picture is the {bs[0]}." if len(bs) == 1 else
@@ -3142,10 +3151,13 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                     far = far_side(fp, a["id"])
                     if far:
                         prompt += f" The far side of this picture is only the {far} with the open sky above it."
+                # drawn on the 3D's depth, the depth says where things stand: no table of them (Z-Image writes words it
+                # is given - the tea stall looking west came with "palm-thatch roof ..." lettered over the road, 2026-12-11)
+                on_depth = f"{prompt.replace(head, p['name'] + ', ' + a['view'] + ': ')}"
                 if table:   # the floor plan seen from this camera: where each building and landmark stands in the frame
                     prompt += " Where each thing stands in this picture: " + table
                 if on3d and bo and plate_depth(f).exists():
-                    _draw_on_3d(ch, sb, prompt.replace(head, f"{p['name']}, {a['view']}: "), plate_depth(f), [first] if first else [], f,
+                    _draw_on_3d(ch, sb, on_depth, plate_depth(f), [first] if first else [], f,
                                 log, f"Địa điểm {p['name']} - góc {a['view_vi'] or a['view']}")
                 else:
                     _gen(ch, sb, prompt, 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
@@ -3163,7 +3175,7 @@ def draw_places(ch: dict, sb: dict, log, check=lambda: None) -> list[dict]:
                 if bad:   # the usual list or the director's tests failed: drawn once more with what must change
                     log(f"Ảnh địa điểm {p['name']} - góc {a['view_vi'] or a['view']} chưa đạt ({bad[:160]}): vẽ lại.")
                     if on3d and bo and plate_depth(f).exists():
-                        _draw_on_3d(ch, sb, f"{prompt.replace(head, p['name'] + ', ' + a['view'] + ': ')} Important: {bad}.", plate_depth(f),
+                        _draw_on_3d(ch, sb, f"{on_depth} Important: {bad}.", plate_depth(f),
                                     [first] if first and first != f else [], f, log, f"Địa điểm {p['name']} - góc {a['view_vi'] or a['view']}")
                     else:
                         _gen(ch, sb, f"{prompt} Important: {bad}.", 1216, 832, f, refs=([bo] if bo else []) + ([ref] if ref else []) or None, people=False)
