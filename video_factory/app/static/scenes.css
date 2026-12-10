@@ -134,7 +134,8 @@
   .rvw-bar { flex-wrap: wrap; overflow-x: auto; }
   .rvw-side { max-height: 40vh; overflow: auto; }
   #bell-panel, #peers-panel { position: fixed; left: 6px; right: 6px; top: 58px; width: auto; max-height: calc(100dvh - 72px); }
-  #toasts { left: 8px; right: 8px; }
+  /* pinned to both edges: the desktop's centring shift (translateX(-50%)) would push it half off the screen */
+  #toasts { left: 8px; right: 8px; width: auto; transform: none; }
   #banner a:not(.btn), .nv-edit, a[download]:not(.btn) { display: inline-block; padding: 8px 2px; }   /* text links big enough for a finger */
 }
 
