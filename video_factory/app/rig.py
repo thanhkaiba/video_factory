@@ -470,11 +470,23 @@ WORDS_SYSTEM = (
     "where someone only talks: their small natural movement while talking.")
 
 
-def words(sb: dict, sc: dict, seen: list[dict], preview: Path, ask=None) -> dict:
+def looks_of(sb: dict, cid: int | None) -> dict:
+    """name -> the look the person's sheet was drawn from: the channel's cast library first, the storyboard's words
+    after. Tập 5 trial (2026-12-10): the storyboard said Bà Tư wore a dark brown headscarf and blouse, her sheet (from
+    the library) a checked headscarf and a purple blouse; the start frame followed the words and the check let it by."""
+    out = {}
+    for c in sb.get("cast") or []:
+        if isinstance(c, dict) and c.get("name"):
+            lib = cast.find(cid, c["name"]) if cid is not None else None
+            out[c["name"]] = str((lib or {}).get("look") or c.get("look") or "")
+    return out
+
+
+def words(sb: dict, sc: dict, seen: list[dict], preview: Path, ask=None, cid: int | None = None) -> dict:
     """{"start", "motion"}: the start frame and the clip said as the 3D shows them."""
     from .pipeline import script
 
-    looks = {c["name"]: c.get("look") or "" for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+    looks = looks_of(sb, cid)
     prompt = json.dumps({"director_picture": sc.get("image_prompt"), "shot": sc.get("shot"), "acting": sc.get("acting") or "",
                          "delivery": sc.get("delivery") or "", "action": sc.get("video_prompt") or sc.get("motion") or "",
                          "in_3d": [{**{k: f[k] for k in ("side", "shown", "facing", "near", "cut_by_edge")}, "look": looks.get(f["who"]) or f["who"]} for f in seen]},
@@ -490,15 +502,19 @@ CHECK_SYSTEM = (
     "(picture 2): grey figures stand for the people. The drawing must follow the layout: the same number of people (a "
     "shoulder or the back of a head cut by the frame edge counts as a person), nobody drawn twice, each person where the "
     "figure is (left / middle / right, near or far, how much of the body the frame shows), in the same body pose "
-    "(standing, bending, crouching, kneeling, sitting) and turned the same way. Style, faces, clothes, light and "
-    "background details do not matter. problem: what is wrong, in one sentence, or ''.")
+    "(standing, bending, crouching, kneeling, sitting) and turned the same way. Style, light and background details do "
+    "not matter. Pictures 3 onward, when given, are the named people's character sheets: a named person whose "
+    "headscarf, hair or clothes plainly differ in kind or colour from their sheet (a brown scarf for a checked one, a "
+    "brown blouse for a purple one) is a fault; small details are not. problem: what is wrong, in one sentence, or ''.")
 
 
-def check(drawn: Path, preview: Path, said: str, ask=None) -> dict:
+def check(drawn: Path, preview: Path, said: str, ask=None, sheets: list[Path] | None = None) -> dict:
     from .pipeline import script
 
-    return (ask or script._ask)(CHECK_SYSTEM, f"The shot: {said}\nDoes picture 1 follow picture 2?", CHECK_SCHEMA,
-                                max_tokens=3000, images=[drawn, preview])
+    sheets = list(sheets or [])
+    who = "".join(f"\nPicture {k + 3} is the sheet of {Path(p).stem.removesuffix('_body')}." for k, p in enumerate(sheets))
+    return (ask or script._ask)(CHECK_SYSTEM, f"The shot: {said}{who}\nDoes picture 1 follow picture 2?", CHECK_SCHEMA,
+                                max_tokens=3000, images=[drawn, preview, *sheets])
 
 
 # ---------------------------------------------------------------- the face's mood (LivePortrait slider units)
@@ -589,15 +605,15 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     from . import sets
 
     cid = ch["id"]
-    looks = {c["name"]: c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")}
+    people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    looks = looks_of(sb, cid)
     refs, said = [], []
     for f in seen[:3]:
-        c = looks.get(f["who"]) or {}
-        pic = next((p for p in (cast.angle(cid, f["who"], "body"), cast.angle(cid, cast.person(f["who"], list(looks.values())), "body"),
+        pic = next((p for p in (cast.angle(cid, f["who"], "body"), cast.angle(cid, cast.person(f["who"], people), "body"),
                                 cast.portrait(cid, f["who"])) if p.exists()), None)
         if pic:
             refs.append(pic)
-            first = str(c.get("look") or f["who"]).split(",")[0].strip()
+            first = str(looks.get(f["who"]) or f["who"]).split(",")[0].strip()
             said.append(f"Reference picture {len(refs)} is {first} ({f['side']}): copy the face, hair and clothes exactly.")
     plate = sets.scene_plate(cid, sc)
     if plate and plate.exists() and len(refs) < 4:
@@ -606,6 +622,7 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     return refs, " ".join(said)
 
 
+LOOKS_V = 2   # words written before the looks came from the library (looks_of) are asked again
 FIRST_BATCH, BATCH = 2, 4   # Blender scenes per run: a small first one so the drawing machine starts soon
 
 
@@ -698,8 +715,8 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
             jf = Path(str(base) + "_joints.json")
             seen = facts(json.loads(jf.read_text(encoding="utf-8")))
             said = (sc.get("rig") or {}).get("words")
-            if not said or said.get("for") != len(seen):
-                said = {**words(sb, sc, seen, Path(str(base) + "_preview.png")), "for": len(seen)}
+            if not said or said.get("for") != len(seen) or said.get("looks") != LOOKS_V:
+                said = {**words(sb, sc, seen, Path(str(base) + "_preview.png"), cid=ch["id"]), "for": len(seen), "looks": LOOKS_V}
             refs, tail = _refs(ch, sb, sc, seen)
             return {"seen": seen, "said": said, "prompt": compose(sc, said["start"], bool(seen)), "refs": refs, "tail": tail}
 
@@ -769,7 +786,8 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
                             else:
                                 cand.write_bytes(p1.read_bytes())
                     first.setdefault(i, cand)
-                    checks[ask_pool.submit(check, cand, Path(str(base) + "_preview.png"), r["said"]["start"])] = (i, k, cand)
+                    sheets = [p for p in r["refs"] if Path(p).parent.name != "sets"]   # (the last may be the place's plate)
+                    checks[ask_pool.submit(check, cand, Path(str(base) + "_preview.png"), r["said"]["start"], sheets=sheets)] = (i, k, cand)
                     continue
                 if blender_done and not prep and not checks and ready_q.empty():
                     break

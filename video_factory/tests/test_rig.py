@@ -165,7 +165,7 @@ class StartsOverlap(unittest.TestCase):
             note(("drawn", int(Path(depth).name[:3]), seed))
             out.write_bytes(str(seed).encode())
 
-        def check(cand, preview, said):
+        def check(cand, preview, said, sheets=None):
             i, seed = int(cand.name[:3]), int(cand.stem.split("_")[-1])
             return {"ok": (i, seed) not in fails, "problem": "two people" if (i, seed) in fails else ""}
 
@@ -194,6 +194,26 @@ class StartsOverlap(unittest.TestCase):
 
     def test_batches_start_small(self):
         self.assertEqual(rig._batches(list(range(7))), [[0, 1], [2, 3, 4, 5], [6]])
+
+
+class LooksFromTheLibrary(unittest.TestCase):
+    """Tập 5 trial: the storyboard's words dressed Bà Tư in brown, her sheet (the library's look) in a checked
+    headscarf and purple blouse; the 3D way's words and the check follow the sheet."""
+
+    def test_the_library_look_wins(self):
+        sb = {"cast": [{"name": "Bà Tư", "look": "A 62-year-old woman, dark brown headscarf"}, {"name": "Lâm", "look": "A boy"}]}
+        lib = {"Bà Tư": {"name": "Bà Tư", "look": "A 62-year-old woman, checked headscarf, purple blouse"}}
+        with mock.patch.object(rig.cast, "find", side_effect=lambda cid, n: lib.get(n)):
+            got = rig.looks_of(sb, 1)
+        self.assertIn("purple", got["Bà Tư"])
+        self.assertEqual(got["Lâm"], "A boy")
+
+    def test_the_check_is_shown_the_sheets(self):
+        seen = {}
+        rig.check(Path("a.png"), Path("b.png"), "shot", ask=lambda s, p, sch, **k: seen.update(k, prompt=p) or {"ok": True},
+                  sheets=[Path("ba_tu_body.jpg")])
+        self.assertEqual(seen["images"], [Path("a.png"), Path("b.png"), Path("ba_tu_body.jpg")])
+        self.assertIn("Picture 3 is the sheet of ba_tu", seen["prompt"])
 
 
 class StepParts(unittest.TestCase):
