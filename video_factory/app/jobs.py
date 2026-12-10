@@ -3339,7 +3339,8 @@ def run_pipeline(vid: int) -> None:
     # 2026-12-07). Other models keep the references and words (scene_refs)
     boxes = use_sets and str(config.get("image_workflow") or "").startswith("flux3_klein")
     if use_sets:
-        if boxes and config.get("blockout_refs"):   # every scene's 3D layout in one Blender run (blockout.py)
+        # every scene's 3D layout in one Blender run (blockout.py); the 3D way (rig) builds its own, people posed in it
+        if boxes and config.get("blockout_refs") and not rig3d:
             try:
                 k = blockout.prepare(sb, *images.size_for(cfg.get("format") or "16:9"))
                 if k:
