@@ -43,8 +43,11 @@ CLAUDE_TIMEOUT = 1800
 
 ACCOUNT = re.compile(r"HTTP 402|requires credit|insufficient credit|credit balance|không có tiền|hết tiền|usage limit|hit your limit|"
                      r"quota|hạn mức|billing|payment required|API key không hợp lệ|Unauthenticated|HTTP 401", re.I)
+# (and the AI's CLI being updated on this machine: for a minute an old copy refuses the model, or the program file is
+# gone. 2026-12-10 17:34: the AI read it as "Claude Code too old" and switched the channel's writer to Codex)
 TRANSIENT = re.compile(r"timed? ?out|quá \d+ ?(s|giây|phút)|Không kết nối được|Connection (reset|aborted|refused)|"
-                       r"HTTP 5\d\d|HTTP 429|Temporary failure|Remote end closed", re.I)
+                       r"HTTP 5\d\d|HTTP 429|Temporary failure|Remote end closed|"
+                       r"does not support this model; version [\d.]+ or newer is required|is not recognized as an internal or external command", re.I)
 WARNING = re.compile(r"^(Không sinh được|Chưa tải được|Không tải được|Không đặt được|Bỏ qua bước AI duyệt|Bỏ qua kiểm ảnh)", re.I)
 TOOLISH = re.compile(r"ffmpeg|ffprobe|filter", re.I)
 FONTISH = re.compile(r"font|\.ttf", re.I)
