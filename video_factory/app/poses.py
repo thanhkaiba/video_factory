@@ -6,7 +6,8 @@ down, in every scene; nothing the story names was in the picture unless the plac
 
 - set_poses(): once per video, one AI call: each person of each cut-out scene gets a pose from POSES (what they do in
   the scene, as the director's notes, the line and the motion the director gave say), and each scene the things it
-  must show that the place does not have (`props`: the incense stick burning on the counter).
+  must show that the place does not have (`shown`: the incense stick burning on the counter; a scene's `props` are
+  the writer's own list of names).
 - pose_cut(): a person's pose, drawn from their full-length front picture (the same person, the same clothes; as the
   sheet's other views are drawn) and cut out, once per channel: cast/<cid>/poses/.
 - prop_cut(): a prop, drawn alone and cut out, once per channel: cast/<cid>/props/.
@@ -93,10 +94,10 @@ def set_poses(sb: dict, scenes: list[int], ask=None, log=lambda m: None) -> int:
         sc = sb["scenes"][i]
         ps = {str(x["who"]): str(x["pose"]) for x in got.get("poses") or [] if int(x.get("scene", -1)) == i and x.get("pose") in POSES}
         sc["poses"] = {"_of": _of(sb, i), **ps}
-        sc["props"] = [{k: x[k] for k in ("what", "look", "height_m", "on", "near")} for x in got.get("props") or []
+        sc["shown"] = [{k: x[k] for k in ("what", "look", "height_m", "on", "near")} for x in got.get("props") or []
                        if int(x.get("scene", -1)) == i and 0 < float(x.get("height_m") or 0) <= 3]
     log(f"Đạo diễn: tư thế cho {sum(len(sb['scenes'][i]['poses']) - 1 for i in todo)} người, "
-        f"{sum(len(sb['scenes'][i]['props']) for i in todo)} đồ vật cần thấy, trong {len(todo)} cảnh.")
+        f"{sum(len(sb['scenes'][i]['shown']) for i in todo)} đồ vật cần thấy, trong {len(todo)} cảnh.")
     return len(todo)
 
 

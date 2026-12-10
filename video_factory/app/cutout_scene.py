@@ -214,7 +214,7 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
         place, angle = (sc.get("setup") or "|").split("|", 1)
         plan = ((sb.get("sets") or {}).get("plans") or {}).get(place, {})
         j["plate_cam"] = plan.get("cams", {}).get(angle)
-        j["props"] = [x for pr in sc.get("props") or [] if (x := prop_at(cid, pr, plan, j["people"]))]
+        j["props"] = [x for pr in sc.get("shown") or [] if (x := prop_at(cid, pr, plan, j["people"]))]
         out.append(j)
     return out
 
@@ -575,7 +575,7 @@ def dress(ch: dict, sb: dict, js: list[dict], log, check_cancel=lambda: None) ->
             drawn_ += 1
             log(f"Vẽ tư thế {pose} cho {name}.")
     for j in js:
-        for pr in sb["scenes"][j["scene"]].get("props") or []:
+        for pr in sb["scenes"][j["scene"]].get("shown") or []:
             check_cancel()
             if not poses.prop_file(ch["id"], pr["what"], pr["look"]).exists() and poses.prop_cut(ch, pr):
                 drawn_ += 1

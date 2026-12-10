@@ -5,7 +5,7 @@ from app import cutout_scene, poses
 
 def test_the_director_gives_each_person_a_pose_and_names_what_must_be_seen():
     sb = {"sets": {"plans": {"stall": {"landmarks": [{"what": "worn plank counter", "x": 7.6, "y": 7.2, "w": .6, "d": 3.8, "h": 1}]}}},
-          "scenes": [{"narration": "Mỗi cuộc gọi, bà Tư tính bằng một nén hương.", "setup": "stall|along",
+          "scenes": [{"narration": "Mỗi cuộc gọi, bà Tư tính bằng một nén hương.", "setup": "stall|along", "props": ["the black telephone"],
                       "staged": {"present": [{"who": "Bà Tư"}, {"who": "Cường"}]}}]}
     asked = []
 
@@ -19,7 +19,8 @@ def test_the_director_gives_each_person_a_pose_and_names_what_must_be_seen():
     assert poses.pose_of(sc, "Cường (áo trắng)") == "phone" and poses.pose_of(sc, "a stranger") == "stand"
     assert asked[0]["scenes"][0]["place_has"] == ["worn plank counter"]
     assert poses.set_poses(sb, [0], ask=ask) == 0          # the story unchanged: not asked again
-    assert sc["props"][0]["what"] == "incense stick"
+    assert sc["shown"][0]["what"] == "incense stick"
+    assert sc["props"] == ["the black telephone"]          # the writer's own list of names is left as it was
 
 
 def test_a_prop_stands_on_its_thing_nearest_the_one_it_is_beside(tmp_path, monkeypatch):
