@@ -319,6 +319,15 @@ function partsList(parts) {
     <span class="spp-dot" aria-hidden="true">${p.state === "done" ? "✓" : ""}</span><span class="spp-t">${esc(p.title)}</span>
     <small class="spp-n">${[n(p), p.redo ? `làm lại ${p.redo}` : ""].filter(Boolean).join(" · ")}${p.state === "now" ? '<span class="sr-only"> (đang làm)</span>' : ""}</small></li>`).join("")}</ol>`;
 }
+// the scene-by-scene pages of what the steps made so far, always there (owner, 2026-12-10: "Làm sao để tìm đc các
+// trang này ... nếu kb link" - the links only showed while a step waited for review, and an AI-reviewed video never did)
+const SEE = { frame: ["Kịch bản hình ảnh", "/board"], voice: ["Giọng", "?step=voice"], images: ["Ảnh", "?step=images"],
+  clips: ["Clip", "?step=clips"], sound: ["Âm thanh", "?step=sound"], render: ["Bản ghép", "?step=final"] };
+function seeLinks(s, shown) {
+  const on = shown.filter((x) => SEE[x.key] && ["done", "running"].includes(x.state));   // (a step confirmed ahead has made nothing yet)
+  if (!on.length) return "";
+  return `<nav class="sp-see" aria-label="Xem từng cảnh"><span>Xem từng cảnh:</span>${on.map((x) => `<a class="chip-link" href="#/review/${s.video}${SEE[x.key][1]}">${SEE[x.key][0]}</a>`).join("")}</nav>`;
+}
 function stepsPanel(s, v) {
   const w = s.waiting, auto = !!s.auto?.on;
   const shown = s.steps.filter((x) => x.state !== "skip");
@@ -362,6 +371,7 @@ function stepsPanel(s, v) {
   }
   return `<div class="card steps-card${reviewing ? " reviewing" : ""}">
     <ol class="sp-rail">${rail}</ol>
+    ${seeLinks(s, shown)}
     <div class="sp-now">${cur ? `<img class="steps-art" src="${stepArt(cur)}" alt="" width="88" height="88" onerror="this.remove()">` : ""}<div class="sp-hero">${hero}</div></div>
     ${body}
     <label class="sp-auto"><span><b>Tự chạy</b><small>${auto ? "Đang bật: không dừng chờ bạn" : "Tắt: dừng trước mỗi bước"}</small></span>

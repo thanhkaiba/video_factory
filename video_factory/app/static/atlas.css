@@ -1245,3 +1245,9 @@ html[data-theme="dark"] .bd-t-on { color: #93c5fd; }
 .ep-views img, .ep-empty { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r); background: var(--surface-2); display: block; }
 .ep-empty { border: 1.5px dashed var(--border); }
 .ep-views figcaption { font-size: 11.5px; color: var(--text-2); margin-top: 3px; }
+
+/* the step card's "Xem từng cảnh": a link to each step's scene-by-scene page, big enough for a finger */
+.sp-see { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.sp-see .chip-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1.5px solid var(--border); background: var(--surface-2); color: var(--text); font-weight: 600; text-decoration: none; }
+.sp-see .chip-link:hover, .sp-see .chip-link:focus-visible { border-color: var(--primary); }
