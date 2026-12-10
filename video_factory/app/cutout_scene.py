@@ -28,6 +28,11 @@ def extras(cid: int) -> list[dict]:
         return []
 
 
+def named(cid: int, who: str, people: list[dict]) -> bool:
+    """A character of the story (the video's cast or the channel's), not a nameless one of the staging."""
+    return bool(cast.find(cid, who) or any(c.get("name") in (who, cast.person(who, people)) for c in people))
+
+
 def drawn(cid: int, name: str) -> bool:
     """Every view of them drawn: the front (full length), back, left and right."""
     return all(cast.angle(cid, name, v).exists() for v in cast.ANGLES)
@@ -47,6 +52,80 @@ def stand_in(label: str, pool: list[dict], taken: set[str]) -> str | None:
     if not fits:
         return None
     return min(fits, key=lambda p: (abs(int(p.get("age") or 45) - age), p["name"]))["name"]
+
+
+POOL_SCHEMA = {"type": "object", "properties": {"people": {"type": "array", "items": {"type": "object", "properties": {
+    "woman": {"type": "boolean"}, "age": {"type": "integer"}, "look": {"type": "string"}}, "required": ["woman", "age", "look"],
+    "additionalProperties": False}}}, "required": ["people"], "additionalProperties": False}
+POOL_SYSTEM = (
+    "You design the background villagers of an animated village drama: ordinary people who stand in queues, sit at the "
+    "tea stall, walk past. Each look is ~350 characters in English in the same form as the named cast's looks: age, "
+    "build, face, hair, clothes (colours, worn state) - true to the period, each clearly different from the others and "
+    "from the named cast (no one could be taken for them). Give exactly the women and men asked for, ages as asked.")
+
+
+def wanted(sb: dict, cid: int) -> dict[bool, list[str]]:
+    """The nameless people of the staging, by sex ({woman: [their labels]}), as many as the busiest scene has."""
+    people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    most: dict[bool, list[str]] = {True: [], False: []}
+    for sc in sb.get("scenes") or []:
+        here: dict[bool, list[str]] = {True: [], False: []}
+        for p in (sc.get("staged") or {}).get("present") or []:
+            if p.get("who") and not named(cid, p["who"], people):
+                here[bool(_WOMAN.search(p["who"]))].append(p["who"])
+        for k in (True, False):
+            if len(here[k]) > len(most[k]):
+                most[k] = here[k]
+    return most
+
+
+def pool(ch: dict, sb: dict, log, ask=None, draw=None) -> list[dict]:
+    """The channel's villager pool made big enough for this video's busiest scene (each sex), every one drawn with all
+    four views on whichever ComfyUI is free. Returns the pool. `ask`/`draw`: stand-ins for the AI and the drawing."""
+    from .pipeline import script
+
+    cid = ch["id"]
+    have = extras(cid)
+    need = wanted(sb, cid)
+    short = {k: max(0, len(need[k]) - sum(1 for p in have if bool(p.get("woman")) == k)) for k in (True, False)}
+    if short[True] or short[False]:
+        named_ = [f"{c['name']}: {(c.get('look') or '')[:160]}" for c in cast.load(cid)][:20]
+        got = (ask or script._ask)(POOL_SYSTEM, json.dumps({
+            "period": sb.get("period_look") or "", "named_cast": named_, "women": short[True], "men": short[False],
+            "they_stand_in_for": need[True][:short[True]] + need[False][:short[False]],
+            "ages": "as their labels say (old, young), else 35-65"}, ensure_ascii=False), POOL_SCHEMA, max_tokens=6000)
+        k = max([int(m.group(1)) for p in have if (m := re.search(r"(\d+)$", p["name"]))] or [0])
+        for p in got.get("people") or []:
+            k += 1
+            have.append({"name": f"{POOL} {k}", "woman": bool(p["woman"]), "age": int(p.get("age") or 45), "look": str(p["look"])})
+        (cast._dir(cid) / "extras.json").write_text(json.dumps(have, ensure_ascii=False, indent=1), encoding="utf-8")
+        log(f"Thêm {short[True]} nữ, {short[False]} nam vào bộ dân làng phụ của kênh (cảnh đông nhất cần {len(need[True])} nữ, {len(need[False])} nam không tên).")
+    for who in have:
+        if not drawn(cid, who["name"]):
+            log(f"Vẽ {who['name']} (dân làng phụ): chân dung, toàn thân, 3 góc.")
+            (draw or _draw)(ch, sb, who)
+    return have
+
+
+def _draw(ch: dict, sb: dict, who: dict) -> None:
+    """Every missing view of a pool villager, each on whichever ComfyUI is free (three tries)."""
+    from . import jobs
+    from .pipeline import images
+
+    cid = ch["id"]
+    steps = [(lambda: cast.portrait(cid, who["name"]), lambda: jobs.make_portrait(ch, who, "comfyui", sb)),
+             (lambda: cast.body(cid, who["name"]), lambda: jobs.make_body(ch, who, cast.portrait(cid, who["name"]), sb))]
+    steps += [((lambda v=v: cast.angle(cid, who["name"], v)), (lambda v=v: jobs.make_angle(ch, who, v))) for v in ("back", "left", "right")]
+    for path, make in steps:
+        for attempt in range(3):
+            if path().exists():
+                break
+            try:
+                with images.drawing_on(prefer_helper=True):
+                    make()
+            except images.ImageError:
+                if attempt == 2:
+                    raise
 
 
 def cuts(cid: int, name: str) -> dict[str, str]:
@@ -92,8 +171,11 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
         j["missing"] = []
         for p in j["people"]:
             who = p["who"]
-            base = who if cast.find(cid, who) and drawn(cid, who) else cast.person(who, people)
-            if not (base and drawn(cid, base)):
+            if named(cid, who, people):
+                # a character of the story is always themselves (a view not drawn yet: their full-length front one);
+                # "Cường (áo trắng)" without sheets of his own is Cường
+                base = next((x for x in (who, cast.person(who, people)) if cast.body(cid, x).exists()), None)
+            else:
                 base = stand_in(who, pool, taken)
             if not base:
                 j["missing"].append(who)

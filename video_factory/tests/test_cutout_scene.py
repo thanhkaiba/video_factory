@@ -87,3 +87,31 @@ def test_make_writes_the_clip_and_the_picture_and_leaves_the_rest(tmp_path, monk
     assert made == [0]
     assert (tmp_path / "clip0.mp4").read_bytes() == b"talk" and (tmp_path / "pic0.png").exists()
     assert not (tmp_path / "clip2.mp4").exists() and any("a stranger" in m for m in logs)
+
+
+def test_the_pool_grows_to_the_busiest_scene_and_is_drawn(tmp_path, monkeypatch):
+    monkeypatch.setattr(cast, "_dir", lambda cid: tmp_path)
+    (tmp_path / "extras.json").write_text(json.dumps([{"name": "Người làng 1", "woman": True, "age": 45, "look": "x"}]), encoding="utf-8")
+    sb = {"cast": [{"name": "Bà Tư"}], "scenes": [
+        {"staged": {"present": [{"who": "Bà Tư"}, {"who": "village man in the queue"}, {"who": "middle-aged village man in the queue"}]}},
+        {"staged": {"present": [{"who": "woman with a basket"}, {"who": "old man"}]}}]}
+    w = cutout_scene.wanted(sb, 1)
+    assert len(w[False]) == 2 and len(w[True]) == 1
+    asked, drew = [], []
+
+    def ask(system, prompt, schema, max_tokens=0):
+        asked.append(json.loads(prompt))
+        return {"people": [{"woman": False, "age": 50, "look": "a"}, {"woman": False, "age": 40, "look": "b"}]}
+    got = cutout_scene.pool({"id": 1}, sb, lambda m: None, ask=ask, draw=lambda ch, sb_, who: drew.append(who["name"]))
+    assert asked[0]["men"] == 2 and asked[0]["women"] == 0
+    assert [p["name"] for p in got] == ["Người làng 1", "Người làng 2", "Người làng 3"]
+    assert drew == ["Người làng 1", "Người làng 2", "Người làng 3"]   # (none of them drawn yet)
+    assert len(cutout_scene.extras(1)) == 3
+    cutout_scene.pool({"id": 1}, sb, lambda m: None, ask=lambda *a, **k: 1 / 0, draw=lambda *a: None)   # enough: not asked again
+
+
+def test_a_named_character_is_never_played_by_a_villager(tmp_path, monkeypatch):
+    monkeypatch.setattr(cast, "_dir", lambda cid: tmp_path)
+    people = [{"name": "Cường"}, {"name": "Bà Tư"}]
+    assert cutout_scene.named(1, "Cường (áo trắng)", people) and cutout_scene.named(1, "Bà Tư", people)
+    assert not cutout_scene.named(1, "village man in the queue", people)

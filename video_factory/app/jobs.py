@@ -3545,6 +3545,10 @@ def run_pipeline(vid: int) -> None:
         from . import cutout_scene
 
         _check(vid)
+        try:   # the villagers who play the staging's nameless people, drawn once for the channel
+            cutout_scene.pool(ch, sb, log)
+        except Exception as e:  # noqa: BLE001 - a scene with someone nobody plays is made the usual way
+            log(f"Chưa vẽ đủ dân làng phụ ({str(e)[:120]}).")
         cutout_scene.make(ch, sb, cut_todo, proj / "cutout",
                           lambda i: scene_files(vid, i)[1], lambda i: scene_files(vid, i)[0], lambda i: clip_file(vid, i),
                           cfg.get("format") or "16:9", log, check_cancel=lambda: _check(vid))
