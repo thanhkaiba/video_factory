@@ -608,7 +608,11 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
     looks = looks_of(sb, cid)
     refs, said = [], []
-    for f in seen[:3]:
+    # the first three people WITH a sheet: a nameless villager has none and took a place (Tập 5 trial scene 2: Bà Tư,
+    # a villager, Bà Sửu, then Cường left out and drawn in another man's olive shirt)
+    for f in seen:
+        if len(refs) >= 3:
+            break
         pic = next((p for p in (cast.angle(cid, f["who"], "body"), cast.angle(cid, cast.person(f["who"], people), "body"),
                                 cast.portrait(cid, f["who"])) if p.exists()), None)
         if pic:

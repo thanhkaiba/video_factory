@@ -208,6 +208,17 @@ class LooksFromTheLibrary(unittest.TestCase):
         self.assertIn("purple", got["Bà Tư"])
         self.assertEqual(got["Lâm"], "A boy")
 
+    def test_a_nameless_villager_takes_no_sheet_place(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for n in ("ba_tu", "ba_suu", "cuong"):
+                (d / f"{n}_body.jpg").write_bytes(b"x")
+            seen = [{"who": w, "side": "left"} for w in ("Bà Tư", "village man in the queue", "Bà Sửu", "Cường")]
+            with mock.patch.object(rig.cast, "angle", side_effect=lambda cid, n, v: d / f"{rig.cast.slug(n)}_body.jpg"),                     mock.patch.object(rig.cast, "portrait", side_effect=lambda cid, n: d / f"{rig.cast.slug(n)}.jpg"),                     mock.patch.object(rig.cast, "find", return_value=None),                     mock.patch("app.sets.scene_plate", return_value=None):
+                refs, _ = rig._refs({"id": 1}, {"cast": []}, {}, seen)
+        self.assertEqual([r.name for r in refs], ["ba_tu_body.jpg", "ba_suu_body.jpg", "cuong_body.jpg"])
+
     def test_the_check_is_shown_the_sheets(self):
         seen = {}
         rig.check(Path("a.png"), Path("b.png"), "shot", ask=lambda s, p, sch, **k: seen.update(k, prompt=p) or {"ok": True},
