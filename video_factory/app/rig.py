@@ -547,10 +547,34 @@ def _refs(ch: dict, sb: dict, sc: dict, seen: list[dict]) -> tuple[list[Path], s
     return refs, " ".join(said)
 
 
+FIRST_BATCH, BATCH = 2, 4   # Blender scenes per run: a small first one so the drawing machine starts soon
+
+
+def _batches(order: list[int]) -> list[list[int]]:
+    out, k = [], 0
+    while k < len(order):
+        n = FIRST_BATCH if not out else BATCH
+        out.append(order[k:k + n])
+        k += n
+    return out
+
+
 def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture_of, audio_of, compose, log,
            check_cancel=lambda: None, save=lambda: None) -> list[int]:
     """Scene pictures (start frames) of `todo`, the 3D way. Returns the scenes it could not do (no staging): the caller
-    draws them its usual way."""
+    draws them its usual way.
+
+    Three things overlap (owner, 2026-12-10: the trial ran each scene's steps one after another):
+    - this machine's Blender builds the scenes a few at a time while the drawing machine draws the ones already built;
+    - the AI's moves and words (API calls) are asked for several scenes at once;
+    - a drawn frame is checked against its 3D while the drawing machine draws the next one; a frame that fails is
+      drawn again (next seed) before anything new.
+    Only this thread draws and changes the storyboard; the side threads return their answers to it."""
+    import queue
+    import threading
+    from collections import deque
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
     from .pipeline import images, rigdraw
 
     ok, why = ready()
@@ -559,68 +583,140 @@ def starts(ch: dict, cfg: dict, sb: dict, todo: list[int], folder: Path, picture
         return list(todo)
     width, height = images.size_for(cfg.get("format") or "16:9")
     scenes = sb["scenes"]
-    items, left = {}, []
+    items, left, secs = {}, [], {}
     for i in todo:
-        sc = scenes[i]
         if not blockout.scene_job(sb, i, width, height, folder / f"{i:03d}"):
             left.append(i)
             continue
-        sec = _seconds(audio_of(i))
-        if (sc.get("staged") or {}).get("present"):
-            pick(sb, i, sec)
-        items[i] = 1 if sc.get("clip") == "lipsync" else frames_for(sec)
-    save()
-    need = {i: n for i, n in items.items() if not Path(folder / f"{i:03d}_preview.png").exists()
-            or n > 1 and not (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists()}
-    if need:
-        log(f"Dựng 3D {len(need)} cảnh (Blender): người theo thư viện động tác, máy quay theo cỡ cảnh.")
-        render(jobs_for(sb, need, folder, width, height), folder, log)
-    for k, i in enumerate(sorted(items), 1):
-        check_cancel()
-        out = picture_of(i)
-        if out.exists():
-            continue
-        base = folder / f"{i:03d}"
-        preview, depth, pose, jf = (Path(str(base) + s) for s in ("_preview.png", "_depth.png", "_pose.png", "_joints.json"))
-        if not (preview.exists() and depth.exists() and jf.exists()):
-            log(f"Cảnh {i + 1}: Blender không dựng được, vẽ như cũ.")
-            left.append(i)
-            continue
-        sc = scenes[i]
-        seen = facts(json.loads(jf.read_text(encoding="utf-8")))
-        said = (sc.get("rig") or {}).get("words")
-        if not said or said.get("for") != len(seen):
-            said = {**words(sb, sc, seen, preview), "for": len(seen)}
-            sc.setdefault("rig", {})["words"] = said
-            save()
-        prompt = compose(sc, said["start"], bool(seen))
-        refs, tail = _refs(ch, sb, sc, seen)
-        best, tries = None, []
-        for seed in SEEDS:
-            check_cancel()
-            p1, cand = Path(str(base) + f"_p1_{seed}.png"), Path(str(base) + f"_start_{seed}.png")
-            with images.drawing_on(prefer_helper=True):
-                if not p1.exists():
-                    rigdraw.control(pose if seen else None, depth, prompt, width, height, seed, p1)
-                if not cand.exists():
-                    if refs:
-                        rigdraw.repaint(p1, f"{prompt} {tail}", refs, width, height, seed, cand)
-                    else:
-                        cand.write_bytes(p1.read_bytes())
-            try:
-                v = check(cand, preview, said["start"])
-            except Exception as e:  # noqa: BLE001 - not checked: kept
-                v = {"ok": True, "problem": f"(not checked: {e})"}
-            tries.append((seed, bool(v.get("ok")), str(v.get("problem") or "")))
-            best = best or cand
-            if v.get("ok"):
-                best = cand
-                break
-            log(f"Cảnh {i + 1}: khung đầu chưa khớp 3D ({str(v.get('problem') or '')[:160]}), vẽ lại.")
-        sc.setdefault("rig", {})["tries"] = tries
-        out.write_bytes(best.read_bytes())
+        secs[i] = _seconds(audio_of(i))
+        items[i] = 1 if scenes[i].get("clip") == "lipsync" else frames_for(secs[i])
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="rigask") as ask_pool:
+        moving = [i for i in items if (scenes[i].get("staged") or {}).get("present")]
+        for f in [ask_pool.submit(pick, sb, i, secs[i]) for i in moving]:   # each writes its own scene only
+            f.result()
         save()
-        log(f"Cảnh {i + 1}: xong khung đầu ({k}/{len(items)}).")
+
+        def built(i: int) -> bool:
+            n = items[i]
+            return Path(folder / f"{i:03d}_preview.png").exists() and (n == 1 or (folder / f"{i:03d}_dseq" / f"{n - 1:03d}.png").exists())
+
+        order = [i for i in sorted(items) if not picture_of(i).exists()]
+        need = [i for i in order if not built(i)]
+        ready_q: queue.Queue = queue.Queue()
+        for i in order:
+            if i not in need:
+                ready_q.put(i)
+        stop = threading.Event()
+
+        def blender() -> None:
+            try:
+                if need:
+                    log(f"Dựng 3D {len(need)} cảnh (Blender), vài cảnh một lần: máy vẽ bắt đầu ngay khi có cảnh dựng xong.")
+                for b in _batches(need):
+                    if stop.is_set():
+                        return
+                    try:
+                        render(jobs_for(sb, {i: items[i] for i in b}, folder, width, height), folder, log)
+                    except Exception as e:  # noqa: BLE001 - these scenes are drawn the usual way
+                        log(f"Blender lỗi ở cảnh {', '.join(str(i + 1) for i in b)}: {str(e)[:200]}")
+                    for i in b:
+                        ready_q.put(i)
+            finally:
+                ready_q.put(None)
+
+        th = threading.Thread(target=blender, daemon=True, name="rig-blender")
+        th.start()
+
+        def prepare(i: int) -> dict:   # side thread: reads only; the answer is written by the drawing thread
+            sc = scenes[i]
+            base = folder / f"{i:03d}"
+            jf = Path(str(base) + "_joints.json")
+            seen = facts(json.loads(jf.read_text(encoding="utf-8")))
+            said = (sc.get("rig") or {}).get("words")
+            if not said or said.get("for") != len(seen):
+                said = {**words(sb, sc, seen, Path(str(base) + "_preview.png")), "for": len(seen)}
+            refs, tail = _refs(ch, sb, sc, seen)
+            return {"seen": seen, "said": said, "prompt": compose(sc, said["start"], bool(seen)), "refs": refs, "tail": tail}
+
+        prep: dict = {}         # scene -> future of prepare()
+        prepared: dict = {}     # scene -> what prepare() gave
+        work: deque = deque()   # (scene, seed number) to draw, redraws first
+        checks: dict = {}       # future of check() -> (scene, seed number, candidate)
+        tries: dict = {}
+        first: dict = {}
+        done_n, blender_done = 0, False
+        try:
+            while True:
+                check_cancel()
+                while True:   # newly built scenes: their words asked for at once
+                    try:
+                        i = ready_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if i is None:
+                        blender_done = True
+                        continue
+                    base = folder / f"{i:03d}"
+                    if not all(Path(str(base) + s).exists() for s in ("_preview.png", "_depth.png", "_joints.json")):
+                        log(f"Cảnh {i + 1}: Blender không dựng được, vẽ như cũ.")
+                        left.append(i)
+                        continue
+                    prep[i] = ask_pool.submit(prepare, i)
+                for i, f in list(prep.items()):
+                    if f.done():
+                        del prep[i]
+                        r = f.result()
+                        scenes[i].setdefault("rig", {})["words"] = r["said"]
+                        save()
+                        prepared[i] = r
+                        work.append((i, 0))
+                for f in [f for f in checks if f.done()]:
+                    i, k, cand = checks.pop(f)
+                    try:
+                        v = f.result()
+                    except Exception as e:  # noqa: BLE001 - not checked: kept
+                        v = {"ok": True, "problem": f"(not checked: {e})"}
+                    tries.setdefault(i, []).append((SEEDS[k], bool(v.get("ok")), str(v.get("problem") or "")))
+                    if v.get("ok") or k + 1 >= len(SEEDS):
+                        best = cand if v.get("ok") else first[i]
+                        scenes[i].setdefault("rig", {})["tries"] = tries[i]
+                        picture_of(i).write_bytes(best.read_bytes())
+                        save()
+                        done_n += 1
+                        log(f"Cảnh {i + 1}: xong khung đầu ({done_n}/{len(order)}).")
+                    else:
+                        log(f"Cảnh {i + 1}: khung đầu chưa khớp 3D ({str(v.get('problem') or '')[:160]}), vẽ lại.")
+                        work.appendleft((i, k + 1))
+                if work:
+                    i, k = work.popleft()
+                    r, seed = prepared[i], SEEDS[k]
+                    base = folder / f"{i:03d}"
+                    p1, cand = Path(str(base) + f"_p1_{seed}.png"), Path(str(base) + f"_start_{seed}.png")
+                    with images.drawing_on(prefer_helper=True):
+                        if not p1.exists():
+                            rigdraw.control(Path(str(base) + "_pose.png") if r["seen"] else None, Path(str(base) + "_depth.png"),
+                                            r["prompt"], width, height, seed, p1)
+                        if not cand.exists():
+                            if r["refs"]:
+                                rigdraw.repaint(p1, f"{r['prompt']} {r['tail']}", r["refs"], width, height, seed, cand)
+                            else:
+                                cand.write_bytes(p1.read_bytes())
+                    first.setdefault(i, cand)
+                    checks[ask_pool.submit(check, cand, Path(str(base) + "_preview.png"), r["said"]["start"])] = (i, k, cand)
+                    continue
+                if blender_done and not prep and not checks and ready_q.empty():
+                    break
+                waiting = list(prep.values()) + list(checks)
+                if waiting:
+                    wait(waiting, timeout=2, return_when=FIRST_COMPLETED)
+                else:
+                    try:
+                        i = ready_q.get(timeout=2)
+                        ready_q.put(i)
+                    except queue.Empty:
+                        pass
+        finally:
+            stop.set()
     return left
 
 

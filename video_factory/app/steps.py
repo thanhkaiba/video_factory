@@ -381,8 +381,12 @@ def set_auto(vid: int, on: bool, machines: dict | None = None) -> dict:
 
 
 def waiting_confirmed(vid: int) -> bool:
-    """The owner confirmed the step in the moment the stop was being made: the run's stop handler queues it again."""
+    """The owner confirmed the step in the moment the stop was being made: the run's stop handler queues it again.
+    Never while a review stop waits for the owner (the storyboard): later steps confirmed ahead must not queue it
+    again and again (2026-12-10: a trial with every step confirmed ran up to the storyboard stop ~80 times a minute)."""
     m = _meta(vid)
+    if (m.get("gate") or {}).get("stopped") and not (m.get("gate_answer") or {}).get("action") == "go":
+        return False
     return stepwise(m) and not m.get("step_wait") and any(
         (s or {}).get("confirmed_at") and not (s or {}).get("started_at") and not (s or {}).get("done_at")
         for k, s in (m.get("steps") or {}).items() if k != "topic")

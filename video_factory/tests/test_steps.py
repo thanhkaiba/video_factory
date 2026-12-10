@@ -106,6 +106,15 @@ class Stops(unittest.TestCase):
         steps.before(self.vid, "sound", {})
         self.assertFalse(steps.waiting_confirmed(self.vid))
 
+    def test_steps_confirmed_ahead_do_not_requeue_a_video_waiting_at_the_storyboard(self):
+        m = _meta(self.vid)   # every step confirmed ahead (as a trial is set up), none started
+        st = {**m["steps"], **{s: {"machine": "local", "confirmed_at": 1.0} for s in ("voice", "frame", "images")}}
+        db.update_video(self.vid, meta={**m, "steps": st, "step_wait": None, "gate": {"step": "board", "stopped": True, "opened": 1.0}})
+        self.assertFalse(steps.waiting_confirmed(self.vid))
+        m = _meta(self.vid)
+        db.update_video(self.vid, meta={**m, "gate_answer": {"step": "board", "action": "go"}})
+        self.assertTrue(steps.waiting_confirmed(self.vid))
+
     def test_the_channels_gates_auto_never_skips_these_stops(self):
         vid = _video({"gates_auto": True, "owner_gates": True})
         self.assertTrue(gates.auto(vid))   # (its review stops inside a step pass, as before)

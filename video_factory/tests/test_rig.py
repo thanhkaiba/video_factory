@@ -135,5 +135,66 @@ class StartsSkipUnstaged(unittest.TestCase):
         self.assertEqual(left, [0])
 
 
+class StartsOverlap(unittest.TestCase):
+    """Blender builds a few scenes at a time while the drawing machine draws the built ones; a frame is checked while
+    the next one is drawn; a frame that fails its check is drawn again with the next seed before anything new."""
+
+    def run_starts(self, n, fails, slow=0.0):
+        import contextlib
+        import threading
+        from app.pipeline import images, rigdraw
+
+        sb = {"scenes": [{"clip": "motion", "staged": {"present": [{"who": "A"}]}} for _ in range(n)]}
+        events, lock = [], threading.Lock()
+
+        def note(e):
+            with lock:
+                events.append(e)
+
+        def render(jobs, folder, log):
+            import time
+            if jobs[0]["i"]:
+                time.sleep(slow)   # a later Blender run, while the first scenes are drawn
+            for j in jobs:
+                note(("built", j["i"]))
+                for s in ("_preview.png", "_depth.png", "_pose.png"):
+                    Path(j["out"] + s).write_bytes(b"x")
+                Path(j["out"] + "_joints.json").write_text(json.dumps({"size": [1280, 720], "people": {}}), encoding="utf-8")
+
+        def draw(pose, depth, prompt, w, h, seed, out):
+            note(("drawn", int(Path(depth).name[:3]), seed))
+            out.write_bytes(str(seed).encode())
+
+        def check(cand, preview, said):
+            i, seed = int(cand.name[:3]), int(cand.stem.split("_")[-1])
+            return {"ok": (i, seed) not in fails, "problem": "two people" if (i, seed) in fails else ""}
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            with mock.patch.object(rig, "ready", return_value=(True, "")),                     mock.patch.object(rig.blockout, "scene_job", return_value={"x": 1}),                     mock.patch.object(rig, "_seconds", return_value=3.0), mock.patch.object(rig, "pick", return_value={}),                     mock.patch.object(rig, "jobs_for", side_effect=lambda sb_, it, folder, w, h: [{"i": i, "out": str(folder / f"{i:03d}")} for i in it]),                     mock.patch.object(rig, "render", side_effect=render),                     mock.patch.object(rig, "words", return_value={"start": "s", "motion": "m"}),                     mock.patch.object(rig, "_refs", return_value=([], "")), mock.patch.object(rig, "check", side_effect=check),                     mock.patch.object(rigdraw, "control", side_effect=draw),                     mock.patch.object(images, "drawing_on", side_effect=lambda **k: contextlib.nullcontext()):
+                left = rig.starts({"id": 1}, {"format": "16:9"}, sb, list(range(n)), d, lambda i: d / f"pic{i}.png",
+                                  lambda i: d / "a.wav", lambda *a: "p", lambda m: None)
+            pics = {i: (d / f"pic{i}.png").read_bytes() for i in range(n) if (d / f"pic{i}.png").exists()}
+        return left, events, pics, sb
+
+    def test_every_scene_gets_a_start_frame_and_a_failed_one_is_drawn_again(self):
+        left, events, pics, sb = self.run_starts(5, {(1, 77)})
+        self.assertEqual(left, [])
+        self.assertEqual(sorted(pics), [0, 1, 2, 3, 4])
+        self.assertEqual(pics[1], b"78")   # the second seed passed
+        self.assertEqual(sb["scenes"][1]["rig"]["tries"], [(77, False, "two people"), (78, True, "")])
+        self.assertEqual(sb["scenes"][1]["rig"]["words"]["start"], "s")
+
+    def test_drawing_starts_before_blender_has_built_every_scene(self):
+        _left, events, pics, _sb = self.run_starts(6, set(), slow=.5)
+        first_draw = next(k for k, e in enumerate(events) if e[0] == "drawn")
+        last_build = max(k for k, e in enumerate(events) if e[0] == "built")
+        self.assertLess(first_draw, last_build)
+        self.assertEqual(len(pics), 6)
+
+    def test_batches_start_small(self):
+        self.assertEqual(rig._batches(list(range(7))), [[0, 1], [2, 3, 4, 5], [6]])
+
+
 if __name__ == "__main__":
     unittest.main()
