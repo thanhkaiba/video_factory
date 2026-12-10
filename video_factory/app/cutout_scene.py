@@ -15,6 +15,10 @@ from pathlib import Path
 from . import blockout, cast, config, floorplan, rig
 
 BPY = Path(__file__).with_name("cutout_bpy.py")
+# the faces that act, besides the speaker's (the owner, 2026-12-10: the others "đứng như tượng"): one this wide in the
+# picture (px, its head's box) and wholly in it; smaller, its sway shows more than a face would
+FACE_MIN = 80
+GAZE = 10.0   # how far a listener's eyes turn to the one speaking (AdvancedLivePortrait's pupil_x, + = to the right)
 VIEWS = {"body": "front", "back": "back", "left": "left", "right": "right"}
 POOL = "Người làng"
 
@@ -196,6 +200,7 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
         j["frames"] = n
         j["scene"] = i
         j["talk"] = [p["who"] for p in j["people"] if any(rig._base(s) == rig._base(p["who"]) for s in sc.get("speakers") or [])]
+        j["face_min"] = FACE_MIN
         plate = scene_plate(cid, sc)
         j["plate"] = str(plate) if plate else ""
         disp = disparity(plate) if plate else None
@@ -295,10 +300,11 @@ def warp(plate_cam: dict, shot: dict, plate_size: tuple[int, int], size: tuple[i
     return tuple(H.flatten()[:8])
 
 
-def compose(j: dict, out_mp4: Path, talk: Path | None = None, fps: int = 16) -> Path:
+def compose(j: dict, out_mp4: Path, talk=None, fps: int = 16) -> Path:
     """The scene's clip: the plate warped to the shot behind the cut-out frames, a soft shadow under them, and on the
-    speaker's still head their talking face (LivePortrait's clip `talk`, made from this clip's first frame) with the
-    sound of it. Also writes the first frame beside it (<out>_first.png)."""
+    still heads their acting faces (LivePortrait's clips, made from this clip's first frame: `talk`, {who: clip}, or the
+    speaker's clip alone) - the speaker's laid last, with the sound of it. Also writes the first frame beside it
+    (<out>_first.png)."""
     from PIL import Image, ImageDraw, ImageFilter
 
     W, H = j["width"], j["height"]
@@ -309,15 +315,22 @@ def compose(j: dict, out_mp4: Path, talk: Path | None = None, fps: int = 16) -> 
     frames = sorted(Path(j["out"]).glob("*.png"))
     tmp = Path(j["out"] + "_comp")
     tmp.mkdir(exist_ok=True)
-    tf: list[Path] = []
-    box = None
-    if talk and talk.exists():
-        td = Path(str(talk) + "_frames")
+    if talk is not None and not isinstance(talk, dict):
+        talk = {w: Path(talk) for w in (j.get("talk") or [])[:1]}
+    talk = {w: Path(c) for w, c in (talk or {}).items() if c and Path(c).exists()}
+    heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8")) if talk else {}
+    speaker = next((w for w in j.get("talk") or [] if w in talk), None)
+    laid = []   # (frames, mask), the speaker last: where two boxes meet, the moving mouth is on top
+    for w in sorted((w for w in talk if w in heads), key=lambda w: w == speaker):
+        td = Path(str(talk[w]) + "_frames")
         td.mkdir(exist_ok=True)
-        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-i", str(talk), "-vf", f"fps={fps},scale={W}:{H}", str(td / "%04d.png")], check=True)
-        tf = sorted(td.glob("*.png"))
-        heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8"))
-        box = next((heads[w] for w in j.get("talk") or [] if w in heads), None)
+        subprocess.run([config.find_tool("ffmpeg"), "-v", "error", "-y", "-i", str(talk[w]), "-vf", f"fps={fps},scale={W}:{H}", str(td / "%04d.png")], check=True)
+        x0, y0, x1, y1 = heads[w]
+        pad = (x1 - x0) * .12
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).rectangle((x0 + pad, y0 + pad, x1 - pad, y1 - pad), fill=255)
+        laid.append((sorted(td.glob("*.png")), m.filter(ImageFilter.GaussianBlur(pad / 2 + 1))))
+    tf = max((f for f, _ in laid), key=len, default=[])
     n = max(len(frames), len(tf)) if tf else len(frames)
     for k in range(n):
         fg = Image.open(frames[min(k, len(frames) - 1)]).convert("RGBA")
@@ -325,28 +338,98 @@ def compose(j: dict, out_mp4: Path, talk: Path | None = None, fps: int = 16) -> 
         im = bg.copy()
         im.paste((20, 15, 10), (5, 6), shadow)
         im.paste(fg, (0, 0), fg)
-        if tf and box:
-            face = Image.open(tf[min(k, len(tf) - 1)]).convert("RGB")
-            x0, y0, x1, y1 = box
-            pad = (x1 - x0) * .12
-            m = Image.new("L", (W, H), 0)
-            ImageDraw.Draw(m).rectangle((x0 + pad, y0 + pad, x1 - pad, y1 - pad), fill=255)
-            im = Image.composite(face, im, m.filter(ImageFilter.GaussianBlur(pad / 2 + 1)))
+        for ff, m in laid:
+            im = Image.composite(Image.open(ff[min(k, len(ff) - 1)]).convert("RGB"), im, m)
         im.save(tmp / f"{k:04d}.png")
         if k == 0:
             im.save(str(out_mp4.with_suffix("")) + "_first.png")
     cmd = [config.find_tool("ffmpeg"), "-y", "-v", "error", "-framerate", str(fps), "-i", str(tmp / "%04d.png")]
-    if tf:
-        cmd += ["-i", str(talk), "-map", "0:v", "-map", "1:a?", "-shortest"]
+    if speaker:
+        cmd += ["-i", str(talk[speaker]), "-map", "0:v", "-map", "1:a?", "-shortest"]
     subprocess.run(cmd + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", str(out_mp4)], check=True)
     return out_mp4
+
+
+# ---------------------------------------------------------------- the faces that act
+def gaze(heads: dict, who: str, to: str | None) -> float:
+    """pupil_x for `who` looking at `to` across the picture (0: nobody to look at, or nearly in line)."""
+    if not to or to == who or who not in heads or to not in heads:
+        return 0.0
+    dx = (heads[to][0] + heads[to][2]) / 2 - (heads[who][0] + heads[who][2]) / 2
+    return 0.0 if abs(dx) < .25 * (heads[who][2] - heads[who][0]) else GAZE if dx > 0 else -GAZE
+
+
+def face_items(j: dict, sc: dict, heads: dict, acts: list[str]) -> list[dict]:
+    """What each acting face of the scene does: the speaker their words, in the mood of their delivery and the
+    director's note on their face; everyone else the director's note (or nothing but blinking), their eyes on the one
+    speaking (on the one the shot is on when nobody speaks)."""
+    from . import acting
+
+    speaker = next((w for w in j.get("talk") or [] if w in heads), None)
+    on = str((sc.get("staged") or {}).get("on") or "")
+    look_at = speaker or (on if on in heads else None)
+    delivery = next((str(x.get("delivery") or "") for x in sc.get("speech") or [] if x.get("delivery")), "") or str(sc.get("delivery") or "")
+    out = []
+    for w in [*([speaker] if speaker else []), *(a for a in acts if a != speaker and a in heads)]:
+        preset = {**(rig.mood(delivery) if w == speaker else {}), **acting.sliders(sc, w)}
+        g = gaze(heads, w, look_at)
+        if g and w != speaker:
+            preset["pupil_x"] = g
+        out.append({"who": w, "box": [int(v) for v in heads[w]], "speaks": w == speaker, "preset": preset})
+    return out
+
+
+def faces(sc: dict, picture: Path, audio: Path, items: list[dict], folder: Path, i: int) -> dict:
+    """The acting faces of one scene, made in one job on another machine (LivePortrait): {who: clip}. The speaker's
+    clip is driven by their words, the others' by silence (blinks, the expression, the look)."""
+    from . import peerjob
+    from .pipeline import lipsync
+
+    tmp = []
+    try:
+        name = config.get("peer_pick") or "*"
+        b = peerjob.box("" if name == "*" else name, "talk")
+        img = b.blob(picture)
+        quiet = folder / f"{i:03d}_quiet.wav"
+        subprocess.run([config.find_tool("ffmpeg"), "-y", "-v", "error", "-i", str(audio), "-af", "volume=0", "-ac", "1", "-ar", "16000", str(quiet)],
+                       check=True, timeout=120)
+        tmp.append(quiet)
+        heard = None
+        spec = []
+        for n, it in enumerate(items):
+            if it["speaks"]:
+                span = lipsync.speech(sc.get("narration") or "")
+                if span is None:
+                    continue
+                heard = folder / f"{i:03d}.talk.wav"
+                lipsync._heard(audio, span, heard)
+                tmp.append(heard)
+            spec.append({"name": f"face{n}.mp4", "image": img, "audio": b.blob(heard if it["speaks"] else quiet), "face": it["box"],
+                         "preset": it["preset"], "seed": 1234 + 101 * int(sc.get("clip_tries") or 0), "blink_seed": 7 + 13 * n, "_who": it["who"]})
+        if not spec:
+            return {}
+        jid = b.submit("talk", {"items": [{k: v for k, v in x.items() if k != "_who"} for x in spec]})
+        b.wait(jid, timeout=3600)
+        got = {}
+        for x in spec:
+            out = folder / f"{i:03d}_{x['name']}"
+            try:
+                b.fetch(jid, x["name"], out)
+                got[x["_who"]] = out
+            except Exception:  # noqa: BLE001 - that face was not found in the picture: it stays still
+                pass
+        b.drop(jid)
+        return got
+    finally:
+        for t in tmp:
+            t.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- the step
 def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip, fmt: str, log, check_cancel=lambda: None) -> list[int]:
     """Every staged scene of `todo` (not a look at hands: that camera is not the plate's) made the cut-out way: its clip
-    (`clip(i)`), its first frame as the scene's picture (`picture(i)`), the one who speaks talking (LivePortrait on another
-    machine, laid on their still head). Returns the scenes made; the others are made the usual way."""
+    (`clip(i)`), its first frame as the scene's picture (`picture(i)`), the one who speaks talking and the faces big
+    enough acting as the director wrote (LivePortrait on another machine, laid on their still heads). Returns the scenes made; the others are made the usual way."""
     import shutil
 
     from .pipeline import images, lipsync
@@ -361,6 +444,12 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
     js = [j for j in js if j["plate"] and not j["missing"]]
     if not js:
         return []
+    try:   # the director's notes on each face, as the faces' expressions (one AI call; kept in the scenes)
+        from . import acting
+
+        acting.set_faces(sb, [j["scene"] for j in js], log=log)
+    except Exception as e:  # noqa: BLE001 - the faces then only blink and look
+        log(f"Chưa chuyển được nét mặt của đạo diễn thành biểu cảm ({str(e)[:120]}).")
     log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
     made = []
     for j in render(js, folder, log):
@@ -371,16 +460,18 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
         first = Path(str(silent.with_suffix("")) + "_first.png")
         shutil.copyfile(first, picture(i))
         heads = json.loads(Path(j["out"] + "_heads.json").read_text(encoding="utf-8"))
-        box = next(([int(v) for v in heads[w]] for w in j["talk"] if w in heads), None)
-        if box and lipsync.speech(sc.get("narration") or "") is not None:
-            talk = folder / f"{i:03d}_talk.mp4"
+        acts_f = Path(j["out"] + "_faces.json")
+        acts = json.loads(acts_f.read_text(encoding="utf-8")) if acts_f.exists() else []
+        items = face_items(j, sc, heads, acts)
+        if items:
             try:
-                if rig.talk(sb, sc, first, audio(i), {"people": {}}, talk, log, box=box):
-                    compose(j, clip(i), talk)
+                got = faces(sc, first, audio(i), items, folder, i)
+                if got:
+                    compose(j, clip(i), got)
                     made.append(i)
                     continue
-            except Exception as e:  # noqa: BLE001 - the clip without the talking face, said so
-                log(f"Cảnh {i + 1}: chưa nhép miệng được ({str(e)[:120]}); giữ clip cắt giấy không nhép.")
+            except Exception as e:  # noqa: BLE001 - the clip without the acting faces, said so
+                log(f"Cảnh {i + 1}: chưa làm được nét mặt ({str(e)[:120]}); giữ clip cắt giấy.")
         shutil.copyfile(silent, clip(i))
         made.append(i)
     return made

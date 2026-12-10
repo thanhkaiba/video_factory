@@ -70,14 +70,14 @@ def test_make_writes_the_clip_and_the_picture_and_leaves_the_rest(tmp_path, monk
             (folder / f"{j['scene']:03d}_heads.json").write_text(json.dumps({"Bà Tư": [10, 10, 50, 60]}), encoding="utf-8")
         return js
 
-    def fake_talk(sb_, sc, picture, audio, joints, out, log, box=None):
-        assert box == [10, 10, 50, 60]
-        out.write_bytes(b"lp")
-        return True
+    def fake_faces(sc, picture, audio, items, folder, i):
+        assert [(x["who"], x["box"], x["speaks"]) for x in items] == [("Bà Tư", [10, 10, 50, 60], True)]
+        (folder / "lp.mp4").write_bytes(b"lp")
+        return {"Bà Tư": folder / "lp.mp4"}
     monkeypatch.setattr(cutout_scene, "jobs", fake_jobs)
     monkeypatch.setattr(cutout_scene, "render", fake_render)
     monkeypatch.setattr(cutout_scene, "compose", fake_compose)
-    monkeypatch.setattr(rig, "talk", fake_talk)
+    monkeypatch.setattr(cutout_scene, "faces", fake_faces)
     monkeypatch.setattr(rig, "_seconds", lambda wav: 3.0)
     monkeypatch.setattr(lipsync, "speech", lambda text: (0.0, 1.0))
     logs = []

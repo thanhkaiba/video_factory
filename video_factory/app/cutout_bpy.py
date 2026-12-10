@@ -125,7 +125,8 @@ def side_seen(p, cam):
 
 def cut_person(p, cam, n):
     """The person's drawn view on a plane where they stand, turned to the camera, with its puppet; None without a sheet."""
-    view = VIEW_OF[side_seen(p, cam)]
+    p["_seen"] = side_seen(p, cam)
+    view = VIEW_OF[p["_seen"]]
     path = (p.get("cuts") or {}).get(view) or (p.get("cuts") or {}).get("body")
     if not path or not os.path.exists(path):
         return None
@@ -256,7 +257,16 @@ def run(j):
             heads[p["who"]] = [min(q.x for q in uv) * j["width"], min(1 - q.y for q in uv) * j["height"],
                                max(q.x for q in uv) * j["width"], max(1 - q.y for q in uv) * j["height"]]
     json.dump(heads, open(j["out"] + "_heads.json", "w", encoding="utf-8"), ensure_ascii=False)
-    talk = set(j.get("talk") or [])
+    # the faces that act (LivePortrait, laid on this clip's first frame afterwards): their heads stay where frame 0 has
+    # them, as the speaker's; the others breathe and sway. One is a face seen from the front (a back or a profile gives
+    # LivePortrait nothing to move), big enough, across the picture and with its top two thirds in it (a close-up's
+    # box runs down past the chin, out of the frame: Bà Sửu's, Tập 5 demo scenes 15 and 19)
+    fm = float(j.get("face_min") or 1e9)
+    seen = {p["who"]: p.get("_seen") for p, _, _ in pups}
+    acts = sorted(w for w, b in heads.items() if seen.get(w) == "front" and b[2] - b[0] >= fm and b[0] >= 0 and b[1] >= 0
+                  and b[2] <= j["width"] and b[1] + (b[3] - b[1]) * .67 <= j["height"])
+    json.dump(acts, open(j["out"] + "_faces.json", "w", encoding="utf-8"), ensure_ascii=False)
+    talk = set(j.get("talk") or []) | set(acts)
     os.makedirs(j["out"], exist_ok=True)
     for f in range(int(j.get("frames") or 49)):
         for p, ao, seed in pups:
