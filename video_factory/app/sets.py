@@ -2834,7 +2834,9 @@ def _draw_on_3d(ch: dict, sb: dict, prompt: str, depth: Path, refs: list[Path], 
     from .pipeline import images, rigdraw
 
     cfg = ch["config"]
-    full = jobs._full_prompt(cfg, prompt, sb, era=False, people=False)
+    # the period look in words: Z-Image takes no reference picture, and the tea stall looking west, without it, had a
+    # red American barn across the road (2026-12-11)
+    full = jobs._full_prompt(cfg, prompt, sb, era=True, people=False)
     best, fit = None, None
     for k in range(ON_3D_TRIES):
         seed = 4242 + 977 * k
