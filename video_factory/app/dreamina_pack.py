@@ -168,9 +168,13 @@ STYLE = ("2D hand-drawn cel animation, clean outlines, flat colors with soft sha
          "same drawing style as the character references.")
 LOCK = ("Keep every character exactly like their reference image: same face, hair, clothes and drawing style. "
         "Faces show the emotion written for each shot, natural and not exaggerated; nobody glares at or scolds "
-        "another person unless the shot says so.")
-FAULTS = ("Unpaved bumpy dirt road, no asphalt, no road markings; flat river-delta rice fields with a distant tree line, "
-          "no mountains; the big banyan tree stays visible whenever the road is seen; the telephone is always black.")
+        "another person unless the shot says so. Every thing already in the place picture appears once, where it "
+        "stands there; never draw a second copy of it.")
+# "river-delta rice fields" drew a river behind the stall (Tập 5 clips 1, 3); a telephone said "beside him" while the
+# place picture already had one on the counter became two (clip 3)
+FAULTS = ("Unpaved bumpy dirt road, no asphalt, no road markings; flat dry rice fields of harvested stubble with a "
+          "distant tree line; no river, pond, canal or water anywhere; no mountains; the big banyan tree stays visible "
+          "whenever the road is seen; only one telephone ever, always black.")
 SPEAK = ("Lips move only where @AUDIO has speech, in sync with it; generate no other voices or words. "
          "Natural ambient sound only. No music, no narration, no subtitles, no on-screen text.")
 QUIET = ("No one speaks in this clip: mouths stay closed, generate NO speech and no voices. "
