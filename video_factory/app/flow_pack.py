@@ -117,6 +117,7 @@ def same_depth(text: str) -> str:
     """The clip starts on the place picture and keeps its depth: words that put people far off ("far behind",
     "small in the background") made Flow shrink and push back the stall it began with, mid-shot and with the camera
     still (Tập 5 s040b). Where people stand is said without a distance the picture does not have."""
+    text = re.sub(r"\b(?:small and )?(?:far|way|well) back (on|at|in)\b", r"\1", text)   # "sits small and far back on the right"
     text = re.sub(r"\b(?:far|way|well) (behind|back)\b", r"\1", text)
     text = re.sub(r"\b(?:small|tiny|far) in the (background|distance)\b", r"in the \1", text)
     return re.sub(r"\bin the far (background|distance)\b", r"in the \1", text)

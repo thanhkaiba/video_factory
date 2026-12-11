@@ -110,3 +110,4 @@ def test_people_are_never_put_far_off_from_the_place_picture():
     got = flow_pack.same_depth("the young woman far behind him stays still; Ba Tu small in the background waits, "
                                "a cart in the far distance")
     assert got == "the young woman behind him stays still; Ba Tu in the background waits, a cart in the distance"
+    assert flow_pack.same_depth("Ba Tu sits small and far back on the right") == "Ba Tu sits on the right"
