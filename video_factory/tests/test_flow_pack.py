@@ -118,3 +118,12 @@ def test_a_place_pictures_view_is_read_from_its_description():
          "counter with the telephone. An open-sided village tea stall.")
     assert flow_pack.view_of(d) == "from the packed-earth road, looking east into the open front of the stall"
     assert flow_pack.view_of("Bà Tư's tea stall, Bà Tư's tea stall, seen looking west from inside it") == "seen looking west from inside it"
+
+
+def test_the_first_shot_also_keeps_the_place_pictures_view():
+    import inspect
+    from video_factory.app import flow_pack
+    src = inspect.getsource(flow_pack)
+    # s060: a close-up first shot was drawn in front of village houses, not the stall the place picture shows
+    assert "if place_el and not place_note and plate_view.get(place_el)" in src
+    assert "if shots and place_el and not place_note" not in src

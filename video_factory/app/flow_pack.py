@@ -490,9 +490,12 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 mute = ", ".join(_ascii(x) for x in framed)
                 say = (f" {mute}: mouths stay closed the whole shot, silent." if mute and text else "") + " Nobody speaks in this shot."
             # after a cut Flow drew the stall's open back and the road behind Ba Tu, who stood behind its counter
-            # facing the road (Tập 5 s031 shot 2): every later shot keeps the place picture's view and what is behind
-            keep = (f"The camera still looks the way @{place_el} does ({plate_view[place_el]}), so behind them is exactly "
-                    f"what that picture shows. " if shots and place_el and not place_note and plate_view.get(place_el) else "")
+            # facing the road (Tập 5 s031 shot 2), and a first shot that is a close-up never started on the place
+            # picture at all: Ba Suu shouted in front of village houses, not the stall (s060 shot 1): every shot keeps
+            # the place picture's view and what is behind
+            keep = (f"The camera {'still ' if shots else ''}looks the way @{place_el} does ({plate_view[place_el]}), so "
+                    f"behind them is exactly what that picture shows. "
+                    if place_el and not place_note and plate_view.get(place_el) else "")
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
