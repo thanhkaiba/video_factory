@@ -1475,13 +1475,30 @@ def _portraits(ch: dict, sb: dict, scenes: list[dict], img_backend: str, log) ->
     return out
 
 
+def _sheet(cfg: dict, sb: dict | None) -> tuple[dict, dict]:
+    """A character picture's settings: the channel's style without its backdrop words and nothing learned about the
+    story's places, as sets._gen(plain=True) draws the named cast. The pool villagers came through here with the full
+    style and Người làng 4 stood in a village street (the owner, 2026-12-11: "1 người bị dính background này")."""
+    from .sets import plain_style
+
+    return ({**cfg, "style_prompt": plain_style(str(cfg.get("style_prompt") or ""))},
+            {**(sb or {}), "learned": [], "ref_style": ""})
+
+
+def _on_grey(path: Path) -> None:
+    """The person alone on plain grey, whatever the model painted behind them (cutout.plain; untouched without a cutter)."""
+    from . import cutout
+
+    cutout.plain(path)
+
+
 def make_portrait(ch: dict, who: dict, backend: str | None = None, sb: dict | None = None) -> Path:
     """The reference picture of one character: head and shoulders, facing the camera, plain background.
     In a story set in the past the clothes, hair and skin follow that time and place (the portrait is reused
     in every scene that shows the face, so a modern-looking portrait would pull every one of them to today)."""
     from PIL import Image
 
-    cfg = ch["config"]
+    cfg, sb = _sheet(ch["config"], sb)
     path = cast.portrait(ch["id"], who["name"])
     tmp = path.with_suffix(".tmp.png")
     era = (sb or {}).get("period_look") or ""
@@ -1490,6 +1507,7 @@ def make_portrait(ch: dict, who: dict, backend: str | None = None, sb: dict | No
     images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 1024, 1024, tmp, backend=backend or cfg.get("image_provider") or config.get("image_backend"))
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
+    _on_grey(path)
     return path
 
 
@@ -1497,7 +1515,7 @@ def make_body(ch: dict, who: dict, portrait: Path, sb: dict | None = None) -> Pa
     """The character standing, whole body from head to shoes, drawn from their portrait (same face) on this machine."""
     from PIL import Image
 
-    cfg = ch["config"]
+    cfg, sb = _sheet(ch["config"], sb)
     path = cast.body(ch["id"], who["name"])
     tmp = path.with_suffix(".tmp.png")
     era = (sb or {}).get("period_look") or ""
@@ -1508,6 +1526,7 @@ def make_body(ch: dict, who: dict, portrait: Path, sb: dict | None = None) -> Pa
     images.generate(_full_prompt(cfg, prompt), _negative(cfg, sb), 832, 1216, tmp, backend="comfyui", refs=[portrait])
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
+    _on_grey(path)
     return path
 
 
@@ -1520,7 +1539,7 @@ def make_angle(ch: dict, who: dict, view: str) -> Path:
     same clothes, the whole body on a plain background."""
     from PIL import Image
 
-    cfg = ch["config"]
+    cfg, _sb = _sheet(ch["config"], None)
     front = cast.body(ch["id"], who["name"])
     if not front.exists():
         portrait = cast.portrait(ch["id"], who["name"])
@@ -1537,11 +1556,12 @@ def make_angle(ch: dict, who: dict, view: str) -> Path:
               f"very same clothes - {TURN[view]}: ONE single figure alone in the picture, standing straight in the middle, the WHOLE body from "
               "the top of the head to the shoes in frame, plain light grey studio background, soft even light")
     for _ in range(3):
-        images.generate(_full_prompt(cfg, prompt), _negative(cfg, None), 832, 1216, tmp, backend="comfyui", refs=[front])
+        images.generate(_full_prompt(cfg, prompt), _negative(cfg, _sb), 832, 1216, tmp, backend="comfyui", refs=[front])
         if figures(tmp) in (1, -1):
             break
     Image.open(tmp).convert("RGB").save(path, "JPEG", quality=92)
     tmp.unlink(missing_ok=True)
+    _on_grey(path)
     return path
 
 
