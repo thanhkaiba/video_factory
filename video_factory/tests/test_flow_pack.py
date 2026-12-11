@@ -155,3 +155,12 @@ def test_a_shot_from_another_side_or_another_place_is_not_told_to_look_like_the_
     assert "own_el != place_el" in src
     # s085 shot 2: Thinh on the mine's telephone was staged at the empty stall
     assert "This shot is in another place" in src
+
+
+def test_every_shot_of_a_clip_gets_the_same_light():
+    # s088: shot 1 named no light and was drawn by day between two night shots
+    shots = ["Shot 1: close-up on Cuong.", "Shot 2: Must show: It is night: dark background, his face lit warmly."]
+    assert flow_pack.clip_light(shots, "day 1 Sunday evening").startswith(
+        "Light in every shot, the same from the first frame to the last: night: dark background")
+    assert "dusk" in flow_pack.clip_light(["Shot 1: Hue talks."], "day 1 Sunday evening")
+    assert flow_pack.clip_light(["Shot 1: Hue talks."], "day 2 morning queue") == ""

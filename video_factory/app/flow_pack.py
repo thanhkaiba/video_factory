@@ -306,6 +306,21 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
     return " ".join(out)
 
 
+def clip_light(shots: list[str], when: str) -> str:
+    """One light for every shot of a clip, the darkest any shot asks for: the place pictures are daylight, and a shot
+    whose checks named no light was drawn in daylight between night shots (Tập 5 s088 shot 1; s070, s062 by day on a
+    Sunday evening)."""
+    text = " ".join(shots)
+    m = re.search(r"It is night[^;.]*", text) or re.search(r"It is (?:dusk|evening)[^;.]*", text)
+    if m:
+        return f"Light in every shot, the same from the first frame to the last: {m.group(0)[6:]}."
+    if re.search(r"\b(evening|dusk|sunset)\b", when or "", re.I):
+        return "Light in every shot, the same from the first frame to the last: dusk, the sky dimming, low warm light."
+    if re.search(r"\b(night|midnight)\b", when or "", re.I):
+        return "Light in every shot, the same from the first frame to the last: night, dark sky, warm lamplight."
+    return ""
+
+
 def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False) -> float:
     """How long a scene lasts: its narrator line as voiced, else as Flow or the narrator will say it."""
     if wav and wav.is_file() and not sc.get("speakers") and not flow_narrates:
@@ -594,7 +609,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
                                     place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")
         prompt = " ".join(x for x in (
-            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, same_depth(" ".join(shots)), LOCK,
+            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", clip_light(shots, when), who_is, same_depth(" ".join(shots)), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
             else "No people appear.", FAULTS,
             SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
