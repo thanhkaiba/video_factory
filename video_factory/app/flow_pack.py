@@ -52,6 +52,10 @@ SOUND_QUIET = ("Sound: nobody speaks, mouths stay closed; quiet natural ambience
 CAMERA = {"close": "close-up on {on}", "medium": "medium shot of {on}", "object": "insert close-up of the {on}",
           "establishing": "wide establishing shot", "wide": "wide shot", "over": "over-the-shoulder shot"}
 MAX_SHOTS = 4
+# Omni 1.2 Flash takes "up to 3 images per character for up to 2 characters" a request; a third Character makes the
+# generation fail with "invalid argument" (Tập 5 clip 1, 2026-12-11). The owner chose: the two who matter most go in as
+# Characters, everyone else is written into the prompt from their character sheet, as close as words can draw them.
+MAX_CHARS = 2
 RATE_SPOKEN = 2.8      # words a second Flow speaks a Vietnamese line at (the trial: about 2.5-3)
 RATE_NARRATOR = 3.2    # the narrator's pace when his line is not voiced yet (ElevenLabs v4 "Anh")
 
@@ -132,6 +136,51 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
         if (w in keep or ang <= cam["hfov"] / 2 + 5) and w not in seen:
             seen.append(w)
     return seen
+
+
+def pick_refs(order: list[str], speaks: dict[str, int], subject: dict[str, int], framed: dict[str, int],
+              k: int = MAX_CHARS, weight: dict[str, int] | None = None) -> list[str]:
+    """The k people of a clip who go in as Characters: who speaks most, then who the camera is on, then who is seen
+    most, then who matters most in the whole episode (`weight`: their lines in it); ties keep the order they appear in."""
+    weight = weight or {}
+    rank = sorted(order, key=lambda x: (-speaks.get(x, 0), -subject.get(x, 0), -framed.get(x, 0),
+                                        -weight.get(x, 0), order.index(x)))
+    return rank[:k]
+
+
+def where_words(spot: dict) -> str:
+    """A storyboard layout entry (x 0-1, size as part of the frame height, facing) in plain picture words."""
+    x, size = float(spot.get("x", 0.5)), float(spot.get("size", 0.5))
+    side = "on the left" if x < 0.33 else "in the middle" if x < 0.67 else "on the right"
+    depth = ("close to the camera, seen from the waist up" if size > 1.2 else "in the middle distance" if size >= 0.6
+             else "farther back, small in the picture")
+    facing = {"front": "facing the viewer", "back": "with the back to the viewer", "left": "turned to the left",
+              "right": "turned to the right"}.get(str(spot.get("facing") or ""), "")
+    pose = {"sit": "sitting", "squat": "squatting", "lie": "lying"}.get(str(spot.get("pose") or ""), "standing")
+    return ", ".join(w for w in (pose, side, depth, facing) if w)
+
+
+def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str, str]) -> dict[str, str]:
+    """Where each crowd person stands, from the clip's scene whose storyboard layout shows most of them (the
+    widest): {person: words}. A person no layout places gets no words (the picture puts them by the others)."""
+    best: dict[str, str] = {}
+    for sc in scenes_of_clip:
+        got = {}
+        for spot in sc.get("layout") or []:
+            who = stand_in.get(spot.get("who") or "", spot.get("who") or "")
+            if who in crowd and who not in got:
+                got[who] = where_words(spot)
+        if len(got) > len(best):
+            best = got
+    return best
+
+
+def described(name: str, look: str, seen: bool, voice: str = "") -> str:
+    """A person with no reference picture in this clip, drawn from their character sheet's words."""
+    if seen:
+        return f"{name} has no reference picture: draw {name} exactly as this description: {look.strip()}"
+    return (f"{name} is only heard from off screen, never seen"
+            + (f"; {name}'s voice: {voice.strip()}" if voice.strip() else "") + ".")
 
 
 def _speaker(sc: dict, here: list[str]) -> str:
@@ -274,6 +323,15 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     vj = out / "voices.json"
     narrator = (json.loads(vj.read_text(encoding="utf-8")).get("narrator") or {}).get("name") if vj.exists() else None
     narrator = narrator or element_name(series, "voice", "narrator")
+    sheet = {it["who"]: it for it in items if it["type"] == "Character"}
+    plate_img = {it["name"]: it["image"] for it in items if it["type"] == "Scene"}
+    aj = out / "crowd" / "approved.json"
+    approved_crowds = set(json.loads(aj.read_text(encoding="utf-8"))) if aj.exists() else set()
+    weight: dict[str, int] = {}   # each person's lines in the whole episode: a main character outranks a villager
+    for sc in scenes:
+        w = _speaker(sc, _present(sc, stand_in))
+        if w:   # one person in two outfits ("Cường (áo trắng)") is still one person
+            weight[_base(w)] = weight.get(_base(w), 0) + 1
     for k, idx in enumerate(groups(sb, cid, first, last, max_s, audio, flow_narrates), 1):
         name = f"clip{k:03d}"
         t, shots, lines, cast_seen, place_el = 0.0, [], [], [], ""
@@ -281,12 +339,14 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         place_note = ""
         voiced = []   # speakers heard but never seen in this clip: their Character goes in for the voice only
         when = ""
+        speaks, subject, seen_n = {}, {}, {}
         for i in idx:
             sc = scenes[i]
             d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
             here = _present(sc, stand_in)
             framed = _in_frame(sc, stand_in)
             for n in framed:
+                seen_n[n] = seen_n.get(n, 0) + 1
                 if n not in cast_seen:
                     cast_seen.append(n)
             f = sets.scene_plate(cid, sc)
@@ -300,6 +360,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                     place_note = f"@{place_el} shows this same place from another side; this clip sees it {seen_from}, the same buildings and trees."
             st = sc.get("staged") or {}
             on = stand_in.get(st.get("on") or "", st.get("on") or "")
+            if on:
+                subject[on] = subject.get(on, 0) + 1
             over = stand_in.get(st.get("over") or "", st.get("over") or "")
             cam = CAMERA.get(sc.get("shot") or "", "shot of {on}").format(on=_ascii(on) if on else "the scene")
             if over and sc.get("shot") in ("close", "medium") and over in here:
@@ -309,11 +371,17 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 vp = vp.replace(label, _ascii(x))
             for n in here:
                 vp = vp.replace(_base(n), _ascii(n))
+            if not on:   # a wide shot names no subject: the one doing its movement is the first person its sentence names
+                pos = {n: vp.find(_ascii(n)) for n in framed if _ascii(n) in vp}
+                if pos:
+                    actor = min(pos, key=pos.get)
+                    subject[actor] = subject.get(actor, 0) + 1
             notes = director(sc, stand_in, here)
             who = _speaker(sc, here)
             text = _quote(sc.get("narration") or "")
             if who:
                 talk = True
+                speaks[who] = speaks.get(who, 0) + 1
                 deliv = next((s.get("delivery") for s in sc.get("speech") or [] if isinstance(s, dict) and s.get("delivery")), "")
                 face = "facing the camera" if who == on else "off to the side" if who in framed else "unseen, off screen"
                 if who not in framed and who not in voiced:
@@ -334,8 +402,36 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             t += d
         voiced = [x for x in voiced if x not in cast_seen]
         n = len(cast_seen)
-        who_is = " ".join(f"@{element_name(series, 'char', x)} is {_ascii(x)}." for x in cast_seen) + "".join(
-            f" @{element_name(series, 'char', x)} is {_ascii(x)}, only heard from off screen, never seen." for x in voiced)
+        refd = pick_refs(cast_seen + voiced, speaks, subject, seen_n,
+                         weight={x: weight.get(_base(x), 0) for x in cast_seen + voiced})
+        words = []
+        for x in cast_seen + voiced:
+            if x in refd:
+                words.append(f"@{element_name(series, 'char', x)} is {_ascii(x)}." if x in cast_seen else
+                             f"@{element_name(series, 'char', x)} is {_ascii(x)}, only heard from off screen, never seen.")
+            else:
+                sh = sheet.get(x) or {}
+                words.append(described(_ascii(x), sh.get("description") or "", x in cast_seen,
+                                       ((sh.get("voice") or {}).get("describe") or "")))
+        who_is = " ".join(words)
+        crowd = [x for x in cast_seen if x not in refd]
+        crowd_el = ""
+        if crowd and place_el:
+            spots = crowd_spec([scenes[i] for i in idx], crowd, stand_in)
+            crowd_el = element_name(series, "crowd", name)
+            (out / "crowd").mkdir(exist_ok=True)
+            (out / "crowd" / f"{name}.json").write_text(json.dumps({
+                "clip": name, "upload": crowd_el, "place": place_el, "plate": plate_img.get(place_el, ""),
+                "people": [{"who": x, "name": _ascii(x), "char": element_name(series, "char", x),
+                            "look": (sheet.get(x) or {}).get("description") or "", "where": spots.get(x, "")}
+                           for x in crowd],
+                "leave_out": [_ascii(x) for x in refd if x in cast_seen]}, ensure_ascii=False, indent=1), encoding="utf-8")
+            if name not in approved_crowds:
+                crowd_el = ""
+        if crowd_el:   # the place with the crowd already in it, drawn from their sheets: the Characters join them
+            place_note = (f"@{crowd_el} is the place with " + ", ".join(_ascii(x) for x in crowd)
+                          + " already in it, drawn there exactly as they must look; keep them as drawn there. "
+                          + (place_note.replace(f"@{place_el} shows", "It shows") if place_note else ""))
         prompt = " ".join(x for x in (
             STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, " ".join(shots), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
@@ -343,12 +439,14 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
         seconds = min(max_s, max(4, int(t) + (1 if t - int(t) > 0.1 else 0)))
         head = [f"# duration: {seconds}", f"# seconds: {t:.2f}", f"# scenes: {idx[0] + 1}-{idx[-1] + 1}",
-                f"# place: {place_el}", "# cast: " + ", ".join(element_name(series, "char", x) for x in cast_seen + voiced)]
+                f"# place: {crowd_el or place_el}", "# cast: " + ", ".join(element_name(series, "char", x) for x in refd),
+                "# described: " + ", ".join(_ascii(x) for x in cast_seen + voiced if x not in refd)]
         (out / "prompts" / f"{name}.txt").write_text("\n".join(head) + "\n" + prompt + "\n", encoding="utf-8")
         clips.append({"clip": name, "file": f"clips/{name}.mp4", "seconds": seconds, "trim": round(t, 2),
                       "scenes": [idx[0] + 1, idx[-1] + 1], "talk": talk, "narrated": narrated, "lines": lines,
-                      "refs": ([place_el] if place_el else []) + [element_name(series, "char", x) for x in cast_seen + voiced]
-                      + ([f"{narrator}"] if narrated else [])})
+                      "refs": ([crowd_el or place_el] if place_el else []) + [element_name(series, "char", x) for x in refd]
+                      + ([f"{narrator}"] if narrated else []),
+                      "described": [x for x in cast_seen + voiced if x not in refd]})
     (out / "clips.json").write_text(json.dumps(clips, ensure_ascii=False, indent=1), encoding="utf-8")
     return clips
 

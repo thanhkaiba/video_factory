@@ -42,3 +42,26 @@ def test_a_clip_casts_only_who_the_camera_sees():
     assert flow_pack._in_frame(medium, {}) == ["A", "C"]          # B stands behind the camera
     over = {"shot": "over_shoulder", "staged": {"frame": "over_shoulder", "camera": cam, "present": people, "on": "A", "over": "B"}}
     assert flow_pack._in_frame(over, {}) == ["A", "B", "C"]       # the shoulder in the near foreground counts
+
+
+def test_only_two_people_go_in_as_characters_the_rest_in_words():
+    order = ["Cuong", "Ba Suu", "Nguoi lang 4", "Ba Tu"]
+    # Cuong speaks; the others are seen as often; Ba Tu has the most lines in the episode
+    got = flow_pack.pick_refs(order, {"Cuong": 2}, {"Cuong": 2}, {x: 2 for x in order},
+                              weight={"Ba Tu": 30, "Ba Suu": 12, "Nguoi lang 4": 3})
+    assert got == ["Cuong", "Ba Tu"]
+    assert len(flow_pack.pick_refs(order, {}, {}, {})) == flow_pack.MAX_CHARS
+    seen = flow_pack.described("Ba Suu", "A 70-year-old woman. ", True)
+    assert "no reference picture" in seen and seen.endswith("A 70-year-old woman.")
+    heard = flow_pack.described("Lam", "", False, "deep slow voice")
+    assert "never seen" in heard and "deep slow voice" in heard
+
+
+def test_the_crowd_stands_where_the_widest_layout_puts_them():
+    stand_in = {"village man in the queue": "Nguoi lang 4"}
+    close = {"layout": [{"who": "Cuong", "x": 0.5, "size": 3.0, "facing": "right"}]}
+    wide = {"layout": [{"who": "Ba Tu", "x": 0.9, "size": 0.5, "facing": "left"},
+                       {"who": "village man in the queue", "x": 0.5, "size": 0.7, "facing": "front", "pose": "sit"}]}
+    got = flow_pack.crowd_spec([close, wide], ["Ba Tu", "Nguoi lang 4"], stand_in)
+    assert got["Ba Tu"] == "standing, on the right, farther back, small in the picture, turned to the left"
+    assert got["Nguoi lang 4"] == "sitting, in the middle, in the middle distance, facing the viewer"
