@@ -564,7 +564,10 @@ PLAN_RULES = (
     "footprint `w` (east-west) and `d` (north-south) and the height `h`, all in metres, and `z` how high above the floor "
     "it begins (0 for what stands on the ground; a wall shelf about 1.4, a window opening about 1.0, a hanging lamp "
     "about 1.8). Long fences or walls are long "
-    "thin boxes. `cams`: the place's camera angles, one for each angle id given (same id), each the spot where the "
+    "thin boxes. A veranda's pillars hold up its roof: give that roof as its own landmark ('veranda roof', its `z` "
+    "the pillars' height) reaching back to the house. Bamboo grows as separate clumps 2-3 m across in gardens and "
+    "behind houses, standing 2 m or more back from any wall, fence or house - never a bamboo hedge running along a "
+    "wall or lining a lane like a wall. `cams`: the place's camera angles, one for each angle id given (same id), each the spot where the "
     "camera stands (`x`, `y`) and the point it looks at (`to_x`, `to_y`), and `view` (what it sees, in English, as the "
     "angle describes it; correct it if the plan shows otherwise). Two angles of one place look from clearly different "
     "spots and directions (the reverse angle sees the other side: the gate instead of the house). `indoor`: true for a "
@@ -914,6 +917,10 @@ def _plans_ask(ch: dict, sb: dict, log, site: dict | None = None) -> dict:
             PLANS_SCHEMA, max_tokens=50000, role="director"), places)
         if len(close_angles(again)) < len(same):
             out = again
+    for name, plan in out.items():   # roofs the pillars stand under, bamboo as clumps (floorplan.tidy)
+        fixed = floorplan.tidy(plan)
+        if fixed:
+            log(f"Sơ đồ {name}: " + "; ".join(fixed) + ".")
     log(f"Đạo diễn vẽ sơ đồ mặt bằng cho {len(out)}/{len(places)} địa điểm chính (vị trí nhà, đống rơm, cổng... và chỗ đặt máy).")
     return out
 

@@ -477,6 +477,87 @@ def apart(people: list[dict], a: str, b: str) -> float:
     return math.hypot(by[a]["x"] - by[b]["x"], by[a]["y"] - by[b]["y"])
 
 
+_PILLAR = re.compile(r"\b(?:pillars?|columns?|posts?)\b")
+_BAMBOO = re.compile(r"\bbamboo\b.*\bhedge\b|\bhedge\b.*\bbamboo\b|\bbamboo (?:grove|row|wall|screen)\b")
+_WALLISH = re.compile(r"\b(?:wall|fence|house|hut|building)\b")
+CLUMP = 2.5         # a bamboo clump's width, metres
+CLUMP_EVERY = 5.0   # one clump each this many metres of the hedge it replaces
+SET_BACK = 2.5      # how far a clump stands back from the wall it ran along
+
+
+def _long_axis(m: dict) -> str:
+    return "y" if float(m.get("d") or 0) >= float(m.get("w") or 0) else "x"
+
+
+def tidy(plan: dict) -> list[str]:
+    """Fixes, in place, what a plan says that a village does not look like, and says what it changed:
+    - pillars standing with nothing on them get the roof they hold up ("veranda roof"): Tập 5's house front had four
+      veranda pillars and no roof, and every picture drew them standing free in front of the wall (owner, 2026-12-11);
+    - a bamboo hedge running as a long wall becomes separate clumps along its line, pushed back from a wall or fence
+      it ran along: Tập 5's lane had 4 m bamboo walls on the line of its low walls, and every picture of it was a
+      corridor of bamboo (owner: "Các hàng tre cạnh tường nhà cũng sai")."""
+    done = []
+    lms = plan.setdefault("landmarks", [])
+    size = float(plan.get("size") or 20)
+    pillars = [m for m in lms if _PILLAR.search(str(m.get("what", "")).lower()) and float(m.get("h") or 0) >= 1.8
+               and float(m.get("z") or 0) < .5]
+    if len(pillars) >= 2:
+        top = max(float(m["h"]) for m in pillars)
+        x0 = min(float(m["x"]) - float(m.get("w") or .3) / 2 for m in pillars)
+        x1 = max(float(m["x"]) + float(m.get("w") or .3) / 2 for m in pillars)
+        y0 = min(float(m["y"]) - float(m.get("d") or .3) / 2 for m in pillars)
+        y1 = max(float(m["y"]) + float(m.get("d") or .3) / 2 for m in pillars)
+        roofed = any("roof" in str(m.get("what", "")).lower() and float(m.get("z") or 0) >= top - .6
+                     and float(m["x"]) - float(m.get("w") or 0) / 2 <= x1 and float(m["x"]) + float(m.get("w") or 0) / 2 >= x0
+                     and float(m["y"]) - float(m.get("d") or 0) / 2 <= y1 and float(m["y"]) + float(m.get("d") or 0) / 2 >= y0
+                     for m in lms)
+        if not roofed:
+            # it reaches back to the nearest building the pillars stand in front of
+            house = min((m for m in lms if _WALLISH.search(str(m.get("what", "")).lower()) and float(m.get("h") or 0) >= 2
+                         and m not in pillars), default=None,
+                        key=lambda m: math.hypot(float(m["x"]) - (x0 + x1) / 2, float(m["y"]) - (y0 + y1) / 2))
+            if house:
+                hx0, hx1 = float(house["x"]) - float(house.get("w") or 0) / 2, float(house["x"]) + float(house.get("w") or 0) / 2
+                hy0, hy1 = float(house["y"]) - float(house.get("d") or 0) / 2, float(house["y"]) + float(house.get("d") or 0) / 2
+                if x1 - x0 >= y1 - y0:   # a row of pillars east-west: the roof runs north or south to the house
+                    y0, y1 = (min(y0, hy1), max(y1, hy1)) if hy1 <= y0 + .5 else (min(y0, hy0), max(y1, hy0))
+                else:
+                    x0, x1 = (min(x0, hx1), max(x1, hx1)) if hx1 <= x0 + .5 else (min(x0, hx0), max(x1, hx0))
+            word = "veranda roof" if any("veranda" in str(m.get("what", "")).lower() for m in pillars) else "roof on the pillars"
+            lms.append({"what": word, "x": round((x0 + x1) / 2, 2), "y": round((y0 + y1) / 2, 2),
+                        "w": round(x1 - x0 + .6, 2), "d": round(y1 - y0 + .6, 2), "h": .3, "z": round(top, 2)})
+            done.append(f"thêm {word} trên {len(pillars)} cột")
+    walls = [m for m in lms if _WALLISH.search(str(m.get("what", "")).lower()) and not _BAMBOO.search(str(m.get("what", "")).lower())]
+    out = []
+    for m in lms:
+        w = str(m.get("what", "")).lower()
+        ax = _long_axis(m)
+        length = float(m.get("d" if ax == "y" else "w") or 0)
+        if not _BAMBOO.search(w) or length < 6:
+            out.append(m)
+            continue
+        across = "x" if ax == "y" else "y"
+        c = float(m[across])
+        lo, hi = float(m[ax]) - length / 2, float(m[ax]) + length / 2
+        # a wall or fence on (nearly) the same line, overlapping it: the clumps stand back from it, away from the middle
+        # of the place (the lane, the yard) the wall closes
+        near = next((v for v in walls if _long_axis(v) == ax and abs(float(v[across]) - c) < 1.5
+                     and float(v[ax]) - float(v.get("d" if ax == "y" else "w") or 0) / 2 < hi
+                     and float(v[ax]) + float(v.get("d" if ax == "y" else "w") or 0) / 2 > lo), None)
+        if near is not None:
+            c = float(near[across]) + (SET_BACK if c >= size / 2 or float(near[across]) >= size / 2 else -SET_BACK)
+            c = min(max(c, CLUMP / 2), size - CLUMP / 2)
+        n = max(1, round(length / CLUMP_EVERY))
+        for k in range(n):
+            at = lo + (k + .5) * length / n
+            out.append({"what": "bamboo clump", ax: round(at, 2), across: round(c, 2), "w": CLUMP, "d": CLUMP,
+                        "h": max(float(m.get("h") or 0), 5.0), "z": 0})
+        done.append(f"vách tre {length:.0f} m thành {n} bụi" + (" lùi khỏi tường" if near is not None else ""))
+    plan["landmarks"] = out
+    return done
+
+
+
 def check(plan: dict, people: list[dict]) -> list[str]:
     """What is impossible in a plan: someone outside the place, inside a tall landmark's footprint, two people on the
     same spot."""
