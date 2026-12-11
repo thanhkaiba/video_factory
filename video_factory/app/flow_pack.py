@@ -230,15 +230,27 @@ def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False) -> float
     return round(max(2.0, words / rate + (0.8 if sc.get("speakers") or flow_narrates else 0.4)), 2)
 
 
-def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path, flow_narrates: bool = False) -> list[list[int]]:
-    """Consecutive scenes in one clip while they share a place, fit `max_s` and stay within MAX_SHOTS shots."""
+def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path, flow_narrates: bool = False,
+           pinned: list[list[int]] | None = None) -> list[list[int]]:
+    """Consecutive scenes in one clip while they share a place, fit `max_s` and stay within MAX_SHOTS shots. A scene
+    the director keeps still (`still`: nothing has to happen in it, owner 2026-12-11) is no clip: it breaks the run.
+    `pinned`: scene groups (0-based) already made as clips; they stay exactly as they are, a still one too."""
     scenes = sb.get("scenes") or []
+    pin = {i: g for g in pinned or [] for i in g}
     out: list[list[int]] = []
     cur: list[int] = []
     t = 0.0
     place = None
     for i in range(first - 1, last):
         sc = scenes[i]
+        if i in pin or sc.get("still"):
+            if cur:
+                out.append(cur)
+                cur, t = [], 0.0
+            if i in pin and pin[i][0] == i:
+                out.append(list(pin[i]))
+            place = None
+            continue
         d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
         p = (sc.get("setup") or "").split("|")[0]
         if cur and (p != place or t + d > max_s or len(cur) >= MAX_SHOTS):
@@ -250,6 +262,12 @@ def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path,
     if cur:
         out.append(cur)
     return out
+
+
+def stills(sb: dict, first: int, last: int, pinned: list[list[int]] | None = None) -> list[int]:
+    """The scenes shown as one still picture each (0-based): the director's `still` ones not already made as clips."""
+    pin = {i for g in pinned or [] for i in g}
+    return [i for i in range(first - 1, last) if (sb.get("scenes") or [])[i].get("still") and i not in pin]
 
 
 def voice_of(who: dict | None, used: dict[str, str]) -> dict:
@@ -332,8 +350,10 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         w = _speaker(sc, _present(sc, stand_in))
         if w:   # one person in two outfits ("Cường (áo trắng)") is still one person
             weight[_base(w)] = weight.get(_base(w), 0) + 1
-    for k, idx in enumerate(groups(sb, cid, first, last, max_s, audio, flow_narrates), 1):
-        name = f"clip{k:03d}"
+    pj = out / "pinned.json"   # scene groups already made as clips (1-based), kept as they are
+    pinned = [[i - 1 for i in g] for g in json.loads(pj.read_text(encoding="utf-8"))] if pj.exists() else []
+    for k, idx in enumerate(groups(sb, cid, first, last, max_s, audio, flow_narrates, pinned), 1):
+        name = f"s{idx[0] + 1:03d}"   # named by its first scene: a regrouping elsewhere never renames it
         t, shots, lines, cast_seen, place_el = 0.0, [], [], [], ""
         talk = narrated = False
         place_note = ""
@@ -398,8 +418,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                         if framed else "")
                        + f" Voice-over (V.O.) only, a disembodied narrator who is not in the picture and has no mouth on "
                        f"screen, in the voice @{narrator}, says in Vietnamese{tone}: \"{spoken_vi(text)}\"")
-            else:
-                say = " Nobody speaks in this shot."
+            else:   # the narrator (if any) is laid over later: everyone seen stays silent
+                mute = ", ".join(_ascii(x) for x in framed)
+                say = (f" {mute}: mouths stay closed the whole shot, silent." if mute and text else "") + " Nobody speaks in this shot."
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
@@ -454,6 +475,26 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                       + ([f"{narrator}"] if narrated else []),
                       "described": [x for x in cast_seen + voiced if x not in refd]})
     (out / "clips.json").write_text(json.dumps(clips, ensure_ascii=False, indent=1), encoding="utf-8")
+    # the still scenes: one picture each with everyone the storyboard places in it, drawn on the place's picture
+    still_list = []
+    for i in stills(sb, first, last, pinned):
+        sc = scenes[i]
+        f = sets.scene_plate(cid, sc)
+        own = element_name(series, "scene", next((it["id"] for it in manifest_scenes if f and Path(it["image"]).stem == f.stem), ""))
+        place_el = plates.get(f.stem, "") if f else ""
+        place_el = place_el or (skip.get(own) or "")
+        people = []
+        for spot in sc.get("layout") or []:
+            who = stand_in.get(spot.get("who") or "", spot.get("who") or "")
+            if who in sheet and all(x["who"] != who for x in people):
+                people.append({"who": who, "name": _ascii(who), "char": element_name(series, "char", who),
+                               "look": sheet[who].get("description") or "", "where": where_words(spot)})
+        still_list.append({"still": f"s{i + 1:03d}", "scene": i + 1, "seconds": seconds_of(sc, audio / f"{i:03d}.wav"),
+                           "wav": str(audio / f"{i:03d}.wav").replace("\\", "/"), "text": sc.get("narration") or "",
+                           "place": place_el, "plate": plate_img.get(place_el, ""), "shot": sc.get("shot") or "",
+                           "picture": sc.get("image_prompt") or "", "people": people,
+                           "upload": element_name(series, "still", f"s{i + 1:03d}")})
+    (out / "stills.json").write_text(json.dumps(still_list, ensure_ascii=False, indent=1), encoding="utf-8")
     return clips
 
 

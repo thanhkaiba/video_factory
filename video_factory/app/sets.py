@@ -296,6 +296,10 @@ SHOT_RULES = (
     "83). Frame a clip with a closed background where you can (a wall, a hedge, the house front behind the people): "
     "over an open gate, a yard or a field the clip model walks strangers in (Tập 4 scenes 22, 46, 83), so there the "
     "sentence names who is in the picture and that the rest of the place stays empty and still.\n"
+    "`still`: true only for a scene with no spoken line where NOTHING has to happen for the story - smoke or steam "
+    "rising, mist drifting, a lamp flickering, leaves stirring, people standing still, a place or an object seen - so "
+    "one picture tells it (owner, Tập 5: 28 of 109 narrated scenes). Any scene where someone does something (lifts, "
+    "turns, walks, laughs, shouts, lights, hands over, a face changing in the beat) is false: it stays a clip.\n"
     "CROWDS: the clip model keeps at most TWO named people true to their pictures in one clip; anyone more is "
     "painted in from words and drifts from clip to clip (owner, Tập 5: 46 of 107 clips had 3-8 people). So write few "
     "scenes with many named people, and when a scene has them, shoot it so at most two are seen clearly: the one "
@@ -2334,6 +2338,11 @@ def plan(ch: dict, sb: dict, log) -> dict:
                 sc["horizon"] = float(x["horizon"])
             if x.get("restage"):   # the director places this place's people anew (rule h starts again here)
                 sc["restage"] = True
+            # a narrated scene where nothing has to happen is one picture (owner, 2026-12-11)
+            if x.get("still") and not sc.get("speakers"):
+                sc["still"] = True
+            else:
+                sc.pop("still", None)
         if i in variant_of:
             sc["cast_as"] = variant_of[i]
     fill_variants(scenes, sets["variants"])

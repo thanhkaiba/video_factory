@@ -65,3 +65,13 @@ def test_the_crowd_stands_where_the_widest_layout_puts_them():
     got = flow_pack.crowd_spec([close, wide], ["Ba Tu", "Nguoi lang 4"], stand_in)
     assert got["Ba Tu"] == "standing, on the right, farther back, small in the picture, turned to the left"
     assert got["Nguoi lang 4"] == "sitting, in the middle, in the middle distance, facing the viewer"
+
+
+def test_a_still_scene_is_no_clip_and_a_made_clip_stays_as_it_was():
+    sb = {"scenes": [{"setup": "stall|a", "narration": "một hai ba"}, {"setup": "stall|a", "narration": "một hai ba", "still": True},
+                     {"setup": "stall|a", "narration": "một hai ba"}, {"setup": "stall|a", "narration": "một hai ba", "still": True},
+                     {"setup": "stall|a", "narration": "một hai ba"}]}
+    from pathlib import Path
+    got = flow_pack.groups(sb, 1, 1, 5, 30.0, Path("nowhere"), pinned=[[3]])
+    assert got == [[0], [2], [3], [4]]     # scene 2 is a still; scene 4 was made as a clip before it became one
+    assert flow_pack.stills(sb, 1, 5, pinned=[[3]]) == [1]
