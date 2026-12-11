@@ -80,3 +80,18 @@ def test_a_still_scene_is_no_clip_and_a_made_clip_stays_as_it_was():
 def test_a_person_placed_under_two_names_counts_once():
     assert flow_pack.one_each(["Bà Sửu", "Cường (áo trắng)", "Cường", "Hạnh"]) == ["Bà Sửu", "Cường (áo trắng)", "Hạnh"]
     assert flow_pack.one_each(["Cường", "Hạnh"]) == ["Cường", "Hạnh"]
+
+
+def test_people_painted_into_the_place_are_never_the_characters():
+    got = flow_pack.crowd_note("crowd_s005", ["Nguoi lang 4", "Ba Suu"], ["Cuong", "Ba Tu"])
+    assert got.startswith("@crowd_s005 is the place with Nguoi lang 4, Ba Suu already in it")
+    assert "none of them is Cuong or Ba Tu, who look only like their own references." in got
+    assert flow_pack.crowd_note("c", ["A"], []).endswith("with their own faces and clothes. ")
+
+
+def test_a_look_alike_is_never_painted_next_to_a_character():
+    tu, suu = "A 72-year-old Vietnamese woman, thin.", "A 55-year-old Vietnamese woman, short and stocky."
+    assert flow_pack.look_alike(tu, suu)
+    assert not flow_pack.look_alike("A 62-year-old Vietnamese man, short.", suu)
+    assert not flow_pack.look_alike("A 24-year-old Vietnamese woman.", suu)
+    assert not flow_pack.look_alike("", suu)

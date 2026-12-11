@@ -99,6 +99,26 @@ def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None) -> dict[str, s
     return out
 
 
+def look_alike(a: str, b: str) -> bool:
+    """Two sheet descriptions ("A 55-year-old Vietnamese woman, ...") of the same sex within 20 years of age: a video
+    model mixes such two up when one is painted into the place and the other comes from a reference."""
+    def sex_age(d: str):
+        m = re.search(r"(\d+)-year-old[^,.]*?\b(woman|man|girl|boy)\b", d, re.I)
+        return (m.group(2).lower() in ("woman", "girl"), int(m.group(1))) if m else None
+    x, y = sex_age(a), sex_age(b)
+    return bool(x and y and x[0] == y[0] and abs(x[1] - y[1]) <= 20)
+
+
+def crowd_note(crowd_el: str, painted: list[str], chars: list[str], rest: str = "") -> str:
+    """The place picture with people already painted in. Tập 5 s005: the model handed the telephone to the moustached
+    villager painted in the front and put Ba Suu's blouse on Ba Tu, so a painted person is said to be none of the
+    Characters, who look only like their own references."""
+    return (f"@{crowd_el} is the place with " + ", ".join(painted) + " already in it, drawn there exactly as they must "
+            "look; keep them as drawn there, where they stand, with their own faces and clothes"
+            + (f"; none of them is {' or '.join(chars)}, who look only like their own references. " if chars else ". ")
+            + rest)
+
+
 def one_each(names: list[str]) -> list[str]:
     """One name per person: the staging of Tập 5 placed Cường twice in ten scenes, once by his plain name and once in
     his outfit ("Cường (áo trắng)"), so clip s095 drew him and described him again; the outfit's name is kept."""
@@ -454,24 +474,29 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 words.append(described(_ascii(x), sh.get("description") or "", x in cast_seen,
                                        ((sh.get("voice") or {}).get("describe") or "")))
         who_is = " ".join(words)
-        crowd = [x for x in cast_seen if x not in refd]
+        everyone_else = [x for x in cast_seen if x not in refd]
+        # a painted person who could pass for one of the Characters stays out of the place picture (words only):
+        # Tập 5 s005/s040 swapped the painted Ba Tu with the Character Ba Suu even when told they were different
+        crowd = [x for x in everyone_else
+                 if not any(look_alike((sheet.get(x) or {}).get("description") or "",
+                                       (sheet.get(r) or {}).get("description") or "") for r in refd if r in cast_seen)]
+        key = name if crowd == everyone_else else f"{name}_v2"   # a plate drawn before the rule keeps its own name
         crowd_el = ""
         if crowd and place_el:
             spots = crowd_spec([scenes[i] for i in idx], crowd, stand_in)
-            crowd_el = element_name(series, "crowd", name)
+            crowd_el = element_name(series, "crowd", key)
             (out / "crowd").mkdir(exist_ok=True)
-            (out / "crowd" / f"{name}.json").write_text(json.dumps({
-                "clip": name, "upload": crowd_el, "place": place_el, "plate": plate_img.get(place_el, ""),
+            (out / "crowd" / f"{key}.json").write_text(json.dumps({
+                "clip": key, "upload": crowd_el, "place": place_el, "plate": plate_img.get(place_el, ""),
                 "people": [{"who": x, "name": _ascii(x), "char": element_name(series, "char", x),
                             "look": (sheet.get(x) or {}).get("description") or "", "where": spots.get(x, "")}
                            for x in crowd],
                 "leave_out": [_ascii(x) for x in refd if x in cast_seen]}, ensure_ascii=False, indent=1), encoding="utf-8")
-            if name not in approved_crowds:
+            if key not in approved_crowds:
                 crowd_el = ""
         if crowd_el:   # the place with the crowd already in it, drawn from their sheets: the Characters join them
-            place_note = (f"@{crowd_el} is the place with " + ", ".join(_ascii(x) for x in crowd)
-                          + " already in it, drawn there exactly as they must look; keep them as drawn there. "
-                          + (place_note.replace(f"@{place_el} shows", "It shows") if place_note else ""))
+            place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
+                                    place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")
         prompt = " ".join(x for x in (
             STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, " ".join(shots), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
