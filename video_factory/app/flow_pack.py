@@ -390,8 +390,14 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             elif flow_narrates and text:
                 narrated = True
                 tone = f", {sc['delivery']}" if sc.get("delivery") else ""
-                say = (f' Nobody on screen speaks; the narrator\'s off-screen voice-over in the voice @{narrator} says in Vietnamese{tone}: '
-                       f'"{spoken_vi(text)}"')
+                # the model gave the narrator's words to Cường holding the receiver (Tập 5 clip 3): name every one
+                # in the picture as silent, and the voice as nobody's on screen
+                mute = ", ".join(_ascii(x) for x in framed)
+                say = ((f" {mute}: mouths stay closed the whole shot, no lip movement, silent"
+                        + (" (a person holding a telephone only listens)" if any(w in vp.lower() for w in ("phone", "receiver")) else "") + ";"
+                        if framed else "")
+                       + f" Voice-over (V.O.) only, a disembodied narrator who is not in the picture and has no mouth on "
+                       f"screen, in the voice @{narrator}, says in Vietnamese{tone}: \"{spoken_vi(text)}\"")
             else:
                 say = " Nobody speaks in this shot."
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {vp}"
