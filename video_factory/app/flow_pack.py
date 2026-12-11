@@ -99,6 +99,18 @@ def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None) -> dict[str, s
     return out
 
 
+def one_each(names: list[str]) -> list[str]:
+    """One name per person: the staging of Tập 5 placed Cường twice in ten scenes, once by his plain name and once in
+    his outfit ("Cường (áo trắng)"), so clip s095 drew him and described him again; the outfit's name is kept."""
+    out: list[str] = []
+    for w in names:
+        dressed = next((x for x in names if x != w and _base(x) == _base(w) and "(" in x), None)
+        w = dressed if dressed and "(" not in w else w
+        if w not in out:
+            out.append(w)
+    return out
+
+
 def _present(sc: dict, stand_in: dict[str, str]) -> list[str]:
     seen = []
     for p in (sc.get("staged") or {}).get("present") or []:
@@ -107,7 +119,7 @@ def _present(sc: dict, stand_in: dict[str, str]) -> list[str]:
             w = stand_in.get(w, w)
             if w not in seen:
                 seen.append(w)
-    return seen
+    return one_each(seen)
 
 
 def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
@@ -135,7 +147,8 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
         ang = math.degrees(math.acos(max(-1.0, min(1.0, (vx * dx + vy * dy) / ((d or 1.0) * norm))))) if d > 0.05 else 180
         if (w in keep or ang <= cam["hfov"] / 2 + 5) and w not in seen:
             seen.append(w)
-    return seen
+    dressed = {_base(x): x for x in here if "(" in x}
+    return one_each([dressed.get(w, w) if "(" not in w else w for w in seen])
 
 
 def pick_refs(order: list[str], speaks: dict[str, int], subject: dict[str, int], framed: dict[str, int],

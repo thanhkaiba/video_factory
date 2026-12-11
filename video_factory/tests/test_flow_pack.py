@@ -75,3 +75,8 @@ def test_a_still_scene_is_no_clip_and_a_made_clip_stays_as_it_was():
     got = flow_pack.groups(sb, 1, 1, 5, 30.0, Path("nowhere"), pinned=[[3]])
     assert got == [[0], [2], [3], [4]]     # scene 2 is a still; scene 4 was made as a clip before it became one
     assert flow_pack.stills(sb, 1, 5, pinned=[[3]]) == [1]
+
+
+def test_a_person_placed_under_two_names_counts_once():
+    assert flow_pack.one_each(["Bà Sửu", "Cường (áo trắng)", "Cường", "Hạnh"]) == ["Bà Sửu", "Cường (áo trắng)", "Hạnh"]
+    assert flow_pack.one_each(["Cường", "Hạnh"]) == ["Cường", "Hạnh"]
