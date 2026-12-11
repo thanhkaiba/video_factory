@@ -1,0 +1,374 @@
+"""A film made on Google Flow (owner 2026-12-11: "đổi luồng sang dùng google flow"): its Characters and Scenes, and one
+prompt per clip.
+
+Flow speaks a character's lines itself, in the voice saved on that Character, lips in sync (the Tập 5 trial read
+Vietnamese well); the narrator is not Flow's: narration scenes are filmed silent but for ambience and the channel's
+narrator voice is laid over them when the film is put together. Lines Flow speaks have their numbers written out
+(dreamina_pack.spoken_vi: "1991" was read "một nghìn"); subtitles keep the digits.
+
+Who is in a clip comes from each scene's staged.present (never by hand: the first trial prompt said "only these two
+people" over a queue of villagers); a nameless person of the staging is played by a villager of the channel's pool
+(cutout_scene.stand_in), the same one for that label through the whole film.
+
+    python -m app.flow_pack <project id> <series> --out D:/VideoFactory/flow_tap5 [--max 10] [--scenes 1-19]
+                            [--narrator-elevenlabs]   (narration laid over silent clips instead of read by Flow)
+writes out/assets.json (Characters with picture, info and voice; Scenes with picture), out/prompts/clipNNN.txt and
+out/clips.json (what assemble reads: scenes, seconds, lines with who said them and when).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import wave
+from pathlib import Path
+
+from . import cast, config, sets
+from . import cutout_scene
+from .dreamina_pack import _channel, FAULTS, LOCK, _ascii, _base, _look, element_name, manifest, spoken_vi
+
+# The look (owner 2026-12-11, from docs/research/style-2026-12-11/style_choice.md: keep semi-realistic 2D, the look of
+# the winning Làng Mình Năm Ấy and Quê Nhà 199X): daylight bright and warm, muted only for night, rain and sad beats;
+# weathered faces drawn with a few clean lines and a clearly drawn mouth (lip sync must read); detailed period sets
+# instead of "simple watercolor background"; the camera still, one small movement a shot, as the leaders cut.
+STYLE = ("2D hand-drawn animated film, semi-realistic Vietnamese adults, clean closed dark-brown outlines of even "
+         "weight, cel shading with one or two soft shadow tones. Daytime scenes are bright and warm: clear sunlight, "
+         "soft blue-violet shadows, colours a step brighter than life; muted blue-grey only at night, in rain or in a "
+         "sad moment. Faces keep their age and hard life in two to four clean lines, never dense texture, with a "
+         "clearly drawn mouth whose open and closed shapes read. Detailed painterly gouache backgrounds true to a "
+         "northern Vietnamese village in 1991. Camera still in every shot; one small natural movement per shot.")
+SOUND_TALK = ("Sound: only the Vietnamese lines written here, each spoken by its own character in their own voice, "
+              "and quiet natural ambience; no music, no narrator, no other voices, no subtitles or on-screen text.")
+SOUND_NARRATED = ("Sound: only the Vietnamese words written here - the characters' lines in their own voices and the "
+                  "narrator's lines as an off-screen voice-over in the narrator's voice - and quiet natural ambience; no "
+                  "music, no other voices, no subtitles or on-screen text.")
+# the narrator read by Flow (owner 2026-12-11: "Lời dẫn dùng google flow luôn đc k"): one saved voice, never seen
+NARRATOR = {"preset": "Charon", "describe": ("Off-screen storyteller of a northern Vietnamese village tale: a warm, calm "
+            "middle-aged man from the Hà Nội countryside, unhurried, slightly smiling, clear northern accent, the same "
+            "steady voice and pace in every clip.")}
+SOUND_QUIET = ("Sound: nobody speaks, mouths stay closed; quiet natural ambience only; no music, no narrator, no "
+               "subtitles or on-screen text.")
+CAMERA = {"close": "close-up on {on}", "medium": "medium shot of {on}", "object": "insert close-up of the {on}",
+          "establishing": "wide establishing shot", "wide": "wide shot", "over": "over-the-shoulder shot"}
+MAX_SHOTS = 4
+RATE_SPOKEN = 2.8      # words a second Flow speaks a Vietnamese line at (the trial: about 2.5-3)
+RATE_NARRATOR = 3.2    # the narrator's pace when his line is not voiced yet (ElevenLabs v4 "Anh")
+
+# Flow's preset voices (Gemini's) by the cast's timbre: a Character's voice is a preset plus a performance description
+PRESETS = {"man": ["Algenib", "Charon", "Orus", "Iapetus", "Alnilam", "Schedar"],
+           "old_man": ["Rasalgethi", "Algieba", "Sadaltager", "Enceladus"],
+           "young_man": ["Puck", "Fenrir", "Achird", "Umbriel"],
+           "woman": ["Kore", "Achernar", "Erinome", "Despina"],
+           "old_woman": ["Gacrux", "Vindemiatrix", "Sulafat"],
+           "young_woman": ["Leda", "Aoede", "Laomedeia", "Callirrhoe"]}
+
+
+def _wav_len(f: Path) -> float:
+    with wave.open(str(f)) as w:
+        return w.getnframes() / float(w.getframerate())
+
+
+def _quote(text: str) -> str:
+    return (text or "").strip().strip("“”\"").strip()
+
+
+def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None) -> dict[str, str]:
+    """Every nameless label of the staging -> the pool villager who plays it, the most seen labels first. One villager
+    may play two labels that are never in a scene together (the post office worker is alone at his pole): kept apart
+    only from the labels they share a scene with, a pool of three men covers Tập 5's five nameless men."""
+    people = [c for c in sb.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    count: dict[str, int] = {}
+    near: dict[str, set[str]] = {}
+    for sc in sb.get("scenes") or []:
+        here = [w for p in (sc.get("staged") or {}).get("present") or []
+                if isinstance(w := p.get("who"), str) and w and not cutout_scene.named(cid, w, people)]
+        for w in here:
+            count[w] = count.get(w, 0) + 1
+            near.setdefault(w, set()).update(x for x in here if x != w)
+    pool = cutout_scene.extras(cid) if pool is None else pool
+    out: dict[str, str] = {}
+    for label in sorted(count, key=lambda k: (-count[k], k)):
+        got = cutout_scene.stand_in(label, pool, {out[x] for x in near.get(label, ()) if x in out})
+        if got:
+            out[label] = got
+    return out
+
+
+def _present(sc: dict, stand_in: dict[str, str]) -> list[str]:
+    seen = []
+    for p in (sc.get("staged") or {}).get("present") or []:
+        w = p.get("who")
+        if isinstance(w, str) and w:
+            w = stand_in.get(w, w)
+            if w not in seen:
+                seen.append(w)
+    return seen
+
+
+def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
+    """Who the staged camera sees: nobody in an insert; else everyone standing within its field of view (a few degrees
+    of slack), with the shot's subject and over-the-shoulder person always in. Without a camera, everyone present.
+    Tập 5's telephone insert listed the four people at the stall as "the only people who appear" (2026-12-11)."""
+    st = sc.get("staged") or {}
+    if st.get("frame") == "insert" or sc.get("shot") == "object":
+        return []
+    cam = st.get("camera") or {}
+    here = _present(sc, stand_in)
+    if not cam.get("dir") or not cam.get("hfov"):
+        return here
+    dx, dy = cam["dir"]
+    norm = math.hypot(dx, dy) or 1.0
+    keep = {stand_in.get(st.get(k) or "", st.get(k) or "") for k in ("on", "over")} - {""}
+    seen = []
+    for q in st.get("present") or []:
+        w = q.get("who")
+        if not isinstance(w, str) or not w:
+            continue
+        w = stand_in.get(w, w)
+        vx, vy = (q.get("x") or 0) - cam.get("x", 0), (q.get("y") or 0) - cam.get("y", 0)
+        d = math.hypot(vx, vy)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, (vx * dx + vy * dy) / ((d or 1.0) * norm))))) if d > 0.05 else 180
+        if (w in keep or ang <= cam["hfov"] / 2 + 5) and w not in seen:
+            seen.append(w)
+    return seen
+
+
+def _speaker(sc: dict, here: list[str]) -> str:
+    """Who says this scene's line, as the person standing there ("Cường" speaking is the "Cường (áo trắng)" present)."""
+    sp = [s for s in sc.get("speakers") or [] if isinstance(s, str)]
+    if not sp:
+        return ""
+    return next((n for n in here if _base(n) == _base(sp[0])), sp[0])
+
+
+def _era(sb: dict) -> str:
+    """The period look's first sentence (where and when), whole: cut at a fixed length it ended mid-word."""
+    look = str(sb.get("period_look") or "")
+    return (look.split(": ")[0].split(". ")[0].strip().rstrip(".") + ".") if look else ""
+
+
+def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
+    """What the director asked of a shot beyond its camera and movement, in the shot's own words: the checks that must
+    hold (where each person stands, what they hold - the 'tests' the pictures were judged by), each face's acting and
+    the sound effect at its moment. Owner 2026-12-11: "Nhớ đảm bảo các cảnh đủ ý đạo diễn"."""
+    def names(t: str) -> str:
+        for label, who in stand_in.items():
+            t = t.replace(label, _ascii(who))
+        for n in here:
+            t = t.replace(_base(n), _ascii(n))
+        return _ascii(t) if t.isascii() else t
+    out = []
+    must = [names(t["what"]).rstrip(".") for t in sc.get("tests") or [] if t.get("must") and t.get("what")]
+    if must:
+        out.append("Must show: " + "; ".join(must) + ".")
+    acting = "; ".join(f"{_ascii(stand_in.get(n, n))}: {v}" for n, v in (sc.get("acting") or {}).items())
+    if acting:
+        out.append(f"Acting: {acting}.")
+    if sc.get("sfx"):
+        out.append(f"Sound effect at {float(sc.get('sfx_at') or 0):.1f}s into the shot: {sc['sfx']}.")
+    if sc.get("place_sound"):
+        out.append(f"Ambience: {sc['place_sound']}.")
+    return " ".join(out)
+
+
+def seconds_of(sc: dict, wav: Path | None, flow_narrates: bool = False) -> float:
+    """How long a scene lasts: its narrator line as voiced, else as Flow or the narrator will say it."""
+    if wav and wav.is_file() and not sc.get("speakers") and not flow_narrates:
+        return round(_wav_len(wav) + 0.3, 2)
+    words = len(_quote(spoken_vi(sc.get("narration") or "")).split())
+    rate = RATE_SPOKEN if sc.get("speakers") or flow_narrates else RATE_NARRATOR
+    return round(max(2.0, words / rate + (0.8 if sc.get("speakers") or flow_narrates else 0.4)), 2)
+
+
+def groups(sb: dict, cid: int, first: int, last: int, max_s: float, audio: Path, flow_narrates: bool = False) -> list[list[int]]:
+    """Consecutive scenes in one clip while they share a place, fit `max_s` and stay within MAX_SHOTS shots."""
+    scenes = sb.get("scenes") or []
+    out: list[list[int]] = []
+    cur: list[int] = []
+    t = 0.0
+    place = None
+    for i in range(first - 1, last):
+        sc = scenes[i]
+        d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
+        p = (sc.get("setup") or "").split("|")[0]
+        if cur and (p != place or t + d > max_s or len(cur) >= MAX_SHOTS):
+            out.append(cur)
+            cur, t = [], 0.0
+        cur.append(i)
+        t += d
+        place = p
+    if cur:
+        out.append(cur)
+    return out
+
+
+def voice_of(who: dict | None, used: dict[str, str]) -> dict:
+    """A Flow voice for a Character: a preset by timbre (each different from the others' while presets last) and the
+    script's own words on how they speak."""
+    timbre = str((who or {}).get("timbre") or "man")
+    names = PRESETS.get(timbre) or PRESETS["man"]
+    preset = next((n for n in names if n not in used.values()), names[0])
+    how = str((who or {}).get("voice") or "").strip()
+    return {"preset": preset, "describe": f"Speaks northern Vietnamese (Hà Nội countryside accent). {how}".strip()}
+
+
+def assets(pid: int, series: str, stand_in: dict[str, str], spec: str | None = None) -> tuple[list[dict], list[str]]:
+    """Characters (picture, info, voice) and Scenes (place pictures) for Flow, from the Dreamina manifest's names."""
+    sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
+    cid = _channel(pid, sb)
+    items, missing = manifest(pid, series, spec, stand_in)
+    used: dict[str, str] = {}
+    pool = {p["name"]: p for p in cutout_scene.extras(cid)}
+    for it in items:
+        if it["type"] != "Character":
+            continue
+        who = cast.find(cid, it["who"]) or next((c for c in cast.load(cid) if _base(c.get("name", "")) == _base(it["who"])), None)
+        if not who and it["who"] in pool:
+            p = pool[it["who"]]
+            who = {"timbre": ("old_" if p.get("age", 45) >= 60 else "") + ("woman" if p.get("woman") else "man")}
+        v = voice_of(who, {k: x for k, x in used.items() if _base(k) != _base(it["who"])})
+        # outfit variants share one voice (cast.voice_of): the second Cường takes the first one's preset
+        same = next((x for k, x in used.items() if _base(k) == _base(it["who"])), None)
+        it["voice"] = {**v, "preset": same} if same else v
+        used[it["who"]] = it["voice"]["preset"]
+        it["voice_name"] = element_name(series, "voice", _base(it["who"]))
+    return items, missing
+
+
+def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = None, max_s: float = 10.0,
+         flow_narrates: bool = True) -> list[dict]:
+    sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
+    cid = _channel(pid, sb)
+    scenes = sb.get("scenes") or []
+    last = last or len(scenes)
+    audio = config.DATA / "projects" / str(pid) / "audio"
+    stand_in = stand_ins(sb, cid)
+    spec = f"{first}-{last}"
+    items, missing = assets(pid, series, stand_in, spec)
+    manifest_scenes = [it for it in items if it["type"] == "Scene"]
+    (out / "prompts").mkdir(parents=True, exist_ok=True)
+    # plates looked at and refused (out/skip_places.json: Scene names): left out of Flow, the clip's words carry the place
+    # (Tập 5's tea stall "along_counter" had mountains and an asphalt road, the two faults the prompt forbids)
+    # {refused Scene: the good Scene of the same place that stands in for it, or null}: Tập 5's tea stall lost its
+    # banyan, grew mountains, flooded fields and a brighter style in five of its eight angles (owner, 2026-12-11)
+    skip = json.loads((out / "skip_places.json").read_text(encoding="utf-8")) if (out / "skip_places.json").exists() else {}
+    if isinstance(skip, list):
+        skip = {k: None for k in skip}
+    items = [it for it in items if it["name"] not in skip]
+    # a place redrawn after its picture was already uploaded (out/versions.json {Scene name: n}) goes up again as
+    # "<name>_v<n>": the old upload stays in Flow untouched and "@" finds only the new one
+    ver = json.loads((out / "versions.json").read_text(encoding="utf-8")) if (out / "versions.json").exists() else {}
+    for it in items:
+        if it["type"] == "Scene" and ver.get(it["name"]):
+            it["name"] = f"{it['name']}_v{ver[it['name']]}"
+    skip = {k: (f"{v}_v{ver[v]}" if v and ver.get(v) else v) for k, v in skip.items()}
+    plates = {Path(it["image"]).stem: it["name"] for it in items if it["type"] == "Scene"}
+    if flow_narrates and not any(it["type"] == "Voice" for it in items):
+        items.append({"name": element_name(series, "voice", "narrator"), "type": "Voice", "who": "narrator",
+                      "voice": NARRATOR, "voice_name": element_name(series, "voice", "narrator")})
+    (out / "assets.json").write_text(json.dumps({"stand_in": stand_in, "items": items, "missing": missing},
+                                                ensure_ascii=False, indent=1), encoding="utf-8")
+    clips = []
+    # the narrator is a saved Flow voice, picked from "@" like a Character (out/voices.json "narrator".name)
+    vj = out / "voices.json"
+    narrator = (json.loads(vj.read_text(encoding="utf-8")).get("narrator") or {}).get("name") if vj.exists() else None
+    narrator = narrator or element_name(series, "voice", "narrator")
+    for k, idx in enumerate(groups(sb, cid, first, last, max_s, audio, flow_narrates), 1):
+        name = f"clip{k:03d}"
+        t, shots, lines, cast_seen, place_el = 0.0, [], [], [], ""
+        talk = narrated = False
+        place_note = ""
+        voiced = []   # speakers heard but never seen in this clip: their Character goes in for the voice only
+        when = ""
+        for i in idx:
+            sc = scenes[i]
+            d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
+            here = _present(sc, stand_in)
+            framed = _in_frame(sc, stand_in)
+            for n in framed:
+                if n not in cast_seen:
+                    cast_seen.append(n)
+            f = sets.scene_plate(cid, sc)
+            if f and not place_el:
+                own = element_name(series, "scene", next((it["id"] for it in manifest_scenes if Path(it["image"]).stem == f.stem), ""))
+                if f.stem in plates:
+                    place_el = plates[f.stem]
+                elif skip.get(own):
+                    place_el = skip[own]
+                    seen_from = str((sc.get("staged") or {}).get("view") or (sc.get("setup") or "").split("|")[-1]).replace("_", " ")
+                    place_note = f"@{place_el} shows this same place from another side; this clip sees it {seen_from}, the same buildings and trees."
+            st = sc.get("staged") or {}
+            on = stand_in.get(st.get("on") or "", st.get("on") or "")
+            over = stand_in.get(st.get("over") or "", st.get("over") or "")
+            cam = CAMERA.get(sc.get("shot") or "", "shot of {on}").format(on=_ascii(on) if on else "the scene")
+            if over and sc.get("shot") in ("close", "medium") and over in here:
+                cam += f", seen past {_ascii(over)}'s shoulder in the near foreground"
+            vp = sc.get("video_prompt") or ""
+            for label, x in stand_in.items():
+                vp = vp.replace(label, _ascii(x))
+            for n in here:
+                vp = vp.replace(_base(n), _ascii(n))
+            notes = director(sc, stand_in, here)
+            who = _speaker(sc, here)
+            text = _quote(sc.get("narration") or "")
+            if who:
+                talk = True
+                deliv = next((s.get("delivery") for s in sc.get("speech") or [] if isinstance(s, dict) and s.get("delivery")), "")
+                face = "facing the camera" if who == on else "off to the side" if who in framed else "unseen, off screen"
+                if who not in framed and who not in voiced:
+                    voiced.append(who)
+                say = f' {_ascii(who)} ({face}) says in Vietnamese{", " + deliv if deliv else ""}: "{spoken_vi(text)}"'
+            elif flow_narrates and text:
+                narrated = True
+                tone = f", {sc['delivery']}" if sc.get("delivery") else ""
+                say = (f' Nobody on screen speaks; the narrator\'s off-screen voice-over in the voice @{narrator} says in Vietnamese{tone}: '
+                       f'"{spoken_vi(text)}"')
+            else:
+                say = " Nobody speaks in this shot."
+            shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {vp}"
+                         + (f" {notes}" if notes else "") + say)
+            when = when or str(st.get("time") or "")
+            lines.append({"scene": i + 1, "at": round(t, 2), "seconds": d, "text": text, "callout": sc.get("callout") or "",
+                          "who": who or "narrator", "wav": str(audio / f"{i:03d}.wav").replace("\\", "/")})
+            t += d
+        voiced = [x for x in voiced if x not in cast_seen]
+        n = len(cast_seen)
+        who_is = " ".join(f"@{element_name(series, 'char', x)} is {_ascii(x)}." for x in cast_seen) + "".join(
+            f" @{element_name(series, 'char', x)} is {_ascii(x)}, only heard from off screen, never seen." for x in voiced)
+        prompt = " ".join(x for x in (
+            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, " ".join(shots), LOCK,
+            (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
+            else "No people appear.", FAULTS,
+            SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
+        seconds = min(max_s, max(4, int(t) + (1 if t - int(t) > 0.1 else 0)))
+        head = [f"# duration: {seconds}", f"# seconds: {t:.2f}", f"# scenes: {idx[0] + 1}-{idx[-1] + 1}",
+                f"# place: {place_el}", "# cast: " + ", ".join(element_name(series, "char", x) for x in cast_seen + voiced)]
+        (out / "prompts" / f"{name}.txt").write_text("\n".join(head) + "\n" + prompt + "\n", encoding="utf-8")
+        clips.append({"clip": name, "file": f"clips/{name}.mp4", "seconds": seconds, "trim": round(t, 2),
+                      "scenes": [idx[0] + 1, idx[-1] + 1], "talk": talk, "narrated": narrated, "lines": lines,
+                      "refs": ([place_el] if place_el else []) + [element_name(series, "char", x) for x in cast_seen + voiced]
+                      + ([f"{narrator}"] if narrated else [])})
+    (out / "clips.json").write_text(json.dumps(clips, ensure_ascii=False, indent=1), encoding="utf-8")
+    return clips
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    out = Path(argv[argv.index("--out") + 1]) if "--out" in argv else Path("flow_out")
+    mx = float(argv[argv.index("--max") + 1]) if "--max" in argv else 10.0
+    a, b = 1, None
+    if "--scenes" in argv:
+        s = argv[argv.index("--scenes") + 1]
+        a, _, e = s.partition("-")
+        a, b = int(a), int(e or a)
+    clips = plan(int(argv[0]), argv[1], out, a, b, mx, "--narrator-elevenlabs" not in argv)
+    print(json.dumps({"clips": len(clips), "seconds": round(sum(c["trim"] for c in clips), 1),
+                      "billed_seconds": sum(c["seconds"] for c in clips)}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -26,6 +26,15 @@ NAME_MAX = 40
 KINDS = {"char": "Character", "scene": "Scene", "prop": "Prop"}
 
 
+def _channel(pid: int, sb: dict) -> int:
+    """The film's channel: the storyboard's own note of it, else the video's row (a storyboard saved without it gave
+    channel 0, and every cast picture and plate was "missing")."""
+    if sb.get("_channel"):
+        return int(sb["_channel"])
+    from . import db
+    return int((db.get_video(pid) or {}).get("channel_id") or 0)
+
+
 def element_name(series: str, kind: str, ident: str) -> str:
     series = cast.slug(series)
     ident = cast.slug(ident)
@@ -111,7 +120,7 @@ def _picture(cid: int, name: str) -> Path | None:
 def manifest(pid: int, series: str, spec: str | None = None,
              stand_in: dict[str, str] | None = None) -> tuple[list[dict], list[str]]:
     sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
-    cid = int(sb.get("_channel") or 0)
+    cid = _channel(pid, sb)
     items: list[dict] = []
     missing: list[str] = []
     for who in _people(_scenes(sb, spec), stand_in or {}):
@@ -202,7 +211,7 @@ def plan(pid: int, series: str, groups: list[tuple[int, int]], stand_in: dict[st
     audio reference Seedance lip-syncs to) and return the segments list assemble.py reads."""
     import subprocess
     sb = json.loads((config.DATA / "projects" / str(pid) / "storyboard.json").read_text(encoding="utf-8"))
-    cid = int(sb.get("_channel") or 0)
+    cid = _channel(pid, sb)
     audio = config.DATA / "projects" / str(pid) / "audio"
     scenes = sb.get("scenes") or []
     plates = {f: ident for ident, f, _ in _plates(sb, cid, scenes)}
