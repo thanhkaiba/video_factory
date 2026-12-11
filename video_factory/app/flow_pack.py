@@ -99,6 +99,20 @@ def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None) -> dict[str, s
     return out
 
 
+def marks(description: str) -> str:
+    """The hair and face hair of a Character, said again in every clip: Flow's Character holds one full-body picture,
+    so from behind or in a close-up it guessed black hair for grey-haired Cuong (Tập 5 s009, s011, s049); 
+    "salt-and-pepper" also read as dark, so it is said as grey."""
+    parts = [c.strip() for c in re.split(r"[.;,]", description)
+             if re.search(r"\b(hair|moustache|beard|goatee|bald|bun|braid|headscarf)\b", c, re.I)]
+    parts.sort(key=lambda c: not re.search(r"\bhair\b", c, re.I))   # the hair first: it is what went wrong
+    out = ", ".join(parts)
+    out = re.sub(r"salt-and-pepper", "grey", out, flags=re.I)
+    if re.search(r"\bhair\b", out, re.I):
+        out += ", the same hair colour seen from behind"
+    return out[:220]
+
+
 def look_alike(a: str, b: str) -> bool:
     """Two sheet descriptions ("A 55-year-old Vietnamese woman, ...") of the same sex within 20 years of age: a video
     model mixes such two up when one is painted into the place and the other comes from a reference."""
@@ -467,7 +481,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
         words = []
         for x in cast_seen + voiced:
             if x in refd:
-                words.append(f"@{element_name(series, 'char', x)} is {_ascii(x)}." if x in cast_seen else
+                mk = marks((sheet.get(x) or {}).get("description") or "")
+                words.append(f"@{element_name(series, 'char', x)} is {_ascii(x)}" + (f" ({mk})" if mk else "") + "."
+                             if x in cast_seen else
                              f"@{element_name(series, 'char', x)} is {_ascii(x)}, only heard from off screen, never seen.")
             else:
                 sh = sheet.get(x) or {}

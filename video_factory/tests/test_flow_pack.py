@@ -95,3 +95,12 @@ def test_a_look_alike_is_never_painted_next_to_a_character():
     assert not flow_pack.look_alike("A 62-year-old Vietnamese man, short.", suu)
     assert not flow_pack.look_alike("A 24-year-old Vietnamese woman.", suu)
     assert not flow_pack.look_alike("", suu)
+
+
+def test_a_characters_hair_is_said_in_every_clip():
+    d = ("A 50-year-old Vietnamese man, tall and burly. Heavy square face, a thick black moustache. "
+         "Salt-and-pepper hair cropped short and bristly, always bareheaded. An old white shirt.")
+    got = flow_pack.marks(d)
+    assert got.startswith("grey hair cropped short and bristly") and "a thick black moustache" in got
+    assert got.endswith("the same hair colour seen from behind") and "shirt" not in got and "square face" not in got
+    assert flow_pack.marks("A 9-year-old boy in a red shirt.") == ""
