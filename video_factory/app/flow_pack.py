@@ -119,6 +119,8 @@ def same_depth(text: str) -> str:
     still (Tập 5 s040b). Where people stand is said without a distance the picture does not have."""
     text = re.sub(r"\b(?:small and )?(?:far|way|well) back (on|at|in)\b", r"\1", text)   # "sits small and far back on the right"
     text = re.sub(r"\b(?:far|way|well) (behind|back)\b", r"\1", text)
+    # "Ba Suu smaller behind him" drew a grown woman half Cuong's height at the same counter (Tập 5 s018)
+    text = re.sub(r"\b(?:much |a little )?(?:smaller|tiny|little) (behind|back)\b", r"\1", text)
     text = re.sub(r"\b(?:small|tiny|far) in the (background|distance)\b", r"in the \1", text)
     return re.sub(r"\bin the far (background|distance)\b", r"in the \1", text)
 

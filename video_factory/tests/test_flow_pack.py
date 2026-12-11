@@ -127,3 +127,8 @@ def test_the_first_shot_also_keeps_the_place_pictures_view():
     # s060: a close-up first shot was drawn in front of village houses, not the stall the place picture shows
     assert "if place_el and not place_note and plate_view.get(place_el)" in src
     assert "if shots and place_el and not place_note" not in src
+
+
+def test_nobody_is_drawn_smaller_for_standing_behind():
+    from video_factory.app.flow_pack import same_depth
+    assert same_depth("Ba Suu smaller behind him on the left") == "Ba Suu behind him on the left"
