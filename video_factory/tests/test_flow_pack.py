@@ -104,3 +104,9 @@ def test_a_characters_hair_is_said_in_every_clip():
     assert got.startswith("grey hair cropped short and bristly") and "a thick black moustache" in got
     assert got.endswith("the same hair colour seen from behind") and "shirt" not in got and "square face" not in got
     assert flow_pack.marks("A 9-year-old boy in a red shirt.") == ""
+
+
+def test_people_are_never_put_far_off_from_the_place_picture():
+    got = flow_pack.same_depth("the young woman far behind him stays still; Ba Tu small in the background waits, "
+                               "a cart in the far distance")
+    assert got == "the young woman behind him stays still; Ba Tu in the background waits, a cart in the distance"

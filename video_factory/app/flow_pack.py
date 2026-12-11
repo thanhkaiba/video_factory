@@ -113,6 +113,15 @@ def marks(description: str) -> str:
     return out[:220]
 
 
+def same_depth(text: str) -> str:
+    """The clip starts on the place picture and keeps its depth: words that put people far off ("far behind",
+    "small in the background") made Flow shrink and push back the stall it began with, mid-shot and with the camera
+    still (Tập 5 s040b). Where people stand is said without a distance the picture does not have."""
+    text = re.sub(r"\b(?:far|way|well) (behind|back)\b", r"\1", text)
+    text = re.sub(r"\b(?:small|tiny|far) in the (background|distance)\b", r"in the \1", text)
+    return re.sub(r"\bin the far (background|distance)\b", r"in the \1", text)
+
+
 def look_alike(a: str, b: str) -> bool:
     """Two sheet descriptions ("A 55-year-old Vietnamese woman, ...") of the same sex within 20 years of age: a video
     model mixes such two up when one is painted into the place and the other comes from a reference."""
@@ -514,7 +523,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             place_note = crowd_note(crowd_el, [_ascii(x) for x in crowd], [_ascii(x) for x in cast_seen if x in refd],
                                     place_note.replace(f"@{place_el} shows", "It shows") if place_note else "")
         prompt = " ".join(x for x in (
-            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, " ".join(shots), LOCK,
+            STYLE, f"@{place_el} is the place." if place_el and not place_note else place_note, f"Time: {when}; {_era(sb)}" if when else "", who_is, same_depth(" ".join(shots)), LOCK,
             (f"Only these {n} people appear: " + ", ".join(_ascii(x) for x in cast_seen) + "; no other people.") if n
             else "No people appear.", FAULTS,
             SOUND_NARRATED if narrated else SOUND_TALK if talk else SOUND_QUIET) if x)
