@@ -306,6 +306,14 @@ def director(sc: dict, stand_in: dict[str, str], here: list[str]) -> str:
     return " ".join(out)
 
 
+def no_sides(vp: str) -> str:
+    """The movement line without where people stand: the checks ("Must show") place them, and the movement line was
+    written for an older staging - s156's "the man at the left edge stays still" against "Cuong is at the right edge"
+    drew a stranger at the left edge."""
+    vp = re.sub(r",? (?:at|on) the (?:far )?(?:left|right)(?: edge| side)?(?: of the frame)?\b", "", vp)
+    return re.sub(r"\s+,", ",", vp)
+
+
 def clip_light(shots: list[str], when: str) -> str:
     """One light for every shot of a clip, the darkest any shot asks for: the place pictures are daylight, and a shot
     whose checks named no light was drawn in daylight between night shots (Tập 5 s088 shot 1; s070, s062 by day on a
@@ -563,6 +571,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 keep = (f"The camera {'still ' if shots else ''}looks the way @{place_el} does ({plate_view[place_el]}), so "
                         f"behind them is exactly what that picture shows. "
                         if place_el and not place_note and plate_view.get(place_el) else "")
+            if "Must show:" in notes:
+                vp = no_sides(vp)
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")

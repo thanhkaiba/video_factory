@@ -164,3 +164,10 @@ def test_every_shot_of_a_clip_gets_the_same_light():
         "Light in every shot, the same from the first frame to the last: night: dark background")
     assert "dusk" in flow_pack.clip_light(["Shot 1: Hue talks."], "day 1 Sunday evening")
     assert flow_pack.clip_light(["Shot 1: Hue talks."], "day 2 morning queue") == ""
+
+
+def test_the_movement_line_leaves_where_people_stand_to_the_checks():
+    # s156: "the man at the left edge" while the checks put Cuong at the right edge -> a stranger at the left edge
+    got = flow_pack.no_sides("She nods to the man as she speaks, the man at the left edge stays still, the camera steady.")
+    assert got == "She nods to the man as she speaks, the man stays still, the camera steady."
+    assert flow_pack.no_sides("Hanh turned to the left lowers her eyes") == "Hanh turned to the left lowers her eyes"
