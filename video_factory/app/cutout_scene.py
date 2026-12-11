@@ -161,6 +161,20 @@ def cuts(cid: int, name: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------- the shots
+def shoulder_at(cam: dict, aspect: float, x: float, size: float, tall: float) -> tuple[float, float]:
+    """Where the near person of a look over their shoulder stands so the camera sees them where the director framed them
+    (sc["layout"]: `x` across the picture, `size` their height in frame heights). Stood where the floor plan has them,
+    Bà Tư's back came out off the left edge, a scrap of her headscarf in its corner (Tập 5 demo scenes 2, 14 and 18)."""
+    th = math.tan(math.radians(float(cam["hfov"])) / 2)
+    tv = th / aspect
+    dd = max(.5, tall / (max(.3, size) * 2 * tv))
+    side = (x - .5) * 2 * th
+    dx, dy = float(cam["dir"][0]), float(cam["dir"][1])
+    n = math.hypot(dx, dy) or 1
+    dx, dy = dx / n, dy / n
+    return float(cam["x"]) + dd * (dx + side * dy), float(cam["y"]) + dd * (dy - side * dx)
+
+
 def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, height: int) -> list[dict]:
     """The Blender jobs of these scenes ({scene: frames}): the staged (locked) camera as it is, every person with the
     cut-out views of who plays them. A scene's `missing`: the people nobody of the cast or pool can play."""
@@ -200,6 +214,12 @@ def jobs(sb: dict, cid: int, items: dict[int, int], folder: Path, width: int, he
             if poses.POSES.get(pose) and poses.pose_file(cid, base, pose).exists():
                 p["pose_cut"] = str(poses.pose_file(cid, base, pose))
         j["people"] = [p for p in j["people"] if p.get("cuts")]
+        over = str((sc.get("staged") or {}).get("over") or "")
+        lay = next((f for f in sc.get("layout") or [] if f.get("who") == over), None)
+        for p in j["people"]:
+            if over and lay and p["who"] == over:
+                p["x"], p["y"] = shoulder_at(j["camera"], width / height, float(lay["x"]), float(lay["size"]), float(p.get("height") or 1.6))
+                p["ots"] = True
         j["frames"] = n
         j["fps"] = CUT_FPS
         j["scene"] = i
@@ -656,27 +676,55 @@ def make_insert(ch: dict, sb: dict, i: int, folder: Path, picture: Path, clip: P
     return True
 
 
-# ---------------------------------------------------------------- the speakers' mouths
-def mouths(ch: dict, sb: dict, j: dict, wav: Path, log=lambda m: None) -> list[str]:
-    """Each speaker of a job seen from the front gets their mouth shapes (facekit.kit, drawn once for the picture they
-    are cut from) and the picture of each frame (`tex_frames`), from Rhubarb's reading of the scene's voice. Returns
-    who got them."""
+# ---------------------------------------------------------------- the acting, frame by frame
+def act(ch: dict, sb: dict, j: dict, wav: Path, log=lambda m: None) -> list[str]:
+    """Everyone of a job the camera sees from the front plays their beats (poses.beats_of: the pose, the face and where
+    they look, changing within the scene), blinks on their own rhythm, and a speaker's mouth says the words (Rhubarb's
+    reading of the scene's voice): the picture of each frame (`tex_frames`), all made from drawings of their own picture
+    (facekit.py). The owner on the Tập 5 demo, 2026-12-11: "các nhân vật k có cảm xúc, vẫn hơi đơ". Returns who got
+    them."""
     from . import facekit
 
+    sc = sb["scenes"][j["scene"]]
+    n = int(j["frames"])
+    fps = float(j.get("fps") or CUT_FPS)
     shapes = None
-    got = []
     looks = {c["name"]: c for c in [*(sb.get("cast") or []), *extras(ch["id"])] if isinstance(c, dict) and c.get("name")}
-    for p in j["people"]:
-        if p["who"] not in (j.get("talk") or []):
+    got = []
+    for k, p in enumerate(j["people"]):
+        if not facekit.seen_front(j["camera"], p):
+            continue   # a back or a profile: its own sheet view, still
+        base = (p.get("cuts") or {}).get("body") or (p.get("cuts") or {}).get("front")
+        talks = p["who"] in (j.get("talk") or [])
+        if talks and shapes is None:
+            shapes = facekit.per_frame(facekit.cues(wav), n, fps)
+        mine = shapes if talks else None
+        speaking = None
+        if mine:
+            on = [f for f, v in enumerate(mine) if v != "X"]
+            speaking = [bool(on) and on[0] - 6 <= f <= on[-1] + 6 for f in range(n)]
+        beats = poses.beats_of(sc, p["who"])
+        pose_f, head_f = facekit.states(beats, n, p, j["people"], j["camera"], speaking)
+
+        def pic_of(pose: str) -> str | None:
+            f = poses.pose_file(ch["id"], p["plays"], pose)
+            return str(f) if poses.POSES.get(pose) and f.exists() else base
+        pics = [pic_of(x) for x in pose_f]
+        if not all(pics) or not Path(pics[0]).exists():
             continue
-        pic = p.get("pose_cut") or (p.get("cuts") or {}).get("body") or (p.get("cuts") or {}).get("front")
-        if not pic or not Path(pic).exists():
-            continue
-        if shapes is None:
-            shapes = facekit.per_frame(facekit.cues(wav), int(j["frames"]), float(j.get("fps") or CUT_FPS))
         c = looks.get(p.get("plays") or "") or {}
-        k = facekit.kit(ch, Path(pic), str(c.get("look") or p.get("plays") or p["who"]), log)
-        p["tex_frames"] = [k.get(v, k["X"]) for v in shapes]
+        look = str(c.get("look") or p.get("plays") or p["who"])
+        blink = facekit.blinks(n, seed=k * 17 + j["scene"])
+        out = [""] * n
+        for pic in sorted(set(pics)):
+            idx = [f for f in range(n) if pics[f] == pic]
+            fr = facekit.frames(ch, Path(pic), look, [head_f[f] for f in idx], [mine[f] for f in idx] if mine else None,
+                                [blink[f] for f in idx], log)
+            for f, x in zip(idx, fr):
+                out[f] = x
+        how = facekit.canvas(pics)
+        p["tex_frames"] = [facekit.on_canvas(x, how.get(pics[f])) for f, x in enumerate(out)]
+        p["pose_cut"] = p["tex_frames"][0]
         got.append(p["who"])
     j["sound"] = str(wav)
     return got
@@ -720,12 +768,12 @@ def make(ch: dict, sb: dict, todo: list[int], folder: Path, picture, audio, clip
         log(f"Chưa chuyển được nét mặt của đạo diễn thành biểu cảm ({str(e)[:120]}).")
     dress(ch, sb, js, log, check_cancel)   # poses and props: the jobs made again see them
     js = [j for j in jobs(sb, ch["id"], items, folder, W, H) if j["plate"] and not j["missing"]]
-    for j in js:   # the speakers' drawn mouths, frame by frame from their words (facekit.py)
+    for j in js:   # everyone's beats, blinks and a speaker's mouth, frame by frame (facekit.py)
         check_cancel()
         try:
-            mouths(ch, sb, j, audio(j["scene"]), log)
-        except Exception as e:  # noqa: BLE001 - then LivePortrait moves their lips, as before
-            log(f"Cảnh {j['scene'] + 1}: chưa vẽ được khuôn miệng ({str(e)[:120]}).")
+            act(ch, sb, j, audio(j["scene"]), log)
+        except Exception as e:  # noqa: BLE001 - then LivePortrait moves the faces, as before
+            log(f"Cảnh {j['scene'] + 1}: chưa vẽ được nét mặt, khuôn miệng ({str(e)[:120]}).")
     log(f"Dựng {len(js)} cảnh cắt giấy (Blender): người cắt từ ảnh mẫu, đứng trên bối cảnh 3D, nền là ảnh địa điểm.")
     for j in render(js, folder, log):
         check_cancel()

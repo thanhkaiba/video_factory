@@ -36,10 +36,17 @@ POSES = {
     "shout": "standing, shouting, both hands raised to chest height, the fingers spread",
 }
 
+# a face of a beat (facekit.FACES draws them): what the director's note on a face comes to
+FACES = ["neutral", "worried", "surprised", "angry", "happy", "sad", "laughing", "stern"]
+BEATS = 3   # at most this many beats of a person in a scene
+
 SCHEMA = {"type": "object", "properties": {
     "poses": {"type": "array", "items": {"type": "object", "properties": {
-        "scene": {"type": "integer"}, "who": {"type": "string"}, "pose": {"type": "string", "enum": list(POSES)}},
-        "required": ["scene", "who", "pose"], "additionalProperties": False}},
+        "scene": {"type": "integer"}, "who": {"type": "string"},
+        "beats": {"type": "array", "items": {"type": "object", "properties": {
+            "at": {"type": "number"}, "pose": {"type": "string", "enum": list(POSES)}, "face": {"type": "string", "enum": FACES},
+            "look": {"type": "string"}}, "required": ["at", "pose", "face", "look"], "additionalProperties": False}}},
+        "required": ["scene", "who", "beats"], "additionalProperties": False}},
     "props": {"type": "array", "items": {"type": "object", "properties": {
         "scene": {"type": "integer"}, "what": {"type": "string"}, "look": {"type": "string"}, "height_m": {"type": "number"},
         "on": {"type": "string"}, "near": {"type": "string"}},
@@ -55,7 +62,12 @@ SYSTEM = (
     "talks with the hands (shout, talk, point); a listener waits as their nature and mood say (arms_crossed, "
     "hands_behind, hands_on_hips, hands_together), a laugh is laugh. Vary the listeners - a crowd of people all "
     "standing straight is a crowd of statues - but keep a person's pose from one scene to the next while nothing "
-    "changes for them. 2) List the things this shot must show that the place does not already have: an object the "
+    "changes for them. Give each person 1 to 3 beats in the scene - `at` where the beat starts, from 0 (the start) "
+    "to 1 (the end), the first at 0 - each with its pose, its face (" + ", ".join(FACES) + ") and where they look "
+    "(`look`: the name of someone in the shot, or 'ahead'). A beat is a change the audience reads: a listener who hears "
+    "something surprising goes from neutral to surprised as it is said, an angry speaker points on the hard words, "
+    "someone looks at whoever speaks. Speakers look ahead while they talk. Nobody keeps one frozen face through a scene "
+    "where something happens to them; but no change without a reason. 2) List the things this shot must show that the place does not already have: an object the "
     "line names or the action needs and the audience must see (a burning incense stick in its holder on the counter, "
     "a letter in a hand). `what` a short name, `look` how it looks (material, colour, state, in English, one "
     "sentence), height_m its real height, `on` the place's thing it stands on (one of the place's things as given) or "
@@ -65,7 +77,7 @@ SYSTEM = (
 def _of(sb: dict, i: int) -> str:
     sc = sb["scenes"][i]
     st = sc.get("staged") or {}
-    key = [sc.get("narration"), sc.get("speakers"), sc.get("acting"), [p.get("who") for p in st.get("present") or []],
+    key = ["beats", sc.get("narration"), sc.get("speakers"), sc.get("acting"), [p.get("who") for p in st.get("present") or []],
            (sc.get("rig") or {}).get("moves"), sc.get("setup")]
     return hashlib.sha1(json.dumps(key, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
@@ -92,13 +104,30 @@ def set_poses(sb: dict, scenes: list[int], ask=None, log=lambda m: None) -> int:
     got = (ask or script._ask)(SYSTEM, json.dumps({"scenes": rows}, ensure_ascii=False), SCHEMA, max_tokens=12000)
     for i in todo:
         sc = sb["scenes"][i]
-        ps = {str(x["who"]): str(x["pose"]) for x in got.get("poses") or [] if int(x.get("scene", -1)) == i and x.get("pose") in POSES}
-        sc["poses"] = {"_of": _of(sb, i), **ps}
+        beats = {}
+        for x in got.get("poses") or []:
+            if int(x.get("scene", -1)) != i:
+                continue
+            bs = sorted(({"at": max(0.0, min(1.0, float(b.get("at") or 0))), "pose": b["pose"] if b.get("pose") in POSES else "stand",
+                          "face": b["face"] if b.get("face") in FACES else "neutral", "look": str(b.get("look") or "ahead")}
+                         for b in x.get("beats") or []), key=lambda b: b["at"])[:BEATS]
+            if bs:
+                bs[0]["at"] = 0.0
+                beats[str(x["who"])] = bs
+        sc["poses"] = {"_of": _of(sb, i), **{w: b[0]["pose"] for w, b in beats.items()}}
+        sc["beats"] = beats
         sc["shown"] = [{k: x[k] for k in ("what", "look", "height_m", "on", "near")} for x in got.get("props") or []
                        if int(x.get("scene", -1)) == i and 0 < float(x.get("height_m") or 0) <= 3]
     log(f"Đạo diễn: tư thế cho {sum(len(sb['scenes'][i]['poses']) - 1 for i in todo)} người, "
         f"{sum(len(sb['scenes'][i]['shown']) for i in todo)} đồ vật cần thấy, trong {len(todo)} cảnh.")
     return len(todo)
+
+
+def beats_of(sc: dict, who: str) -> list[dict]:
+    """A person's beats in a scene ([{at, pose, face, look}], the first at 0); one standing beat when none."""
+    b = sc.get("beats") or {}
+    got = b.get(who) or next((v for k, v in b.items() if who.startswith(k) or k.startswith(who)), None)
+    return got or [{"at": 0.0, "pose": pose_of(sc, who), "face": "neutral", "look": "ahead"}]
 
 
 def pose_of(sc: dict, who: str) -> str:

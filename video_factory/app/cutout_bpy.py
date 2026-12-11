@@ -147,9 +147,9 @@ def cut_person(p, cam, n):
                 shutil.copyfile(src, dst)
         path = os.path.join(d, "0001.png")
     img = bpy.data.images.load(path)
+    w, h = img.size   # (read before it is a sequence: a sequence not shown yet has no size - 0 x 0)
     if seq:
         img.source = "SEQUENCE"
-    w, h = img.size
     H = float(p.get("height") or 1.6) * (.72 if p.get("pose") == "sit" else 1.0)
     Wd = H * w / h
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=24, y_subdivisions=48, size=1)
@@ -295,6 +295,8 @@ def run(j):
         # and no one stands inside a thing the plate draws (scene 11: Cường through the drawn counter)
         view = PLANT["PlateView"](j["plate_cam"], j["plate_size"], j.get("plate_hfov") or 62.0, j.pop("_plate_dist"))
         for p in j["people"]:
+            if p.get("ots"):
+                continue   # the shoulder the camera looks over stands where the shot frames it (cutout_scene.shoulder_at)
             to = PLANT["place"](view, p, j["people"], j["plate_cam"], j["landmarks"])
             if to:
                 print("PLANT", j["out"], p["who"], round(float(p["x"]), 2), round(float(p["y"]), 2), "->", to[0], to[1], flush=True)

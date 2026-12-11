@@ -183,3 +183,316 @@ def kit(ch: dict, picture: Path, look: str, log=lambda m: None) -> dict[str, str
         pic.save(out[k])
     log(f"Vẽ {len(SHAPES)} khuôn miệng cho {who}.")
     return {"X": str(picture), **out}
+
+
+# ---------------------------------------------------------------- faces of the beats, blinks, turns of the head
+FACES = {   # poses.FACES drawn (neutral: the picture as it is)
+    "worried": "a worried look - the eyebrows drawn up and together, the forehead creased",
+    "surprised": "a surprised look - the eyebrows raised high, the eyes opened wide",
+    "angry": "an angry look - the eyebrows pulled down and together, the eyes narrowed",
+    "happy": "a warm happy look - a gentle smile, the eyes softened",
+    "sad": "a sad look - the inner ends of the eyebrows raised, the eyes cast down, the corners of the mouth down",
+    "laughing": "a laugh - the eyes squeezed into crescents, the mouth open in a wide laugh",
+    "stern": "a stern look - the eyebrows low and level, the lips pressed thin",
+}
+TURNS = {"left": "the head turned a little toward the left side of the picture, the eyes looking that way",
+         "right": "the head turned a little toward the right side of the picture, the eyes looking that way"}
+BLINK = "the eyes closed, the upper eyelids down"
+BLINK_FRAMES = 3            # a blink: this many frames at 24 a second
+BLINK_EVERY = (2.2, 4.6)    # seconds between blinks, as a person at rest
+
+
+def _prepare(ch: dict, picture: Path):
+    from PIL import Image
+
+    folder = _folder(ch["id"], picture)
+    folder.mkdir(parents=True, exist_ok=True)
+    src = Image.open(picture).convert("RGBA")
+    box = head_box(src)
+    hp = folder / "head.png"
+    if not hp.exists():
+        side = box[2] - box[0]
+        head = Image.new("RGB", (side, side), (200, 200, 200))
+        crop = src.crop(box)
+        head.paste(crop, (0, 0), crop)
+        head.resize((SIDE, SIDE), Image.LANCZOS).save(hp)
+    return folder, src, box, Image.open(hp).convert("RGB")
+
+
+def _draw(ch: dict, folder: Path, key: str, change: str, look: str) -> Path:
+    """The head drawn again with only `change` (head_<key>.png, once)."""
+    from . import jobs
+    from .pipeline import images
+    from .sets import plain_style
+
+    f = folder / f"head_{key}.png"
+    if f.exists():
+        return f
+    cfg = {**ch["config"], "style_prompt": plain_style(str(ch["config"].get("style_prompt") or ""))}
+    who = (look or "a person").split(",")[0]
+    p = (f"Image 1 shows the face of {who}. Draw this exact same picture again, identical in every way - the same person, "
+         "face, hair, clothes, hands and anything held, the same drawing style, framing and light - changing ONLY this: "
+         f"{change}. Nothing is added to the face.")
+    with images.drawing_on(prefer_helper=True):
+        images.generate(jobs._full_prompt(cfg, p), jobs._negative(cfg, None), SIDE, SIDE, f, backend="comfyui", refs=[folder / "head.png"])
+    return f
+
+
+def soft_region(base, drawn, keep: float = .15):
+    """Where one drawing differs from the face (an "L" mask the size of `base`): every piece at least `keep` of the
+    biggest (both eyes and both eyebrows of a look), grown and feathered."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    from .poses import main_parts
+
+    b = np.asarray(base.convert("RGB"), dtype=np.float32)
+    v = np.asarray(drawn.convert("RGB").resize(base.size), dtype=np.float32)
+    d = Image.fromarray(np.clip(np.abs(v - b).max(axis=2), 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(base.width / 80))
+    a = np.asarray(d, dtype=np.float32)
+    m = Image.fromarray(((a > MASK_AT * float(a.max() or 1)) * 255).astype(np.uint8))
+    m = main_parts(m, keep=keep)
+    grow = int(base.width / 24) | 1
+    return m.filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(base.width / 50))
+
+
+def figure(im):
+    """A head drawing's figure against the grey backdrop ("L", 255 on it)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    a = np.asarray(im.convert("RGB"), dtype=np.int16)
+    m = Image.fromarray(((np.abs(a - np.array([200, 200, 200])).max(axis=2) > 28) * 255).astype(np.uint8))
+    return m.filter(ImageFilter.MedianFilter(5))
+
+
+NECK_CUT = .86   # a swapped head: down to this part of its square (below: the neck and the shoulders stay)
+
+
+def head_region(base, drawn):
+    """The whole head, for a head turned to a side (swapped as a cut-out studio swaps heads): both figures above the
+    neck, the bottom edge soft."""
+    import numpy as np
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    m = ImageChops.lighter(figure(base), figure(drawn)).filter(ImageFilter.MaxFilter(9))
+    cut = Image.new("L", base.size, 0)
+    ImageDraw.Draw(cut).rectangle((0, 0, base.width, int(base.height * NECK_CUT)), fill=255)
+    cut = cut.filter(ImageFilter.GaussianBlur(base.height / 40))
+    return ImageChops.multiply(m, cut)
+
+
+def _patch(pic, box, drawn, mask, swap: bool = False):
+    """`pic` with the head's region `mask` (both in the head's 768 square) taken from `drawn`; `swap`: its outline too
+    (a turned head's own edge, not the old one's)."""
+    from PIL import Image, ImageChops
+
+    side = box[2] - box[0]
+    face = drawn.resize((side, side), Image.LANCZOS)
+    m = mask.resize((side, side), Image.LANCZOS)
+    out = pic.copy()
+    patch = out.crop(box)
+    if swap:   # the drawing's colour only on its own figure (beside it, its grey backdrop)
+        m = ImageChops.multiply(m, figure(drawn).resize((side, side), Image.LANCZOS))
+    rgb = Image.composite(face, patch.convert("RGB"), m)
+    a = patch.getchannel("A")
+    if swap:
+        m = mask.resize((side, side), Image.LANCZOS)
+        new = Image.composite(figure(drawn).resize((side, side), Image.LANCZOS), a, m)
+        # round the neck both outlines are kept (where they part, a hole showed beside the neck)
+        low = Image.new("L", a.size, 0)
+        low.paste(255, (0, int(side * .7), side, side))
+        a = ImageChops.lighter(new, ImageChops.multiply(a, low))
+    rgb.putalpha(a)
+    out.paste(rgb, box[:2])
+    return out
+
+
+def _figure_box(im) -> tuple[int, int, int, int] | None:
+    """The head's box in a head drawing on the grey backdrop: the figure's top, and its width across the upper half of
+    the head (below that the shoulders widen it)."""
+    import numpy as np
+
+    a = np.asarray(im.convert("RGB"), dtype=np.int16)
+    fig = np.abs(a - np.array([200, 200, 200])).max(axis=2) > 28
+    rows = np.nonzero(fig.any(axis=1))[0]
+    if not len(rows):
+        return None
+    top = int(rows[0])
+    band = fig[top: top + max(8, int((im.height - top) * .45))]
+    cols = np.nonzero(band.any(axis=0))[0]
+    return (int(cols[0]), top, int(cols[-1]), top + band.shape[0]) if len(cols) else None
+
+
+def align(base, drawn):
+    """`drawn` moved and scaled so its head sits on `base`'s (same top, same width, same middle). Turned toward a side,
+    Bà Sửu's head was drawn smaller and lower: laid on as it came, two outlines of her head showed (2026-12-11)."""
+    from PIL import Image
+
+    a, b = _figure_box(base), _figure_box(drawn)
+    if not a or not b:
+        return drawn
+    k = (a[2] - a[0]) / max(1, b[2] - b[0])
+    if not .75 < k < 1.35:
+        return drawn
+    big = drawn.resize((max(1, round(drawn.width * k)), max(1, round(drawn.height * k))), Image.LANCZOS)
+    out = Image.new("RGB", base.size, (200, 200, 200))
+    dx = round((a[0] + a[2]) / 2 - (b[0] + b[2]) / 2 * k)
+    dy = round(a[1] - b[1] * k)
+    out.paste(big, (dx, dy))
+    return out
+
+
+def blinks(frames: int, seed: int, fps: float = 24.0) -> list[bool]:
+    """A person's blinks over a scene: every 2-4.5 s on their own rhythm, BLINK_FRAMES long."""
+    import random
+
+    r = random.Random(seed)
+    out = [False] * frames
+    t = r.uniform(.4, BLINK_EVERY[1])
+    while int(t * fps) < frames:
+        for k in range(int(t * fps), min(frames, int(t * fps) + BLINK_FRAMES)):
+            out[k] = True
+        t += r.uniform(*BLINK_EVERY)
+    return out
+
+
+def frames(ch: dict, picture: Path, look: str, states: list[str], shapes: list[str] | None, blink: list[bool],
+           log=lambda m: None) -> list[str]:
+    """The picture of each frame of one cut-out picture: its head in that frame's state ('<front|left|right>_<face>'),
+    its mouth shape (a speaker's, facing front) and its blinks (facing front). Each drawing is made once, each frame's
+    picture once (faces/<picture>/combo/)."""
+    from PIL import Image
+
+    folder, src, box, base = _prepare(ch, picture)
+    new = [st for st in sorted(set(states) - {"front_neutral"}) if not (folder / f"head_{st}.png").exists()]
+    new += ["blink"] if any(blink) and not (folder / "head_blink.png").exists() else []
+    if new:
+        log(f"Vẽ nét mặt {', '.join(new)} cho {(look or 'a person').split(',')[0]}.")
+    heads = {}
+    for st in sorted(set(states) - {"front_neutral"}):
+        turn, face = st.split("_", 1)
+        change = "; ".join(x for x in (TURNS.get(turn, ""), FACES.get(face, "")) if x)
+        d = align(base, Image.open(_draw(ch, folder, st, change, look)).convert("RGB").resize((SIDE, SIDE)))
+        mf = folder / f"mask2_{st}.png"
+        if not mf.exists():
+            (head_region(base, d) if turn != "front" else soft_region(base, d, keep=.15)).save(mf)
+        heads[st] = (d, Image.open(mf).convert("L"), turn != "front")
+    mouth = {}
+    if shapes and any(s != "X" for s in shapes):
+        kit(ch, picture, look, log)
+        m = Image.open(folder / "mouth_region.png").convert("L")
+        mouth = {k: (Image.open(folder / f"head_{k}.png").convert("RGB").resize((SIDE, SIDE)), m) for k in SHAPES}
+    shut = None
+    if any(blink):
+        d = align(base, Image.open(_draw(ch, folder, "blink", BLINK, look)).convert("RGB").resize((SIDE, SIDE)))
+        mf = folder / "mask2_blink.png"
+        if not mf.exists():
+            soft_region(base, d, keep=.3).save(mf)
+        shut = (d, Image.open(mf).convert("L"))
+    (folder / "combo").mkdir(exist_ok=True)
+    out = []
+    for k, st in enumerate(states):
+        mo = (shapes[k] if shapes and k < len(shapes) else "X")
+        front = st.startswith("front_")
+        mo = mo if front and mo in mouth else "X"
+        b = bool(blink[k]) and front and shut is not None
+        if st == "front_neutral" and mo == "X" and not b:
+            out.append(str(picture))
+            continue
+        f = folder / "combo" / f"a_{st}_{mo}_{int(b)}.png"   # (a_: heads aligned)
+        if not f.exists():
+            pic = src
+            if st in heads:
+                d, m, swap = heads[st]
+                pic = _patch(pic, box, d, m, swap)
+            if mo != "X":
+                pic = _patch(pic, box, *mouth[mo])
+            if b:
+                pic = _patch(pic, box, *shut)
+            pic.save(f)
+        out.append(str(f))
+    return out
+
+
+def canvas(pictures: list[str]) -> dict[str, tuple]:
+    """How pictures of one person in several poses are made one size for one image sequence ({picture: (scale, x, W,
+    H)}): each scaled to the same height, the head in the middle (the cut-out's plane stands centred on its picture: the
+    person stays where they stand), the feet on the bottom edge. One picture alone: left as it is."""
+    from PIL import Image
+
+    uniq = sorted(set(pictures))
+    if len(uniq) == 1:
+        return {}
+    ims = {p: Image.open(p) for p in uniq}
+    H = max(im.height for im in ims.values())
+    sc = {p: H / im.height for p, im in ims.items()}
+    cx = {}
+    for p, im in ims.items():
+        b = head_box(im.convert("RGBA"))
+        cx[p] = (b[0] + b[2]) / 2 * sc[p]
+    half = max(max(cx[p], ims[p].width * sc[p] - cx[p]) for p in uniq)
+    W = int(2 * half) + 2
+    return {p: (sc[p], int(round(half - cx[p])), W, H) for p in uniq}
+
+
+def on_canvas(picture: str, how: tuple | None) -> str:
+    """`picture` placed as `how` (canvas) says, saved beside it once; itself when there is nothing to do."""
+    from PIL import Image
+
+    if not how:
+        return picture
+    s_, x, W, H = how
+    f = Path(picture).with_name(f"{Path(picture).stem}__c{W}x{H}_{x}_{int(s_ * 1000)}.png")
+    if not f.exists():
+        im = Image.open(picture).convert("RGBA")
+        im = im.resize((max(1, round(im.width * s_)), H), Image.LANCZOS)
+        c = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        c.paste(im, (x, 0))
+        c.save(f)
+    return str(f)
+
+
+def seen_front(cam: dict, p: dict) -> bool:
+    """Whether the camera sees this person's front (cutout_bpy.side_seen's test)."""
+    import math
+
+    fx, fy = float(p.get("gx") or 0), float(p.get("gy") or 0)
+    n = math.hypot(fx, fy)
+    if n < 1e-6:
+        return True
+    cx, cy = float(cam["x"]) - float(p["x"]), float(cam["y"]) - float(p["y"])
+    return (fx * cx + fy * cy) / n / (math.hypot(cx, cy) or 1) > .45
+
+
+def turn_to(cam: dict, me: dict, them: dict) -> str:
+    """Which way `me` turns their head to look at `them`, as the camera sees it: 'left', 'right' or 'front' (nearly in
+    line)."""
+    dx, dy = float(cam["dir"][0]), float(cam["dir"][1])
+    rx, ry = dy, -dx   # the camera's right on the ground
+
+    def x(p):
+        vx, vy = float(p["x"]) - float(cam["x"]), float(p["y"]) - float(cam["y"])
+        return (vx * rx + vy * ry) / max(.3, vx * dx + vy * dy)
+    d = x(them) - x(me)
+    return "front" if abs(d) < .06 else "right" if d > 0 else "left"
+
+
+def states(beats: list[dict], frames: int, me: dict, people: list[dict], cam: dict, speaking: list[bool] | None = None) -> tuple[list[str], list[str]]:
+    """Each frame's pose and head state ('<front|left|right>_<face>') of one person from their beats (poses.beats_of):
+    a beat holds from its `at` to the next; looking at someone turns the head their way - but a speaker, while their
+    mouth moves, faces front (the drawn mouths are front ones)."""
+    by = {p["who"]: p for p in people}
+    pose, head = [], []
+    k = 0
+    for f in range(frames):
+        while k + 1 < len(beats) and f >= beats[k + 1]["at"] * frames:
+            k += 1
+        b = beats[k]
+        them = by.get(b.get("look") or "") or next((p for w, p in by.items() if (b.get("look") or "~").startswith(w) or w.startswith(b.get("look") or "~")), None)
+        turn = turn_to(cam, me, them) if them and them["who"] != me["who"] else "front"
+        if speaking and f < len(speaking) and speaking[f]:
+            turn = "front"
+        pose.append(b["pose"])
+        head.append(f"{turn}_{b.get('face') or 'neutral'}")
+    return pose, head
