@@ -123,6 +123,16 @@ def same_depth(text: str) -> str:
     return re.sub(r"\bin the far (background|distance)\b", r"in the \1", text)
 
 
+def view_of(description: str) -> str:
+    """Where a place picture looks from, out of its description's first clause ("Bà Tư's tea stall, from the
+    packed-earth road, looking east into the open front of the stall: ..." gives "from the packed-earth road, looking
+    east into the open front of the stall")."""
+    first = description.split(". ")[0].split(":")[0]
+    parts = [x.strip() for x in first.split(",")]
+    rest = [x for x in parts[1:] if x and x != parts[0]]
+    return ", ".join(rest)[:200]
+
+
 def look_alike(a: str, b: str) -> bool:
     """Two sheet descriptions ("A 55-year-old Vietnamese woman, ...") of the same sex within 20 years of age: a video
     model mixes such two up when one is painted into the place and the other comes from a reference."""
@@ -400,6 +410,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     narrator = narrator or element_name(series, "voice", "narrator")
     sheet = {it["who"]: it for it in items if it["type"] == "Character"}
     plate_img = {it["name"]: it["image"] for it in items if it["type"] == "Scene"}
+    plate_view = {it["name"]: view_of(it.get("description") or "") for it in items if it["type"] == "Scene"}
     aj = out / "crowd" / "approved.json"
     approved_crowds = set(json.loads(aj.read_text(encoding="utf-8"))) if aj.exists() else set()
     weight: dict[str, int] = {}   # each person's lines in the whole episode: a main character outranks a villager
@@ -478,7 +489,11 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             else:   # the narrator (if any) is laid over later: everyone seen stays silent
                 mute = ", ".join(_ascii(x) for x in framed)
                 say = (f" {mute}: mouths stay closed the whole shot, silent." if mute and text else "") + " Nobody speaks in this shot."
-            shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {vp}"
+            # after a cut Flow drew the stall's open back and the road behind Ba Tu, who stood behind its counter
+            # facing the road (Tập 5 s031 shot 2): every later shot keeps the place picture's view and what is behind
+            keep = (f"The camera still looks the way @{place_el} does ({plate_view[place_el]}), so behind them is exactly "
+                    f"what that picture shows. " if shots and place_el and not place_note and plate_view.get(place_el) else "")
+            shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
             lines.append({"scene": i + 1, "at": round(t, 2), "seconds": d, "text": text, "callout": sc.get("callout") or "",

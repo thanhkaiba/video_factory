@@ -111,3 +111,10 @@ def test_people_are_never_put_far_off_from_the_place_picture():
                                "a cart in the far distance")
     assert got == "the young woman behind him stays still; Ba Tu in the background waits, a cart in the distance"
     assert flow_pack.same_depth("Ba Tu sits small and far back on the right") == "Ba Tu sits on the right"
+
+
+def test_a_place_pictures_view_is_read_from_its_description():
+    d = ("Bà Tư's tea stall, from the packed-earth road, looking east into the open front of the stall: the plank "
+         "counter with the telephone. An open-sided village tea stall.")
+    assert flow_pack.view_of(d) == "from the packed-earth road, looking east into the open front of the stall"
+    assert flow_pack.view_of("Bà Tư's tea stall, Bà Tư's tea stall, seen looking west from inside it") == "seen looking west from inside it"
