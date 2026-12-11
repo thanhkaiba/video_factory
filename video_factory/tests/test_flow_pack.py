@@ -132,3 +132,26 @@ def test_the_first_shot_also_keeps_the_place_pictures_view():
 def test_nobody_is_drawn_smaller_for_standing_behind():
     from video_factory.app.flow_pack import same_depth
     assert same_depth("Ba Suu smaller behind him on the left") == "Ba Suu behind him on the left"
+
+
+def test_the_layout_decides_who_is_in_the_picture():
+    # s085: a close-up of Cuong counted Hanh far behind him in the camera cone; s062: the insert of Cuong's wrist
+    # shows Ba Suu beyond it in the layout
+    people = [{"who": "Cuong (ao trang)", "x": 7, "y": 7.8}, {"who": "Hanh", "x": 4.6, "y": 6.6},
+              {"who": "Ba Suu", "x": 6.7, "y": 7.3}]
+    cam = {"x": 8.6, "y": 7.8, "dir": [-1, 0], "hfov": 30}
+    close = {"shot": "close", "staged": {"frame": "close", "camera": cam, "present": people, "on": "Cuong (ao trang)"},
+             "layout": [{"who": "Cuong (ao trang)"}, {"who": "Cuong"}]}
+    assert flow_pack._in_frame(close, {}) == ["Cuong (ao trang)"]
+    insert = {"shot": "object", "staged": {"frame": "insert", "camera": cam, "present": people, "on": "Cuong (ao trang)"},
+              "layout": [{"who": "Ba Suu"}, {"who": "a stranger nobody staged"}]}
+    assert flow_pack._in_frame(insert, {}) == ["Cuong (ao trang)", "Ba Suu"]
+
+
+def test_a_shot_from_another_side_or_another_place_is_not_told_to_look_like_the_clip_picture():
+    import inspect
+    src = inspect.getsource(flow_pack.plan)
+    # s085 shot 3 (from the road) was told to look the way the behind-the-counter picture does
+    assert "own_el != place_el" in src
+    # s085 shot 2: Thinh on the mine's telephone was staged at the empty stall
+    assert "This shot is in another place" in src

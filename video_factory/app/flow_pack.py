@@ -183,10 +183,26 @@ def _in_frame(sc: dict, stand_in: dict[str, str]) -> list[str]:
     of slack), with the shot's subject and over-the-shoulder person always in. Without a camera, everyone present.
     Tập 5's telephone insert listed the four people at the stall as "the only people who appear" (2026-12-11)."""
     st = sc.get("staged") or {}
+    here = _present(sc, stand_in)
+    # the storyboard's layout is the picture the director placed people in: trust it over the camera cone, which
+    # counted Hanh and Nguoi lang 2 standing far behind a close-up of Cuong (Tập 5 s085: the words-only Nguoi lang 2
+    # gave Cuong his grey suit jacket) and dropped Ba Suu the insert of Cuong's wrist shows beyond it (s062)
+    lay = [stand_in.get(q.get("who") or "", q.get("who") or "") for q in sc.get("layout") or [] if isinstance(q, dict)]
+    lay = [w for w in lay if w]
+    if lay:
+        keep = [stand_in.get(st.get(k) or "", st.get(k) or "") for k in ("on", "over")]
+        dressed = {_base(x): x for x in here if "(" in x}
+        out = []
+        known = {_base(x) for x in here}
+        keep = [x for x in keep if x and _base(x) in known]   # "on" may be a thing (the telephone), never cast
+        for w in keep + lay:
+            w = dressed.get(w, w) if "(" not in w else w
+            if w not in out and (_base(w) in known or w in keep):
+                out.append(w)
+        return one_each(out)
     if st.get("frame") == "insert" or sc.get("shot") == "object":
         return []
     cam = st.get("camera") or {}
-    here = _present(sc, stand_in)
     if not cam.get("dir") or not cam.get("hfov"):
         return here
     dx, dy = cam["dir"]
@@ -413,6 +429,7 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     sheet = {it["who"]: it for it in items if it["type"] == "Character"}
     plate_img = {it["name"]: it["image"] for it in items if it["type"] == "Scene"}
     plate_view = {it["name"]: view_of(it.get("description") or "") for it in items if it["type"] == "Scene"}
+    people = {_base(c.get("name") or "") for c in cast.load(cid)} - {""}   # a Character sheet may be a thing (the telephone)
     aj = out / "crowd" / "approved.json"
     approved_crowds = set(json.loads(aj.read_text(encoding="utf-8"))) if aj.exists() else set()
     weight: dict[str, int] = {}   # each person's lines in the whole episode: a main character outranks a villager
@@ -435,6 +452,15 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             d = seconds_of(sc, audio / f"{i:03d}.wav", flow_narrates)
             here = _present(sc, stand_in)
             framed = _in_frame(sc, stand_in)
+            st = sc.get("staged") or {}
+            on = stand_in.get(st.get("on") or "", st.get("on") or "")
+            # the subject is not at this place at all: the storyboard had no picture for where he is and staged the
+            # scene at the stall with nobody there (Tập 5 s085: Thinh on the mine's telephone became "no person, the
+            # road is empty"); the director's own picture words for the shot say where it is
+            away = (_base(on) in people and not any(_base(on) == _base(x) for x in here)
+                    and bool(sc.get("image_prompt")))
+            if away:
+                framed = [on]
             for n in framed:
                 seen_n[n] = seen_n.get(n, 0) + 1
                 if n not in cast_seen:
@@ -448,8 +474,6 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                     place_el = skip[own]
                     seen_from = str((sc.get("staged") or {}).get("view") or (sc.get("setup") or "").split("|")[-1]).replace("_", " ")
                     place_note = f"@{place_el} shows this same place from another side; this clip sees it {seen_from}, the same buildings and trees."
-            st = sc.get("staged") or {}
-            on = stand_in.get(st.get("on") or "", st.get("on") or "")
             if on:
                 subject[on] = subject.get(on, 0) + 1
             over = stand_in.get(st.get("over") or "", st.get("over") or "")
@@ -459,15 +483,30 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             vp = sc.get("video_prompt") or ""
             for label, x in stand_in.items():
                 vp = vp.replace(label, _ascii(x))
-            for n in here:
+            for n in here + ([on] if away else []):
                 vp = vp.replace(_base(n), _ascii(n))
             if not on:   # a wide shot names no subject: the one doing its movement is the first person its sentence names
                 pos = {n: vp.find(_ascii(n)) for n in framed if _ascii(n) in vp}
                 if pos:
                     actor = min(pos, key=pos.get)
                     subject[actor] = subject.get(actor, 0) + 1
-            notes = director(sc, stand_in, here)
-            who = _speaker(sc, here)
+            if away:   # its checks were written for the empty stall, not for the director's picture
+                elsewhere = str(sc["image_prompt"])
+                for n in [on] + here:
+                    elsewhere = elsewhere.replace(_base(n), _ascii(n))
+                notes = f"This shot is in another place, not at @{place_el or 'the place'}: {elsewhere}".rstrip() + " " \
+                    + director(dict(sc, tests=[], place_sound=""), stand_in, [on])
+                notes = notes.strip()
+            else:
+                notes = director(sc, stand_in, here)
+                if st.get("frame") == "insert" or sc.get("shot") == "object":
+                    # an insert says nothing of who is beyond the thing it shows: s062's wrist insert lost Ba Suu
+                    beyond = [f"{_ascii(w)} {where_words(q)}" for q in sc.get("layout") or [] if isinstance(q, dict)
+                              for w in [stand_in.get(q.get("who") or "", q.get("who") or "")]
+                              if w in framed and w != on and _ascii(w) not in notes]
+                    if beyond:
+                        notes = (notes + " Beyond it, softly out of focus: " + "; ".join(beyond) + ".").strip()
+            who = _speaker(sc, here + ([on] if away else []))
             text = _quote(sc.get("narration") or "")
             if who:
                 talk = True
@@ -495,9 +534,20 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
             # facing the road (Tập 5 s031 shot 2), and a first shot that is a close-up never started on the place
             # picture at all: Ba Suu shouted in front of village houses, not the stall (s060 shot 1): every shot keeps
             # the place picture's view and what is behind
-            keep = (f"The camera {'still ' if shots else ''}looks the way @{place_el} does ({plate_view[place_el]}), so "
-                    f"behind them is exactly what that picture shows. "
-                    if place_el and not place_note and plate_view.get(place_el) else "")
+            # a shot staged from another side of the place (its own plate is another picture) was told to look the way
+            # the clip's picture does: Tập 5 s085 shot 3, over Cuong's shoulder from the road, was set behind the counter
+            own_el = plates.get(f.stem, "") if f else ""
+            if away:
+                keep = ""
+            elif place_el and own_el and own_el != place_el and plate_view.get(own_el) and not st.get("auto"):
+                # (a view the restager moved by itself - "camera was in banyan canopy" - is not the director's: s062
+                # shot 2's picture and checks are still over Cuong's shoulder from the road)
+                keep = (f"The camera now looks at this same place from another side ({plate_view[own_el]}): the same "
+                        f"buildings and trees as in @{place_el}, seen from there. ")
+            else:
+                keep = (f"The camera {'still ' if shots else ''}looks the way @{place_el} does ({plate_view[place_el]}), so "
+                        f"behind them is exactly what that picture shows. "
+                        if place_el and not place_note and plate_view.get(place_el) else "")
             shots.append(f"Shot {len(shots) + 1} ({t:.1f}-{t + d:.1f}s): {'hard cut to ' if shots else ''}{cam}. {keep}{vp}"
                          + (f" {notes}" if notes else "") + say)
             when = when or str(st.get("time") or "")
