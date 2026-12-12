@@ -21,9 +21,10 @@ import re
 import sys
 from pathlib import Path
 
-PERSON = (r"\b[Tt]he\s+(?:(?:young|old|older|elderly|stocky|thin|tall|short|middle-aged|fat|plump|bald|two|three|"
-          r"other|second|first)\s+)*(?:man|woman|men|women|boy|girl|lady|ladies|villager|villagers|customer|customers|"
-          r"stranger|neighbour|neighbor)\b(?!['’])(?:\s+in\s+(?!the\b)[a-z]+)?")
+ADJ = (r"young|old|older|elderly|middle-aged|stocky|thin|tall|short|fat|plump|bald|big|burly|heavy|heavy-set|lean|"
+       r"slim|skinny|stooped|hunched|village|grey-haired|white-haired|two|three|other|second|first")
+PERSON = (rf"\b(?:[Tt]he|[Aa]n?)\s+(?:(?:{ADJ})\s+)*(?:man|woman|men|women|boy|girl|lady|ladies|villager|villagers|"
+          r"customer|customers|stranger|neighbour|neighbor)\b(?!['’]\s*side)(?:['’]s)?(?:\s+in\s+(?!the\b)[a-z]+)?")
 MAX_CHARACTERS = 2
 
 

@@ -1036,12 +1036,24 @@ def beside(plan: dict, at: tuple[float, float], k: int) -> tuple[float, float]:
     return (at[0] + d, at[1])
 
 
-def one_body(people: dict[str, dict], who: str) -> None:
-    """One person on the floor however many outfits the story gives them: a move of "Cường (áo trắng)" takes the
-    place of "Cường" (Tập 5 scenes 56-96 had both standing at the stall, two Cuongs in every check)."""
+def one_body(people: dict[str, dict], who: str) -> str:
+    """One person on the floor however many outfits the story gives them (Tập 5 scenes 56-96 had "Cường" and
+    "Cường (áo trắng)" both standing at the stall, two Cuongs in every check). The name to move: the outfit name wins
+    whichever comes last - a plain "Cường" moved after "Cường (áo trắng)" is still him in the white shirt (a re-stage
+    once left scene 64 with a plain Cuong on the stool and the white shirt gone)."""
     base = who.split(" (")[0].strip()
-    for w in [w for w in people if w != who and w.split(" (")[0].strip() == base]:
-        people.pop(w)
+    same = [w for w in people if w != who and w.split(" (")[0].strip() == base]
+    keep = who if "(" in who or not any("(" in w for w in same) else next(w for w in same if "(" in w)
+    for w in same + [who]:
+        if w != keep and w in people:
+            people.pop(w)
+    return keep
+
+
+def wanted_here(who: str, here: dict) -> bool:
+    """Whether a wanted person stands here under any of their names (outfits)."""
+    base = who.split(" (")[0].strip()
+    return who in here or any(w.split(" (")[0].strip() == base for w in here)
 
 
 def free_spots(plan: dict, who: str, taken: list[tuple[float, float]]) -> dict[str, dict]:
@@ -1096,7 +1108,9 @@ def _apply_stage(sb: dict, plans: dict, staged: dict[int, dict], aspect: float, 
                 continue
             spot = (plan.get("spots") or {}).get(cast.slug(str(m.get("spot") or ""))) if m.get("spot") else None
             at = (spot["x"], spot["y"]) if spot else (float(m.get("x") or 0), float(m.get("y") or 0))
-            one_body(s["people"], who)
+            who = one_body(s["people"], who)
+            if spot and cast.slug(str(m.get("spot"))) not in free_spots(plan, who, []):   # scene 39: a customer at Ba Tu's own place
+                issues.append(f"scene {i}: {who} is put at '{m.get('spot')}' ({spot.get('about')}), another person's place")
             taken = [q for w, q in s["people"].items() if w != who and abs(q["x"] - at[0]) < .3 and abs(q["y"] - at[1]) < .3]
             if spot and taken:   # two people given one spot: the second stands beside it
                 at = beside(plan, at, len(taken))
@@ -1646,7 +1660,7 @@ def _autofix(sb: dict, plans: dict, staged: dict[int, dict], aspect: float) -> t
         plan = plans[sc["place"]]
         here = {q["who"]: q for q in st["present"]}
         for w in st.get("want") or []:
-            if w in here or not here:
+            if wanted_here(w, here) or not here:
                 continue
             mate = here.get(st.get("on") or "") or next((here[v] for v in st["want"] if v in here), None) or next(iter(here.values()))
             taken = [(q["x"], q["y"]) for q in here.values()]

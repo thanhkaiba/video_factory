@@ -226,7 +226,7 @@ def test_a_counter_between_the_camera_and_the_people_is_said():
     assert "Ba Tu on one side of it, Cuong, Ba Suu on the other" in got
     keeper = dict(plan, spots={"tu": {"x": 8.5, "y": 7.6, "about": "Bà Tư behind the counter"}})
     across = flow_pack.sides_words(behind, keeper, {}, ["Cường", "Bà Sửu"])
-    assert "Cuong, Ba Suu stand in front of the worn plank counter, on the customers' side, never behind it" in across
+    assert "Cuong, Ba Suu stand in front of the worn plank counter, never behind it" in across
     assert "The camera is behind the worn plank counter" in across
     assert flow_pack.sides_words(behind, plan, {}, ["Cường"]) == ""   # one person, no keeper's side to name
     assert flow_pack.sides_words(behind, None, {}, ["Bà Tư", "Cường"]) == ""
@@ -247,6 +247,7 @@ def test_the_clip_check_flags_what_the_owner_saw():
         {"who": "Ba Tu", "side": "behind", "hair": "covered", "clothes": "lilac"},
         {"who": "Ba Tu", "side": "front", "hair": "covered", "clothes": "lilac"},
         {"who": "Cuong", "side": "behind", "hair": "black", "clothes": "white shirt"},
+        {"who": "Ba Suu", "side": "front", "hair": "grey-streaked", "clothes": "mustard blouse"},
         {"who": "unknown", "side": "front", "hair": "black", "clothes": "maroon blouse"}]}]
     got = " | ".join(flow_check.judge(exp, seen, {"cuong"}))
     for bit in ("thừa 1 người lạ", "ba tu xuất hiện hai lần", "2 cái điện thoại", "ban ngày", "cuong tóc đen",

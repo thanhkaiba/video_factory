@@ -104,8 +104,12 @@ def stand_ins(sb: dict, cid: int, pool: list[dict] | None = None, looks: dict[st
             near.setdefault(w, set()).update(x for x in here if x != w)
             beside.setdefault(w, set()).update(x for x in allw if x not in here)
     pool = cutout_scene.extras(cid) if pool is None else pool
-    out: dict[str, str] = {}
+    # a video already made keeps who played whom (storyboard "stand_in_pin": Tập 5 keeps Nguoi lang 4 in the queue,
+    # the clips s005, s009, s062, s070 have him)
+    out: dict[str, str] = {k: v for k, v in (sb.get("stand_in_pin") or {}).items() if k in count}
     for label in sorted(count, key=lambda k: (-count[k], k)):
+        if label in out:
+            continue
         known = set().union(*[features(looks.get(n) or looks.get(_base(n)) or "") for n in beside.get(label, ())] or [set()])
         unlike = [p for p in pool if not (features(p.get("look") or "") & known)]
         taken = {out[x] for x in near.get(label, ()) if x in out}
@@ -175,14 +179,22 @@ def view_of(description: str) -> str:
     return ", ".join(rest)[:200]
 
 
-NOUN = re.compile(r"\b[Tt]he\s+((?:(?:young|old|older|elderly|middle-aged|stocky|thin|tall|short|plump|fat|bald)\s+)*)"
-                  r"(man|woman|lady|boy|girl)\b(?!['’])(?:\s+in\s+(?!the\b)([a-z]+))?")
+AGE_WORDS = {"young", "old", "older", "elderly", "middle-aged"}
+BUILD = {"big": r"big|burly|heavy|heavy-set|large|stocky|broad", "burly": r"burly|big|heavy|heavy-set|broad",
+         "heavy": r"heavy|heavy-set|burly|stout", "stocky": r"stocky|thickset|squat", "thin": r"thin|skinny|bony|lean",
+         "skinny": r"skinny|thin|bony", "lean": r"lean|thin|wiry", "slim": r"slim|slender|thin", "tall": r"tall",
+         "short": r"short", "plump": r"plump|round|chubby", "fat": r"fat|plump|heavy", "stooped": r"stooped|hunched|bent",
+         "hunched": r"hunched|stooped", "bald": r"bald", "grey-haired": r"grey|gray|salt-and-pepper|white",
+         "white-haired": r"white|silver"}
+ADJ = "|".join(sorted(AGE_WORDS | set(BUILD) | {"village", "two", "three", "other"}, key=len, reverse=True))
+NOUN = re.compile(rf"\b([Tt]he|[Aa]n?)\s+((?:(?:{ADJ})\s+)*)(man|woman|lady|boy|girl)\b(['’]s)?(?:\s+in\s+(?!the\b)([a-z]+))?")
 
 
 def name_people(text: str, framed: list[str], looks: dict[str, str]) -> str:
-    """The director's "the young woman", "the old man in indigo" turned into the one person in the shot it can mean
-    (sex, age, build and colour from their sheet); left as it is when none or two fit, for prompt_check to stop. Flow
-    cannot tell who a common noun is and drew a stranger for it (Tập 5 s038, s020: 9 of the 18 faulty clips)."""
+    """The director's "the young woman", "the burly man", "the old man in indigo" turned into the one person in the
+    shot it can mean (sex and age from their sheet, build from its body sentence only - s004's "thin old man" took
+    Nguoi lang 2 for his thin goatee - and colour from anywhere); left as it is when none or two fit, for prompt_check
+    to stop. Flow cannot tell who a common noun is and drew a stranger for it (Tập 5 s038, s020)."""
     def sex_age(d: str):
         m = re.search(r"(\d+)-year-old[^,.]*?\b(woman|man|girl|boy)\b", d or "", re.I)
         return (m.group(2).lower() in ("woman", "girl"), int(m.group(1))) if m else None
@@ -195,19 +207,23 @@ def name_people(text: str, framed: list[str], looks: dict[str, str]) -> str:
         age = sa[1]
         if noun in ("boy", "girl") and age >= 18 or noun not in ("boy", "girl") and age < 16:
             return False
+        body = next((s for s in re.split(r"(?<=\.)\s+", d) if "year-old" in s), d)   # "A 50-year-old man, tall and burly."
         for a in adj:
+            a = a.lower()
             if a == "young" and age >= 40 or a in ("old", "older", "elderly") and age < 55:
                 return False
             if a == "middle-aged" and not 38 <= age <= 60:
                 return False
-            if a not in ("young", "old", "older", "elderly", "middle-aged") and not re.search(rf"\b{a}\b", d, re.I):
+            if a in BUILD and not re.search(rf"\b(?:{BUILD[a]})\b", d if a.endswith("-haired") else body, re.I):
                 return False
         return not colour or bool(re.search(rf"\b{colour}\b", d, re.I))
 
     def one(m: re.Match) -> str:
-        adj, noun, colour = m.group(1).split(), m.group(2).lower(), m.group(3) or ""
+        adj, noun, poss, colour = m.group(2).split(), m.group(3).lower(), m.group(4) or "", m.group(5) or ""
+        if any(a.lower() in ("two", "three", "other") for a in adj):
+            return m.group(0)
         who = [w for w in framed if fits(w, adj, noun, colour)]
-        return _ascii(who[0]) if len(who) == 1 else m.group(0)
+        return _ascii(who[0]) + poss if len(who) == 1 else m.group(0)
     return NOUN.sub(one, text)
 
 
@@ -336,6 +352,23 @@ def keeper_side(plan: dict | None, lm: dict) -> tuple[int, list[str]]:
     return sign, about
 
 
+def side_thing(plan: dict, lm: dict, sign: int) -> str:
+    """The nearest sizeable thing on one side of a divider, to name that side by ("the packed-earth road side", "the
+    bamboo shelf of clay jars side"): "the customers' side" was itself a word for people Flow could draw."""
+    across, along, c0, a0, half, length = _axes(lm)
+    best, dist = "", 1e9
+    for o in plan.get("landmarks") or []:
+        if o is lm or float(o.get("z") or 0) > 0.5 or float(o.get("w") or 0) * float(o.get("d") or 0) < 0.5:
+            continue
+        v = float(o.get(across) or 0) - c0
+        # facing it across its length (a bench off its end is no name for that side)
+        if (v > 0) != (sign > 0) or abs(v) <= half + 0.3 or abs(float(o.get(along) or 0) - a0) > length + 0.5:
+            continue
+        if abs(v) < dist:
+            best, dist = str(o.get("what") or ""), abs(v)
+    return best
+
+
 def sides_of(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list[str]) -> list[dict]:
     """Which side of a divider (see dividers()) each person in the shot stands on, from the place's floor plan.
     [{"what", "front": [...], "behind": [...], "cam": "front"|"behind"|"along"}]: "behind" is the keeper's side (a spot
@@ -364,10 +397,19 @@ def sides_of(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: list
                 side.setdefault(1 if v > 0 else -1, []).append(who)
         if not side:
             continue
-        cv = float(cam[across]) - c0 if cam.get(across) is not None else 0.0
+        def cam_side(c: dict) -> str:
+            if c.get(across) is None:
+                return ""
+            cv = float(c[across]) - c0
+            return "along" if abs(cv) <= half else "behind" if (cv > 0) == (sign > 0) else "front"
+        shot_cam = cam_side(st.get("camera") or {})
+        plate_cam = cam_side(cam)
         if sign:
             got = {"what": str(lm.get("what") or "counter"), "front": side.get(-sign, []), "behind": side.get(sign, []),
-                   "cam": "along" if abs(cv) <= half else "behind" if (cv > 0) == (sign > 0) else "front"}
+                   # the plate's camera and the shot's on different sides: no words about the camera at all (s034
+                   # said "past Ba Tu's shoulder" and "the counter between the camera and Ba Tu" in one shot)
+                   "cam": plate_cam if not shot_cam or shot_cam == plate_cam else "",
+                   "front_lm": side_thing(plan, lm, -sign), "behind_lm": side_thing(plan, lm, sign)}
         else:
             got = {"what": str(lm.get("what") or "counter"), "a": side.get(1, []), "b": side.get(-1, [])}
             if not (got["a"] and got["b"]):
@@ -392,14 +434,16 @@ def sides_words(sc: dict, plan: dict | None, stand_in: dict[str, str], framed: l
         what = s["what"]
         if "front" in s:
             front, behind = s["front"], s["behind"]
+            fw = f", on the {s['front_lm']} side" if s.get("front_lm") else ""
+            bw = f", on the {s['behind_lm']} side" if s.get("behind_lm") else ""
             if front and behind:
-                out.append(f"{names(front)} {verb(front)} in front of the {what}, on the customers' side; {names(behind)} "
-                           f"{verb(behind)} behind it, on the keeper's side; nobody crosses it, and there is only one {what}.")
+                out.append(f"{names(front)} {verb(front)} in front of the {what}{fw}; {names(behind)} "
+                           f"{verb(behind)} behind it{bw}; nobody crosses it, and there is only one {what}.")
             elif front:
-                out.append(f"{names(front)} {verb(front)} in front of the {what}, on the customers' side, never behind it; "
+                out.append(f"{names(front)} {verb(front)} in front of the {what}{fw}, never behind it; "
                            f"there is only one {what}.")
             else:
-                out.append(f"{names(behind)} {verb(behind)} behind the {what}, on the keeper's side, never in front of it; "
+                out.append(f"{names(behind)} {verb(behind)} behind the {what}{bw}, never in front of it; "
                            f"there is only one {what}.")
             if s["cam"] == "behind" and front:
                 out.append(f"The camera is behind the {what}, looking out over it: the {what} is in the near foreground "
@@ -490,26 +534,75 @@ def crowd_spec(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str,
     return best
 
 
-DRAWN = ("people", "plate", "light", "sides", "place")   # what a crowd plate is painted from
+def _light_kind(light: str) -> str:
+    l = (light or "").lower()
+    return "night" if "night" in l else "dusk" if ("dusk" in l or "evening" in l) else "day"
 
 
-def write_crowd_spec(folder: Path, key: str, spec: dict, approved: set[str]) -> bool:
-    """Write a crowd plate's spec; a plate approved for an older spec loses its approval when anything it is painted
-    from changed (Tập 5 s141: approved by name, the plate of the old spec stayed in use after the spec moved Ba Tu).
-    True when the approval was taken away."""
-    f = folder / f"{key}.json"
-    drawn = lambda s: json.dumps({k: s.get(k) for k in DRAWN}, ensure_ascii=False, sort_keys=True)
-    old = None
-    if f.exists():
-        try:
-            old = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError:
-            old = None
-    f.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
-    if key in approved and old is not None and drawn(old) != drawn(spec):
-        approved.discard(key)
+def drawn(spec: dict) -> dict:
+    """What a crowd plate is painted from: the people and where they stand, the place picture, day or night, and who
+    is on which side - not the wording (a reworded side sentence took the approval of 8 good plates). A part the spec
+    does not have (older specs had no light, no sides) is None."""
+    light = spec.get("light")
+    return {"people": sorted([str(p.get("who")), str(p.get("where") or "")] for p in spec.get("people") or []),
+            "plate": spec.get("plate"), "place": spec.get("place"),
+            "light": _light_kind(str(light)) if light else None, "sides": spec.get("sides_of")}
+
+
+def load_approved(folder: Path) -> dict[str, dict]:
+    """{plate key: drawn() of the spec it was painted from}. approved.json is a plain list of keys (as the owner's
+    approvals were written): each is tied to the spec on disk next to it, the one the plate was drawn from - which
+    write_crowd_spec() never overwrites once approved."""
+    f = folder / "approved.json"
+    if not f.exists():
+        return {}
+    out = {}
+    for k in json.loads(f.read_text(encoding="utf-8")):
+        sf = folder / f"{k}.json"
+        if sf.exists():
+            try:
+                out[k] = drawn(json.loads(sf.read_text(encoding="utf-8")))
+            except ValueError:
+                pass
+    return out
+
+
+def crowd_ok(approved: dict[str, dict], key: str, spec: dict) -> bool:
+    """The plate approved for `key` still fits `spec`: every part the approved spec had is the same."""
+    if key not in approved:
+        return False
+    new = drawn(spec)
+    return all(v is None or new.get(k) == v for k, v in approved[key].items())
+
+
+def write_crowd_spec(folder: Path, key: str, spec: dict, approved: dict[str, dict]) -> bool:
+    """Write a crowd plate's spec. An approved plate whose spec changed in what is drawn is held (True): its own spec
+    file stays (the one it was painted from) and the new spec waits as <key>.pending.json for the plate to be drawn
+    again. Approvals are never edited here (Tập 5 s141: approved by name, the plate of the old spec stayed in use)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if key in approved and not crowd_ok(approved, key, spec):
+        (folder / f"{key}.pending.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
         return True
+    if key not in approved:
+        (folder / f"{key}.json").write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / f"{key}.pending.json").unlink(missing_ok=True)
     return False
+
+
+def crowd_people(scenes_of_clip: list[dict], crowd: list[str], stand_in: dict[str, str], view: str) -> list[str]:
+    """Who a crowd plate may hold: the crowd people framed in a scene seen from the plate's own side. s141's Ba Suu,
+    only in shot 3 from the road, was painted into the plate behind the counter, where the script has nobody."""
+    if not view:
+        return crowd
+    seen = set()
+    for sc in scenes_of_clip:
+        if (sc.get("staged") or {}).get("view") != view:
+            continue
+        st = sc.get("staged") or {}
+        for w in [q.get("who") for q in sc.get("layout") or [] if isinstance(q, dict)] + [st.get("on"), st.get("over")]:
+            if w:
+                seen.add(stand_in.get(w, w))
+    return [x for x in crowd if x in seen]
 
 
 def short_look(description: str) -> str:
@@ -763,9 +856,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
     plate_img = {it["name"]: it["image"] for it in items if it["type"] == "Scene"}
     plate_view = {it["name"]: view_of(it.get("description") or "") for it in items if it["type"] == "Scene"}
     people = {_base(c.get("name") or "") for c in cast.load(cid)} - {""}   # a Character sheet may be a thing (the telephone)
-    aj = out / "crowd" / "approved.json"
-    approved_crowds = set(json.loads(aj.read_text(encoding="utf-8"))) if aj.exists() else set()
-    unapproved: list[str] = []   # crowd plates whose spec changed since they were approved: drawn again, looked at again
+    approved_crowds = load_approved(out / "crowd")
+    held_crowds: list[str] = []   # approved plates whose spec changed in what is drawn: drawn again, looked at again
     weight: dict[str, int] = {}   # each person's lines in the whole episode: a main character outranks a villager
     for sc in scenes:
         w = _speaker(sc, _present(sc, stand_in))
@@ -926,9 +1018,14 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                                        (sheet.get(r) or {}).get("description") or "") for r in refd if r in cast_seen)]
         key = name if crowd == everyone_else else f"{name}_v2"   # a plate drawn before the rule keeps its own name
         crowd_el = ""
+        # the scenes seen on the clip's place picture: the crowd plate is that picture with people painted in
+        on_plate = [i for i in idx if (lambda g: g is not None and f0 is not None and g.stem == f0.stem)(sets.scene_plate(cid, scenes[i]))] \
+            if (f0 := sets.scene_plate(cid, scenes[idx[0]])) is not None else []
+        on_plate = on_plate or idx[:1]
+        same_view = [dict(scenes[i], staged={**(scenes[i].get("staged") or {}), "view": "plate"}) for i in on_plate]
+        crowd = crowd_people(same_view, crowd, stand_in, "plate")
         if crowd and place_el:
-            view0 = str((scenes[idx[0]].get("staged") or {}).get("view") or "")
-            spots = crowd_spec([scenes[i] for i in idx], crowd, stand_in, view0)
+            spots = crowd_spec(same_view, crowd, stand_in)
             crowd_el = element_name(series, "crowd", key)
             (out / "crowd").mkdir(exist_ok=True)
             spec = {
@@ -943,13 +1040,15 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 "sides": " ".join(dict.fromkeys(w for w in (sides_words(
                     scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
                     [x for x in _in_frame(scenes[i], stand_in) if x in crowd or x in refd])
-                    for i in idx if (scenes[i].get("staged") or {}).get("view", "") == view0) if w)),
+                    for i in on_plate) if w)),
+                "sides_of": [s for i in on_plate
+                             for s in sides_of(scenes[i], plans.get(scenes[i].get("place") or ""), stand_in,
+                                               [x for x in _in_frame(scenes[i], stand_in) if x in crowd or x in refd])],
                 # the plate is painted on the place picture, which is daytime: s162's clip opened in daylight
                 "light": clip_light(shots, when)}
             if write_crowd_spec(out / "crowd", key, spec, approved_crowds):
-                aj.write_text(json.dumps(sorted(approved_crowds), ensure_ascii=False), encoding="utf-8")
-                unapproved.append(key)
-            if key not in approved_crowds:
+                held_crowds.append(key)
+            if not crowd_ok(approved_crowds, key, spec):
                 crowd_el = ""
         if crowd_el:   # painted people are not described again: s141's painted Ba Tu came out twice (owner, 2026-12-12)
             words = [painted_words(x, (sheet.get(x) or {}).get("description") or "", crowd_el) if x in crowd else w
@@ -974,6 +1073,8 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                       + ([f"{narrator}"] if narrated else []),
                       "described": [x for x in cast_seen + voiced if x not in refd]})
     (out / "clips.json").write_text(json.dumps(clips, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "crowd").mkdir(exist_ok=True)
+    (out / "crowd" / "held.json").write_text(json.dumps(held_crowds), encoding="utf-8")
     # the still scenes: one picture each with everyone the storyboard places in it, drawn on the place's picture
     still_list = []
     for i in stills(sb, first, last, pinned):
@@ -1001,7 +1102,10 @@ def lint(out: Path, staging: list[dict] | None = None) -> dict:
     """Both checks on what plan() wrote: the storyboard's staging (staging_check, given) and every prompt
     (prompt_check), into out/lint.json: {"staging": [...], "prompts": {clip: [...]}}."""
     from . import prompt_check
-    got = {"staging": staging or [], "prompts": prompt_check.check_dir(out)}
+    hj = out / "crowd" / "held.json"
+    got = {"staging": staging or [], "prompts": prompt_check.check_dir(out),
+           # approved crowd plates whose spec changed in what is drawn: not used until drawn again (not a fault)
+           "crowd_held": json.loads(hj.read_text(encoding="utf-8")) if hj.exists() else []}
     (out / "lint.json").write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")
     return got
 
@@ -1032,6 +1136,8 @@ def main(argv: list[str]) -> int:
         print(f"DÀN CẢNH cảnh {f['scene']}: " + " | ".join(f["faults"]), file=sys.stderr)
     for clip, fl in got["prompts"].items():
         print(f"PROMPT {clip}: " + " | ".join(fl), file=sys.stderr)
+    if got["crowd_held"]:
+        print("ẢNH ĐÁM ĐÔNG cần vẽ lại (spec đổi): " + ", ".join(got["crowd_held"]), file=sys.stderr)
     bad = bool(got["staging"] or got["prompts"])
     if bad:
         print(f"{len(got['staging'])} cảnh lỗi dàn cảnh, {len(got['prompts'])} prompt lỗi: xem {out / 'lint.json'}",

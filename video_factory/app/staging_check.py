@@ -20,7 +20,8 @@ from .dreamina_pack import _base, _channel
 from .flow_pack import _axes, dividers, features as _features, keeper_side, stand_ins
 
 
-def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None) -> list[str]:
+def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[str, str] | None = None,
+           pinned: set[str] | None = None) -> list[str]:
     """The staging faults of one scene. `looks` holds everyone's description (named cast and the villagers who stand
     in for the nameless), by name."""
     looks = looks or {}
@@ -35,6 +36,17 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
         if one in seen and seen[one] != who:
             out.append(f"{one} is present twice, as '{seen[one]}' and '{who}'")
         seen.setdefault(one, who)
+    # two people on one spot (scenes 34-38: Lam and the old villager both at (7.3, 7.3))
+    for k, q in enumerate(present):
+        for r in present[k + 1:]:
+            if abs(float(q.get("x") or 0) - float(r.get("x") or 0)) < 0.25 and abs(float(q.get("y") or 0) - float(r.get("y") or 0)) < 0.25:
+                out.append(f"{q['who']} and {r['who']} stand on the same spot ({float(q.get('x') or 0):.1f}, {float(q.get('y') or 0):.1f})")
+    # the shot's subject is not there (a re-stage once lost "Cường (áo trắng)" from his own close-up, scene 64)
+    on = str(st.get("on") or "")
+    names = {_base(stand_in.get(q["who"], q["who"])) for q in present} | {_base(q["who"]) for q in present}
+    if on and _base(stand_in.get(on, on)) not in names and not sc.get("image_prompt") and (
+            "(" in on or on in looks or _base(on) in looks or on in stand_in or on in stand_in.values()):
+        out.append(f"the shot is on {on}, who is not present")
     for q in present:
         who, x, y = q["who"], float(q.get("x") or 0), float(q.get("y") or 0)
         # standing in a thing's own footprint (sitting on a seat is fine)
@@ -55,13 +67,18 @@ def faults(sc: dict, plan: dict | None, stand_in: dict[str, str], looks: dict[st
             v = {"x": x, "y": y}[across] - c0
             if abs({"x": x, "y": y}[along] - a0) <= length + 0.5 and abs(v) >= half / 2 and (v > 0) == (sign > 0):
                 keepers = " ".join(about)
-                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers:
+                said = " ".join([str(sc.get("image_prompt") or "")] + [str(x.get("what") or "") for x in sc.get("tests") or []
+                                                                       if isinstance(x, dict)])
+                meant = any(_base(who) in s and re.search(rf"\b(inside the|behind the {re.escape(str(lm.get('what') or ''))}|"
+                                                          r"before the [^.;]*shelf)", s, re.I)
+                            for s in re.split(r"(?<=[.;])\s+", said))
+                if _base(who) not in keepers and _base(stand_in.get(who, who)) not in keepers and not meant:
                     out.append(f"{who} stands behind the {lm.get('what')}, the keeper's side ({'; '.join(about)})")
     # a stand-in who shares a known feature with a Character in the same scene
     named = [q["who"] for q in present if q["who"] not in stand_in]
     for q in present:
         actor = stand_in.get(q["who"])
-        if not actor:
+        if not actor or q["who"] in (pinned or set()):   # the owner kept this one (storyboard stand_in_pin)
             continue
         for n in named:
             same = _features(looks.get(actor, "")) & _features(looks.get(n, "") or looks.get(_base(n), ""))
@@ -77,7 +94,7 @@ def check(sb: dict, cid: int, looks: dict[str, str] | None = None) -> list[dict]
     plans = (sb.get("sets") or {}).get("plans") or {}
     out = []
     for i, sc in enumerate(sb.get("scenes") or []):
-        f = faults(sc, plans.get(sc.get("place") or ""), stand_in, looks)
+        f = faults(sc, plans.get(sc.get("place") or ""), stand_in, looks, set(sb.get("stand_in_pin") or {}))
         if f:
             out.append({"scene": i + 1, "faults": f})
     return out

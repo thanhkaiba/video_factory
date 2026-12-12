@@ -35,8 +35,8 @@ def test_sides_are_named_by_the_place_not_by_the_camera():
                  {"who": "Bà Sửu", "x": 5.4, "y": 7.55}], {"x": 9.27, "y": 6.96, "dir": [-0.9, 0.4]},
                 view="from_behind_counter")
     got = flow_pack.sides_words(sc, STALL, {}, ["Bà Tư", "Cường", "Bà Sửu"])
-    assert "Cuong, Ba Suu stand in front of the worn plank counter, on the customers' side" in got
-    assert "Ba Tu stands behind it, on the keeper's side" in got
+    assert "Cuong, Ba Suu stand in front of the worn plank counter;" in got
+    assert "Ba Tu stands behind it" in got
     assert "The camera is behind the worn plank counter" in got     # the plate's own camera, behind it
     assert "camera's side" not in got
 
@@ -52,7 +52,7 @@ def test_one_person_at_the_counter_is_told_their_side():
     # s040, s058, s060, s158: close shots of Ba Suu alone drew her inside the counter
     sc = _scene([{"who": "Bà Sửu", "x": 6.9, "y": 8.6}], {"x": 2.6, "y": 7.4}, shot="close")
     got = flow_pack.sides_words(sc, STALL, {}, ["Bà Sửu"])
-    assert "Ba Suu stands in front of the worn plank counter, on the customers' side, never behind it" in got
+    assert "Ba Suu stands in front of the worn plank counter, never behind it" in got
 
 
 def test_someone_past_the_end_of_the_counter_is_not_put_beyond_it():
@@ -118,16 +118,20 @@ def test_a_crowd_plate_places_people_from_the_shots_seen_from_its_own_side():
     assert "with the back to the viewer" in got["Bà Tư"] and "Bà Sửu" not in got
 
 
-def test_a_changed_crowd_spec_loses_its_approval(tmp_path):
-    # s141: approved by name, the plate drawn from the old spec stayed in use after the spec changed
-    (tmp_path / "s141.json").write_text(json.dumps({"people": [{"who": "Bà Tư", "where": "outside"}], "plate": "p"}))
-    approved = {"s141"}
-    flow_pack.write_crowd_spec(tmp_path, "s141", {"people": [{"who": "Bà Tư", "where": "inside"}], "plate": "p"}, approved)
-    assert "s141" not in approved
-    approved = {"s141"}
-    flow_pack.write_crowd_spec(tmp_path, "s141", {"people": [{"who": "Bà Tư", "where": "inside"}], "plate": "p",
-                                                  "clip": "x"}, approved)
-    assert "s141" in approved   # nothing that is drawn changed
+def test_a_changed_crowd_spec_holds_its_plate(tmp_path):
+    # s141: approved by name, the plate of the old spec stayed in use after the spec moved Ba Tu
+    old = {"people": [{"who": "Bà Tư", "where": "outside"}], "plate": "p"}
+    (tmp_path / "s141.json").write_text(json.dumps(old), encoding="utf-8")
+    (tmp_path / "approved.json").write_text('["s141"]', encoding="utf-8")
+    approved = flow_pack.load_approved(tmp_path)
+    new = {"people": [{"who": "Bà Tư", "where": "inside"}], "plate": "p"}
+    assert flow_pack.write_crowd_spec(tmp_path, "s141", new, approved)          # held
+    assert not flow_pack.crowd_ok(approved, "s141", new)
+    # the spec the plate was drawn from stays; the new one waits beside it for the plate to be drawn again
+    assert json.loads((tmp_path / "s141.json").read_text(encoding="utf-8")) == old
+    assert json.loads((tmp_path / "s141.pending.json").read_text(encoding="utf-8")) == new
+    assert not flow_pack.write_crowd_spec(tmp_path, "s141", dict(old, clip="x"), approved)   # nothing drawn changed
+    assert flow_pack.crowd_ok(approved, "s141", dict(old, clip="x"))
 
 
 def test_a_painted_person_keeps_a_short_look():
@@ -285,3 +289,123 @@ def test_every_shot_of_a_clip_says_the_clips_one_light():
     shots = ["Shot 1: Must show: it is night: the background is dark.", "Shot 2: Must show: it is dusk: dim sky, a bulb."]
     got = flow_pack.one_light(shots, flow_pack.clip_light(shots, ""))
     assert "dusk" not in " ".join(got) and got[1].count("it is night") == 1
+
+
+# --- round 2 (Fable, 720d7db) ------------------------------------------------------------------------------------
+
+def test_one_body_keeps_the_outfit_name_whichever_comes_last():
+    # N1: re-staging turned scene 64's "Cường (áo trắng)" into a plain "Cường" on the stool
+    from app import sets
+    people = {"Cường (áo trắng)": {"who": "Cường (áo trắng)", "x": 5, "y": 6}}
+    assert sets.one_body(people, "Cường") == "Cường (áo trắng)" and list(people) == ["Cường (áo trắng)"]
+    people = {"Cường": {"who": "Cường", "x": 5, "y": 6}}
+    assert sets.one_body(people, "Cường (áo trắng)") == "Cường (áo trắng)" and "Cường" not in people
+
+
+def test_the_stager_counts_an_outfit_name_as_the_person_wanted():
+    from app import sets
+    assert sets.wanted_here("Cường", {"Cường (áo trắng)": {}})
+    assert not sets.wanted_here("Bà Tư", {"Cường (áo trắng)": {}})
+
+
+def test_no_camera_words_when_the_plate_and_the_shot_stand_on_different_sides():
+    # N2 s034: "seen past Ba Tu's shoulder" and "the counter is between the camera and Ba Tu" in one shot
+    sc = _scene([{"who": "Bà Tư", "x": 8.5, "y": 7.6}, {"who": "Cường", "x": 7.0, "y": 7.9}],
+                {"x": 9.48, "y": 8.53, "dir": [-1, 0]}, view="from_road", over="Bà Tư")
+    got = flow_pack.sides_words(sc, STALL, {}, ["Bà Tư", "Cường"])
+    assert "between the camera" not in got and "The camera is" not in got
+    assert "behind it" in got
+
+
+def test_sides_are_named_by_things_not_by_people():
+    # N5: "the customers' side" is itself a common noun for people
+    sc = _scene([{"who": "Bà Tư", "x": 8.5, "y": 7.6}, {"who": "Cường", "x": 7.0, "y": 7.9}], {"x": 2.6, "y": 7.4})
+    plan = dict(STALL, landmarks=STALL["landmarks"] + [
+        {"what": "bamboo shelf of clay jars", "x": 11.6, "y": 7.2, "w": 0.45, "d": 3, "h": 1.4},
+        {"what": "packed-earth road", "x": 2.5, "y": 7, "w": 5, "d": 14, "h": 0.2}])
+    got = flow_pack.sides_words(sc, plan, {}, ["Bà Tư", "Cường"])
+    assert "customers" not in got and "keeper" not in got
+    assert "packed-earth road side" in got and "bamboo shelf of clay jars side" in got
+
+
+def test_crowd_approval_follows_where_people_stand_not_the_wording(tmp_path):
+    # N3: 8 approved plates lost their approval because the side sentence was reworded
+    spec = {"people": [{"who": "Bà Tư", "where": "on the right"}], "plate": "p", "light": "x",
+            "sides_of": [{"what": "counter", "front": [], "behind": ["Bà Tư"]}], "sides": "old words"}
+    (tmp_path / "s009.json").write_text(json.dumps(spec), encoding="utf-8")
+    approved = flow_pack.load_approved(tmp_path)          # a plain list on disk: hashed from the spec it was drawn from
+    (tmp_path / "approved.json").write_text('["s009"]', encoding="utf-8")
+    approved = flow_pack.load_approved(tmp_path)
+    assert flow_pack.crowd_ok(approved, "s009", dict(spec, sides="new words"))
+    assert not flow_pack.crowd_ok(approved, "s009", dict(spec, people=[{"who": "Bà Tư", "where": "on the left"}]))
+    # plan() never edits the approvals
+    flow_pack.write_crowd_spec(tmp_path, "s009", dict(spec, people=[]), approved)
+    assert "s009" in json.loads((tmp_path / "approved.json").read_text(encoding="utf-8"))
+
+
+def test_a_crowd_plate_holds_only_people_seen_from_its_side():
+    # N4 s141: Ba Suu, only in shot 3 from the road, was painted into the plate behind the counter
+    near = {"staged": {"view": "v1", "present": [{"who": "Bà Tư"}]}, "layout": [{"who": "Bà Tư", "x": 0.9}]}
+    far = {"staged": {"view": "v2", "present": [{"who": "Bà Sửu"}]}, "layout": [{"who": "Bà Sửu", "x": 0.3}]}
+    assert flow_pack.crowd_people([near, far], ["Bà Tư", "Bà Sửu"], {}, "v1") == ["Bà Tư"]
+
+
+def test_naming_reads_the_build_from_the_body_sentence_only():
+    # N5 s004: "the thin old man" became Nguoi lang 2, who is short with a paunch and a thin goatee
+    looks = {"Người làng 2": "A 66-year-old Vietnamese man, short with a small round paunch. A thin wispy white goatee.",
+             "Ông Khoát": "A 58-year-old Vietnamese man, tall and very thin, bony."}
+    got = flow_pack.name_people("the thin old man waits", ["Người làng 2", "Ông Khoát"], looks)
+    assert got == "Ong Khoat waits"   # thin in his build, 58: old; Nguoi lang 2's "thin" is his goatee
+    assert flow_pack.name_people("The burly man waits", ["Cường", "Hạnh"],
+                                 {"Cường": "A 50-year-old Vietnamese man, tall and burly.",
+                                  "Hạnh": "A 23-year-old Vietnamese woman."}) == "Cuong waits"
+
+
+def test_prompt_check_catches_the_nouns_it_let_through():
+    for t in ("The big man nods.", "The burly man waits.", "the village man laughs", "a stooped old man coughs",
+              "the young woman's hand", "A man walks."):
+        assert prompt_check.faults("# cast: a\n" + t, []), t
+    assert prompt_check.faults("# cast: a\ndraw Ba Tu exactly as this description: A 62-year-old Vietnamese woman.", []) == []
+
+
+def test_the_clip_check_does_not_miss_people_in_an_insert_nor_count_a_stranger_twice():
+    # N7: a hands insert reported "thiếu ba tu"; a far Cuong called "unknown" gave a stranger and a missing Cuong
+    exp = {"people": ["Bà Tư", "Cường"], "light": "day", "insert": True, "close": False, "on": "", "sides": []}
+    fr = {"frame": 0, "telephones": 1, "counters": 1, "light": "day", "place_ok": True, "people": []}
+    assert flow_check.judge(exp, [fr], set()) == []
+    exp = dict(exp, insert=False)
+    fr = dict(fr, people=[{"who": "Ba Tu", "side": "none"}, {"who": "unknown", "side": "none", "clothes": "white shirt"}])
+    got = flow_check.judge(exp, [fr], set())
+    assert len(got) == 1 and "cuong" in got[0]
+
+
+def test_staging_check_finds_two_people_on_one_spot_and_a_missing_subject():
+    sc = {"place": "stall", "staged": {"on": "Cường (áo trắng)", "present": [
+        {"who": "Lâm", "x": 7.0, "y": 7.3}, {"who": "stooped old village man", "x": 7.0, "y": 7.3}]}}
+    got = " | ".join(staging_check.faults(sc, STALL, {}))
+    assert "same spot" in got and "Cường (áo trắng)" in got and "not present" in got
+
+
+def test_a_pinned_stand_in_is_kept():
+    # N6: Tập 5 keeps Nguoi lang 4 in the queue (s005, s009, s062, s070 have him); the new rule is for later episodes
+    sb = {"cast": [{"name": "Cường", "description": "A 50-year-old man, a thick black moustache."}],
+          "stand_in_pin": {"village man in the queue": "Người làng 4"},
+          "scenes": [{"staged": {"present": [{"who": "Cường"}, {"who": "village man in the queue"}]}}]}
+    pool = [{"name": "Người làng 4", "woman": False, "age": 45, "look": "a thick black moustache"},
+            {"name": "Người làng 2", "woman": False, "age": 50, "look": "clean-shaven"}]
+    assert flow_pack.stand_ins(sb, 1, pool)["village man in the queue"] == "Người làng 4"
+
+
+def test_staging_check_trusts_the_directors_own_words_and_pins():
+    # scene 140: "before the soot-dark bamboo shelf of clay jars, stands Bà Sửu" - inside on purpose
+    sc = {"place": "stall", "image_prompt": "Left of middle, before the soot-dark bamboo shelf of clay jars, stands Bà Sửu.",
+          "staged": {"present": [{"who": "Bà Sửu", "x": 8.5, "y": 7.6}, {"who": "Bà Tư", "x": 8.3, "y": 8.4}]}}
+    assert staging_check.faults(sc, STALL, {}) == []
+    # scene 86: the shot is on Thinh at the mine's telephone, drawn by the director's picture, not at the stall
+    away = {"place": "stall", "image_prompt": "Thịnh at the mine office telephone.",
+            "staged": {"on": "Thịnh", "present": [{"who": "Bà Tư", "x": 8.5, "y": 7.6}]}}
+    assert staging_check.faults(away, STALL, {}, {"Thịnh": "A 27-year-old man."}) == []
+    # a stand-in the owner kept (stand_in_pin) is not flagged again for looking like a Character
+    sc = {"place": "stall", "staged": {"present": [{"who": "village man", "x": 5, "y": 7}, {"who": "Cường", "x": 4, "y": 6}]}}
+    looks = {"Cường": "a thick black moustache", "Người làng 4": "a thick black moustache"}
+    assert staging_check.faults(sc, STALL, {"village man": "Người làng 4"}, looks, pinned={"village man"}) == []

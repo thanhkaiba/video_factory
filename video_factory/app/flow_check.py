@@ -102,8 +102,9 @@ def brief(exp: dict, looks: dict[str, str]) -> str:
                "description; two people may match the same description only if they really look alike.")
     for s in exp["sides"]:
         if "front" in s:   # named by the place, not the camera: the AI has a landmark to judge by
-            out.append(f"Dividing thing: the {s['what']}. side 'front' = in front of it, on the customers' side (the open "
-                       f"front, the road); 'behind' = behind it, on the keeper's side (inside, by the shelves).")
+            fw = f" (the {s['front_lm']} side)" if s.get("front_lm") else ""
+            bw = f" (the {s['behind_lm']} side)" if s.get("behind_lm") else ""
+            out.append(f"Dividing thing: the {s['what']}. side 'front' = in front of it{fw}; 'behind' = behind it{bw}.")
         else:
             out.append(f"Dividing thing: the {s['what']}. Say 'a' for one side of it and 'b' for the other, the same "
                        "letter for people on the same side; the check compares who shares a side.")
@@ -155,11 +156,18 @@ def judge(exp: dict, seen: list[dict], cuong_like: set[str]) -> list[str]:
                 b = {side[norm(x)] for x in s["b"] if norm(x) in side}
                 if a & b:
                     faults.append(f"khung {n}: người hai bên {s['what']} lại đứng cùng một phía")
-    need = {norm(exp["on"])} if exp.get("close") and exp.get("on") else allowed
-    if seen:
-        for x in sorted(need - seen_any):
-            if x:
-                faults.append(f"thiếu {x}")
+    # missing: never in an insert (hands, a thing); a close shot needs only its subject; a missing person and a
+    # stranger in the same frames are one fault - the AI did not know the far or turned-away person (s141)
+    need = set() if exp.get("insert") else {norm(exp["on"])} if exp.get("close") and exp.get("on") else allowed
+    missing = sorted(x for x in need - seen_any if x)
+    if seen and missing:
+        strangers = [i for i, f in enumerate(faults) if "người lạ" in f]
+        if strangers:
+            for i in reversed(strangers):
+                faults.pop(i)
+            faults.append(f"không nhận ra {', '.join(missing)}: có người lạ thay vào (vẽ sai mặt/áo, hoặc AI không nhìn rõ)")
+        else:
+            faults += [f"thiếu {x}" for x in missing]
     return list(dict.fromkeys(faults))
 
 
