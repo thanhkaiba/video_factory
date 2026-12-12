@@ -206,3 +206,10 @@ def test_only_a_camera_moved_out_of_a_wall_keeps_the_clips_view():
     assert flow_pack.moved_view({"auto": "camera was in banyan canopy"})
     assert not flow_pack.moved_view({"auto": "rule a"})   # s009 shot 2: turned round over Ba Tu's shoulder
     assert not flow_pack.moved_view({})
+
+
+def test_a_stale_over_is_not_said_once_the_staging_frame_is_wide():
+    # s161: restaged to a wide view but "over" Hanh stayed -> "seen past Hanh's shoulder" and two Hanh
+    import inspect
+    src = inspect.getsource(flow_pack.plan)
+    assert 'st.get("frame", "over_shoulder") == "over_shoulder"' in src

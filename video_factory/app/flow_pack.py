@@ -545,7 +545,9 @@ def plan(pid: int, series: str, out: Path, first: int = 1, last: int | None = No
                 subject[on] = subject.get(on, 0) + 1
             over = stand_in.get(st.get("over") or "", st.get("over") or "")
             cam = CAMERA.get(sc.get("shot") or "", "shot of {on}").format(on=_ascii(on) if on else "the scene")
-            if over and sc.get("shot") in ("close", "medium") and over in here:
+            # only while the staging still looks over that shoulder: s161, moved out of the banyan canopy to a wide view,
+            # kept a stale "over" Hanh, and Flow drew her twice (in the foreground from behind and laughing beside Cuong)
+            if over and sc.get("shot") in ("close", "medium") and over in here and st.get("frame", "over_shoulder") == "over_shoulder":
                 cam += f", seen past {_ascii(over)}'s shoulder in the near foreground"
             vp = sc.get("video_prompt") or ""
             for label, x in stand_in.items():
